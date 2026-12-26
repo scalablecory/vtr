@@ -37,9 +37,11 @@ Footprint gate: `net-linux_footprint`
   where there is no IPv6.
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
   neither does not link it.
-- `src/secret_file.cpp`: `read_secret`, `write_secret` and `write_new_secret`, a small
-  file that only its user can read, replaced whole or made where there was none. Linked by
-  who calls them (`web-server`, for its key).
+- `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file
+  that only its user can read, replaced whole, by one writer at a time. Linked by who
+  calls them (`web-server`, for its key). A program that is killed while it writes leaves
+  a file beside it for good, with the secret in it and for the same user alone:
+  `house.key` with a dot, sixteen digits and `.new` behind it. It may be removed.
 
 ## Ownership, cancellation, allocation
 
@@ -85,8 +87,8 @@ connected or accepted: a program that writes a byte at a time sends as many pack
   afterwards, and left alone where they are ignored or the program's own; a line for a pipe
   whose reader has gone.
 - `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
-  its user alone, a new one that takes nobody's place, eight programs that make it at
-  once, what an interrupted write leaves, and what cannot be done.
+  its user alone, threads that write it at once, its lock between threads and programs,
+  what an interrupted write leaves, and what cannot be done.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.

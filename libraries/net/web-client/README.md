@@ -96,8 +96,8 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
   the time limit at each step, connections that are kept.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
   another origin.
-- `web_client_https_test` (5 cases): certificates that are refused, a network without
-  authorities, one certificate that is trusted alone.
+- `web_client_https_test` (6 cases): certificates that are refused, a network without
+  authorities, one certificate that is trusted alone, and never over http.
 - `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
   heads or bits of a chunk without end, and connections that are too old.
 - `web_client_made_up_test` (12 cases): the client on `network-testing`'s network, against

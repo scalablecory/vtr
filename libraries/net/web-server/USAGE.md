@@ -159,11 +159,14 @@ $ fg
   administrators can read. Back it up, or remove it to begin anew; then the browsers ask
   again.
 - **Give the file's whole path** in a program that is not always started from the same
-  folder, and each server a file of its own. A link by that name is followed, until the
-  server has to write a new certificate: then the new file takes the link's place.
+  folder. Servers with the same names in `web::called` may share one file, and are the
+  same server to a browser then; others get a file each. A link by that name is followed,
+  until the server has to write a new certificate: then the new file takes the link's
+  place.
 - **`web::called` names the server** as people write it: a name, or this machine's
-  address. With other names at the next start, or in another order, the key stays, but the
-  certificate is made anew, and browsers ask once more.
+  address, `fd00::7` with or without brackets. With other names at the next start, or in
+  another order, the key stays, but the certificate is made anew, and browsers ask once
+  more.
 - **Say how many you let in** with `web::limits{.connections = 200}`. Without it a crowd
   can take all memory, at 64 KiB and more for each connection over https, or all
   descriptors, of which a Linux program often has 1024. One machine is crowd enough: a
@@ -182,8 +185,10 @@ on this machine, those of its other users too.
 **Pages of other websites** are open in the same browser as yours. What they may do here:
 
 - Change something with a PUT, POST or DELETE: no, that is a 403. Your own page may, when
-  it was opened at the name or address that it asks. If it comes from another name, or
-  through another server in front of this one, put that name in `web::called`.
+  it was opened at the name or address, and the port, that it asks. If it comes from
+  another name or port, or through another server in front of this one, put its name in
+  `web::called`. A server for this machine alone also takes changes from every page that
+  this machine itself serves, at any port.
 - Send a GET: yes, so a GET must change nothing. The browser does not show them the
   answer.
 - Come under a name of their own that points to your machine, and read your answers: not

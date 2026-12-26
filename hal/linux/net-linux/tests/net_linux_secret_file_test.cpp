@@ -1,6 +1,6 @@
 // system_network's file for a secret: who can read it, that it is replaced whole, and what is
 // said when it cannot be read or written.
-#include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
@@ -10,7 +10,10 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 #include <vtr/net/system_network.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -98,60 +101,66 @@ TEST_CASE("net linux secret file: written, read and replaced, for its user alone
   CHECK_EQ(read(path, 3), "sec");
 }
 
-TEST_CASE("net linux secret file: a new one takes nobody's place") {
+TEST_CASE("net linux secret file: threads that write it at once each write it whole") {
   const directory at;
   const std::string path = at / "house.key";
-  CHECK(system_network::write_new_secret(path, bytes_of("first")));
-  CHECK_EQ(read(path), "first");
-  CHECK(!system_network::write_new_secret(path, bytes_of("second")));
-  CHECK_EQ(read(path), "first");
-  CHECK_EQ(at.files(), 1u); // and nothing beside it
-  // A link that leads nowhere has the name too.
-  REQUIRE(::symlink("not-there", (at / "link.key").c_str()) == 0);
-  CHECK_EQ(read(at / "link.key"), "none");
-  CHECK(!system_network::write_new_secret(at / "link.key", bytes_of("x")));
-  CHECK_EQ(at.files(), 2u);
-  CHECK_EQ(failure_of([&] {
-             (void)system_network::write_new_secret(at / "nowhere/house.key", bytes_of("x"));
-           }),
-           "cannot write");
-}
-
-TEST_CASE("net linux secret file: of many programs that make it at once, one does") {
-  const directory at;
-  for (int round = 0; round < 20; ++round) {
-    const std::string path = at / ("key" + std::to_string(round));
-    std::array<::pid_t, 8> all{};
-    for (::pid_t& one : all) {
-      one = ::fork();
-      if (one == 0)
-        ::_exit(system_network::write_new_secret(path, bytes_of(std::to_string(::getpid()))) ? 1
-                                                                                             : 0);
-    }
-    std::string winner;
-    int winners = 0;
-    for (const ::pid_t one : all) {
-      int how = 0;
-      REQUIRE(::waitpid(one, &how, 0) == one);
-      REQUIRE(WIFEXITED(how));
-      if (WEXITSTATUS(how) == 1) {
-        ++winners;
-        winner = std::to_string(one);
-      }
-    }
-    CHECK_EQ(winners, 1);
-    CHECK_EQ(read(path), winner);
+  std::atomic<int> failed = 0, torn = 0;
+  {
+    std::vector<std::jthread> writers;
+    for (const char each : {'a', 'b', 'c', 'd'})
+      writers.emplace_back([&, each] {
+        const std::string text(20'000, each);
+        for (int i = 0; i < 25; ++i) {
+          failed +=
+              failure_of([&] { system_network::write_secret(path, bytes_of(text)); }) != "none";
+          const std::string found = read(path, 30'000);
+          torn += found.size() != text.size() || found.find_first_not_of(found[0]) != found.npos;
+        }
+      });
   }
-  CHECK_EQ(at.files(), 20u);
+  CHECK_EQ(failed.load(), 0);
+  CHECK_EQ(torn.load(), 0);
+  CHECK_EQ(at.files(), 1u); // and nothing beside it
 }
 
-TEST_CASE("net linux secret file: what is left of a write that was broken off is in nobody's way") {
+TEST_CASE("net linux secret file: one at a time has the lock, of all threads and programs") {
+  const directory at, elsewhere;
+  const std::string path = at / "house.key";
+  {
+    const auto first = system_network::lock_secret(path);
+    CHECK(first.has_value());
+    CHECK(!system_network::lock_secret(path).has_value());
+    CHECK(system_network::lock_secret(elsewhere / "house.key").has_value());
+    const ::pid_t other = ::fork();
+    if (other == 0)
+      ::_exit(system_network::lock_secret(path).has_value() ? 1 : 0);
+    int how = 0;
+    REQUIRE(::waitpid(other, &how, 0) == other);
+    CHECK(WIFEXITED(how) && WEXITSTATUS(how) == 0);
+    system_network::write_secret(path, bytes_of("x")); // which asks for none
+  }
+  {
+    auto again = system_network::lock_secret(path);
+    REQUIRE(again.has_value());
+    const auto moved = std::move(*again);
+    again.reset();
+    CHECK(!system_network::lock_secret(path).has_value());
+  }
+  CHECK(system_network::lock_secret(path).has_value());
+  // It leaves no file, and is no hindrance where there is no such directory.
+  CHECK_EQ(at.files(), 1u);
+  CHECK(system_network::lock_secret(at / "nowhere/house.key").has_value());
+}
+
+TEST_CASE("net linux secret file: it takes away nothing that it did not make") {
   const directory at;
   const std::string path = at / "house.key";
-  std::ofstream(path + "." + std::to_string(::getpid()) + ".new") << "half";
+  const std::string half = path + "." + std::to_string(::getpid()) + ".new";
+  std::ofstream(half) << "half";
   system_network::write_secret(path, bytes_of("whole"));
   CHECK_EQ(read(path), "whole");
-  CHECK_EQ(at.files(), 1u);
+  CHECK(std::filesystem::exists(half));
+  CHECK_EQ(at.files(), 2u);
 }
 
 TEST_CASE("net linux secret file: what cannot be read or written is said, and the old one stays") {

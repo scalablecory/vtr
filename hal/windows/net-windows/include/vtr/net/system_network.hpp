@@ -118,10 +118,24 @@ public:
   // or a power cut it is the old one or the new one, whole. Throws: io_failure
   // (secret_file_error::cannot_write).
   static void write_secret(std::string_view path, std::span<const std::byte> bytes);
-  // The same where there is no such file yet. False when there is one: it stays as it is, also
-  // when another program made it a moment ago. Throws: as write_secret.
-  [[nodiscard]] static bool write_new_secret(std::string_view path,
-                                             std::span<const std::byte> bytes);
+  // A program that is killed meanwhile leaves its part beside the file, `path` with sixteen
+  // digits and ".new" behind it: nobody uses it again, and it may be removed.
+  //
+  // While it lives, whoever else asks for the lock of this file gets none: another program, or
+  // another thread or call of this one. So nobody writes between a look at the file and a write.
+  class secret_lock {
+  public:
+    secret_lock(secret_lock&& other) noexcept : file_(std::exchange(other.file_, nullptr)) {}
+    secret_lock& operator=(secret_lock&&) = delete;
+    ~secret_lock();
+
+  private:
+    friend class system_network;
+    explicit secret_lock(void* file) noexcept : file_(file) {}
+    void* file_; // `path` with ".lock" behind it, which is there while this is; null when none is
+  };
+  // Does not wait: nothing when somebody has it, or when this program may make no file there.
+  [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view path);
 
   // The completion port below, for what this object has no call for: a file, another socket.
   [[nodiscard]] iocp::port& port() noexcept { return port_; }

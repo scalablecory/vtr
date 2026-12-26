@@ -6,6 +6,7 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace lamp_house;
+using namespace std::string_view_literals;
 using net::testing::expect_failure;
 
 TEST_CASE("web server: the table is served on port 8080, and the program's user is told where") {
@@ -161,10 +162,33 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
 TEST_CASE("web server: what is no name in web::called is refused before it listens") {
   made_up_network net;
   house home;
-  for (const char* const no_name : {"", "http://house.example", "house.example:8080", "house/lamp",
-                                    "house.example.", "*.example", "my house",
-                                    "k\xc3\xbc"
-                                    "che"})
+  const std::string longest(63, 'a'), long_name = longest + "." + longest + "." + longest + ".";
+  const std::string too_long[] = {longest + "a.example", long_name + longest.substr(1)};
+  for (const std::string_view no_name : {""sv,
+                                         "http://house.example"sv,
+                                         "house.example:8080"sv,
+                                         "house/lamp"sv,
+                                         "house.example."sv,
+                                         "*.example"sv,
+                                         "my house"sv,
+                                         "k\xc3\xbc"sv,
+                                         "["sv,
+                                         "]"sv,
+                                         "[]"sv,
+                                         "-"sv,
+                                         "-a.example"sv,
+                                         "a-.example"sv,
+                                         "a..b"sv,
+                                         ".a"sv,
+                                         "x:y:z"sv,
+                                         "[fd00::7"sv,
+                                         "fd00::7]"sv,
+                                         "[10.0.0.7]"sv,
+                                         "10.0.0"sv,
+                                         "10.0.0.700"sv,
+                                         "house.7"sv,
+                                         std::string_view(too_long[0]),
+                                         std::string_view(too_long[1])})
     expect_failure(
         net,
         [&](auto& on) {
@@ -178,7 +202,8 @@ TEST_CASE("web server: what is no name in web::called is refused before it liste
         on.stop();
         co_return;
       },
-      web::called{"House-1.example", "10.0.0.7", "fe80::1", "[fe80::1]", "my_house"});
+      web::called{"House-1.example", "10.0.0.7", "fe80::1", "[fe80::1]", "my_house", "7.house",
+                  longest, long_name + longest.substr(2)});
   CHECK_EQ(at.net.told().size(), 1u); // that it serves
 }
 
@@ -210,6 +235,16 @@ TEST_CASE("web server: the texts of web::called may be gone when it starts") {
   REQUIRE(at.got.size() == 2u);
   for (const std::string& answer : at.got)
     CHECK(answer.starts_with("HTTP/1.1 200"));
+}
+
+TEST_CASE(
+    "web server: an option that owns texts can be copied, and an assignment does not end it") {
+  // A copy takes memory, and an assignment that is noexcept would end the program without it.
+  const web::called names{"porch.example"};
+  const auto copy = names;
+  CHECK_EQ(copy.names[0].view(), "porch.example");
+  CHECK(!std::is_nothrow_copy_assignable_v<web::called<1>>);
+  CHECK(!std::is_nothrow_copy_assignable_v<web::detail::own_text>);
 }
 
 TEST_CASE("web server: a name that only points to this machine is refused, unless it is allowed") {
@@ -266,6 +301,23 @@ TEST_CASE("web server: a page of another website cannot change anything here") {
     CHECK_EQ(at.got[i].substr(0, 12), i < 5 ? "HTTP/1.1 403" : "HTTP/1.1 204");
 }
 
+TEST_CASE("web server: an address in web::called means that address, however it is written") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (const char* origin :
+             {"http://[fd00::9]", "http://10.0.0.70", "http://[fd00::7]", "http://[FD00:0::7]:81",
+              "https://[fd00::8]", "http://10.0.0.7:3000"})
+          on.got.push_back(co_await answer_to(on.net, put_from(origin)));
+        on.stop();
+      },
+      web::called{"fd00::7", "[fd00:0:0::8]", "10.0.0.7"});
+  REQUIRE(at.got.size() == 6u);
+  for (std::size_t i = 0; i < at.got.size(); ++i)
+    CHECK_EQ(at.got[i].substr(0, 12), i < 2 ? "HTTP/1.1 403" : "HTTP/1.1 204");
+}
+
 TEST_CASE("web server: one for everybody refuses no name, and changes nothing for other pages") {
   scene at;
   play(
@@ -273,11 +325,14 @@ TEST_CASE("web server: one for everybody refuses no name, and changes nothing fo
       [](scene& on) -> task<void> {
         const std::string named = co_await answer_to(on.net, get("/porch", "any.example"));
         CHECK(named.starts_with("HTTP/1.1 200"));
-        // The page of another website, that of an address beside this one, and one of the
-        // visitor's own machine; then pages that came from here, and one that is allowed.
+        // The page of another website, that of an address beside this one, those of other ports of
+        // this one, and one of the visitor's own machine; then pages that came from here, and
+        // one that is allowed.
         const std::pair<const char*, const char*> asked[] = {
             {"192.0.2.9:8080", "https://evil.example"},
             {"192.0.2.9:8080", "http://192.0.2.90:8080"},
+            {"192.0.2.9:8080", "http://192.0.2.9:3000"},
+            {"192.0.2.9:8080", "http://192.0.2.9"},
             {"192.0.2.9:8080", "http://localhost:3000"},
             {"192.0.2.9:8080", "null"},
             {"192.0.2.9:8080", "http://"},
@@ -285,7 +340,7 @@ TEST_CASE("web server: one for everybody refuses no name, and changes nothing fo
             {"192.0.2.9:8080", "http://192.0.2.9:8080"},
             {"lamp.example", "https://Lamp.Example"},
             {"[2001:db8::7]:8080", "http://[2001:db8::7]:8080"},
-            {"192.0.2.9:8080", "https://app.example"}};
+            {"192.0.2.9:8080", "https://app.example:81"}};
         for (const auto& [host, origin] : asked)
           on.got.push_back(co_await answer_to(on.net, put_from(origin, host)));
         // A program that is no browser names no page.
@@ -294,9 +349,9 @@ TEST_CASE("web server: one for everybody refuses no name, and changes nothing fo
         on.stop();
       },
       web::from_everywhere{}, web::called{"app.example"});
-  REQUIRE(at.got.size() == 11u);
+  REQUIRE(at.got.size() == 13u);
   for (std::size_t i = 0; i < at.got.size(); ++i)
-    CHECK_EQ(at.got[i].substr(0, 12), i < 6 ? "HTTP/1.1 403" : "HTTP/1.1 204");
+    CHECK_EQ(at.got[i].substr(0, 12), i < 8 ? "HTTP/1.1 403" : "HTTP/1.1 204");
   CHECK(has(at.got[0], "web::called"));
 }
 

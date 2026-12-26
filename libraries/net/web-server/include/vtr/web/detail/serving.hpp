@@ -56,8 +56,11 @@ struct serving {
 
   unsigned most_connections, most_requests;
   time::duration last_answers;
-  std::span<const std::string_view> names; // web::called's
-  bool for_everybody = false;              // no name is refused
+  // web::called's, and detail::is_among for them; null when there are none.
+  std::span<const std::string_view> names;
+  bool (*is_among)(std::span<const std::string_view> names,
+                   std::string_view host) noexcept = nullptr;
+  bool for_everybody = false; // no name is refused
 
   unsigned connections = 0; // open now
   unsigned running = 0;     // requests that are with a handler, or whose answer is on its way
@@ -205,9 +208,6 @@ line ending_line(unsigned running, unsigned arriving, bool by_key) noexcept;
 // "still waiting: 1 handler goes on after its request was stopped"
 line waiting_line(unsigned running) noexcept;
 
-// Throws: invalid_argument (no_name) when one of web::called's is neither a name nor an
-// address, so that every request for it would be refused.
-void check_names(std::span<const std::string_view> names);
 // What a listener refused, as serve_error where that says more.
 [[noreturn]] void raise_no_listener(const failure& below, std::uint16_t port);
 

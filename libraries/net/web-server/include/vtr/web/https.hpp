@@ -12,9 +12,12 @@
 // `web::kept_in` the server stays the same one:
 // - kept_in("house.key"): in a file, which only the person who runs the program can read. It is
 //   made at the first start, and replaced whole, so that a power cut leaves the old one or the
-//   new one. Where others can read or change it, the server says so and goes on. Of two
-//   programs that make it at the same time one does, and the other takes that key. A link by
-//   that name is followed when the file is read, and gives way to a file when it is replaced.
+//   new one. Where others can read or change it, the server says so and goes on. Servers
+//   that start at the same time, in threads or programs, make it one at a time, and all serve
+//   what is in it. They ask for its lock for 2 s at most, and go on without it: then, or where
+//   files have no locks, one can serve a certificate that another has replaced in the file. A
+//   link by that name is followed when the file is read, and gives way to a file when it is
+//   replaced.
 // - kept_in(place): in a place that keeps one web::kept_identity, as kept::value has them in
 //   flash or on a disk (vtr/kept/value.hpp). It outlives the server.
 // A place that holds something else, or a key that is damaged, ends serve before it serves, and
@@ -117,8 +120,8 @@ concept keeps_secrets = requires(Network& net, std::string_view path, std::span<
   { net.read_secret(path, out)->size } -> std::convertible_to<std::size_t>;
   { net.read_secret(path, out)->others_can_read } -> std::convertible_to<bool>;
   { net.read_secret(path, out)->others_can_write } -> std::convertible_to<bool>;
-  { net.write_new_secret(path, bytes) } -> std::convertible_to<bool>;
   net.write_secret(path, bytes);
+  { net.lock_secret(path).has_value() } -> std::convertible_to<bool>;
 };
 
 // A clock at which nothing happens: a server without tickets reads none.
@@ -251,7 +254,7 @@ public:
       static_assert(keeps_secrets<Network>,
                     "web::kept_in: this network's machine has no files. Keep the key in flash or "
                     "on a disk: web::kept_in(place), with a place of kept::value");
-      from_file(net, names, now, tell);
+      co_await from_file(net, names, now, tell);
     } else if constexpr (!std::same_as<Kept, kept_nowhere>) {
       co_await from_place(names, now, random::entropy_ref(net.entropy()));
     } else {
@@ -274,52 +277,65 @@ public:
   }
 
 private:
+  // Servers that start at once have one file, and each serves what is in it: one makes it or
+  // replaces it at a time, under the file's lock. The wait for that lock has an end, after which
+  // the file is written without it: a holder that hangs keeps no server from its start.
   template <class Network, class Tell>
-  void from_file(Network& net, std::span<const std::string_view> names,
-                 std::optional<std::int64_t> now, Tell tell) {
-    const std::string_view path = kept_.path.view();
-    wiped<std::array<std::byte, most_identity_file + 1>> file; // one more shows a longer one
+  task<void> from_file(Network& net, std::span<const std::string_view> names,
+                       std::optional<std::int64_t> now, Tell tell) {
     bool warned = false;
     const auto warn = [&](const auto& found) {
       if (!warned && (found.others_can_read || found.others_can_write)) {
         warned = true;
-        tell(open_file_line(path, found.others_can_read, found.others_can_write).view());
+        tell(open_file_line(kept_.path.view(), found.others_can_read, found.others_can_write)
+                 .view());
       }
     };
-    // Whether there is a file, and whether it says who the server is.
-    enum class file_is : std::uint8_t { missing, out_of_date, taken };
-    const auto look = [&] {
-      const auto found = net.read_secret(path, file.value);
-      if (!found)
-        return file_is::missing;
-      const bool good =
-          who_.take_file(std::span<const std::byte>(file.value).first(found->size), names, now);
-      warn(*found);
-      return good ? file_is::taken : file_is::out_of_date;
-    };
-    file_is it = look();
-    if (it == file_is::taken)
-      return;
-    const auto make = [&](wiped<kept_identity>& keep) {
+    for (int turn = 0; !settle(net, names, now, warn, turn == most_turns); ++turn)
+      (void)co_await net.loop().sleep_for(time::milliseconds(10));
+  }
+  static constexpr int most_turns = 200; // of 10 ms
+
+  enum class file_is : std::uint8_t { missing, out_of_date, taken };
+  // Whether there is a file, and whether it says who the server is, who is that one then.
+  template <class Network, class Warn>
+  file_is look(Network& net, std::span<const std::string_view> names,
+               std::optional<std::int64_t> now, Warn& warn) {
+    wiped<std::array<std::byte, most_identity_file + 1>> file; // one more shows a longer one
+    const auto found = net.read_secret(kept_.path.view(), file.value);
+    if (!found)
+      return file_is::missing;
+    const bool good =
+        who_.take_file(std::span<const std::byte>(file.value).first(found->size), names, now);
+    warn(*found);
+    return good ? file_is::taken : file_is::out_of_date;
+  }
+  // Takes what the file says, or makes it anew and writes it. False when somebody else has the
+  // file's lock; `without_lock` it goes on then.
+  template <class Network, class Warn>
+  bool settle(Network& net, std::span<const std::string_view> names,
+              std::optional<std::int64_t> now, Warn& warn, bool without_lock) {
+    if (look(net, names, now, warn) == file_is::taken)
+      return true;
+    const std::string_view path = kept_.path.view();
+    const auto lock = net.lock_secret(path);
+    if (!lock && !without_lock)
+      return false;
+    // Another may have written it since that look.
+    if (look(net, names, now, warn) == file_is::taken)
+      return true;
+    {
+      wiped<kept_identity> keep;
+      wiped<std::array<std::byte, most_identity_file>> file;
       who_.make(names, random::entropy_ref(net.entropy()));
       who_.to_keep(keep.value);
-      return file_of_identity(keep.value,
-                              std::span(file.value).template first<most_identity_file>());
-    };
-    wiped<kept_identity> keep;
-    if (it == file_is::missing && !net.write_new_secret(path, make(keep))) {
-      // Another program has made the file since. It holds: both are the same server then.
-      it = look();
-      if (it == file_is::taken)
-        return;
-      if (it == file_is::missing) // the name is that of a link which leads nowhere
-        raise<io_failure>(net::secret_file_error::cannot_write);
+      net.write_secret(path, file_of_identity(keep.value, file.value));
     }
-    if (it == file_is::out_of_date)
-      net.write_secret(path, make(keep));
-    // It was made for its user alone, but a disk without rights, as a stick's, forgets that.
-    if (const auto made = net.read_secret(path, file.value))
-      warn(*made);
+    // What is there now is served: without a lock another may have written it once more. The disk
+    // of a stick also forgets that the file is for its user alone, which this look says.
+    if (look(net, names, now, warn) == file_is::out_of_date)
+      who_.make(names, random::entropy_ref(net.entropy())); // theirs has other names
+    return true;
   }
   task<void> from_place(std::span<const std::string_view> names, std::optional<std::int64_t> now,
                         random::entropy_ref chance) {

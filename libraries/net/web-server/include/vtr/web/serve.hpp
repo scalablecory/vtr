@@ -19,8 +19,10 @@
 // that somebody on this machine opens could read and use the server under a name of its own that
 // points here. Such a request is answered with 421. With `web::from_everywhere` every name is
 // answered, for the server cannot know its own. With and without it, a request to change something
-// (any method but GET and HEAD) that a page of another website sent is answered with 403; its own
-// pages are those of the host that the request asks for, and of a name in `web::called`.
+// (any method but GET and HEAD) that a page of another website sent is answered with 403. Its own
+// pages are, for this machine alone, all of this machine; with `web::from_everywhere` those of the
+// host and the port that the request asks for; and always those of a name in `web::called`, at any
+// port. So a server behind a proxy at another port is told its name.
 //
 // How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let
 // in. A connection without a request is closed at once, and one with a request, from its first
@@ -61,6 +63,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/web/detail/called.hpp>
 #include <vtr/web/detail/server.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/routes.hpp>
@@ -227,7 +230,10 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type> it(
       net, app, told_by<Option...>::make(options), security, option_of<port>(options).number,
       everybody, option_of<limits>(options), option_of<times>(options), arenas);
-  it.all().names = names;
+  if constexpr (names.size() != 0) {
+    it.all().names = names;
+    it.all().is_among = is_among;
+  }
   co_await it.run(option_of<io::cancel_token>(options));
 }
 

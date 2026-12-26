@@ -1,7 +1,6 @@
 // A small file with a secret of the program's in it, such as a server's key, as a system's
-// network keeps it (net::system_network's `read_secret`, `write_new_secret` and `write_secret`):
-// the types of those calls. No net::network needs to have them, and a machine without files has
-// not.
+// network keeps it (net::system_network's `read_secret`, `write_secret` and `lock_secret`): the
+// types of those calls. No net::network needs to have them, and a machine without files has not.
 #pragma once
 
 #include <cstddef>

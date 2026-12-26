@@ -123,46 +123,80 @@ TEST_CASE("web server https: the text of its path may be gone when it starts") {
 }
 
 namespace {
-// A machine on which another server makes the file at the moment when this one is about to.
+// A machine on which another server has the file's lock, and writes the file: when this one asks
+// for the lock, or, where locks keep nobody out, right behind its write.
 struct rival : made_up_network {
   std::vector<std::byte> theirs;
-  bool link_to_nowhere = false; // the name is taken, and there is no file
-  bool write_new_secret(std::string_view path, std::span<const std::byte> bytes) {
-    if (!link_to_nowhere)
+  int refusals = 0; // of the lock, at the first of which they write
+  bool gives_lock_then = true;
+  bool writes_last = false;
+  int asked = 0, writes = 0;
+  std::optional<secret_lock> lock_secret(std::string_view path) {
+    if (++asked == 1 && !theirs.empty() && !writes_last)
       made_up_network::write_secret(path, theirs);
-    return !link_to_nowhere && made_up_network::write_new_secret(path, bytes);
+    if (asked <= refusals)
+      return std::nullopt;
+    return gives_lock_then ? made_up_network::lock_secret(path) : std::nullopt;
   }
+  void write_secret(std::string_view path, std::span<const std::byte> bytes) {
+    ++writes;
+    made_up_network::write_secret(path, writes_last ? std::span<const std::byte>(theirs) : bytes);
+  }
+};
+constexpr auto ends_at_once = [](scene_on<rival>& on) -> task<void> {
+  on.stop();
+  co_return;
 };
 } // namespace
 
 TEST_CASE("web server https: of two that make the file at once, both have the key that is in it") {
   scene first;
   play(first, ask_once, kept);
+  // They have written it when this one gets the lock, or while it waits for it.
+  for (const int refusals : {0, 3}) {
+    scene_on<rival> at;
+    at.net.theirs = file_of(first.net);
+    at.net.refusals = refusals;
+    play(at, ends_at_once, kept);
+    CHECK_EQ(at.net.writes, 0);
+    CHECK(file_of(at.net) == file_of(first.net));
+    CHECK_EQ(at.net.told()[0], first.net.told()[0]); // the fingerprint
+  }
+}
+
+TEST_CASE("web server https: whoever writes the file last, what is in it is served") {
+  scene first;
+  play(first, ask_once, kept);
   scene_on<rival> at;
   at.net.theirs = file_of(first.net);
-  play(
-      at,
-      [](scene_on<rival>& on) -> task<void> {
-        on.stop();
-        co_return;
-      },
-      kept);
-  CHECK(file_of(at.net) == file_of(first.net));
-  CHECK_EQ(at.net.told()[0], first.net.told()[0]); // the fingerprint
+  at.net.writes_last = true;
+  play(at, ends_at_once, kept);
+  CHECK_EQ(at.net.writes, 1);
+  CHECK_EQ(at.net.told()[0], first.net.told()[0]);
+  // A server with other names: each has its own certificate then, and theirs is not this one's.
+  scene_on<rival> other;
+  other.net.theirs = file_of(first.net);
+  other.net.writes_last = true;
+  play(other, ends_at_once, kept, web::called{"porch.example"});
+  CHECK(other.net.told()[0] != first.net.told()[0]);
+  CHECK(file_of(other.net) == file_of(first.net));
+}
 
-  scene_on<rival> nowhere;
-  nowhere.net.link_to_nowhere = true;
-  io::cancel_source stop;
-  stop.request_cancel();
-  std::string why;
-  try {
-    net::run(nowhere.net, [&](auto& net) {
-      return web::serve<lamp_api>(net, nowhere.home, kept, stop.token());
-    });
-  } catch (const io_failure& e) {
-    why = e.what();
-  }
-  CHECK(has(why, "cannot be written"));
+TEST_CASE("web server https: who never gives the file's lock back keeps no server from starting") {
+  scene_on<rival> at;
+  at.net.gives_lock_then = false;
+  const auto before = at.net.loop().now();
+  play(at, ends_at_once, kept);
+  CHECK_EQ(at.net.writes, 1);
+  CHECK(!file_of(at.net).empty());
+  const auto waited = at.ended - before;
+  CHECK(waited >= 1900_ms);
+  CHECK(waited <= 3_s);
+  // A good file needs no lock.
+  const int asked = at.net.asked;
+  play(at, ends_at_once, kept);
+  CHECK_EQ(at.net.asked, asked);
+  CHECK_EQ(at.net.told()[0], at.net.told()[2]);
 }
 
 TEST_CASE("web server https: a client trusts the fingerprint as the server printed it") {
@@ -252,8 +286,9 @@ TEST_CASE("web server https: its names are localhost, the loopback addresses and
 
 TEST_CASE("web server https: a name that no certificate can have, or too many, is said") {
   scene at;
-  CHECK(has(why_not(at, web::https{}, web::called{"porch example"}),
-            "neither a host name nor an address"));
+  for (const char* no_name : {"porch example", "[", "]", "-", "a..b", "x:y:z", "[10.0.0.7]"})
+    CHECK(
+        has(why_not(at, web::https{}, web::called{no_name}), "neither a host name nor an address"));
   const std::string longest(63, 'a');
   const std::string name = longest + "." + longest + "." + longest + ".example";
   CHECK_EQ(why_not(at, kept, web::called{name, name, name, name, name, name}),

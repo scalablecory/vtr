@@ -325,10 +325,7 @@ TEST_CASE("network-testing: a file with a secret is kept, cut to the room, and r
   const auto cut = net.read_secret("house.key", std::span(room).first(2));
   REQUIRE(cut.has_value());
   CHECK_EQ(cut->size, 2u);
-  CHECK(!net.write_new_secret("house.key", {})); // which takes nobody's place
-  CHECK_EQ(net.read_secret("house.key", room)->size, 6u);
-  CHECK(net.write_new_secret("other.key", std::as_bytes(std::span(key))));
-  CHECK_EQ(net.read_secret("other.key", room)->size, 6u);
+  CHECK(net.lock_secret("house.key").has_value());
 
   net.files()["house.key"].others_can_read = true;
   CHECK(net.read_secret("house.key", room)->others_can_read);

@@ -78,9 +78,10 @@ struct times {
 };
 
 // Names under which people reach the server, beside `localhost`: web::called{"house.example"}.
-// Host names and addresses, without `http://` and without a port. A server that is for this
-// machine alone answers to them too, and pages of websites with these names may change things
-// here (vtr/web/serve.hpp, "Who reaches it").
+// Host names and addresses, without `http://` and without a port; an IPv6 address with or without
+// its brackets. A server that is for this machine alone answers to them too, and pages of websites
+// with these names, at any port, may change things here (vtr/web/serve.hpp, "Who reaches it").
+// With web::https a name has no underscore: no certificate can have one.
 // It copies the texts, each into a block of the default pool, which the server keeps to its end.
 // Throws: out_of_space.
 template <std::size_t N>

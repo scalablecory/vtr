@@ -1,10 +1,14 @@
 // system_network's file for a secret: who can read it, that it is replaced whole, and what is
 // said when it cannot be read or written.
+#include <atomic>
 #include <cstddef>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
 #include <vtr/net/system_network.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -109,20 +113,46 @@ TEST_CASE("net windows secret file: written, read and replaced, for its user alo
     CHECK(rule.find(all) == std::wstring::npos);
 }
 
-TEST_CASE("net windows secret file: a new one takes nobody's place") {
+TEST_CASE("net windows secret file: threads that write it at once each write it whole") {
   const directory at;
   const std::string path = at / "house.key";
-  CHECK(system_network::write_new_secret(path, bytes_of("first")));
-  CHECK_EQ(read(path), "first");
-  CHECK(!system_network::write_new_secret(path, bytes_of("second")));
-  CHECK_EQ(read(path), "first");
+  std::atomic<int> failed = 0, torn = 0;
+  {
+    std::vector<std::jthread> writers;
+    for (const char each : {'a', 'b', 'c', 'd'})
+      writers.emplace_back([&, each] {
+        const std::string text(50, each);
+        for (int i = 0; i < 25; ++i) {
+          failed +=
+              failure_of([&] { system_network::write_secret(path, bytes_of(text)); }) != "none";
+          const std::string found = read(path);
+          torn += found.size() != text.size() || found.find_first_not_of(found[0]) != found.npos;
+        }
+      });
+  }
+  CHECK_EQ(failed.load(), 0);
+  CHECK_EQ(torn.load(), 0);
   CHECK_EQ(at.files(), 1u);
-  // Where the directory is missing there is no file, and none can be made.
+}
+
+TEST_CASE("net windows secret file: one at a time has the lock") {
+  const directory at;
+  const std::string path = at / "house.key";
+  {
+    auto first = system_network::lock_secret(path);
+    REQUIRE(first.has_value());
+    CHECK(!system_network::lock_secret(path).has_value());
+    CHECK(system_network::lock_secret(at / "other.key").has_value());
+    const auto moved = std::move(*first);
+    first.reset();
+    CHECK(!system_network::lock_secret(path).has_value());
+    system_network::write_secret(path, bytes_of("x")); // which asks for none
+  }
+  CHECK_EQ(at.files(), 1u); // its own file has gone with it
+  CHECK(system_network::lock_secret(path).has_value());
+  // It is no hindrance where there is no such directory.
   CHECK_EQ(read(at / "nowhere/a.key"), "none");
-  CHECK_EQ(failure_of([&] {
-             (void)system_network::write_new_secret(at / "nowhere/a.key", bytes_of("x"));
-           }),
-           "cannot write");
+  CHECK(system_network::lock_secret(at / "nowhere/a.key").has_value());
 }
 
 TEST_CASE("net windows secret file: what cannot be read or written is said") {

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/web/detail/called.hpp>
 
 namespace vtr::web::detail {
 
@@ -18,13 +19,6 @@ constexpr refusal from_another_site{
     403, "A page of another website sent this request, and only this server's own pages may\n"
          "change something here. Its program can allow that website's name, with web::called.\n"};
 constexpr refusal too_many{503, "Too many requests at the same time.\n"};
-
-constexpr char lower(char c) noexcept {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
-constexpr bool same_name(std::string_view a, std::string_view b) noexcept {
-  return std::ranges::equal(a, b, {}, lower, lower);
-}
 
 // The host of a Host field, without its port and a dot at its end.
 std::string_view host_of(std::string_view field) noexcept {
@@ -44,22 +38,23 @@ bool is_address(std::string_view host) noexcept {
 }
 
 bool is_called(std::string_view host, const serving& all) noexcept {
-  return std::ranges::any_of(all.names,
-                             [&](std::string_view name) { return same_name(host, name); });
+  return all.is_among != nullptr && all.is_among(all.names, host);
 }
-// Whether a page of this origin may change something here. `asked` is the request's own host.
+// Whether a page of this origin may change something here. `asked` is the request's Host field.
 // For this machine alone: its own pages, at whatever port. An address says so only if it is a
 // loopback one: others have pages too. For everybody: the pages that came from here, under the
-// name or address that this request has too.
+// name or address and the port that this request has too. Another port of this host can be
+// another's website; a browser leaves out the usual port of a scheme in both fields.
 bool allows_origin(std::string_view origin, std::string_view asked, const serving& all) noexcept {
   const std::size_t scheme = origin.find("://");
   if (scheme == std::string_view::npos)
     return false; // "null": a page that hides where it comes from
-  const std::string_view host = host_of(origin.substr(scheme + 3));
+  const std::string_view place = origin.substr(scheme + 3);
+  const std::string_view host = host_of(place);
   if (is_called(host, all))
     return true;
   if (all.for_everybody)
-    return !host.empty() && same_name(host, asked);
+    return !host.empty() && same_name(place, asked);
   return same_name(host, "localhost") || host == "[::1]" ||
          (host.starts_with("127.") && is_address(host));
 }
@@ -118,7 +113,7 @@ const refusal* visit::refuses(const http::request_head& head) const noexcept {
   // page's origin then (RFC 6454 7), but for a GET.
   const std::string_view origin = head.find("Origin");
   if (!origin.empty() && head.method != "GET" && head.method != "HEAD" &&
-      !allows_origin(origin, host, *all))
+      !allows_origin(origin, head.host, *all))
     return &from_another_site;
   return all->running < all->most_requests ? nullptr : &too_many;
 }
@@ -224,21 +219,6 @@ line waiting_line(unsigned running) noexcept {
       << (running == 1 ? " handler goes on after its request was stopped"
                        : " handlers go on after their requests were stopped");
   return out;
-}
-
-void check_names(std::span<const std::string_view> names) {
-  for (const std::string_view name : names) {
-    // One colon is a port, or a scheme's; an IPv6 address has two at least.
-    const auto colons = std::ranges::count(name, ':');
-    const bool good = !name.empty() && !name.ends_with('.') && colons != 1 &&
-                      std::ranges::all_of(name, [](char c) {
-                        const char low = lower(c);
-                        return (low >= 'a' && low <= 'z') || (c >= '0' && c <= '9') ||
-                               std::string_view("-._:[]").contains(c);
-                      });
-    if (!good)
-      raise<invalid_argument>(serve_error::no_name);
-  }
 }
 
 void raise_no_listener(const failure& below, std::uint16_t port) {

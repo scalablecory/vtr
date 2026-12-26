@@ -114,7 +114,11 @@ public:
   [[nodiscard]] std::optional<secret_file> read_secret(std::string_view path,
                                                        std::span<std::byte> out);
   void write_secret(std::string_view path, std::span<const std::byte> bytes);
-  [[nodiscard]] bool write_new_secret(std::string_view path, std::span<const std::byte> bytes);
+  // Nobody else writes here, so there is always one, and it keeps nobody out.
+  struct secret_lock {};
+  [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view /*path*/) noexcept {
+    return secret_lock{};
+  }
 
   // --- what the test says -------------------------------------------------------------------
 

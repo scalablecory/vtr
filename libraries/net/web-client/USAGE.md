@@ -194,7 +194,8 @@ ours.key:1: this is a private key, and a certificate was wanted: keep the key to
 that turns the check off. For a device that made its own certificate, without an
 authority, `.exactly` takes that one certificate in place of the authorities, or its
 SHA-256 fingerprint as the device shows it, `AB:CD:...` with all 32 pairs. It holds for
-every address that the client is asked for.
+every address that the client is asked for, and one with `http://` is refused, since a
+server shows no certificate there.
 
 A resolver of your own is one argument more, `web::client web(net, names, {...})`: any of
 [`dns`](../dns/USAGE.md). `request("DELETE", address, "")` sends other methods.

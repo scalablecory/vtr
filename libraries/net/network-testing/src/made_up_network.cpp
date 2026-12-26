@@ -262,12 +262,6 @@ void made_up_network::write_secret(std::string_view path, std::span<const std::b
           .others_can_read = state_->disk_without_rights,
           .others_can_write = state_->disk_without_rights};
 }
-bool made_up_network::write_new_secret(std::string_view path, std::span<const std::byte> bytes) {
-  if (state_->files.contains(path))
-    return false;
-  write_secret(path, bytes);
-  return true;
-}
 void made_up_network::disk_without_rights() noexcept { state_->disk_without_rights = true; }
 
 void made_up_network::add_host(std::string_view name) { (void)state_->add(name); }

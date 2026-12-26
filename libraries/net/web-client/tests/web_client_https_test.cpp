@@ -101,6 +101,29 @@ TEST_CASE("web client: the one certificate that it is told is accepted, and no o
            "authentication_failure: its certificate is not the one that is expected of it");
 }
 
+TEST_CASE("web client: one that is told a certificate asks nobody over http") {
+  world w;
+  const auto theirs = w.theirs.who().chain;
+  w.exactly = theirs[0];
+  constexpr std::string_view refused =
+      "invalid_argument: over http:// a server shows no certificate, and this client accepts one "
+      "alone: ask by https://";
+  CHECK_EQ(w.ask_for("/"), refused);
+  CHECK(w.asked.empty());
+  CHECK(w.heard.empty());
+  // A redirect that leads there is not followed.
+  CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {
+    on.answer = [to = on.at("/to", "server.test")](const std::string&) { return moved(302, to); };
+    on.address = on.secure_at("/from");
+    return world::ask(on, web);
+  }),
+           "protocol_failure: it redirects from https to http, which is not followed");
+  CHECK_EQ(w.heard.size(), 1u);
+  w.exactly = {};
+  w.answer = [](const std::string&) { return ok("hello"); };
+  CHECK_EQ(w.ask_for("/"), "200 OK: hello");
+}
+
 TEST_CASE("web client: https to a door that speaks http, and an answer that is cut off") {
   world w;
   CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {

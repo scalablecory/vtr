@@ -1,5 +1,9 @@
 // web::serve on this system's sockets, with web::client as its client. On 127.0.0.1, at a port
 // that is free.
+#include <array>
+#include <barrier>
+#include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -7,12 +11,15 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/serve.hpp>
+#include <vtr/x509-crypto/own_certificate.hpp>
 
 using namespace vtr;
 using net::system_network;
@@ -98,6 +105,59 @@ TEST_CASE("web server: over https with its key in a file, which the next start f
   net::run([&](auto& net) { return serve_in_secret(net, seen, path); });
   CHECK(certificate_in(path) == first);
   CHECK_EQ(seen.asked, 2);
+  std::filesystem::remove_all(directory);
+}
+
+namespace {
+// What a server that starts with this file and name says of its certificate, or why it does not.
+std::string starts(const std::string& path, const std::string& name) {
+  std::string said;
+  counter seen;
+  io::cancel_source stop;
+  stop.request_cancel();
+  try {
+    net::run([&](auto& net) {
+      return web::serve<api>(net, seen, web::port{0}, stop.token(), web::called{name},
+                             web::https{.credentials = web::kept_in(path)},
+                             web::tells{[&said](std::string_view line) noexcept {
+                               if (line.contains("SHA-256"))
+                                 said = line.substr(line.find("SHA-256") + 8);
+                             }});
+    });
+  } catch (const std::exception& e) {
+    said = e.what();
+  }
+  return said;
+}
+} // namespace
+
+TEST_CASE("web server: servers in threads that start at once with one file have one certificate") {
+  const auto directory = std::filesystem::temp_directory_path() /
+                         ("vtr-web-server-" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directory(directory);
+  const std::string path = (directory / "house.key").string();
+  // The first round finds no file, and each one behind it a file for another name.
+  for (int round = 0; round < 25; ++round) {
+    const std::string name = "house" + std::to_string(round) + ".example";
+    std::array<std::string, 4> said;
+    std::barrier together(static_cast<std::ptrdiff_t>(said.size()));
+    {
+      std::vector<std::jthread> servers;
+      for (std::string& one : said)
+        servers.emplace_back([&] {
+          together.arrive_and_wait();
+          one = starts(path, name);
+        });
+    }
+    const std::string file = certificate_in(path);
+    const x509_crypto::fingerprint kept(std::as_bytes(std::span(file)));
+    for (const std::string& one : said)
+      CHECK_EQ(one, kept.view());
+  }
+  std::size_t files = 0;
+  for ([[maybe_unused]] const auto& each : std::filesystem::directory_iterator(directory))
+    ++files;
+  CHECK_EQ(files, 1u);
   std::filesystem::remove_all(directory);
 }
 

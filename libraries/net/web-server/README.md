@@ -51,6 +51,8 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
   connections, whom it refuses, its lines.
+- `include/vtr/web/detail/called.hpp`, `src/called.cpp`: what `web::called` takes, and
+  which hosts it means.
 - `include/vtr/web/detail/own_text.hpp`, `src/own_text.cpp`: a text that an option keeps.
 
 ## Ownership, cancellation, allocation
@@ -118,8 +120,12 @@ the ones after that are closed.
   it, so it answers, and takes changes from it too. With `web::https` the browser stops at
   the certificate; else what only some may see needs a password of the program's.
 - **A page behind another name is another website's.** Where a server in front changes the
-  Host, or a page is opened by one name and asks another, its PUT, POST and DELETE are
-  refused until `web::called` has the name of the page.
+  Host or its port, or a page is opened by one name and asks another, its PUT, POST and
+  DELETE are refused until `web::called` has the name of the page.
+- **Some other pages of the same machine may change things too.** Without
+  `web::from_everywhere` that is every page of this machine, at any port. With it, it is a
+  page of the same host and port; one over `http` and one over `https`, each at its usual
+  port, are not told apart. A name in `web::called` is allowed at any port.
 - **One client can take every place.** There is no limit on connections unless
   `web::limits` sets one; then the program's descriptors are the limit, and a client that
   says nothing holds one for 30 s (`times::silence`).
@@ -127,7 +133,12 @@ the ones after that are closed.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, and the server warns when others can read or change it, or own it. On Windows it
   is made for the user, the system and administrators, and the server does not look again.
-
+- **Where files have no locks, a certificate can be lost.** Servers that start at the same
+  moment with one key file agree on what is in it, since one at a time makes it. On a file
+  system without locks, such as NFS, or when another program holds the lock for over 2
+  seconds, each may write the file once, and one that was not the last serves a
+  certificate that no file has: at its next start browsers ask again. No start waits
+  longer.
 ## Not supported
 
 - HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
@@ -138,22 +149,22 @@ the ones after that are closed.
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (20 cases), on a network that the test makes up: who is served, names
-  that only point here, pages of other websites, each limit, failures, lines, a machine
-  without other programs, one without descriptors for a while.
+- `web_server_test` (22 cases), on a network that the test makes up: who is served, names
+  that only point here, pages of other websites and ports, each limit, failures, lines, a
+  machine without other programs, one without descriptors for a while.
 - `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, and by both ways at once.
-- `web_server_https_test` (20 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (22 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
-  others, made by two at once; what stays of the key on the stack (19 cases where that
+  others, made by two at once; what stays of the key on the stack (21 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
 - `web_server_refused_1` to `web_server_refused_6`: an object that no handler takes, and
   an option that is there twice, do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on; no page for a buffer or for a secure
   connection; no memory to begin.
-- `web_server_system_test` (2 cases): the system's sockets and files, with `web-client`,
-  over http and https.
+- `web_server_system_test` (3 cases): the system's sockets and files, with `web-client`,
+  over http and https; four servers in threads that start at once with one file.
 - `porch_lamp_runs`, `porch_lamp_https_runs`, `kettle_runs`, asked by curl;
   `porch_lamp_test_runs`.
 - `web_server_plain_footprint`: without `web::https` nothing of TLS or certificates is

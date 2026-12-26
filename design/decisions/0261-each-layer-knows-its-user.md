@@ -432,8 +432,17 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
   rebinding), and a change that another website's page asks for with 403. `web::called`
   allows a name. With `from_everywhere` every name is answered, since the server cannot
   know its own; the alternative, 421 there too, would refuse a phone that uses a name that
-  nobody listed. A change is taken from a page whose origin has the request's own Host, or
-  a name in `web::called`, and refused from every other.
+  nobody listed. A change is taken from a page whose origin has the request's own Host,
+  port included, or a name in `web::called` at any port, and refused from every other. The
+  scheme is not compared: behind a server that ends TLS the page is `https` and the
+  request is not.
+- **Servers that share a key file** make it one at a time, under a lock of the system
+  (`flock` on the directory, on Windows a file that nobody else can open), and serve what
+  is in it then. The wait for the lock ends after 2 s: a start never waits without a
+  bound, and a file system without locks stops none. The price is a certificate that is in
+  no file, when two write at once there. An unnamed file (`O_TMPFILE`) would leave nothing
+  after a kill, but `linkat` cannot replace a file, so it would be a second way beside the
+  rename.
 - **The end** has a time, 5 s (`times::last_answers`); what is open then is cut off. A
   handler that ignores its token is waited for, with a line that says so, and a second
   Ctrl-C ends the program. The alternative, to return without it, would leave it running

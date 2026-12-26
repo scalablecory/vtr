@@ -13,7 +13,8 @@ enum class error : std::uint8_t {
   bad_address,
   bad_method,
   bad_field,
-  request_too_large, // its address and fields are over 8 KiB
+  request_too_large,     // its address and fields are over 8 KiB
+  exactly_without_https, // a client with `exactly` was asked for an http address
   // The way there.
   no_such_name,
   local_name, // one under .local, which nobody here answers
@@ -50,7 +51,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 33> errors_of(error) noexcept {
+constexpr error_list<error, 34> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -59,6 +60,8 @@ constexpr error_list<error, 33> errors_of(error) noexcept {
            {bad_field, "a field of the request has a name or a value that cannot be sent, or is "
                        "the client's own to write"},
            {request_too_large, "the address and the fields of the request are over 8 KiB"},
+           {exactly_without_https, "over http:// a server shows no certificate, and this client "
+                                   "accepts one alone: ask by https://"},
            {no_such_name, "there is no such name"},
            {local_name, "names under .local are found on the local network, by mDNS, which was "
                         "not asked"},
@@ -100,6 +103,7 @@ constexpr errc to_errc(error code) noexcept {
   case bad_method:
   case bad_field:
   case request_too_large:
+  case exactly_without_https:
     return errc::invalid_argument;
   case no_such_name:
   case local_name:

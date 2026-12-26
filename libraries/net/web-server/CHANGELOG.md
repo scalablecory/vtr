@@ -20,5 +20,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazard (README): A GET that changes something can be sent by any website.
 - Known hazard (README): A website can read a server for everybody by a name of its own.
 - Known hazard (README): A page behind another name is another website's.
+- Known hazard (README): Some other pages of the same machine may change things too.
+- Known hazard (README): Where files have no locks, a certificate can be lost.
 - Known hazard (README): One client can take every place.
 - Known hazard (README): A handler that computes holds up everybody.

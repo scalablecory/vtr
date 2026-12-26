@@ -1,5 +1,6 @@
 // The file that a system_network keeps a secret in. In a file of its own, so that a program that
 // keeps none links nothing of it.
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdio>
@@ -8,10 +9,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vtr/core/failure.hpp>
 #include <vtr/net/system_network.hpp>
+#include <vtr/random/system.hpp>
 
 namespace vtr::net {
 
@@ -41,61 +44,49 @@ bool write_all(int file, std::span<const std::byte> bytes) noexcept {
   return true;
 }
 
-// Makes `path` anew, which must not be there, for its user alone, and has it on the disk.
-bool write_new(const std::string& path, std::span<const std::byte> bytes) noexcept {
-  const opened file(::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
-                           S_IRUSR | S_IWUSR));
-  return file.number >= 0 && write_all(file.number, bytes) && ::fsync(file.number) == 0;
+// The directory that the file is in, open; negative when it cannot be opened.
+int directory_of(std::string_view path) {
+  const std::size_t slash = path.rfind('/');
+  const std::string directory(slash == std::string_view::npos ? "." : path.substr(0, slash + 1));
+  return ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 }
 
-// Gives the file `made` the name `to`, if nothing has it. Zero, or why not (EEXIST).
-int name_if_free(const std::string& made, const std::string& to) noexcept {
-  if (::renameat2(AT_FDCWD, made.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0)
-    return 0;
-  if (errno != EINVAL && errno != ENOSYS)
-    return errno;
-  // A file system that knows no such rename, as NFS, has hard links.
-  if (::link(made.c_str(), to.c_str()) == 0) {
-    (void)::unlink(made.c_str());
-    return 0;
+// Makes a file beside `path` for its user alone, open for writing, and puts its name into `made`.
+// The name is drawn: nobody else writes there, in this process or another. Negative when there
+// is none.
+int open_beside(std::string_view path, std::string& made) {
+  random::system_source chance;
+  for (int tries = 0; tries < 8; ++tries) {
+    std::array<std::byte, 8> drawn;
+    if (!chance.fill(drawn))
+      return -1;
+    made = std::string(path) + ".";
+    for (const std::byte one : drawn) {
+      made += "0123456789abcdef"[std::to_integer<unsigned>(one >> 4)];
+      made += "0123456789abcdef"[std::to_integer<unsigned>(one & std::byte{15})];
+    }
+    made += ".new";
+    const int file = ::open(made.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+                            S_IRUSR | S_IWUSR);
+    if (file >= 0 || errno != EEXIST)
+      return file;
   }
-  if (errno != EPERM && errno != EOPNOTSUPP && errno != ENOSYS)
-    return errno;
-  // One that knows neither: a look first, which two programs can take at the same moment.
-  struct ::stat there{};
-  if (::lstat(to.c_str(), &there) == 0)
-    return EEXIST;
-  return std::rename(made.c_str(), to.c_str()) == 0 ? 0 : EIO;
-}
-
-// Writes the file whole, in the place of an old one if it `replaces`. False when it does not and
-// there is one. Throws: cannot_write.
-bool write_whole(std::string_view path, std::span<const std::byte> bytes, bool replaces) {
-  const std::string to(path);
-  // Beside it, and with this process's number: two programs do not write into one file.
-  const std::string made = to + "." + std::to_string(::getpid()) + ".new";
-  (void)::unlink(made.c_str()); // of an earlier process with this number, which was ended
-  int failed = write_new(made, bytes) ? 0 : EIO;
-  if (failed == 0 && replaces)
-    failed = std::rename(made.c_str(), to.c_str());
-  else if (failed == 0)
-    failed = name_if_free(made, to);
-  if (failed != 0)
-    (void)::unlink(made.c_str());
-  if (failed == EEXIST)
-    return false;
-  if (failed != 0)
-    raise<io_failure>(secret_file_error::cannot_write);
-  // The name is on the disk when its directory is. Some file systems have no such call.
-  const std::size_t slash = to.rfind('/');
-  const std::string directory = slash == std::string::npos ? "." : to.substr(0, slash + 1);
-  const opened place(::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-  if (place.number >= 0)
-    (void)::fsync(place.number);
-  return true;
+  return -1;
 }
 
 } // namespace
+
+system_network::secret_lock::~secret_lock() {
+  if (directory_ >= 0)
+    (void)::close(directory_); // which lets it go
+}
+std::optional<system_network::secret_lock> system_network::lock_secret(std::string_view path) {
+  secret_lock lock(directory_of(path));
+  if (lock.directory_ >= 0 && ::flock(lock.directory_, LOCK_EX | LOCK_NB) != 0 &&
+      errno == EWOULDBLOCK)
+    return std::nullopt;
+  return lock; // which holds nothing where the file system knows no such locks
+}
 
 std::optional<secret_file> system_network::read_secret(std::string_view path,
                                                        std::span<std::byte> out) {
@@ -125,10 +116,22 @@ std::optional<secret_file> system_network::read_secret(std::string_view path,
 }
 
 void system_network::write_secret(std::string_view path, std::span<const std::byte> bytes) {
-  (void)write_whole(path, bytes, true);
-}
-bool system_network::write_new_secret(std::string_view path, std::span<const std::byte> bytes) {
-  return write_whole(path, bytes, false);
+  std::string made;
+  bool good = false;
+  {
+    const opened file(open_beside(path, made));
+    if (file.number < 0)
+      raise<io_failure>(secret_file_error::cannot_write);
+    good = write_all(file.number, bytes) && ::fsync(file.number) == 0;
+  }
+  if (!good || std::rename(made.c_str(), std::string(path).c_str()) != 0) {
+    (void)::unlink(made.c_str());
+    raise<io_failure>(secret_file_error::cannot_write);
+  }
+  // The name is on the disk when its directory is. Some file systems have no such call.
+  const opened place(directory_of(path));
+  if (place.number >= 0)
+    (void)::fsync(place.number);
 }
 
 } // namespace vtr::net

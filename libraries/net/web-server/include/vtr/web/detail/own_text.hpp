@@ -16,11 +16,7 @@ public:
   own_text(const own_text& other) : own_text(other.view()) {}
   own_text(own_text&& other) noexcept
       : bytes_(std::exchange(other.bytes_, nullptr)), size_(std::exchange(other.size_, 0)) {}
-  own_text& operator=(own_text other) noexcept {
-    std::swap(bytes_, other.bytes_);
-    std::swap(size_, other.size_);
-    return *this;
-  }
+  own_text& operator=(const own_text&) = delete; // an option is made where it is used
   ~own_text();
 
   [[nodiscard]] std::string_view view() const noexcept { return {bytes_, size_}; }

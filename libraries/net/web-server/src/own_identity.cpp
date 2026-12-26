@@ -7,6 +7,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/web/detail/called.hpp>
 #include <vtr/web/https_error.hpp>
 #include <vtr/x509-crypto/own_certificate.hpp>
 #include <vtr/x509/certificate.hpp>
@@ -33,15 +34,6 @@ std::array<std::byte, 32> digest_of(std::span<const std::string_view> names) noe
     all.update(std::as_bytes(std::span(name)));
   }
   return all.finish();
-}
-
-// An address as people write it, an IPv6 one with or without its brackets.
-std::optional<io::ipv6_address> address_in(std::string_view name) noexcept {
-  if (name.starts_with('[') && name.ends_with(']'))
-    name = name.substr(1, name.size() - 2);
-  if (const auto v4 = io::parse_ipv4(name))
-    return io::ipv6_address::mapped(*v4);
-  return io::parse_ipv6(name);
 }
 
 } // namespace
