@@ -10,6 +10,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - An ECM device, a stick, a disk, a keyboard or a hub destroyed while a request of it runs
   panics too, and so does a keyboard while `run()` waits for its next read, and a hub
   while a port's reset or enumeration waits. A hub is `busy()` for all of that time.
+  Usage guide unchanged: its programs keep both until the coroutines have ended.
 - A hub that is watched holds one frame less: that of the start, which had ended, stayed
   until the watch did.
   Usage guide unchanged: no call of it changes.
