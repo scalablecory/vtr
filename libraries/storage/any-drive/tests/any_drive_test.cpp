@@ -416,6 +416,7 @@ TEST_CASE("the size of the partition decides the kind, and that of the disk when
     CHECK(r.on.is_open());
     REQUIRE(r.run(r.on.close()).ok());
     CHECK(on_exfat(one, ours) == "");
+    CHECK(partition::volume_in(one.written.at(0)) == partition::contents::exfat); // no table
   }
 }
 

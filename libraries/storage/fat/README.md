@@ -365,8 +365,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
-- `fat_rename_test` (12 cases): points 11 and 12, with a cut at each write of six renames
-  and of `create()` and the sector torn; and a removal cut in the same way.
+- `fat_rename_test` (13 cases): points 11 and 12, with a cut at each write of six renames,
+  of `create()` and of `mkdir()` and the sector torn; and a removal cut in the same way.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
 - `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a

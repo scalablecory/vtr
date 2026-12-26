@@ -266,7 +266,7 @@ TEST_CASE("fat: create() makes an empty file, and refuses a name that is taken o
 
 // open() can leave the short part of its entry alone, a file called ANEWNA~1.TXT, or a torn part
 // of the long name that is read as a short one. The longest name has 21 slots for that.
-TEST_CASE("fat: a file that create() makes has its whole name after a power cut, or is not there") {
+static void expect_whole_names(bool directories) {
   const auto start = image(small, "/A.TXT", false);
   const std::string longest = "/" + std::string(255, 'n');
   for (const std::string& name :
@@ -276,7 +276,11 @@ TEST_CASE("fat: a file that create() makes has its whole name after a power cut,
         start, tear_shape::any, 300u,
         [&](disk& d) {
           fs f(d);
-          if (f.mount() && wait(d.dev, f.vol.create(name)))
+          if (!f.mount())
+            return;
+          if (directories)
+            (void)(f.mkdir(name) && f.sync());
+          else if (wait(d.dev, f.vol.create(name)))
             if (auto h = f.open(name))
               (void)(f.write(*h, 0, body) && f.sync());
         },
@@ -290,10 +294,18 @@ TEST_CASE("fat: a file that create() makes has its whole name after a power cut,
           }
           ++(found ? there : gone);
         });
-    std::printf("%.30s: %d cuts: %d with the file, %d without\n", name.c_str(), cuts, there, gone);
+    std::printf("%.30s: %d cuts: %d with it, %d without\n", name.c_str(), cuts, there, gone);
     CHECK_EQ(renamed, 0);
     CHECK(there > 0 && gone > 0);
   }
+}
+
+TEST_CASE("fat: a file that create() makes has its whole name after a power cut, or is not there") {
+  expect_whole_names(false);
+}
+
+TEST_CASE("fat: a new directory has its whole name after a power cut, or is not there") {
+  expect_whole_names(true);
 }
 
 // A cut at every write: the file has its bytes under the old name, the new one or both, and
