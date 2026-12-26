@@ -28,6 +28,7 @@ class Fixture(unittest.TestCase):
         """(status, output, the builds, the (preset, test) runs) of check.py ARGV; `steps` is
         what ninja's dry run finds: a number, an error, or a list, one for each dry run."""
         builds, runs = [], []
+        self.build_words = []  # what each build was given beside its preset and targets
         steps = steps if isinstance(steps, list) else [steps] * 9
 
         def run_one(args, preset, build_dir, name, command, props):
@@ -42,9 +43,10 @@ class Fixture(unittest.TestCase):
                 patch.object(check, 'refreshed') as self.refreshed, \
                 patch.object(check, 'planned_steps', side_effect=lambda *_: steps.pop(0)), \
                 patch.object(check, 'test_names', side_effect=lambda p: list(self.TESTS[p])), \
+                patch.object(check, 'every_listed_test', return_value=self.TESTS), \
                 patch.object(check, 'find_test', side_effect=lambda p, n: self.TESTS[p].get(n)), \
-                patch.object(check, 'build',
-                             side_effect=lambda p, t, *_: builds.append((p, t)) or True), \
+                patch.object(check, 'build', side_effect=lambda p, t, *more: (
+                    builds.append((p, t)), self.build_words.append(more)) != ()), \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \
                 patch.object(check, 'run_one_test', side_effect=run_one), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -152,8 +154,27 @@ class Presets(Fixture):
     def test_a_test_no_preset_registers_fails(self):
         status, lines, _ = self.lines(['-p', 'p,q', 'app,gone'])
         self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: gone'))
+        status, lines, _ = self.lines(['-p', 'p,q', 'app,fail'])
+        self.assertEqual(status, 1)
+        self.assertIn("[FAIL] no ctest test named 'fail' in p, q; similar: fails", lines)
+        # It is said beside the failure of another one too.
+        status, lines, _ = self.lines(['-p', 'p,q', 'fails,gone'])
+        self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: gone'))
         status, lines, _ = self.lines(['-p', 'p,q', '--like', 'gone'])
         self.assertEqual((status, lines[-1]), (1, '[FAIL] on none of p, q: any test asked for'))
+
+    def test_a_test_that_only_a_preset_not_asked_for_has_is_named(self):
+        status, lines, runs = self.lines(['-p', 'p,q', 'app,r_only'])
+        self.assertEqual((status, lines[-1], len(runs)), (
+            0, '[skip] not run, a test of none of these presets: r_only (of r)', 2))
+        status, lines, runs = self.lines(['-p', 'p,q', 'r_only'])
+        self.assertEqual((status, lines[-1], runs), (1, '[FAIL] on none of p, q: r_only', []))
+
+    def test_keep_going_lists_every_compile_error(self):
+        for words, more in ((['-k'], (True,)), ([], ())):
+            _, _, builds, _ = self.check(['test', '-p', 'p', *words, 'app'])
+            self.assertEqual(builds, [('p', ['app'])])
+            self.assertEqual(self.build_words, [more])
 
     def test_like_may_match_on_one_preset_only(self):
         status, lines, runs = self.lines(['-p', 'p,q', '--like', 'q_o'])

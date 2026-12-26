@@ -43,7 +43,8 @@ line that ends the first section, a link to "In your own program". That is a par
 whose code blocks are whole files, which `index` writes too. So are the root README's, but for
 its `sh` blocks: commands, which no file holds. `check` fails when the index is stale, a guide's
 block is not its example's text or the README's not its file's, one of those two lines is missing,
-or an open phase 12l lists what is no component or one twice.
+a command of the root README names a script, host, test or component that is not there, or an open
+phase 12l lists what is no component or one twice.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.
@@ -68,6 +69,7 @@ import check_release  # noqa: E402
 import cmake_tests  # noqa: E402
 import generated_block  # noqa: E402
 import readme_checks  # noqa: E402
+import usage_commands  # noqa: E402
 import usage_guide as guide  # noqa: E402
 import usage_numbers  # noqa: E402
 import usage_plan as plan  # noqa: E402
@@ -396,7 +398,8 @@ def cmd_numbers(root, dirs, names, out=print):
     return 0
 
 
-def cmd_check(root, dirs, out=print):
+def cmd_check(root, dirs, out=print, names=((), ())):
+    """`names`: those of the components and of the tests, for the root README's commands."""
     problems, numbers = [], 0
     try:
         text, new = with_index(root, dirs)
@@ -408,6 +411,7 @@ def cmd_check(root, dirs, out=print):
         text, new = with_readme(root)
         if text != new:
             problems.append('%s: a code block is not its file: run `%s sync`' % (README, TOOL))
+        problems += ['%s: %s' % (README, p) for p in usage_commands.problems(text, root, *names)]
     except (OSError, ValueError) as e:
         problems.append(str(e))
     for name, d, text in guides(root, dirs):
@@ -460,7 +464,8 @@ def main(argv=None):
         print('usage: a preset\'s CMake files could not be read, so its components are '
               'unknown: %s' % (', '.join(sorted(presets.unread)) or 'see cmake_tests.py'))
         return 1
-    return cmd_index(ROOT, dirs) if a.cmd == 'index' else cmd_check(ROOT, dirs)
+    return cmd_index(ROOT, dirs) if a.cmd == 'index' else cmd_check(
+        ROOT, dirs, names=(presets.components, presets.tests))
 
 
 if __name__ == '__main__':

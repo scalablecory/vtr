@@ -253,11 +253,14 @@ class Presets(unittest.TestCase):
              'qemu-aarch64': {'y': 'examples/demo', 'z': 'platforms/twin2'},
              'qemu-aarch64-kernel': {'z': 'platforms/twin/tests'},
              'windows-clang': {'w': 'hal/windows/w'},
-             'wasm': {'p': 'hal/wasm', 'q': 'examples/page'}}
+             'linux-clang': {'y': 'libraries/a/b', 'u': 'hal/wasm', 's': 'examples/site'},
+             'wasm': {'p': 'hal/wasm', 'q': 'examples/page', 'r': 'examples/site',
+                      'y': 'libraries/a/b'}}
 
     def presets(self, cdir, asked=None, tests=None):
-        gate.testing_presets.cache_clear()
-        self.addCleanup(gate.testing_presets.cache_clear)
+        for cached in (gate.testing_presets, gate.registered):
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
         out = io.StringIO()
         with patch.object(gate.cmake_tests, 'test_dirs', side_effect=tests or (
                 lambda p, root: self.TESTS.get(p, {}))), contextlib.redirect_stdout(out):
@@ -272,12 +275,14 @@ class Presets(unittest.TestCase):
         self.assertEqual(self.said, '')
 
     def test_what_runs_in_a_browser_is_tested_in_one(self):
+        # A page's tests are on another preset than those of its scripts: a gate runs both.
         self.assertEqual(self.presets('hal/wasm'), 'linux-gcc,linux-clang,linux-asan,wasm')
+        self.assertEqual(self.presets('examples/site'), 'linux-gcc,linux-clang,linux-asan,wasm')
         self.assertEqual(self.presets('examples/page'), 'wasm')
 
     def test_else_those_that_have_one_and_a_line_says_so(self):
-        # On the images' presets alone: a platform's host tests are not its gate's.
-        self.assertEqual(self.presets('platforms/twin'), 'qemu-aarch64-kernel')
+        # With the script of the image, which runs on the host.
+        self.assertEqual(self.presets('platforms/twin'), 'qemu-aarch64-kernel,linux-gcc')
         self.assertEqual(self.said, 'gate: platforms/twin has no test on kvm-x86_64: its '
                                     'presets are qemu-aarch64-kernel\n')
         self.assertEqual(self.presets('examples/demo'), 'kvm-x86_64,qemu-aarch64')
@@ -590,6 +595,7 @@ class InteropAndSlowest(unittest.TestCase):
                 patch.object(gate, 'changed_since_main', return_value=changed), \
                 patch.object(check.subprocess, 'run', return_value=subprocess.CompletedProcess(
                     [], 0, listing, '')), \
+                patch.object(check.cmake_tests, 'test_dirs', return_value={}), \
                 patch.object(check, 'run', return_value=(0, self.RUN, 0.0)) as run, \
                 patch.object(check, 'build', return_value=True), \
                 contextlib.redirect_stdout(out):
