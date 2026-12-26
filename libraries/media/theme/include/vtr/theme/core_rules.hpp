@@ -1,7 +1,7 @@
 // The library's own part of a theme, as two tables: the rule of each role of role.hpp's
 // `roles`, in the order they are derived, and what must hold between those roles. A program
 // that wants to know why a color is what it is reads them here; an override
-// (recipe::with) takes the place of any row.
+// (recipe::with) takes the place of any row. A third color has two small tables of its own.
 //
 // The contrasts are WCAG 2.2's: 4.5 for text and 3 for outlines and the focus ring (criteria
 // 1.4.3 and 1.4.11), 7 and 4.5 at level::high (1.4.6). The other numbers are this library's
@@ -127,6 +127,29 @@ inline constexpr detail::core_rule core_rules[] = {
     {roles::on_info, ink_on(roles::info)},
     {roles::info_tint, detail::tint_of(roles::info, detail::tint)},
     {roles::info_text, detail::text_of(roles::info, roles::info_tint)},
+};
+
+// The rules of a third color, after the others and only for a recipe that asks for one, which
+// gives `other_partner`. Three strong colors are hard to tell apart: one that was found then
+// steps aside, to the nearest shade that nobody takes for `accent`, `second` or `danger`, when
+// that is not far (detail/derivation.hpp). One that the program gives does not.
+inline constexpr detail::core_rule third_rules[] = {
+    {roles::third, like(roles::other_partner).seen_on(detail::surfaces)},
+    {roles::on_third, ink_on(roles::third)},
+    {roles::third_hover, step(roles::third, roles::on_third, detail::hover)},
+    {roles::third_active, step(roles::third, roles::on_third, detail::active)},
+    {roles::third_tint, detail::tint_of(roles::third, detail::tint)},
+    {roles::third_text, detail::text_of(roles::third, roles::third_tint)},
+};
+// And what must hold of it. How far it is from the others is a remark (check.hpp), as it is of
+// the second.
+inline constexpr requirement third_requirements[] = {
+    contrast(roles::on_third, {roles::third, roles::third_hover, roles::third_active}),
+    contrast(roles::third_text, detail::surfaces),
+    contrast(roles::third_text, roles::third_tint),
+    seen(roles::third, detail::surfaces, detail::invisible),
+    seen(roles::third_hover, detail::surfaces, detail::invisible),
+    seen(roles::third_active, detail::surfaces, detail::invisible),
 };
 
 // What every theme must satisfy, beside the recipe's own requirements. One more is not in the
