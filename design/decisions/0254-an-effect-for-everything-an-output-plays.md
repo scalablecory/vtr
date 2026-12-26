@@ -368,8 +368,9 @@ installation says which it is.
   audio call takes the newest with one atomic exchange, or sees with one load that there
   is none. Neither waits for the other, and the audio call never sees half of a change.
   The chain then glides (20 ms), or settles a filter first (decision 0247 item 13).
-  Turning both knobs costs the audio thread 7.6 µs (`contour`'s README), once a block at
-  most.
+  Turning both knobs costs the audio thread half a microsecond (`contour`'s README), once
+  a block at most. How far the sound is turned down for them (item 10) is computed before,
+  by the thread that calls.
   - The store, the output and the log are Windows' and may take their time or call back,
     so the object calls them without its own lock. Each read of the store takes a number
     when it begins, and one that is older than the newest that counted is dropped.
