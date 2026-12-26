@@ -90,10 +90,10 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 
 ## Verification
 
-- `web_client_test` (25 cases), against a server on the loopback interface: requests as
-  they go out, addresses, methods and fields that are refused, bodies in each framing,
-  limits, each failure and its text, a stop and the time limit at each step, connections
-  that are kept.
+- `web_client_test` (26 cases), against a server on the loopback interface: requests as
+  they go out, that an answer does not outlive its network, addresses, methods and fields
+  that are refused, bodies in each framing, limits, each failure and its text, a stop and
+  the time limit at each step, connections that are kept.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
   another origin.
 - `web_client_https_test` (4 cases): certificates that are refused, a network without

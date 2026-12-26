@@ -33,6 +33,7 @@ class open_answer;
 // from can only be destroyed or assigned to.
 class answer {
 public:
+  using lives_on_network = void; // its body comes over a connection: net::needs_network
   // For web::client, which has the head.
   explicit answer(detail::open_answer* made) noexcept : open_(made) {}
   answer(answer&& other) noexcept : open_(std::exchange(other.open_, nullptr)) {}

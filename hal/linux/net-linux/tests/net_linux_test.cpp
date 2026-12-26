@@ -30,6 +30,14 @@ TEST_CASE("net linux: the system's network passes the suite, over IPv6 and over 
   CHECK(net::testing::passes_suite<system_network>(net::testing::loopback4));
 }
 
+TEST_CASE("net linux: a burst of connects reaches a server of this computer that is busy") {
+  CHECK_EQ(net::run([](auto& net) { return net::testing::burst(net, 300); }), 300);
+}
+
+TEST_CASE("net linux: the unspecified address is this computer") {
+  CHECK(net::run([](auto& net) { return net::testing::unspecified_is_here(net); }));
+}
+
 TEST_CASE("net linux: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());
 }

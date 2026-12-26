@@ -59,14 +59,16 @@ vtr_library(NAME <name> KIND portable [HEADER_ONLY] [DEPS ...] [SOURCES ...])
 vtr_test(NAME <name>_test SOURCES tests/<name>_test.cpp DEPS <name>)
 ```
 
-Dependencies are always component names (`async-io`), never target names; a helper
-adds a missing dependency from its directory (`vtr_require`), so order does not matter.
+Dependencies are always component names (`async-io`), never target names; a helper adds a
+missing dependency from its directory (`vtr_require`), so order does not matter.
 `random-system` in `DEPS` stands for `random-linux` or `random-windows`, whichever is for
 the system that is built for; `vtr::random-system` is its target (decision 0242).
 `x509-system` stands for `x509-linux` or `x509-windows` in the same way, and `net-system`
-for `net-linux` or `net-windows`. What a test runs on Windows with `net-system` in its
-`DEPS` is linked with a guard, which ends it when it would listen on an address that other
-computers reach.
+for `net-linux` or `net-windows`. A test, example or benchmark whose `DEPS` stand on
+`iocp`, however far below, is linked with a guard, which ends it when it would listen on
+an address that other computers reach. `ASKS_NAMES`, an option of `vtr_test`,
+`vtr_benchmark` and `vtr_example`, lets it have the UDP sockets with which name servers
+are asked.
 
 | Function | Arguments | What it does |
 |---|---|---|

@@ -15,7 +15,6 @@ own. `net-linux` has the same names, so a program's source is the same on both.
 - Says why there are no sockets: another program's layer in the place of Windows' own, or
   Windows gives none.
 - Reaches IPv4 addresses on a machine without IPv6.
-- Tells at once when a port of the same computer refuses.
 
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
 `system_time`). In CMake `net-system` stands for it.
@@ -55,10 +54,9 @@ packets.
 
 - **Two networks in one program are two loops.** What is made from one cannot be awaited
   on the other.
-- **A refusal from another computer is slow**, because Windows goes on asking. We expect
-  about two seconds, which is what a refusal took on the loopback interface before
-  `system_network` turned the repeats off there; it is not measured between two computers.
-  Give the connection a limit.
+- **A refusal takes two seconds**, because Windows goes on asking: also from this
+  computer, where it was measured. Between two computers it is not measured. A busy
+  Windows server refuses too, and is reached by asking again. Give the connection a limit.
 - **A good https server can be refused**, as from nobody that is trusted, although a
   browser on the same machine opens it. `authorities()` has only the authorities that
   Windows has loaded so far, and Windows loads others when its own check needs them
@@ -69,18 +67,18 @@ packets.
 ## Not supported
 
 - Listeners and UDP sockets on a machine without IPv6: `listen` and `bind` throw there.
-- The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` is not the
-  peer's.
+- The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` and
+  `local_endpoint()` give no usable address.
 - Link-local IPv6 addresses (`fe80::`) on a machine with several adapters: an endpoint does
   not say which one is meant.
 - Ending the program in order at Ctrl-C.
 
 ## Verification
 
-- `net_windows_test` (6 cases): the contract suite of `network`, over `::1` and over
-  127.0.0.1; that what is written goes at once; the time of day; that a closed port of this
-  computer refuses at once; no IPv6, no sockets and another program's layer (**by injection
-  only**).
+- `net_windows_test` (7 cases): the contract suite of `network`, over `::1` and over
+  127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
+  busy server; the unspecified address; no IPv6, no sockets and another program's layer
+  (**by injection only**). Mutations: `tests/mutations.json`.
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - **Not tested**: a machine with a real layered service provider, or without IPv6; a
   refusal from another computer.

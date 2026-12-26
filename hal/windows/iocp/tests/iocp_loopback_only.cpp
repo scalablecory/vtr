@@ -1,10 +1,12 @@
-// Linked into every Windows program that is run by a test or a person measuring: it ends a
-// program that would let another machine reach it, before Windows is asked. A UDP socket
-// bound, or a TCP socket listening, on any address but loopback opens a port to the network
-// and makes Windows' firewall ask the person at the screen. An outgoing TCP socket may be
-// bound to any address: it accepts nothing. A bind to an address that no machine has goes
-// to Windows, which refuses it. And a UDP socket may be bound to port 0 of any address, as
-// one that asks a name server is.
+// Linked into every Windows program of this tree's tests, examples and benchmarks that stands on
+// iocp (cmake/vtr.cmake, _vtr_guard_network): it ends a program that would let another machine
+// reach it, before Windows is asked. A UDP socket bound, or a TCP socket listening, on any
+// address but loopback opens a port to the network and makes Windows' firewall ask the person at
+// the screen; and the first datagram of a UDP socket that nobody bound binds it to any address.
+// An outgoing TCP socket may be bound to any address: it accepts nothing. A bind to an address
+// that no machine has goes to Windows, which refuses it. Only in a program whose CMake line says
+// ASKS_NAMES may a UDP socket be bound to port 0 of any address, as one that asks a name server
+// is.
 //
 // Winsock's functions are called through import pointers, which the linker takes from here
 // instead of ws2_32's import library; so this sees every call in the program, the library's
@@ -57,7 +59,8 @@ F winsock(const char* name) {
 int binds_to_allow = 0;
 int binds_to_refuse = 0;
 int refusal = 0;
-// The next sockets to refuse, and with what error (refuse_sockets).
+// The sockets to let through first, those to refuse then, and with what error (refuse_sockets).
+int sockets_to_allow = 0;
 int sockets_to_refuse = 0;
 int socket_refusal = 0;
 // Whether this machine is to look like one without IPv6 (without_ipv6).
@@ -66,16 +69,24 @@ bool no_ipv6 = false;
 } // namespace
 
 namespace vtr::iocp::testing {
-bool may_bind_datagrams(const void* address, int size) noexcept { // declared in fixtures.hpp
+#ifdef VTR_TEST_ASKS_NAMES
+constexpr bool asks_names = true;
+#else
+constexpr bool asks_names = false;
+#endif
+// Declared in fixtures.hpp.
+bool may_bind_datagrams(const void* address, int size, bool asks) noexcept {
   const auto* at = static_cast<const ::sockaddr*>(address);
-  return is_loopback(at, size) || is_nobodys(at, size) || is_a_clients(at, size);
+  return is_loopback(at, size) || is_nobodys(at, size) || (asks && is_a_clients(at, size));
 }
 } // namespace vtr::iocp::testing
 
 namespace {
 SOCKET WSAAPI checked_socket(int family, int type, int protocol, LPWSAPROTOCOL_INFOW info,
                              GROUP group, DWORD flags) {
-  if (sockets_to_refuse > 0) {
+  if (sockets_to_allow > 0) {
+    --sockets_to_allow;
+  } else if (sockets_to_refuse > 0) {
     --sockets_to_refuse;
     ::WSASetLastError(socket_refusal);
     return INVALID_SOCKET;
@@ -101,7 +112,8 @@ int WSAAPI checked_bind(SOCKET socket, const ::sockaddr* at, int size) {
   const bool stream =
       ::getsockopt(socket, SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &length) == 0 &&
       type == SOCK_STREAM;
-  if (!stream && !vtr::iocp::testing::may_bind_datagrams(at, size))
+  using namespace vtr::iocp::testing;
+  if (!stream && !may_bind_datagrams(at, size, asks_names))
     vtr::panic("a test bound a datagram socket to an address other than loopback");
   static const auto real = winsock<decltype(&::bind)>("bind");
   return real(socket, at, size);
@@ -116,6 +128,18 @@ int WSAAPI checked_listen(SOCKET socket, int backlog) {
   static const auto real = winsock<decltype(&::listen)>("listen");
   return real(socket, backlog);
 }
+
+int WSAAPI checked_send_to(SOCKET socket, ::WSABUF* buffers, DWORD count, DWORD* sent, DWORD flags,
+                           const ::sockaddr* to, int size, ::WSAOVERLAPPED* overlapped,
+                           LPWSAOVERLAPPED_COMPLETION_ROUTINE done) {
+  ::sockaddr_storage at{};
+  int length = sizeof at;
+  if (::getsockname(socket, reinterpret_cast<::sockaddr*>(&at), &length) != 0 &&
+      ::WSAGetLastError() == WSAEINVAL) // no address yet: Windows would give it every one
+    vtr::panic("a test sent a datagram from a socket that is not bound");
+  static const auto real = winsock<decltype(&::WSASendTo)>("WSASendTo");
+  return real(socket, buffers, count, sent, flags, to, size, overlapped, done);
+}
 } // namespace
 
 namespace vtr::iocp::testing {
@@ -124,8 +148,9 @@ int refuse_binds(int count, int error, int after) noexcept { // declared in fixt
   binds_to_allow = after;
   return std::exchange(binds_to_refuse, count);
 }
-void refuse_sockets(int count, int error) noexcept { // declared in fixtures.hpp
+void refuse_sockets(int count, int error, int after) noexcept { // declared in fixtures.hpp
   socket_refusal = error;
+  sockets_to_allow = after;
   sockets_to_refuse = count;
 }
 void without_ipv6(bool now) noexcept { no_ipv6 = now; } // declared in fixtures.hpp
@@ -139,4 +164,6 @@ extern decltype(&::bind) const vtr_import_bind __asm__("__imp_bind");
 extern decltype(&::listen) const vtr_import_listen __asm__("__imp_listen");
 decltype(&::bind) const vtr_import_bind = &checked_bind;
 decltype(&::listen) const vtr_import_listen = &checked_listen;
+extern decltype(&::WSASendTo) const vtr_import_send_to __asm__("__imp_WSASendTo");
+decltype(&::WSASendTo) const vtr_import_send_to = &checked_send_to;
 }

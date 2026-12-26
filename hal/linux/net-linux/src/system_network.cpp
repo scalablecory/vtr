@@ -68,6 +68,10 @@ system_network::system_network() : has_ipv6_(opens_ipv6()) {
     raise_no_ring(made.error());
 }
 
+system_network::~system_network() {
+  detail::let_go(loop_, ring_, [this] { return ring_.table().in_use() != 0; });
+}
+
 task<io::outcome<uring::tcp6_stream>> system_network::connect(io::ipv6_endpoint to,
                                                               io::cancel_token stop) {
   return has_ipv6_ ? uring::connect(ring_, to, stop, at_once) : connect_ipv4(ring_, to, stop);

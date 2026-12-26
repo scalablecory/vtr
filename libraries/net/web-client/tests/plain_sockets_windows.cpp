@@ -6,7 +6,7 @@
 #include <ws2tcpip.h>
 
 namespace vtr::iocp::testing { // hal/windows/iocp/tests/iocp_loopback_only.cpp
-void refuse_sockets(int count, int error) noexcept;
+void refuse_sockets(int count, int error, int after = 0) noexcept;
 }
 
 namespace fixture {

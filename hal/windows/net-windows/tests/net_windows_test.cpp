@@ -1,6 +1,5 @@
 // This system's network against what every system's has to pass, on the loopback interface,
 // and what only a Windows system does.
-#include <chrono>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -20,7 +19,7 @@ using net::testing::loopback4;
 using net::testing::loopback6;
 
 namespace vtr::iocp::testing { // hal/windows/iocp/tests/iocp_loopback_only.cpp
-void refuse_sockets(int count, int error) noexcept;
+void refuse_sockets(int count, int error, int after = 0) noexcept;
 void without_ipv6(bool now) noexcept;
 } // namespace vtr::iocp::testing
 
@@ -92,23 +91,21 @@ TEST_CASE("net windows: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());
 }
 
-TEST_CASE("net windows: this computer refuses at once, over both families") {
-  system_network net;
-  const auto start = std::chrono::steady_clock::now();
-  for (const io::ipv6_address& at : {loopback6, loopback4}) {
-    const io::ipv6_endpoint nobody = net.listen({at, 0}).local_endpoint();
-    CHECK_EQ(said_by([&] { net::run(net, [&](auto& on) { return connects(on, nobody); }); }),
-             "connection_failure: connection refused");
-  }
-  CHECK(std::chrono::steady_clock::now() - start < std::chrono::milliseconds(400));
+TEST_CASE("net windows: a burst of connects reaches a server of this computer that is busy") {
+  CHECK_EQ(net::run([](auto& net) { return net::testing::burst(net, 300); }), 300);
+}
+
+TEST_CASE("net windows: the unspecified address is this computer") {
+  CHECK(net::run([](auto& net) { return net::testing::unspecified_is_here(net); }));
 }
 
 TEST_CASE("net windows: a machine without IPv6 reaches IPv4 addresses") {
   iocp::testing::without_ipv6(true);
   system_network net;
   CHECK(net::run(net, reaches_ipv4));
-  // An address of IPv6 is not cut to one of IPv4.
-  CHECK_EQ(said_by([&] { net::run(net, [](auto& on) { return connects(on, {loopback6, 9}); }); }),
+  // An address of IPv6 is not cut to one of IPv4: the last four bytes of this one are 127.0.0.1.
+  constexpr auto six = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0x7f00, 1);
+  CHECK_EQ(said_by([&] { net::run(net, [&](auto& on) { return connects(on, {six, 9}); }); }),
            "connection_failure: network unreachable");
   iocp::testing::without_ipv6(false);
 }

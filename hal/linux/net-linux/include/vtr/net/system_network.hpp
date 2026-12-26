@@ -70,6 +70,10 @@ public:
   // Throws: io_failure (left_out, too_old, forbidden) and out_of_space (no_memory), all
   // system_error.
   system_network();
+  // First lets coroutines that nobody counts (vtr::start_detached) end, whose operation is over
+  // or whose stream is closed, for a second at most. One that waits for a time then is a panic;
+  // one that waits on an open stream is ended by the ring, and must not need the loop again.
+  ~system_network();
   system_network(const system_network&) = delete;
   system_network& operator=(const system_network&) = delete;
 
@@ -99,9 +103,9 @@ public:
   void wait(time::instant deadline) noexcept { ring_.wait(deadline); }
 
 private:
-  uring::ring ring_;
   uring::monotonic_clock clock_;
   exec::executor loop_{clock_};
+  uring::ring ring_; // after the loop, so that it goes before: it resumes who still waits on it
   [[no_unique_address]] random::system_source chance_;
   [[no_unique_address]] system_time time_;
   bool has_ipv6_; // found out once, when it is made

@@ -115,9 +115,19 @@ ipv4_endpoint nobody(port& p) {
 
 namespace {
 template <class E>
-bool lets_bind(const E& at) {
+bool lets_bind(const E& at, bool asks_names) {
   const iocp::socket_address native = iocp::to_native(at);
-  return may_bind_datagrams(native.bytes.data(), native.size);
+  return may_bind_datagrams(native.bytes.data(), native.size, asks_names);
+}
+int send_to_loopback(SOCKET from) {
+  const iocp::socket_address to =
+      iocp::to_native(ipv4_endpoint(loopback<ipv4_endpoint>().address(), 9));
+  char letter = 'x';
+  ::WSABUF buffer{1, &letter};
+  DWORD sent = 0;
+  return ::WSASendTo(from, &buffer, 1, &sent, 0,
+                     reinterpret_cast<const ::sockaddr*>(to.bytes.data()), to.size, nullptr,
+                     nullptr);
 }
 // Addresses that no machine here has: Windows refuses them, should a bind get that far.
 constexpr io::ipv4_address far4 = io::ipv4_address::from_octets(198, 51, 100, 7);
@@ -125,15 +135,27 @@ constexpr io::ipv6_address far6 = io::ipv6_address::from_groups(0x2001, 0xdb8, 0
 } // namespace
 
 // Asked of the guard alone: a guard that is wrong here would open the port.
-TEST_CASE("iocp tests: off loopback, a UDP socket may only be bound to port 0 of any address") {
-  CHECK(lets_bind(ipv4_endpoint({}, 0)));
-  CHECK(lets_bind(ipv6_endpoint({}, 0)));
-  CHECK(!lets_bind(ipv4_endpoint({}, 5353)));
-  CHECK(!lets_bind(ipv6_endpoint({}, 5353)));
-  CHECK(!lets_bind(ipv4_endpoint(far4, 0)));
-  CHECK(!lets_bind(ipv6_endpoint(far6, 0)));
-  CHECK(!lets_bind(ipv6_endpoint(io::ipv6_address::mapped({}), 0)));
-  CHECK(lets_bind(ipv4_endpoint(io::ipv4_address::from_octets(127, 9, 8, 7), 53)));
+TEST_CASE("iocp tests: off loopback, a UDP socket may only be bound to port 0 of any address, and "
+          "only in a program that asks name servers") {
+  CHECK(lets_bind(ipv4_endpoint({}, 0), true));
+  CHECK(lets_bind(ipv6_endpoint({}, 0), true));
+  CHECK(!lets_bind(ipv4_endpoint({}, 0), false));
+  CHECK(!lets_bind(ipv6_endpoint({}, 0), false));
+  CHECK(!lets_bind(ipv4_endpoint({}, 5353), true));
+  CHECK(!lets_bind(ipv6_endpoint({}, 5353), true));
+  CHECK(!lets_bind(ipv4_endpoint(far4, 0), true));
+  CHECK(!lets_bind(ipv6_endpoint(far6, 0), true));
+  CHECK(!lets_bind(ipv6_endpoint(io::ipv6_address::mapped({}), 0), true));
+  CHECK(lets_bind(ipv4_endpoint(io::ipv4_address::from_octets(127, 9, 8, 7), 53), false));
+}
+
+TEST_CASE("iocp tests: a datagram from a socket that nobody bound ends the test program") {
+  const port p; // Winsock, for the calls below
+  CHECK(vtr::testing::panics(
+      [] { (void)send_to_loopback(::WSASocketW(AF_INET, SOCK_DGRAM, 0, nullptr, 0, 0)); }));
+  port q;
+  const auto bound = iocp::udp_socket::bind(q, loopback<ipv4_endpoint>());
+  CHECK_EQ(send_to_loopback(bound.socket()), 0);
 }
 
 TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test program") {
@@ -388,26 +410,14 @@ TEST_CASE("iocp: a connect to a port nobody listens on throws connection_refused
   CHECK(a.threw == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
 }
 
-namespace {
-template <class E>
-task<void> connect_once(port& p, E to, caught* threw) {
-  try {
-    (void)co_await iocp::connect(p, to, {}, {.single_try = true});
-  } catch (const vtr::failure& e) {
-    *threw = {kind_of(e), e.code()};
-  }
-}
-} // namespace
-
-TEST_CASE("iocp: a connect that asks once is refused at once") {
-  port p;
-  const auto start = now();
-  caught threw4{}, threw6{};
-  CHECK(drive(p, connect_once(p, nobody(p), &threw4)));
-  CHECK(drive(p, connect_once(p, ipv6_endpoint(nobody(p)), &threw6)));
-  CHECK(threw4 == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
-  CHECK(threw6 == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
-  CHECK(now() - start < time::milliseconds(400)); // a second try comes after 500
+TEST_CASE("iocp: only a machine that says it has no IPv6 is taken for one without") {
+  refuse_sockets(1, WSAENOBUFS, 2); // after the two of IPv4: no socket just now
+  const auto caught_now = io::testing::caught_from([] { const port p; });
+  CHECK(caught_now == (caught{thrown::io_failure, vtr::errc::io_failure}));
+  without_ipv6(true);
+  CHECK(port().functions(true).connect == nullptr);
+  without_ipv6(false);
+  CHECK(port().functions(true).connect != nullptr);
 }
 
 // --- addresses and options ----------------------------------------------------------------
@@ -567,6 +577,47 @@ TEST_CASE("iocp: a port that Windows does not let go panics after five seconds a
   });
   CHECK(panicked && text.contains("does not let go of it"));
   CHECK(now() - start < time::seconds(20));
+}
+
+namespace {
+// Reads until the stream is closed, and then is busy for longer than ~port waits for Windows.
+task<void> read_and_be_busy(iocp::tcp_stream& stream, bool busy) {
+  std::array<std::byte, 4> room;
+  bool closed = false;
+  try {
+    (void)co_await stream.read(vtr::lease::borrow(room));
+  } catch (const vtr::state_conflict&) {
+    closed = true;
+  }
+  if (closed && busy)
+    ::Sleep(5200);
+}
+task<void> connect_pairs(port& p, std::vector<iocp::tcp_stream>& all, std::size_t count) {
+  auto door = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  while (all.size() < count) {
+    all.push_back(std::move(*co_await iocp::connect(p, door.local_endpoint())));
+    all.push_back(std::move(*co_await door.accept()));
+  }
+}
+} // namespace
+
+TEST_CASE("iocp: a port that resumes a slow coroutine while it goes takes back the rest") {
+  CHECK(vtr::testing::holds_in_child([] {
+    // More than one call to Windows gives back, so that some are left after the slow one.
+    constexpr std::size_t count = 80;
+    std::vector<iocp::tcp_stream> all;
+    all.reserve(count);
+    {
+      port p;
+      if (!drive(p, connect_pairs(p, all, count)))
+        return false;
+      for (iocp::tcp_stream& each : all)
+        start_detached(read_and_be_busy(each, &each == &all.front()));
+      for (iocp::tcp_stream& each : all)
+        each.close();
+    }
+    return true;
+  }));
 }
 
 namespace {

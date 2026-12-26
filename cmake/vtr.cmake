@@ -270,6 +270,18 @@ function(_vtr_manifest name kind dir deps)
     "{\"name\":\"${name}\",\"kind\":\"${kind}\",\"dir\":\"${dir}\",\"deps\":[${d}]}")
 endfunction()
 
+# Whether a component of DEPS (ARGN), which are defined, stands on iocp, however far below.
+function(_vtr_over_iocp out)
+  set(${out} FALSE PARENT_SCOPE)
+  foreach(d IN LISTS ARGN)
+    vtr_target_name(${d} dt)
+    get_property(over GLOBAL PROPERTY VTR_OVER_IOCP_${dt})
+    if(over)
+      set(${out} TRUE PARENT_SCOPE)
+    endif()
+  endforeach()
+endfunction()
+
 function(vtr_library)
   cmake_parse_arguments(A "HEADER_ONLY" "NAME;KIND" "DEPS;SOURCES" ${ARGN})
   if(NOT A_KIND MATCHES "^(portable|hosted|driver|machine|platform|tool)$")
@@ -311,6 +323,10 @@ function(vtr_library)
       add_library(vtr::${system_component}-system ALIAS ${t})
     endif()
   endforeach()
+  _vtr_over_iocp(over ${A_DEPS})
+  if(over OR A_NAME STREQUAL "iocp")
+    set_property(GLOBAL PROPERTY VTR_OVER_IOCP_${t} TRUE)
+  endif()
   set_target_properties(${t} PROPERTIES VTR_KIND ${A_KIND} EXPORT_NAME ${A_NAME})
   _vtr_manifest(${A_NAME} ${A_KIND} "${CMAKE_CURRENT_SOURCE_DIR}" "${A_DEPS}")
   _vtr_link_system_pages(${A_NAME} ${t})
@@ -398,13 +414,18 @@ function(_vtr_runs_here out)
   endif()
 endfunction()
 
-# What a test runs on Windows' own network (net-system in its DEPS) is linked with iocp's
-# guard, which ends it before it lets another computer in, and before the firewall asks the
-# person at the screen.
-function(_vtr_guard_network target)
-  if(WIN32 AND "net-system" IN_LIST ARGN)
-    target_sources(${target} PRIVATE
-      ${VTR_ROOT}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
+# What stands on iocp (by its DEPS, ARGN) and is run by a test is linked with iocp's guard,
+# which ends it before it lets another computer in, and before the firewall asks the person at
+# the screen. `asks_names`: it asks name servers, from a UDP socket on any address of this
+# computer at a port of Windows' choice, which the guard refuses to the others.
+function(_vtr_guard_network target asks_names)
+  _vtr_over_iocp(over ${ARGN})
+  if(NOT over)
+    return()
+  endif()
+  target_sources(${target} PRIVATE ${VTR_ROOT}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
+  if(asks_names)
+    target_compile_definitions(${target} PRIVATE VTR_TEST_ASKS_NAMES)
   endif()
 endfunction()
 
@@ -448,7 +469,8 @@ endfunction()
 # Hosted test executable registered with ctest. Skipped in freestanding builds. ARGS are
 # passed to the test (a test-case filter, for instance). REFUSES_NTH: _vtr_refuses_nth.
 function(vtr_test)
-  cmake_parse_arguments(A "REFUSES_NTH" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
+  cmake_parse_arguments(A "REFUSES_NTH;ASKS_NAMES" "NAME;TIMEOUT;SHARDS"
+    "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(WIN32 AND NOT unavailable)
     # A test program that does not compile there (the registry gives the reason).
@@ -474,7 +496,7 @@ function(vtr_test)
   if(A_REFUSES_NTH)
     _vtr_refuses_nth(${A_NAME} ${deps} vtr_testing vtr_testing_main)
   endif()
-  _vtr_guard_network(${A_NAME} ${A_DEPS})
+  _vtr_guard_network(${A_NAME} "${A_ASKS_NAMES}" ${A_DEPS})
   _vtr_runs_here(runs ${A_DEPS})
   if(NOT runs)
     return()
@@ -509,7 +531,7 @@ endfunction()
 
 # Hosted benchmark executable (not run by ctest except as a smoke run with --quick).
 function(vtr_benchmark)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "ASKS_NAMES" "NAME" "SOURCES;DEPS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_BENCHMARKS OR unavailable)
     return()
@@ -524,7 +546,7 @@ function(vtr_benchmark)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_bench)
   _vtr_link_common(${A_NAME})
-  _vtr_guard_network(${A_NAME} ${A_DEPS})
+  _vtr_guard_network(${A_NAME} "${A_ASKS_NAMES}" ${A_DEPS})
   _vtr_runs_here(runs ${A_DEPS})
   if(VTR_BUILD_TESTS AND runs)
     add_test(NAME ${A_NAME}_smoke COMMAND ${A_NAME} --quick)
@@ -546,7 +568,7 @@ endfunction()
 # 1): the example is its minimal consumer and must link nothing from libraries outside
 # the component's dependency closure (and the DEPS listed after it, used on purpose).
 function(vtr_example)
-  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT;OUTPUT;DRIVER;STATUS;BOARD"
+  cmake_parse_arguments(A "RUN;ASKS_NAMES" "NAME;FOOTPRINT;OUTPUT;DRIVER;STATUS;BOARD"
     "SOURCES;DEPS;ARGS" ${ARGN})
   if((A_DRIVER OR DEFINED A_STATUS) AND NOT A_OUTPUT)
     message(FATAL_ERROR
@@ -615,8 +637,8 @@ function(vtr_example)
     return()
   endif()
   _vtr_runs_here(runs ${A_DEPS})
+  _vtr_guard_network(${A_NAME} "${A_ASKS_NAMES}" ${A_DEPS})
   if((A_RUN OR A_OUTPUT) AND runs)
-    _vtr_guard_network(${A_NAME} ${A_DEPS})
     set(command ${A_NAME})
     if(A_OUTPUT)
       set(driver "")

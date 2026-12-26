@@ -30,7 +30,7 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/network.hpp`: the concept, with what each call gives and throws.
 - `include/vtr/net/run.hpp`: `run`, `run_on` and `needs_network`.
 - `include/vtr/net/connect.hpp`: `connect` and its errors.
-- `include/vtr/net/testing/network_contract.hpp`: the contract suite, 8 cases.
+- `include/vtr/net/testing/network_contract.hpp`: the contract suite, 10 cases.
 - `include/vtr/net/testing/system_network_checks.hpp`: what an operating system's own
   network must pass, over its loopback interface.
 - `include/vtr/net/testing/made_up_names.hpp`: a resolver over a table.
@@ -48,6 +48,9 @@ but for coroutine frames, which come from the default pool.
 - `run` throws what `launch` and its task threw, when what they left has ended, for a
   second at most. A task that still runs then cannot be stopped by anybody: that is a
   panic, as in `exec::run`.
+- A system's network that goes gives coroutines that nobody counts (`vtr::start_detached`)
+  a second to end after their stream was closed. One that waits for a time then is a
+  panic.
 - `connect` throws `connection_failure` with `connect_error::no_such_name`, `names_silent`,
   `names_failed` or `nobody_answers`, and `out_of_space` with `no_memory`. Nothing is left
   open.
@@ -68,10 +71,10 @@ but for coroutine frames, which come from the default pool.
 
 ## Verification
 
-- `network_test` (8 cases), on `net-linux`'s and `net-windows`' networks: what `run` gives
-  and throws, that it waits for what was left, and its panic; which types need the
-  network; `connect` to an address of either family, each error, and a stop during the
-  lookup.
+- `network_test` (11 cases), on `net-linux`'s and `net-windows`' networks: what `run`
+  gives and throws, that it waits for what was left, and its panic; coroutines that nobody
+  counts when a network goes; which types need the network; `connect` to an address of
+  either family, each error, and a stop during the lookup.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`
   made does not compile.
 - `network_first_runs`: the example, whose server starts late.

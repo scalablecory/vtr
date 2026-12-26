@@ -16,6 +16,8 @@
 #include <concepts>
 #include <cstddef>
 #include <exception>
+#include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vtr/core/panic.hpp>
@@ -46,6 +48,22 @@ inline bool still_busy(const exec::executor& loop, std::size_t own_timers = 0) n
   return loop.stats().live_tasks != 0 || loop.has_ready() || loop.armed_timers() > own_timers;
 }
 
+// What a network's destructor does first, while its loop still works: a coroutine that nobody
+// counts (vtr::start_detached) may wait for an operation that is ending, and goes on with the
+// loop afterwards. Runs `source` and the loop until `under_way()` is false and nothing is due,
+// for `leave_within` at most: an operation on a stream that is still open does not end.
+template <class Source, std::predicate UnderWay>
+void let_go(exec::executor& loop, Source& source, UnderWay under_way) noexcept {
+  const auto waits = [&](std::size_t own_timers) {
+    return under_way() || loop.has_ready() || loop.armed_timers() > own_timers;
+  };
+  if (!waits(0))
+    return;
+  io::cancel_source late;
+  const exec::executor::deadline limit(loop, late, loop.now() + leave_within);
+  exec::event_loop(loop, [&] { return late.requested() || !waits(1); }, source);
+}
+
 } // namespace detail
 
 // Throws: what `launch` and its task throw.
@@ -57,10 +75,19 @@ auto run(Network& net, Launch&& launch) {
       "net::run: launch(net) returns a vtr::task");
   using result = typename detail::task_result<given>::type;
   exec::executor& loop = net.loop();
-  given work = launch(net);
-  work.handle().resume();
-  exec::event_loop(loop, [&] { return work.done(); }, net);
-  if (std::exception_ptr failure = std::exchange(work.handle().promise().failure, nullptr)) {
+  std::optional<given> work;
+  std::exception_ptr failure;
+  try {
+    work.emplace(launch(net));
+  } catch (...) { // it may have spawned before
+    failure = std::current_exception();
+  }
+  if (work) {
+    work->handle().resume();
+    exec::event_loop(loop, [&] { return work->done(); }, net);
+    failure = std::exchange(work->handle().promise().failure, nullptr);
+  }
+  if (failure) {
     {
       io::cancel_source late;
       const exec::executor::deadline limit(loop, late, loop.now() + detail::leave_within);
@@ -73,13 +100,14 @@ auto run(Network& net, Launch&& launch) {
   }
   exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
   if constexpr (!std::is_void_v<result>)
-    return work.handle().promise().take();
+    return work->handle().promise().take();
 }
 
 namespace detail {
 
 template <class T, class N>
 inline constexpr bool part_of =
+    requires { typename T::lives_on_network; } || std::same_as<T, exec::executor> ||
     std::same_as<T, N> || std::same_as<T, typename N::stream_type> ||
     std::same_as<T, typename N::listener_type> || std::same_as<T, typename N::socket_type> ||
     std::same_as<T, typename N::resolver_type>;
@@ -93,6 +121,8 @@ template <class T, class N>
 struct needs<T&, N> : needs<T, N> {};
 template <class T, std::size_t Size, class N>
 struct needs<std::array<T, Size>, N> : needs<T, N> {};
+template <class T, std::size_t Extent, class N>
+struct needs<std::span<T, Extent>, N> : needs<T, N> {};
 template <template <class...> class Holder, class... Ts, class N>
 struct needs<Holder<Ts...>, N>
     : std::bool_constant<part_of<Holder<Ts...>, N> || (needs<Ts, N>::value || ...)> {};
@@ -100,11 +130,17 @@ struct needs<Holder<Ts...>, N>
 } // namespace detail
 
 // Whether a T cannot be used once the network N is gone: a stream, listener, socket or
-// resolver of it, the network itself, a pointer or reference to one, or a template over one
-// (std::optional, std::vector, std::unique_ptr, tls::secure_stream, web::client).
+// resolver of it, the network or its loop, a pointer or reference to one, or a template over
+// types of which one is (std::optional, std::vector, std::unique_ptr, tls::secure_stream). Any
+// other class of a library that needs its network says so with a member type, as web::client
+// and web::answer do:
+//
+//   using lives_on_network = void;
 //
 // It sees types and not what is in them. A struct or a lambda with such a member, and a
 // std::function or std::any that holds one, pass: what leaves the program in them is as dead.
+// So do a std::string_view into an answer, and a socket that the program made on the port or
+// ring below the network.
 template <class T, network N>
 inline constexpr bool needs_network = detail::needs<T, N>::value;
 
@@ -115,10 +151,13 @@ template <network Network, std::invocable<Network&> Launch>
 auto run_on(Launch&& launch) {
   using given = std::invoke_result_t<Launch&, Network&>;
   if constexpr (requires { typename detail::task_result<given>::type; })
-    static_assert(!needs_network<typename detail::task_result<given>::type, Network>,
-                  "net::run: the network is gone when this returns, and a stream, listener, "
-                  "socket or resolver of it would be used after that: use it in the program, or "
-                  "make the network yourself and call net::run(net, launch)");
+    static_assert(
+        !needs_network<typename detail::task_result<given>::type, Network>,
+        "net::run: the network is gone when this returns, and what the program gives back "
+        "still needs it: a stream, listener, socket or resolver, or an answer whose body "
+        "is still to come. Return what you read from it, as "
+        "std::string(co_await page.text()), or make the network yourself and call "
+        "net::run(net, launch)");
   Network net;
   return run(net, std::forward<Launch>(launch));
 }

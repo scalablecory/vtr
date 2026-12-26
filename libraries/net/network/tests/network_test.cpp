@@ -6,15 +6,20 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/when_all.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/made_up_names.hpp>
+#include <vtr/net/testing/system_network_checks.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -46,10 +51,11 @@ task<bool> connect_to(net::system_network& net, made_up_names::entry known, std:
 std::string connecting(const made_up_names::entry& known, bool listens = true, bool stops = false) {
   net::system_network net;
   const bool elsewhere = known.address == io::ipv6_address{};
-  auto door = net.listen({elsewhere ? loopback6 : known.address, 0});
-  const std::uint16_t port = door.local_endpoint().port();
-  if (!listens)
-    door.close();
+  const io::ipv6_address at = elsewhere ? loopback6 : known.address;
+  auto door = net.listen({at, 0});
+  net::testing::connection<net::system_network> held; // the port of `from` has no listener
+  net::run(net, [&](auto& on) { return net::testing::connect_to_itself(on, at, &held); });
+  const std::uint16_t port = (listens ? door.local_endpoint() : held.from.local_endpoint()).port();
   try {
     return net::run(net, [&](auto& on) { return connect_to(on, known, port, stops); }) ? "connected"
                                                                                        : "stopped";
@@ -67,6 +73,43 @@ task<void> sleeps(net::system_network& net, time::duration how_long, bool* ended
   (void)co_await net.loop().sleep_for(how_long);
   *ended = true;
 }
+using stream_type = net::system_network::stream_type;
+// Reads until `stream` or its peer is closed and then sleeps, nobody's task.
+task<void> reads_and_sleeps(net::system_network& net, stream_type& stream, bool* ended) {
+  std::array<std::byte, 4> room;
+  try {
+    (void)co_await stream.read(vtr::lease::borrow(room));
+  } catch (const state_conflict&) { // closed
+    *ended = false;
+  }
+  stream.close();
+  (void)co_await net.loop().sleep_for(time::milliseconds(1));
+  *ended = true;
+}
+task<void> reads_one(stream_type& stream) {
+  std::array<std::byte, 1> room;
+  (void)co_await stream.read(vtr::lease::borrow(room));
+}
+task<void> writes_later(net::system_network& net, stream_type& stream) {
+  (void)co_await net.loop().sleep_for(time::milliseconds(5));
+  std::array<std::byte, 1> sent;
+  (void)co_await stream.write(net::testing::network_cases::holding(sent, "x"));
+}
+// Ends right after it has closed a stream that a coroutine of nobody's reads, or its peer's. Its
+// last step is the end of a read, after which the loop does not look for what the close ends.
+task<void> leaves_a_reader(net::system_network& net, std::optional<stream_type>* kept, bool peers,
+                           bool* ended) {
+  net::testing::connection<net::system_network> one, other;
+  co_await net::testing::connect_to_itself(net, loopback6, &one);
+  co_await net::testing::connect_to_itself(net, loopback6, &other);
+  kept->emplace(std::move(one.from));
+  start_detached(reads_and_sleeps(net, **kept, ended));
+  (void)co_await when_all(reads_one(other.to), writes_later(net, other.from));
+  (peers ? one.to : **kept).close();
+}
+struct says_so {
+  using lives_on_network = void;
+};
 // Starts a task that goes on when this one has ended.
 task<void> leaves(net::system_network& net, time::duration how_long, bool* ended, bool throws) {
   net.loop().spawn(sleeps(net, how_long, ended));
@@ -97,6 +140,11 @@ TEST_CASE("network: what needs its network is told from what may leave the progr
   CHECK(net::needs_network<std::array<stream, 2>, net_type>);
   CHECK(net::needs_network<std::vector<std::optional<stream>>, net_type>);
   CHECK(net::needs_network<std::pair<int, std::unique_ptr<stream>>, net_type>);
+  CHECK(net::needs_network<std::span<stream>, net_type>);
+  CHECK(net::needs_network<std::span<const std::optional<stream>, 2>, net_type>);
+  CHECK(net::needs_network<exec::executor*, net_type>);
+  CHECK(net::needs_network<std::vector<says_so>, net_type>);
+  CHECK(!net::needs_network<std::span<const std::byte>, net_type>);
   CHECK(!net::needs_network<void, net_type>);
   CHECK(!net::needs_network<std::string, net_type>);
   CHECK(!net::needs_network<std::vector<std::optional<int>>, net_type>);
@@ -124,6 +172,43 @@ TEST_CASE("network: run waits for what the program left, also after a throw") {
       [&] { net::run([&](auto& net) { return leaves(net, a_moment, &ended, true); }); });
   CHECK(caught.kind == io::testing::thrown::io_failure);
   CHECK(ended);
+}
+
+TEST_CASE("network: run waits for what a function started that then threw before its task began") {
+  bool ended = false;
+  net::system_network own; // outlives the run, so it is not its end that waits
+  const auto caught = io::testing::caught_from([&] {
+    net::run(own, [&](auto& net) -> task<void> { // no coroutine: it throws from the call
+      net.loop().spawn(sleeps(net, time::milliseconds(20), &ended));
+      raise<state_conflict>(errc::address_in_use);
+    });
+  });
+  CHECK(caught.kind == io::testing::thrown::state_conflict);
+  CHECK(caught.code == errc::address_in_use);
+  CHECK(ended);
+}
+
+TEST_CASE("network: a network whose loop somebody still waits on after a second panics") {
+  const auto start = std::chrono::steady_clock::now();
+  CHECK(testing::panics([] {
+    bool ended = false;
+    net::system_network net;
+    start_detached(sleeps(net, time::seconds(6), &ended));
+  }));
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
+}
+
+TEST_CASE("network: a coroutine that nobody counts ends before the network's loop goes") {
+  const auto reader_ends = [](bool peers) {
+    return testing::holds_in_child([peers] {
+      std::optional<stream_type> kept;
+      bool ended = false;
+      net::run([&](auto& net) { return leaves_a_reader(net, &kept, peers, &ended); });
+      return ended;
+    });
+  };
+  CHECK(reader_ends(false));
+  CHECK(reader_ends(true));
 }
 
 TEST_CASE("network: a program that threw beside a service without an end panics in a second") {

@@ -13,11 +13,14 @@ if(WIN32)
 endif()
 vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
   DEPS web-client net-system)
-foreach(t web_client_redirect_test web_client_https_test web_client_unasked_test)
+foreach(t web_client_redirect_test web_client_unasked_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system)
 endforeach()
+# These two also take the network's own resolver, for addresses that it answers by itself.
+vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
+  DEPS web-client net-system ASKS_NAMES)
 vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp ${plain_sockets}
-  DEPS web-client net-system)
+  DEPS web-client net-system ASKS_NAMES)
 if(TARGET web_client_memory_test)
   set_target_properties(web_client_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(web_client_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
@@ -34,10 +37,10 @@ if(WIN32)
   list(APPEND small_web tests/small_web_windows.cpp)
 endif()
 vtr_example(NAME trains SOURCES examples/trains.cpp ${small_web}
-  DEPS web-client net-system json
+  DEPS web-client net-system json ASKS_NAMES
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
 vtr_example(NAME fetch SOURCES examples/fetch.cpp ${small_web} DEPS web-client net-system
-  OUTPUT examples/fetch.out DRIVER examples/fetch.py)
+  ASKS_NAMES OUTPUT examples/fetch.out DRIVER examples/fetch.py)
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
 # GCC makes one for each read, so there the last digit depends on how the bytes arrive.
 set(web_cost_output "")

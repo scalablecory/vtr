@@ -11,4 +11,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   network must pass.
 - `run_on<Network>(launch)`, which each system's `net::run(launch)` calls: a program that
   returns a part of that network no longer compiles (`needs_network`).
+- `needs_network` knows `std::span`, the network's loop, and every class with the member
+  type `lives_on_network`, which `web::client` and `web::answer` have.
+- `run` waits for tasks that `launch` had spawned when it throws before its own task
+  begins; the network went from under them.
+- `detail::let_go`, for the destructors of the systems' networks: a coroutine that nobody
+  counts, whose operation is ending, ends while the loop still works.
+- The contract suite has a case for bytes that arrive while their read is being stopped,
+  and one for a read whose stop came before it.
 - Known hazard (README): A service that never ends keeps `run` from returning.

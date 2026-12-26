@@ -8,7 +8,7 @@
 // Fixture requirements:
 //   net::network auto& network();     // the network under test
 //   io::ipv6_address own_address();   // one at which the network reaches itself
-//   std::uint16_t closed_port();      // a port there that nobody listens on
+//   std::uint16_t closed_port();      // a port there that nobody listens on, nor can meanwhile
 //   bool run(vtr::task<void>);        // drives the network until the task has ended; false
 //                                     // when it does not end
 #pragma once
@@ -26,6 +26,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dns/resolver.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
@@ -131,6 +132,57 @@ vtr::task<void> arrived_wins(Fixture& fixture, io::testing::report& results) {
   }
 }
 
+// Writes one byte and then stops the reader, before the loop's next turn where a write ends inside
+// its call.
+template <class Stream>
+vtr::task<void> write_and_stop(Stream& stream, io::cancel_source& stop) {
+  std::array<std::byte, 1> sent;
+  (void)co_await stream.write(holding(sent, "z"), {}, io::write_option::flush);
+  stop.request_cancel();
+}
+
+// A byte that arrives while its read is being stopped comes with that read or with the next one:
+// which of the two is a matter of moments, so it is tried some times.
+template <class Fixture>
+vtr::task<void> late_stop(Fixture& fixture, io::testing::report& results) {
+  auto& net = fixture.network();
+  auto listener = net.listen({fixture.own_address(), 0});
+  auto here = co_await net.connect(listener.local_endpoint(), {});
+  VTR_CONTRACT(results, here.has_value());
+  auto there = co_await listener.accept();
+  VTR_CONTRACT(results, there.has_value());
+  for (int round = 0; round < 30; ++round) {
+    io::cancel_source stop, lost;
+    auto ended =
+        co_await vtr::when_all(read_one(*here, stop.token()), write_and_stop(*there, stop));
+    io::result<std::size_t> got = std::get<0>(ended);
+    if (!got) {
+      VTR_CONTRACT(results, got.error() == io::error::canceled);
+      const exec::executor::deadline limit(net.loop(), lost, net.loop().now() + time::seconds(5));
+      got = co_await read_one(*here, lost.token());
+    }
+    VTR_CONTRACT(results, got && *got == 1);
+  }
+}
+
+// A read whose stop came before it began takes nothing, not even what is there.
+template <class Fixture>
+vtr::task<void> stopped_before_read(Fixture& fixture, io::testing::report& results) {
+  auto& net = fixture.network();
+  auto listener = net.listen({fixture.own_address(), 0});
+  auto here = co_await net.connect(listener.local_endpoint(), {});
+  VTR_CONTRACT(results, here.has_value());
+  auto there = co_await listener.accept();
+  VTR_CONTRACT(results, there.has_value());
+  io::cancel_source stop;
+  co_await write_and_stop(*there, stop);
+  (void)co_await net.loop().sleep_for(time::milliseconds(20)); // it has arrived
+  const auto stopped = co_await read_one(*here, stop.token());
+  VTR_CONTRACT(results, !stopped && stopped.error() == io::error::canceled);
+  const auto next = co_await read_one(*here, {});
+  VTR_CONTRACT(results, next && *next == 1);
+}
+
 // A port that is taken is thrown, for a listener and for a socket.
 template <class Fixture>
 vtr::task<void> port_taken(Fixture& fixture, io::testing::report& results) {
@@ -185,8 +237,8 @@ vtr::task<void> has_time_and_chance(Fixture& fixture, io::testing::report& resul
 } // namespace network_cases
 
 inline constexpr const char* network_case_names[] = {
-    "connects",   "arrived_wins", "refused",     "stopped",
-    "port_taken", "datagrams",    "finds_names", "has_time_and_chance"};
+    "connects", "arrived_wins", "late_stop", "stopped_before_read", "refused",
+    "stopped",  "port_taken",   "datagrams", "finds_names",         "has_time_and_chance"};
 
 // Runs the case `name` of network_case_names; the report says what did not hold.
 template <class Fixture>
@@ -199,6 +251,8 @@ io::testing::report run_network_case(Fixture& fixture, std::string_view name) {
   };
   const entry cases[] = {{"connects", &connects<Fixture>},
                          {"arrived_wins", &arrived_wins<Fixture>},
+                         {"late_stop", &late_stop<Fixture>},
+                         {"stopped_before_read", &stopped_before_read<Fixture>},
                          {"refused", &refused<Fixture>},
                          {"stopped", &stopped<Fixture>},
                          {"port_taken", &port_taken<Fixture>},

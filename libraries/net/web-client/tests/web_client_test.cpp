@@ -67,6 +67,14 @@ TEST_CASE("web client: a page, its reason, its fields and its address") {
   CHECK_EQ(w.host, "lab.example");
 }
 
+TEST_CASE("web client: an answer and its client do not leave a program that net::run has given "
+          "its network") {
+  CHECK(net::needs_network<web::answer, net::system_network>);
+  CHECK(net::needs_network<std::vector<web::answer>, net::system_network>);
+  using its_client = decltype(web::client(std::declval<net::system_network&>()));
+  CHECK(net::needs_network<its_client, net::system_network>);
+}
+
 TEST_CASE("web client: a no of the server is an answer") {
   world w;
   int status = 0;

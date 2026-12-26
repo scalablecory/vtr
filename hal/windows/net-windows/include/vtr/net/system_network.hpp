@@ -67,13 +67,15 @@ public:
 
   // Throws: io_failure (system_error: replaced, refused).
   system_network();
+  // First lets coroutines that nobody counts (vtr::start_detached) end, whose operation is over
+  // or whose stream is closed, for a second at most. One that still waits then is a panic.
+  ~system_network();
   system_network(const system_network&) = delete;
   system_network& operator=(const system_network&) = delete;
 
   [[nodiscard]] exec::executor& loop() noexcept { return loop_; }
   // As iocp::connect; an IPv6 address on a machine that has none is network_unreachable.
-  // Windows goes on asking another computer that refuses, so connection_refused takes two
-  // seconds; this computer's own refusal comes at once.
+  // Windows goes on asking where it is refused, so connection_refused takes two seconds.
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
   // As iocp::tcp6_listener::listen. On an address that others can reach, Windows' firewall
   // may ask the person at the screen whether they may.
@@ -99,9 +101,9 @@ public:
   void wait(time::instant deadline) noexcept { port_.wait(deadline); }
 
 private:
-  iocp::port port_; // the first, so that it goes last: it owns each operation under way
   iocp::monotonic_clock clock_;
   exec::executor loop_{clock_};
+  iocp::port port_; // after the loop, so that it goes before: it resumes who still waits on it
   [[no_unique_address]] random::system_source chance_;
   [[no_unique_address]] system_time time_;
   bool has_ipv6_; // found out once, when it is made
