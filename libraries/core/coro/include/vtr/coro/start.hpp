@@ -9,7 +9,9 @@
 // exception's type. A handler that throws ends the program too.
 //
 // `start(std::allocator_arg, frames, task, handler)` takes the one frame around the task from
-// `frames` instead of the default pool. The handler lies in that frame.
+// `frames` instead of the default pool. The handler lies in that frame. `start(shop,
+// shop.order(), handler)` takes it from where the member coroutines of `shop` have theirs: its
+// `coroutine_frame_allocator()` (frame.hpp). `shop` must outlive the task.
 //
 // Throws: `out_of_space` when that frame is refused; the task never ran, and is gone. It is
 // what the call that makes the task throws, so one `catch` hears of both.
@@ -136,6 +138,16 @@ void start(std::allocator_arg_t, Frames& frames, task<void> work, Handler on_fai
 template <class Frames>
 void start(std::allocator_arg_t, Frames& frames, task<void> work) {
   start(std::allocator_arg, frames, std::move(work), detail::no_handler{});
+}
+
+template <frame_allocator_owner Owner, failure_handler Handler>
+void start(Owner& owner, task<void> work, Handler on_failure) {
+  auto&& frames = owner.coroutine_frame_allocator(); // a stateless one may be a value
+  start(std::allocator_arg, frames, std::move(work), std::move(on_failure));
+}
+template <frame_allocator_owner Owner>
+void start(Owner& owner, task<void> work) {
+  start(owner, std::move(work), detail::no_handler{});
 }
 
 } // namespace vtr

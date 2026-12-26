@@ -19,8 +19,9 @@ using tray = sync::channel<page, 2>;
 task<void> scan(exec::executor& ex, tray& out, int pages) {
   for (int number = 1; number <= pages; ++number) {
     co_await ex.sleep_for(10_ms);
-    if (!co_await out.send(page{number})) // nobody saves any more
-      co_return;
+    page next{number};
+    if (!co_await out.send(next))
+      co_return; // nobody saves any more, and `next` is still ours
     std::printf("%3d ms: page %d scanned\n", ms(ex), number);
   }
   out.close(); // no more pages

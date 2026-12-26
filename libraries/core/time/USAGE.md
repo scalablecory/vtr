@@ -5,6 +5,10 @@ moment. `vtr::time` has the numbers for these, and the list. It works the same i
 program and on a chip without an operating system, and code written with it can be tested
 without waiting: in a test, you move the clock by hand.
 
+This is for a program with a loop of its own, a server's, a game's or a device's, that has
+to know what is due next. One on an ordinary computer that only measures and sleeps has
+what it needs in the standard library's `<chrono>`.
+
 This is time for measuring, not the date. A clock here only goes forward, from a start
 that means nothing, and is never put right. For days and time zones look elsewhere.
 
@@ -154,8 +158,7 @@ this on the [README's](README.md#benchmarks) old laptop:
 
 ### Do something again and again
 
-A timer that repeats is moved to a new time when it is due. Which one, matters when the
-program was held up meanwhile:
+`repeat` puts a timer that was due back into the list, for its next turn:
 
 <!-- example: examples/time_blink.cpp#turn -->
 ```cpp
@@ -190,10 +193,9 @@ due.erase(porch);
 8.000 s: blink, and again at 9.000 s
 ```
 
-The turns that were missed are left out, and the lamp stays in step. Moved by `every`
-alone it would make up for each of them: one that blinks every 10 ms, held up for an hour,
-would blink 360,001 times at once. And the new time must be later than `now`: moved to
-`now` itself, the lamp is due again, and the loop never ends.
+The program was held up from 2 to 7.3 seconds. The turns that were missed are left out,
+and the lamp stays in step: its next turn is a whole number of seconds after its first,
+and later than `now`.
 
 If you write tasks, you do not need this list: `co_await ex.sleep_for(...)` of
 [`vtr::executor`](../../io/executor/README.md) uses it for you.
@@ -280,6 +282,7 @@ does overflow.
 - **Whole milliseconds are cut, not rounded.** `count_ms()` of 1.9 ms is 1.
 - **Two instants from different clocks** can be subtracted, and the answer means nothing.
 - **The clock is gone.** A `clock_ref` only points to it, so the clock must live longer.
+  One that is made in the call itself does not compile.
 - **The computer slept.** Linux's steady clock stands still meanwhile, and so do your
   timers.
 - **The counter starts again.** Many chips count only 32 bits, which at 54 MHz are over
@@ -317,15 +320,7 @@ Test the moment before too, as here: a timer that is always ready passes the oth
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Every timeout in vtr is one of these durations, and every sleeping task lies in one of
 these lists. Lengths read as they are said, and print the same way.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: a timer
-  that repeats needs a calculation, and the obvious one makes up for every missed turn.
-  Wanted: `due.repeat(light, light.every, now)`, which leaves them out.
-- `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: the clock is wrapped by
-  hand. Wanted: `const egg_timer egg(clock, 30_ms);`.

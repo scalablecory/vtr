@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Breaking: `co_await c.send(v)` of a variable moves from `v`, and only when it is sent:
+  canceled or closed, `v` is as it was. It copied before, so a type that cannot be copied
+  needed `std::move`, and lost the value. To keep `v`, send a copy: `c.send(T(v))`.
+- `bell<std::binary_semaphore>` and `ring.wait(bell)`: a thread that takes from a ring
+  sleeps while there is nothing, in one call. `bell::close()` ends its loop.
+  `wake_flag::call_off()`, in place of `awake()` for a consumer that did not sleep.
 - `const auto turn = co_await site.take(stop);` takes a unit of a `semaphore` that goes back
   when `turn` ends (decision 0252). `acquire` and `release` stay.
 - `mutex::lock(stop)` can be called off, and a `guard` is `false` when it holds nothing.

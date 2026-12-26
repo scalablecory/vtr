@@ -4,7 +4,10 @@ A function that reads a file format gets bytes that somebody else wrote. It has 
 numbers out of them whose bytes lie in the file's order, and to say what is wrong when
 they make no sense. `vtr::core` has both, and lists whose links lie in your own objects,
 all as headers that need no operating system. The lists and the byte functions allocate
-nothing; an error is thrown, and the runtime allocates for that. A program that runs only
+nothing; an error is thrown, and the runtime allocates for that.
+
+This is for a parser, a driver or a library that is to run on a board as well as on a
+server, or that keeps thousands of objects in order at no cost. A program that runs only
 where the standard library does can do most of this with `std::memcpy` and
 `std::byteswap`, `std::system_error` and `std::list`: that is no more to write where you
 read one or two numbers, throw no codes of your own, and may allocate.
@@ -104,9 +107,9 @@ inline size read_size(std::span<const std::byte> file) {
 ```
 
 A code has 16 bits at most, so the `enum` needs its `: std::uint8_t`; a program that
-throws one without does not compile, and says so. The `2` is how many codes the list has.
-More than that, or fewer, do not compile, but a code that you add to `error` and forget in
-the list does: its text is "unknown error".
+throws one without does not compile, and says so. Nor does a code that you add to `error`
+and forget in the list: the compiler's message names it. (It looks at the values up to
+255.)
 
 The caller catches the kind of failure, as before, and asks which one it is where that
 matters:
@@ -250,6 +253,9 @@ without a word, and the new ones are in none. `size()` counts, so it takes longe
 there are. There are no locks: a list and its elements belong to one thread at a time.
 Where the list may as well own its elements, `std::list` or `std::deque` leaves you less
 to get right.
+
+For an order of your own, such as the largest first, `insert(at, s)` puts `s` before `at`,
+which is in the list, and `back()` is the last one.
 
 An object can be in two lists at once, with a hook type of its own for each. A clinic
 calls its patients in the order they came, but the urgent ones first:
@@ -405,17 +411,8 @@ the end of a view lies the rest of the picture, and nobody would notice.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The parts of vtr that throw throw these kinds, on Linux, on Windows and on boards without
 an operating system. What it asks of you is care with lengths and with objects that end
 while they are in a list.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: the codes
-  are counted by hand, and one that is missing from the list is found when somebody reads
-  "unknown error". Wanted: a missing code that does not compile.
-- `quietest_first_.push_back(s);` breaks 4: a list takes elements at its ends only, so one
-  that is kept in order of anything but time cannot be built. Wanted: `insert(before, s)`,
-  and `back()`.

@@ -6,6 +6,10 @@ a scanner that is faster than the disk. A `std::mutex` cannot help, because it w
 the thread that everything runs on. With `vtr::sync` the task that has to wait steps
 aside, and the others go on.
 
+This is for a program written with `vtr::task` on the
+[executor](../../io/executor/USAGE.md). Its [rings](#hand-something-to-another-thread) are
+for any two threads.
+
 Between two `co_await`s nothing else runs on your thread, so data that you only touch
 there needs none of this.
 
@@ -89,8 +93,9 @@ using tray = sync::channel<page, 2>;
 task<void> scan(exec::executor& ex, tray& out, int pages) {
   for (int number = 1; number <= pages; ++number) {
     co_await ex.sleep_for(10_ms);
-    if (!co_await out.send(page{number})) // nobody saves any more
-      co_return;
+    page next{number};
+    if (!co_await out.send(next))
+      co_return; // nobody saves any more, and `next` is still ours
     std::printf("%3d ms: page %d scanned\n", ms(ex), number);
   }
   out.close(); // no more pages
@@ -128,9 +133,10 @@ task<void> copy(exec::executor& ex) {
 From the fourth page on, the scanner runs at the speed of the disk. `receive` gives an
 empty `optional` when the channel is closed and nothing is left in it, so the loop ends by
 itself. `send` says no when the channel was closed under it, and the compiler warns when
-you do not ask. Several tasks may send, and several may receive. The room for the values
-is inside the channel, and values are moved, so a `std::unique_ptr` or a `vtr::lease` can
-go through one.
+you do not ask. It moves from `next` only when it was sent, so otherwise you still have
+it. To send a copy and keep your own, write `out.send(page(next))`. Several tasks may
+send, and several may receive. The room for the values is inside the channel, and values
+are moved, so a `std::unique_ptr` or a `vtr::lease` can go through one.
 
 `ms(ex)` is a line of the example that turns `ex.now()` into milliseconds.
 
@@ -236,12 +242,15 @@ Neither waits: a push into a full ring says `false`, and leaves the value with y
 `drain` hands over what is there, 64 at most here, and says how many it was. What you give
 it must not throw.
 
-That nothing waits is why the thread that takes has to say when it goes to sleep.
-`wake_flag` does this safely. After `prepare_sleep()` the display looks once more, and
-whoever pushes, from any thread, rings the bell at most once for each sleep, not once for
-each level. If the display then does not sleep, a ring may be left over, and it only makes
-the next sleep end early. The bell is yours: a `std::counting_semaphore` here, an
-interrupt on a board.
+The bell is for the thread that takes: `levels.wait(bell)` sleeps until something is
+there, and is `false` when the bell was closed and all is taken. No level is missed
+between the look and the sleep. `ring` costs little while the display is awake, as it
+wakes a thread only when one sleeps. Any number of threads may ring, each after its push;
+close the bell once, when the last of them has rung, and keep it until they are gone.
+
+On a board an interrupt is the bell. There is `wake_flag` for it: `prepare_sleep()`, one
+more look into the ring, then the instruction that sleeps, and whoever pushed asks
+`should_ring()`.
 
 If your threads may wait, the standard has simpler tools: a `std::mutex` with a
 `std::condition_variable`, whose queue can grow, a `std::counting_semaphore` for a number
@@ -288,7 +297,7 @@ The one who hung up took nothing, and the next in the queue is not held up.
 |---|---|---|
 | `take`, `lock` | a turn or a guard that is `false` | called off, or the semaphore or mutex was destroyed before the task went on |
 | `wait` | `io::error::canceled` | called off |
-| `send` | `io::error::canceled`, `io::error::closed` | called off, or the channel was closed first. The value is lost |
+| `send` | `io::error::canceled`, `io::error::closed` | called off, or the channel was closed first. The value is still yours, if it has a name |
 | `receive` | an empty `optional` | called off, or closed and empty. `token.requested()` tells which |
 | `try_receive` | an empty `optional` | it would have to wait |
 | `try_send` | `send_outcome::full`, `send_outcome::closed` | it would have to wait, or never can. The value is still yours |
@@ -371,15 +380,11 @@ those are: look for the guard or turn that is held too long.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The tools for one thread are complete enough that vtr's own disk, card and web code uses
-them. The rings carry the messages between cores in its multicore examples. The step from
-one to the other is the rough one.
+them. The rings carry the messages between cores in its multicore examples, and a thread
+that takes from one sleeps and wakes in one call. A task cannot yet.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: the page that
-  was not sent is gone. Wanted: it back, as `try_send` leaves it.
-- `display_sleeps.prepare_sleep();` breaks 1: the display needs five lines in the right
-  order to sleep without missing a level. Wanted: `levels.wait(bell)`.
 - "an awaitable cross-core channel is not provided" breaks 4: a task cannot `co_await`
   what another thread sends. Wanted: a `channel` between two executors.
 - Held by the release check: `tests/rings_test.cpp`.

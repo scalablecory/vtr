@@ -220,16 +220,13 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 1, core
 
 - [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): a started task that its owner can
-      give up, and the memory of the frames named once. Target example:
-      examples/coro_errors.cpp. The earlier target is what the guide's own programs do now:
-      `coro_example.cpp`, `coro_memory.cpp` and this one.
+      give up. For: a program that has an event loop, whose answers come as callbacks.
+      Target example: examples/coro_errors.cpp. The earlier target is what the guide's own
+      programs do now: `coro_example.cpp`, `coro_memory.cpp` and this one.
       - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
         breaks 1: wanted a start that returns an owner,
         `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
         goes.
-      - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
-        breaks 1: wanted the memory named once, at the start. (Against it: a coroutine
-        takes its frame before `start` is called.)
       - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
         task throws goes to the one handler.
       - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
@@ -237,6 +234,11 @@ Each batch of 12l appends its components' items under its own heading below.
         program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
+  - [x] The memory of the frames is named once, in the class whose members the coroutines
+        are, and `vtr::start(shop, shop.order(), off)` takes its own frame there too
+        (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
+        is called, and a hidden "current" allocator would be a load for every coroutine of
+        every program.
   - [ ] A started task that its owner can give up: a coroutine type of its own, by a
         worker of its own. What was tried first is given up (2026-12-26):
         `vtr::start_owned(task)` for any `vtr::task` that waits for callbacks alone, which
@@ -339,17 +341,14 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [ ] Its benchmark beside `malloc` (`gheap_windows_bench`) waits for a quiet machine; the
         README has a first look on a machine at work.
-- [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
+- [x] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
       once, loads that know where their bytes end, and an object that leaves its list by
       itself (decision 0256 items 1 to 8). Target example: examples/core_example.cpp, with
-      png_size.hpp and core_sessions.cpp: the picture reader with its two errors declared in
-      three lines and its numbers read from a span, and the chat sessions with no
-      destructor.
-      - `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: wanted
-        a missing code that does not compile. A `switch` finds it, and costs the two
-        functions and the object that the list replaces.
-      - `quietest_first_.push_back(s);` breaks 4: wanted `insert(before, s)` and `back()`,
-        for a list in order of anything but time (found by a reader, 2026-12-25).
+      png_size.hpp and core_sessions.cpp: the picture reader with its two errors declared
+      in three lines and its numbers read from a span, and the chat sessions with no
+      destructor. For: a parser, a driver or a library that runs on a board as well.
+      - Holds 5: a code that `list_errors` leaves out does not compile, and is named.
+      - Holds 4: `insert(at, s)` and `back()` keep a list in any order.
       - Holds 1: a load, a throw, an element that leaves its list and a loop over it are
         one short line each.
       - Holds 2: the kinds are thrown and caught by names that say what failed.
@@ -419,10 +418,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
 - [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): a task can await what another
       thread sends. Target example: examples/sync_levels.cpp: the sound thread's levels
-      awaited by a task.
-      - `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: wanted
-        the value back that was not sent, as `try_send` leaves it.
-      - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
+      awaited by a task. For: a program of tasks on the executor, and with the rings for
+      any two threads.
+      - Holds 1: a thread that takes from a ring sleeps in one call, `levels.wait(bell)`.
+      - Holds 2: a value that could not be sent is still the caller's, with `send` as with
+        `try_send`.
       - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
         between two executors.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -436,8 +436,8 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
-  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends, and
-        `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
+  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends (a thread has
+        `ring.wait(bell)`). Decision 0252 item 17 is its design, as
         proposed, and a prototype ran there. Also to settle: an executor over `uring` or
         `iocp`, whose doorbells have to be joined to it, and more than one sender.
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
@@ -525,14 +525,12 @@ Each batch of 12l appends its components' items under its own heading below.
         expected values of the tests that hold one. In the tree nothing is affected:
         `netstack` derives a key for each purpose, and the others use theirs in one way.
         The guide and the README say that a key has one use.
-- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
+- [x] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
       calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
-      `.ns`.
-      - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
-        `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
-      - `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: wanted
-        `const egg_timer egg(clock, 30_ms);`, a `clock_ref` that a clock converts to
-        (against it: it hides that the clock has to live longer).
+      `.ns`. For: a program with a loop of its own that has to know what is due next.
+      - Holds 1: `due.repeat(light, 1_s, now)`, and `egg_timer egg(clock, 30_ms)`: a clock
+        converts to a `clock_ref`, and one that is gone after the call does not compile.
+        (`tls::clock_ref` is another type, of the calendar's time; it is as it was.)
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -962,14 +960,14 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): enumerations by their names,
-      and memory of the right size declared from the struct. Target example:
-      examples/json_board.cpp without its `1700`. The earlier target is `json_first.cpp`
-      now (decision 0255).
-      - "Among them are enumerations" breaks 4: wanted
-        `json::names("debug", level::debug, "error", level::error)` beside the type.
-        First: every reader of settings meets it, and glaze has it.
-      - `std::byte room[1700];` breaks 1: wanted `json::room<plan, 512> memory;`.
+- [x] `json` ([guide](../libraries/formats/json/USAGE.md)): enumerations by their names
+      (`json::names`, `json_names.cpp`), and memory of the right size declared from the
+      struct (`json::room<plan, 512>`, `json_board.cpp`). The earlier target is
+      `json_first.cpp` now (decision 0255). For: a program that takes JSON from people and
+      other programs, and knows what should be in it.
+      - Holds 1: no size is worked out by hand, and an enumeration is one function.
+      - Holds 4: settings, lists, maps and enumerations, with a heap and without; what is
+        missing (a tree, comments) is said on the guide's first page.
       - Holds 2: a mistake is one call from its line, its place and a text, and a type
         that cannot be read is named when it is compiled.
       - Holds 3: the member's type chooses the heap (`std::string`, `std::vector`) or the

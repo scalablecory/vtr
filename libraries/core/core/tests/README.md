@@ -18,9 +18,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   with and without a domain, `is()` telling two libraries' equal values apart, every
   code's name, each kind's usual code, and listed codes: their text, their errc with and
   without a `to_errc`, and one that was forgotten. `core_failure_refused.cpp` is compiled
-  only: a list of another length than it says, an enum of more than 16 bits, and a kind
-  without a usual code raised without one.
-- `core_intrusive_test.cpp`: copies and assignments of linked and queued elements, a queue
+  only: a list of another length than it says, one without a code that the enum has, an
+  enum of more than 16 bits, and a kind without a usual code raised without one.
+- `core_intrusive_test.cpp`: `insert` before the first, in the middle and before one that
+  is in no list, `back`; copies and assignments of linked and queued elements, a queue
   that moves and one destroyed with an element in it, `auto_unlink_hook` at each end and
   in the middle, and loops over a list that take the current element out or destroy it, or
   take out the next one, which panics.
