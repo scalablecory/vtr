@@ -179,6 +179,9 @@ TEST_CASE("contour: the treble gets as high as the bass, at every rate") {
       const point now = top_of(rate, {0, turn / 50.0}, 1100, rate / 2);
       CHECK(std::fabs(now.db - before.db - bass / 50) < 0.01);
       CHECK(now.hz >= before.hz);
+      if (turn >= 10) // below that the hill is flat, and its top sits a little beside its place
+        CHECK(std::fabs(now.hz / std::min(7000 * std::pow(17 / 7.0, turn / 50.0), 0.4 * rate) - 1) <
+              0.02);
       before = now;
     }
   }
