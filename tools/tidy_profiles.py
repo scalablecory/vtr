@@ -26,6 +26,11 @@ TIDY_MACHINE = {'hal/windows/': 'windows-clang',
                 # these read the Microsoft C++ ABI
                 'libraries/core/throw-trace/src/causes_microsoft.cpp': 'windows-clang',
                 'libraries/core/throw-trace/tests/throw_trace_causes_microsoft_test.cpp':
+                    'windows-clang',
+                # these call Winsock beside the library
+                'libraries/net/web-client/tests/web_client_plain_sockets_windows.cpp':
+                    'windows-clang',
+                'libraries/net/web-client/tests/web_client_small_web_windows.cpp':
                     'windows-clang'}
 # What such a preset needs, as its toolchain file looks for it.
 MACHINE_HEADERS = {'windows-clang': (

@@ -114,8 +114,8 @@ def _whole_answer(status, fields, body):
 
 def _write_for_windows(sites):
     """The same web as a file, small_web.txt, for a Windows program: it has servers of its own in
-    it (../tests/small_web_windows.cpp, which describes the file), at addresses of 127.0.0.0/8
-    that no other run of this script has at the time."""
+    it (../tests/web_client_small_web_windows.cpp, which describes the file), at addresses of
+    127.0.0.0/8 that no other run of this script has at the time."""
     net = '127.%d.%d' % (1 + os.getpid() // 250 % 250, 1 + os.getpid() % 250)
     lines = [f'names {net}.1', 'trust ' + _der('authority.pem', 'x509').hex()]
     for at, (site, pages) in enumerate(sites.items(), 2):

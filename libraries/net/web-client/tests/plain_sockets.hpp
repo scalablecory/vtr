@@ -1,7 +1,7 @@
 // What web-client's tests need of the system itself, below vtr: a server that takes none of
 // vtr's memory, a port that never answers, and a process that can open no more sockets.
-// plain_sockets_linux.cpp and plain_sockets_windows.cpp hold each system's calls. Everything
-// listens on the loopback interface.
+// web_client_plain_sockets_linux.cpp and web_client_plain_sockets_windows.cpp hold each system's
+// calls. Everything listens on the loopback interface.
 #pragma once
 
 #include <cstdint>

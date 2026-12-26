@@ -587,14 +587,14 @@ task<void> read_then_use_another(port& p, iocp::tcp_stream& stream, bool sends) 
     (void)co_await stream.read(vtr::lease::borrow(room));
   } catch (const vtr::state_conflict&) { // closed
   }
-  do {
+  for (;;) {
     if (sends) {
       lease one = vtr::lease::borrow(sent);
       one.commit(1);
       (void)co_await own.send_to(std::move(one), own.local_endpoint());
     }
     (void)co_await own.receive_from(vtr::lease::borrow(room));
-  } while (sends);
+  }
 }
 } // namespace
 

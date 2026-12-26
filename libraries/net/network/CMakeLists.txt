@@ -9,7 +9,7 @@ vtr_library(NAME network KIND portable HEADER_ONLY
 vtr_test(NAME network_test SOURCES tests/network_test.cpp
   DEPS network net-system http mdns ntp sync)
 # A program that returns a part of a network that net::run made must not compile
-# (tests/run_refused.cpp): case 0 compiles, the others fail with the static_assert's message.
+# (tests/network_run_refused.cpp): case 0 compiles, the others fail with the static_assert's message.
 # The flags are network_test's, in a response file. On Linux alone: the check is the same code.
 if(TARGET network_test AND VTR_BUILD_TESTS AND NOT WIN32)
   set(run_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/run_refused_flags.rsp)
@@ -20,8 +20,9 @@ if(TARGET network_test AND VTR_BUILD_TESTS AND NOT WIN32)
   foreach(n RANGE 2)
     add_test(NAME network_run_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${run_refused_flags}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_refused.cpp)
-    set_tests_properties(network_run_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/network_run_refused.cpp)
+    set_tests_properties(network_run_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/network_run_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(network_run_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "the network is gone when this returns")

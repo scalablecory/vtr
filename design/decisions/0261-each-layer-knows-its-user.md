@@ -738,7 +738,7 @@ form that has to reach into `detail/`.
 - Slice 1: `trains` and `fetch` run in ctest against servers of Python and OpenSSL, by
   name, with an authority that the system there trusts (`trains_runs`, `fetch_runs`).
 - Slice 2: the same two programs run on Windows with the same output, against servers
-  inside the program (`libraries/net/web-client/tests/small_web_windows.cpp`), and both
-  networks pass one contract suite. Partial: an https site whose authority Windows has not
+  inside the program (`libraries/net/web-client/tests/web_client_small_web_windows.cpp`),
+  and both networks pass one contract suite. Partial: an https site whose authority Windows has not
   loaded yet is refused there, as `https://example.com/` was on one PC on 2026-12-26.
 - The pages linked under "Outside vtr".

@@ -7,9 +7,9 @@ vtr_library(NAME web-client KIND portable
     network tls-connect
   SOURCES src/answer.cpp src/kept_text.cpp src/place.cpp)
 # On the network of the system that is built for, and some of its sockets without vtr.
-set(plain_sockets tests/plain_sockets_linux.cpp)
+set(plain_sockets tests/web_client_plain_sockets_linux.cpp)
 if(WIN32)
-  set(plain_sockets tests/plain_sockets_windows.cpp)
+  set(plain_sockets tests/web_client_plain_sockets_windows.cpp)
 endif()
 vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
   DEPS web-client net-system)
@@ -34,7 +34,7 @@ vtr_example(NAME web_client_app_test SOURCES examples/web_client_app_test.cpp
 # Their servers: on Linux small_web.py's, on Windows in the program, as small_web.py says.
 set(small_web examples/small_web.py)
 if(WIN32)
-  list(APPEND small_web tests/small_web_windows.cpp)
+  list(APPEND small_web tests/web_client_small_web_windows.cpp)
 endif()
 vtr_example(NAME trains SOURCES examples/trains.cpp ${small_web}
   DEPS web-client net-system json ASKS_NAMES
