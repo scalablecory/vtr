@@ -8,14 +8,35 @@ What each test checks; the README's Verification is the summary.
   written and applied once each with HTTP/2's reserved identifiers refused, one-integer
   payloads.
 - `http3_connection_test` (a scripted client): the streams and SETTINGS; GET, HEAD, 204
-  and POST bodies; Cookie crumbs; every 4.2 and 4.3.1 refusal, an http(s) request without
-  an authority among them, and Host standing for :authority; request trailers kept,
+  and POST bodies; Cookie crumbs; every 4.2 and 4.3.1 refusal (CR, NUL and whitespace at a
+  value's ends, empty and non-token names, Host twice, an empty :path, :scheme and
+  :authority outside RFC 3986's syntax, userinfo with https, an asterisk :path without
+  OPTIONS, a Content-Length twice or past 64 bits), an http(s) request without an
+  authority among them, and the accepted side of each (TE's trailers in any case, OPTIONS
+  *, an IP literal, a scheme's digits and "+-.", userinfo with another scheme, a
+  CONNECT), a percent-encoding cut by an exact-size authority's end, and Host standing for
+  :authority; request trailers kept,
   refused (4.2, 4.3), past the limit and with the heap refusing each take; frame order on
   request and control streams; stream types; critical streams closed; QPACK both ways with
   a blocked section, its limit, bad instructions, Insert Count Increment and Stream
   Cancellation; 413, 431, GOAWAY and abandon; the heap refusing each take in turn; ten
   requests over a lossy, reordering link at three seeds; `config::valid` and the
   constructor's panic.
+- `http3_streams_test` (the survey's rows,
+  `research/protocols/compliance/surveys/rfc9114.md`): SETTINGS, GOAWAY, MAX_PUSH_ID and a
+  stream type read an octet at a time; 2000 unknown SETTINGS pairs; one-integer frames
+  with no payload; streams ended, reset or refused before or at their type, and request
+  streams reset, each more often than the stream limit, their credit given back; the QPACK
+  streams reset; MAX_PUSH_ID on a request stream; zero-length DATA; trailers straight
+  after the head and an empty trailer section; DATA short of the Content-Length before
+  trailers; a Content-Length in the trailers; two Content-Lengths with one value, and two
+  values with a body matching either; a blocked head with DATA and the stream's end behind
+  it; one insert unblocking three streams; no Section Acknowledgment for a cancelled
+  section; a second shutdown; a response section at and one past the peer's
+  SETTINGS_MAX_FIELD_SECTION_SIZE; a decoder stream given no credit, Stream Cancellations
+  piling up until H3_EXCESSIVE_LOAD (and its twin read, never closed); no insert while the
+  encoder stream lacks credit, one again once it is read; a 100-continue expectation
+  answered 100 before the body (none without one, none when the body is already there).
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused
@@ -30,12 +51,40 @@ What each test checks; the README's Verification is the summary.
 - `http3_server_test`: each handler kind, fields, a serve's watch called after each turn,
   request trailers to a buffered and a streaming handler, a streaming response's trailers
   (past the inline ones; dropped without content), a streaming handler given the QUIC
-  connection's peer (`http::peer_streaming_handler`), a throw before and after the head,
+  connection's peer (`http::peer_streaming_handler`), a streaming status outside 200 to
+  599 answered 500 (written first or not), a throw before and after the head,
   503 on no response buffer (buffered and awaited) and on a refused task frame, a 431
   counted in `protocol_answers`, a pulled body past the stream's credit, a stalled reader
   holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
   mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
   timeout, a peer's reset, stop, a lossy link at three seeds.
+- `http3_server_bounds_test`: a 503 at a request's start (its run record, response buffer
+  or task frame refused; buffered and awaited) that the heap refuses to send, each take
+  refused in turn, releasing the request: the heap back where it was after the stream's
+  end. The stall deadline: a client that reads nothing has its response reset at the
+  deadline, not before it and not at a later event (queued after the handler ended, and
+  with the handler still writing, which is stopped), the connection serving on; a client
+  that takes half its window each second against a two-second deadline gets the whole
+  response, and with no deadline a ten-second stall is never cut; `valid` refuses a
+  negative one. The connections per address, over three QUIC slots: a second from the
+  same address (another port) closed at its handshake with H3_EXCESSIVE_LOAD and counted,
+  another address served beside it, the address served again once its first has gone,
+  also while the ended connection's handler still runs (its state held); a client whose
+  handshake never completed (its Initial, then silence) not counted. The stall case
+  measures the heap after a first exchange and finds it there again after the reset.
+- `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
+  4 after one request; that request's handler not stopped (its whole second) and answered,
+  serve returning when the client closes, not at `drain_timeout`; a request opened after
+  the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection its
+  client keeps open closed at `drain_timeout` with H3_NO_ERROR (idle, and with an hour's
+  handler running, which is stopped), counted, also when an earlier stall deadline took
+  the server's timer, and at once with a deadline of zero; a second client's handshake
+  ending after the stop closed with H3_NO_ERROR, never served; serve returning at once
+  with no connection open (stopped before its first turn, and after the last
+  connection's end); a second serve serving until its own stop; `valid` refusing a
+  negative `drain_timeout`.
+- `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
+  a server with its QUIC slots, the test client, metered heaps).
 
 ## Fuzzing, the examples, freestanding
 

@@ -72,16 +72,23 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         shareable, decision 0063). A time-threshold loss, the PTO reset rules and the
         client's anti-deadlock probe are tested in the connection (`quic_timing_test`,
         `quic_handshake_test`; rows 6, 10 met).
-    - [ ] Row 8: no 1-RTT PTO before the handshake is confirmed is implemented
-          (`set_loss_timer`'s `if (!confirmed_) break;`) but no test sees it: a client's
-          Finished stays in flight until confirmation and arms an earlier Handshake PTO,
-          and a server is confirmed when it completes. A test needs a client whose
-          Handshake space has nothing in flight while 1-RTT data is (the server's ACK of
-          the Finished lost, HANDSHAKE_DONE late), on the harness's tap.
-    - [ ] Row 2: no RTT sample when the largest acknowledged packet was ACK-only (not
-          recorded), though an older newly acknowledged packet elicited one (RFC 9002
-          5.1 takes the sample): fewer samples, none wrong (README, Known hazards).
-          Recording ACK-only packets' send times would close it.
+    - [x] Row 8: no 1-RTT PTO before the handshake is confirmed, tested: a client whose
+          HANDSHAKE_DONE is lost probes with Handshake packets alone, each PTO from its
+          last, though its 1-RTT data went first (once the Finished has been sent again,
+          a 1-RTT PTO would come earlier); after one 1-RTT datagram confirms it, new data
+          gets a 1-RTT PTO ("quic handshake: no 1-RTT PTO before the handshake is
+          confirmed, one after (RFC 9002 6.2.1)"). Both guards' mutants killed
+          (`set_loss_timer`'s and `on_loss_timer`'s).
+    - [ ] Row 2: ACK-only packets' send times are kept now (`connection_memory::ack_only`,
+          a ring per level as long as its sent-packet records, 16 bytes an entry; filled
+          only while something ack-eliciting is in flight, emptied up to each new
+          largest acknowledged), so an ACK whose largest is ACK-only gives RFC 9002 5.1's
+          sample (two `quic_timing_test` cases, ten mutations killed). Left: an ACK
+          naming one with more ACK-only packets sent behind it than the ring holds gives
+          no sample, counted in `missed_rtt_samples` (README, Known hazards). Closing it
+          needs a ring that grows (pages from the connection's provider) or a bound
+          proven from the ACK rate; the fixed ring adds 1,696 bytes to a
+          `connection_storage<16, 8192, 4096, 64>` slot with its connection.
   - [x] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
@@ -335,46 +342,82 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
-  - [ ] `http3::server`'s 503 for a request refused at its start keeps the request's
-        record and arena until the connection ends when that 503 cannot be sent (found by
-        the usage guide's reader, 2026-12-25; a README hazard). `server::refuse`
-        (`detail/server_impl.hpp`) does `(void)s.h3.respond(id, status, {}, {})` and
-        releases nothing; `respond` fails when the heap refuses the answer's output, and
-        then `stream_error` keeps a claimed request "gone, until release()"
-        (`src/response.cpp`). `start()` calls `refuse` for a refused run record, an empty
-        response pool and a refused task frame, where no run will release it later, and
-        those 503s are themselves memory refusals, so the second refusal is likely there.
-        Each such record is held until the QUIC connection ends; QUIC frees the stream, so
-        the peer can go on opening requests. Probe: a case of `http3_server_test` with a
-        heap that refuses the run record and then the answer's queue (as "the heap
-        refusing each take in turn" does for `server_connection`), checking the session's
-        records after the stream's end. Fix to check: release the request after a failed
-        respond in `refuse` when no run owns it.
-  - [ ] `http3::server` sends a streaming handler's status outside 200 to 599 when the
-        handler writes nothing, where `http` and `http2` answer 500 and count
-        `invalid_status` (found by the usage guide's second reader, 2026-12-25; a README
-        hazard). `response_stream::end()` (`detail/server_stream.hpp`) calls `send_head`
-        without `valid_status()`, and `encode_head` (`src/response.cpp`) checks nothing:
-        a status of 0 is taken as a trailer section (a HEADERS frame without `:status`),
-        and 100 goes out as the final head with FIN. A handler that writes first only
-        fails the write (`head()` checks), and its stream is reset with
-        H3_REQUEST_CANCELLED, not answered 500. Probe (the guide's bench with a streaming
-        handler that sets the status from the path and writes nothing): `/42` was
-        received complete with status 42, `/0` was reset, the requests after `/100` never
-        ended, and `invalid_status` stayed 0. Fix to check: answer 500 and count
-        `invalid_status` in `end()` and `head()` as `http2`'s `server_stream.hpp` does,
-        with a case in `http3_server_test`.
-  - [ ] A client that takes a little of a response every few seconds holds its slot for
-        as long as it likes, and one address can hold every slot: no bound on a
-        response's whole time and no per-address limit (the guide's sceptic, 2026-12-25;
-        a README hazard; filed by the lead, also a 12m friction). Wanted: run-time
-        configured bounds, a response deadline and connections per address, each
-        answered at once when reached; HTTP/2's open item on a response held back by
-        its window is the same family.
-  - [ ] A stop sends no GOAWAY and does not drain the requests in flight (the guide,
-        2026-12-25; a README hazard; filed by the lead). RFC 9114 5.2's level for a
-        server's graceful shutdown is quoted before the fix; then GOAWAY with the last
-        stream ID served, in-flight requests finished up to a bound, the rest refused.
+  - [x] `http3::server`'s 503 for a request refused at its start releases the request's
+        record and arena when that 503 cannot be sent (found by the usage guide's reader,
+        2026-12-25; the README hazard is removed). `server::refuse_unserved`
+        (`detail/server_impl.hpp`) releases the request after the refusal, for the four
+        refusals no run owns: a refused run record, an empty response pool (awaited and
+        buffered) and a refused task frame; a 503 that went had released it already.
+        `http3_server_bounds_test`, "a 503 that cannot be sent releases its request's
+        record and arena": on one connection, after a first exchange, each take from the
+        second request's decoding on is refused in turn (the run record and the 503's
+        queue together), and after the stream's end the heap holds what it held before
+        the request; the four sites' mutants killed (`tests/mutations.json`).
+  - [x] `http3::server` answers a streaming handler's status outside 200 to 599 with a
+        bare 500 and counts it in `invalid_status`, as `http` and `http2` do (found by the
+        usage guide's second reader, 2026-12-25; the README hazard is removed):
+        `response_stream::head()` (a write or flush first) and `end()` (nothing written)
+        call `refuse_status` (`detail/server_stream.hpp`), whose writes then fail. Before,
+        `/42` went out as 42, `/0` as a head without `:status`, `/100` as the final head,
+        and a handler that wrote first had its stream reset. `http3_server_test`, "a
+        streaming handler's status outside 200 to 599 is answered 500": the guide's probe
+        (`/42`, `/0`, `/100`) with 199 and 600, the two written forms, and 200 and 599
+        served as set, none reset; the three mutants killed (`tests/mutations.json`).
+  - [x] A client that takes a little of a response every few seconds holds its slot for
+        as long as it likes, and one address can hold every slot (the guide's sceptic,
+        2026-12-25; a README hazard; filed by the lead, also a 12m friction). Landed:
+        `server_config::stall_timeout` (no default; the web hosts set it to HTTP/1.1's
+        `write_timeout`, as HTTP/2's `window_timeout`), a response whose queued octets
+        QUIC takes none of for that long reset with H3_REQUEST_CANCELLED and counted
+        (`stall_timeouts`), each octet taken restarting it (a bound between writes, as
+        nginx's `send_timeout`, chosen over a bound on the response's whole time, which
+        would cut a long download); and `max_connections_per_address` (no default), a
+        connection one past it from one address closed at its handshake's end with
+        H3_EXCESSIVE_LOAD and counted (`address_refusals`). Only connections whose
+        handshake completed count (RFC 9000 8.1: the address is then validated);
+        counting at the endpoint on Retry-validated Initials, the alternative, would
+        refuse earlier but needs quic's endpoint to know the application's limit.
+        `http3_server_bounds_test`: "reset at its stall deadline", "never cut by the
+        stall deadline", "valid refuses a negative stall deadline", "past its address's
+        limit is closed at its handshake", "does not count while its handler ends",
+        "a handshake never completed does not count against its address". The README
+        hazard narrows to many addresses that each keep taking.
+    - [ ] Many addresses that each take a little before every stall deadline still hold
+          every slot, and a connection with no request open kept alive by PINGs holds
+          its slot (QUIC's idle timeout ends only a silent one); what QUIC's own stream
+          buffer holds of a response is not timed. Wanted: a bound on a connection no
+          request uses, and a minimum rate if the owner wants one (nginx has none).
+  - [x] A stop sends GOAWAY and drains the requests in flight (the guide, 2026-12-25; a
+        README hazard; filed by the lead). Landed: serve's stop sends each connection a
+        GOAWAY naming the first request stream not taken, a later request refused with
+        H3_REQUEST_REJECTED and those taken going on (the handlers' stop now comes at the
+        drain's end); a connection whose handshake ends after the stop is closed
+        (H3_NO_ERROR); a connection left open is closed at `server_config::drain_timeout`
+        (5 s; H3_NO_ERROR, `drain_closes`); serve returns once every QUIC slot has ended.
+        `http3_server_stop_test` (10 cases); the README hazard is removed. RFC 9114 5.2,
+        SHOULD: "Servers SHOULD send a GOAWAY frame when the closing of a connection is
+        known in advance, even if the advance notice is small"; "Requests or pushes with
+        the indicated identifier or greater are rejected ... by the sender of the GOAWAY";
+        "Upon sending a GOAWAY frame, the endpoint SHOULD explicitly cancel ... any
+        requests ... that have identifiers greater than or equal to the one indicated";
+        "Once all accepted requests and pushes have been processed, the endpoint can
+        permit the connection to become idle, or it MAY initiate an immediate closure";
+        "An endpoint that completes a graceful shutdown SHOULD use the H3_NO_ERROR error
+        code when closing the connection." No MUST binds the server's own shutdown (the
+        MUSTs are on the identifiers: never greater than a previous GOAWAY's, and none new
+        from the receiver).
+    - [ ] A connection its client keeps open after its last answer holds the stop for all
+          of `drain_timeout`: the server closes early only what has ended, since quic
+          offers no "every octet sent was acknowledged" (closing on `in_flight() == 0`
+          would race a loss declared just before the turn). Wanted: such a signal in
+          quic, then a close once a connection's last response is acknowledged.
+    - [ ] quic: `connection::close` times the closing period from the connection's last
+          event (`now_`), so a close of a connection quiet for longer than three PTOs
+          ends it at its next timer check, before its CONNECTION_CLOSE is sent. Repro:
+          `http3_server_stop_test` "closes at its drain deadline" without the
+          `c.on_timeout(now)` before the close in `server::drain` (the client stays
+          established). http3 works around it; the fix is in quic (close taking `now`,
+          or the driver's turn moving the clock).
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/
@@ -441,10 +484,9 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             35 (the side that followed a key update could start one at once, RFC 9001
             6.1), and a repeated RESET_STREAM was told to the application twice. 149
             gives the credit back at the peer's RESET_STREAM, not at our STOP_SENDING;
-            174 takes no sample when the largest acknowledged was ACK-only (`rfc9002.md`
-            row 2, above); 166 is listed as not supported (13.2.4's "could").
-      - [ ] `rfc9000.md` row 178: its PTO-per-space and reset parts are covered; no
-            1-RTT PTO before confirmation is the Recovery item's row 8 sub-item above.
+            174 takes its sample from a kept ACK-only largest (`rfc9002.md` row 2, above,
+            for one no longer kept); 166 is listed as not supported (13.2.4's "could").
+      - [x] `rfc9000.md` row 178: covered with the Recovery item's row 8 case above.
       - [x] The `rfc9113.md` rows but 53: each covered by a case or table entry cited in
             the survey: 88, 89, 91, 93, 96, 112 rows of `http2_connection_test`'s
             malformed-request table, 116 and 122 of its response table, 97 a trailer
@@ -456,21 +498,36 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             2^31-1, but reaching it takes 2^30 requests and `connection` has no way to
             start its IDs high; a test needs such a constructor argument or a
             test-only hook.
-    - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
-          makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
-          with a method other than OPTIONS is not refused), 109 (`:authority` with
-          userinfo is not refused), 68 (a zero-window peer holding a response has no
-          deadline: the README's Known hazards); `rfc9114.md` 59 (TE compared with case),
-          72, 73 (`:path` "*", `:scheme` and `:authority` checks), 76 (plain CONNECT is
-          offered to the handler, while the RFC 9114 matrix's row 15 says it is refused),
-          97 (the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not applied to responses),
-          32 (stream credit for refused or empty unidirectional streams), 140, 149
-          (decoder-stream output and held encoder inserts without flow credit);
-          `rfc9000.md` 162 (skipped packet numbers against optimistic ACKs), 184
-          (spurious-loss undo, a MAY), 210 (keep-alive PING: neither offered nor listed
-          in the README's Not supported); `rfc9114.md` 14 (sending grease, a MAY), 24
-          (counting abusive frames, a 10.5 MAY), 96 (1xx interim responses, neither
-          offered nor listed): each built or listed in its README's Not supported.
+      - [x] The `rfc9114.md` rows but 123 and 132: each covered by a case or table entry
+            cited in the survey, in `http3_connection_test`'s 4.2 and 4.3.1 tables (61,
+            62, 70, 71, 79, 80) and the new `http3_streams_test` (10, 11, 21, 23, 30, 31,
+            35, 43, 45, 50 to 53, 83, 84, 101, 135, 139; the connection test was near its
+            limit). One failed and was fixed: a reset untyped unidirectional stream (31),
+            and a reset request stream nobody claimed, were never freed, so a peer that
+            reset as many as the stream limit could open no more; `on_peer_reset` now
+            reads the reset and resets an unclaimed request's sending side
+            (H3_REQUEST_CANCELLED). Row 80: `parse_length` refuses 10^19 to 2^64 - 1
+            too (19 digits at most), past any body a server takes.
+      - [x] `rfc9114.md` rows 123 and 132: two `qpack_test` cases, a lowered capacity
+            evicting one entry, two at once and all, and a literal with a post-base name
+            reference with and without the N bit (`rfc9204.md` rows 28 and 29). Neither
+            failed; four mutations killed.
+    - [x] Built or listed in Not supported, each with its test (the sub-items):
+          `rfc9113.md` 142 (resets the peer makes us send, CVE-2025-8671, do not spend
+          `reset_budget`), 107 (`:path` "*" with a method other than OPTIONS is not
+          refused), 109 (`:authority` with userinfo is not refused), 68 (a zero-window
+          peer holding a response has no deadline: the README's Known hazards);
+          `rfc9114.md` 59 (TE compared with case), 72, 73 (`:path` "*", `:scheme` and
+          `:authority` checks), 76 (plain CONNECT is offered to the handler, while the RFC
+          9114 matrix's row 15 says it is refused), 97 (the peer's
+          SETTINGS_MAX_FIELD_SECTION_SIZE is not applied to responses), 32 (stream credit
+          for refused or empty unidirectional streams), 140, 149 (decoder-stream output
+          and held encoder inserts without flow credit); `rfc9000.md` 162 (skipped packet
+          numbers against optimistic ACKs), 184 (spurious-loss undo, a MAY), 210
+          (keep-alive PING: neither offered nor listed in the README's Not supported);
+          `rfc9114.md` 14 (sending grease, a MAY), 24 (counting abusive frames, a 10.5
+          MAY), 96 (1xx interim responses, neither offered nor listed): each built or
+          listed in its README's Not supported.
       - [x] `rfc9113.md` 142: a server's stream error on a stream the peer opened whose
             response has not ended spends `reset_budget` as the peer's reset does
             (`stream_fail`); one on an answered or refused stream, and a client's, spend
@@ -484,11 +541,42 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             by the application's timer ("quic idle: a keep-alive PING keeps a quiet
             connection open (10.1.2)"). The alternative, a config keep-alive interval,
             would put a timer and its field in every connection.
-    - [ ] Matrix rows the surveys contradict: `rfc9114.md` (the matrix) row 10 claims
-          leading and trailing whitespace in values covered, but its cited case sends
-          only LF; row 15, CONNECT (above).
+      - [x] `rfc9114.md` 59, 72, 73, 76 and 32 (the test rows' commit: TE compared
+            without case; `:path` "*", `:scheme` and `:authority` syntax; plain CONNECT
+            refused as the matrix's row 15 says; reset and refused streams' credit given
+            back). 97: a response section past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE
+            is not sent, the call failing as a refused heap's (`oversized_sections`). 140:
+            `config::decoder_backlog` (4096 octets) bounds the decoder stream's queue,
+            past it H3_EXCESSIVE_LOAD. 149: the encoder inserts nothing while its stream
+            holds instructions QUIC has no credit for. 96: the 100 (Continue) a
+            100-continue expectation asks for is sent; a caller's own 1xx, 14 (grease) and
+            24 (abuse counting) are in the README's Not supported. Each covered row cites
+            its `http3_streams_test` case; matrix rows 48 and 49.
+      - [x] `rfc9114.md` 59, 72, 73, 76 and 32: TE's trailers is compared without case, in
+            a head and in trailers; `:scheme` and `:authority` follow RFC 3986's syntax
+            (`detail::scheme_syntax`, `detail::authority_syntax`), userinfo in an http or
+            https `:authority` and a `:path` neither path-absolute nor "*" are malformed,
+            and "*" is OPTIONS' alone (the matrix's new row 47); a CONNECT of `:method`
+            and `:authority` alone reaches the handler, which answers it as any request
+            (the matrix's row 15 now says so, and row 18's extended CONNECT says why it is
+            refused); refused, ended and reset unidirectional streams give their credit
+            back (the fix above). `http2` refuses "*" and userinfo but has neither the
+            case-blind TE nor the scheme and authority syntax checks.
+    - [x] Matrix rows the surveys contradicted: `rfc9114.md` (the matrix) row 10 now cites
+          cases that send CR, NUL, a leading SP and a trailing HTAB, and SP and HTAB
+          inside a value served; row 15, CONNECT (above).
     - [ ] `qpack_qifs_test` runs qifs's qpack-05 encodings (`netbsd.qif`, six encoders)
           and the error files; the qpack-02, -03 and -06 directories are not run.
+      - [ ] They cannot be run as qpack-05 is: qpack-06 is a symbolic link to qpack-05 in
+            the corpus (revision da52cd93), and qpack-02 and -03 are encodings of earlier
+            drafts whose static table differs from RFC 9204 Appendix A. Decoded as
+            RFC 9204, all 122 qpack-02 files and 84 of 117 qpack-03 files fail, the first
+            line wrong at a static index (read as `age: 0`, RFC 9204's index 2, where the
+            QIF has `:method: GET`, HPACK's index 2; `content-length` where it has
+            `:path`). Running them
+            needs the drafts' static tables in the test, not the library (no deviation on
+            the wire); the lead decides whether that is worth having or the item closes
+            without the change.
     - [x] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158), which cited `quic_h3spec`
           from h3spec's case list, each have a unit case of their own (reserved bits of
           each header form, empty Initial and Handshake packets, out-of-range parameters

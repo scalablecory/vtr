@@ -98,13 +98,23 @@ argument names another `frame_allocator_source`; a refused frame: 503 at once, `
 the driver's and `serve`'s frames are the default pool's); each takes one response buffer
 from the responses pool (none free: 503 at once, `no_response_buffer`). A streaming write
 waits while the stream's queued output is over `write_window`, bounded by `write_timeout`
-(then the stream is reset). The pulled kinds (pulling, streaming, mixed) start at the
+(then the stream is reset). With `stall_timeout` set, a response whose queued octets QUIC
+takes none of for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet
+taken restarting it, from one timer of the server's; with `max_connections_per_address`
+set, a connection one past it from an address whose handshakes have completed is closed
+at its own handshake's end (H3_EXCESSIVE_LOAD, `address_refusals`). The pulled kinds
+(pulling, streaming, mixed) start at the
 request's head; their body reader takes a 4096-octet piece buffer
 (`body_reader::chunk_bytes`) from the request's arena at its first read, reads QUIC no
 further than that buffer, and waits for input at most `read_timeout` (408); a body past
 `max_body` is 413. A mixed handler's request it does not stream is gathered first. A
-peer's reset or the connection's end cancels the request's stop token; `serve` returns
-after the driver's loop and every request's task has ended.
+peer's reset or the connection's end cancels the request's stop token. `serve`'s stop
+sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is refused with
+H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake ends after
+it (H3_NO_ERROR), leaves each connection to its client to close for at most
+`drain_timeout` and closes the rest then (H3_NO_ERROR, `drain_closes`); `serve` returns
+once every QUIC slot has ended, the handlers still running stopped, and every request's
+task has ended.
 
 Cancellation: a peer's RESET_STREAM drops the request's record (and a section it left
 unread is cancelled on the decoder stream, RFC 9204 4.4.2); a peer's STOP_SENDING drops
@@ -130,41 +140,40 @@ counted in `handler_failures`. Nothing else in the server throws.
 
 ## Limits and frames
 
-No compile-time limit (decision 0124); `config` holds the run-time ones: the field
-section size we advertise (a larger decoded section is 431; one longer than four times
-it is not gathered), our QPACK table and blocked streams, our encoder's table and
-section records, and `max_body` (past it, 413). A frame header is at most
+No compile-time limit (decision 0124); `config` holds the run-time ones: the field section
+size we advertise (a larger decoded section is 431; one longer than four times it is not
+gathered), our QPACK table and blocked streams, our encoder's table and section records,
+`decoder_backlog` (the decoder stream's instructions held while QUIC has no credit for
+them: past it, H3_EXCESSIVE_LOAD), and `max_body` (past it, 413). While the encoder stream
+holds instructions QUIC has no credit for, the encoder inserts nothing; a response section
+past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not sent (the call fails as a refused
+heap's does, counted in `oversized_sections`). A frame header is at most
 `max_frame_header_size` octets; a control-stream frame other than SETTINGS is at most an
 integer's 8 octets. Reads go through a 512-octet stack buffer. `server_connection` has no
-coroutines; `server` has one frame per running awaited or streaming request (the
-handler's own frames beside it) and a session record per QUIC connection, both on the
-heap.
+coroutines; `server` has one frame per running awaited or streaming request (the handler's
+own frames beside it) and a session record per QUIC connection, both on the heap.
 
-`server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout`
-30 s. Measured on the usage guide's first program (`examples/http3_first.cpp`, with
-`tools/frames/frames.py list` and `sizeof`): a streaming request's task frame is 800 bytes
-with GCC 14 and each `response_stream::write` a frame of 272 bytes from the default frame
-pool; with Clang 20 the task's frame is 1744 bytes, the handler's and its writes' frames
-elided into it. One connection slot of that program (a `connection_storage<16, 8192,
-4096, 64>`, its `quic::connection` and the TLS session) is 367,856 bytes with GCC 14.
+`server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout` 30
+s, `drain_timeout` 5 s; `stall_timeout` and `max_connections_per_address` none (the web
+hosts set `stall_timeout` to HTTP/1.1's `write_timeout`). Measured on the usage guide's
+first program (`examples/http3_first.cpp`, with `tools/frames/frames.py list` and
+`sizeof`): a streaming request's task frame is 800 bytes with GCC 14 and each
+`response_stream::write` a frame of 272 bytes from the default frame pool; with Clang 20
+the task's frame is 1744 bytes, the handler's and its writes' frames elided into it. One
+connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
+`quic::connection` and the TLS session) is 369,552 bytes with GCC 14.
 
 ## Known hazards
 
-- **A refused 503 that cannot be sent holds its request.** When `server` refuses a request
-  at its start (no memory for its run record, no response buffer, no task frame) and the
-  heap then refuses the 503's output too, the stream is reset but the request's record and
-  arena stay until the QUIC connection ends (`server::refuse` releases nothing after a
-  failed `respond`). A defect, open in phase 11 under the HTTP/3 item.
-- **A streaming handler's invalid status goes out as set.** A streaming handler that sets
-  a status outside 200 to 599 and writes nothing has that status sent (0 as a head without
-  `:status`, 100 as the final head), not a 500; one that writes first has its stream reset
-  (H3_REQUEST_CANCELLED). `invalid_status` counts only the buffered and awaited kinds. A
-  defect, open in phase 11 under the HTTP/3 item.
-- **A slow client can hold its slot, and one address every slot.** Nothing bounds a
-  response's whole time or the connections from one address: a client that reads a
-  little every few seconds stays served. Open in phase 11 under the HTTP/3 item.
-- **A stop sends no GOAWAY.** Stopping the server ends its connections without a GOAWAY
-  and without finishing the requests in flight. Open in phase 11 under the HTTP/3 item.
+- **Many addresses that each keep taking can hold every slot.** `stall_timeout` resets a
+  response that QUIC takes nothing of for that long, and `max_connections_per_address`
+  bounds one address's connections, each once configured (both are off by default); but a
+  client that takes a little before each stall deadline is served for as long as it
+  likes (a bound between writes, as nginx's `send_timeout`, so a long download is never
+  cut), and clients from as many addresses as there are slots, each doing so, hold them
+  all. A connection with no request open, kept alive by the client's PINGs, holds its
+  slot too: QUIC's idle timeout ends only a silent one. What QUIC's own stream buffer
+  holds of a response is not timed (it is bounded by the stream's size).
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.
@@ -176,18 +185,37 @@ answered, and nothing waits on memory.
   any version); a streaming response carries them.
 - Extended CONNECT, WebTransport, datagrams, priorities (RFC 9218) and ORIGIN frames.
 - Prepared QPACK sections (decision 0028): prepared heads are re-encoded per response.
+- Sending reserved ("grease") settings, frame types and stream types (RFC 9114 7.2.4.1,
+  7.2.8, 6.2.3: MAYs); the peer's are read and skipped.
+- Counting a peer's repeated GOAWAY, MAX_PUSH_ID or unknown frames as abuse (RFC 9114
+  10.5, a MAY): unknown frames are counted (`skipped_frames`) and skipped; what bounds the
+  cost is QUIC's flow control.
+- Interim responses from the caller: the server sends the 100 (Continue) a 100-continue
+  expectation asks for (RFC 9110 10.1.1) itself, but a 1xx through `respond_head` ends the
+  stream, and `http`'s handlers have no 103 (Early Hints).
 
 ## Verification
 
 What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
-- `http3_connection_test` (32 cases), `http3_steps_test` (12 cases) and
-  `http3_pulled_test` (11 cases), over quic's in-memory harness: streams, frames, every
-  4.2 and 4.3.1 refusal, QPACK both ways, responses whole and in steps, pulled bodies, the
-  heap refusing each take, a lossy link.
-- `http3_server_test` (29 cases, over the simulator's datagrams): each handler kind, the
-  503s, 408, 413 and 431, back-pressure and its timeout, resets, stop, a lossy link.
+- `http3_connection_test` (34 cases), `http3_streams_test` (25 cases), `http3_steps_test`
+  (12 cases) and `http3_pulled_test` (11 cases), over quic's in-memory harness: streams,
+  frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
+  suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
+  before their type and their credit given back, QPACK streams given no credit, the
+  peer's section limit, 100-continue), QPACK both ways, responses whole and in
+  steps, pulled bodies, the heap refusing each take, a lossy link.
+- `http3_server_test` (30 cases, over the simulator's datagrams): each handler kind, the
+  503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
+  back-pressure and its timeout, resets, stop, a lossy link.
+- `http3_server_bounds_test` (7 cases, the same bench): a 503 the heap refuses releasing
+  its request, the stall deadline (reset at it, never for a client that keeps taking),
+  the connections per address (refused past it, a handshake never done not counted).
+- `http3_server_stop_test` (10 cases, the same bench): the stop's GOAWAY, a request taken
+  let end and a later one refused, a connection still open closed at `drain_timeout`
+  (also beside a stall deadline, and at once with zero), a later handshake closed, serve
+  returning at once with no connection open, and serving again.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

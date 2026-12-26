@@ -217,5 +217,9 @@
   "test": "qpack_test",
   "why": "an entry inserted lowercased holds its name in lowercase",
   "filter": "inserted lowercased"
- }
+ },
+ {"file": "libraries/net/qpack/src/table.cpp", "from": "  while (size_ > capacity_)\n    evict_one();", "to": "  while (size_ >= capacity_ && size_ != 0)\n    evict_one();", "test": "qpack_test", "filter": "lowering the capacity evicts the oldest", "why": "RFC 9204 3.2.2: a table that fits its capacity exactly keeps its entries"},
+ {"file": "libraries/net/qpack/src/decoder.cpp", "from": "                     : dynamic_entry(st, st.base + v->value);", "to": "                     : dynamic_entry(st, st.base + v->value + 1);", "test": "qpack_test", "filter": "a literal with a post-base name reference", "why": "RFC 9204 4.5.5: a post-base name index counts from the Base"},
+ {"file": "libraries/net/qpack/src/decoder.cpp", "from": "                     : dynamic_entry(st, st.base + v->value);", "to": "                     : relative_entry(st, v->value);", "test": "qpack_test", "filter": "a literal with a post-base name reference", "why": "RFC 9204 4.5.5: 0000N names a post-base entry, not a relative one"},
+ {"file": "libraries/net/qpack/src/table.cpp", "from": "  while (size_ > capacity_)\n    evict_one();", "to": "  if (size_ > capacity_)\n    evict_one();", "test": "qpack_test", "filter": "lowering the capacity evicts the oldest", "why": "RFC 9204 3.2.2: a lowered capacity evicts until the table fits, as many entries as that takes"}
 ]
