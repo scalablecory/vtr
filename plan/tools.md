@@ -79,9 +79,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
-- [ ] **A74.** `mutate.py --append-to` takes an earlier verdicts file and skips entries
-  already killed at unchanged code: a batch ran 45 killed entries twice. (QUIC tests,
-  2026-12-25.)
+- [x] **A74.** `mutate.py --spec PROPOSED --append-to SPEC --skip-proven` appends the
+  entries that an earlier run killed at unchanged code and runs the others alone: a batch
+  had run 45 killed entries twice for want of the option's name. (QUIC tests, 2026-12-25.)
 - [x] **A70.** While `mutate.py` runs in a checkout, or a killed run has left a mutant
   there, `commit_checks.py` checks nothing and refuses (exit 2), naming the run and the
   command that waits for it. A run compares git's ids of its mutants with the index and
@@ -688,9 +688,9 @@ Done:
 
 ## C. check.py gate and lint
 
-- [ ] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
-  recorded time: it said 34 s for a gate of 4 min 45 s. (From the self-review of tools
-  batch 14, 2026-12-25.)
+- [x] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
+  recorded time, and else names those without: it had said 34 s for a gate of 4 min 45 s.
+  (From the self-review of tools batch 14, 2026-12-25; tools batch 15.)
 - [x] **C78.** `check.py gate NAME --only early` runs `precheck`'s checks and the
   standalone step of the named components in one call, for each component's commit; the
   standalone step is left out where a whole gate leaves it out, and a check that fails

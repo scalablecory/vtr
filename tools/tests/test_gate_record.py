@@ -336,6 +336,10 @@ class Estimate(unittest.TestCase):
                 'estimate: 20 min 01 s to 20 min 01 s for 4 steps, and release a, never timed '
                 'here; over the 20 minutes of the end of a batch: give it fewer components a '
                 'call')
+            # The time of half the steps or fewer is not the gate's.
+            self.assertEqual(
+                gate.estimate_line(['deps', 'lint', 'release a', 'tests p a']),
+                'estimate: none, 2 of 4 steps were never timed here: release a, tests p a')
 
 
 class Gate(gate_fakes.Alone):

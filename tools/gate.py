@@ -541,6 +541,9 @@ def estimate_line(steps):
     low, high, unknown = gate_record.estimate(ROOT, steps)
     if len(unknown) == len(steps):
         return 'estimate: none, no step like these was timed in this checkout'
+    if 2 * len(unknown) >= len(steps):  # a sum of the few others reads as the gate's time
+        return 'estimate: none, %d of %d steps were never timed here: %s' % (
+            len(unknown), len(steps), gate_reach.list_some(unknown, 4))
     line = 'estimate: %s to %s for %d steps' % (gate_progress.seconds(low),
                                                 gate_progress.seconds(high), len(steps))
     if unknown:
