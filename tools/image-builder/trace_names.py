@@ -111,8 +111,9 @@ CALL = re.compile(r'^\s*([0-9a-f]+):\s((?:[0-9a-f]{2,8} )+)\s*(?:callq?|blr?)\s'
 
 
 def offline_env():
-    """The environment for llvm-symbolizer without DEBUGINFOD_URLS, so it sends no build id
-    to an outside server (tools/symbolize/symbolize.py's offline_env)."""
+    """The environment for llvm-symbolizer and llvm-objdump without DEBUGINFOD_URLS, so they
+    send no build id to an outside server, nor wait for its answer
+    (tools/symbolize/symbolize.py's offline_env)."""
     env = dict(os.environ)
     env.pop('DEBUGINFOD_URLS', None)
     return env
@@ -367,7 +368,7 @@ def return_addresses(path):
     llvm-objdump-20's text."""
     needs(OBJDUMP)
     text = subprocess.run([OBJDUMP, '-d', path], capture_output=True, text=True,
-                          check=True).stdout
+                          check=True, env=offline_env()).stdout
     return [int(m.group(1), 16) + len(m.group(2).replace(' ', '')) // 2
             for m in CALL.finditer(text)]
 
@@ -638,10 +639,8 @@ def excerpt(row):
     for c in code:
         depth += (c in '([') - (c in ')]')
         lowest = min(lowest, depth)
-    if not code:
-        return row.encode('utf-8')[:MAX_SOURCE].decode('utf-8', 'ignore').encode('utf-8')
     before = '... ' if lowest < 0 else ''
-    goes_on = depth > lowest or code[-1] not in ';{}):'
+    goes_on = depth > lowest or code[-1:] not in ('', *';{}):')
     out = (before + row).encode('utf-8')
     if len(out) + 4 * goes_on > MAX_SOURCE:
         cut = out[:MAX_SOURCE - 4].decode('utf-8', 'ignore').rstrip()

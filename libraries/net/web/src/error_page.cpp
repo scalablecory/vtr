@@ -59,7 +59,7 @@ struct page {
 
   // One copy of it: the page is all calls of this, and rare enough to pay for each.
   [[gnu::noinline]] void raw(std::string_view s) noexcept {
-    if (!cut && !rs.write(s))
+    if (!cut && !s.empty() && !rs.write(s))
       cut = true;
   }
   // `s` cut at line_room bytes, escaped when html (RFC: the five characters HTML 5 reserves).

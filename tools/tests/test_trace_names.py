@@ -58,13 +58,13 @@ def decode(table, application=None):
     return ([(s, z, name(n)) for s, z, n in funcs], [(a, name(n)) for a, n in types])
 
 
-def decode_lines(table):
+def decode_lines(table, sources=None):
     """[(the offset a call returns to, then for it and each function it is inlined into (the
     function inlined there or None for the outermost, file, line))] of a line table, read as
-    lines.hpp's reader does."""
-    magic, total, calls, inlined, *sizes = struct.unpack_from('<4s7I', table)
-    assert magic == b'VTL1' and total == len(table) == 32 + sum(sizes)
-    parts, at = [], 32
+    lines.hpp's reader does; `sources`, a list given, gets its (file, line, text)."""
+    magic, total, calls, inlined, *sizes = struct.unpack_from('<4s8I', table)
+    assert magic == b'VTL3' and total == len(table) == 36 + sum(sizes)
+    parts, at = [], 36
     for size in sizes:
         parts.append(table[at:at + size])
         at += size
@@ -122,15 +122,25 @@ def decode_lines(table):
             places.append((functions[function], files[file], line))
             into, file, line = outer, outer_file, outer_line
         out.append((at, *places, (None, files[file], line)))
+    if sources is not None and parts[4]:
+        end, = struct.unpack_from('<I', parts[4])  # its one block is the part to its end
+
+        def source(_first, _before, number, _difference, text):
+            return number(), number(), text(number())
+        while end < len(parts[4]):
+            (file, line, text), = rows(struct.pack('<I', end) + parts[4][4:], 1, 1, source)
+            sources.append((files[file], line, text))
+            end += len(trace_names.number(file) + trace_names.number(line) +
+                       trace_names.number(len(text)) + text)
     return out
 
 
 class Offline(unittest.TestCase):
-    def test_the_symbolizer_gets_no_debuginfod_server(self):
-        seen = {}
+    def test_no_llvm_tool_gets_a_debuginfod_server(self):
+        seen = []
 
         def run(command, **kwargs):
-            seen['env'] = kwargs.get('env')
+            seen.append((os.path.basename(command[0]), kwargs.get('env')))
             return subprocess.CompletedProcess(command, 0, '', '')
 
         saved = (trace_names.subprocess.run, os.environ.get('DEBUGINFOD_URLS'),
@@ -140,14 +150,19 @@ class Offline(unittest.TestCase):
         trace_names.os.path.exists = lambda path: True
         try:
             trace_names.declaring_files('x.elf', [0x1000])
+            trace_names.symbolized('x.elf', [0x1000])
+            trace_names.return_addresses('x.elf')
         finally:
             trace_names.subprocess.run, env, trace_names.os.path.exists = saved
             if env is None:
                 del os.environ['DEBUGINFOD_URLS']
             else:
                 os.environ['DEBUGINFOD_URLS'] = env
-        self.assertIsNotNone(seen['env'])
-        self.assertNotIn('DEBUGINFOD_URLS', seen['env'])
+        self.assertEqual([tool for tool, _ in seen],
+                         ['llvm-symbolizer-20', 'llvm-symbolizer-20', 'llvm-objdump-20'])
+        for tool, env in seen:
+            self.assertIsNotNone(env, tool)
+            self.assertNotIn('DEBUGINFOD_URLS', env)
 
 
 class Names(unittest.TestCase):
@@ -734,6 +749,89 @@ class Appended(unittest.TestCase):
             trace_names.main(['trace_names.py', '--append', program, '--lines'])
             self.assertTrue(self.read(program) == after)
 
+    def placed(self, app, flags=('-g', '-fPIE', '-pie'), header=''):
+        """The rows and the source lines behind the names of a program of `app` and, as a file
+        that is not the application's, `header`; and the program's bytes."""
+        with open(os.path.join(self.dir, 'lib.hpp'), 'w') as f:
+            f.write(header)
+        with open(self.app, 'w') as f:
+            f.write(app)
+        program = self.link(flags)
+        elf = self.read(program)
+        trace_names.main(['trace_names.py', '--append', program, '--app-sources', self.app])
+        both = self.read(program)[len(elf):-8]
+        sources = []
+        rows = decode_lines(both[struct.unpack_from('<I', both, 8)[0]:], sources)
+        return rows, sources, self.read(program)
+
+    LIBRARY = ('__attribute__((noinline)) inline int leaf(int x) { asm(""); return x; }\n'
+               'inline __attribute__((always_inline)) int twice(int x) {\n'
+               '  return leaf(x) + 1;\n'
+               '}\n'
+               '__attribute__((noinline)) inline int library(int x) { return leaf(x) + 2; }\n'
+               'namespace vtr::web_host { struct image_symbols {\n'
+               '  __attribute__((noinline)) static int source_at(unsigned long pc) {\n'
+               '    asm(""); return int(pc); }\n'
+               '  __attribute__((noinline)) static int place_at(unsigned long pc) {\n'
+               '    asm(""); return int(pc); } }; }\n')
+    APPLICATION = ('#include "lib.hpp"\n'
+                   'extern "C" int _start() {\n'
+                   '  int a = twice(1);\n'
+                   '    a  +=\tlibrary(2) +\n'
+                   '         1;\n'
+                   '  a += vtr::web_host::image_symbols::%s(1);\n'
+                   '  asm("nop");\n'
+                   '  return a;\n'
+                   '}\n')
+
+    def test_the_applications_calls_alone_have_their_places_and_lines(self):
+        rows, sources, _ = self.placed(self.APPLICATION % 'source_at', header=self.LIBRARY)
+        # Not library()'s own call; twice() is where the application calls it.
+        self.assertEqual([r[1:] for r in rows],
+                         [((None, 'app.cpp', n),) for n in (3, 4, 6)])
+        self.assertEqual(sources, [
+            ('app.cpp', 3, b'int a = twice(1);'), ('app.cpp', 4, b'a += library(2) + ...'),
+            ('app.cpp', 6, b'a += vtr::web_host::image_symbols::source_at(1);')])
+
+    def test_a_program_that_does_not_show_its_source_does_not_hold_it(self):
+        rows, sources, program = self.placed(self.APPLICATION % 'place_at', header=self.LIBRARY)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(sources, [])
+        self.assertNotIn(b'int a = twice(1);', program)
+
+    def test_the_symbols_that_show_source_are_the_web_hosts(self):
+        for name in ('image_symbols.hpp', 'hosted_symbols.hpp'):
+            path = {'image_symbols.hpp': 'uefi', 'hosted_symbols.hpp': 'common'}[name]
+            with open(os.path.join(ROOT, 'platforms', 'web-host', path, 'include', 'vtr',
+                                   'web_host', name), encoding='utf-8') as f:
+                self.assertRegex(f.read(), r'static std::string_view source_at\(std::uintptr_t')
+        for mangled, shows in (('_ZN3vtr8web_host13image_symbols9source_atEm', True),
+                               ('_ZN3vtr8web_host14hosted_symbols9source_atEm', True),
+                               ('_ZN3vtr8web_host14hosted_symbols8place_atEm', False),
+                               ('_ZNK3vtr11throw_trace10line_table9source_atEj', False)):
+            self.assertIs(trace_names.shows_source({1: (2, mangled)}), shows, mangled)
+
+    def test_an_awaited_coroutines_row_is_where_it_begins(self):
+        rows, sources, program = self.placed(
+            '#include <coroutine>\n'
+            'struct task { struct promise_type {\n'
+            '  task get_return_object() { return {}; }\n'
+            '  std::suspend_never initial_suspend() noexcept { return {}; }\n'
+            '  std::suspend_never final_suspend() noexcept { return {}; }\n'
+            '  void return_void() {}\n'
+            '  void unhandled_exception() {} }; };\n'
+            'std::suspend_always wait();\n'
+            'task\n'
+            'waits() {\n'
+            '  co_await wait();\n'
+            '}\n'
+            'extern "C" int _start() { waits(); return 0; }\n',
+            ['-std=c++20', '-g', '-fPIE', '-pie'])
+        elf = trace_names.without_appended(program)
+        at, = (a for a, (_, m) in trace_names.symbols(elf)[0].items() if m.endswith('.destroy'))
+        self.assertIn((at + 1, (None, 'app.cpp', 10)), rows)
+        self.assertNotIn(10, [n for _, n, _ in sources])  # not a call, so no text
+
     def test_lines_need_debug_information(self):
         program = self.link(['-fPIE', '-pie'])
         with self.assertRaisesRegex(SystemExit, 'no debug information'):
@@ -744,7 +842,10 @@ class Lines(unittest.TestCase):
     """The line table (lines.hpp's layout), read back here."""
 
     def test_the_fixture_is_the_documented_one(self):
-        rows = decode_lines(trace_names.lines_fixture())
+        sources = []
+        rows = decode_lines(trace_names.lines_fixture(), sources)
+        self.assertEqual(sources, [('a.cpp', 7, b'no call();'), ('a.cpp', 100, b'throw oops{};'),
+                                   ('ab.hpp', 128, b'take(db, 9);')])
         self.assertEqual(len(rows), 100)
         self.assertEqual(rows[0], (0x10, (None, 'a.cpp', 100)))
         self.assertEqual(rows[1], (0x20, ('ns::f02(...)', 'ab.hpp', 107), (None, 'b.cpp', 1002)))
@@ -765,6 +866,49 @@ class Lines(unittest.TestCase):
                                          [b'a.cpp', b'b.cpp'])
         self.assertEqual(decode_lines(table), [
             (4, (None, 'a.cpp', 8)), (9, (None, 'b.cpp', 7)), (12, (None, 'b.cpp', 7))])
+
+    def test_a_source_line_says_where_its_statement_goes_on(self):
+        for row, shown in (
+                ('  take(db,\t 9);  ', 'take(db, 9);'),
+                ('  return web::run<api>(', 'return web::run<api>( ...'),
+                ('    store{}, web::h2{});', '... store{}, web::h2{});'),
+                ('  }) + f(', '... }) + f( ...'),
+                ('  int a = f(1) +', 'int a = f(1) + ...'),
+                ('  if (take(db, 9)) {', 'if (take(db, 9)) {'),
+                ('  for (auto x : all())', 'for (auto x : all())'),
+                ('  case 3:', 'case 3:'),
+                ('  log("(");  // one (', 'log("("); // one ('),  # a string's, a comment's
+                ("  put('\\'', '(');", "put('\\'', '(');"),
+                ('  f(); /* why', 'f(); /* why ...'),
+                ('  // f(', '// f('),
+                ('', '')):
+            self.assertEqual(trace_names.excerpt(row), shown.encode(), row)
+
+    def test_a_long_source_line_is_cut_to_whole_characters(self):
+        most = trace_names.MAX_SOURCE
+        whole = 'f("' + 'x' * (most - 6) + '");'
+        self.assertEqual(trace_names.excerpt(whole), whole.encode())
+        cut = trace_names.excerpt('f("' + 'x' * (most - 5) + '");')
+        self.assertEqual((len(cut), cut[-5:]), (most, b'x ...'))
+        for before in range(4):
+            cut = trace_names.excerpt('/' * before + 'f("' + '\u20ac' * most + '");')
+            self.assertLessEqual(len(cut), most)
+            self.assertTrue(cut.decode('utf-8').endswith('\u20ac ...'))
+        comment = trace_names.excerpt('// ' + '\u20ac' * most)
+        self.assertLessEqual(len(comment), most)
+        comment.decode('utf-8')
+
+    def test_the_text_is_of_the_given_sources_and_calls_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, other = (os.path.join(directory, n) for n in ('app.cpp', 'other.cpp'))
+            for path in (app, other):
+                with open(path, 'w') as f:
+                    f.write('one();\ntwo();\n')
+            text = trace_names.source_text([app])
+            self.assertEqual(text({'FileName': app, 'Line': 2, 'FunctionName': 'f'}), b'two();')
+            self.assertEqual(text({'FileName': app, 'Line': 9, 'FunctionName': 'f'}), b'')
+            self.assertEqual(text({'FileName': app, 'Line': 2}), b'')
+            self.assertEqual(text({'FileName': other, 'Line': 2, 'FunctionName': 'f'}), b'')
 
     def test_calls_of_both_architectures_are_found_by_their_name(self):
         text = ('  401000: e8 0b 00 00 00               \tcallq\t0x401010 <f>\n'
@@ -808,9 +952,9 @@ class Image(unittest.TestCase):
                 total = struct.unpack_from('<I', data, at + 8)[0]
                 found[lines] = data[at:at + total], data[at + 7], data[at + total:]
         self.assertEqual((found[False][1], found[True][1]), (0, 2))
-        self.assertNotIn(b'VTL1', found[False][2])
+        self.assertNotIn(b'VTL3', found[False][2])
         table = found[True][2]
-        self.assertTrue(table.startswith(b'VTL1'))
+        self.assertTrue(table.startswith(b'VTL3'))
         rows = decode_lines(table[:struct.unpack_from('<I', table, 4)[0]])
         self.assertEqual([r[1:] for r in rows], [((None, 'a.cpp', 4),)])
 
