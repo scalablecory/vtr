@@ -150,12 +150,13 @@ namespace {
 // The records of the last of `times` requests for `path`, one after another on one host, on
 // a link of 40 ms each way: its start, its "sending" step (null without one) and its end.
 struct sent_request {
-  hello_twin::logged_op request, sending, answered;
-  bool waited = false;
+  hello_twin::logged_op request, sending, answered, acked;
+  bool waited = false, was_acked = false;
 };
 constexpr duration one_way = milliseconds(40);
-sent_request request_over_slow_link(std::string path, int times = 1) {
-  twin t(1, sim::link_config{.latency = one_way});
+// With `acks`, the host's receive loop gives its event log the acknowledgments (twin's).
+sent_request request_over_slow_link(std::string path, int times = 1, bool acks = false) {
+  twin t(1, sim::link_config{.latency = one_way}, acks);
   for (int i = 0; i < times; ++i) {
     const auto got = t.request(path);
     CHECK_EQ(got.code, 200);
@@ -173,6 +174,9 @@ sent_request request_over_slow_link(std::string path, int times = 1) {
       out = sent_request{};
       ended = false;
       out.request = op;
+    } else if (id != 0 && op.id == id && op.what == log::kind::progress && ended) {
+      out.acked = op;
+      out.was_acked = true;
     } else if (id != 0 && op.id == id && op.what == log::kind::progress) {
       out.sending = op;
       out.waited = true;
@@ -195,6 +199,33 @@ TEST_CASE("hello-web events twin: a request ends when its response's last byte i
   CHECK(!small.waited);
   CHECK(small.answered.line.starts_with("I http 10.0.0.4 GET / HTTP/1.1 200 "));
   CHECK(small.answered.elapsed < milliseconds(5));
+  CHECK(!small.was_acked); // a host with no input tap shows no acknowledgment
+}
+
+TEST_CASE("hello-web events twin: with the receive loop's input tap a sent request gets one "
+          "more record, when the peer acknowledges its response's last byte") {
+  // The greeting is sent at once; the client has it a one-way trip later and acknowledges it
+  // at most its delayed-ACK bound after that (tcp::config::delayed_ack), so the
+  // acknowledgment is back between one round trip and a round trip plus that bound.
+  const sent_request small = request_over_slow_link("/", 1, true);
+  REQUIRE(small.was_acked);
+  CHECK(small.acked.line.starts_with("I http ~ acked at "));
+  // The time it says is its record's own, since the request's start (to the microsecond:
+  // three decimals of milliseconds, truncated).
+  const std::string_view said = std::string_view(small.acked.line).substr(18);
+  REQUIRE(said.ends_with(" ms"));
+  const std::int64_t micros = small.acked.elapsed.ns / 1000;
+  const std::string fraction = std::to_string(micros % 1000);
+  CHECK_EQ(std::string(said), std::to_string(micros / 1000) + "." +
+                                  std::string(3 - fraction.size(), '0') + fraction + " ms");
+  const duration ack_bound = tcp::config{}.delayed_ack;
+  CHECK(small.acked.elapsed >= small.answered.elapsed + one_way * 2);
+  CHECK(small.acked.elapsed <= small.answered.elapsed + one_way * 2 + ack_bound);
+  // A response that waited for the window: its acknowledgment after its end too.
+  const sent_request large = request_over_slow_link("/big", 1, true);
+  REQUIRE(large.was_acked);
+  CHECK(large.acked.elapsed >= large.answered.elapsed + one_way * 2);
+  CHECK(large.acked.elapsed <= large.answered.elapsed + one_way * 2 + ack_bound);
 }
 
 TEST_CASE("hello-web events twin: a response larger than the congestion window says it is "

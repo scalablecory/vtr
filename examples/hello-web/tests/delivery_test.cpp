@@ -74,27 +74,47 @@ struct fake_tls {
   }
 };
 
-// The events deliveries tells: each sending step and each end, by status.
+// The events deliveries tells: each sending step, each end and each acknowledgment, by status.
 struct events {
-  std::vector<std::uint16_t> sending, delivered;
+  std::vector<std::uint16_t> sending, delivered, acked;
   void request_sending(held_request& held) noexcept { sending.push_back(held.status); }
   void request_delivered(const held_request& held, connection_watch& /*conn*/) noexcept {
     delivered.push_back(held.status);
   }
+  void request_acked(const held_request& held) noexcept { acked.push_back(held.status); }
 };
 
-// A connection over TLS followed by deliveries.
+// A connection over TLS followed by deliveries; with `acks`, the host's receive loop calls
+// `input` (frame_in) and the deliveries listen to it.
 struct fixture {
-  fake_stack stack;
-  fake_tls tls;
-  events seen;
-  web_host::deliveries<events> ends{seen};
-  connection_watch conn;
-  fixture() {
+  explicit fixture(bool acks = false) {
     tls.tcp.stack = &stack;
     tls.tcp.now = {.written = 1000, .sent = 1000, .acknowledged = 1000};
     conn.follow_tls(tls);
     conn.responses_told();
+    if (acks)
+      ends.listen_to(input);
+  }
+  fake_stack stack;
+  fake_tls tls;
+  events seen;
+  web_host::input_tap input;
+  web_host::deliveries<events> ends{seen};
+  connection_watch conn;
+  // A frame comes in, acknowledging up to `acknowledged`.
+  void frame_in(std::uint32_t acknowledged) {
+    tls.tcp.now.acknowledged = acknowledged;
+    input();
+  }
+  // A response of `plaintext` bytes, `ciphertext` on the wire, answered with `status`,
+  // sealed, written and sent whole.
+  void served(std::uint16_t status, std::size_t plaintext, std::uint32_t ciphertext) {
+    tls.write(plaintext);
+    answered(status);
+    ends.written(conn);
+    tls.seal(ciphertext);
+    tls.pump_written(ciphertext);
+    send_to(tls.tcp.now.written);
   }
   ~fixture() { ends.closed(conn); }
   // The handler answers with status `status`: its end is held.
@@ -243,4 +263,80 @@ TEST_CASE("hello-web delivery: a TLS connection that closes ends the responses i
   f.tls.seal(122);
   f.tls.pump_written(122); // the stream's last write, after the connection's end
   CHECK_EQ(f.seen.delivered.size(), 1u);
+}
+
+TEST_CASE("hello-web delivery: a sent response is acknowledged once, by the first frame in "
+          "whose acknowledged mark reaches its last byte") {
+  fixture f(true);
+  f.served(200, 100, 122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+  CHECK(f.seen.acked.empty());
+  CHECK(f.input.fn != nullptr); // something waits: each frame in is checked
+  CHECK(f.ends.tapping());
+  f.frame_in(1000 + 121);
+  CHECK(f.seen.acked.empty());
+  f.frame_in(1000 + 122);
+  CHECK(f.seen.acked == std::vector<std::uint16_t>{200});
+  f.frame_in(1000 + 122);
+  CHECK_EQ(f.seen.acked.size(), 1u);
+  // Nothing waits now: the input tap and the transmit tap are at rest, the record back.
+  CHECK(f.input.fn == nullptr);
+  CHECK(!f.ends.tapping());
+  CHECK_EQ(f.ends.held(), 0u);
+}
+
+TEST_CASE("hello-web delivery: each of two responses on one connection is acknowledged by its "
+          "own mark, and the tap rests only after the second") {
+  fixture f(true);
+  f.served(200, 100, 122);
+  f.served(404, 50, 72);
+  CHECK(f.seen.delivered == (std::vector<std::uint16_t>{200, 404}));
+  f.frame_in(1000 + 122);
+  CHECK(f.seen.acked == std::vector<std::uint16_t>{200});
+  CHECK(f.input.fn != nullptr);
+  f.frame_in(1000 + 194);
+  CHECK(f.seen.acked == (std::vector<std::uint16_t>{200, 404}));
+  CHECK(f.input.fn == nullptr);
+  // A third, on the slot the first gave back, waits for its own mark again.
+  f.served(201, 10, 32);
+  f.frame_in(1000 + 194);
+  CHECK_EQ(f.seen.acked.size(), 2u);
+  f.frame_in(1000 + 226);
+  CHECK(f.seen.acked == (std::vector<std::uint16_t>{200, 404, 201}));
+  CHECK_EQ(f.ends.held(), 0u);
+}
+
+TEST_CASE("hello-web delivery: a connection that closes before its response is acknowledged "
+          "gives no acknowledgment and frees the record") {
+  fixture f(true);
+  f.served(200, 100, 122);
+  f.ends.closed(f.conn);
+  CHECK(f.seen.acked.empty());
+  CHECK(f.input.fn == nullptr);
+  CHECK(!f.ends.tapping());
+  CHECK_EQ(f.ends.held(), 0u);
+  f.frame_in(1000 + 122);
+  CHECK(f.seen.acked.empty());
+}
+
+TEST_CASE("hello-web delivery: a host whose receive loop gives no input tap does not hold a sent "
+          "response for its acknowledgment") {
+  fixture f;
+  f.served(200, 100, 122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+  CHECK_EQ(f.ends.held(), 0u);
+  CHECK(!f.ends.tapping());
+  CHECK(f.input.fn == nullptr);
+}
+
+TEST_CASE("hello-web delivery: a response its connection ends before sending is not held for "
+          "an acknowledgment") {
+  fixture f(true);
+  f.tls.write(100);
+  f.answered(500);
+  f.ends.written(f.conn);
+  f.ends.closed(f.conn);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{500});
+  CHECK(f.input.fn == nullptr);
+  CHECK_EQ(f.ends.held(), 0u);
 }

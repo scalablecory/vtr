@@ -41,6 +41,7 @@
 #include <vtr/text_grid/log_sink.hpp>
 #include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
+#include <vtr/web_host/host_input.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/log_feed_sink.hpp>
 #include <vtr/web_host/machine.hpp>
@@ -140,6 +141,10 @@ public:
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
     events_.start_levels(context.template option<event_log_at<Min, Slots>>());
+#ifdef VTR_WEB_HOST_EVENT_LOG
+    // The acknowledgments, from the tap the receive loop calls in such an image (host_input.hpp).
+    listen_host_input(events_.deliveries());
+#endif
     // The DHCP host is the set's reported_dhcp_host (uefi_services.hpp, with the event log).
     static_cast<typename Context::dhcp_host&>(context.running.host)
         .report_to(this, &option_part::dhcp_changed);

@@ -357,8 +357,10 @@ path (`request_line.hpp`); on the native stack a request ends when its response'
 byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`; over
 TLS the last byte of the record holding it, which the TLS stream's pump hook places: a
 response sealed into one record with the next's first bytes ends with that record, the
-client unable to read it sooner), with a "sending" step when it waits for the window, and
-each server connection is an operation, the parent of its handshake and requests
+client unable to read it sooner), with a "sending" step when it waits for the window, an
+"acked at" record after its end when the peer acknowledges that byte (the UEFI host and a
+twin given an input tap; a Linux socket's kernel takes the acknowledgments), and each
+server connection is an operation, the parent of its handshake and requests
 (`delivery.hpp`, decision 0244 A1; a Linux socket's request ends at its write); each
 HTTP/3 connection is one too ("QUIC client {peer}", to its closing or draining), the
 parent of its QUIC handshake and requests, and an HTTP/3 request ends when the packet
@@ -523,10 +525,11 @@ an image on this host for a file that calls `run_services` itself.
   `fitted_request` and the console's widths: a request line's method and path shortened to
   fit.
 - `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
-  `transmit_tap`, `tls_pump_marks`, `deliveries`: a connection's operation, and request
-  ends held until the frames carrying their responses' last bytes are sent (decision 0244
-  A1); over TLS, the last bytes of the records that seal them (the TLS stream's pump
-  hook).
+  `transmit_tap`, `tls_pump_marks`, `input_tap`, `deliveries`: a connection's operation,
+  and request ends held until the frames carrying their responses' last bytes are sent
+  (decision 0244 A1); over TLS, the last bytes of the records that seal them (the TLS
+  stream's pump hook); with a receive loop's input tap, held after that until the peer
+  acknowledges them ("acked at").
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
@@ -639,6 +642,9 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
   (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`,
   `host_ipv6.hpp` (`ipv6_console_line`), `host_link_local.hpp`: the UEFI host's parts.
+- `uefi/include/vtr/web_host/host_input.hpp`: `host_input`, `pass_host_input`: the image's
+  input tap, which its receive loop calls with the event log and the event log's part
+  listens to for the acknowledgments.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).

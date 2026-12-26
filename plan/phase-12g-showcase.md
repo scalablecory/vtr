@@ -2160,17 +2160,27 @@ line), each part's absence still proven by a footprint gate.
               sent ...", "a response larger than the congestion window ..." and "a second
               response that waits ..."; hello_web_h3_twin's "on port 80 a request is its
               connection's ...".
-          - [ ] The acknowledgment is not shown, though the owner called it useful: the
-                end is out before it comes, and a console line cannot change once written.
-                The marks report it (`marks::acknowledged`); a later record ("acked +150
-                ms") or a structured sink could show it.
-            - [ ] Left open in the j3 batch (2026-12-25), with item "Over TLS ..." below:
-                  it needs deliveries to keep watching a request after its end until
-                  `acknowledged` reaches its target, a new record kind or step that log,
-                  the zoned display and `waterfall.js` draw, and a host that cannot know
-                  (a Linux socket) showing none. The lead's constraint: `waterfall.js` has
-                  61 bytes of room under its 3,584 (3,523 now); room is made first by
-                  shrinking what is there, never by raising the budget.
+          - [x] The acknowledgment is shown on the native stack (2026-12-26): after a
+                request's end, a progress record "acked at {elapsed}" of the same
+                operation when the peer's acknowledgment reaches its response's last byte
+                (TLS's: the sealing record's). `net::receive_loop` takes an `after`
+                callable it calls after each frame the stack took (`no_input_hook` by
+                default: no call), and `basic_sim_network<P, After>` the same for a twin;
+                the UEFI image and the Hyper-V virtio-net build with the event log pass
+                `web_host::input_tap` (`host_input.hpp`), which `deliveries` sets only
+                while a sent end waits for its acknowledgment. A Linux socket's host, and
+                any host whose loop is given no tap, shows none (hyperv's netvsc too). The
+                zoned display adds the text to the ended line past a comma ("200, acked at
+                82.000 ms"), and `waterfall.js` draws a tick in the lane at its time
+                (3,551 bytes of 3,584: its header comment shortened). Tests:
+                `hello_web_delivery`'s five acknowledgment cases (first reaching frame,
+                two responses and a reused slot, close before it, no tap, never sent),
+                `hello_web_events_twin`'s "with the receive loop's input tap ..." (the
+                time between a round trip and a round trip plus the client's delayed-ACK
+                bound after the end; none without the tap), `netstack_test`'s "a receive
+                loop calls its hook once ...", `canvas_zoned_test`'s "a progress after an
+                operation's end ...", `test_screenshots_dashboard`'s "an ended request's
+                acknowledgment is a tick ...".
           - [ ] A request's other steps (reading its body, its handler waiting, streaming
                 its response) are not records: no hook in the logged handler sees them. A
                 held stream's line shows "…" for its whole life. Its connection's line

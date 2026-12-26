@@ -16,7 +16,8 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    started at the firmware's RTC); GET / for a browser is the dashboard (dashboard.html,
    text/html), GET /stability its JSON record, GET /metrics the host's counters, GET
    /log.js the log panel's script, and GET /log the live log's first events (each named
-   for its level, its data a console line);
+   for its level, its data a console line); the console shows no ring drop and a
+   request's "acked at" record (the peer's acknowledgment of its response's last byte);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --memory (hello_web_qemu), after step 3 and 3 s idle GET /metrics' memory gauges
@@ -593,6 +594,18 @@ def check_ring_kept(out, what):
     if found:
         return 'the log ring dropped records during %s: %r' % (what, found.group(0).strip())
     return None
+
+
+# A sent response's acknowledgment (event_log.hpp's request_acked), which the image's
+# receive loop gives its event log through its input tap (host_input.hpp).
+ACKED_LINE = re.compile(r' I http ~ #\d+ acked at \d+(\.\d{3})? [num]?s$', re.M)
+
+
+def check_acked(out):
+    """Why the console shows no request's acknowledgment after the routes, or None."""
+    if ACKED_LINE.search(hello_lab.plain(out)):
+        return None
+    return 'no "acked at" record of a request on the console'
 
 
 def check_fail(addr, error_page):
@@ -1403,6 +1416,7 @@ def scenario_whole(run):
     # Seconds after the routes' burst: the console has sent its warning by now if there was
     # one.
     must(check_ring_kept(run.out, 'the routes, /fail and the clock\'s requests'))
+    must(check_acked(run.out))
     # After /now's 503: these take seconds, in which the clock would be set.
     if args.ipv6:
         must(check_ipv6(run.out, args.mdns, run.addr, args.https, run.lab.tmp))

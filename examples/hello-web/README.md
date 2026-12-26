@@ -451,22 +451,24 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 36 cases include
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 37 cases include
   HTTP/1.1 on the HTTPS port named "HTTP/1.1 TLS", in a throw's line too, a request's end
   when its response's last byte is sent (at once for the greeting, after round trips with
-  a "sending" step for `/big`, twice on one host), its parent connection, an HTTPS
-  connection as the parent of its handshake and of its request (a plain one beside it of
-  its own), a fetch's lookup as the fetch's child (two fetches at once each with its own),
-  the mDNS address lines (every address advertised named after a gain, a loss and a mixed
-  change, four long IPv6 ones among them, and each one lost; logged whole or not at all; a
-  63-byte hostname; no address left), the application's fetcher type selected only when a
-  route binds it; an awaited answer and an awaited throw each logged once, an events route
-  (`/ticks`) streamed through the host's logged handler, its events in order and the
-  request logged once when its stream ends, the live log (`/log`, with `web::live_log`)
-  streaming each record in order as the console colours it with its sequence number as its
-  id, a reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest
-  lines, past what it holds as `dropped N`, and an id it never wrote, out of range or not
-  a number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
+  a "sending" step for `/big`, twice on one host), its "acked at" record when the receive
+  loop's input tap is given (a round trip after its end, within the client's delayed-ACK
+  bound; none without the tap), its parent connection, an HTTPS connection as the parent
+  of its handshake and of its request (a plain one beside it of its own), a fetch's lookup
+  as the fetch's child (two fetches at once each with its own), the mDNS address lines
+  (every address advertised named after a gain, a loss and a mixed change, four long IPv6
+  ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
+  address left), the application's fetcher type selected only when a route binds it; an
+  awaited answer and an awaited throw each logged once, an events route (`/ticks`)
+  streamed through the host's logged handler, its events in order and the request logged
+  once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
+  record in order as the console colours it with its sequence number as its id, a
+  reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest lines,
+  past what it holds as `dropped N`, and an id it never wrote, out of range or not a
+  number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
   the logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
   stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
   requests and a pipelined pair are served with no 503, a gone client's slot freed (its
@@ -508,26 +510,28 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `host_events` hands each clock change (the RTC's time, then NTP's) to the display's
   marked sink with its instant, so a line logged before NTP's time and drawn after it
   keeps the RTC's marked time; without a display nothing is drawn. `hello_web_delivery`
-  (`tests/delivery_test.cpp`, 7 cases): the event log's request ends over TLS, against a
+  (`tests/delivery_test.cpp`, 12 cases): the event log's request ends over TLS, against a
   scripted stack, TCP stream and TLS state: two pipelined responses sealed together end at
   their seal's TCP place, a response sealed apart at its own inside a write carrying both,
   one written by the pump before it was told, a write taking part of the records, a frame
   TCP sends inside the pump's write, a seal taking part of what is held, and a close
-  ending what the pump holds. `hello_web_fetcher6_refused_0` to `_2`
-  (`tests/fetcher6_refused.cpp`, compile-only): `web_host::fetcher_of_set` takes each
-  pairing the hosts accept, and refuses `web::fetcher6` without `web::ipv6` and
-  `web::fetcher` with it. `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 6
-  cases), the program built with `HELLO_EVENTS_H2`: port 80 announces
-  `h2=":443"; ma=86400` by Alt-Svc, an error answer too, and the HTTPS port nothing, no
-  ALTSVC frame over HTTP/2 either (decision 0108 item 17); the host's server bounds a
-  request's receipt; a live-log stream over HTTP/2 logged when the connection's end stops
-  it, from the client's address; each request of two interleaved streams ends when the TLS
-  record holding its response's last byte is sent (`/`'s, sealed with `/big`'s first
-  frames, a round trip after the first segment). `hello_web_events_h3_twin`
-  (`sim/events_h3_twin_test.cpp`, 1 case), the program built with `HELLO_EVENTS_H3`
-  (web::h3, no web::ipv6), simulated host only: HTTP/3 on an IPv4-only UDP socket, the
-  QUIC connection, its handshake and its requests logged with the client's IPv4 address
-  (`quic_peer`'s IPv4 path).
+  ending what the pump holds; and the acknowledgments through an input tap: one by the
+  first frame whose mark reaches the last byte, two responses and a reused slot each by
+  its own, none after a close or for a response never sent, and no wait without a tap.
+  `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
+  `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
+  `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
+  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 6 cases), the program built
+  with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an error
+  answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
+  0108 item 17); the host's server bounds a request's receipt; a live-log stream over
+  HTTP/2 logged when the connection's end stops it, from the client's address; each
+  request of two interleaved streams ends when the TLS record holding its response's last
+  byte is sent (`/`'s, sealed with `/big`'s first frames, a round trip after the first
+  segment). `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 1 case), the
+  program built with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host only:
+  HTTP/3 on an IPv4-only UDP socket, the QUIC connection, its handshake and its requests
+  logged with the client's IPv4 address (`quic_peer`'s IPv4 path).
 - The QEMU tests below share a lab, `tests/hello_lab.py`: a namespace with tap0, dnsmasq
   and chronyd, the image's boot command, and its console, a file whose path each test
   prints first and which stays when the test fails or is killed at its time limit. Each

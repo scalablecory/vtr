@@ -42,7 +42,9 @@ the same op-table ownership machinery as the io_uring backend.
   links netstack and executor, so it lives here, in the hosted component, rather than in
   netstack). Each host's frame, receive and TCP pools are `paged_buffer_pool`s over its
   own `faulty_allocator` (`basic_sim_host::pages`), so a test refuses a host pages, and
-  `basic_sim_network::page_limit` starts new hosts with a page limit.
+  `basic_sim_network::page_limit` starts new hosts with a page limit. With its second
+  parameter, `After`, each host's receive loop calls the network's `input_hook` after each
+  frame (`net::receive_loop`'s `after`); by default there is no member and no call.
 - `include/vtr/net/testing/stop_sweep.hpp`: `sweep_stops` and `sweep_events`, which stop a
   protocol's `run`, or let something happen to it, at every moment of a scenario on
   `sim_network`, and look at what it leaves and whether it runs again.

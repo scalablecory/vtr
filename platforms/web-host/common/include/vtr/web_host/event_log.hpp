@@ -411,7 +411,10 @@ public:
   // elapsed time. On a connection the events follow (`conn`, delivery.hpp), a request is its child,
   // and its end waits until its response's last byte is sent when the transport tells it, the same
   // end as above (request_delivered), its elapsed time the sent response's; a response that waits
-  // to be sent adds a progress record, "sending" and the status (request_sending).
+  // to be sent adds a progress record, "sending" and the status (request_sending). A host whose
+  // receive loop reports to the deliveries (deliveries::listen_to) adds one more after the end
+  // when the peer acknowledges the response's last byte, "acked at" its time since the
+  // request's start (request_acked).
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
                                            const io::ipv6_address& peer,
@@ -481,6 +484,14 @@ public:
     else
       request_end(op, held.peer, held.method(), held.target_text(), held.version(), held.status);
     connection_status(&conn, held.version());
+  }
+  // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
+  // end, "acked at" the time since the request's start. Its parts stay ended.
+  void request_acked(const held_request& held) noexcept {
+    request_op op = resumed<log::cat::http>(held.op);
+    op.template progress<"acked at {elapsed}">(lg_.clock().now() -
+                                               time::instant{held.op.started_ns});
+    (void)op.release();
   }
   void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
                       const connection_watch* conn = nullptr) noexcept {
