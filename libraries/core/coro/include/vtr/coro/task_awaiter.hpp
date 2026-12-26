@@ -20,21 +20,21 @@ template <class T>
 class [[nodiscard]] task_awaiter {
 public:
   // `body` holds a frame not yet started (asserted, as for `co_await body`).
-  explicit task_awaiter(task<T> body) noexcept
-      : body_(std::move(body)), awaiter_(std::move(body_).operator co_await()) {}
+  explicit task_awaiter(task<T> body) noexcept : body_(std::move(body)) {
+    VTR_ASSERT(body_.valid() && !body_.done());
+  }
 
-  bool await_ready() noexcept { return awaiter_.await_ready(); }
+  bool await_ready() noexcept { return false; }
   template <class P>
   [[gnu::always_inline]] std::coroutine_handle<>
   await_suspend(std::coroutine_handle<P> caller) noexcept {
-    return awaiter_.await_suspend(caller);
+    return typename task<T>::awaiter{body_.handle()}.await_suspend(caller);
   }
   // Throws: what the task's body let escape.
-  T await_resume() { return awaiter_.await_resume(); }
+  T await_resume() { return typename task<T>::awaiter{body_.handle()}.await_resume(); }
 
 private:
-  task<T> body_;                      // owns the frame, which a move leaves where it is
-  typename task<T>::awaiter awaiter_; // refers to that frame
+  task<T> body_; // owns the frame, which a move leaves where it is
 };
 
 } // namespace vtr

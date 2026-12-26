@@ -292,7 +292,11 @@ Claude's reading, the protocol both leads follow:
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
-  of `coro` and `sync` and later corrections. No file of yours changed.
+  of `coro` and `sync` and later corrections. **Now** in `coro` and `executor`'s callers: a
+  task that starts in one of several states and is given up when the state changes
+  (`start_in`, 12m), for waits on `vtr::callback` only. One forced addition in yours,
+  `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
+  `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

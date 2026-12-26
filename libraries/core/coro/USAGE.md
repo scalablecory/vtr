@@ -358,6 +358,10 @@ program. So it is better to see that each question gets an answer, a failure at 
 latest. With `vtr::executor` a time limit does it: `vtr::exec::callback` is the same call,
 and listens to a cancel token.
 
+A task that you keep in a variable goes with the await: after `co_await std::move(order);`
+its frame and its parameters are gone, and `order` is empty. A lease or a lock that you
+passed to it is given back there, not at the end of the block.
+
 One mistake no message will tell you about: a coroutine that takes a reference to
 something that is gone when it goes on. Pass by value what its caller does not keep, and
 do not give a coroutine lambda captures.

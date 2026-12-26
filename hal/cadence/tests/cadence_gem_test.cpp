@@ -334,6 +334,9 @@ TEST_CASE("contract: frames from the device are received unchanged") {
 TEST_CASE("contract: a canceled receive returns its buffer; receiving goes on") {
   CHECK(contract_case("cancel_receive"));
 }
+TEST_CASE("contract: an abandoned receive gives its buffer back; receiving goes on") {
+  CHECK(contract_case("abandoned_receive"));
+}
 TEST_CASE("contract: an empty or oversized frame throws invalid_argument, its lease back") {
   CHECK(contract_case("transmit_refuses"));
 }

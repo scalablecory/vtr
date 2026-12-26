@@ -5,12 +5,24 @@
 // Contract:
 //  - A task is awaited at most once, as an rvalue (`co_await std::move(t)` or
 //    `co_await f()`), while it holds a frame that has not finished (asserted).
-//  - The task object owns the frame, before, during and after the await: the frame is freed
-//    when the task is destroyed or assigned over, not when the coroutine finishes. Its
-//    result is read once by the await.
-//  - Destroying a task frees its frame whatever its state. Destroying one suspended inside
-//    an operation abandons that operation; the operation, not the frame, owns its buffer
-//    until terminal completion (async-io).
+//  - The task object owns the frame until the await takes it: `t` holds none after
+//    `co_await std::move(t)`.
+//  - What a task holds is released in this order: the locals of its body when the body ends,
+//    before the awaiting coroutine goes on; then its parameters (a lease or a lock passed by
+//    value) and its frame, at the end of the full-expression with the `co_await`, after the
+//    result is used there and before the next statement. Those of a task never awaited go
+//    with the task.
+//  - So a result that refers to a parameter of the task is good until the end of that
+//    statement. As the range of a `for` it is not: there Windows releases before the loop
+//    and Linux after it. Bind the result first.
+//  - What a task refers to must live until the await ends, also where `t` itself does not:
+//    after `co_await std::move(s.run)`, `s` may go only if the task uses nothing of it.
+//  - A task must not destroy the coroutine that waits for it and go on: it would destroy
+//    itself while it runs.
+//  - Destroying a task frees its frame whatever its state, and with it every task that it is
+//    waiting for, wherever that one was made: nothing goes on in a frame that is gone.
+//    Destroying one suspended inside an operation abandons that operation; the operation,
+//    not the frame, owns its buffer until terminal completion (async-io).
 //  - An exception that leaves the body is stored in the promise and rethrown by the await
 //    (`co_await` rethrows it; decision 0096 item 5): it crosses any chain of awaits with the
 //    standard semantics, one rethrow per frame. Until the await, or the task's destruction, the
@@ -25,8 +37,8 @@
 // awaited at once as a prvalue (`co_await f(...)`) is a safe elide context: Clang 20 at
 // -O1 and above places the callee's frame inside the caller's and calls no operator new
 // for it. The attribute's precondition is that such a callee's frame cannot outlive the
-// await, which holds because the temporary task owns the frame and is destroyed at the
-// end of the full-expression, and the await never releases it. A task stored and awaited
+// await, which holds because the task that the await takes owns the frame and is destroyed
+// at the end of the full-expression, and the await never releases it. A task stored and awaited
 // later (`co_await std::move(t)`) or handed to a runner is not elided. GCC ignores the
 // attribute and never elides a task's frame. `coro_elide_test` counts the frames.
 #pragma once
@@ -58,6 +70,19 @@ template <class T = void>
 class task;
 
 namespace detail {
+
+// Whether a class passed by value lives to the end of the full-expression with the call, as
+// in the Itanium C++ ABI, or is destroyed when the call returns, as in Microsoft's. No macro
+// says it (Clang defines __GXX_ABI_VERSION for a UEFI target, whose ABI is Microsoft's), and
+// Clang's constant evaluation answers as Microsoft's ABI on every target. The layout tells
+// the two apart: only Microsoft's gives a second empty base a byte. `coro_lifetime_test`
+// checks it against a call, and `coro_exceptions` in the no-OS images.
+struct empty_base {};
+struct other_empty_base {};
+struct with_two_empty_bases : empty_base, other_empty_base {
+  int value;
+};
+inline constexpr bool parameter_outlives_call = sizeof(with_two_empty_bases) == sizeof(int);
 
 // Rethrows what `slot` holds, leaving it null. Not `noexcept`: an exception leaves through
 // it (on Arm a `noreturn noexcept` function would not save its callee-saved registers).
@@ -125,7 +150,9 @@ struct task_promise<void> : task_promise_base {
 
 } // namespace detail
 
-// A lazy coroutine producing a T; the contract is at the top of this file.
+// A lazy coroutine producing a T; the contract is at the top of this file. Never
+// [[clang::trivial_abi]]: such a parameter ends with its call, and the await relies on one
+// that lives to the end of the full-expression (parameter_outlives_call would not see it).
 template <class T>
 class [[nodiscard]] VTR_CORO_AWAIT_ELIDABLE task {
 public:
@@ -176,8 +203,29 @@ public:
       return h.promise().take();
     }
   };
-  // Rvalue only, once: the task must hold an unfinished frame (asserted). The task keeps
-  // owning the frame after the await.
+  // `co_await` takes the task: `t`, which holds an unfinished frame (asserted), lies in the
+  // frame that waits, so the two are destroyed together. For `co_await f()` it is the very
+  // object that `f` returned, and only `co_await std::move(other)` moves one.
+  // Where a parameter ends with its call instead, the awaiter owns the frame (it does not
+  // elsewhere, since Clang loses sight of a frame that an awaiter owns, and elides fewer).
+  struct owning_awaiter : awaiter {
+    explicit owning_awaiter(handle_type taken) noexcept : awaiter{taken} {}
+    owning_awaiter(const owning_awaiter&) = delete;
+    owning_awaiter& operator=(const owning_awaiter&) = delete;
+    ~owning_awaiter() { this->h.destroy(); }
+  };
+  friend std::conditional_t<detail::parameter_outlives_call, awaiter, owning_awaiter>
+  operator co_await(task t) noexcept {
+    VTR_ASSERT(t.h_ && !t.h_.done());
+    if constexpr (detail::parameter_outlives_call)
+      return awaiter{t.h_};
+    else
+      return owning_awaiter{t.release()};
+  }
+  // For a class that keeps the task and awaits it through an awaiter of its own, by the name
+  // `std::move(t).operator co_await()`: the task keeps the frame and must outlive the wait. A
+  // template, so that `co_await` takes the function above.
+  template <int = 0>
   awaiter operator co_await() && noexcept {
     VTR_ASSERT(h_ && !h_.done());
     return awaiter{h_};

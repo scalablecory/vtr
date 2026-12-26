@@ -51,8 +51,8 @@ Footprint gate: `lan95xx_footprint`.
 ## Files
 
 - `include/vtr/lan95xx/lan95xx.hpp`: `device`, `device_stats`, `transmit_limit`; includes
-  the two below. The bodies of `device`'s member functions are in
-  `include/vtr/lan95xx/detail/lan95xx_impl.hpp`.
+  the two below. A receive cannot be abandoned: cancel it, then await it. The bodies of
+  `device`'s member functions are in `include/vtr/lan95xx/detail/lan95xx_impl.hpp`.
 - `include/vtr/lan95xx/registers.hpp`: the register requests, registers and bits, PHY
   registers, frame constants, `rx_frame_length`, `full_duplex`.
 - `include/vtr/lan95xx/function.hpp`: vendor and product IDs, `function`, `is_lan95xx`,
@@ -69,6 +69,9 @@ transfer is submitted again with the same lease); a sent lease belongs to its TX
 until the controller completes it. Each send has a deadline (`tx_limit`, as CDC-ECM's): at
 it the slot's own cancel source cancels the transfer, and the slot and its lease come back
 only at the transfer's terminal completion. Cancelling a receive cancels its transfer.
+Destroying the coroutine that waits for one panics, where `io::packet_device`'s contract
+lets it be abandoned: cancel it, then await it. Destroying the device before `idle()`
+panics too.
 `stop()` (and a disconnect, and `detach()`) refuses new sends and receives (below) and
 cancels every transfer of the device's (`run()`'s read and its register requests too);
 each completes, and returns its lease, when the host completes it, after which `idle()` is
@@ -114,6 +117,8 @@ requests: it counts the frame (`no_memory`) and makes them again after `notify_p
 - Frames received of 14 to 1514 bytes (a VLAN-tagged one longer than that is dropped);
   frames sent of 1 to 1514 bytes, 1518 with an 802.1Q tag the stack wrote; a receive
   lease needs `receive_room()` (1600 bytes at full speed, 2048 at high speed).
+- Destroying a coroutine that waits for a receive panics. Other packet devices let the
+  receive go, as `io::packet_device` asks; here cancel it and await its end first.
 - `Slots` transfers in flight (default 16), else `no_buffer_space`; a frame whose
   transfer is whole packets takes two (its zero-length packet).
 - A send waits at most `tx_limit` (`transmit_limit`, 2 s) from `try_transmit` for the
