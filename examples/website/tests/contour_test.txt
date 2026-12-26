@@ -1,6 +1,6 @@
 before a file: bass +12.0 dB at 29 Hz, treble none, lit: orange, a player: false, to save: false, the page says that it plays quieter: true
   the chart: How much louder each pitch gets. Contour's peak is +12.0 dB at 29 Hz, the simple boost's +10.7 dB at 60 Hz. As the bass knob turns up, Contour's peak grows and slides down, from +2.2 dB at 68 Hz to +14.9 dB at 23 Hz; the simple boost's stands at 60 Hz.
-  in numbers: Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1 −0.1
+  in numbers: Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Contour at its deepest +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1 −0.1
 Enter on Red: bass +14.9 dB at 23 Hz, treble none, lit: red. Contour's top at 23 Hz, moved left and up; the simple boost's at 60 Hz, as far right as before: true
   on Yellow: bass +8.6 dB at 38 Hz, treble none, lit: yellow. Contour's top at 38 Hz, moved right and down; the simple boost's at 60 Hz, as far right as before: true
   a key on the knob: bass +8.7 dB at 37 Hz, treble none, lit: none
@@ -9,14 +9,14 @@ Enter on Red: bass +14.9 dB at 23 Hz, treble none, lit: red. Contour's top at 23
   a press beside the bass: bass +13.8 dB at 25 Hz, treble none, lit: none
   the place under the mouse: 1,000 Hz: Contour 0.0 dB, simple boost 0.0 dB
 no bass: bass none, treble none, lit: none; a top: false, of the simple boost: false. How much louder each pitch gets. The bass is not raised. As the bass knob turns up, Contour's peak grows and slides down, from +2.2 dB at 68 Hz to +14.9 dB at 23 Hz; the simple boost's stands at 60 Hz.
-  all of the treble: bass none, treble +14.9 dB at 17,000 Hz, lit: none; Contour −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +3.1 +8.4 +14.9; Simple boost −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +3.1 +8.4 +14.9
+  all of the treble: bass none, treble +14.9 dB at 17,000 Hz, lit: none; Contour −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +3.1 +8.4 +14.9; Contour at its deepest −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +3.1 +8.4 +14.9; Simple boost −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +3.1 +8.4 +14.9
 Orange again: bass +12.0 dB at 29 Hz, treble none, lit: orange
 the movement: still, pressed: still, a dashed line: false
   Enter on Deeper as it rings: 100 %, deeper as it rings, pressed: rings, a dashed line: true; the top while nothing plays: 29 Hz. With the beat, Contour's goes down to +18.5 dB at 17 Hz and back
-  in numbers: Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; At its deepest +17.9 +15.7 +13.1 +8.1 +3.5 0.0 −0.4 −0.4 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1 −0.1
+  in numbers: Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Contour at its deepest +17.9 +15.7 +13.1 +8.1 +3.5 0.0 −0.4 −0.4 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1 −0.1
   a key on its knob: 95 %, deeper as it rings, pressed: none, a dashed line: true
   without a bass: no bass to move, pressed: none, a dashed line: false
-  still again: still, pressed: still, a dashed line: false; Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1 −0.1
+  still again: still, pressed: still, a dashed line: false; Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Contour at its deepest +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1 −0.1
 the demo songs: asked for before the press: none, the credits: Represent the Game; Play Coven Of Witches instead
   that does not come: The demo song did not load. Press the button again, or use a WAV file of your own. The button: Play the demo song
   on its way: the button: Loading the song…, refused: false

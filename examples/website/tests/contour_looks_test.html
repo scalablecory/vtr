@@ -32,7 +32,7 @@ for (const [bass, when] of [[0.2, "With a little bass, the peak is "], [0.6, "At
 $("orange").click();
 say("the peaks in the text", `those of the picture: ${deeper.join(" ")}`);
 // 120 and 250 Hz, of both lines at orange.
-const [ours, simple] = [...$("numbers").querySelectorAll("tbody tr")].map((row) => [4, 5].map((i) => row.children[i].textContent.slice(1)));
+const [ours, , simple] =[...$("numbers").querySelectorAll("tbody tr")].map((row) => [4, 5].map((i) => row.children[i].textContent.slice(1)));
 say("the warmth in the text", `that of the table: ${list[1].includes(`lifts 120 Hz by ${ours[0]} dB and 250 Hz by ${ours[1]} dB, and the simple boost by ${simple[0]} dB and ${simple[1]} dB`)}`);
 $("rings").click();
 const [rest, deepest] = [...$("numbers").querySelectorAll("tbody tr")].map((row) => Number(row.children[1].textContent));
@@ -99,7 +99,29 @@ const over = () => all("svg.picture, #chart").filter(seen).flatMap((svg) => {
 const spilt = () => all(".switch label").filter((each) => each.scrollWidth > each.clientWidth).map(words);
 
 for (const each of all("details")) each.open = true;
-const forms = Object.entries(await looks());
+// Whatever is turned or chosen, everything stays where it is.
+const parts = all(".knob > *, .tool > *, .positions label, .key, #chart, .curve summary, #numbers, .own li, figure");
+const places = () => parts.map((each) => [box(each).top + page.scrollY, box(each).height].map(Math.round).join("+"));
+const shifts = new Set();
+for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  let before = null;
+  for (const which of ["contour", "boost", "original"]) for (const movement of [0, -1, 0.35, 1]) for (const [bass, treble] of [[0.8, 0], [0, 0], [1, 1]]) {
+    doc.querySelector(`[value="${which}"]`).click();
+    for (const [id, value] of Object.entries({ bass, treble, movement })) $(id).value = value;
+    $("bass").dispatchEvent(new page.Event("input", { bubbles: true }));
+    const now = places();
+    before ??= now;
+    const at = now.findIndex((each, i) => each !== before[i]);
+    if (at >= 0) shifts.add(`${wide} wide, ${which}, movement ${movement}: ${parts[at].id || parts[at].className || parts[at].localName}`);
+  }
+}
+say("turning and choosing moves", [...shifts].join(" | "));
+doc.querySelector('[value="contour"]').click();
+for (const [id, value] of Object.entries({ bass: 0.8, treble: 0, movement: 0 })) $(id).value = value;
+$("bass").dispatchEvent(new page.Event("input", { bubbles: true }));
+const forms =Object.entries(await looks());
 for (const [state, make] of Object.entries(states)) {
   await make();
   lines.push(`${state}:`);

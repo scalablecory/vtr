@@ -50,10 +50,11 @@
 /* The two of the bass above each other, and the treble beside them. */
 .knobs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem 3.5rem; }
 .knobs .treble { grid-area: 1 / 2 / span 2; }
-.knob { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; align-content: start; }
+.knob { container-type: inline-size; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; align-content: start; }
 .knob label { font-weight: 600; font-size: 1.1875rem; }
 .knob output { text-align: right; font-size: 1.1875rem; font-variant-numeric: tabular-nums; }
-.knob :is(input, .lamps, .ends, small) { grid-column: 1 / -1; }
+/* A narrow one has a line for what it says, so that longer words need no second one. */
+@container (max-width: 23rem) { .knob output { grid-column: 1 / -1; text-align: left; font-size: 1.0625rem; } }.knob :is(input, .lamps, .ends, small) { grid-column: 1 / -1; }
 .knob small { font-size: 0.9375rem; color: var(--text-soft); }
 .tool button:not(.play, .go) { background: none; border: 0; padding: 0.25rem 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
 /* Each under the place of the knob that it stands for. */
@@ -66,7 +67,8 @@
 .ends { display: grid; grid-template-columns: 1fr auto 1fr; gap: 1rem; align-items: start; }
 .ends button { font-size: 0.9375rem; text-align: left; justify-self: start; }
 .ends :last-child { text-align: right; justify-self: end; }
-:is(.lamps, .ends) button[aria-pressed="true"] { font-weight: 700; color: var(--text); text-decoration: none; }
+/* Bold by a stroke: bold letters are wider, and could take a second line. */
+:is(.lamps, .ends) button[aria-pressed="true"] { -webkit-text-stroke: 0.045em; color: var(--text); text-decoration: none; }
 
 .curve h2 { font: 600 1.1875rem/1.5 var(--plain); margin: 0; }
 .plot { position: relative; }
@@ -102,8 +104,9 @@
 .key .goes::before { border-top-width: 12px; vertical-align: -0.05em; border-color: var(--accent-text); opacity: 0.3; }
 .key .off::before { border-color: var(--text-soft); }
 .key .deep::before { border-top: 2px dashed var(--accent-text); }
-.curve:has(#deep[d=""]) .deep, .curve:not(:has(#deep[d])) .deep { display: none; }
-.curve:has([data-voice="contour"], [data-voice="boost"]) .off { display: none; }
+/* These two come and go, last in the row, and keep their room: nothing below them moves. */
+.curve:has(#deep[d=""]) .deep, .curve:not(:has(#deep[d])) .deep { visibility: hidden; }
+.curve:has([data-voice="contour"], [data-voice="boost"]) .off { visibility: hidden; }
 .curve details { max-width: none; }
 .curve summary { color: var(--accent-text); cursor: pointer; font-size: 0.9375rem; }
 .wide { overflow-x: auto; }

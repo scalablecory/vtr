@@ -158,7 +158,7 @@ turn("treble", 0);
 await press("orange", "Enter");
 say("Orange again", knobs());
 const pressed = () => ["hits", "still", "rings"].filter((id) => $(id).getAttribute("aria-pressed") === "true").join(" ") || "none";
-const dashed = () => page.getComputedStyle(doc.querySelector(".key .deep")).display !== "none" && $("deep").getAttribute("d") !== "";
+const dashed = () => page.getComputedStyle(doc.querySelector(".key .deep")).visibility === "visible" && $("deep").getAttribute("d") !== "";
 const movement = () => `${words("movement-says")}, pressed: ${pressed()}, a dashed line: ${dashed()}`;
 say("the movement", movement());
 await press("rings", "Enter");

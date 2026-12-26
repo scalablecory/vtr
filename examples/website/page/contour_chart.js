@@ -245,8 +245,9 @@ export class Chart {
       + (this.high ? `The treble's, the same in both, is ${said(this.high)}. ` : "")
       + `As the bass knob turns up, Contour's peak grows and slides down, from ${said(first)} to ${said(last)}; the simple boost's stands at ${pitch(BOOST_HZ)}.`);
     const row = (name, cells) => `<tr><th scope="row">${name}</th>${cells.map((db) => `<td>${decibels(db)}</td>`).join("")}</tr>`;
+    const still = this.#curves.contour(LISTED); // and the row of the deepest is there without a movement too
     $("numbers").innerHTML = `<thead><tr><th scope="col">Louder by, dB</th>${LISTED.map((hz) => `<th scope="col">${pitch(hz)}</th>`).join("")}</tr></thead><tbody>`
-      + row("Contour", this.#curves.contour(LISTED)) + (this.#deep ? row("At its deepest", this.#deep.listed) : "") + row("Simple boost", this.#curves.boost(LISTED)) + "</tbody>";
+      + row("Contour", still) + row("Contour at its deepest", this.#deep?.listed ?? still) + row("Simple boost", this.#curves.boost(LISTED)) + "</tbody>";
   }
   // The place under the mouse.
   #point() {

@@ -180,7 +180,8 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   page at first, switched off, with a song, at yellow, with both knobs at their ends and
   with a refusal: the numbers of its text against those of its pictures, the contrast of
   its texts and pictures in light and dark, that no word is cut off or on another from 320
-  to 1280 pixels wide, its links, each stop of the Tab key, and what a screen reader gets.
+  to 1280 pixels wide, that no knob, button or switch moves anything on the page, its
+  links, each stop of the Tab key, and what a screen reader gets.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.
