@@ -354,7 +354,13 @@ Each batch of 12l appends its components' items under its own heading below.
         run to their end; each does once a task is given up during that wait. Found by
         reading:
     - [x] `usb`, `lan95xx` and `sd` panic by name when a coroutine is destroyed during its
-          transfer or request, since the controller has its address.
+          transfer or request, since the controller has its address, and so does an owner
+          of one: a card, a bus of `sdio`, a stick, a disk, a keyboard, a hub, an ECM
+          device and a LAN95xx.
+      - [ ] Two of these checks do not see a coroutine that waits for its timer: a
+            keyboard's `run()` between two reads (up to `poll_period`), and a hub's
+            `reset()` between two looks at the port. A counter of their own would, for a
+            word in each object.
       - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
             kept until the device is done with it. `ecm_device` and `lan95xx::device`
             panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
