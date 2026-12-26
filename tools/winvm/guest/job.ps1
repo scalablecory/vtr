@@ -382,7 +382,18 @@ function Do-settings($step) {
 
 . "$Stick\guest\installer.ps1"
 
+# On a busy host the user is there before the sound card's driver. A job without a card goes on
+# after two minutes.
+function Wait-output {
+  Add-Type $core_audio
+  for ($i = 0; $i -lt 120; $i++) {
+    try { return "an output after $i s: $([Vtr.Output]::Id())" } catch { Start-Sleep 1 }
+  }
+  'no output in 120 s'
+}
+
 $job = Get-Content "$Stick\job.json" -Raw | ConvertFrom-Json
+Set-Content "$out\ready.txt" (Wait-output)
 foreach ($step in $job.steps) {
   Add-Content "$out\steps.txt" "$($step.do)"
   & "Do-$($step.do)" $step
