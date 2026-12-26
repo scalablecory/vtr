@@ -344,6 +344,7 @@ public:
                                                           io::cancel_token stop)
     requires(!shares_bus<H>)
   {
+    const in_use guard(in_flight_);
     if (at_zero_ != 0 && at_zero_ != port) {
       if (auto r = co_await disable_port(at_zero_, stop); !r)
         co_return r;
@@ -375,6 +376,7 @@ public:
                                                           io::cancel_token stop)
     requires shares_bus<H>
   {
+    const in_use guard(in_flight_);
     if (!ready_)
       co_return std::unexpected(io::error::closed);
     if (port == 0 || port > desc_.ports)
@@ -427,6 +429,7 @@ private:
   // reset_port()'s work. `mark`: the port is written down as one whose device may be at address
   // 0, from the request on.
   task<io::result<speed>> reset(std::uint8_t port, bool mark, io::cancel_token stop) {
+    const in_use guard(in_flight_); // for the waits between the requests
     auto st = co_await port_status(port, stop);
     if (!st)
       co_return std::unexpected(st.error());
@@ -470,7 +473,7 @@ private:
     co_return s;
   }
 
-  // Counts a request for as long as it runs.
+  // Counts a request or a reset for as long as its coroutine is there.
   struct in_use {
     explicit in_use(std::uint16_t& counter) noexcept : count(&counter) { ++counter; }
     in_use(const in_use&) = delete;

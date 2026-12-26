@@ -56,6 +56,7 @@
 #include <type_traits>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/detail/chunk_carver.hpp>
+#include <vtr/allocators/detail/free_block.hpp>
 #include <vtr/allocators/detail/parked_blocks.hpp>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/panic.hpp>
@@ -217,11 +218,11 @@ public:
   void* pop(std::size_t b) noexcept {
     void* p = free_[b];
     if (p)
-      free_[b] = *static_cast<void**>(p);
+      free_[b] = pool_detail::next_free(p);
     return p;
   }
   void push(std::size_t b, void* p) noexcept {
-    *static_cast<void**>(p) = free_[b];
+    pool_detail::link_free(p, free_[b]);
     free_[b] = p;
   }
   void* carve(std::size_t b) noexcept {
@@ -393,6 +394,10 @@ inline void give_back_parked(cpu_state& s, const void* block) noexcept {
       cpu_carver::live_blocks<cpu_chunk_bytes>(block) != 0 || s.carver.keep<cpu_chunk_bytes>(block))
     return;
   s.parked.drop(c);
+  if constexpr (pool_detail::hides_free_blocks)
+    pool_detail::show_block(reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(block) &
+                                                    ~(std::uintptr_t{cpu_chunk_bytes} - 1)),
+                            cpu_chunk_bytes);
   s.carver.give_back<cpu_chunk_bytes>(block);
 }
 
@@ -410,27 +415,27 @@ inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit,
                                 cpu_carver::extra<cpu_chunk_bytes>(only).count
                           : ~std::size_t{0};
   for (std::size_t n = 0; n < bucket_count && left; ++n) {
-    void** link = s.pool.head(bucket);
-    for (std::size_t i = 0; i < keep && *link; ++i, ++steps)
-      link = static_cast<void**>(*link);
-    while (*link && left && steps < limit) {
-      void* const first = *link;
+    void* link = s.pool.head(bucket);
+    for (std::size_t i = 0; i < keep && pool_detail::next_free(link); ++i, ++steps)
+      link = pool_detail::next_free(link);
+    while (pool_detail::next_free(link) && left && steps < limit) {
+      void* const first = pool_detail::next_free(link);
       void* last = first;
       void* next = nullptr;
       std::size_t run = 0;
       for (;;) {
         ++run;
         ++steps;
-        next = *static_cast<void**>(last);
+        next = pool_detail::next_free(last);
         if (!next || steps >= limit || !same_chunk(first, next))
           break;
         last = next;
       }
       if (only && !same_chunk(first, only)) {
-        link = static_cast<void**>(last);
+        link = last;
         continue;
       }
-      *link = next;
+      pool_detail::link_free(link, next);
       left -= run;
       s.parked.park(cpu_carver::extra<cpu_chunk_bytes>(first), bucket, first, last, run);
       give_back_parked(s, first);
@@ -472,6 +477,8 @@ inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit,
 
 // Block p of bucket b back on its owner s's free list.
 inline void free_own(cpu_state& s, void* p, std::size_t b) noexcept {
+  if constexpr (pool_detail::hides_free_blocks)
+    pool_detail::hide_block(p, buckets::size(b));
   s.pool.push(b, p);
   if (cpu_carver::count_freed<cpu_chunk_bytes>(p)) [[unlikely]]
     count_ran_out(s, p);
@@ -504,11 +511,15 @@ inline std::size_t drain(cpu_state& s) noexcept {
   if constexpr (cross_cpu)
     if (s.inbox.load(std::memory_order_relaxed) && drain(s))
       if (void* p = s.pool.pop(b)) {
+        if constexpr (pool_detail::hides_free_blocks)
+          pool_detail::show_block(p, buckets::size(b));
         cpu_carver::count_taken<cpu_chunk_bytes>(p);
         ++s.pool.mutable_stats().allocations;
         return p;
       }
   if (void* p = s.parked.take(b)) {
+    if constexpr (pool_detail::hides_free_blocks)
+      pool_detail::show_block(p, buckets::size(b));
     s.park_above = park_from; // the load grows again
     cpu_carver::count_taken_again<cpu_chunk_bytes>(p);
     ++s.pool.mutable_stats().allocations;
@@ -531,6 +542,8 @@ inline std::size_t drain(cpu_state& s) noexcept {
 // A block of bucket b from s: its free list, else allocate_slow.
 VTR_ALLOC_FORCE_INLINE inline void* allocate_on(cpu_state& s, std::size_t b) noexcept {
   if (void* p = s.pool.pop(b)) [[likely]] {
+    if constexpr (pool_detail::hides_free_blocks)
+      pool_detail::show_block(p, buckets::size(b));
     cpu_carver::count_taken<cpu_chunk_bytes>(p);
     ++s.pool.mutable_stats().allocations;
     return p;
@@ -540,6 +553,8 @@ VTR_ALLOC_FORCE_INLINE inline void* allocate_on(cpu_state& s, std::size_t b) noe
 
 inline void send(cpu_state& owner, void* p, std::size_t b) noexcept {
   auto* n = static_cast<inbox_node*>(p);
+  if constexpr (pool_detail::hides_free_blocks) // but for the node, which the owner reads
+    pool_detail::hide_block(n + 1, buckets::size(b) - sizeof(inbox_node));
   n->bucket = b;
   n->next = owner.inbox.load(std::memory_order_relaxed);
   while (!owner.inbox.compare_exchange_weak(n->next, n, std::memory_order_release,
