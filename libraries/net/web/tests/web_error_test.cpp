@@ -466,18 +466,55 @@ using running_page_t = web::basic_error_page<running_symbols>;
 // Knows the application's calls by file and line, and the text of the lines, which holds
 // markup; asked for a frame of the platform's it would answer too.
 struct placed_symbols : classed_symbols {
-  static std::string_view place_at(std::uintptr_t pc, std::span<char> out) noexcept {
+  static std::string_view place_at(std::uintptr_t pc, std::uint32_t level,
+                                   std::span<char> out) noexcept {
     (void)pc;
+    (void)level;
     std::copy_n("a<b>.cpp:12", 11, out.begin());
     return {out.data(), 11};
   }
-  static std::string_view source_at(std::uintptr_t pc) noexcept {
+  static std::string_view source_at(std::uintptr_t pc, std::uint32_t level) noexcept {
     (void)pc;
+    (void)level;
     return "raise<io>(\"&\");";
   }
 };
 static_assert(web::symbol_source<placed_symbols>);
 using placed_page_t = web::basic_error_page<placed_symbols>;
+
+// Two of the application's functions are inlined where raise_route's frame is: check<int>()
+// into handler(), and that into raise_route, which is the application's or, when `Holder` is
+// platform, a router of the platform's. Each has a place and a source line of its own.
+template <web::frame_origin Holder>
+struct inlined_symbols : classed_symbols {
+  static bool raises(std::uintptr_t pc) noexcept {
+    std::uintptr_t offset = 0;
+    char out[64];
+    return function_at(pc, out, offset) == "raise_route";
+  }
+  static web::frame_origin origin_at(std::uintptr_t pc) noexcept {
+    return raises(pc) ? Holder : web::frame_origin::platform;
+  }
+  static std::string_view inlined_at(std::uintptr_t pc, std::uint32_t level,
+                                     std::span<char> out) noexcept {
+    constexpr std::string_view names[] = {"check<int>()", "handler()"};
+    if (!raises(pc) || level >= 2)
+      return {};
+    return {out.data(), names[level].copy(out.data(), out.size())};
+  }
+  static std::string_view place_at(std::uintptr_t pc, std::uint32_t level,
+                                   std::span<char> out) noexcept {
+    (void)out;
+    constexpr std::string_view places[] = {"app.cpp:10", "app.cpp:20", "app.cpp:30"};
+    return raises(pc) && level < 3 ? places[level] : std::string_view();
+  }
+  static std::string_view source_at(std::uintptr_t pc, std::uint32_t level) noexcept {
+    constexpr std::string_view rows[] = {"throw &x;", "check<int>();", "handler();"};
+    return raises(pc) && level < 3 ? rows[level] : std::string_view();
+  }
+};
+using inlined_page_t = web::basic_error_page<inlined_symbols<web::frame_origin::platform>>;
+using inlined_own_page_t = web::basic_error_page<inlined_symbols<web::frame_origin::application>>;
 using sourceless_page_t = web::basic_error_page_without_source<placed_symbols>;
 
 // Classes as classed_symbols does, and names every frame of the platform's, which HTML
@@ -1206,6 +1243,48 @@ TEST_CASE("web errors: an application's frame shows its file, line and source li
   REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &awaited)));
   CHECK(has(awaited, " awaits_route(sleeper&), which begins at a<b>.cpp:12 (awaited)\n"));
   CHECK(!has(awaited, "raise<io>"));
+}
+
+TEST_CASE("web errors: the application's functions inlined into one of the platform's are calls "
+          "of their own, innermost first, and the platform's is folded as it was") {
+  fixture f;
+  inlined_page_t page;
+  web::router<api, sleeper, inlined_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  const std::string layout = layout_of(reply);
+  const std::string text = reply.substr(layout.size());
+  CHECK(has(layout, "<i>thrown from</i> <b>check&lt;int&gt;()</b> at <b>app.cpp:10</b>"
+                    "<code>throw &amp;x;</code></p>\n"));
+  CHECK(has(layout, "<div class=\"app\"><b>check&lt;int&gt;()</b> at <b>app.cpp:10</b>"
+                    "<code>throw &amp;x;</code></div>\n"
+                    "<div class=\"app\"><b>handler()</b> at <b>app.cpp:20</b>"
+                    "<code>check&lt;int&gt;();</code></div>\n<details><summary>"));
+  // The fold's first frame is the one that holds them, by name alone; no other is shaded.
+  CHECK(has(layout, "</summary><pre>raise_route\n"));
+  const std::size_t frames = count_of(text, " * 0x"); // more than one when a neighbour is near
+  CHECK_EQ(count_of(layout, "class=\"app\""), 2 * frames);
+  CHECK(!has(reply, "app.cpp:30"));
+  CHECK(has(text, "check&lt;int&gt;() at app.cpp:10\n       throw &amp;x;\n"
+                  "       inlined into handler() at app.cpp:20\n       check&lt;int&gt;();\n"
+                  "       inlined into raise_route+0x"));
+  CHECK_EQ(count_of(text, "inlined into"), 2 * frames);
+}
+
+TEST_CASE("web errors: the application's functions inlined into another of its own come before "
+          "that one") {
+  fixture f;
+  inlined_own_page_t page;
+  web::router<api, sleeper, inlined_own_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  const std::string layout = layout_of(reply);
+  CHECK(has(layout, "<div class=\"app\"><b>handler()</b> at <b>app.cpp:20</b>"
+                    "<code>check&lt;int&gt;();</code></div>\n"
+                    "<div class=\"app\"><b>raise_route</b> at <b>app.cpp:30</b>"
+                    "<code>handler();</code></div>\n"));
+  CHECK_EQ(count_of(layout, "class=\"app\""), 3 * count_of(reply, " * 0x"));
+  CHECK(has(reply, "       inlined into raise_route at app.cpp:30\n       handler();\n"));
 }
 
 TEST_CASE("web errors: source_lines off shows no source line, in HTML or as text, from the next "

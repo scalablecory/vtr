@@ -28,8 +28,10 @@ Since a596484f9:
   words): the failure's message, type, place and source line first, its cause inside it,
   then the calls in words. Two switches the owner asked for: `web::error_page{.shown,
   .source_lines}` at run time and `web::error_page_without_source` at compile time. A
-  source of symbols may have a `place_at`. The line table is `VTL3`, so images rebuild it;
-  hello_web grows by 3,168 bytes (x86-64) and 4,256 (AArch64). In your
+  source of symbols may have a `place_at`. The line table is `VTL4`, so images rebuild it;
+  hello_web grows by about 4.5 KB (x86-64) and 5.8 (AArch64). A program whose page has
+  symbols calls each plain handler from a function of its own (`detail/invoke.hpp`), so
+  every handler that throws has its name; `[[gnu::noinline]]` is off `fail_plain`. In your
   `showcases/hello-web.md` it changed what "`fail` and `fail_plain`" say of the page, the
   two pictures' alt texts and caption, the bullets on `web::error_page{}` and on function
   names, and the sizes. New pictures of the page come from

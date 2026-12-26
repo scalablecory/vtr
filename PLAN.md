@@ -157,7 +157,7 @@ row over ticked items is marked here.
   - The WebAssembly host layer and preset, with color and theme building and... (3 open sub-items)
   - The studio page (examples/, an application). (12 open sub-items)
   - Tests: (1 open sub-item)
-- [12q](plan/phase-12q-website.md): 6 open, 7 open sub-items, 20 ticked (the first 3 of 9 below)
+- [12q](plan/phase-12q-website.md): 6 open, 7 open sub-items, 21 ticked (the first 3 of 9 below)
   - (ticked) A rough first page for the owner to see, on this PC, before the work around it: (1 open sub-item)
   - (ticked) Quality, checked and not only looked at: (2 open sub-items)
   - Publishing: a GitHub Actions workflow that builds and checks the site and... (1 open sub-item)

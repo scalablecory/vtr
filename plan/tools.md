@@ -2762,6 +2762,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N84.** `trace_names.py --dump IMAGE` prints the line table (function, file, line,
+  source, level), and `check.py test --skip-missing` serves one list of names that some
+  presets do not register (`*_linux`, `*_qemu`). (From the self-review of the error page,
+  2026-12-25.)
 - [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
   `footprint.py diff` says when the target links none of the changed files; `insn.py
   --by-function` with a base prints both sides; `check.py build --at` accepts a directory
