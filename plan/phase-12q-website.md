@@ -69,6 +69,22 @@ Claude's reading:
     excitement of an experiment with a clear disclaimer that this is not making promises
     it wasn't intended to keep." Claude's reading: the page has words of its own, no
     longer the README's, on a quiet tint.
+  - [x] The owner on its words (2026-12-26): "It doesn't represent the project properly.
+    The project's challenges are: Present AI with a hugely complex code base. Ask AI to
+    orchestrate its own work for long unattended periods. Deliver code that a domain expert
+    would consider useful, thorough, and correct. Deliver code that is optimized and
+    architected to impress an enthusiast. Deliver APIs that are actually usable in the real
+    world, not just in a quick demo. The project's goal is to: Discover the project process
+    and organization that allows it to meet all of its challenges. Discover the mechanism
+    that allows a human's prompting or steering to be captured with good intent; beating the
+    monkey's paw of an agent giving you exactly what you asked for, but something still
+    totally wrong. Have as little human steering needed. Have no human code review. The
+    statement must acknowledge: This code is full of bugs. Some parts have had more steering
+    than others, so quality will be inconsistent. The project is promising any level of
+    quality appropriate for professional use. The statement must come off as a warning but
+    remain lighthearted. I also don't like the "So enjoy it for what it is" (what follows is
+    fine though)". Claude's reading: "is promising" was meant as "is not promising". The
+    page, the README (shorter) and `INTENT.md` say it now.
   - [x] The owner on the comparison with HSL (2026-12-25): "the HSL comparison gradient
     should be with the text, not next to the controls."
   - [x] The owner on the sizes (2026-12-25): "for sizes on the website, see how they are
