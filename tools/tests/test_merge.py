@@ -419,24 +419,27 @@ class Tests(Fixture):
         commands, notes = merge_tests.plan_tests(str(self.root), components, words, list(DIRS))
         return [(p, ' '.join(o), len(chosen)) for p, _, o, chosen in commands], notes
 
+    NONE = '[note] nothing runs on windows-clang: no test of %s is there'
+
     def test_a_word_goes_to_the_presets_that_have_tests_of_it(self):
         self.assertEqual(self.plan({'arena': 'libraries/core/arena'}), (
-            [('linux-clang', '--like arena --component-set arena', 3)], []))
+            [('linux-clang', '--like arena --component-set arena', 3)], [self.NONE % 'arena']))
         self.assertEqual(self.plan({'x': 'libraries/core/x'})[0], [
             ('linux-clang', '--like x', 1), ('windows-clang', '--like x', 1)])
 
     def test_a_component_whose_tests_have_other_names_runs_them(self):
         self.assertEqual(self.plan({'board-7': 'libraries/core/arena'}), (
-            [('linux-clang', '--component-set board-7', 2)], []))
+            [('linux-clang', '--component-set board-7', 2)], [self.NONE % 'board-7']))
 
     def test_a_header_set_runs_the_tests_of_the_component_that_covers_it(self):
         sets = {'h-set': ('platforms/h', 'arena')}
         with mock.patch.object(merge_tests.registry, 'header_set', side_effect=sets.get), \
                 mock.patch.object(merge_tests.registry, 'header_sets', return_value=list(sets)):
             want = [('linux-clang', '--like arena --component-set arena', 3)]
-            self.assertEqual(self.plan({'h-set': 'platforms/h'}), (want, []))
+            none = [self.NONE % 'arena']
+            self.assertEqual(self.plan({'h-set': 'platforms/h'}), (want, none))
             self.assertEqual(self.plan({'h-set': 'platforms/h',
-                                        'arena': 'libraries/core/arena'}), (want, []))
+                                        'arena': 'libraries/core/arena'}), (want, none))
 
     def test_one_without_a_test_anywhere_is_said_and_no_failure(self):
         self.assertEqual(self.plan({'y': 'libraries/core/y'}),
@@ -448,6 +451,26 @@ class Tests(Fixture):
             commands, notes = self.plan({'arena': 'libraries/core/arena'})
         self.assertEqual(commands, [('linux-clang', '--component-set arena', 2)])
         self.assertIn('"arena" is in 1 tests of others', notes[0])
+        self.assertIn('only its own 2 run (arena_test, late)', notes[0])
+
+    def test_its_own_are_those_of_the_root_with_its_name_too(self):
+        # web_match_qemu, which no component adds, was "no test on kvm-x86_64".
+        with mock.patch.object(merge_tests, 'MANY', 0), mock.patch.dict(DIRS, {'windows-clang': {
+                'arena_boots_qemu': '.', 'web_arena': 'examples/web'}}):
+            commands, notes = self.plan({'arena': 'libraries/core/arena'})
+        self.assertEqual(commands[1], ('windows-clang', '--component-set arena', 1))
+        self.assertIn('only its own 1 run (arena_boots_qemu)', notes[1])
+
+    def test_a_run_of_no_test_is_no_pass(self):
+        self.assertEqual(self.run_it('tests', '--run', '-p', 'windows-clang'), 2)
+        self.assertEqual(self.said.splitlines()[-1],
+                         '[FAIL] nothing ran on windows-clang: that is no pass')
+        # Beside a preset that has some, one asked for by name is still said, and fails.
+        self.assertEqual(self.run_it('tests', '--run', '-p', 'linux-clang,windows-clang'), 2)
+        self.assertIn('tests: 1 of 1 runs passed\n[FAIL] nothing ran on windows-clang', self.said)
+        # Not every component has a test on each of the usual ones.
+        self.assertEqual(self.run_it('tests', '--run'), 0)
+        self.assertIn('[note] nothing runs on windows-clang, ', self.said)
 
     def test_what_another_word_runs_already_is_left_out(self):
         self.assertEqual(self.plan({}, ['arena', 'web_arena', 'arena'])[0],
@@ -491,7 +514,7 @@ class Tests(Fixture):
 
     def test_a_run_begins_with_its_estimate(self):
         self.run_it('tests', '--run', '--words', 'arena')
-        self.assertRegex(self.said, r'\Aestimate: linux-clang \d+ s; ')
+        self.assertRegex(self.said, r'\A\[note\] nothing runs .*\nestimate: linux-clang \d+ s; ')
         self.run_it('tests', '--words', 'arena')
         self.assertNotIn('estimate', self.said)
 

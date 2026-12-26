@@ -18,6 +18,7 @@ import merge_cost
 from merge_state import (GOOD, MAIN, REFUSED, base_of, changed, code_of, content, load, out, save,
                          say, state_path)
 from mutate import proven
+import own_tests  # which tests are a component's
 import registry
 from tidy_profiles import absent_here
 
@@ -27,16 +28,18 @@ PRESETS = 'windows-clang,linux-clang,linux-asan,linux-aarch64'
 MANY = 40
 
 
-def tests_of(preset, dirs, name, directory, notes):
+def tests_of(preset, dirs, name, directory, notes, known):
     """(the options of `check.py test`, the tests) of a component; `dirs`: cmake_tests.test_dirs
-    of the preset."""
+    of the preset; `known`: every component and its directory."""
     word = name.replace('-', '_')
-    own = {t for t, d in dirs.items() if (d + '/').startswith(directory + '/')}
+    own = own_tests.of(dirs, name, directory, known)
     hits = {t for t in dirs if word.lower() in t.lower()}
     options = ['--like', word] if hits else []
     if len(hits - own) > MANY:
         notes.append('[note] %s: "%s" is in %d tests of others, too many to mean it: '
-                     'only its own %d run' % (preset, word, len(hits - own), len(own)))
+                     'only its own %d run%s' % (
+                         preset, word, len(hits - own), len(own),
+                         ' (%s)' % ', '.join(sorted(own)) if 0 < len(own) <= 5 else ''))
         options, hits = [], set()
     if own - hits:
         options += ['--component-set', name]
@@ -54,10 +57,14 @@ def plan_tests(root, components, words, presets, every=False):
     covered = {n: registry.header_set(n) for n in components}
     components = {**{n: d for n, d in components.items() if not covered[n]},
                   **{c[1]: components_of(root).get(c[1], c[1]) for c in covered.values() if c}}
+    known = own_tests.components(root)
     met, runs = set(), {}  # {(preset, component): (options, tests)}
+    empty = dict.fromkeys(presets)  # the presets without a test of any
     for name, directory in components.items():
-        found = {p: tests_of(p, dirs[p], name, directory, notes) for p in presets}
+        found = {p: tests_of(p, dirs[p], name, directory, notes, known) for p in presets}
         found = {p: r for p, r in found.items() if r[1]}
+        for p in found:
+            empty.pop(p, None)
         met.update([name] if found else [])
         if found and not every and directory.startswith(merge_cost.APPLICATIONS):
             one, lines = merge_cost.application(name, found, left_out)
@@ -69,7 +76,9 @@ def plan_tests(root, components, words, presets, every=False):
         for word in words:
             here.append((word, ['--like', word],
                          {t for t in dirs[preset] if word.lower() in t.lower()}))
-            met.update([word] if here[-1][2] else [])
+            if here[-1][2]:
+                met.add(word)
+                empty.pop(preset, None)
         here += [(name.replace('-', '_'), *runs.get((preset, name), ([], set())))
                  for name in components]
         # `json` runs what `web_json` would: the smallest go first.
@@ -80,18 +89,16 @@ def plan_tests(root, components, words, presets, every=False):
     for name in [*components, *words]:
         if name not in met:
             notes.append('[note] %s: no test on %s' % (name, ', '.join(presets)))
+    if met and empty:
+        notes.append('[note] nothing runs on %s: no test of %s is there' % (
+            ', '.join(empty), ', '.join([*components, *words])))
     return commands, list(dict.fromkeys(notes))
 
 
 def components_of(root):
     """{name: directory} of every component and header set, as the gate has them."""
-    found = {}
-    for top in (*check.COMPONENT_TOPS, 'platforms', 'examples'):
-        base = os.path.join(root, top)
-        for name in sorted(os.listdir(base)) if os.path.isdir(base) else ():
-            if os.path.isfile(os.path.join(base, name, 'CMakeLists.txt')):
-                found[name] = top + '/' + name
-    return found | {n: registry.header_set(n)[0] for n in registry.header_sets()}
+    return own_tests.components(root) | {n: registry.header_set(n)[0]
+                                         for n in registry.header_sets()}
 
 
 def split_gated(root, commands, results):
@@ -255,8 +262,12 @@ def tests(root, args):
         for preset, _, options, chosen in commands:
             print('%s  # %d' % (shlex.join(command_line(preset, options)), len(chosen)))
         return 0
-    if not commands and not gated:
-        return 0
+    ran = {c[0] for c in commands} | {c[0] for c, _ in gated}
+    # Of the usual presets some have no test of a component; one asked for by name should.
+    empty = [p for p in presets if p not in ran] if args.preset or not ran else []
+    if not ran:
+        print('[FAIL] nothing ran on %s: that is no pass' % (', '.join(empty) or 'any preset'))
+        return REFUSED
     locks, taken = hold(root, dict.fromkeys(c[0] for c in commands))
     if taken:
         for f in locks:
@@ -266,7 +277,10 @@ def tests(root, args):
     try:
         for line in merge_cost.estimate(root, commands, args.jobs):
             print(line, flush=True)
-        return run_tests(root, code, commands, gated, presets, args.jobs)
+        status = run_tests(root, code, commands, gated, presets, args.jobs)
+        if empty:
+            print('[FAIL] nothing ran on %s: that is no pass' % ', '.join(empty))
+        return status or (REFUSED if empty else 0)
     finally:
         for f in locks:
             f.close()
