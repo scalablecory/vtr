@@ -168,7 +168,8 @@ export function makePreviews(place, words) {
   const forms = [0, 1].map((dark) => {
     const level = (role) => make("button", { type: "button", class: "level", "data-roles": role, "aria-pressed": false }, words.get(role));
     const out = make("section", { class: "shown", "data-form": dark, "data-surface": "ground", "aria-label": dark ? "Dark" : "Light" },
-      make("div", { class: "head" }, make("b", {}, dark ? "Dark" : "Light", make("small")), level("ground"), level("surface"), level("raised")));
+      make("div", { class: "head" }, make("b", {}, dark ? "Dark" : "Light", make("small")),
+        make("div", { class: "levels" }, level("ground"), level("surface"), level("raised"))));
     for (const [name, build] of Object.entries(views)) {
       const view = make("div", { class: "view", "data-view": name });
       view.append(...build());

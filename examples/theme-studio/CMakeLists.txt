@@ -28,6 +28,9 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   vtr_browser_test(NAME theme_studio_keys_test PAGE tests/keys_test.html MODULES theme_studio
     FILES ${page}
     EXPECT tests/keys_test.txt SCREEN srgb RUNNER)
+  vtr_browser_test(NAME theme_studio_steady_test PAGE tests/steady_test.html MODULES theme_studio
+    FILES ${page}
+    EXPECT tests/steady_test.txt SCREEN srgb RUNNER)
   return()
 endif()
 

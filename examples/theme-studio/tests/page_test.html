@@ -44,14 +44,17 @@ const words = () => find("#say-words")?.textContent;
 const isOpen = () => find("#say").matches(":popover-open");
 const lightButton = '[data-form="0"] .view:not([hidden]) .btn.accent';
 const darkButton = '[data-form="1"] .view:not([hidden]) .btn.accent';
+const isSeen = (what) => find(what).checkVisibility({ visibilityProperty: true });
 const inSight = (what) => { const box = find(what).getBoundingClientRect(); return box.top >= 0 && box.bottom <= page.innerHeight; };
 
 // As it was loaded, in a window so low that the field gives up some of its height.
 const fieldHigh = () => find("#canvas").offsetHeight;
-say("in a lower window", `the field and the snippet in sight: ${["#field", "#output"].every(inSight)}, the field lower: ${fieldHigh() < 126 && fieldHigh() > 72}`);
+say("in a lower window", `the field and the first line in sight: ${["#field", "#strength", "#output .line"].every(inSight)}, the field at its lowest: ${fieldHigh() === 72}`);
+frame.style.height = "1000px";
+await drawn();
+say("the field has more height again", fieldHigh() > 120);
 frame.style.height = "650px";
 await drawn();
-say("the field has its height again", fieldHigh() > 120);
 // The first view, on a low screen.
 say("first", `${title()}, does not compile: ${!find("#not-yet").hidden}`);
 say("in sight together", ["#field", "#strength", lightButton, darkButton, "#output .line:nth-child(5)"].every(inSight));
@@ -156,7 +159,7 @@ say("high", await has(".contrast(theme::level::high)"));
 await choose("#tab-css");
 const sheet = await snippet();
 say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
-say("its switch", `there: ${!find("#oklch-row").hidden}, the other gone: ${find("#pin-row").hidden}`);
+say("its switch", `there: ${isSeen("#oklch-row")}, the other gone: ${!isSeen("#pin-row")}`);
 await choose("#oklch");
 const exact = await snippet();
 const names = (text) => text.match(/--[a-z0-9-]+/g).join();
@@ -205,7 +208,7 @@ say("seen by others", changed(usual, greenBlind));
 say("what stays", `the theme: ${theirs === await snippet()}, ${find("#hex").value}, ${find("#knob").getAttribute("aria-valuetext").slice(0, 7)}`);
 // As theme::seen_by has it, which the findings are measured with.
 say("the samples are the library's", `${greenBlind.chip}, ${greenBlind.knob}, ${styleOf('[data-form="1"]').getPropertyValue("--brand")}`);
-say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .top').innerText.split("\n")[0]}`);
+say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .head').innerText.split("\n")[0]}`);
 const middle = find("#field").getBoundingClientRect();
 await choose("#eyes-back");
 say("the way back", `${changed(usual, looks())}, ${find("#eyes-on").hidden}, ${find("#eyes").value}, ${find("#field").getBoundingClientRect().top === middle.top}`);
@@ -264,7 +267,9 @@ say("wide again", `the row is over the previews: ${find("#role-row").nextElement
 // moves sideways as the content changes.
 const root = page.document.documentElement;
 await go("#seed=6d28d9");
-frame.style.height = `${find("main").offsetHeight + 60}px`;
+frame.style.height = "1590px"; // the snippet has its whole height there
+await drawn();
+frame.style.height = `${Math.min(1590, page.document.body.offsetHeight + 60)}px`;
 await drawn();
 const corners = () => ["#field", "#strength", "#output", '[data-form="1"]', "#paste"].map((what) => `${placeOf(what).left} ${placeOf(what).top}`).join();
 const fits = root.scrollHeight <= root.clientHeight, wideWhenShort = root.clientWidth, before = corners();
@@ -362,7 +367,7 @@ let others = 0;
 for (const entry of kept) {
   const [, faults, link, code] = entry.match(/^(\d+) (\S+)\n([^]*)$/);
   await go("#" + link);
-  if (await snippet() !== code || find("#not-yet").hidden !== (faults === "0") || !find("#notice").hidden) {
+  if (await snippet() !== code || find("#not-yet").hidden !== (faults === "0") || isSeen("#notice")) {
     others += 1;
     say("another snippet", link);
   }

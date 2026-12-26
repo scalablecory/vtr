@@ -144,12 +144,12 @@ the sheet: every control is there: true, without a name or a state: 0
 the chart: every control is there: true, without a name or a state: 0
   tab "A form"
   tab "A chart" (selected)
-  combobox "Colors" = 5 (expanded false, hasPopup menu)
+  button "Trips a month: Text"
+  button "In thousands. The numbers are made up.: Quiet text"
+  slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
+  button "Trips a month: Text"
+  button "In thousands. The numbers are made up.: Quiet text"
+  slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
+  combobox "Colors of the chart" = 5 (expanded false, hasPopup menu)
   button "Add them to the theme"
-  button "Trips a month: Text"
-  button "In thousands. The numbers are made up.: Quiet text"
-  slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
-  button "Trips a month: Text"
-  button "In thousands. The numbers are made up.: Quiet text"
-  slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
 a month back: Nov: Metro 73, Bus 53, Bicycle 15, Tram 36, Ferry 6

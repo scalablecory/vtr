@@ -1,5 +1,5 @@
-in a lower window: the field and the snippet in sight: true, the field lower: true
-the field has its height again: true
+in a lower window: the field and the first line in sight: true, the field at its lowest: true
+the field has more height again: true
 first: Everything here can be read and told apart, does not compile: false
 in sight together: true
 no wider than the window: true

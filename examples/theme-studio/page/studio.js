@@ -375,12 +375,14 @@ function fit() {
   const box = (at) => at.getBoundingClientRect();
   const between = (least, value, most) => Math.min(most, Math.max(least, value));
   const [picker, code, output] = [".picker", ".code", ".output"].map((each) => document.querySelector(each));
-  const field = $("canvas").offsetHeight, most = Math.round($("canvas").offsetWidth * 0.55);
+  const high = innerHeight >= 1600; // a whole sheet is in sight there, beside a field for small steps
+  const field = $("canvas").offsetHeight, most = Math.round($("canvas").offsetWidth * (high ? 0.8 : 0.55));
   const line = parseFloat(getComputedStyle(output).lineHeight);
-  const under = $("notes-title").offsetHeight + 10; // the verdict, and air below it
+  // The verdict, with the first remark in a high window, and air below it.
+  const under = $("notes-title").offsetHeight + (innerHeight >= 1060 ? 110 : 10);
   // From here to the end of the window, without the field when the box is below it.
   const beside = box(code).left > box(picker).right;
-  const least = code.offsetHeight - output.offsetHeight + 6 * line + 2, longest = least + (beside ? 10 : 20) * line;
+  const least = code.offsetHeight - output.offsetHeight + 6 * line + 2, longest = least + (high ? 42 : beside ? 10 : 20) * line;
   const room = innerHeight - under - (box(code).top + scrollY) + (beside ? 0 : field);
   const free = beside ? innerHeight - 10 - (box(picker).bottom + scrollY - field) : room - least;
   // Both get larger together: the first 126 pixels are the field's, then each has a half.
@@ -715,6 +717,7 @@ async function copy() {
   }
   $("copy").textContent = copied ? "Copied" : "Failed"; // no word wider than "Copied" (studio.css)
   $("told").textContent = copied ? "Copied" : "Not copied. Select the text to copy it.";
+  if (!copied) notice("Your browser did not let the page copy. Select the text to copy it.");
   setTimeout(() => ($("copy").textContent = "Copy"), 1500);
 }
 

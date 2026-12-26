@@ -116,7 +116,7 @@ await go("#seed=oklch-0.7-0.22-150");
 const here = accent();
 say("the previews", `${space(here)}, a choice of: ${kinds()}, the page's own: ${styleOf(":root", "--accent") === here}`);
 await set("#as-on", "0");
-say("as on sRGB screens", `${accent()}, ${find('[data-form="0"] .top').innerText.split("\n")[0]}, the button of the page stays: ${styleOf(":root", "--accent") === here}`);
+say("as on sRGB screens", `${accent()}, ${find('[data-form="0"] .head').innerText.split("\n")[0]}, the button of the page stays: ${styleOf(":root", "--accent") === here}`);
 await set("#as-on", "2");
 say("as on this one", accent() === here);
 await go("#seed=6d28d9");
