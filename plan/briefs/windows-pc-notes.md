@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`return vtr::end_of_output(good ? 0 : 1);`, `<vtr/core/output.hpp>`** (2026-12-26, 12m):
+  the last line of a program that prints. A full disk or a cut pipe is told and is no
+  success any more. Header only, hosted only; nothing else includes it, so no image grows.
+  39 examples end with it. **For you**: `http_fetch` and `quic_hq --self-test` still return 0
+  when their output is lost, and this line repairs both; `uring_disk` prints "failed: I/O
+  failure" and returns 0; `grid_first` leaves half a picture on a full disk, returns 1 and
+  says nothing; `tls_first` with a directory for a certificate file ends in an exception
+  that nobody catches.
 - **`web::serve`: a web server in one call inside any program** (2026-12-26, 0261's slice 4,
   `libraries/net/web-server`), on Linux and Windows and in a test, over `web` and `http` as
   they are; `web::https{}` makes and keeps a certificate. In your files: two casts for

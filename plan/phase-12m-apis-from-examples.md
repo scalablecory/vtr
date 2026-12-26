@@ -410,12 +410,26 @@ stack) go together.
         name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
-- [ ] Shared: one call for the end of a program that prints. A proposal (2026-12-26, from
-      12l's examples); the PC's lead has read it and takes A: what `main` returns stands in
-      `main`. In `libraries/core/core`, with the examples moved over to it. The user
-      is somebody who writes a command-line program and types `> sum.txt` behind it. When
-      the disk is full, `printf` and `main`'s `return 0` both say that all went well. So
-      38 sources under `libraries/` and `hal/` ask `fflush`, most by lines like these:
+- [ ] Shared: one call for the end of a program that prints, `vtr::end_of_output` in
+      `<vtr/core/output.hpp>` (2026-12-26, from 12l's examples; the PC's lead chose form A
+      below: what `main` returns stands in `main`).
+      - [x] The call, hosted only: in an image it does not exist. `core`'s own guide has
+            it in its first program.
+      - [x] The 39 examples of the PC's components that asked `fflush` or `ferror` by hand
+            end with it, and their guides show it.
+      - [ ] Not moved over, as others work there, though each returns 0 when its output is
+            lost: `fat_card`, `partition_file`, `fat_first`, `exfat_first`, `whos_there`,
+            and the Linux lead's `http_fetch` and `quic_hq`.
+      - [ ] The examples that take no word, no input and write no file were not moved
+            over, and `careless.py` does not try them with a full disk (484 command lines
+            on 2026-12-26). To decide: whether a story that a program tells is worth the
+            line.
+      - [ ] A program without an end is not helped: `nmea_where` on a live receiver goes
+            on for days after the disk is full. It has to ask in its loop.
+
+      The user is somebody who writes a command-line program and types `> sum.txt` behind
+      it. When the disk is full, `printf` and `main`'s `return 0` both say that all went
+      well. The examples had lines like these:
 
       ```cpp
       if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
@@ -423,10 +437,10 @@ stack) go together.
       return good ? 0 : 1;
       ```
 
-      It is also not quite right. When a flush in the middle of the program has failed,
+      That was also not quite right. When a flush in the middle of the program has failed,
       the one at the end returns 0; and with an unbuffered output it always does. Only
       `std::ferror(stdout)` still knows. A person should not have to know that.
-      - **A, recommended: what `main` returns.** One line in place of three, in the same
+      - **A, taken: what `main` returns.** One line in place of three, in the same
         place, and it says what it does:
 
         ```cpp
@@ -437,7 +451,8 @@ stack) go together.
         ```
 
         It flushes, asks `ferror` too, writes "the output cannot be written: No space left
-        on device" to stderr, and returns the second number (1 unless given) in place of
+        on device" to stderr, or "some of the output could not be written" when the reason
+        is no longer known, and returns the second number (1 unless given) in place of
         the first. It does nothing for a `return 0` further up, nor for `std::exit`.
       - **B: a guard, `main`'s first line.** `vtr::fail_on_lost_output();`, or with `(2)`.
         Every way out is covered, `std::exit` too, and nobody can forget one. But it works
@@ -460,15 +475,12 @@ stack) go together.
         a message, GNU's by `atexit(close_stdout)` (B). These were run. Known but not run
         here: Rust's `println!` panics at the failed write, and Go's `fmt.Println` returns
         an error that hardly anybody reads, so a Go program is silent as in C.
-      - None of them helps a program without an end: `nmea_where` on a live receiver goes
-        on for days after the disk is full. It has to ask in its loop; the sketch's
-        `vtr::output_arrived()`, on which all three stand, is that question.
       - A program that a person copies needs the header with it, as it needs the other
-        `vtr` headers that it includes.
-      - Where it would live: a hosted-only header of its own in `core`,
-        `<vtr/core/output.hpp>`, that no other header includes, so an image and a program
-        that does not call it stay at +0 bytes. Then the 38 are converted, with their
-        guides, in one batch.
+        `vtr` headers that it includes. `acpi` and `devicetree` stand without `core`, so
+        their examples link a second library for this line, and their guides say so.
+      - A header with an inline function and no source, though the lead's brief had one:
+        `core` is header-only, and a source would make it an archive that every component
+        links. No other header includes it.
 
 Each batch of 12l appends its components' items under its own heading below.
 

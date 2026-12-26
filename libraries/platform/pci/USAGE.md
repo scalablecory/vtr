@@ -25,6 +25,7 @@ here they read a file.
 #include <sstream>
 #include <string>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pci/pcie.hpp>
 
@@ -82,8 +83,7 @@ int main(int argc, char** argv) {
       std::print(", interrupts: {}", msix->table_size);
     std::println("");
   });
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the list cannot be written"), 1;
+  return vtr::end_of_output();
 }
 ```
 

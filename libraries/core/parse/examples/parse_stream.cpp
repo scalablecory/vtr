@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <unistd.h>
+#include <vtr/core/output.hpp>
 #include <vtr/parse/feeder.hpp>
 
 // guide: feed
@@ -59,5 +60,5 @@ int main() {
     std::perror("reading");
   else if (!receiver.closed())
     std::puts("closed in the middle of a mail");
-  return got < 0 || std::ferror(stdout) ? 1 : 0;
+  return vtr::end_of_output(got < 0 ? 1 : 0);
 }

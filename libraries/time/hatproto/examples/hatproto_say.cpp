@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <string_view>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/hatproto/text.hpp>
 
 using namespace vtr;
@@ -20,6 +21,6 @@ int main(int count, char** words) {
     std::fputs("a command is a name in capitals and up to 8 words, without , * $ or !\n", stderr);
     return 1;
   }
-  if (std::fwrite(line.data(), 1, *length, stdout) != *length || std::fflush(stdout) != 0)
-    return std::perror("the command is not sent"), 1;
+  std::fwrite(line.data(), 1, *length, stdout);
+  return vtr::end_of_output();
 }

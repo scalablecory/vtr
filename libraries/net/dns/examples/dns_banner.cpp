@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolv_conf.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -110,7 +111,5 @@ int main(int argc, char** argv) {
                  show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port),
                              seconds, greeted),
                  ring);
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
-  return greeted ? 0 : 1;
+  return vtr::end_of_output(greeted ? 0 : 1);
 }

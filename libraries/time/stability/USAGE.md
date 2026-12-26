@@ -24,6 +24,7 @@ seconds are missing, and one reading is nonsense. How steady is the crystal?
 // with "-" where a second is missing.
 #include <cstdio>
 #include <cstdlib>
+#include <vtr/core/output.hpp>
 #include <vtr/robust/outliers.hpp>
 #include <vtr/stability/steadiness.hpp>
 
@@ -46,8 +47,7 @@ int main() {
   for (const auto& over : clock.table()) // 1, 10, 100, ... seconds, as far as it has them
     std::printf("%5.0f s     %.2e          %.2e  %.2e\n", over.span.seconds(), over.deviation,
                 over.low, over.high);
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the table"), 1;
+  return vtr::end_of_output();
 }
 ```
 

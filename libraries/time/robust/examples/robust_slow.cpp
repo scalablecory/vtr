@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/robust/moments.hpp>
 #include <vtr/robust/quantile.hpp>
 
@@ -30,6 +31,5 @@ int main() {
   std::sort(kept.begin(), kept.end());
   std::printf("sorted, it is %.1f and %.1f ms\n", kept[kept.size() / 2],
               kept[kept.size() * 99 / 100]);
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the times"), 1;
+  return vtr::end_of_output();
 }

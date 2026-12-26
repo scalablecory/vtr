@@ -14,5 +14,5 @@
  {"file": "libraries/time/robust/examples/robust_first.cpp", "from": "  if (!std::feof(stdin) || minutes == 0)", "to": "  if (minutes == 0)", "test": "robust_first_runs", "why": "the average of the readings before a broken line passes for that of the day"},
  {"file": "libraries/time/robust/examples/robust_first.cpp", "from": "  if (!std::feof(stdin) || minutes == 0)", "to": "  if (!std::feof(stdin))", "test": "robust_first_runs", "why": "no reading at all has an average"},
  {"file": "libraries/time/robust/examples/robust_slow.cpp", "from": "  if (!std::feof(stdin) || kept.empty())", "to": "  if (kept.empty())", "test": "robust_slow_runs", "why": "times before a broken line pass for all of them"},
- {"file": "libraries/time/robust/examples/robust_slow.cpp", "from": "  if (std::fflush(stdout) != 0) // into a file, on a full disk", "to": "  if (false)", "test": "robust_slow_runs", "why": "lost output passes"}
+ {"file": "libraries/time/robust/examples/robust_slow.cpp", "from": "  return vtr::end_of_output();", "to": "  return 0;", "test": "robust_slow_runs", "why": "lost output passes"}
 ]

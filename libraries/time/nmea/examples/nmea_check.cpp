@@ -1,6 +1,7 @@
 // Says why no position arrives, from the first few seconds that a receiver sends.
 #include <chrono>
 #include <cstdio>
+#include <vtr/core/output.hpp>
 #include <vtr/nmea/receiver.hpp>
 
 using namespace vtr;
@@ -22,6 +23,5 @@ int main() {
   else
     std::puts("all is well");
   // guide: end
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the answer"), 1;
+  return vtr::end_of_output();
 }
