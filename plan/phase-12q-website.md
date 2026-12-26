@@ -165,5 +165,23 @@ Claude's reading:
 - [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
   pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
   handler throws, and not only its picture here; the text version for `curl` stays.
+  - The owner on the first drafts (2026-12-25): "i like the fail page. help me understand
+    the two halves. to me it looks like i'm seeing two exceptions." and "the exception
+    page really doesn't make that clear. fix that. also just look at UX in general --
+    would any other changes make it more usable, more pleasant, more obvious to a learner,
+    showcase well?"
+  - The owner on source lines (2026-12-25): "show the source lines. this should be
+    runtime-configurable and compiletime configurable". Claude's reading: on by default
+    for a program with the page. Compile time: one switch, after which neither the text
+    nor the code that shows it is in the program. Run time: a plain value in the page's
+    state object, set at start or while the program runs, and one of the same kind for the
+    page as a whole.
+  - [ ] A handler that the compiler inlines is not named: its throw shows the router's
+    frame. Keeping every handler out of line was measured and not built: +728 bytes in
+    hello_web (kvm-x86_64, `size` text 1694739 to 1695467), and in web_bench's generated
+    router +0.2 % of the instructions per request with GCC (1750.7 to 1753.6), +0.4 % with
+    Clang (877.3 to 880.9). The other way, naming inlined functions from the debug
+    information, was built and taken out for its size. Until then `[[gnu::noinline]]` on a
+    handler keeps its frame.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

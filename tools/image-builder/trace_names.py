@@ -711,15 +711,16 @@ def lines_fixture():
     """The line table throw_trace_lines_test reads (libraries/core/throw-trace/tests/
     throw_trace_lines_test.cpp checks these rows: change both): 100 calls that return to
     0x10 * (i + 1), 41 inlined calls, every fifth inside the one before, 21 functions, the last
-    with a name of 255 bytes, three files, and the text of three lines: of the calls that
-    return to 0x10 (a.cpp:100) and 0x50 (ab.hpp:128), and one of no call before them."""
+    with a name of 255 bytes, three files, and the text of four lines: of the calls that
+    return to 0x10 (a.cpp:100) and 0x50 (ab.hpp:128), an earlier one of the first's file and
+    one of the second's number in another file."""
     calls = [(0x10 * (i + 1), 0 if i % 4 == 0 else 1 + i % 41, i % 3, 100 + i * 7 % 50)
              for i in range(100)]
     inlined = [(n - 1 if n % 5 == 0 else 0, n % 3, 1000 + n, n % 21) for n in range(1, 42)]
     functions = [b'ns::f%02d(...)' % i for i in range(20)] + [b'n' * MAX_NAME]
     return encode_lines(calls, inlined, functions, [b'a.cpp', b'ab.hpp', b'b.cpp'],
                         [(0, 7, b'no call();'), (0, 100, b'throw oops{};'),
-                         (1, 128, b'take(db, 9);')])
+                         (0, 128, b'other(file);'), (1, 128, b'take(db, 9);')])
 
 
 def append_to(argv):

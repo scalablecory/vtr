@@ -164,6 +164,14 @@ void (*volatile wrap_raise_fn)() = wrap_raise;
   }
   return {};
 }
+[[gnu::noinline]] std::string_view int_twice_route() {
+  try {
+    nested_int_route();
+  } catch (const wrapped_error&) {
+    std::throw_with_nested(rewrapped_error{});
+  }
+  return {};
+}
 // A raise wrapped `levels` times.
 [[gnu::noinline]] void wrap_levels(int levels);
 void (*volatile wrap_levels_fn)(int) = wrap_levels;
@@ -235,15 +243,15 @@ web::handler_task<std::string_view> awaited_nest_route(sleeper& s, web::arena& a
 }
 
 struct api
-    : web::routes<web::get<"/raise", raise_route>, web::get<"/std", std_route>,
-                  web::get<"/int", int_route>, web::get<"/made", made_route>,
-                  web::get<"/plain", plain>, web::get<"/coro", coro_route>,
-                  web::get<"/long", long_route>, web::get<"/deep", deep_route>,
-                  web::get<"/awaits", awaits_route>, web::get<"/nested", nested_route>,
-                  web::get<"/twice", twice_route>, web::get<"/nested_int", nested_int_route>,
-                  web::get<"/many", many_route>, web::get<"/awaited_nest", awaited_nest_route>,
-                  web::get<"/made_nest", made_nest_route>, web::get<"/recursion", recursion_route>,
-                  web::get<"/starved", starved_route>> {};
+    : web::routes<
+          web::get<"/raise", raise_route>, web::get<"/std", std_route>, web::get<"/int", int_route>,
+          web::get<"/made", made_route>, web::get<"/plain", plain>, web::get<"/coro", coro_route>,
+          web::get<"/long", long_route>, web::get<"/deep", deep_route>,
+          web::get<"/awaits", awaits_route>, web::get<"/nested", nested_route>,
+          web::get<"/twice", twice_route>, web::get<"/nested_int", nested_int_route>,
+          web::get<"/int_twice", int_twice_route>, web::get<"/many", many_route>,
+          web::get<"/awaited_nest", awaited_nest_route>, web::get<"/made_nest", made_nest_route>,
+          web::get<"/recursion", recursion_route>, web::get<"/starved", starved_route>> {};
 struct plain_api : web::routes<web::get<"/raise", raise_route>, web::get<"/plain", plain>> {};
 
 // Names the frames of raise_route and std_route: a symbol_source for the page. The two
@@ -1031,6 +1039,12 @@ TEST_CASE("web errors: a wrap's cause of a type not derived from std::exception 
   REQUIRE(f.run(exchange(f, r, get("/nested_int"), &html)));
   CHECK(has(html, "<section><p>It was thrown while handling a type not derived from "
                   "std::exception.</p></section>"));
+  // The exception that wraps it is not the root cause when it is a cause itself.
+  std::string twice;
+  REQUIRE(f.run(exchange(f, r, get("/int_twice", "text/plain"), &twice)));
+  CHECK_EQ(count_of(twice, a_cause), 1u);
+  CHECK(!has(twice, root_cause));
+  CHECK(has(twice, "\nthrown while handling a type not derived from std::exception\n"));
 }
 
 TEST_CASE("web errors: a nest deeper than the page names says the rest were left out") {
@@ -1183,6 +1197,7 @@ TEST_CASE("web errors: an application's frame shows its file, line and source li
   // The place stands for the offset, which it says better.
   CHECK(!has(reply, "raise_route+0x"));
   // As many as the application has frames, and the line that says where it was thrown.
+  CHECK_EQ(count_of(text, ".cpp:12"), count_of(text, " * 0x") + 1);
   CHECK_EQ(count_of(text, source), count_of(text, " * 0x") + 1);
   CHECK_EQ(count_of(layout, source), count_of(layout, "class=\"app\"") + 1);
   // An awaited coroutine's place is where it begins: that line is not where it waits, so its

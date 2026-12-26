@@ -845,6 +845,7 @@ class Lines(unittest.TestCase):
         sources = []
         rows = decode_lines(trace_names.lines_fixture(), sources)
         self.assertEqual(sources, [('a.cpp', 7, b'no call();'), ('a.cpp', 100, b'throw oops{};'),
+                                   ('a.cpp', 128, b'other(file);'),
                                    ('ab.hpp', 128, b'take(db, 9);')])
         self.assertEqual(len(rows), 100)
         self.assertEqual(rows[0], (0x10, (None, 'a.cpp', 100)))
@@ -909,6 +910,17 @@ class Lines(unittest.TestCase):
             self.assertEqual(text({'FileName': app, 'Line': 9, 'FunctionName': 'f'}), b'')
             self.assertEqual(text({'FileName': app, 'Line': 2}), b'')
             self.assertEqual(text({'FileName': other, 'Line': 2, 'FunctionName': 'f'}), b'')
+
+    def test_a_line_whose_text_two_files_of_one_name_dispute_has_none(self):
+        def call(file, line):
+            return [{'FileName': file, 'Line': line, 'FunctionName': 'f'}]
+        texts = {('a/x.cpp', 3): b'one();', ('b/x.cpp', 3): b'two();',
+                 ('a/x.cpp', 4): b'same();', ('b/x.cpp', 4): b'same();'}
+        places = [(0x10 * i, call(*at)) for i, at in enumerate(texts, 1)]
+        sources = []
+        decode_lines(trace_names.lines('', 0, places,
+                                       lambda s: texts[s['FileName'], s['Line']]), sources)
+        self.assertEqual(sources, [('x.cpp', 4, b'same();')])
 
     def test_calls_of_both_architectures_are_found_by_their_name(self):
         text = ('  401000: e8 0b 00 00 00               \tcallq\t0x401010 <f>\n'
