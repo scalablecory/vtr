@@ -317,8 +317,9 @@ it does when the handler itself throws, and when a handler that wants a `std::ex
 would have to take something else, such as a thrown `int`.
 
 **The answer never comes.** The coroutine waits for ever and keeps its frame. To be able
-to give it up, start it in two steps and destroy it. What the callback's function returned
-then runs, which is the place to tell the source that nobody listens any more:
+to give it up, keep its task in a variable, start it there, and empty that. What the
+callback's function returned then runs, which is the place to tell the source that nobody
+listens any more:
 
 <!-- example: examples/coro_errors.cpp#forgotten -->
 ```cpp
@@ -332,12 +333,10 @@ vtr::task<void> forgotten_page() {
 
 <!-- example: examples/coro_errors.cpp#give-up -->
 ```cpp
-const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());
-if (!page) // no memory to start it
-  return 1;
-page.resume(); // to its first wait
-loop.run();    // the loop has nothing left, and the page has not finished
-page.destroy();
+vtr::task<void> page = forgotten_page();
+page.handle().resume(); // runs until it first has to wait
+loop.run();             // the loop has nothing left, and the page has not finished
+page = {};
 ```
 
 [`coro_errors.cpp`](examples/coro_errors.cpp) runs the three pages:
@@ -349,14 +348,13 @@ a page failed: connection refused
 the question is taken back
 ```
 
-Destroying it frees the frames of the coroutines it was waiting for too, those in a
-`when_all` included. Do it only while the coroutine still waits: once it has ended, its
-frame is gone. A `done` that is called later is harmless, but memory of the coroutine that
-you lent to the source is not: take it back in that returned function. A coroutine in the
-middle of reading or writing one of vtr's streams must not be destroyed: that ends the
-program. So it is better to see that each question gets an answer, a failure at the
-latest. With `vtr::executor` a time limit does it: `vtr::exec::callback` is the same call,
-and listens to a cancel token.
+The frames of the coroutines it was waiting for go too, those in a `when_all` included. A
+`done` that is called later is harmless, but memory of the coroutine that you lent to the
+source is not: take it back in that returned function. A coroutine in the middle of
+reading or writing one of vtr's streams must not be given up: that ends the program, which
+says so. Better still, see that each question gets an answer, a failure at the latest.
+With `vtr::executor` a time limit does it: `vtr::exec::callback` is the same call, and
+listens to a cancel token.
 
 A task that you keep in a variable goes with the await: after `co_await std::move(order);`
 its frame and its parameters are gone, and `order` is empty. A lease or a lock that you
@@ -365,6 +363,133 @@ passed to it is given back there, not at the end of the block.
 One mistake no message will tell you about: a coroutine that takes a reference to
 something that is gone when it goes on. Pass by value what its caller does not keep, and
 do not give a coroutine lambda captures.
+
+## When the customer goes on to the next page
+
+A page that is no longer wanted should not print its price. Let an object own the task
+that shows the pages: a new task put in its place gives the old one up, and so does the
+end of the object. Which page comes after which, the pages say themselves, by what they
+return, and one loop runs them all:
+
+<!-- example: examples/coro_give_up.cpp#page -->
+```cpp
+class shop_window {
+public:
+  explicit shop_window(event_loop& loop) : loop_(&loop) {}
+  shop_window(const shop_window&) = delete; // the task uses this object where it is
+  shop_window& operator=(const shop_window&) = delete;
+
+  // The customer's click. The page that was there goes, loaded or not.
+  void open(int product) {
+    showing_ = browse(product);
+    showing_.handle().resume(); // runs until it first has to wait
+  }
+
+private:
+  // Shows one page after the other, until one stays.
+  vtr::task<void> browse(std::optional<int> product) {
+    while (product) {
+      bool failed = false;
+      try {
+        product = co_await show(*product);
+      } catch (const std::exception& e) {
+        std::printf("%d ms: no product %d: %s\n", loop_->now, *product, e.what());
+        failed = true;
+      }
+      if (failed) {
+        co_await vtr::callback([this](auto done) { loop_->call_after(1000, done); });
+        product = 1; // the home page
+      }
+    }
+  }
+
+  // Returns the product to show next, if there is one.
+  vtr::task<std::optional<int>> show(int product) {
+    const auto [cents, pieces] =
+        co_await vtr::when_all(price(*loop_, product), stock(*loop_, product));
+    if (pieces == 0)
+      co_return product + 1; // its successor
+    std::printf("%d ms: product %d: %d cents, %d in stock\n", loop_->now, product, cents, pieces);
+    co_return std::nullopt;
+  }
+
+  event_loop* loop_;
+  vtr::task<void> showing_; // the last member, so the first to go: the task uses the others
+};
+```
+
+A lamp that gets another order while it fades is the same program, without the loop:
+
+<!-- example: examples/coro_give_up.cpp#lamp -->
+```cpp
+class lamp {
+public:
+  explicit lamp(event_loop& loop) : loop_(&loop) {}
+  lamp(const lamp&) = delete;
+  lamp& operator=(const lamp&) = delete;
+
+  void fade_to(int level) {
+    fading_ = fade(level);
+    fading_.handle().resume();
+  }
+
+private:
+  vtr::task<void> fade(int level) {
+    while (level_ != level) {
+      level_ += level_ < level ? 1 : -1;
+      std::printf("%d ms: level %d\n", loop_->now, level_);
+      co_await vtr::callback([this](auto done) { loop_->call_after(5, done); });
+    }
+  }
+
+  event_loop* loop_;
+  int level_ = 0;
+  vtr::task<void> fading_;
+};
+```
+
+<!-- example: examples/coro_give_up.cpp#use -->
+```cpp
+shop_window window(loop);
+window.open(7);
+window.open(2); // 7 is given up
+loop.run();
+window.open(4); // sold out, and sends the customer on to 5
+loop.run();
+window.open(3); // fails, and after a while the home page is there
+loop.run();
+
+lamp bedside(loop);
+bedside.fade_to(3);
+loop.call_after(7, [&] { bedside.fade_to(0); });
+loop.run();
+```
+
+[`coro_give_up.cpp`](examples/coro_give_up.cpp) prints:
+
+<!-- output: examples/coro_give_up.out -->
+```text
+20 ms: product 2: 200 cents, 2 in stock
+60 ms: product 5: 500 cents, 5 in stock
+80 ms: no product 3: connection refused
+1100 ms: product 1: 100 cents, 1 in stock
+1100 ms: level 1
+1105 ms: level 2
+1107 ms: level 1
+1112 ms: level 0
+```
+
+- **May a page open the next one itself?** It returns it. `open` is for your event loop, a
+  click or a timer. Called from inside a page, it would destroy the coroutine that is
+  running, and so would deleting the window there.
+- **Who hears of a failure?** The one `catch` in `browse`, and the one pause after it
+  keeps a shop without a network from asking again at once. Catch everything there: the
+  task keeps what leaves it, and nobody looks.
+- **Why can the window not be copied or moved?** Its task goes on with the window that it
+  was started in, and would use it after its end. For the same reason the task is the last
+  member: it goes first, while what its locals may still use is there.
+- **What else must stay out of its way?** Do not write `co_await std::move(showing_)`:
+  that takes the task out of the window, which then gives up nothing when it goes.
 
 ## Testing your program
 
@@ -428,7 +553,6 @@ and the memory each take one call.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());` breaks 1:
-  to give up a task takes a raw handle, which dangles once the task has ended. Wanted: a
-  start that returns an owner, `auto page = vtr::start_owned(forgotten_page());`, which
-  gives the task up when it goes.
+- `page.handle().resume();` breaks 1: it starts a task that stays in its variable, and
+  says so with a raw handle. Written a second time it would go on with a coroutine that
+  waits for something. Wanted: a call that only starts, `page.start();`.

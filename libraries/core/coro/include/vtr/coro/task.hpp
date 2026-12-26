@@ -44,6 +44,8 @@
 #pragma once
 
 #include <coroutine>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <new>
 #include <type_traits>
@@ -114,19 +116,44 @@ struct task_promise_base : async_frame, frame_allocation {
   }
 };
 
+// A T aligned to more than two pointers, in room that is not, placed where its alignment
+// falls. A promise aligned further than that lies where neither the walk through the awaiting
+// frames (async_frame.hpp) nor Microsoft's coroutine_handle looks for it.
+template <class T>
+class placed_result {
+public:
+  template <class U>
+  explicit placed_result(U&& v) noexcept(std::is_nothrow_constructible_v<T, U&&>) {
+    ::new (static_cast<void*>(place())) T(std::forward<U>(v));
+  }
+  placed_result(const placed_result&) = delete;
+  placed_result& operator=(const placed_result&) = delete;
+  ~placed_result() { std::launder(place())->~T(); }
+  operator T() && { return std::move(*std::launder(place())); }
+
+private:
+  static constexpr std::size_t room_align = 2 * sizeof(void*);
+  T* place() noexcept {
+    const auto at = reinterpret_cast<std::uintptr_t>(room_);
+    return reinterpret_cast<T*>(room_ + (alignof(T) - at % alignof(T)) % alignof(T));
+  }
+  alignas(room_align) unsigned char room_[sizeof(T) + alignof(T) - room_align];
+};
+
 // Holds the co_return value of a task<T> until the awaiter takes it.
 template <class T>
 struct task_promise : task_promise_base {
+  using stored = std::conditional_t<(alignof(T) > 2 * sizeof(void*)), placed_result<T>, T>;
   task_promise() noexcept {}
   ~task_promise() {
     if (has_value)
-      value.~T();
+      value.~stored();
   }
   task<T> get_return_object() noexcept;
   template <class U>
     requires std::is_constructible_v<T, U&&>
   void return_value(U&& v) noexcept(std::is_nothrow_constructible_v<T, U&&>) {
-    ::new (static_cast<void*>(&value)) T(std::forward<U>(v));
+    ::new (static_cast<void*>(&value)) stored(std::forward<U>(v));
     has_value = true;
   }
   // Moves the result out; the body must have returned a value (asserted): the awaiter
@@ -136,7 +163,7 @@ struct task_promise : task_promise_base {
     return std::move(value);
   }
   union {
-    T value; // constructed by return_value, destroyed with the promise
+    stored value; // constructed by return_value, destroyed with the promise
   };
   bool has_value = false; // whether `value` is constructed
 };
@@ -171,7 +198,11 @@ public:
       old.destroy();
     return *this;
   }
-  ~task() { destroy(); }
+  // Empty before its frame goes, too: a local of the task may assign to the variable.
+  ~task() {
+    if (const handle_type old = std::exchange(h_, {}))
+      old.destroy();
+  }
 
   [[nodiscard]] bool valid() const noexcept { return static_cast<bool>(h_); } // holds a frame
   [[nodiscard]] bool done() const noexcept { return h_ && h_.done(); }        // the body finished
@@ -239,11 +270,6 @@ public:
   handle_type handle() const noexcept { return h_; }
 
 private:
-  void destroy() noexcept {
-    if (h_)
-      h_.destroy();
-    h_ = {};
-  }
   handle_type h_{}; // the owned frame; null when empty, moved from or released
 };
 

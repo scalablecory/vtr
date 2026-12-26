@@ -6,6 +6,7 @@
 #include <array>
 #include <coroutine>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -328,6 +329,100 @@ TEST_CASE("coro: what goes with an assigned task finds the new one, and may assi
     CHECK(gone_next == 0);
   }
   CHECK(gone_next == 1);
+}
+
+TEST_CASE("coro: a variable that goes is empty already when a local of its task assigns to it") {
+  struct empties {
+    vtr::task<int>* variable;
+    bool* found;
+    empties(vtr::task<int>& in, bool& saw) : variable(&in), found(&saw) {}
+    empties(const empties&) = delete;
+    empties& operator=(const empties&) = delete;
+    ~empties() {
+      *found = variable->valid();
+      if (*found)
+        variable->release(); // the test goes on, and fails below
+      *variable = {};
+    }
+  };
+  const auto held = [](std::allocator_arg_t, watched_frames&, vtr::task<int>& in, bool& saw,
+                       int& gone) -> vtr::task<int> {
+    const counted local(gone);
+    const empties last(in, saw);
+    co_return co_await vtr::callback<int>([](auto) {});
+  };
+  const fresh_counts counts;
+  watched_frames frames;
+  bool found = true;
+  int gone = 0;
+  {
+    vtr::task<int> variable;
+    variable = held(std::allocator_arg, frames, variable, found, gone);
+    variable.handle().resume();
+  }
+  CHECK(!found);
+  CHECK_EQ(gone, 1);
+  CHECK_EQ(live_frames, 0);
+}
+
+namespace {
+int misplaced = 0; // wides that do not lie at a multiple of 64
+struct alignas(64) wide {
+  int number;
+  int* gone;
+  wide(int n, int& count) : number(n), gone(&count) { look(); }
+  wide(wide&& other) noexcept : number(other.number), gone(other.gone) { look(); }
+  wide& operator=(wide&&) = delete;
+  ~wide() { ++*gone; }
+
+private:
+  void look() const noexcept {
+    // volatile: the compiler takes the alignment for granted
+    const volatile auto at = reinterpret_cast<std::uintptr_t>(this);
+    misplaced += at % 64 != 0;
+  }
+};
+vtr::task<int> two_later(answer& later) {
+  co_return 2 + co_await vtr::callback<int>([&](auto done) { later.emplace(done); });
+}
+// Waits for a task itself, as only a promise can that lies where the walk finds it.
+vtr::task<wide> makes_wide(answer& later, int& gone, bool fails) {
+  const int number = co_await two_later(later);
+  if (fails)
+    throw number;
+  co_return wide(number, gone);
+}
+vtr::task<void> takes_wide(answer& later, int& gone, bool fails, int& got) {
+  try {
+    const wide it = co_await makes_wide(later, gone, fails);
+    got = it.number;
+  } catch (int thrown) {
+    got = -thrown;
+  }
+}
+} // namespace
+TEST_CASE("coro: a result that is aligned to 64 bytes comes back, and goes once") {
+  for (const bool fails : {false, true}) {
+    answer later;
+    int gone = 0;
+    int got = 0;
+    vtr::task<void> run = takes_wide(later, gone, fails, got);
+    CHECK(!run.done());
+    run.handle().resume();
+    REQUIRE(later.has_value());
+    CHECK_EQ(got, 0);
+    (*later)(5);
+    CHECK(run.done());
+    CHECK_EQ(got, fails ? -7 : 7);
+    CHECK_EQ(gone, fails ? 0 : 3); // the one returned, the promise's, and the caller's
+    CHECK_EQ(misplaced, 0);
+  }
+  answer never;
+  int gone = 0;
+  {
+    const vtr::task<wide> unused = makes_wide(never, gone, false);
+  }
+  CHECK_EQ(gone, 0);
 }
 
 TEST_CASE("coro: a task destroyed while it waits in a when_all or through a task_awaiter for one "

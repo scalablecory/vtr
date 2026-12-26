@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: assigning to a `task` stores the new one before it destroys the old, as
+  `std::unique_ptr` does. What the old one's locals do as they go is the program's code:
+  it may look at the variable, or assign to it, and found a task there that was half gone.
+- Fixed: the same as the variable goes. A local that assigned to its own task's variable
+  destroyed the frame a second time.
+- Fixed: `task<T>` with a T aligned to more than two pointers. On Windows a fresh one said
+  that it was done; elsewhere it could not wait for another task.
+- Changed: what `vtr::callback` returns is awaited where it is written,
+  `co_await vtr::callback(...)`. Kept in a variable and awaited there it does not compile:
+  its coroutine could go on while it was being destroyed.
+- Fixed: a task with static lifetime that waits for a `callback` when the program ends
+  takes its question back, as any other does. The thread's table of waits goes before it.
 - Fixed: a coroutine destroyed while it waited for a task that somebody else had made left
   that task running, and its end resumed freed memory. An await takes the task now, so it
   is destroyed with the coroutine that waits for it.
