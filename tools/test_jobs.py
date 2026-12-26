@@ -70,7 +70,12 @@ def run_all(build_dir, tests, most, run, tell):
             result = run(t)
             times[t[0]] = result[2]
             statuses.append(tell(t, result))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, RuntimeError) as e:
+        # One that comes while a thread starts can leave Python's wait for it as `release unlocked
+        # lock`, with the interrupt as its context.
+        if not isinstance(e, KeyboardInterrupt) and not isinstance(
+                e.__context__, KeyboardInterrupt):
+            raise
         # A thread cannot be interrupted, and the pool would wait for each. When this process
         # goes, the supervisor over each test ends it (tools/mutate/contain.py).
         keep_costs(build_dir, before, times)

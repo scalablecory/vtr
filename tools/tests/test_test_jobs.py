@@ -131,6 +131,16 @@ class Run(unittest.TestCase):
                 self.run_all([test('a')], 2, None)
         leave.assert_called_once_with(130)
 
+    def test_an_interrupt_in_the_start_of_a_thread_ends_it_and_another_error_does_not(self):
+        late = RuntimeError('release unlocked lock')
+        late.__context__ = KeyboardInterrupt()
+        for error, left in ((late, 1), (RuntimeError('a defect'), 0)):
+            with patch.object(test_jobs.ThreadPoolExecutor, 'submit', side_effect=error), \
+                    patch.object(test_jobs.os, '_exit', side_effect=SystemExit) as leave, \
+                    self.assertRaises((SystemExit, RuntimeError)):
+                self.run_all([test('a')], 2, None)
+            self.assertEqual(leave.call_count, left)
+
     def test_an_interrupt_ends_it_without_waiting_for_the_tests(self):
         code = ('import sys, time; sys.path.insert(0, %r); import test_jobs\n'
                 'def run(t):\n    print("up", flush=True)\n    time.sleep(60)\n'
