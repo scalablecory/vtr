@@ -179,6 +179,11 @@ void answer_with_page(const http::request_head& head, const std::exception* thro
 // runs or from a handler that takes the page by reference (`web::error_page&`). They are read
 // when a handler has failed and its answer is written, which does not suspend: a request under
 // way that fails later is answered by the new values, and no page is half of each.
+//
+// They are plain values: a page belongs to one executor. A web host has one, so its page is one
+// object. A program that builds a router for each of several cores gives each router a page of
+// its own (one shared by them is a data race), and a change reaches the requests of that
+// router alone.
 template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
   bool shown = true;        // false: the bare 500, as a program without the page answers

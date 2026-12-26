@@ -56,11 +56,16 @@ names by dladdr alone and marks no class; in the image over `web_host::image_sym
 application's or the platform's (item 10a), from the image's embedded name table
 (`TRACE_NAMES`: passing the page is what puts the table in the image, 48 KB in hello_web)
 and prints the page's `image:` line (build id and load address) for
-`tools/symbolize/symbolize.py`. An application passing the page is built with
-`vtr_app(... TRACES)`: every build of it links throw-trace's capture, and the Linux
-program is linked with exported symbols, which only such an application asks for (they
-made a hello-web build with HTTPS 940 KB larger in text); a twin that shows names sets
-ENABLE_EXPORTS on its executable.
+`tools/symbolize/symbolize.py`. Behind the names, in both, lies a table of the
+application's own calls (658 bytes in hello_web): each one's file and line and the text of
+that source line, which the page shows. `web::error_page_without_source` is the page
+without that text: the program then holds none of it. A host runs one executor, so the
+page passed to `run` is one object, and a handler that takes it (`web::error_page&`) may
+change its `shown` and `source_lines` for the failures after it. An application passing
+the page is built with `vtr_app(... TRACES)`: every build of it links throw-trace's
+capture, and the Linux program is linked with exported symbols, which only such an
+application asks for (they made a hello-web build with HTTPS 940 KB larger in text); a
+twin that shows names sets ENABLE_EXPORTS on its executable.
 
 ### Host options
 

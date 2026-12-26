@@ -345,13 +345,14 @@ a coroutine: a handler returning `web::handler_task` may `co_await` (here `ship`
 calls `take` for nine items from a store holding three, and `take` raises one of vtr's own
 failure kinds with a code. `fail` catches it and throws its own `order_failed` in its
 place with `std::throw_with_nested`, which keeps the failure inside as its cause. The page
-shows `order_failed` and the stack its throw ran on, then, under "caused by", the failure:
-the stack it ran on (`take`, then `ship`) and the coroutines it left, marked `(awaited)`:
-`ship`, `fail`, the router and the connection that awaited it; the frames the two traces
-share are one line. Each frame is classed: the application's own (hello.cpp's functions)
-are starred and shaded, the platform's (the libraries, the host, the runtime) muted, so
-the application's call chain stands out among the frames that serve it. The image's name
-table knows which functions hello.cpp declares, from the build's debug information.
+says that first: `order_failed` was thrown while the failure, the root cause, was handled.
+Then it lists the calls that led to the failure: `take`, then `ship`, awaited by `fail`,
+the router and the connection, and what ran them all. The application's own calls
+(hello.cpp's functions) are shaded, each with its line number and that line of the source;
+the platform's (the libraries, the host, the runtime) are folded, so the application's
+call chain stands out among the calls that serve it. The build knows which functions
+hello.cpp declares from its debug information, and writes their names, places and source
+lines into the image.
 `fail_plain` throws an ordinary C++ exception from a plain function, whose message
 contains `<`, `&` and `"` to show they are escaped on the page. C++ exceptions work in
 every build, the bootable image included: the project carries its own unwinder and C++
@@ -363,12 +364,12 @@ The Linux host shares one table across threads; it grows as needed, and a trace 
 no memory is counted as dropped. In an image the trace lies in memory beside its exception,
 and goes when the exception does.
 
-<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
+<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: the order could not ship, order_failed thrown from fail at its line of hello.cpp, while handling the root cause, out of range, thrown from take; then the calls that led to each, hello.cpp's shaded with their source lines, the platform's folded" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, thrown from fail_plain at its line of hello.cpp, and the calls that led to it" width="374">
 
-*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: the
-exception's type, its code and `what()` (escaped), and the stack trace of the throw, named
-from the image's own table, then for `/fail` the coroutines it left. Taken by
-`tools/screenshots/screenshots.py`; the build is in
+*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: what was
+thrown and from which line, for `/fail` also what it was thrown while handling, then the
+calls that led there, named from the image's own table. How they were taken, and from
+which build, is in
 [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
@@ -423,9 +424,10 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   address in 169.254/16 (RFC 3927) after checking with ARP that no other host holds it,
   and gives it up when a lease arrives; DHCP keeps trying meanwhile. Two machines on one
   cable, with no router, still find each other as `vtr.local`.
-- `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
-  of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
-  because it shows internals.
+- `web::error_page{}`: a `500` becomes a page showing the exception, the calls that led to
+  its throw and the application's source lines, as HTML or text according to the request's
+  `Accept` header. It is opt-in because it shows internals to everyone who can reach the
+  server.
 - `web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug)`: a
   color-coded, scrolling log of what the server does (leases, addresses, NTP steps, each
   request with its status and time), with a level per category that can change while the
@@ -541,8 +543,9 @@ Part by part:
 - **Unwind tables**, larger than any protocol's row, are what exceptions cost. Every
   function has an entry, so an exception can unwind through it and a stack trace can walk
   it, in every build, the image included.
-- **Function names** are the table the error page's stack traces read their names from;
-  an image without `web::error_page` has none (`hello_minimal_footprint_no_trace`).
+- **Function names** are the table the error page names its calls from, with the places
+  and source lines of hello.cpp's own, 658 bytes of it; an image without `web::error_page`
+  has none (`hello_minimal_footprint_no_trace`).
 - **The event log and screen** carry a font and the text grid that draws it; an image
   without `web::event_log` has neither (`hello_minimal_footprint_no_log`, `_no_display`).
 - **Trace records** occupy 1,120 bytes per configured core. The current x86-64 image

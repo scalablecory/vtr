@@ -162,9 +162,14 @@ Claude's reading:
   Claude's reading: the file never leaves the browser; the result is what
   `examples/contour-wav` writes for the same settings; a whole album's file works without
   a copy of it in memory; the knobs are Contour's own.
-- [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
-  pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
-  handler throws, and not only its picture here; the text version for `curl` stays.
+- [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
+  the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
+  a handler throws, and not only its picture here; the text version for `curl` stays.
+  Landed: a page that says first what was thrown and while handling what, then the calls
+  that led there, the application's shaded with file, line and source line, the platform's
+  folded; the same as text at its end and for `curl`; switches for the page and for the
+  source lines, at run time and when compiling. +3,168 bytes in hello_web (kvm-x86_64),
+  +4,256 (qemu-aarch64); none in a program without the page.
   - The owner on the first drafts (2026-12-25): "i like the fail page. help me understand
     the two halves. to me it looks like i'm seeing two exceptions." and "the exception
     page really doesn't make that clear. fix that. also just look at UX in general --
