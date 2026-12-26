@@ -1,12 +1,11 @@
 // The Allow field values (RFC 9110 10.2.1) a table answers with, built at compile time: one
-// per distinct method set of a trie leaf (the routes ending at a node, or taking the rest of
-// the path from it) and one for every method the table routes (OPTIONS *). A 405 whose
-// path reached one leaf sends its leaf's constant. A path reaches several leaves only where
-// matching falls through (a literal's refusal tried again as a capture, one capture kind
-// after another, a catch-all after either, the root's "/" before its children); in a table
-// with such a node a 405's union of sets may be one no constant holds, which the router
-// builds in the request's arena (write_allow). The names are in method-id order (table.hpp's
-// `methods`), as write_allow writes them.
+// per distinct method set of a leaf (the routes of one pattern) and one for every method the
+// table routes (OPTIONS *). A 405 whose path reached one leaf sends its leaf's constant. A
+// path reaches several leaves only where matching falls through (a literal's refusal tried
+// again as a capture, one capture kind after another, a catch-all after either); in a table
+// with two patterns that share a path (overlap.hpp) a 405's union of sets may be one no
+// constant holds, which the router builds in the request's arena (write_allow). The names
+// are in method-id order (table.hpp's `methods`), as write_allow writes them.
 #pragma once
 
 #include <cstddef>
@@ -19,7 +18,7 @@ namespace vtr::web::detail {
 // The Allow values of table `T` (a detail::table).
 template <class T>
 struct allow_values {
-  // The Allow bits match.hpp's method_ok adds for the routes T.tree.ids[first, first +
+  // The Allow bits choose.hpp's method_ok adds for the routes T.tree.ids[first, first +
   // routes): each route's method, and HEAD with GET.
   static constexpr std::uint32_t bits_of(std::uint16_t first, std::uint16_t routes) noexcept {
     std::uint32_t bits = 0;
@@ -35,9 +34,9 @@ struct allow_values {
   static constexpr std::uint32_t every =
       T::methods.size >= 32 ? ~std::uint32_t{0} : (std::uint32_t{1} << T::methods.size) - 1;
 
-  // The distinct sets: `every` first, then each leaf's, in node order.
+  // The distinct sets: `every` first, then each leaf's, in the patterns' order.
   struct set_list {
-    std::uint32_t at[2 * std::size_t{T::tree.node_count} + 1]{};
+    std::uint32_t at[std::size_t{T::overlap.leaves} + 1]{};
     std::size_t size = 0;
     constexpr void add(std::uint32_t bits) noexcept {
       for (std::size_t i = 0; i < size; ++i)
@@ -49,31 +48,17 @@ struct allow_values {
   static constexpr set_list all_sets = [] {
     set_list out{};
     out.add(every);
-    for (std::uint16_t n = 0; n < T::tree.node_count; ++n) {
-      const auto& node = T::tree.nodes[n];
-      if (node.end_count != 0)
-        out.add(bits_of(node.first_end, node.end_count));
-      if (node.rest_count != 0)
-        out.add(bits_of(node.first_rest, node.rest_count));
-    }
+    for (std::uint16_t i = 0; i < T::overlap.leaves; ++i)
+      out.add(bits_of(T::overlap.first[i], T::overlap.routes[i]));
     return out;
   }();
   static constexpr std::size_t count = all_sets.size;
 
-  // Whether a path may reach more than one leaf: some node has two ways on (its literal
-  // edges, each capture kind, a catch-all). At the root, the routes ending at "/" are one
-  // more beside a catch-all only: "/" has an empty segment after it, which no literal or
-  // capture takes (pattern.hpp's syntax_ok).
+  // Whether a path may reach more than one leaf.
   static constexpr bool unions = [] {
-    for (std::uint16_t n = 0; n < T::tree.node_count; ++n) {
-      const auto& node = T::tree.nodes[n];
-      int ways = (node.edge_count != 0 ? 1 : 0) + (node.rest_count != 0 ? 1 : 0) +
-                 (n == 0 && node.end_count != 0 && node.rest_count != 0 ? 1 : 0);
-      for (const std::uint16_t child : node.child)
-        ways += child != no_node ? 1 : 0;
-      if (ways > 1)
+    for (const bool shared : T::overlap.shared)
+      if (shared)
         return true;
-    }
     return false;
   }();
 

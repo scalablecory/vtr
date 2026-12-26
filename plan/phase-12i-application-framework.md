@@ -145,13 +145,32 @@ its order is recorded in 12d.
 
 ## The router's trie over the path's characters (the owner, 2026-12-25)
 
-- [ ] "ask a sub-agent to look at optimizing the trie implementation. i think it should
+- [x] "ask a sub-agent to look at optimizing the trie implementation. i think it should
       treat it more as a string than a URL that it needs to split by path. i want it to be
-      extremely efficient, at compile time." Decision 0259 first, with measurements.
-      Claude's reading: the compiler works the tree out over the characters of all paths,
-      and the code that comes of it does as little as possible for each request; what the
-      compiler needs for it is measured too and does not grow without a reason. What a
-      table accepts, refuses and answers stays (decision 0101 items 2 to 9).
+      extremely efficient, at compile time." Later the same day: "look for ways to do it
+      that aren't a trie too. one might need to switch() on the path's length and only
+      test a few bytes to disambiguate, then validate by comparing the full string. not
+      sure how that works with variable-length items, maybe they get separated into
+      sections. just an idea, i expect you to find the best." Landed as decision 0259: a
+      switch on the path's length, a byte where several routes have it, one comparison;
+      routes with captures in sections. A route is found in 65 instructions instead of 217
+      on hello-web's table (Clang); an image with two routes grows by about 1 KB
+      (hello_minimal, itemised in the record), hello_web shrinks a little.
+      Claude's reading: the compiler works out how to tell the paths apart, and the code
+      that comes of it does as little as possible for each request; what the compiler
+      needs for it is measured too and does not grow without a reason. What a table
+      accepts, refuses and answers stays (decision 0101 items 2 to 9).
+  - [x] The code in the tree timed on a quiet machine (2026-12-25): a hit on hello-web's
+        table takes 9.4 ns instead of 18.9 with Clang, 9.6 instead of 22.9 with GCC; on
+        200 routes 32.0 instead of 61.3, and 33.7 instead of 56.6. All kinds of path are
+        in decision 0259, `web_bench` in web's README. Escaped paths on 200 routes with
+        Clang are level with before (96.1 against 93.2).
+  - [x] A HEAD route and a GET route whose patterns cross stay as they are (the PC's lead,
+        2026-12-25): with HEAD `/{a}/x` and GET `/x/{b}`, HEAD `/x/x` goes to the GET
+        route, since a text comes before a capture whatever the method; so it did before
+        decision 0259, and decision 0101 item 4 lets the pair compile.
+  - [ ] `web_match_tables_test` checks for each escaped path that it is answered as its
+        decoded form is, which needs no reference (the matcher's self-review).
 
 ## From the whole-repository review (placed by the lead, 2026-12-23)
 
@@ -160,9 +179,13 @@ Each waits until the items above have settled the file it changes.
 - [ ] JSON strings are read by the octet and keys one by one (WR-A3, S): `read_string`
       (`libraries/formats/json/include/vtr/json/detail/reader_impl.hpp`) tests each
       octet four times. Phase 12k left it out because these files change here first.
-- [ ] Body routes are matched twice (WR-N13, S): documented at
-      `libraries/net/web/include/vtr/web/router.hpp`, line 399 at the review. Phase 12k
-      left it out because this phase changes the file.
+- [x] Body routes are matched twice (WR-N13, S): documented at
+      `libraries/net/web/include/vtr/web/router.hpp`, line 399 at the review. Closed
+      without the change (the PC's lead, 2026-12-25): with decision 0259's matcher the
+      first pass costs 130 instructions, 2% of a request head's parse (267 with Clang and
+      274 with GCC before), and keeping what it found would put that in the coroutine's
+      frame for every body route. What would change this: a match that is only a route's
+      number and its captures.
 - [ ] Live events are written in pieces, one awaited write a piece (WR-N14, S). Phase 12k
       left it out because this phase changes the file.
 - [ ] The host wiring is written once per host, and the Linux host runs on one thread

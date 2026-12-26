@@ -291,6 +291,12 @@ Verification names the file. Where a composition's spec holds a library's mutati
   would hold it is there, by its structure: a magic number may be the reader's own code.
 - A test of a name, a place or an identity has two candidates, not one, and runs on an
   optimizing Clang preset, which merges what two functions have in common.
+- Code generated from a compile-time description (a route table, a schema, a pin list) is
+  compared over many descriptions, drawn at random and related to one another: the inputs
+  of one description count as one test. A mutant that survives because every fixture has
+  one property in common is a finding about all runs over those fixtures. A generator is
+  proven with the fault put back, on several seeds, not by a count of its interesting
+  inputs.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output

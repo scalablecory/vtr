@@ -96,39 +96,39 @@
   "why": "a page whose outer exception has no trace leaves its causes' frames unclassed"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "      if constexpr (nd.edge_count > 0) {\n        bool taken = false;",
-  "to": "      if constexpr (nd.edge_count > 0 && false) {\n        bool taken = false;",
-  "test": "web_test",
-  "filter": "a literal segment beats a capture beside it",
-  "why": "literal edges never tried: the capture beside a literal takes its requests"
+  "file": "libraries/net/web/include/vtr/web/detail/tree.hpp",
+  "from": "      return text != no_node;",
+  "to": "      return text != no_node && false;",
+  "test": "web_match_test",
+  "filter": "each path goes to its route",
+  "why": "the texts that follow a place never tried: \"/users/ada/posts\" finds no route"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "        if (hit && taken)",
-  "to": "        if (hit)",
+  "from": "      return true;\n    }\n    return miss<N>(s, sink, p, n);\n  }\n\n  // Node N.",
+  "to": "      return true;\n    }\n    return s.copied && miss<N>(s, sink, p, n);\n  }\n\n  // Node N.",
   "test": "web_test",
   "filter": "falls through to the capture",
   "why": "a literal whose routes refuse the request stops the search instead of falling through"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "    return s.escaped && uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::unreserved);",
-  "to": "    return s.escaped && false;",
+  "from": "    if (s.copied || !holds_percent(",
+  "to": "    if (s.path != nullptr || !holds_percent(",
   "test": "web_test",
   "filter": "a literal matches its percent-encoded form",
   "why": "an escaped segment compared raw: \"/%75sers/m%65\" misses \"/users/me\""
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "      if (!syntax_ok(kind, seg))\n        return false;",
-  "to": "      if (!syntax_ok(kind, seg) && false)\n        return false;",
-  "test": "web_test",
-  "filter": "without the capture's syntax",
-  "why": "a capture takes any segment: \"/users/x\" reaches an integer capture"
+  "from": "      if (end == from)",
+  "to": "      if (end == from && n > 100)",
+  "test": "web_match_test",
+  "filter": "each path goes to its route",
+  "why": "a number of no digits: \"/n/\" reaches an integer capture"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "    static constexpr bool also_head = id == T::get_id && !HeadBeside;",
   "to": "    static constexpr bool also_head = id == T::get_id;",
   "test": "web_test",
@@ -136,7 +136,7 @@
   "why": "a GET route takes HEAD even with a HEAD route beside it"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "    s.allow |= (std::uint32_t{1} << id) | (id == T::get_id",
   "to": "    s.allow |= (std::uint32_t{0} << id) | (id == T::get_id",
   "test": "web_test",
@@ -144,7 +144,7 @@
   "why": "a refused route's method left out of Allow"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "            if (w > best_weight) {",
   "to": "            if (w >= best_weight) {",
   "test": "web_predicates_test",
@@ -152,7 +152,7 @@
   "why": "the last declared route wins a tie instead of the first"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "        s.miss = 406;",
   "to": "        s.miss = 0;",
   "test": "web_predicates_test",
@@ -160,7 +160,7 @@
   "why": "an Accept that allows nothing offered answers 404, not 406"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "    if (s.field_seen[slot] == 1) {\n      match_accepts(s.field[slot], types, best);",
   "to": "    if (s.field_seen[slot] >= 1) {\n      match_accepts(s.field[slot], types, best);",
   "test": "web_predicates_test",
@@ -168,7 +168,7 @@
   "why": "only the first Accept field read when the list is split across fields"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "                    ? (s.field_seen[I] == 0 ? (s.field[I] = f.value, s.field_seen[I] = 1)",
   "to": "                    ? (s.field_seen[I] == 0 || true ? (s.field[I] = f.value, s.field_seen[I] = 1)",
   "test": "web_predicates_test",
@@ -176,7 +176,7 @@
   "why": "a repeated field's last value is compared instead of its first"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "            media_type_of(s.field[slot]));",
   "to": "            s.field[slot]);",
   "test": "web_predicates_test",
@@ -184,7 +184,7 @@
   "why": "Content-Type compared whole: a charset parameter refuses it"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/choose.hpp",
   "from": "  return host.substr(0, host.find(':'));",
   "to": "  return host;",
   "test": "web_predicates_test",
@@ -263,38 +263,38 @@
   "why": "a qvalue with four decimals accepted (RFC 9110 12.4.2 allows three)"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "      if (p.kind != predicate_kind::accepts && p.kind == q.kind && p.name == q.name &&\n          p.value != q.value)",
   "to": "      if (p.kind != predicate_kind::accepts && p.kind == q.kind && p.name == q.name &&\n          p.value != q.value && false)",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=0 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp",
+  "test": "web_refused_0",
   "why": "routes whose header predicates exclude each other refused as the same requests"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (a.accept >= 0 && b.accept >= 0 && a.preds[a.accept].value != b.preds[b.accept].value)",
   "to": "  if (a.accept >= 0 && b.accept >= 0 && a.preds[a.accept].value != b.preds[b.accept].value && false)",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=0 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp",
+  "test": "web_refused_0",
   "why": "an accepts group refused as the same requests"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (first && second)\n    return conflict_kind::crossing;",
   "to": "  if (first && second && false)\n    return conflict_kind::crossing;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=9 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "test": "web_refused_9",
   "why": "two routes each more specific at one segment accepted, the winner left to declaration order"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (incomparable)\n    return conflict_kind::captures_overlap;",
   "to": "  if (incomparable && false)\n    return conflict_kind::captures_overlap;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=7 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'captures of different kinds'",
+  "test": "web_refused_7",
   "why": "an integer and a text capture in one position accepted"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/table.hpp",
+  "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (!covered && na != nb)\n    return conflict_kind::none;",
-  "to": "  if (na != nb)\n    return conflict_kind::none;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=15 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "to": "  if ((!covered || true) && na != nb)\n    return conflict_kind::none;",
+  "test": "web_refused_15",
   "why": "a catch-all's conflict with a longer route missed"
  },
  {
@@ -506,9 +506,9 @@
   "why": "a from_text type without any_bytes is not checked: \"n%00\" converts"
  },
  {
-  "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
-  "from": "uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::unreserved);",
-  "to": "uri::decodes_to(seg, lit, uri::plus::literal, uri::escapes::all);",
+  "file": "libraries/net/web/include/vtr/web/detail/words.hpp",
+  "from": "octet == '.' || octet == '_' || octet == '~';",
+  "to": "octet == '.' || octet == '_' || octet == '~' || octet == ';';",
   "test": "web_test",
   "filter": "a literal's reserved character does not match its percent-encoding",
   "why": "\"/v%3B1\" takes the route \"/v;1\""
@@ -526,8 +526,8 @@
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "      if (piece->size() > cfg_.max_body - size) {", "to": "      if (false) {", "test": "web_fetch_test", "filter": "no length that runs past", "why": "a body without a length overruns the arena's max_body bytes"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    out.date = h.find(\"Date\");", "to": "    out.date = {};", "test": "web_fetch_test", "filter": "a get by name gives", "why": "the Date field is not given"},
  {"file": "libraries/net/web/include/vtr/web/fetch.hpp", "from": "    out.body = {body, size};", "to": "    out.body = {body, 0};", "test": "web_fetch_test", "filter": "a get by name gives", "why": "the body is not given"},
- {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (s.method == 0xff && !detail::standard_method(rq.method()))", "to": "    if (s.method == 0xff && false)", "test": "web_test", "filter": "is 501, whatever the target", "why": "a method no standard defines is 405 or 404, not 501 (RFC 9110 15.6.2)"},
- {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (s.method == 0xff && !detail::standard_method(rq.method()))", "to": "    if (!detail::standard_method(rq.method()))", "test": "web_test", "filter": "a method a route names is routed", "why": "a route naming a custom method is answered 501"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (unknown_method(rq.method()))\n      s.miss = 501;", "to": "    if (unknown_method(rq.method()) && false)\n      s.miss = 501;", "test": "web_test", "filter": "is 501, whatever the target", "why": "a method no standard defines is 405 or 404, not 501 (RFC 9110 15.6.2)"},
+ {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    return table::methods.find(method) == table::methods.size && !detail::standard_method(method);", "to": "    return !detail::standard_method(method);", "test": "web_test", "filter": "a method a route names is routed", "why": "a route naming a custom method is answered 501"},
  {"file": "libraries/net/web/src/respond.cpp", "from": "\"CONNECT\", \"OPTIONS\", \"TRACE\", \"PATCH\"};", "to": "\"CONNECT\", \"OPTIONS\", \"TRACE\", \"TRACE\"};", "test": "web_test", "filter": "every standard method a table does not route", "why": "PATCH (RFC 5789) is answered 501 as if no standard defined it"},
  {"file": "libraries/net/web/src/respond.cpp", "from": "  case 501:\n    return \"Not Implemented\\n\";", "to": "", "test": "web_test", "filter": "is 501, whatever the target", "why": "a 501's body is the generic \"Server Error\""},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "      ++stats_.not_implemented;", "to": "      (void)0;", "test": "web_test", "filter": "is 501, whatever the target", "why": "a 501 is not counted"},
@@ -572,8 +572,8 @@
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "  if (lost)\n    dropped.request_cancel();", "to": "  if (lost && false)\n    dropped.request_cancel();", "test": "web_serve_test", "filter": "drops while a coroutine handler waits stops", "why": "a dropped peer leaves the handler sleeping its minute"},
  {"file": "libraries/net/http/include/vtr/http/detail/server_head.hpp", "from": "    if (!at_once && b.body_size == 0 && !unread(b) && in.tailroom() != 0) {", "to": "    if (b.body_size == 0 && !unread(b) && in.tailroom() != 0) {", "test": "web_serve_test", "expect": "survives", "why": "a ready awaiter (a router's plain route) watched anyway: the watch is canceled at once and joined, so nothing observable changes; it costs a frame and a read per plain request of a coroutine table"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "      if (c == '\\\\')\n        ++i; // the quoted-pair's second octet", "to": "      if (c == '\\\\' && false)\n        ++i; // the quoted-pair's second octet", "test": "web_predicates_test", "filter": "keeps a quoted-pair's quote inside its quoted string", "why": "a quoted-pair's escaped quote ends the quoted string"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    return close == std::string_view::npos ? host : host.substr(0, close + 1);", "to": "    return close == std::string_view::npos ? host : host.substr(0, host.find(':'));", "test": "web_predicates_test", "filter": "IP literal takes the port off after its bracket", "why": "an IP literal's port is cut at its first ':', not after its ']'"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "(ok = false, s.miss = s.miss ? s.miss : T::infos[I].preds[P].fail, false)", "to": "(ok = false, s.miss = T::infos[I].preds[P].fail, false)", "test": "web_predicates_test", "why": "the last refusing predicate's status wins instead of the first"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "    return close == std::string_view::npos ? host : host.substr(0, close + 1);", "to": "    return close == std::string_view::npos ? host : host.substr(0, host.find(':'));", "test": "web_predicates_test", "filter": "IP literal takes the port off after its bracket", "why": "an IP literal's port is cut at its first ':', not after its ']'"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "(ok = false, s.miss = s.miss ? s.miss : T::infos[I].preds[P].fail, false)", "to": "(ok = false, s.miss = T::infos[I].preds[P].fail, false)", "test": "web_predicates_test", "why": "the last refusing predicate's status wins instead of the first"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "    return st == no_room || Q::required ? st : bound;", "to": "    return st;", "test": "web_bind_test", "why": "an invalid escape in an optional query is 400, not the default"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "  if (!is_token(rtype) || !is_token(rsub) || (rtype == \"*\" && rsub != \"*\"))", "to": "  if (!is_token(rtype) || !is_token(rsub))", "test": "web_predicates_test", "filter": "match_accept ignores elements that do not parse", "why": "*/html accepted"},
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    out_path = t->path.empty() ? std::string_view(\"/\") : t->path;", "to": "    out_path = t->path;", "test": "web_test", "filter": "an absolute-form target routes by its path and query", "expect": "survives", "why": "equivalent: node<0> takes an empty path as the root, so an absolute-form target without a path routes as \"/\" either way"},
@@ -654,9 +654,9 @@
  {"file": "libraries/net/web/include/vtr/web/router.hpp", "from": "    if (!values::unions || !value.empty()) {", "to": "    if (!values::unions) {", "test": "web_test", "filter": "a 405 whose path reached one leaf takes no arena", "why": "a leaf's Allow is built in the arena though a constant holds it"},
  {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "        bits |= std::uint32_t{1} << T::head_id;", "to": "        (void)0;", "test": "web_test", "filter": "may reach two leaves builds an Allow", "why": "a leaf's set leaves out HEAD beside GET, so no constant matches the request's bits"},
  {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "    out.add(every);", "to": "    (void)0;", "test": "web_test", "filter": "OPTIONS * takes no arena", "why": "OPTIONS * answers the first leaf's set, not every method"},
- {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "      if (ways > 1)", "to": "      if (ways > 2)", "test": "web_test", "filter": "reached leaves of different sets lists their union", "why": "a literal beside a capture is not seen as a fall-through, so a union answers the last constant"},
- {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "                 (n == 0 && node.end_count != 0 && node.rest_count != 0 ? 1 : 0);", "to": "                 0;", "test": "web_test", "filter": "may reach two leaves builds an Allow", "why": "the root's \"/\" beside a root catch-all is not seen as a fall-through"},
- {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "                 (n == 0 && node.end_count != 0 && node.rest_count != 0 ? 1 : 0);", "to": "                 (n == 0 && node.end_count != 0 ? 1 : 0);", "test": "web_test", "filter": "may reach two leaves builds an Allow", "why": "the root's \"/\" beside literal edges counts as a fall-through, so a table without one builds Allow code"},
+ {"file": "libraries/net/web/include/vtr/web/detail/overlap.hpp", "from": "      out.shared[out.first[a]] = out.shared[out.first[b]] = true;", "to": "      out.shared[out.first[a]] = true;", "test": "web_test", "filter": "reached leaves of different sets lists their union", "why": "a literal beside a capture is not seen as a fall-through, so a union answers the last constant"},
+ {"file": "libraries/net/web/include/vtr/web/detail/overlap.hpp", "from": "          meets = rest || (d == mine.count && d == its.count);", "to": "          meets = d == mine.count && d == its.count;", "test": "web_test", "filter": "may reach two leaves builds an Allow", "why": "the root's \"/\" beside a root catch-all is not seen as a fall-through"},
+ {"file": "libraries/net/web/include/vtr/web/detail/overlap.hpp", "from": "          meets = rest || (d == mine.count && d == its.count);", "to": "          meets = rest || d == mine.count || d == its.count;", "test": "web_match_test", "filter": "overlaps are those of its routes two by two", "why": "a pattern that begins another counts as sharing its paths, so a table without a shared path builds Allow code"},
  {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "        if (at != out.from[s]) {", "to": "        if (s != 0 && at != out.from[s]) {", "test": "web_test", "filter": "OPTIONS * takes no arena", "why": "the first value (every method) has no \", \" between its names"},
  {"file": "libraries/net/web/include/vtr/web/detail/allow.hpp", "from": "    return unions ? std::string_view{} : value(count - 1);", "to": "    return unions ? std::string_view{} : value(0);", "test": "web_test", "filter": "may reach two leaves builds an Allow", "why": "a table without fall-through answers every method for the set it does not compare"},
  {"file": "libraries/net/web/include/vtr/web/handler_task.hpp", "from": "    static_assert((holds_arena<Args> || ...),", "to": "    static_assert(true || (holds_arena<Args> || ...),", "test": "web_coro_refused_1", "why": "a coroutine handler without an arena parameter is not refused with the rule's diagnostic"},
@@ -673,7 +673,7 @@
  {"file": "libraries/net/web/src/respond.cpp", "from": "  static constexpr std::string_view others = \"-._~:/?#[]@!$&'()*+,;=\";", "to": "  static constexpr std::string_view others = \"-._:/?#[]@!$&'()*+,;=\";", "test": "web_created_test", "filter": "location answers 201 with Location", "why": "'~' (unreserved) refused in a Location"},
  {"file": "libraries/net/web/src/respond.cpp", "from": "  static constexpr std::string_view others = \"-._~:/?#[]@!$&'()*+,;=\";", "to": "  static constexpr std::string_view others = \"-._~:/?#[]@!$&'()*+,;=\\\"\";", "test": "web_created_test", "filter": "with a byte no URI holds is a 500", "why": "'\"' accepted in a Location"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "      break; // what follows the weight is accept-ext, ignored", "to": "      continue;", "test": "web_accept_fuzz_replay", "why": "a parameter after the weight (accept-ext) makes the range match nothing"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      if (offered && s.miss == 0)", "to": "      if (offered)", "test": "web_accept_fuzz_replay", "why": "a group refused by Accept answers 406 over an earlier route's 415"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "      if (offered && s.miss == 0)", "to": "      if (offered)", "test": "web_accept_fuzz_replay", "why": "a group refused by Accept answers 406 over an earlier route's 415"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "        if (const accept_match m = rate(range, types[k]); m.specificity > out[k].specificity)", "to": "        if (const accept_match m = rate(range, types[k]); m.specificity >= out[k].specificity)", "test": "web_accept_reference_test", "filter": "agrees with web::match_accept", "why": "the last of equally specific ranges in one field rates a type"},
  {"file": "libraries/net/web/fuzz/accept_reference.hpp", "from": "      if (specificity > best.specificity)", "to": "      if (specificity >= best.specificity)", "test": "web_accept_reference_test", "filter": "the first among equals", "why": "the reference takes the last of equally specific ranges"},
  {"file": "libraries/net/web/fuzz/accept_reference.hpp", "from": "      else if (c == '\\\\')\n        escaped = true;", "to": "      else if (c == '\\\\')\n        escaped = false;", "test": "web_accept_reference_test", "filter": "quoted strings hide commas", "why": "the reference ends a quoted-string at an escaped quote (RFC 9110 5.6.4's quoted-pair)"},
@@ -702,10 +702,10 @@
  {"file": "libraries/net/web/include/vtr/web/detail/table.hpp", "from": "  static constexpr bool body_limits = ((P::body_limit != no_body_limit) || ...);", "to": "  static constexpr bool body_limits = ((P::body_limit != no_body_limit && false) || ...);", "test": "web_pull_test", "filter": "declared length over a route's json_limit", "why": "a table with a json_limit carries no limit to read_whole"},
  {"file": "libraries/net/web/src/time_page.cpp", "from": "    write_poll(out, row.state.poll); // a RATE kiss lengthens it", "to": "    write_poll(out, status.system.poll); // a RATE kiss lengthens it", "test": "web_time_page_test", "filter": "each source's reach, poll, offset", "why": "a source's poll shows the system's: one slowed by a RATE kiss looks like the rest"},
  {"file": "libraries/net/web/src/time_page.cpp", "from": "    out.unsigned_number(row.state.kisses);", "to": "    out.unsigned_number(0);", "test": "web_time_page_test", "filter": "each source's reach, poll, offset", "why": "a source's kisses are not shown"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "            if (!offered)\n              accept_weights_of(", "to": "            if (false)\n              accept_weights_of(", "test": "web_predicates_test", "filter": "negotiated by weight", "why": "a group's weights never rated: every type weighs 0"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "            const weight w = weights[at];", "to": "            const weight w = weights[at * 0];", "test": "web_predicates_test", "filter": "negotiated by weight", "why": "every route of a group weighed as its first type"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        out.slot[k] = out.size;", "to": "        out.slot[k] = 0;", "test": "web_predicates_test", "filter": "negotiated by weight", "why": "a group's routes all read the first type's weight"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      for (weight& w : out)\n        w = full_weight;", "to": "      for (weight& w : out)\n        w = 0;", "test": "web_predicates_test", "filter": "or without Accept, the first declared", "why": "a request without Accept refused by a negotiated group"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "            if (!offered)\n              accept_weights_of(", "to": "            if (false)\n              accept_weights_of(", "test": "web_predicates_test", "filter": "negotiated by weight", "why": "a group's weights never rated: every type weighs 0"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "            const weight w = weights[at];", "to": "            const weight w = weights[at * 0];", "test": "web_predicates_test", "filter": "negotiated by weight", "why": "every route of a group weighed as its first type"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "        out.slot[k] = out.size;", "to": "        out.slot[k] = 0;", "test": "web_predicates_test", "filter": "negotiated by weight", "why": "a group's routes all read the first type's weight"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "      for (weight& w : out)\n        w = full_weight;", "to": "      for (weight& w : out)\n        w = 0;", "test": "web_predicates_test", "filter": "or without Accept, the first declared", "why": "a request without Accept refused by a negotiated group"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "  const std::size_t count = std::min(types.size(), out.size());", "to": "  const std::size_t count = out.size();", "test": "web_accept_reference_test", "filter": "leaves those past its types alone", "why": "ratings past the types given are written"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "  const std::size_t count = std::min(types.size(), out.size());", "to": "  const std::size_t count = types.size();", "test": "web_accept_reference_test", "filter": "leaves those past its types alone", "why": "ratings written past the span the caller gave"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "        if (const accept_match m = rate(range, types[k]); m.specificity > out[k].specificity)", "to": "        if (const accept_match m = rate(range, types[k]); m.specificity > 0)", "test": "web_accept_reference_test", "filter": "replaces only a less specific rating", "why": "a later range replaces a more specific rating an earlier field gave"},
@@ -714,11 +714,11 @@
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "          std::string_view(\"!#$%&'*+-.^_`|~\").find(ch) != std::string_view::npos)", "to": "          std::string_view(\"!#$%&'*+-.^_`|\").find(ch) != std::string_view::npos)", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "'~' is not a tchar"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||", "to": "      if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '@' ||", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "'@' taken as a tchar"},
  {"file": "libraries/net/web/src/negotiate.cpp", "from": "    if (((tchars.bits[byte / 64] >> (byte % 64)) & 1) == 0)", "to": "    if (((tchars.bits[byte / 64] >> (byte % 63)) & 1) == 0)", "test": "web_predicates_test", "filter": "takes a range of every tchar", "why": "a byte's tchar bit read from the wrong place"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      return (loaded | Lower.fold[W]) == Lower.word[W];", "to": "      return loaded == Lower.word[W];", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a capital refused where its letter is expected"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        folds[i] = c >= 'a' && c <= 'z' ? 0x20 : 0;", "to": "        folds[i] = c >= '`' && c <= 'z' ? 0x20 : 0;", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a byte beside the letters ('`', whose fold partner is '@') folded as a letter"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      constexpr std::size_t bytes = N - W * 8 < 8 ? N - W * 8 : 8;", "to": "      constexpr std::size_t bytes = 8;", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "the last word loaded past the text's end"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "  if (text.size() != N)\n    return false;\n  return [&]", "to": "  if (text.size() < N)\n    return false;\n  return [&]", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a longer text whose start is the constant taken"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      return equals_lower<lower_text<pred.value.size()>(pred.value)>(\n          host_without_port(s.head->host));", "to": "      return equals_lower<lower_text<pred.value.size()>(pred.value)>(s.head->host);", "test": "web_predicates_test", "filter": "a host predicate compares the host without case and without its port", "why": "the host compared with its port"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "      return (loaded | Lower.fold[W]) == Lower.word[W];", "to": "      return loaded == Lower.word[W];", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a capital refused where its letter is expected"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "        folds[i] = c >= 'a' && c <= 'z' ? 0x20 : 0;", "to": "        folds[i] = c >= '`' && c <= 'z' ? 0x20 : 0;", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a byte beside the letters ('`', whose fold partner is '@') folded as a letter"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "      constexpr std::size_t bytes = N - W * 8 < 8 ? N - W * 8 : 8;", "to": "      constexpr std::size_t bytes = 8;", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "the last word loaded past the text's end"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "  if (text.size() != N)\n    return false;\n  return [&]", "to": "  if (text.size() < N)\n    return false;\n  return [&]", "test": "web_predicates_test", "filter": "a case-blind compare against a constant", "why": "a longer text whose start is the constant taken"},
+ {"file": "libraries/net/web/include/vtr/web/detail/choose.hpp", "from": "      return equals_lower<lower_text<pred.value.size()>(pred.value)>(\n          host_without_port(s.head->host));", "to": "      return equals_lower<lower_text<pred.value.size()>(pred.value)>(s.head->host);", "test": "web_predicates_test", "filter": "a host predicate compares the host without case and without its port", "why": "the host compared with its port"},
  {"file": "libraries/net/web/include/vtr/web/detail/invoke.hpp", "from": "          request_arena.rewind(before);", "to": "          (void)before;", "test": "web_bind_test", "filter": "rejected route's decoding goes back", "why": "a refused binding keeps the run its decoding took until the request ends"},
  {"file": "libraries/core/arena/src/arena.cpp", "from": "    give_back_all(newer, stop, m);", "to": "    (void)m;", "test": "web_bind_test", "filter": "rejected route's decoding goes back", "why": "alloc::arena's rewind keeps the blocks taken after the mark: a rejected route's run stays out"},
  {"file": "libraries/core/arena/src/arena.cpp", "from": "    give_back_all(newer, stop, m);", "to": "    (void)m;", "test": "web_bind_test", "filter": "web::arena& rewinds to a mark it took", "why": "a handler's rewind through web::arena& gives back nothing it took after its mark"},
@@ -784,5 +784,49 @@
  {"file": "libraries/net/web/src/error_page.cpp", "from": "    for (; i < end; ++i, level = 0) {", "to": "    for (level = 0; i < end; ++i, level = 0) {", "test": "web_error_test", "filter": "inlined into one of the platform's are calls", "why": "the fold names the inlined function again in the place of the one that holds it"},
  {"file": "libraries/net/web/src/error_page.cpp", "from": "  const bool mine = inlined || names.holds(pc);", "to": "  const bool mine = names.holds(pc);", "test": "web_error_test", "filter": "inlined into one of the platform's are calls", "why": "an inlined function of the application's has no place and no source line"},
  {"file": "libraries/net/web/include/vtr/web/errors.hpp", "from": "    return &S::inlined_at;", "to": "    return nullptr;", "test": "web_error_test", "filter": "inlined into another of its own", "why": "the page never asks its symbols for the inlined functions"},
- {"file": "libraries/net/web/src/error_page.cpp", "from": "    return i + 1 == count && !foreign && !more;", "to": "    return i + 1 == count && !more;", "test": "web_error_test", "filter": "a wrap's cause of a type not derived", "why": "an exception with a foreign cause of its own is called the root cause"}
+ {"file": "libraries/net/web/src/error_page.cpp", "from": "    return i + 1 == count && !foreign && !more;", "to": "    return i + 1 == count && !more;", "test": "web_error_test", "filter": "a wrap's cause of a type not derived", "why": "an exception with a foreign cause of its own is called the root cause"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "((!nd.exact && n != nd.size) ||", "to": "((!nd.exact && n < nd.size) ||", "test": "web_match_test", "filter": "each path goes to its route", "why": "a text that ends its path matches a longer path: \"/now/\" is \"/now\""},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        s.at[nd.segment] = p;", "to": "        s.at[nd.segment] = s.path;", "test": "web_match_test", "filter": "each path goes to its route", "why": "the next way on from a place starts at the path's first segment"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        s.escaped = true;\n        if constexpr (nd.others_before(W))\n          if (!s.copied)\n            return from_start(s, sink);\n      }\n      s.rest = {p, n};", "to": "        s.escaped = true;\n      }\n      s.rest = {p, n};", "test": "web_match_test", "filter": "each path goes to its route", "why": "a catch-all takes a path whose decoded form is a text beside it (\"/files/inde%78\")"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        s.escaped = true;\n        if constexpr (nd.others_before(W))\n          if (!s.copied)\n            return from_start(s, sink);\n      }\n      s.caps[nd.segment] = {p, end};", "to": "        s.escaped = true;\n      }\n      s.caps[nd.segment] = {p, end};", "test": "web_match_test", "filter": "each path goes to its route", "why": "a capture takes a segment whose decoded form is a text beside it (\"/users/m%65\")"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    s.escaped = true;\n    s.copied = true;", "to": "    s.copied = true;", "test": "web_match_test", "filter": "each path goes to its route", "why": "a capture found over the copy is bound with its escapes"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    s.escaped = true;\n    s.copied = true;", "to": "    s.escaped = true;", "test": "web_match_test", "filter": "each path goes to its route", "why": "a capture found over the copy is one of the copy, not of the request"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      if (!raw_syntax_ok(of[i], text))\n        return false;", "to": "      if (!raw_syntax_ok(of[i], text) && false)\n        return false;", "test": "web_match_test", "filter": "each path goes to its route", "why": "\"/%6e/%37\": an escaped digit is taken for a number"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    return raw_captures(s, of, count) && answer_of(s, sink);", "to": "    return (raw_captures(s, of, count) || true) && answer_of(s, sink);", "test": "web_match_test", "filter": "each path goes to its route", "why": "a route found over the copy answers though a capture has not its syntax in the request"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "          return switch_on<N, From + switch_cases>(s, sink, p, n, value);", "to": "          return miss<N>(s, sink, p, n);", "test": "web_match_test", "filter": "more lengths, or first bytes", "why": "a table's 65th length matches nothing"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      constexpr bool before = steps.before[N] >= 7;", "to": "      constexpr bool before = steps.before[N] >= 1;", "test": "web_match_test", "filter": "each path goes to its route", "why": "a short rest is loaded from before the path", "preset": "linux-asan"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "                             : Before ? load_word<std::uint64_t>(p + n - 8) >> (64 - 8 * n)", "to": "                             : Before ? load_word<std::uint64_t>(p + n - 8) >> (56 - 8 * (n - 1) + 8 * (n == 7 ? 1 : 0))", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "a rest of 7 characters shifted by 8 characters too many"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "    out_percent = (percent & (slash - 1)) != 0; // before the first '/'", "to": "    out_percent = percent != 0;", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "a '%' after the segment counts as its own"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  const void* const slash = std::memchr(p + 8, '/', n - 8);", "to": "  const void* const slash = std::memchr(p + 9, '/', n - 9);", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "a '/' that is the ninth character is not seen"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "std::memchr(p + 8, '%', end - 8) != nullptr;", "to": "std::memchr(p + 8, '%', n - 8) != nullptr;", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "a '%' after a long segment counts as its own"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  return n <= 8 ? n : long_segment_end(p, n, out_percent);", "to": "  return n <= 9 ? n : long_segment_end(p, n, out_percent);", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "a '/' or '%' that is the last of nine characters is not seen"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "    return std::memchr(p, '%', n) != nullptr;", "to": "    return std::memchr(p, '%', n - 1) != nullptr;", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "a '%' at the end of a long rest is not seen"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  for (; n > 8; p += 8, n -= 8)", "to": "  for (; n > 9; p += 8, n -= 8)", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "the ninth character of a rest is not searched"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  return byte(0) | byte(n >> 1) | byte(n - 1);", "to": "  return byte(0) | byte(n - 1);", "test": "web_match_test", "filter": "those a loop over the bytes finds", "why": "the middle of three characters is not loaded"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  if (n < 3)\n    return 0;", "to": "  if (n < 2)\n    return 0;", "test": "web_match_test", "filter": "only an escape of an unreserved", "why": "an escape cut off by the path's end is decoded"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "      if (digit > 5)\n        return 0;", "to": "      if (digit > 6)\n        return 0;", "test": "web_match_test", "filter": "only an escape of an unreserved", "why": "'g' is taken for a hexadecimal digit"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "      cut = out + longest + 2;", "to": "      cut = out + longest + 1;", "test": "web_match_test", "filter": "cut at the longest text", "why": "a segment as long as the longest text plus one is cut to that text"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "      if (slashes++ > segments)", "to": "      if (slashes++ >= segments)", "test": "web_match_test", "filter": "cut at the longest text", "why": "a path deeper than the table is cut to its depth, and matches"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "      out_percent = out_percent || (percent & (slash - 1)) != 0;\n      return at + ", "to": "      out_percent = out_percent || (percent & (slash - 1)) != 0;\n      return 8 + ", "test": "web_match_qemu", "why": "an image finds the end of a segment of 16 characters or more too early", "preset": "kvm-x86_64"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "    captures.others_above = true; // the texts that end", "to": "    captures.others_above = false; // the texts that end", "test": "web_match_test", "filter": "each path goes to its route", "why": "a capture beside a text that ends its path takes \"/users/m%65\""},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "    nd.others_above = w.others_above;", "to": "    nd.others_above = false;", "test": "web_match_test", "filter": "each path goes to its route", "why": "a capture after a capture beside a text takes a path that the text matches decoded"},
+ {"file": "libraries/net/web/include/vtr/web/detail/overlap.hpp", "from": "      if (b == 0 || same[b] <= d) {", "to": "      if (b != 0 && same[b] > d)\n        meets = false;\n      if (b == 0 || same[b] <= d) {", "test": "web_match_test", "filter": "however many texts are under it", "why": "a catch-all is not seen to share the paths of the second text under one segment"},
+ {"file": "libraries/net/web/include/vtr/web/detail/overlap.hpp", "from": "  constexpr void check_leaves(u16 a, u16 b) {\n    for (u16 x = 0; x < out.routes[a]; ++x)", "to": "  constexpr void check_leaves(u16 a, u16 b) {\n    for (u16 x = 0; x < out.routes[a] && a != b; ++x)", "test": "web_match_test", "filter": "two by two", "why": "two routes of one pattern are not compared"},
+ {"file": "libraries/net/web/include/vtr/web/detail/overlap.hpp", "from": "        (out.found.first < i || (out.found.first == i && out.found.second <= j)))", "to": "        out.found.first <= j)", "test": "web_match_test", "filter": "two by two", "why": "the error names another pair than the first in the table"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      if constexpr (nd.known < nd.size)\n        if (n < nd.size)", "to": "      if constexpr (nd.known < nd.size)\n        if (n < nd.size && false)", "test": "web_match_test", "filter": "each path goes to its route", "why": "the byte that tells texts apart is read past the path's end", "preset": "linux-asan"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        s.escaped = true;\n        if constexpr (nd.others_before(W))\n          if (!s.copied)\n            return from_start(s, sink);\n      }\n      s.rest = {p, n};", "to": "        if constexpr (nd.others_before(W))\n          if (!s.copied)\n            return from_start(s, sink);\n      }\n      s.rest = {p, n};", "test": "web_match_test", "filter": "each path goes to its route", "why": "a catch-all's escapes are not noted, so they are bound as they are"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "        s.escaped = true;\n        if constexpr (nd.others_before(W))\n          if (!s.copied)\n            return from_start(s, sink);\n      }\n      s.caps[nd.segment] = {p, end};", "to": "        if constexpr (nd.others_before(W))\n          if (!s.copied)\n            return from_start(s, sink);\n      }\n      s.caps[nd.segment] = {p, end};", "test": "web_match_test", "filter": "each path goes to its route", "why": "a capture's escapes are not noted, so they are bound as they are"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    char copy[(T::segments + 1) * (longest + 2)];", "to": "    char copy[(T::segments + 1) * (longest + 1)];", "test": "web_match_test", "filter": "each path goes to its route", "why": "the copy of a path with long segments overflows its buffer", "preset": "linux-asan"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      if ((!s.copied || raw_captures(s, kinds<First>.data(), pattern_of<First>.count)) &&", "to": "      if ((!s.copied || raw_captures(s, kinds<First>.data(), pattern_of<First>.count) || true) &&", "test": "web_match_test", "filter": "each path goes to its route", "why": "the same where another pattern takes the path too: \"/%66/tru%65/c\" stops at the boolean"},
+ {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  for (; n != 0; --n, ++p)\n    if (*p == '%')", "to": "  for (; n > 1; --n, ++p)\n    if (*p == '%')", "test": "web_match_qemu", "why": "an image does not see a '%' that ends a path", "preset": "kvm-x86_64"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "        in.known = nd.size;", "to": "        in.known = static_cast<u16>(nd.size + 1);", "test": "web_match_test", "filter": "each path goes to its route", "why": "a text one longer than the shortest of its switch is read past the path's end", "preset": "linux-asan"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "if ((nd.known < nd.size && n < nd.size) ||", "to": "if ((nd.known < nd.size && n < nd.size && false) ||", "test": "web_match_test", "filter": "each path goes to its route", "why": "a text after a capture is read past the end of \"/a/x\"", "preset": "linux-asan"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    } else if constexpr (nd.kind == node_kind::split) {\n      return go<nd.next>(s, sink, p, n);", "to": "    } else if constexpr (nd.kind == node_kind::split) {\n      return go<nd.other>(s, sink, p, n);", "test": "web_test", "filter": "a literal segment beats a capture beside it", "why": "the fixed routes never tried: the capture beside a literal takes its requests"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "    return others_above || after(way::none) != w;", "to": "    return others_above || (text != no_node && after(way::none) != w);", "test": "web_match_test", "filter": "sent escaped, comes before a catch-all", "why": "a catch-all takes \"/docs/a/%65dit\" before the route of \"/docs/{name}/edit\": only a text counts as a way tried before it"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "    return others_above || after(way::none) != w;", "to": "    return others_above || (text != no_node && after(way::none) != w);", "test": "web_match_test", "filter": "found though a catch-all refuses", "why": "the same where the catch-all refuses the method and is the last way on: 405 for a request that has a route"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "                               .others_above = w.others_above || from[k + 2] != from[1]});", "to": "                               .others_above = w.others_above || from[2] != from[1]});", "test": "web_match_test", "filter": "sent escaped, comes before a capture behind a name", "why": "\"/n/7/%78\" goes to \"/n/{name}/{w}\": below a second capture the first is forgotten"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "                               .others_above = w.others_above || from[k + 2] != from[1]});", "to": "                               .others_above = w.others_above || from[2] != from[1]});", "test": "web_match_test", "filter": "the first route's gives the status", "why": "the same where both refuse: 428 in place of 412"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "    return others_above || after(way::none) != w;", "to": "    return others_above && after(way::none) != w;", "test": "web_match_test", "filter": "Allow has the methods of every route", "why": "Allow lacks a method of a route that matches the path decoded"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "    return others_above || after(way::none) != w;", "to": "    return others_above || (text != no_node && after(way::none) != w);", "test": "web_match_tables_test", "filter": "answer as a pattern by pattern", "why": "what the tables drawn at random are for: a capture tried before is no reason to decode"},
+ {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "                               .others_above = w.others_above || from[k + 2] != from[1]});", "to": "                               .others_above = from[k + 2] != from[1]});", "test": "web_match_test", "filter": "parts two segments before", "why": "\"/n/7/b/%78\" goes to \"/n/{name}/{v}/{w}\": a way tried two places above is forgotten"}
 ]

@@ -154,9 +154,12 @@ Claude's reading:
 
 ## Part 3: what the owner asked for next (2026-12-25)
 
-- [ ] The routes: "the github pages site --- lets show the routes in another section, noting
-  how they decompose into an efficient trie at compile time". A section of the first page:
-  hello-web's routes and the compiler's own trie of them.
+- [ ] The routes: "the github pages site --- lets show the routes in another section,
+  noting how they decompose into an efficient trie at compile time". A section of the
+  first page: hello-web's routes and how the compiler tells their paths apart, by length,
+  then one byte, then one comparison (decision 0259, whose "For the website" has a text
+  and a drawing). It is no trie any more: the owner asked for ways that are not one, and
+  this one won.
 - [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
   .wav file and it outputs a .wav with contour applied. all client-side with wasm."
   Claude's reading: the file never leaves the browser; the result is what

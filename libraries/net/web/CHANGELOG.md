@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: a request's route is found another way (decision 0259). The path is no longer
+  split into segments that are compared one after another: a switch on its length, and on
+  one byte where routes share a length, leaves one route, whose text is compared once,
+  whole; routes with captures follow in sections. The precedence, captures, refusals and
+  compile errors are as before. A route is found in about a third of the instructions; a
+  path with an escape is walked twice. A small table pays for it in code: an image with two
+  routes, one of them with a capture (`hello_minimal`), is about 1 KB larger, one with
+  hello-web's 18 routes a little smaller.
+- Clang compiles a table of 200 routes at its default limit of constant-evaluation steps.
+- Usage guide unchanged: nothing that an application writes or sees has changed.
 - Changed: the default error page is laid out for a reader. It says first what was thrown
   and what that was thrown while handling (no longer "caused by"), then the calls that led
   to each, the application's shaded and the platform's folded, light or dark as the
