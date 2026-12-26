@@ -28,7 +28,11 @@ to 4). This file is how tests are written here.
   run deletes one that a killed run left.
 - A page test (`vtr_browser_test`) runs with what a person's browser has, scroll bars
   included. Its layout is checked over a grid of window sizes, and one case lets the
-  content grow and compares the places of what must stay.
+  content grow and compares the places of what must stay. Another turns every control
+  through its values at each width and compares the top and height of everything outside
+  the control (`contour_looks_test.html`, "turning and choosing moves"): a jump exists only
+  between two states, so a check of one state after another misses it. On the page, what
+  comes and goes with a control keeps its room (`visibility`).
 - Checkouts share compiled files (ccache), so a path in debug information can name another
   worktree: a test that reads one compares only what does not depend on the checkout.
 - A stand-in for a system marks what its author assumed and no document says; the first run

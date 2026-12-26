@@ -7,11 +7,16 @@ another program. Together they also make programs that boot with no operating sy
 **[See what it does](https://scalablecory.github.io/vtr/)**: a C++ file that boots as a
 web server, a theme made from one color, and a bass boost to hear on a song.
 
-> **This is an experiment.** How far can AI agents get on a hugely complex code base,
-> working on their own for a long time? Agents wrote vtr, and an experienced systems
-> engineer guided the design in places. No human has reviewed the code, and there are
-> plenty of bugs in it. It isn't meant for professional projects, so please don't use it as
-> if it were. It has [no license](#license) yet.
+> **This is an experiment.** vtr gives AI agents a hugely complex code base and has them
+> organize their own work on it, for long stretches with nobody watching. The goal is to
+> discover the process that gets them to code that an expert would find useful, thorough
+> and correct, with as little human steering as possible and no human code review.
+>
+> The experiment is still running, and this code is full of bugs. An experienced systems
+> engineer has steered some parts more than others, so the quality is inconsistent, and no
+> human has reviewed any of it. It isn't meant for professional projects, and it doesn't
+> promise to be fit for them. Please don't use it as if it did. It has
+> [no license](#license) yet.
 
 ## What is in it
 
