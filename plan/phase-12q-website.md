@@ -151,7 +151,7 @@ Claude's reading:
 - [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
   riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
   the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
-- [ ] The routes, on the first page. The owner (2026-12-25): "the github pages site ---
+- [x] The routes, on the first page. The owner (2026-12-25): "the github pages site ---
   lets show the routes in another section, noting how they decompose into an efficient
   trie at compile time". The lead's reading: a visitor comes to it to see what the
   compiler makes of a table that they could have written themselves, and that it costs
@@ -178,8 +178,8 @@ Claude's reading:
   - [x] The time on the page (9.4 ns, `TIME` in `routes.py`) is the finished router's: hits
     in an order that the processor cannot predict, Clang 20, AMD Ryzen 9 5950X, median of 5
     rounds, load 0.95 (2026-12-25).
-  - [ ] Its page tests, mutations and a fresh reader. A typed path with an escape or a
-    character outside ASCII is taken as a browser sends it and the router decodes it.
+  - [x] Its page tests, mutations and three fresh readers. A typed path with an escape or
+    a character outside ASCII is taken as a browser sends it and the router decodes it.
 - [x] The recording's caption says what is there. The owner (2026-12-25), on "no delay
   added": "is actually referencing a prior version of the site that had artificial delay
   and test servers. but saying 'no delay added' here doesn't help the reader. you should
@@ -190,10 +190,13 @@ Claude's reading:
   its vertical size a little bit". `tools/screenshots/error_pages.py` keeps the answer of
   `/fail` byte for byte, from the boot that its picture comes from, and the first page
   shows it in a frame of its own, with a limited height.
+  - [ ] Nothing says that the captured page is old when `hello.cpp`'s lines or the page's
+    code change: `make_site.py` could hold its source lines against `hello.cpp`.
+  - [ ] Scrolling in the frame was not tried on a telephone, only its look at 390 wide.
 
 ## Part 3: what the owner asked for next (2026-12-25)
 
-- [ ] The routes: "the github pages site --- lets show the routes in another section,
+- [x] The routes: "the github pages site --- lets show the routes in another section,
   noting how they decompose into an efficient trie at compile time". A section of the
   first page: hello-web's routes and how the compiler tells their paths apart, by length,
   then one byte, then one comparison (decision 0259, whose "For the website" has a text

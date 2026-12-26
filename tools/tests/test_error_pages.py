@@ -63,8 +63,8 @@ class PrivateTest(unittest.TestCase):
                          ['Box-7', 'me'])
 
     def test_what_the_page_says_of_the_program_is_not(self):
-        text = ('vtr::raise&lt;vtr::state_conflict&gt; at web::add::be hello.cpp:87 std::byte '
-                'libraries/net/web/x.hpp:1041:12 GET /fail 500 1.2.3 12:30 some name-7')
+        text = ('vtr::raise&lt;vtr::state_conflict&gt; at web::add::be web::be hello.cpp:87 '
+                'std::byte libraries/net/web/x.hpp:1041:12 GET /fail 500 1.2.3 12:30 some name-7')
         self.assertEqual(error_pages.private(text, ['me', 'name']), [])
 
     def test_a_page_is_kept_byte_for_byte_or_refused(self):
