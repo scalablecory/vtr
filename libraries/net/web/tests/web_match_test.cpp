@@ -246,12 +246,14 @@ TEST_CASE("web: only an escape of an unreserved character is decoded") {
 }
 
 TEST_CASE("web: the copy of a path is cut at the longest text and after the deepest pattern") {
-  constexpr std::size_t longest = 5, segments = 2, room = (segments + 1) * (longest + 2);
+  static constexpr std::size_t longest = 5, segments = 2;
+  static constexpr std::size_t room = (segments + 1) * (longest + 2);
   const auto copy_of = [](std::string_view text) {
     const exact path(text);
     const std::unique_ptr<char[]> out(new char[room]);
+    const char* const from = path.view.data();
     char* const end =
-        detail::decode_unreserved(path.view.data(), path.view.end(), out.get(), longest, segments);
+        detail::decode_unreserved(from, from + path.view.size(), out.get(), longest, segments);
     return std::string(out.get(), end);
   };
   CHECK_EQ(copy_of("/%61b/c%2Fd"), "/ab/c%2Fd"sv);

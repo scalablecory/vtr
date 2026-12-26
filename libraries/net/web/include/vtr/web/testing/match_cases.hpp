@@ -241,8 +241,8 @@ inline bool agrees(const match_case& want, const outcome& got, sv path) {
     const sv capture = got.captures[i];
     if (capture != want.captures[i])
       return false;
-    if (capture.data() != nullptr &&
-        (capture.data() < path.data() || capture.end() > path.data() + path.size()))
+    if (capture.data() != nullptr && (capture.data() < path.data() ||
+                                      capture.data() + capture.size() > path.data() + path.size()))
       return false;
     escaped = escaped || capture.find('%') != sv::npos;
   }
