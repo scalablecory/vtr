@@ -85,13 +85,15 @@ bass gets softer for it, so turn up the volume.
    | `contour strength 0.5` | mixes the sound as it came with Contour's |
    | `contour off` | the sound as it was, to compare; `contour on` brings Contour back |
 
+   The movement follows how loud the programs play. Turn the music down at your
+   loudspeakers rather than in the program: at 1 % there, the bass moves less as it rings.
+
    The farther the movement goes, the softer the rest of the sound gets. `contour status`
    says by how much: turn up the volume before you compare.
 
 5. **Remove it.** Type `contour remove`, or choose Contour under "Installed apps" in
    Windows' settings. Everything of it goes, and what you set too: installed again, it
-   begins with bass 0.6. The program itself goes when the computer starts next. Remove it
-   while your loudspeakers are connected, or Windows may keep what you set.
+   begins with bass 0.6. The program itself goes when the computer starts next.
 
 What is different while it is there:
 

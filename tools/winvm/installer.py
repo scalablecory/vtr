@@ -518,21 +518,23 @@ def hour(its):
     out = its.start('hour', step('play_long', tone='beat.wav', minutes=55), contour(STATUS),
                     REMAINS, within=80 * 60)
     recording = out.parent / 'sound.wav'
-    course = sound.course(recording, BEAT, every=10.0)
+    course = sound.course(recording, BEAT, every=10.0, struck=True)
+    recording.with_name('course.json').write_text(json.dumps(course), encoding='utf-8')
     recording.unlink()  # 700 MB
-    whole_ones = [db for db in course if db is not None]
+    whole_ones = [both for both in course if both is not None]
     engine = (out / 'engine.txt').read_text(encoding='utf-8-sig').splitlines()
     held = [int(re.search(r'memory (\d+)', line)[1]) for line in engine
             if re.search(r'memory (\d+)', line)]
     # The first and the last may be cut, and the machine starts before the tone does.
-    first = next(at for at, db in enumerate(course) if db is not None)
+    first = next(at for at, both in enumerate(course) if both is not None)
     gaps = course[first:first + len(whole_ones)].count(None)
-    if gaps or max(whole_ones[1:-1]) - min(whole_ones[1:-1]) > 0.5:
+    spans = [[min(each), max(each)] for each in zip(*whole_ones[1:-1])]
+    if gaps or any(most - least > 0.5 for least, most in spans):
         wrong.append('the level changed')
     if not held or held[-1] > held[len(held) // 4] + (1 << 20):
         wrong.append("the engine's memory grew, or is not known")
     return {'wrong': wrong + is_whole(remains(out)[0]), 'tens of seconds': len(whole_ones),
-            'gaps': gaps, 'level': [min(whole_ones), max(whole_ones)],
+            'gaps': gaps, 'as it hits, as it rings': spans,
             'memory': held[:1] + held[len(held) // 4:len(held) // 4 + 1] + held[-1:]}
 
 

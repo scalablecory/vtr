@@ -107,7 +107,11 @@ def strikes(path, hertz, last=None):
     decibels, in the middle of all its strikes in the first channel, or None without any. Only
     the `last` seconds count, if that is given: Windows plays a sound of its own at its start."""
     rate, channels = read(path)
-    samples, period = channels[0][-int(last * rate) if last else 0:], round(rate / hertz)
+    return _struck(channels[0][-int(last * rate) if last else 0:], rate, hertz)
+
+
+def _struck(samples, rate, hertz):
+    period = round(rate / hertz)
     hop = period // 4
     sizes = [_window(samples, at, period, hertz, rate)[0]
              for at in range(0, len(samples) - period, hop)]
@@ -148,9 +152,10 @@ def clicks(path):
             for single in (True, False)]
 
 
-def course(path, hertz, every=1.0):
+def course(path, hertz, every=1.0, struck=False):
     """The tone's level in the first channel for each `every` seconds of a recording of any
-    length: decibels, or None where it does not play."""
+    length: decibels, or None where it does not play. For a struck note it is what `strikes`
+    gives: the level in between depends on where the seconds begin."""
     found = []
     with open(path, 'rb') as file:
         head = file.read(4096)
@@ -162,6 +167,9 @@ def course(path, hertz, every=1.0):
         while raw := file.read(round(every * rate) * 2 * channels):
             samples = array.array('h')
             samples.frombytes(raw[:len(raw) // (2 * channels) * 2 * channels])
+            if struck:
+                found.append(_struck(samples[::channels], rate, hertz))
+                continue
             part = level(samples[::channels], rate, hertz)
             found.append(part and part['db'])
     return found

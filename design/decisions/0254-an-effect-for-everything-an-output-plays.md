@@ -797,6 +797,29 @@ the last two were run again, and nothing was wrong at the end. What differs:
   program shows bass 0.6, treble 0 and strength 0.8: decibels and `hold` count for
   nothing. Installed anew, it is at bass 0.6 and strength 1.
 
+**A third time on 2026-12-26, with the movement** (decision 0263), for the rows
+"installed", "taken out", "while a tone plays" and the levels of 0260: nothing was wrong,
+and the levels are the same to 0.01 dB. What was new:
+
+| bass 0.8, a 50 Hz note struck each half second | as it hits | 0.3 s later | 1 kHz |
+|---|---|---|---|
+| still | 0.7 dB down | 1.2 | 12.0 |
+| 0.1 | 1.8 | 1.6 | 13.1 |
+| -0.5 | 3.9 | 6.2 | 17.0 |
+| -1, as it hits | 5.2 | 8.7 | 19.5 |
+| 1, as it rings | 6.0 | 4.2 | 18.5 |
+
+- They are what the effect computes, to 0.13 dB, and the last line is the same, to 0.2 dB,
+  after a restart of the machine and of Windows' two services for sound.
+- **A program's own volume acts before the effect.** With the program at 1 %, the three
+  levels are those of a sound that is 40 dB softer, to 0.2 dB: it moves its whole way as
+  it hits, and less as it rings. The volume of the output comes after the effect where the
+  sound card does it, as here; where Windows does it, that was not measured.
+- **No click while the knob is turned** in 7 turns. The recordings have gaps of 10 ms, 5
+  there and 96 in one as long without Contour: this PC did seven other things.
+- **With the card taken out,** `remove` forgot the settings, too, and they stayed away
+  when it was back.
+
 **Not tried:** a real sound card; an HDMI output whose screen sleeps, but as a card that
 is taken out; sleep, which this machine does not have; a power cut while the certificate
 is trusted; Windows other than build 26300; and nobody has listened.

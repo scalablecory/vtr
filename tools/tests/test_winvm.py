@@ -104,6 +104,14 @@ class Sound(InFolder):
         self.assertAlmostEqual(sound.strikes(path, 50)[0], -6.5, delta=0.1)
         self.assertAlmostEqual(sound.strikes(path, 50, last=2.9)[0], -40.5, delta=0.3)
 
+    def test_a_beat_has_one_level_wherever_the_seconds_begin(self):
+        raw, path = self.tone(50, -6, 6, struck=True), self.folder / 'a.wav'
+        for later in (0, 1440, 4320):  # frames
+            path.write_bytes(raw[:44] + raw[44 + 4 * later:])
+            for hits, rings in sound.course(path, 50, every=2.0, struck=True):
+                self.assertAlmostEqual(hits, -6.5, delta=0.15)
+                self.assertAlmostEqual(rings, -22.1, delta=0.3)
+
     def test_a_click_is_told_from_a_piece_that_was_lost(self):
         raw, frame = self.tone(60, -12, 3), 4
         self.assertEqual(sound.clicks(self.folder / 'a.wav'), [[], []])
@@ -559,8 +567,9 @@ class Installer(InFolder):
         home = self.folder / f'run-{len(list(self.folder.iterdir()))}'
         home.mkdir()
         fake = FakeInstaller(mock.Mock(home=home), bad)
-        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0: list(turned) if
-                               every == 1.0 else course or [None, *[-7.0] * 8, None]), \
+        with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0, struck=False: list(
+                               course or [None, *[[-7.0, -20.0]] * 8, None]) if struck else
+                               list(turned)), \
                 mock.patch.multiple(sound, strikes=fake.strikes, clicks=fake.clicks), \
                 mock.patch.object(installer.time, 'sleep'):
             installer.run(fake)
@@ -689,7 +698,9 @@ class Installer(InFolder):
         self.assertEqual(wrong, {'while it plays': ['heard: [-12]']})
 
     def test_an_hour_with_a_gap(self):
-        for course in ([None, *[-7.0] * 4, None, *[-7.0] * 4], [-7.0] * 4 + [-8.0] * 4):
+        same = [-7.0, -20.0]
+        for course in ([None, *[same] * 4, None, *[same] * 4], [same] * 4 + [[-8.0, -20.0]] * 4,
+                       [same] * 4 + [[-7.0, -21.0]] * 4):
             fake = self.run_with(course=course)
             self.assertEqual(self.wrong(fake), {'an hour': ['the level changed']})
             shutil.rmtree(self.folder)
