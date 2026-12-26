@@ -104,12 +104,69 @@ stack) go together.
           bytes, a wait, a close, a reset, a byte a second): `net::testing::server`, of E.
       - [ ] It speaks TCP. `dns`' tests want one that answers datagrams: on the made-up
             network UDP reaches this machine alone.
-    - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
+    - [x] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
-          limit.
+          limit, and its error says whether the cable, the address, the name server or the
+          other end is missing (`net_machine_test`). It passes `network`'s contract in an
+          image (`fridge_network_contract_qemu`), and the record's fridge is a program,
+          an image and a test (`examples/fridge/`: `fridge_test`, `fridge_qemu`,
+          `fridge_cable_qemu`, `fridge_server_qemu`).
+      - [x] After each return of the cable the routers are asked again, and an IPv6
+            address that none repeats goes, with its connections (`net_machine_test`,
+            "carried to another network, its IPv6 connections end and its address goes").
+      - [ ] `partial`: a machine with a DHCPv6 server's address alone, moved within ten
+            seconds to a network with a router and a silent DHCPv6 server, keeps that
+            address until its lease ends. DHCPv6's Confirm gets no answer there (RFC 8415
+            18.2.3); the router's prefixes could tell.
+      - [ ] The office of `net-config-testing` answers a name question from its nearer
+            IPv6 address and not from the one asked at, and its router answers no
+            solicitation. `udp6_socket` has no `send_from` as `udp_socket` has.
+      - [ ] It has been tried with the simulated card and the e1000e of QEMU alone. The
+            other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
+            `lan95xx`, `usb`'s ECM) have not run under it.
+      - [ ] A machine with a fixed address, or without IPv6.
+      - [ ] It does not tell its `machine_name` that the cable is back: a machine that
+            returns with the same address does not ask again whether its name is taken,
+            unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
+      - [ ] `mdns`: when a second program on the same computer gives up the name that this
+            one has too, its goodbye makes the neighbors forget it. The one that stays has
+            to announce it again (RFC 6762 6.6, a MUST), and `responder::from_self` drops
+            that goodbye unread. Read, not tested. Goes with G.
     - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
           and PCI bus in one object, where each image's `main` makes six parts by hand.
-          The Linux lead's files.
+          The Linux lead's files. What it has to hold is `examples/fridge/pc_board.hpp`,
+          which goes then (`net::board` is its concept); in `image.cpp` the line
+          `static pc_board<e1000::e1000e_chip> pc;` becomes `static platform::pc pc;`,
+          and the others stay as they are.
+    - [ ] Four things that slice 5 found in `netstack` and works around (the Linux lead's
+          files):
+      - [ ] The stack takes a packet from the cable whose source is the machine's own
+            address, when its Ethernet source is another card's (`stack_input.cpp` and
+            `stack_ipv6.cpp` refuse multicast, broadcast and loopback sources; read, not
+            tested). RFC 1122 3.2.1.3 rules out only some sources; a program that trusts
+            its own address is what suffers. Wanted: dropped and counted, as
+            `bad_source` is.
+      - [ ] It has no loopback: `net::machine` reaches itself through a neighbor that
+            does not exist (`net_config/detail/self_reach.hpp`).
+      - [ ] A read whose token was requested before it began gives data that is there;
+            `net::network` promises that too only for a cancel that comes later.
+      - [ ] A listener on port 0 is not given a free port; `net::machine` looks for one.
+    - [x] `stack::end_connections()` in `netstack`, for `net::machine`: every connection
+          ends with `connection_aborted` at this end. With the cable in, each sends the
+          reset of an ABORT call (RFC 9293 3.10.5) while the address is still the
+          machine's, and nothing later; with the cable out nothing is sent, as the
+          machine drops the frames. A program that does not call it links nothing of it
+          (its own source file; `netstack_ipv6_test`, "end_connections ends IPv4 and IPv6
+          connections").
+    - [x] `stack::look_at_link` and `stack::ask_routers_again` in `netstack`, for
+          `net::machine`: no check and no question while the cable is out; when it is in
+          again, up to three router solicitations, 4 s apart (RFC 4861 6.3.7), and DAD of
+          the addresses whose check was interrupted, or of all on another link (RFC 4862
+          5.4). Linked only by a call (its own source file; `netstack_ipv6_test`, the
+          cases of `netstack_ask_routers_test.cpp`).
+      - [ ] Other programs on a real card do not call it: an image that starts before its
+            link is up sends its DAD and its solicitations into nothing, and has an IPv6
+            address when the router next speaks by itself. The Linux lead's.
     - [ ] The guides' examples take `exec::run(ring, launch)` or the network in place of a
           ring, a clock and an executor of their own.
   - [ ] B. `web::client` (record, "B. A page or an API by its URL"): what 12i's B2 plans
@@ -191,7 +248,9 @@ stack) go together.
           up, with names, a clock, a date, a cable and an authority of its own
           (`libraries/net/network-testing/`). It passes the contract suite of the systems'
           networks. The office stays for programs on the native stack.
-      - [ ] `net::testing::office` is a `net::network` too, with slice 5's `net::machine`.
+      - [x] A program for a `net::network` runs in `net::testing::office` too, on slice
+            5's `net::machine` with a `net::testing::office_board`
+            (`net_config_testing_test`, `net_machine_test`).
       - [ ] A program that waits for what never comes ends the whole test program, and the
             tests after it do not run. An exception needs a way to destroy tasks that
             wait: `exec::executor` keeps no list of the frames that it spawned, and
@@ -266,6 +325,12 @@ stack) go together.
         the connection is closed, as over http (TSM-1).
       - "Several threads: a second server on the same port, in a thread of its own."
         breaks 4: wanted `web::threads{4}`.
+      - What its author would miss first for a device at home, in this order (2026-12-26):
+        a name in place of an address (0261's G, joined to `serve` in one line); a password
+        with a limit on guesses, since `from_everywhere` lets everybody on the network in;
+        a short way to trust the device's own certificate, its fingerprint shown where it
+        can be compared; a limit on connections that comes with `from_everywhere`, and
+        TSM-1; then page text and live updates with less code.
       - Holds 1: a server is one call, with the program's own objects.
       - Holds 3: port, reach, limits, times, https and the key's place are options.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -346,7 +411,8 @@ stack) go together.
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
 - [ ] Shared: one call for the end of a program that prints. A proposal (2026-12-26, from
-      12l's examples); nothing of it is in the tree until the lead has read it. The user
+      12l's examples); the PC's lead has read it and takes A: what `main` returns stands in
+      `main`. In `libraries/core/core`, with the examples moved over to it. The user
       is somebody who writes a command-line program and types `> sum.txt` behind it. When
       the disk is full, `printf` and `main`'s `return 0` both say that all went well. So
       38 sources under `libraries/` and `hal/` ask `fflush`, most by lines like these:
@@ -1796,6 +1862,15 @@ and is not changed, so nothing that is new here is used by an image yet.
         and an event.
       - "A long outage makes the next poll late" breaks 4: wanted a `max_poll_interval`
         default that recovers within the hour.
+- [ ] `net-config` ([guide](../libraries/net/net-config/USAGE.md)): a device's program
+      needs a board that somebody else wrote. Target example: `examples/fridge/image.cpp`:
+      the fridge's `main` without a header of its own for the PC below it.
+      - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
+        slice 5's other half (the Linux lead's files).
+      - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
+      - Holds 2: each failure says in words which part is missing.
+      - Holds 3: the parts can be taken alone, and a test's office takes the same program.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
       `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket

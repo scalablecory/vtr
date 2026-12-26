@@ -4,7 +4,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME net-config KIND portable HEADER_ONLY
   DEPS core coro time buffer pools allocators random async-io executor sync ethernet ip netstack
-       dhcp dhcp6 linklocal dns mdns)
+       dhcp dhcp6 linklocal dns mdns network tcp)
+vtr_test(NAME net_machine_test
+  SOURCES tests/net_config_machine.cpp tests/net_config_machine_moves.cpp
+          tests/net_config_machine_link.cpp
+  DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_config_test
   SOURCES tests/net_config_waits.cpp tests/net_config_leased.cpp tests/net_config_any.cpp
           tests/net_config_any6.cpp tests/net_config_judges.cpp
@@ -15,6 +19,8 @@ foreach(example coffee_machine router_comes_later sensor_on_ipv6 net_config_cost
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp
               DEPS net-config net-config-testing OUTPUT examples/${example}.out)
 endforeach()
+vtr_example(NAME fridge_day SOURCES examples/fridge_day.cpp examples/lab.hpp
+            DEPS net-config net-config-testing web-client OUTPUT examples/fridge_day.out)
 # Pay-for-use: a program with leased_address has nothing of the other protocols' clients.
 if(TARGET coffee_machine AND NOT WIN32)
   add_test(NAME net_config_footprint COMMAND ${Python3_EXECUTABLE}

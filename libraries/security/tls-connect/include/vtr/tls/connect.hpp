@@ -112,8 +112,9 @@ namespace vtr::tls {
 // Throws tls::connect_error: authentication_failure for a certificate; connection_failure
 // (cut_off, refused, timed_out); protocol_failure (not_tls, no_common_version, broken);
 // invalid_argument (bad_name); state_conflict (no_authorities, no_clock, clock_not_set) for what
-// this machine lacks; out_of_space (no_memory); io_failure (no_random_numbers). And what
-// `net.authorities()` throws.
+// this machine lacks; out_of_space (no_memory); io_failure (no_random_numbers). In place of
+// timed_out net::connect_error (no_cable, no_address, not_running), when the network knows that
+// it was that. And what `net.authorities()` throws.
 template <net::network Network, io::converted_stream Stream>
 task<std::optional<secure_stream<Stream>>> over(Network& net, Stream stream, std::string_view name,
                                                 connect_options options, io::cancel_token stop) {
@@ -121,7 +122,7 @@ task<std::optional<secure_stream<Stream>>> over(Network& net, Stream stream, std
     return detail::shake_hands(net, std::move(stream), name, options, end);
   });
   if (!made && !stop.requested())
-    detail::raise_error(connect_error::timed_out);
+    detail::raise_too_late(net);
   co_return made;
 }
 template <net::network Network, io::converted_stream Stream>
@@ -140,7 +141,7 @@ connect(Network& net, Names& names, std::string_view host, std::uint16_t port,
     return detail::connect_and_shake(net, names, host, port, options, end);
   });
   if (!made && !stop.requested())
-    detail::raise_error(connect_error::timed_out);
+    detail::raise_too_late(net);
   co_return made;
 }
 template <net::network Network, class Names>

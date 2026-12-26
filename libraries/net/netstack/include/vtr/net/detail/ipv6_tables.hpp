@@ -208,6 +208,19 @@ struct state {
   stats st;
 };
 
+// What one who watches the stack's cable keeps for it between the calls of look_at_link and
+// ask_routers_again, which alone change it.
+struct link_watch {
+  bool out = false;           // as of the last look
+  std::uint64_t asked = 0;    // router solicitations sent, as of the last look
+  std::uint64_t asked_in = 0; // those of them before the cable was last put in
+  time::instant asked_at{};   // the look that saw the last one, so not before it was sent
+  // When what the routers told ends unless they repeat it (none: `known_until` is 0), how long it
+  // has at each return of the cable, and the first end that a router had given to any of it.
+  time::instant known_until{}, told_until{};
+  time::duration known_for{};
+};
+
 // The IPv6 addresses of a TCP connection, in its slot's chunk after the slots (the slot
 // keeps only the ports; decision 0043; stack::addrs6).
 struct conn_addrs {

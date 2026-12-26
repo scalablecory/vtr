@@ -1,5 +1,6 @@
 // web::answer, and how a failure of a layer below becomes a web::error.
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vtr/io/within.hpp>
 #include <vtr/net/connect.hpp>
@@ -33,15 +34,22 @@ void raise_error(error code) {
   }
 }
 
-void raise_as_web_error(const failure& below) {
+void raise_as_web_error(const failure& below, std::optional<error> own) {
   using net_error = net::connect_error;
   using tls_error = tls::connect_error;
+  if (own && (below.is(error::timed_out) || below.is(error::cut_off) ||
+              below.is(tls_error::timed_out) || below.is(tls_error::cut_off)))
+    raise_error(*own);
   constexpr std::pair<net_error, error> reaching[] = {
       {net_error::no_such_name, error::no_such_name},
       {net_error::local_name, error::local_name},
       {net_error::names_silent, error::names_silent},
       {net_error::names_failed, error::names_failed},
       {net_error::nobody_answers, error::nobody_answers},
+      {net_error::no_cable, error::no_cable},
+      {net_error::no_address, error::no_address},
+      {net_error::no_name_server, error::no_name_server},
+      {net_error::not_running, error::not_running},
       {net_error::no_memory, error::no_memory}};
   constexpr std::pair<tls_error, error> securing[] = {
       {tls_error::expired, error::certificate_expired},
@@ -150,8 +158,11 @@ task<std::optional<std::string_view>> read_text(open_answer& one, std::size_t li
       *one.loop, one.within, stop, [&](io::cancel_token end) { return gather(one, limit, end); });
   if (whole)
     co_return one.text.view();
-  if (!stop.requested())
-    raise_error(error::timed_out);
+  if (!stop.requested()) // the piece that was waited for knows when it was this machine's fault
+    raise_error(one.broken == error::no_cable || one.broken == error::no_address ||
+                        one.broken == error::not_running
+                    ? *one.broken
+                    : error::timed_out);
   co_return std::nullopt;
 }
 

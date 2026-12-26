@@ -27,4 +27,12 @@ Usage guide unchanged: a program names a file for `web::kept_in`, and calls none
   and one for a read whose stop came before it.
 - `connect_error::local_name`: a name under `.local`, which this network does not ask
   anybody for, is told apart from one that does not exist.
-- Known hazard (README): A service that never ends keeps `run` from returning.
+- `connect_error::no_cable`, `no_address` and `no_name_server`, from a network that knows
+  them (`trouble()`, `trouble_of`); and `run` starts and ends what a network does beside
+  its program (`start`, `leave`, `has_left`), for 10 s after the program at most. The
+  concept `network` is as it was.
+- `connect_error::not_running`: the `run` of such a network has ended, or not begun.
+- `run` tells such a network, if it has `tell(line)`, that a task which nobody waits for
+  still sleeps when it returns.
+- Known hazards (README): A service that never ends keeps `run` from returning. A task
+  that nobody waits for can outlive what it uses.

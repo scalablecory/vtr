@@ -91,14 +91,14 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Verification
 
-- `tls_connect_test` (26 cases), against servers on the loopback interface: a word there
+- `tls_connect_test` (27 cases), against servers on the loopback interface: a word there
   and back; ALPN; a certificate out of its dates, for another name, from nobody, a
   device's own, one that a system distrusts; `exactly`, with the right one and each wrong
   one, by its bytes and by its fingerprint; one whose authority only the system knows, or
   is in the list expired, with another key, with a date or with a key that is too small; a
   clock that was never set; each thing that a server can do wrong; what a bare network
-  lacks; a stop and the time limit at each step; streams that go while they send, and
-  behind a goodbye that nobody takes.
+  lacks; a stop and the time limit at each step, and whose fault that was; streams that go
+  while they send, and behind a goodbye that nobody takes.
 - `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.

@@ -107,6 +107,7 @@ public:
     log_.start(client_.stats());
     const typename waits::running until_the_end(*this);
     const forgetting afterwards{this};
+    router_servers_.watch();
     co_await client_.run(stop);
   }
 
@@ -120,9 +121,15 @@ public:
     if (!this->is_running())
       return;
     log_.start(client_.stats());
-    forget_servers();
+    host_.configure(dhcp6::other_config{});
+    router_servers_.forget();
     client_.start_over();
     detail::wake_all(this->changed());
+  }
+  // As leased_address::cable_back (RFC 8415 18.2.3), and keeps the name servers.
+  void cable_back() noexcept {
+    if (this->is_running())
+      client_.link_changed(true);
   }
 
   // For the parts of this object: a message goes out, and there was no page for a buffer.
@@ -204,13 +211,11 @@ private:
   // At the end of a run: what came with the address goes with it.
   struct forgetting {
     basic_any_address6* self;
-    ~forgetting() { self->forget_servers(); }
+    ~forgetting() {
+      self->host_.configure(dhcp6::other_config{});
+      self->router_servers_.clear();
+    }
   };
-
-  void forget_servers() noexcept {
-    host_.configure(dhcp6::other_config{});
-    router_servers_.clear();
-  }
 
   stack* machine_;
   paged_buffer_pool<detail::telling_pages<Pages, basic_any_address6>> buffers_;

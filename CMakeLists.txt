@@ -91,7 +91,8 @@ if(VTR_FREESTANDING)
     tests/freestanding/log_probe.cpp tests/freestanding/audio_probe.cpp
     tests/freestanding/time_probe.cpp tests/freestanding/device_probe.cpp
     tests/freestanding/data_probe.cpp tests/freestanding/memory_probe.cpp
-    tests/freestanding/network_probe.cpp tests/freestanding/serve_probe.cpp)
+    tests/freestanding/network_probe.cpp tests/freestanding/serve_probe.cpp
+    tests/freestanding/machine_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
     vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
@@ -99,7 +100,7 @@ if(VTR_FREESTANDING)
     vtr_robust vtr_stability vtr_estimation vtr_oscillator vtr_wide_text
     vtr_json vtr_uri vtr_field_coding vtr_arena vtr_gheap vtr_random vtr_telemetry
     vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_raspberry_pi vtr_virtio
-    vtr_network vtr_tls_connect vtr_web_client vtr_web_server
+    vtr_network vtr_net_config vtr_tls_connect vtr_web_client vtr_web_server
     vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform
@@ -434,6 +435,7 @@ if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aa
   add_subdirectory(examples/https "${CMAKE_BINARY_DIR}/vtr/https")
   add_subdirectory(examples/reverse-proxy "${CMAKE_BINARY_DIR}/vtr/reverse-proxy")
   add_subdirectory(examples/sntp-tool "${CMAKE_BINARY_DIR}/vtr/sntp-tool")
+  add_subdirectory(examples/fridge "${CMAKE_BINARY_DIR}/vtr/fridge")
   add_subdirectory(examples/multicore-http "${CMAKE_BINARY_DIR}/vtr/multicore-http")
   add_subdirectory(examples/multiqueue-echo "${CMAKE_BINARY_DIR}/vtr/multiqueue-echo")
   add_subdirectory(examples/multiqueue-http "${CMAKE_BINARY_DIR}/vtr/multiqueue-http")

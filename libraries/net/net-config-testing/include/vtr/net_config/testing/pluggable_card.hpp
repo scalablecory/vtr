@@ -4,6 +4,7 @@
 
 #include <coroutine>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
@@ -12,6 +13,7 @@
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/io/link_change.hpp>
 #include <vtr/io/packet.hpp>
 #include <vtr/sim/devices.hpp>
 
@@ -56,7 +58,20 @@ public:
   void unplug() noexcept { plugged_ = false; }
   void plug_in() noexcept { plugged_ = true; }
   // The card itself breaks, for good, and says so.
-  void fail() noexcept { port_->fail(); }
+  void fail() noexcept {
+    port_->fail();
+    failed_ = true;
+  }
+
+  // For io::link_change and net::machine, which look at the cable: whether it was in at the last
+  // look, the state now if it is another, and whether the card still works.
+  [[nodiscard]] bool link_up() const noexcept { return seen_; }
+  std::optional<bool> link_changed() noexcept {
+    if (seen_ == plugged_)
+      return std::nullopt;
+    return seen_ = plugged_;
+  }
+  [[nodiscard]] bool ready() const noexcept { return !failed_; }
 
   // The frames on the cable: with it out, those that came as far as its end are counted, and
   // those that the machine sent are not.
@@ -75,7 +90,9 @@ private:
 
   sim::packet_port* port_;
   bool plugged_ = true;
+  bool seen_ = true;    // the cable's state at the last look
+  bool failed_ = false; // fail() was called
 };
-static_assert(io::packet_device<pluggable_card>);
+static_assert(io::packet_device<pluggable_card> && io::link_device<pluggable_card>);
 
 } // namespace vtr::net::testing

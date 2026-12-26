@@ -37,6 +37,17 @@
 
 namespace vtr::web::detail {
 
+// What the network says is wrong with this machine, if it is one that knows (net::trouble_of).
+template <class Network>
+std::optional<error> own_trouble(const Network& net) noexcept {
+  const auto told = net::trouble_of(net);
+  if (!told)
+    return std::nullopt;
+  return *told == net::connect_error::no_cable     ? error::no_cable
+         : *told == net::connect_error::no_address ? error::no_address
+                                                   : error::not_running;
+}
+
 // What the requests of one client have in common.
 template <net::network Network, class Names>
 struct common {
@@ -208,7 +219,9 @@ private:
         end_well();
         co_return std::nullopt;
       }
-      give_up(stop.requested() ? error::cut_off : why(got.error()));
+      const error found = stop.requested() ? error::cut_off : why(got.error());
+      const bool went_silent = found == error::cut_off || found == error::timed_out;
+      give_up(went_silent ? own_trouble(*shared_->net).value_or(found) : found);
     }
     if (!stop.requested())
       raise_error(*broken);

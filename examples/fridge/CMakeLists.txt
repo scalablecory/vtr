@@ -1,0 +1,34 @@
+# A fridge that reports its temperature (decision 0261): one program on Linux, on Windows, on a
+# PC without an operating system and on networks that exist only in a test.
+if(VTR_FREESTANDING)
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  set(deps ${VTR_PLATFORM} e1000 executor network net-config pools)
+  vtr_uefi_image(NAME fridge_uefi SOURCES image.cpp DEPS ${deps} web-client)
+  # net::machine's contract on the same board: libraries/ cannot name a platform.
+  vtr_uefi_image(NAME fridge_network_contract_uefi SOURCES tests/network_contract.cpp DEPS ${deps})
+  if(VTR_BUILD_TESTS)
+    # What a report takes, on net::machine and on its parts put together by hand.
+    vtr_uefi_image(NAME fridge_cost_machine_uefi SOURCES tests/cost_machine.cpp
+      DEPS ${deps} web-client)
+    vtr_uefi_image(NAME fridge_cost_by_hand_uefi SOURCES tests/cost_by_hand.cpp
+      DEPS ${deps} web-client netstack)
+    function(fridge_qemu_test name image)
+      add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fridge_qemu_test.py
+        $<TARGET_FILE_DIR:${image}>/${image}.img --arch ${VTR_UEFI_ARCH} ${ARGN})
+      set_tests_properties(${name} PROPERTIES
+        LABELS "netns;qemu;build-target:${image}" TIMEOUT 200)
+    endfunction()
+    fridge_qemu_test(fridge_qemu fridge_uefi --only moment)
+    fridge_qemu_test(fridge_cable_qemu fridge_uefi --only cable)
+    fridge_qemu_test(fridge_server_qemu fridge_uefi --only server)
+    fridge_qemu_test(fridge_cost_qemu fridge_cost_machine_uefi --cost 240)
+    fridge_qemu_test(fridge_cost_by_hand_qemu fridge_cost_by_hand_uefi --cost 240)
+    vtr_qemu_test(NAME fridge_network_contract_qemu IMAGE fridge_network_contract_uefi TIMEOUT 90
+      ARGS --more-netdev user,id=n1 --device e1000e,netdev=n1,romfile=
+      EXPECT "network contract: 10 cases hold, addresses given back: yes")
+  endif()
+endif()
+vtr_example(NAME fridge SOURCES linux.cpp DEPS net-system web-client ASKS_NAMES)
+vtr_test(NAME fridge_test SOURCES tests/fridge_test.cpp
+  DEPS web-client net-config net-config-testing network-testing TIMEOUT 60)

@@ -3,9 +3,10 @@
 - Status: proposed
 - Date: 2026-12-26
 - Phase: 12m (the shared item "a finished layer over the protocols")
-- Governs: `cmake/vtr.cmake`, `hal/linux/net-linux/`, `hal/windows/net-windows/`,
-  `libraries/io/executor/`, `libraries/net/`, `libraries/security/tls-connect/`,
-  `libraries/security/tls-stream/`, `plan/phase-12l-usage.md`, `platforms/web-host/`
+- Governs: `cmake/vtr.cmake`, `examples/fridge/`, `hal/linux/net-linux/`,
+  `hal/windows/net-windows/`, `libraries/io/executor/`, `libraries/net/`,
+  `libraries/security/tls-connect/`, `libraries/security/tls-stream/`,
+  `plan/phase-12l-usage.md`, `platforms/web-host/`
 
 ## Context
 
@@ -200,12 +201,16 @@ int main() try {
 ```
 
 ```cpp
-// On a PC with an Intel network card and nothing else on it.
-int platform::app_main() noexcept {
-  static platform::pc pc; // its clock, interrupts, entropy and PCI bus
-  static net::machine<e1000::card<e1000::igb_chip>> net(pc, {.hostname = "fridge-3"});
-  fridge inside(pc);
-  net::run(net, [&](auto& net) { return report(net, inside); });
+// On a PC with an Intel network card and nothing else on it (examples/fridge/image.cpp).
+int vtr::platform::app_main() noexcept try {
+  static pc_board<e1000::e1000e_chip> pc; // its clock, interrupts, entropy and PCI bus
+  static net::machine net(pc, {.hostname = "fridge-3"});
+  fridge inside([](std::string_view line) { pc.tell(line); });
+  net::run(net, [&](auto& on) { return report(on, inside); });
+  return 0;
+} catch (const failure& e) { // no card
+  print("%s\n", e.what());
+  return 1;
 }
 ```
 
@@ -240,7 +245,59 @@ ends, on a made-up network as on a real one.
 - **What `net::machine` is.** The card, its frames, the stack, DHCP and IPv6
   configuration, and the watch on the cable, as `net-config` has them. `run` starts them,
   then the program, and gives the address back at the end. A `connect` before the first
-  address waits for it, within the call's own limit.
+  address waits for it, within the call's own limit. What was decided when it was built:
+  - *Its template parameter is the card alone.* What is below the network, a `board` (the
+    clock, the executor, the events, entropy, the card), is erased to a few function
+    pointers. With the board as the parameter each function that takes a machine would
+    carry the board's name. `pc_board` in `examples/fridge/` stands where `platform::pc`
+    will.
+  - *A cable that is out for less than ten seconds ends nothing.* A card and a switch need
+    some three to agree again. Then the DHCP server is asked whether the address holds,
+    which is used until it says no. Who pulls the cable for two seconds sees a pause.
+    After ten seconds everything that is open ends, and nobody waits for a cable. Ending
+    all at once was the alternative: a loose plug would then cost every connection.
+  - *When no server answers that question* for ten seconds the machine starts over. RFC
+    2131 (3.2) lets it keep the address until the lease ends; a device that was carried
+    into another network would then be unreachable for hours. All ends then, IPv6 too.
+  - *With IPv6 alone the routers are asked* whether the network is the same one, at each
+    return of the cable. `netstack` got one call for it, `ask_routers_again(known_for)`:
+    what was told holds that long unless a router repeats it, and with zero it is
+    forgotten at once. Two calls, or RFC 6059's probing of the old routers, would have
+    been the alternatives; one call needs no state in the stack and leaves the forgetting
+    to the lifetimes that it has. A router that tells of no prefix decides nothing: ours
+    may answer 3.5 s after a question (RFC 4861 6.2.6), so the machine waits its ten
+    seconds. To take the first answer for all was the alternative, and cost every
+    connection where two routers are.
+  - *The stack is told of each look at the cable* (`look_at_link`). An address that was
+    checked with the cable out was used though somebody had it, against RFC 4862 (5.4).
+    What the watch needs to remember lies with the machine (`v6::link_watch`), so that a
+    program without one has no byte more. To drop the frames alone, and repeat the checks
+    at the return, was the alternative: a check could end between the two.
+  - *A connect that is refused lets one look pass first*, 20 ms. A task that tries again
+    at once would else stand still in time with everybody else.
+  - *At its end `run` says when a detached task still sleeps*, through the board's `tell`.
+    A panic was the alternative; nobody can tell a task that uses the network from one
+    that blinks a lamp.
+  - *`run` returns within ten seconds of the program's end*, and waits for nobody who was
+    not spawned on its loop. A timer of a detached task cannot be told from the machine's
+    own, and one that sleeps for a day would hold the program for a day. Who wants to be
+    waited for is spawned on `loop()`. To count the machine's own timers was the
+    alternative: `run` would then still wait for a stranger's day.
+  - *After the end everything fails at once with `not_running`*, an error of its own.
+    `no_address` was the alternative, and would send people to look at their router.
+  - *A limit of 0 is the usual one*, so that naming one limit changes one. A config that
+    will not do is refused with the name of its field.
+  - *One family is waited for while it is being asked for*, or for the first 15 s after a
+    start, when one lost message says nothing. In a network that has one family alone the
+    error then comes at once. In those 15 s a server that refuses over one family is
+    reported late, since it may take the other. To report it at once was the alternative,
+    and would fail where a second later all is well.
+  - *A call's limit counts from the call.* `{.within = 5_s}` on a machine that has just
+    started ends before a DHCP server's address is there, which takes some seven. To count
+    from the first address would make a promise to the user of the program depend on the
+    network, and the guide says it in a sentence instead.
+  - *The machine reaches itself* through a neighbor that does not exist, as the stack has
+    no loopback: a frame for it goes back in and not to the card.
 - **Memory:** the object lies where the program puts it. A ring's memory is the kernel's
   and mapped once; the stack's tables come from pages as connections come. One frame for
   `run`, the program's own, and on a machine those of DHCP, the receive loop and the cable
@@ -535,13 +592,13 @@ int main() {
 
 - **What it knows:** the bad days that real servers have, and an authority that this
   network trusts and nobody else. No check is left out of the client for it.
-- **It is not the office.** An earlier draft put the servers into
-  `net::testing::office`. That one is for who builds on the native stack: a machine that
-  asks for its address, on a cable with routers. A program over `net::run` does not see
-  any of it, would compile and link the whole stack for its test, and could not connect to
-  itself. So `network-testing` is a component of its own, over the simulator's streams; it
-  passes the contract suite of the systems' networks. The office becomes a `net::network`
-  with slice 5's `net::machine`.
+- **It is not the office.** An earlier draft put the servers into `net::testing::office`.
+  That one is for who builds on the native stack: a machine that asks for its address, on
+  a cable with routers. A program over `net::run` does not see any of it, would compile
+  and link the whole stack for its test, and could not connect to itself. So
+  `network-testing` is a component of its own, over the simulator's streams; it passes the
+  contract suite of the systems' networks. The office is a `net::network` through
+  `net::testing::office_board`, on which slice 5's `net::machine` runs.
 - **A program that waits for what never comes** ends the test program with a panic that
   says what each server is at. It is certain: no timer is armed and nothing is on its way,
   so nothing can wake it. It is no exception, which one test could catch, because the
@@ -802,4 +859,15 @@ form that has to reach into `detail/`.
   connection takes 6.4 KiB with GCC and 12.0 KiB with Clang. Partial: https without memory
   (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`); on a machine without an
   operating system it is compiled, and tried on a network of the test's own.
+- Slice 5: A's fridge is `examples/fridge/`, one `report` for Linux, an image and two
+  kinds of test. The image reports by name to a server outside its guest, on `kvm-x86_64`
+  and `qemu-aarch64`, through a cable that is pulled for two seconds and for longer
+  (`fridge_qemu`, `fridge_cable_qemu`, `fridge_server_qemu`), and `net::machine` passes
+  the networks' contract there (`fridge_network_contract_qemu`) and on simulated cables
+  (`net_machine_test`). Against the same parts put together by hand
+  (`examples/fridge/tests/cost_by_hand.cpp`, `kvm-x86_64`) the object is 1,240 bytes
+  larger, the image's code 36,016 bytes, and the pages the same: 203 of 4 KiB at rest, 231
+  at a report's peak, 227 between two. hello-web's images do not change by a byte.
+  Partial: the board is made by hand (`platform::pc` is the Linux lead's), one kind of
+  card was tried, and no real computer has booted it.
 - The pages linked under "Outside vtr".
