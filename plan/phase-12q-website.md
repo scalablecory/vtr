@@ -84,7 +84,10 @@ Claude's reading:
     quality appropriate for professional use. The statement must come off as a warning but
     remain lighthearted. I also don't like the "So enjoy it for what it is" (what follows is
     fine though)". Claude's reading: "is promising" was meant as "is not promising". The
-    page, the README (shorter) and `INTENT.md` say it now.
+    page, the README (shorter) and `INTENT.md` say it now. On the first version of it (the
+    owner, 2026-12-26): "a little less 'conversationally informal': the "How is it going?
+    Well..." is weird. I also don't think the monkey's paw statement fits cohesively because
+    it's worded like it is describing a solution not a problem"; reworded.
   - [x] The owner on the comparison with HSL (2026-12-25): "the HSL comparison gradient
     should be with the text, not next to the controls."
   - [x] The owner on the sizes (2026-12-25): "for sizes on the website, see how they are
