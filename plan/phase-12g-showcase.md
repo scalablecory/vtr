@@ -2194,7 +2194,8 @@ line), each part's absence still proven by a footprint gate.
                 own (`log::queued_sink`, 64 records from the page heap, sent by its task
                 beside the drain); it drops and announces only its own lines ("dropped N
                 records: this sink fell behind"). hello_web +1,771 symbol bytes on
-                kvm-x86_64, hello_minimal and web_app_uefi +0. Tests: log_queued_test's
+                kvm-x86_64 (`hello_web.efi` 1,822,720 to 1,824,768 bytes), hello_minimal
+                and web_app_uefi +0. Tests: log_queued_test's
                 four cases (a slow sink awaited by the drain makes the ring drop for the
                 sink beside it, behind its queue only it drops, its notice where the gap
                 is, a failing send); hello_web_qemu's `check_ring_kept` (no ring-drop
