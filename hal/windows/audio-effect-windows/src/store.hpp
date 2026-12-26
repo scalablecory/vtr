@@ -13,7 +13,8 @@
 namespace vtr::audio_effect::windows {
 inline constexpr DWORD mark_key = 2, on_key = 2, strength_key = 3, first_knob_key = 4;
 
-// Everything that is stored. What was missing or of another type is as at first.
+// Everything that is stored. What was missing, of another type, or beyond the stops, where no
+// program of the effect's puts it, is as at first.
 struct settings_state {
   bool on = true;
   double strength = 1;

@@ -5,8 +5,13 @@
 
 namespace vtr::audio_effect::windows {
 namespace {
-// Leaves `out` as it is when nothing of this type is stored.
-HRESULT read_one(IPropertyStore& from, const PROPERTYKEY& key, bool is_switch, double& out) {
+// Leaves `out` as it is when nothing is stored that `write_settings` could have written there for
+// an effect: another type, no number, or one that lies outside of the stops.
+struct stops {
+  double least = 0, most = 1;
+};
+HRESULT read_one(IPropertyStore& from, const PROPERTYKEY& key, bool is_switch, double& out,
+                 stops between = {}) {
   PROPVARIANT value;
   PropVariantInit(&value);
   const HRESULT got = from.GetValue(key, &value);
@@ -14,7 +19,8 @@ HRESULT read_one(IPropertyStore& from, const PROPERTYKEY& key, bool is_switch, d
     return got;
   if (is_switch && value.vt == VT_BOOL)
     out = value.boolVal != VARIANT_FALSE ? 1 : 0;
-  else if (!is_switch && value.vt == VT_R8)
+  else if (!is_switch && value.vt == VT_R8 && value.dblVal >= between.least &&
+           value.dblVal <= between.most)
     out = value.dblVal;
   PropVariantClear(&value);
   return S_OK;
@@ -41,7 +47,8 @@ HRESULT read_settings(IAudioSystemEffectsPropertyStore& store, const GUID& id,
     return got;
   for (std::size_t i = 0; i < dials.size(); ++i)
     if (const HRESULT got =
-            read_one(*user, {id, first_knob_key + dials[i].place}, dials[i].is_switch, is.knobs[i]);
+            read_one(*user, {id, first_knob_key + dials[i].place}, dials[i].is_switch, is.knobs[i],
+                     {dials[i].least, dials[i].most});
         FAILED(got))
       return got;
   out = std::move(is);

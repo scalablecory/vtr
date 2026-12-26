@@ -22,14 +22,19 @@ class NoSound(Exception):
     """The file is not a recording that can be read."""
 
 
-def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None):
-    """A sine with 10 ms of fade at both ends. `only` is the one channel that has it."""
+def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None, struck=False):
+    """A sine with 10 ms of fade at both ends. `only` is the one channel that has it. `struck`: a
+    note that is struck each half second and dies away, as of a bass drum."""
     top = 32767 * 10 ** (decibels / 20)
     count = round(seconds * rate)
     fade = rate // 100
     samples = array.array('h')
     for at in range(count):
-        shape = min(1.0, at / fade, (count - 1 - at) / fade)
+        if struck:
+            at %= rate // 2
+            shape = math.exp(-6 * at / rate)
+        else:
+            shape = min(1.0, at / fade, (count - 1 - at) / fade)
         value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
         samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
     data = samples.tobytes()
@@ -95,6 +100,40 @@ def ends(path, hertz):
              for at in range(0, len(channels[0]), rate)]
     whole = [part['db'] for part in parts if part and part['seconds'] > 0.8]
     return [whole[0], whole[-1]] if whole else None
+
+
+def strikes(path, hertz):
+    """How loud a struck note is as it hits and 0.3 seconds later, as it rings: two levels in
+    decibels, in the middle of all its strikes in the first channel, or None without any."""
+    rate, channels = read(path)
+    samples, period = channels[0], round(rate / hertz)
+    hop = period // 4
+    sizes = [_window(samples, at, period, hertz, rate)[0]
+             for at in range(0, len(samples) - period, hop)]
+    later, found = round(0.3 * rate / hop), []
+    loud, at = max(sizes, default=0) / 2, 0
+    if loud < 3:
+        return None
+    while at + later + 4 < len(sizes):
+        if sizes[at] <= loud:
+            at += 1
+            continue
+        peak = max(range(at, at + 12), key=lambda one: sizes[one])  # within three periods
+        if peak + later < len(sizes):
+            found.append((sizes[peak], sizes[peak + later]))
+        at = peak + later
+    if not found:
+        return None
+    return [round(decibels(sorted(each)[len(each) // 2]), 2) for each in zip(*found)]
+
+
+def bends(path):
+    """The sharpest bend in each second of the first channel, against full scale: a click has
+    one, and a tone only as much as belongs to its pitch."""
+    rate, channels = read(path)
+    bend = [abs(one - 2 * two + three) / 32767 for one, two, three in
+            zip(channels[0], channels[0][1:], channels[0][2:])]
+    return [round(max(bend[at:at + rate]), 5) for at in range(0, len(bend), rate)]
 
 
 def course(path, hertz, every=1.0):

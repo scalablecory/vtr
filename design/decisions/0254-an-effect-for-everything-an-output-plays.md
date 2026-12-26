@@ -338,13 +338,20 @@ installation says which it is.
     about six times the time for a block. If music shows that Windows' sounds badly,
     `limiter` ends the chain, which is one line in `effects()`. Only a steady tone was
     measured, and nobody has listened.
+  - **While a knob is turned,** the room comes before what it is for (`turned_down` in
+    `examples/contour-windows`): the sound goes down in 10 ms, by 1.6 dB more than the new
+    setting needs, and comes up half a second later, when the filters hold no bass of the
+    old setting any more. With the 20 ms of every other gain a tone went up to 3.4 dB over
+    full scale for some milliseconds. With no knob turned it is the same gain as before,
+    bit for bit.
 
 ### Settings
 
 - **11. Where they are.** In the store that Windows 11 keeps for each effect on each
   output, in its "User" part, which survives a restart and an update of Windows. The key
-  is the effect's own UUID with a number. What is missing, of another type or not a number
-  is the default; what is beyond a stop is put at the stop.
+  is the effect's own UUID with a number. What is missing, of another type, not a number
+  or beyond a stop is the default. `settings` stores nothing beyond a stop, so somebody
+  else did, and the stop would be a sound that nobody chose.
 
   | number | what | type | default |
   |---|---|---|---|
@@ -639,8 +646,9 @@ PC was changed.
   neither was a real sound card.
 - Windows' own sound effects for that output are off while Contour is there. Those of your
   sound card's maker go on, or Contour refuses that output and says so.
-- Sound that is already as loud as it can be gets no more bass: Windows takes it away
-  again. Quieter music gets it.
+- The voices get softer, by 8.6 dB as Contour comes, 19.5 at most with the knobs turned
+  up: that is the room for the bass. You turn the volume up for it, and a small amplifier
+  or loudspeaker may have less left than that.
 - It is heard on everything, calls included. Programs that take the sound card for
   themselves (some music players and studio programs) pass it by.
 - On Bluetooth headphones with a microphone it reportedly does nothing on Windows 11.

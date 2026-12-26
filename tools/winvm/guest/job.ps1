@@ -161,12 +161,22 @@ function Do-play($step) {
   Add-Content "$out\volume.txt" ([Vtr.Output]::Volume($step.level))
   Add-Content "$out\volume.txt" "output $([Vtr.Output]::Id())"
   Start-Sleep 2
+  # The volume of this program alone, as in Windows' mixer: 1 is all of it.
+  if ($step.program) {
+    $mixer = Add-Type -Namespace Vtr -Name Mixer -PassThru -MemberDefinition `
+      '[DllImport("winmm.dll")] public static extern uint waveOutSetVolume(IntPtr o, uint both);'
+    $one = [uint32]([math]::Round(65535 * $step.program))
+    $said = $mixer::waveOutSetVolume([IntPtr]::Zero, $one * 65536 + $one)
+    Add-Content "$out\volume.txt" "program $($step.program): $said"
+  }
   foreach ($tone in $step.tones) {
     $player = New-Object System.Media.SoundPlayer "$Stick\tones\$tone"
     $player.Load()
     $player.PlaySync()
     Start-Sleep 1
   }
+  # Windows keeps it for the next program of this name.
+  if ($step.program) { $mixer::waveOutSetVolume([IntPtr]::Zero, 4294967295) | Out-Null }
 }
 
 # --- Signing, with a certificate that is made here and never leaves the machine.
