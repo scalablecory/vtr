@@ -116,6 +116,7 @@ a part is chosen: every control is there: true, without a name or a state: 0
 changed: true
 taken back: true, at: Main button
 taken back at its line: true, at: Take back: .third();
+the last line that can be taken back: true, at: output
 a mark: The main button is hard to see on a field or menu. Open: true, at: Make the main button lighter#8044f2
 a note is open: every control is there: true, without a name or a state: 0
   button "Add a third color"

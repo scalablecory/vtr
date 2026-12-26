@@ -116,7 +116,7 @@
     "file": "examples/website/page/site.css",
     "from": "font-size: 0.875rem; overflow-wrap: anywhere; }",
     "to": "font-size: 0.875rem; }",
-    "test": "website_hello_test",
+    "test": "website_first_test_runner",
     "preset": "wasm",
     "why": "a long name does not make the page wider than a telephone"
   },

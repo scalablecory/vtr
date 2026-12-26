@@ -140,6 +140,8 @@ const last = [...page.document.querySelectorAll("#output button")].at(-1);
 last.focus();
 await key("Enter");
 say("taken back at its line", `${!snippet().includes(".with(theme::light")}, at: ${at()}`);
+await key("Enter");
+say("the last line that can be taken back", `${!snippet().includes(".third(")}, at: ${at()}`);
 
 // A note, from its mark and from the list.
 page.location.hash = "#seed=6d28d9&harmony=triad";
