@@ -525,6 +525,11 @@ TEST_CASE("notes speak in a person's words") {
   REQUIRE(near.count != 0);
   CHECK_EQ(studio::say(near.items[0]).view(),
            "The third button and the main button have nearly the same color.");
+  studio::note of_seeds = near.items[0]; // the colors that the person chose have words too
+  of_seeds.found.first = other_partner;
+  of_seeds.found.second = theme::roles::partner;
+  CHECK_EQ(studio::say(of_seeds).view(),
+           "Your third color and your second color have nearly the same color.");
   bool moved = false;
   for (const studio::note& each : notes_of(design_of("seed=6d28d9&third=f4f4ff")))
     if (each.found.first == third && each.matters == studio::weight::worth_knowing) {
