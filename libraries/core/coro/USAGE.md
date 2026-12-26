@@ -149,11 +149,11 @@ and the allocations of the default pool. With GCC 14 in this repository's debug 
 
 <!-- output: examples/coro_cost.gcc.out -->
 ```text
-one_question      160 bytes, 2 allocations
-product_page      256 bytes, 6 allocations
-buffer_inside    4320 bytes, 2 allocations
-buffer_scoped    4328 bytes, 2 allocations
-buffer_outside    232 bytes, 2 allocations
+one_question      168 bytes, 2 allocations
+product_page      264 bytes, 6 allocations
+buffer_inside    4336 bytes, 2 allocations
+buffer_scoped    4344 bytes, 2 allocations
+buffer_outside    248 bytes, 2 allocations
 ```
 
 Clang 20 in its optimized one:

@@ -397,7 +397,7 @@ Each batch of 12l appends its components' items under its own heading below.
         back, takes a failure through `done.fail`, and drops a late or second call
         (decision 0252 item 14).
     - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
-          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          `one_question` of `coro_cost` has 168 bytes against 112 (GCC, debug) and 80
           (Clang, optimized).
   - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
         around it from memory that the program names, and one way to hear of a refusal

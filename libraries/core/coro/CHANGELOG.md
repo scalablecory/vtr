@@ -13,7 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   that it was done; elsewhere it could not wait for another task.
 - Changed: what `vtr::callback` returns is awaited where it is written,
   `co_await vtr::callback(...)`. Kept in a variable and awaited there it does not compile:
-  its coroutine could go on while it was being destroyed.
+  its coroutine could go on while it was being destroyed. In GCC's debug build a frame
+  that waits so is 8 or 16 bytes larger; in Clang's optimized one it is as it was.
 - Fixed: a task with static lifetime that waits for a `callback` when the program ends
   takes its question back, as any other does. The thread's table of waits goes before it.
 - Fixed: a coroutine destroyed while it waited for a task that somebody else had made left
