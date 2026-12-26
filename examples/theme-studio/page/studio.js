@@ -367,28 +367,34 @@ function drawChips(given) {
 }
 
 // Beside the previews the window is used to its end, by the field and by the box of the snippet,
-// under which the verdict is still in sight. In a low window the box keeps six lines, for which
-// the field gives up some of its height. What stands around them is as high as the letters of
-// this system make it, so it is measured.
+// and the verdict under them is still in sight. In a low window the box keeps six lines, for which
+// the field gives up some of its height. In a wide one the box has a column of its own, and is as
+// high as its text while the window holds it. What stands around them is as high as the letters
+// of this system make it, so it is measured.
 function fit() {
   if (oneColumn.matches) return $("studio").removeAttribute("style");
   const box = (at) => at.getBoundingClientRect();
   const between = (least, value, most) => Math.min(most, Math.max(least, value));
   const [picker, code, output] = [".picker", ".code", ".output"].map((each) => document.querySelector(each));
-  const high = innerHeight >= 1600; // a whole sheet is in sight there, beside a field for small steps
-  const field = $("canvas").offsetHeight, most = Math.round($("canvas").offsetWidth * (high ? 0.8 : 0.55));
+  const field = $("canvas").offsetHeight, wide = $("canvas").offsetWidth;
   const line = parseFloat(getComputedStyle(output).lineHeight);
-  // The verdict, with the first remark in a high window, and air below it.
-  const under = $("notes-title").offsetHeight + (innerHeight >= 1060 ? 110 : 10);
-  // From here to the end of the window, without the field when the box is below it.
-  const beside = box(code).left > box(picker).right;
-  const least = code.offsetHeight - output.offsetHeight + 6 * line + 2, longest = least + (high ? 42 : beside ? 10 : 20) * line;
-  const room = innerHeight - under - (box(code).top + scrollY) + (beside ? 0 : field);
-  const free = beside ? innerHeight - 10 - (box(picker).bottom + scrollY - field) : room - least;
-  // Both get larger together: the first 126 pixels are the field's, then each has a half.
-  const canvas = beside || free < 126 ? between(72, free, most) : between(126, 126 + (free - 126) / 2, most);
-  $("studio").style.setProperty("--canvas-high", `${canvas}px`);
-  $("studio").style.setProperty("--code-high", `${between(least, beside ? room : room - canvas, longest)}px`);
+  const top = box(code).top + scrollY, title = $("notes-title").offsetHeight;
+  const least = code.offsetHeight - output.offsetHeight + 6 * line + 2;
+  let canvas, high;
+  if (box(code).left > box(picker).right) {
+    // The first remark is in sight with the verdict, below the field and what belongs to it.
+    canvas = between(72, innerHeight - title - 150 - (box(picker).bottom + scrollY - field), wide * 0.9);
+    high = Math.max(least, innerHeight - 24 - top);
+  } else {
+    // Both get larger together: the first 126 pixels are the field's, then each has a half, and the
+    // field what the box has no use for. In a high window the first remark is in sight, too.
+    const more = (allViews.matches ? 5 : 20) * line, under = title + (allViews.matches ? 110 : 10);
+    const room = innerHeight - under - (top - field), free = room - least;
+    canvas = free < 126 ? Math.max(72, free) : between(126, Math.max(126 + (free - 126) / 2, free - more), wide * 0.6);
+    high = between(least, room - canvas, least + more);
+  }
+  $("studio").style.setProperty("--canvas-high", `${Math.round(canvas)}px`);
+  $("studio").style.setProperty("--code-high", `${high}px`);
 }
 
 // In one column the row of a part goes with the field, which stays in sight while the part is
@@ -546,7 +552,7 @@ function drawNotes() {
   $("not-yet").hidden = faults === 0 || output !== "cpp";
   const things = (count) => (count === 1 ? "One thing" : `${count} things`);
   $("notes-title").textContent = faults ? `${things(faults)} to mend before this compiles`
-    : remarks ? `${things(remarks)} to look at`
+    : remarks ? `${remarks === 1 ? "One remark" : `${remarks} remarks`} on this theme`
     : groups.length ? `Nothing to mend, and ${things(groups.length).toLowerCase()} to know`
     : "Everything here can be read and told apart";
   $("verdict").dataset.weight = faults ? 2 : remarks ? 1 : 0;

@@ -54,7 +54,7 @@ const acts = [
   ...[2, 8, 5].map((count) => [`${count} colors in the chart`, `${colored}, .legend`, put("#members", count)]),
   ["the view form", colored, press("#tab-form")],
   ...[3, 1, 0].map((which) => [`seen by ${which}`, `${colored}, .head small`, put("#eyes", which)]),
-  ["the tab CSS", "#output, .pin", press("#tab-css")], ["the tab C++", "#output, .pin", press("#tab-cpp")],
+  ["the tab CSS", "#told, #output, .pin", press("#tab-css")], ["the tab C++", "#told, #output, .pin", press("#tab-cpp")],
   ["pinned", "#output", press("#pin")], ["not pinned", "#output", press("#pin")],
 ];
 const part = [
@@ -91,6 +91,24 @@ for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720
 }
 say("beyond the window, or cut off", list(beyond));
 say("below the first window", list(below));
+
+// The title and the edges of the work are one line at every width beside each other.
+const edges = [];
+for (const [wide, high] of [[1280, 800], [1759, 1000], [1760, 950], [1920, 950], [2560, 1300], [3840, 2000]]) {
+  const at = await size(wide, high);
+  const [title, looks, work] = ["h1", ".acts", ".work"].map((what) => find(what).getBoundingClientRect());
+  if (Math.abs(title.left - work.left) > 1 || Math.abs(looks.right - work.right) > 1) edges.push(`${at}: ${title.left} ${work.left}, ${looks.right} ${work.right}`);
+}
+say("the title and the work have other edges", list(edges));
+
+// In a column of its own the snippet's box is as high as its text, and ends in the window.
+await size(1920, 950);
+const codeHigh = () => find(".code").getBoundingClientRect();
+const plain = codeHigh().height;
+press("#tab-css")();
+await drawn();
+say("the snippet's box at 1920", `no empty room: ${plain < 340}, the long sheet ends in the window: ${codeHigh().bottom <= 950}, longer than the C++: ${codeHigh().height > 2 * plain}`);
+press("#tab-cpp")();
 
 await size(2560, 1300);
 const views = ["form", "reading", "chart"].map((view) => find(`[data-form="1"] [data-view="${view}"]`));

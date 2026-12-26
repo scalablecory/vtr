@@ -32,6 +32,7 @@ main { padding: 1rem var(--tool) 2.5rem; font-size: var(--base); line-height: 1.
 .top .quiet:disabled { opacity: 0.6; text-decoration: none; cursor: default; }
 /* Until the library is there, nothing in it can be used. */
 body:has(#studio[hidden]) .opening :is(button, .acts) { visibility: hidden; }
+@media (scripting: none) { .opening :is(p, .acts) { display: none; } }
 
 /* The same buttons and switches as elsewhere, closer together. */
 main :is(.go, .quiet), .over :is(.go, .quiet), .top .quiet { padding: 0.3rem 0.85rem; font-size: var(--base); line-height: 1.5; border: 2px solid; }
@@ -252,7 +253,8 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 .shown > .head small { line-height: 1; color: var(--text-soft); font-weight: 400; font-size: var(--small); }
 .levels { display: flex; padding-left: 2px; } /* in one piece, also where it goes below the name */
 .shown .level { margin-left: -2px; background: var(--surface); border: 2px solid var(--outline); padding: 1px 8px; font-size: var(--small); }
-.shown .mark { position: absolute; z-index: 1; margin: -11px; box-shadow: 0 0 0 2px var(--surface); }
+/* Above the corner of its part, in the room between two rows, so that it covers no word. */
+.shown .mark { position: absolute; z-index: 1; width: 18px; height: 18px; font-size: 12px; margin: -15px -14px; box-shadow: 0 0 0 2px var(--surface); }
 .shown .mark::after { content: ""; position: absolute; inset: -5px; }
 .shown p { margin: 0; max-width: none; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 15px 16px 17px; }
@@ -317,30 +319,54 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 
 /* A low window: the title, what to do and what is about the page in one line. */
 @media (min-width: 1081px) and (max-height: 860px), (min-width: 1081px) and (max-width: 1759px) and (max-height: 1000px) {
-  .top { padding-bottom: 0.8rem; }
-  .top nav { margin-bottom: 0.9rem; }
+  main { padding-top: 0.7rem; }
+  .top { padding-bottom: 0.5rem; }
+  .top nav { margin-bottom: 0.4rem; }
   .opening { grid-template: "title words acts" auto / auto minmax(0, 1fr) auto; gap: 0 1.5rem; }
-  .top.small h1 { font-size: 2.25rem; }
+  .top.small h1 { font-size: 2.125rem; }
+  .work { gap: 0.6rem 1.25rem; }
+  .recipe { gap: 0.4rem; }
+  .harmonies i { width: 1.125rem; height: 1.125rem; }
+  .code { padding-block: 0.4rem 0.5rem; }
+  .pins { padding-top: 0.25rem; }
+  .pair { gap: 0.75rem; }
+  /* The samples in it are narrower than elsewhere: their buttons and tags stay in one row. */
+  .shown { padding: 9px 9px 10px; }
+  .card { padding: 12px 11px 14px; }
+  .row { gap: 6px; }
+  .btn { padding: 10px 9px; font-size: 13.5px; }
+  .tag { padding: 3px 7px; }
   .opening p { margin: 0; font-size: 1rem; line-height: 1.35; }
 }
 /* The window of a small laptop: the first lines of the snippet are in it. */
 @media (min-width: 1081px) and (max-height: 720px) {
-  main { padding-top: 0.6rem; }
-  .top { padding-bottom: 0.5rem; }
-  .top nav { margin-bottom: 0.5rem; }
+  main { padding-top: 0.5rem; }
   .harmonies i { width: 1rem; height: 1rem; }
 }
-/* A wide one: the code has a column of its own, the field the height that this leaves, and the
-   letters are those of the other pages. */
+/* A wide one: the code has a column of its own, where nothing is below it that it could move, the
+   field the height that this leaves, and the letters are those of the other pages. The title
+   stands over the work, whose edges are not those of the way between the pages. */
 @media (min-width: 1760px) {
   :root { --tool: max(var(--side), (100vw - 210rem) / 2); --base: 1.0625rem; --small: 0.9375rem; }
   main { padding-top: 1.5rem; }
-  .work { grid-template: "picker previews aside" auto / 28rem minmax(0, 1fr) 26rem; gap: 1.75rem; }
+  .opening { margin-inline: calc(var(--tool) - max(var(--side), (100vw - var(--wide)) / 2)); }
   .output { font-size: 0.875rem; }
+}
+@media (min-width: 1760px) and (max-width: 2199px), (min-width: 1760px) and (max-height: 1059px), (min-width: 3000px) {
+  .work { grid-template: "picker previews code" auto "notes previews code" 1fr / 28rem minmax(0, 1fr) 26rem; gap: 1rem 1.75rem; }
+  aside { display: contents; }
+  .code { grid-area: code; height: auto; min-height: 0; max-height: var(--code-high, none); }
+  /* The switches are over the text, which gets longer when they are used. */
+  .code .bar { order: -2; }
+  .pins { order: -1; padding: 0 0 0.75rem; }
+  .output { flex: 0 1 auto; }
+  .notes { grid-area: notes; border-top: 2px solid var(--outline); }
+}
+@media (min-width: 2200px) and (max-width: 2999px) and (min-height: 1060px) {
+  .work { grid-template-columns: 38rem minmax(0, 1fr); gap: 1rem 1.75rem; }
 }
 /* A wide and a high one: no tabs, all that wears the theme is there at once (studio.js). */
 @media (min-width: 2200px) and (min-height: 1060px) {
-  .work { grid-template: "picker previews" auto "aside previews" 1fr / 38rem minmax(0, 1fr); }
   /* The place of the tabs is that of the row for a part. */
   .previews { display: grid; grid-template: "part series bar" auto "shown shown shown" auto / minmax(0, 1fr) auto auto; column-gap: 1.5rem; }
   .previews .bar { grid-area: bar; margin-bottom: 0.5rem; }
@@ -355,7 +381,7 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
   .legend { grid-template-columns: 1fr; gap: 6px; }
 }
 @media (min-width: 3000px) and (min-height: 1060px) {
-  .work { grid-template: "picker previews aside" auto / 44rem minmax(0, 1fr) 34rem; }
+  .work { grid-template-columns: 44rem minmax(0, 1fr) 34rem; }
 }
 
 /* One column. While a part is changed, what changes it stays in sight at the top, as low as it can

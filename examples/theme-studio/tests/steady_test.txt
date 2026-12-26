@@ -1,6 +1,8 @@
 pressing and turning moves: none
 beyond the window, or cut off: none
 below the first window: none
+the title and the work have other edges: none
+the snippet's box at 1920: no empty room: true, the long sheet ends in the window: true, longer than the C++: true
 in a large window: the form, the page and the chart at once: true, without tabs: true, light and dark beside each other: true
 and back: one at a time: true,false,false, with tabs: true
 words too faint: none, of more than 500: true
