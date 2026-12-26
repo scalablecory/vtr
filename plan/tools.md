@@ -2811,6 +2811,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N114.** `tools/check.py test A,B -p P` ends with a count, `6 of 13 passed, 7 not in
+  this preset`; and `gate --presets P --only tests` leaves out, with a line, a component
+  that has no test there, where it fails today. (From the self-review of 12l's
+  careless.py, 2026-12-26.)
 - [ ] **N113.** `tools/check.py warm NAME[,NAME]` builds side by side what a gate of these
   components will need, and the gate's estimate says when the tree is cold: a gate of eight
   took 29 minutes, 17 of them builds one after another, and 9 min 26 s once built. (From

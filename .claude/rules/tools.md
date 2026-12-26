@@ -54,6 +54,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   merge brings is not its author's.
 - **That a message is absent** proves something only beside a control in which the same
   command prints it.
+- **A tool that selects** ends with "M of N", and names what it left out with a reason, also
+  what it left out on purpose.
 - **Import a tool by path** in a `tools/tests/` test
   (`importlib.util.spec_from_file_location`) when its module name could clash with
   another tool's (`tools/run.py` and `tools/ci/run.py` both import as `run`).

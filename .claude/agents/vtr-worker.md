@@ -433,8 +433,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   that is not a background job of yours, run `tools/wait.py --pid PID --cap 0` as one (in
   the foreground a call waits at most 100 s, then prints the command that resumes). When a
   turn ends while a job runs, say which job and that the report is still to come.
-- Never filter a check's output to its last lines; read the log it names, or its
-  summary, whole.
+- Never filter a check's output to its last lines or to those that match `FAIL`: a test
+  that is not in a preset is neither. Read the log it names, or its summary, whole. A
+  commit message names a preset only from the log's line for that test.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.
