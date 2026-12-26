@@ -2260,9 +2260,9 @@ line), each part's absence still proven by a footprint gate.
                 most `plain` (4 KiB) late, never early; the client cannot open the record
                 sooner (delivery.hpp's header comment, the web-host README). The wire is
                 unchanged. hello_minimal and web_app_uefi +0 on kvm-x86_64 and
-                qemu-aarch64; hello_web +1,200 symbol bytes on kvm-x86_64
-                (`deliveries::pump_wrote` 360, the TLS branch of `arm_if` 346,
-                `fill_queue` +82; +808 on qemu-aarch64), hello_web_events +1,141 (+760).
+                qemu-aarch64; hello_web +871 symbol bytes on kvm-x86_64
+                (`arm_if`'s TLS instantiation 588, `fill_queue` +82; +536 on
+                qemu-aarch64), hello_web_events +809 (+496).
                 Tests: tls_stream_test's "the pump's hook is told each seal ..." and "...
                 counts a transport write that takes part of `out`"; hello_web_delivery's
                 seven cases (two pipelined responses sealed together end no earlier than
