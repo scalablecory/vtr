@@ -225,8 +225,11 @@ def end(process):
 
 
 def bounded():
-    """In a new process: no file grows without an end."""
+    """In a new process: no file grows without an end, and no program is told of a crash. (A limit
+    of 1 skips the one in `core_pattern`, a limit of 0 does not; WSL's held a dying process for
+    seconds.)"""
     resource.setrlimit(resource.RLIMIT_FSIZE, (WRITTEN, WRITTEN))
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 
 
 def run(line, trial, prefix):
