@@ -26,8 +26,8 @@
 // awaited at once as a prvalue (`co_await f(...)`) is a safe elide context: Clang 20 at
 // -O1 and above places the callee's frame inside the caller's and calls no operator new
 // for it. The attribute's precondition is that such a callee's frame cannot outlive the
-// await, which holds because the await's own awaiter owns the frame and is destroyed at the
-// end of the full-expression, and never releases it. A task stored and awaited
+// await, which holds because the task that the await takes owns the frame and is destroyed
+// at the end of the full-expression, and the await never releases it. A task stored and awaited
 // later (`co_await std::move(t)`) or handed to a runner is not elided. GCC ignores the
 // attribute and never elides a task's frame. `coro_elide_test` counts the frames.
 #pragma once
@@ -177,22 +177,37 @@ public:
       return h.promise().take();
     }
   };
-  // What `co_await` waits through: it owns the frame, and lies in the frame that waits, so the
-  // two are destroyed together.
+  // `co_await` takes the task: `t`, which holds an unfinished frame (asserted), lies in the
+  // frame that waits, so the two are destroyed together. For `co_await f()` it is the very
+  // object that `f` returned, and only `co_await std::move(other)` moves one.
+#ifdef _MSC_VER
+  // Microsoft's ABI destroys a parameter when the function returns, so there the awaiter owns
+  // the frame. (Elsewhere it does not, since Clang loses sight of a frame that an awaiter
+  // owns, and elides fewer.)
   struct owning_awaiter : awaiter {
     explicit owning_awaiter(handle_type taken) noexcept : awaiter{taken} {}
-    owning_awaiter(owning_awaiter&& other) noexcept : awaiter{std::exchange(other.h, {})} {}
-    owning_awaiter& operator=(owning_awaiter&&) = delete;
-    ~owning_awaiter() {
-      if (this->h)
-        this->h.destroy();
-    }
+    owning_awaiter(const owning_awaiter&) = delete;
+    owning_awaiter& operator=(const owning_awaiter&) = delete;
+    ~owning_awaiter() { this->h.destroy(); }
   };
-  // Rvalue only, once: the task must hold an unfinished frame (asserted), which it gives up
-  // to the await.
-  owning_awaiter operator co_await() && noexcept {
+  friend owning_awaiter operator co_await(task t) noexcept {
+    VTR_ASSERT(t.h_ && !t.h_.done());
+    return owning_awaiter{t.release()};
+  }
+#else
+  // The Itanium C++ ABI destroys a parameter at the end of the full-expression with the call.
+  friend awaiter operator co_await(task t) noexcept {
+    VTR_ASSERT(t.h_ && !t.h_.done());
+    return awaiter{t.h_};
+  }
+#endif
+  // For a class that keeps the task and awaits it through an awaiter of its own, by the name
+  // `std::move(t).operator co_await()`: the task keeps the frame and must outlive the wait. A
+  // template, so that `co_await` takes the function above.
+  template <int = 0>
+  awaiter operator co_await() && noexcept {
     VTR_ASSERT(h_ && !h_.done());
-    return owning_awaiter{release()};
+    return awaiter{h_};
   }
 
   // For runners (executor, detached starters): give up ownership of the frame; the caller
