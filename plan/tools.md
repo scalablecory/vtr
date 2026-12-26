@@ -2808,9 +2808,10 @@ Done:
   under both names; a line for each with status, signal, and whether the input changed. When
   the next batch of such examples comes. (From the self-review of 12l's first programs,
   2026-12-26.)
-- [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
-  exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
-  self-review of the root README, 2026-12-26.)
+- [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
+  are checked to exist, by `tools/usage/usage.py check`, which `commit_checks.py` runs
+  after a change of that file. (From the self-review of the root README, 2026-12-26; tools
+  batch 15.)
 - [x] **N102.** `check.py gate --changed` takes the components that a branch changed,
   documents included, in place of a list typed by hand (it did already); and
   `mutate.py --check-spec`, for a test name that it does not find, names the variables of

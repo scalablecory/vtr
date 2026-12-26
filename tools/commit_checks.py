@@ -76,11 +76,11 @@ def for_every_spec(f):
 
 
 def shows_usage(f):
-    """Whether `f` is a usage guide or its index, an example one may show, or what says which
-    components there are."""
+    """Whether `f` is a usage guide or its index, the root README, an example one may show, or
+    what says which components there are."""
     return f.endswith(('USAGE.md', 'CMakeLists.txt')) or '/examples/' in f or \
-        under('cmake/', 'plan/phase-12l', 'tools/usage/', 'tools/plan',
-              'tools/generated_block.py')(f)
+        f == 'README.md' or under('tools/run', 'cmake/', 'plan/phase-12l', 'tools/usage/',
+                                  'tools/plan', 'tools/generated_block.py')(f)
 
 
 def for_tool_tests(f):

@@ -78,7 +78,7 @@ class CommitChecks(unittest.TestCase):
 
     def test_a_change_runs_the_checks_that_read_it(self):
         for path, needed in (
-                ('README.md', []),
+                ('README.md', ['usage']),
                 ('PLAN.md', ['plan']),
                 ('plan/a.md', ['plan', 'indexes']),
                 ('design/decisions/0001-a.md', ['indexes']),
@@ -134,7 +134,7 @@ class CommitChecks(unittest.TestCase):
         self.write('tools/a.py', 'theirs\n')
         self.commit()
         self.git('checkout', '-q', here)
-        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions', 'lines'])
+        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions', 'usage', 'lines'])
 
     def test_an_unknown_revision_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, \
