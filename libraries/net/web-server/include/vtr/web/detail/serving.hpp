@@ -1,0 +1,199 @@
+// What a web::serve holds for all its connections, and what it knows of each: the parts that
+// depend on no network and no table (vtr/web/serve.hpp).
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vtr/arena/arena.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/http/handler.hpp>
+#include <vtr/http/server_config.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/web/serve_error.hpp>
+#include <vtr/web/serve_options.hpp>
+
+namespace vtr::web::detail {
+
+// Refused connections that may take their time to read why, each with a frame of its own; one
+// beyond them is closed at once.
+inline constexpr unsigned most_refusing = 16;
+
+// One server. It outlives its connections.
+struct serving {
+  // Throws: invalid_argument (bad_limits, bad_times).
+  serving(const web::limits& most, const web::times& waits, alloc::arena_memory* arenas);
+
+  http::server_config config;
+  http::server_stats stats;
+  paged_buffer_pool<> requests; // what a connection reads into
+  paged_buffer_pool<> answers;
+  alloc::arena_memory own_arenas{};
+  alloc::arena_memory* arenas; // the program's, or own_arenas
+
+  unsigned most_connections, most_requests;
+  time::duration last_answers;
+  std::span<const std::string_view> names; // web::called's
+  bool for_everybody = false;              // no name is refused
+
+  unsigned connections = 0; // open now
+  unsigned running = 0;     // requests that are with a handler, or whose answer is on its way
+  unsigned refusing = 0;    // connections over the limit that are still read
+
+  // Whether a failure gets its line now: one does each second, so that a client that makes many
+  // does not fill a log. `untold` counts the others until the next line.
+  bool tells_failure(time::instant now) noexcept;
+  unsigned untold = 0;
+  time::instant quiet_until{};
+
+  io::cancel_source ending; // requested when nothing more is accepted
+  io::cancel_source cut;    // requested when the time for the last answers is over
+  io::cancel_source gone;   // requested when the last connection has gone after `ending`
+};
+
+// Why a request is not given to its handler; null when it is.
+struct refusal {
+  std::uint16_t status;
+  std::string_view text;
+};
+
+// One connection: whether a request is under way on it, from its first byte until its answer is
+// written. At the server's end one without a request is closed, and one with a request
+// answers it first.
+class visit : io::cancel_registration {
+public:
+  explicit visit(serving& all) noexcept;
+  ~visit();
+
+  // Whether this request is served, and counts it then.
+  const refusal* admit(const http::request_head& head) noexcept;
+  // The same, before it is known how: counts nothing.
+  [[nodiscard]] const refusal* refuses(const http::request_head& head) const noexcept;
+  // Its handler sends a stream, which has no end of its own: the server's end is the stream's.
+  void streams() noexcept;
+  void answered() noexcept;
+
+  // http's token for the connection: it cuts what is being sent.
+  io::linked_cancel_source hard;
+  serving* all;
+  bool asked = false;    // a request is under way
+  bool closing = false;  // nothing more is written
+  bool cut_idle = false; // the end came while no request was under way
+
+private:
+  static void ends(io::cancel_registration* self) noexcept;
+  bool counted_ = false; // in serving::running
+  bool streams_ = false;
+};
+
+// A connection's reads: between two requests the server's end ends them too. `Make` returns the
+// stream's own read with the token that it is given.
+template <class Make>
+class awaited_read : io::cancel_registration {
+  using below = std::invoke_result_t<Make&, io::cancel_token>;
+
+public:
+  awaited_read(visit& of, io::cancel_token given, Make make)
+      : of_(&of), either_(given), read_(begin(make)) {}
+  awaited_read(const awaited_read&) = delete;
+  awaited_read& operator=(const awaited_read&) = delete;
+  ~awaited_read() { unregister(); }
+
+  bool await_ready() noexcept { return read_.await_ready(); }
+  decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
+    return read_.await_suspend(waiter);
+  }
+  auto await_resume() {
+    unregister();
+    auto got = read_.await_resume();
+    if (got.status && *got.status != 0) {
+      of_->asked = true;
+      of_->cut_idle = false; // it came first, so it is served
+    }
+    return got;
+  }
+
+private:
+  below begin(Make& make) {
+    if (!of_->asked && !of_->all->ending.token().register_callback(*this, &ended)) {
+      // The end has come. Behind an answer the rest of what the client sent is read away
+      // (http's `linger`), so that no reset overtakes the answer; else there is nothing to read.
+      if (!of_->closing || of_->cut_idle)
+        either_.source().request_cancel();
+    }
+    return make(either_.token());
+  }
+  static void ended(io::cancel_registration* self) noexcept {
+    auto* const read = static_cast<awaited_read*>(self);
+    if (read->of_->closing)
+      return;
+    read->of_->cut_idle = true;
+    read->either_.source().request_cancel();
+  }
+
+  visit* of_;
+  io::linked_cancel_source either_; // the connection's token, or the server's end
+  below read_;
+};
+
+// The connection's stream as http takes it (`Below` in the form of io::legacy_stream), with its
+// reads watched. What else it can do stays.
+template <class Below>
+class watched_stream : public Below {
+public:
+  watched_stream(Below&& stream, visit& of) noexcept : Below(std::move(stream)), of_(&of) {}
+
+  auto read(vtr::lease room, io::cancel_token stop = {}) {
+    auto make = [this, room = std::move(room)](io::cancel_token either) mutable {
+      return this->Below::read(std::move(room), either);
+    };
+    return awaited_read<decltype(make)>(*of_, stop, std::move(make));
+  }
+  auto shutdown_write() {
+    of_->closing = true;
+    return Below::shutdown_write();
+  }
+
+private:
+  visit* of_;
+};
+
+// A line for people, cut where it is too long.
+class line {
+public:
+  line& operator<<(std::string_view text) noexcept;
+  line& operator<<(std::uint64_t number) noexcept;
+  [[nodiscard]] std::string_view view() const noexcept { return {text_, size_}; }
+
+private:
+  char text_[240];
+  std::size_t size_ = 0;
+};
+
+// "serving on http://127.0.0.1:8080/"
+line serving_line(std::string_view scheme, const io::ipv6_endpoint& at,
+                  bool for_others_too) noexcept;
+// "GET /porch failed: the lamp does not answer", with "(and 3 more before)" where `untold` is 3.
+// Of the target only the path, for a query may hold what is nobody's business, and at most
+// `most_of_a_path` of it, so that the reason has room.
+inline constexpr std::size_t most_of_a_path = 80;
+line failure_line(std::string_view method, std::string_view target, const std::exception* thrown,
+                  unsigned untold) noexcept;
+// "ending: 2 requests still get their answer", and after a Ctrl-C "(Ctrl-C again ends at once)"
+line ending_line(unsigned running, bool by_key) noexcept;
+// "still waiting: 1 handler goes on after its request was stopped"
+line waiting_line(unsigned running) noexcept;
+
+// What a listener refused, as serve_error where that says more.
+[[noreturn]] void raise_no_listener(const failure& below, std::uint16_t port);
+
+} // namespace vtr::web::detail

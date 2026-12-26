@@ -10,6 +10,7 @@
 #include <vector>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/io/op_table.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
@@ -124,6 +125,14 @@ struct network_state {
   made_up_time wall{*this};
   time::instant last_turn{}; // poll()'s: when the time last moved
   std::uint32_t turns = 0;   // and how often it was called since
+
+  // A call of ctrl_c that waits, in its frame.
+  struct key_waiter {
+    io::linked_cancel_source wake;
+    bool pressed = false;
+  };
+  std::vector<key_waiter*> at_the_key;
+  std::vector<std::string> told;
 };
 
 } // namespace vtr::net::testing::detail

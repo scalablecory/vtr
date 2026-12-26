@@ -16,6 +16,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -93,6 +94,15 @@ public:
   // milliseconds. Throws: as x509::system_anchors (no list).
   [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
   [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
+
+  // Waits for the person at the console to end the program, with Ctrl-C or Ctrl-Break: true
+  // then, false once `stop` is. While a call waits, the first one does nothing else, and the
+  // next one ends the program at once, as every one does when no call waits. Closing the window
+  // ends it too. Throws: as iocp::doorbell::open.
+  task<bool> ctrl_c(io::cancel_token stop = {});
+  // Prints a line for that person, on the standard output. While they mark text in the console's
+  // window, Windows holds the program up here.
+  void tell(std::string_view line) noexcept;
 
   // The completion port below, for what this object has no call for: a file, another socket.
   [[nodiscard]] iocp::port& port() noexcept { return port_; }

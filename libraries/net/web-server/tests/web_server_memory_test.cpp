@@ -1,0 +1,201 @@
+// web::serve when the machine runs out of memory at any step: the client gets a 503 or a closed
+// connection at once, nothing panics, and the next request is answered. This program can refuse
+// each block of the default pool in turn, and its pages come from the test, which can end them.
+#include "lamp_house.hpp"
+
+#include <new>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/allocators/pages.hpp>
+#include <vtr/allocators/testing/refuse_nth.hpp>
+#include <vtr/allocators/testing/refusing_pages.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace lamp_house;
+using refused_frames::refuse_nth;
+
+namespace {
+
+// More steps than any request here has.
+constexpr std::size_t too_many_steps = 200;
+
+// How often each end was seen.
+struct seen {
+  int answered = 0, refused = 0, closed = 0;
+  int failed = 0; // a 500: the handler's own frame, or one that it called, was refused
+  int client = 0;
+};
+
+// The pool refuses its n-th block, or that and all later ones.
+struct refused_block {
+  std::size_t which, count;
+  std::optional<refuse_nth> now{};
+  bool reached = false; // the request asked for that many
+
+  void begin() { now.emplace(which, count); }
+  void end() {
+    if (now)
+      reached = now->refused() != 0;
+    now.reset();
+  }
+};
+
+// No page is left; what the pool has in its own blocks, it still has.
+struct no_pages {
+  static constexpr std::size_t page = 4096;
+  std::vector<std::pair<void*, std::size_t>> taken{};
+
+  void begin() {
+    alloc::testing::no_more_pages = true;
+    for (std::size_t size = 16 * page; size >= page; size /= 2) // each size has a list of its own
+      while (void* const one = alloc::pages::allocate(size)) {
+        REQUIRE(taken.size() < 100'000);
+        taken.emplace_back(one, size);
+      }
+  }
+  void end() {
+    alloc::testing::no_more_pages = false;
+    for (const auto& [one, size] : taken)
+      alloc::pages::deallocate(one, size);
+    taken.clear();
+  }
+};
+
+// Asks once while memory is short, and once more when it is not. The client may get the whole
+// answer, a 503, a 500 when it was the handler that got no memory, or a connection that is
+// closed before an answer. Never silence.
+template <class Shortage>
+task<void> ask(made_up_network& net, std::string request, Shortage& shortage, seen& all) {
+  {
+    caller one(net);
+    std::string got;
+    bool taken = false;
+    shortage.begin();
+    try {
+      taken = co_await one.connect();
+      if (taken)
+        (void)co_await one.say(std::move(request));
+      if (taken)
+        got = co_await one.hear(5_s);
+      shortage.end();
+      const std::string status = got.substr(0, 12);
+      if (status == "HTTP/1.1 503")
+        ++all.refused;
+      else if (status == "HTTP/1.1 500")
+        ++all.failed;
+      else if (status == "HTTP/1.1 200")
+        ++all.answered;
+      else {
+        ++all.closed;
+        CHECK_EQ(status, "");
+        CHECK(!taken || one.closed);
+      }
+    } catch (const vtr::out_of_space&) { // the client's own part
+      ++all.client;
+    } catch (const std::bad_alloc&) {
+      ++all.client;
+    }
+    shortage.end();
+  }
+  const std::string after = co_await answer_to(net, get("/porch"));
+  CHECK(has(after, "\r\n\r\noff"));
+}
+
+// A request for each kind of route, and one whose body does not fit into the receive buffer.
+std::vector<std::string> requests() {
+  return {get("/porch"), get("/think"), get("/news"),
+          "PUT /note HTTP/1.1\r\nHost: localhost\r\nContent-Length: 40000\r\n\r\n" +
+              std::string(40000, 'n')};
+}
+std::string_view note(const http::request& asked) {
+  return asked.body.size() == 40000 ? "noted" : "(cut)";
+}
+struct noting_api : web::routes<web::get<"/porch", porch>, web::get<"/think", think>,
+                                web::events<"/news", news>, web::put<"/note", note>> {};
+
+// `ask` at a fresh server.
+template <class Shortage>
+void ask_fresh(const std::string& request, Shortage& shortage, seen& all) {
+  made_up_network net;
+  house home;
+  home.loop = &net.loop();
+  together(
+      net, [&](io::cancel_token stop) { return web::serve<noting_api>(net, home, stop); },
+      [&](io::cancel_source& stop) -> task<void> {
+        (void)co_await net.loop().sleep_for(1_ms);
+        co_await ask(net, request, shortage, all);
+        stop.request_cancel();
+      });
+}
+
+void refuses_each(std::size_t count) {
+  for (const std::string& request : requests()) {
+    seen all;
+    bool more = true;
+    for (std::size_t n = 1; more; ++n) {
+      REQUIRE(n < too_many_steps);
+      refused_block shortage{n, count};
+      ask_fresh(request, shortage, all);
+      more = shortage.reached;
+    }
+    CHECK(all.answered >= 1);
+    CHECK(all.refused + all.closed >= 1);
+  }
+}
+
+} // namespace
+
+TEST_CASE("web server: a block refused at any step costs one request, and is told at once") {
+  refuses_each(1);
+}
+
+TEST_CASE("web server: a pool that stays empty from any step on is told at once") {
+  refuses_each(refuse_nth::every_later);
+}
+
+TEST_CASE("web server: without a page for its buffers a request is refused, and later served") {
+  for (const std::string& request : requests()) {
+    // Another connection stays open and keeps the buffer that the pool has.
+    made_up_network net;
+    house home;
+    home.loop = &net.loop();
+    seen all;
+    no_pages shortage;
+    together(
+        net, [&](io::cancel_token stop) { return web::serve<noting_api>(net, home, stop); },
+        [&](io::cancel_source& stop) -> task<void> {
+          caller other(net);
+          REQUIRE(co_await other.connect());
+          (void)co_await other.say(get("/porch"));
+          CHECK(has(co_await other.hear(), "\r\n\r\noff"));
+          co_await ask(net, request, shortage, all);
+          stop.request_cancel();
+        });
+    CHECK_EQ(all.refused + all.closed, 1);
+  }
+}
+
+TEST_CASE("web server: a machine without memory for the server is an exception, not a panic") {
+  bool more = true;
+  int thrown = 0;
+  for (std::size_t n = 1; more; ++n) {
+    REQUIRE(n < too_many_steps);
+    made_up_network net;
+    house home;
+    io::cancel_source stop;
+    stop.request_cancel();
+    refused_block shortage{n, 1};
+    shortage.begin();
+    try {
+      net::run(net, [&](auto& on) { return web::serve<noting_api>(on, home, stop.token()); });
+    } catch (const vtr::out_of_space&) {
+      ++thrown;
+    } catch (const std::bad_alloc&) {
+      ++thrown;
+    }
+    shortage.end();
+    more = shortage.reached;
+  }
+  CHECK(thrown >= 2);
+}

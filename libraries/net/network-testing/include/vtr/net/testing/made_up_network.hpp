@@ -23,6 +23,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
@@ -92,6 +93,10 @@ public:
   // trusts. The program looks at a certificate as it does everywhere.
   [[nodiscard]] x509::certificate_list authorities();
   [[nodiscard]] made_up_time& wall_clock() noexcept;
+  // As on a system's network: true when the test presses Ctrl-C, false once `stop` is.
+  task<bool> ctrl_c(io::cancel_token stop = {});
+  // A line for the person who runs the program; `told` has them all.
+  void tell(std::string_view line) noexcept;
 
   // --- what the test says -------------------------------------------------------------------
 
@@ -118,6 +123,11 @@ public:
   // The date is now this one, at noon (UTC); a new network has 1 July 2026. A certificate is
   // good from the day before the server shows it, for 90 days.
   void set_date(int year, unsigned month, unsigned day);
+  // Everybody who waits in `ctrl_c` hears of it. Panics when nobody does, for then it would
+  // end the program.
+  void press_ctrl_c() noexcept;
+  // What the program told the person who runs it, line by line.
+  [[nodiscard]] const std::vector<std::string>& told() const noexcept;
 
   // Lets what is on its way arrive, for a look at a server after the program has ended. The
   // servers' own questions (`heard`, `requests`) do it.

@@ -9,4 +9,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `net::testing::server`, which plays a list of steps, and `web::testing::server`, which
   answers by path over http and https and has bad days.
 - `expect_failure`: runs a program that has to fail, and says how it did.
+- `made_up_network::ctrl_c` and `tell`, as a system's network has them, and for the test
+  `press_ctrl_c` and `told`.
 - Hazard named: "A program that is stuck ends the whole test program".

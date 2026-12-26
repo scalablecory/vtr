@@ -13,4 +13,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The guide says how its programs run on Windows.
 - The guide tests its programs on a network that the test makes up (`network-testing`),
   one of them for an hour of its time.
+- `system_network::ctrl_c`, which waits for Ctrl-C or `kill`, and `tell`, which prints a line
+  for the person at the console.
 - Known hazard (README): Two networks in one program are two loops.

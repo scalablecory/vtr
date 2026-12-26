@@ -218,6 +218,26 @@ x509::certificate_list made_up_network::authorities() {
 }
 made_up_time& made_up_network::wall_clock() noexcept { return state_->wall; }
 
+task<bool> made_up_network::ctrl_c(io::cancel_token stop) {
+  detail::network_state::key_waiter self{io::linked_cancel_source(stop)};
+  state_->at_the_key.push_back(&self);
+  // For no time, so that the loop sees whether the program waits for nothing else.
+  (void)co_await state_->program_loop.sleep_until(time::instant::max(), self.wake.token());
+  std::erase(state_->at_the_key, &self);
+  co_return self.pressed;
+}
+void made_up_network::press_ctrl_c() noexcept {
+  if (state_->at_the_key.empty())
+    vtr::panic("made_up_network: Ctrl-C, and the program does not wait for it: it would end here");
+  const std::vector<detail::network_state::key_waiter*> all = state_->at_the_key;
+  for (detail::network_state::key_waiter* const each : all) {
+    each->pressed = true;
+    each->wake.source().request_cancel();
+  }
+}
+void made_up_network::tell(std::string_view line) noexcept { state_->told.emplace_back(line); }
+const std::vector<std::string>& made_up_network::told() const noexcept { return state_->told; }
+
 void made_up_network::add_host(std::string_view name) { (void)state_->add(name); }
 void made_up_network::silence(std::string_view name, bool silent) {
   if (state_->find(name) == nullptr)

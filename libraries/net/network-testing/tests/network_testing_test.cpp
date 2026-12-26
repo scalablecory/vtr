@@ -3,6 +3,7 @@
 #include "small_programs.hpp"
 
 #include <array>
+#include <vtr/coro/when_all.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
 
 namespace {
@@ -264,6 +265,46 @@ TEST_CASE("network-testing: expect_failure names both failures, the time and the
   CHECK_EQ(said(net, throws_a_number, net::connect_error::no_such_name),
            "expected the failure \"there is no such name\", and it was something that is no "
            "std::exception, after 0 s (seed 1)");
+}
+
+TEST_CASE("network-testing: Ctrl-C reaches all who wait for it, and what a program tells is kept") {
+  made_up_network net;
+  int heard = 0;
+  const auto waits = [&]() -> task<void> {
+    const bool pressed = co_await net.ctrl_c();
+    heard += pressed ? 1 : 0;
+  };
+  const auto presses = [&]() -> task<void> {
+    (void)co_await net.loop().sleep_for(1_s);
+    CHECK_EQ(heard, 0);
+    net.press_ctrl_c();
+  };
+  net::run(net, [&](auto& on) -> task<void> {
+    on.tell("before");
+    co_await when_all(waits(), waits(), presses());
+    on.tell("after");
+  });
+  CHECK_EQ(heard, 2);
+  REQUIRE(net.told().size() == 2u);
+  CHECK_EQ(net.told()[0], "before");
+  CHECK_EQ(net.told()[1], "after");
+}
+
+TEST_CASE("network-testing: a wait for Ctrl-C can be stopped, and nobody waits after it") {
+  made_up_network net;
+  io::cancel_source stop;
+  bool heard = true;
+  const auto waits = [&]() -> task<void> { heard = co_await net.ctrl_c(stop.token()); };
+  const auto stops = [&]() -> task<void> {
+    (void)co_await net.loop().sleep_for(1_s);
+    stop.request_cancel();
+  };
+  net::run(net, [&](auto&) -> task<void> { co_await when_all(waits(), stops()); });
+  CHECK(!heard);
+  // A test that presses the keys of a program that does not listen has a mistake.
+  const auto [panicked, text] = testing::panics_with([&] { net.press_ctrl_c(); });
+  CHECK(panicked);
+  CHECK(text.find("the program does not wait for it") != std::string::npos);
 }
 
 TEST_CASE("network-testing: a datagram to another machine is lost") {

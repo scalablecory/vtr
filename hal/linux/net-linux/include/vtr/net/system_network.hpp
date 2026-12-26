@@ -14,6 +14,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -94,6 +95,16 @@ public:
   // millisecond or two. Throws: as x509::system_anchors (no list).
   [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
   [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
+
+  // Waits for the person at the console to end the program, with Ctrl-C or `kill`: true then,
+  // false once `stop` is. While a call waits, the first such signal does nothing else, and the
+  // next one ends the program at once, as every one does when no call waits. A signal that is
+  // ignored (nohup) or that the program handles itself stays so, and is not heard here. Throws:
+  // out_of_space (no_descriptors, no_buffer_space).
+  task<bool> ctrl_c(io::cancel_token stop = {});
+  // Prints a line for that person, on the standard output. It is lost when nobody reads there
+  // and the pipe is full.
+  void tell(std::string_view line) noexcept;
 
   // The ring below, for what this object has no call for: a file, another socket.
   [[nodiscard]] uring::ring& ring() noexcept { return ring_; }

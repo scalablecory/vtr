@@ -133,8 +133,9 @@ stack) go together.
         `libraries/net/web/include/vtr/web/router.hpp`,
         `libraries/net/http/include/vtr/http/server.hpp`. New: libraries/net/web-server,
         namespace `vtr::web`.
-    - [ ] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
-          as one option, none set unless told, and an end that answers the open requests.
+    - [x] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
+          as one option, none set unless told, and an end that answers the open requests
+          (`libraries/net/web-server/include/vtr/web/serve.hpp`).
     - [ ] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
           `web::kept_in(...)`, which keeps key and certificate in a file or in flash
           (`libraries/security/x509-crypto/include/vtr/x509-crypto/own_certificate.hpp`,
@@ -205,8 +206,6 @@ stack) go together.
         item.
       - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
         `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
-      - "Ending the program in order at Ctrl-C." breaks 4: wanted a token that Ctrl-C sets
-        (slice 4 above).
       - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
