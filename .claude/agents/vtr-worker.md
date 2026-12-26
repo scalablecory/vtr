@@ -292,7 +292,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Work that the owner looks at while it is built: first the tests of what will not change;
   the page's own mutations come after their last remark, its test of looks (contrast, words
   cut off or on each other, narrow widths) with its first version, and a fresh reader
-  before each time they see it. A page that waits for remarks is merged meanwhile. A request of
+  before each time they see it, who uses it: presses every control and says what moved or
+  changed that should not. The report names that reader, or says that there was none. A page
+  that waits for remarks is merged meanwhile. A request of
   theirs that changes the files under test ends the running check. Looks go to them as a
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
