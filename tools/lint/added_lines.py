@@ -4,7 +4,8 @@
     tools/lint/added_lines.py REV     those of the working tree since the commit REV
 
 Names white space at a line's or a file's end and conflict markers (`git diff --check`), paths of
-your home directory, and files still in conflict. White space in a fuzz corpus counts as input.
+your home directory, and files still in conflict. White space in a fuzz corpus counts as input,
+and an empty context line of a *.patch is a space.
 A file that git does not track yet is not read: stage it first. Exit: 1 when it named one."""
 import os
 import subprocess
@@ -22,11 +23,12 @@ def git(root, *args):
 
 def look(root, base):
     """[what is wrong] in the lines added since `base`."""
-    # Conflict markers count in every file, white space not in a corpus.
+    # Conflict markers count in every file, white space not in a corpus or a patch.
     bad = [line for line in git(root, 'diff', '--check', base).splitlines()
            if 'conflict marker' in line]
     bad += [line for line in git(root, 'diff', '--check', base, '--', '.',
-                                 ':(exclude,glob)**/fuzz/**').splitlines()
+                                 ':(exclude,glob)**/fuzz/**',
+                                 ':(exclude,glob)**/*.patch').splitlines()
             if not line.startswith('+') and 'conflict marker' not in line]
     home = os.path.expanduser('~').rstrip('/') + '/'
     path = None
