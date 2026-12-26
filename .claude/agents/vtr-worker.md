@@ -201,7 +201,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   `check.py gate A,B,C --only release,lint` once, every component in one call (its tidy
   takes about 4 minutes, and a loop of calls repeats it), before any long gate: main
   brings new guide and page rules. After each commit that changes a library, run
-  `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
+  `check.py precheck` (it builds the 32-bit presets in seconds; a call that many examples
+  will use is built and checked in one of them first), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack and quic each alone, and price every gate first with
   `tools/ci/cost.py estimate`: netstack took 11.5 minutes (21 with a cold linux-asan: keep

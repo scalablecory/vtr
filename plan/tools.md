@@ -2811,6 +2811,11 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its log
+  made `grep` hide every bad line); `--bad` prints the bad lines only, and those that are
+  known stand in a list with their reasons, so that its exit status speaks of new ones, as
+  a gate needs; "a full disk" says which file was lost, stdout or one that the program
+  writes. (12m end-of-output, 2026-12-26.)
 - [ ] **N115.** The gate of a component with a new public header runs
   `consumer_every_library` (half a minute): two libraries had one name in one namespace,
   and only the outer tier's dependents saw it, after 16 minutes. (The PC's lead, at the

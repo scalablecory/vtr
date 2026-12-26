@@ -419,7 +419,9 @@ stack) go together.
             end with it, and their guides show it.
       - [ ] Not moved over, as others work there, though each returns 0 when its output is
             lost: `fat_card`, `partition_file`, `fat_first`, `exfat_first`, `whos_there`,
-            and the Linux lead's `http_fetch` and `quic_hq`.
+            and the Linux lead's `http_fetch` and `quic_hq`. Of `fat_first` and
+            `exfat_first` look first which output it is: a file that they write is not
+            `end_of_output`'s to save.
       - [ ] The examples that take no word, no input and write no file were not moved
             over, and `careless.py` does not try them with a full disk (484 command lines
             on 2026-12-26). To decide: whether a story that a program tells is worth the
