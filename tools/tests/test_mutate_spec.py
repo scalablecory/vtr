@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -290,6 +291,27 @@ class TestRegistration(unittest.TestCase):
         self.assertIn('1 entries, 1 problem(s)', out)
         # What names no test of the preset needs no reading of it.
         self.assertEqual(check()[0], 0)
+
+    def test_several_presets_are_read_side_by_side_with_the_same_answers(self):
+        Path(self.root, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+            {'name': p, 'cacheVariables': {'HAS': p}} for p in ('linux-gcc', 'other')]}))
+        Path(self.root, 'CMakeLists.txt').write_text('add_test(NAME ${HAS}_t COMMAND t)\n')
+        entries = [entry(test='other_t'), entry(test='other_t', preset='other'),
+                   entry(test='gone', preset='gone')]
+        for e in entries:
+            del e['cmd']
+        Path(self.root, 's.json').write_text(json.dumps(entries + [entry(preset='not_read')]))
+        out, tables = io.StringIO(), spec.ctest_tables(self.root)
+        # What a process of its own reads is no call here.
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(
+                spec.cmake_tests, 'interpret', wraps=spec.cmake_tests.interpret) as here:
+            self.assertEqual(spec.check_specs(['s.json'], self.root, tables), 1)
+        self.assertEqual(here.call_count, 0)
+        self.assertEqual(set(tables.cache), {'linux-gcc', 'other', 'gone'})
+        self.assertIn('s.json#0', out.getvalue())
+        self.assertNotIn('s.json#1', out.getvalue())
+        self.assertEqual(out.getvalue().count('the tests of gone cannot be read'), 1)
+        self.assertIn('[UNREAD] the tests of gone', out.getvalue())
 
     def test_a_condition_on_a_variable_the_reader_does_not_know_is_named(self):
         Path(self.root, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [

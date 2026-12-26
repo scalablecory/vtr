@@ -202,6 +202,7 @@ _FALSE = {'0', 'OFF', 'NO', 'FALSE', 'N', 'IGNORE', 'NOTFOUND', ''}
 _TRUE = {'1', 'ON', 'YES', 'TRUE', 'Y'}
 
 
+@functools.cache
 def _constant(s):
     """True or False for a CMake boolean constant, None for anything else."""
     u = s.upper()
@@ -226,6 +227,8 @@ def split_list(value, keep_empty=False):
     empty string is the empty list either way."""
     if value == '':
         return []
+    if ';' not in value:  # nearly every one of the millions that a preset takes
+        return [value]
     parts = re.split(r'(?<!\\);', value)
     return [p.replace('\\;', ';') for p in parts if keep_empty or p != '']
 
