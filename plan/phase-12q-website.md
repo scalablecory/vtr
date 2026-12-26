@@ -90,7 +90,9 @@ Claude's reading:
     it's worded like it is describing a solution not a problem"; reworded. Then (2026-12-26)
     "this reads very clunky to me: "The experiment is still running, and this code is full
     of bugs. An experienced systems engineer has steered some parts more than others, so the
-    quality is inconsistent""; now in short sentences.
+    quality is inconsistent""; and of the next one, "it sounds like it's saying the quality
+    is inconsistent because of the systems engineer. it sounds weird. decouple quality from
+    the system's engineer."; now each is said on its own.
   - [x] The owner on the comparison with HSL (2026-12-25): "the HSL comparison gradient
     should be with the text, not next to the controls."
   - [x] The owner on the sizes (2026-12-25): "for sizes on the website, see how they are
