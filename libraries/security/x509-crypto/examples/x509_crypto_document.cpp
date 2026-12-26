@@ -1,9 +1,10 @@
 // A bill comes with a signature. The sender's certificate has been on file for years: was
 // this bill signed with its key?
+#include <cstdio>
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <print>
+#include <sstream>
 #include <string>
 #include <vtr/x509-crypto/signed_by.hpp>
 #include <vtr/x509/pem.hpp>
@@ -12,12 +13,12 @@ namespace x509 = vtr::x509;
 
 // Nothing: the file cannot be read. That says nothing about the sender.
 std::optional<std::string> read(const char* path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    std::println(stderr, "cannot read {}", path);
+  std::ostringstream all;
+  if (!(all << std::ifstream(path, std::ios::binary).rdbuf())) {
+    std::println(stderr, "cannot read {}, or it is empty", path);
     return std::nullopt;
   }
-  return std::string(std::istreambuf_iterator<char>(file), {});
+  return all.str();
 }
 
 // The signature is what `openssl dgst -sha256 -sign key.pem bill.txt` writes.
@@ -40,5 +41,9 @@ int main(int argc, char** argv) {
   const auto answer = vtr::x509_crypto::signed_by(sender, *bill, *signature);
   std::println("{}: {}", argv[2], answer ? "signed" : describe(answer.error()));
   // guide: end
+  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
+    std::println(stderr, "the answer cannot be written");
+    return 2;
+  }
   return answer ? 0 : 1;
 }

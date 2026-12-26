@@ -525,7 +525,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   Write, a `plan.py resolve` or a merge goes in a call of its own before the commit, and
   you read its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
-  run. Commit before a gate: `check_release` resolves a README's names from `git
+  run. In a sweep over components each component is a unit: commit it when its tests are
+  green. A script that commits several stops at the first refusal and never merges.
+  Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
   FILE`, a file written with Write (a heredoc is a shell edit the hook does not see).
   Every commit, merges included, ends with the attribution lines your session

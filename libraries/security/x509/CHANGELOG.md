@@ -6,6 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - New: `issue_for_names`, `issue` for a server that has several host names.
 Usage guide unchanged: its device has one name.
+- The example `x509_device` makes its key's file with its user's rights from the first
+  moment, keeps no key on a disk that knows no rights, and takes back half a file; a first
+  start that failed is no longer in the way of the next one. `x509_first` says that it
+  cannot read a directory, and refuses a day with something behind it (`2026-12-24x`).
 - New: `read_pem` and `certificate_list` (`pem.hpp`), PEM files with one certificate or
   many, whose errors have a line and a sentence; fuzzed by `x509_pem_fuzz`. The system's
   own list comes in the same type from `x509-linux` and `x509-windows` (`system_anchors`).

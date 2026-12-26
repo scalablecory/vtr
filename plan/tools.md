@@ -2811,6 +2811,12 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
+  test's fixtures require and builds what is missing (five whole runs did not try
+  `wav_meter`, whose input another test writes); it ends with one list of all that was not
+  tried, each with its reason; it does not run programs that a mutation run left in
+  `build/`; and `check.py gate` runs it over a component's changed examples, since nothing
+  runs it today. (From the self-review of careless.py's second part, 2026-12-26.)
 - [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
   over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
   to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
@@ -2842,17 +2848,25 @@ Done:
   exception, and 6 that succeed or say nothing when a file is missing or wrong; repaired
   but for the next line. A command line that does not succeed again in the trial's
   directory is `untested`, not `ok`.
-  - [ ] Files that an example finds without being told their names (`crypto_backup`'s key
-        and its box) and what a driver writes into a pipe (`parse_first`) are not tried.
-  - [ ] Next for it, by what its first batch's readers found by hand: output that cannot be
-        written (`/dev/full`, a limit on a file's size); the same command twice, and after a
-        failure; the program's own and derived files (`.part`, the key) emptied, cut or a
-        directory; a pipe that is empty, cut, without its last line end, or with one line of
-        5,000 characters; words too many, `1,5`, `10x`; `./x` and another folder. (From the
-        self-review of 12l's first programs, part 2, 2026-12-26.)
-  - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`), `x509_first`,
-        `x509_crypto_document` end with an uncaught exception for a directory, and
-        `uring_disk` returns 0 after `failed: I/O failure`.
+  - [x] It tries output that cannot be written (`/dev/full`, a full disk); the same
+        command twice, and after a failure; the program's own and derived files (`.part`,
+        the key) emptied, cut, a directory, or somebody else's; what a driver writes into
+        a pipe, empty, cut, in two pieces, without its last line end, or with one line of
+        5,000 characters; words too many, `1,5`, `10x`; `./x` and another folder. Each run
+        can write to one directory alone and leaves no process. (From the self-review of
+        12l's first programs, part 2, 2026-12-26.) Over the tree, in two minutes, it found
+        55 bad runs in 37 examples; the PC's are repaired, but for the drives' (next
+        line).
+  - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`) ends with an
+        uncaught exception for a directory; `uring_disk` returns 0 after
+        `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
+        `fat_card` and `partition_file`, return 0 when their output cannot be written;
+        `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
+        leaves half a picture there and does not say so.
+  - [ ] An example that is not built counts as bad: `--all` says so, but does not build
+    it.
+  - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
+        an example finds below its directory, and two runs at once.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
   are checked to exist, by `tools/usage/usage.py check`, which `commit_checks.py` runs
   after a change of that file. (From the self-review of the root README, 2026-12-26; tools

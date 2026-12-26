@@ -183,7 +183,7 @@ public:
 
   // Finds the newest entry, and goes on in the erase unit after its own: behind that entry
   // there may be one that the power broke off, and only an erase makes its place usable.
-  // The log takes the whole chip, so it throws when there is something else and no entry.
+  // The log takes the whole chip, so it throws when there is no entry: something else may be.
   vtr::task<void> start() {
     number_ = 0;
     next_ = 0;
@@ -195,16 +195,23 @@ public:
         newest_at = at;
       }
     }
-    if (number_ == 0) {
-      const bool unused = co_await blank();
-      if (!unused)
-        throw std::runtime_error("no log is here, and something else is");
-      co_return;
-    }
+    if (number_ == 0)
+      throw std::runtime_error("no log is here");
     next_ = wrapped((newest_at / size_.erase_unit + 1) * size_.erase_unit);
     // Flash may show the broken entry now and hide it later, so its number is not used again.
     // The gap in the numbers says that the log was started anew there.
     ++number_;
+  }
+
+  // Makes the chip a log's, whatever is on it: once, where the device is made. When it returns,
+  // the first entry is there, and from then on there is always one. If the power goes before,
+  // start() finds no log, and somebody calls this again.
+  vtr::task<void> create() {
+    const auto erased = co_await flash_->erase(0, size_.bytes);
+    erased.value();
+    number_ = 0;
+    next_ = 0;
+    co_await add(0);
   }
 
   // When it returns, the entry is written. After a throw, call start() again.
@@ -242,18 +249,6 @@ public:
   }
 
 private:
-  // Whether the chip reads as a new one does.
-  vtr::task<bool> blank() {
-    std::vector<std::byte> memory(size_.erase_unit);
-    for (std::uint64_t at = 0; at < size_.bytes; at += size_.erase_unit) {
-      const auto got = co_await flash_->read(at, size_.erase_unit, vtr::lease::borrow(memory));
-      got.status.value();
-      if (std::ranges::any_of(memory, [](std::byte b) { return b != std::byte{0xff}; }))
-        co_return false;
-    }
-    co_return true;
-  }
-
   // An entry takes whole program units, since each is programmed once between two erases.
   [[nodiscard]] std::uint32_t step() const {
     return (std::uint32_t{sizeof(entry)} + size_.program_unit - 1) / size_.program_unit *
@@ -268,22 +263,26 @@ private:
 };
 ```
 
-**The log takes the whole chip**, so `start` refuses one that has no entry and is not
-blank. This chip is in use at first, and then the program erases it. If your board starts
-from the chip, or settings are on it, give the log a place of its own, and add that to
-every offset.
+**The log takes the whole chip**, and erases it once, in `create`: call that where the
+device is made, or behind a button, never because `start` failed. `start` refuses a chip
+without an entry, a new one too. A blank chip is no better sign: if the power went in the
+very first entry, the chip would be neither blank nor a log. If your board starts from the
+chip, or settings are on it, give the log a place of its own, and add that to every
+offset.
 
-Four days, on a chip that writes 16 bytes at once. The first two and the last end in a
-power cut. After that one write fails, and the box starts again and goes on:
+The power goes at each step of the first rides, twice in a row. Then four days, on a chip
+that writes 16 bytes at once. The first two and the last end in a power cut. After that
+one write fails, and the box starts again and goes on:
 
 <!-- output: examples/flash_log.out -->
 ```text
-no log is here, and something else is; units erased: 0
- 44 rides; the box has  44 entries, 1 to 44
- 44 rides; the box has  89 entries, 1 to 91
-300 rides; the box has 389 entries, 1 to 392
-348 rides; the box has 648 entries, 93 to 741
-  3 rides; the box has 351 entries, 394 to 747
+no log is here; units erased: 0
+the power gone in the first rides, twice: started again 10 times of 10
+ 44 rides; the box has  46 entries, 1 to 47
+ 44 rides; the box has  90 entries, 1 to 92
+300 rides; the box has 390 entries, 3 to 393
+348 rides; the box has 648 entries, 94 to 742
+  3 rides; the box has 351 entries, 395 to 748
 places programmed without an erase: 0
 ```
 
@@ -331,8 +330,8 @@ What no error tells you:
 
 - **A chip can say "done" and be wrong.** Read back what matters, as `put` in the
   [spi-nor guide](../spi-nor/USAGE.md#write-and-check-a-new-program) does.
-- **A chip that is not there reads as erased.** The log then starts with no entry, as on a
-  new chip.
+- **A chip that is not there reads as erased.** The log above then says that no log is
+  here; a program that takes a blank chip for a new one goes on.
 
 Requests may be under way at the same time, but have no order. Do not erase or write while
 something reads or writes the same place: wait for the one, then ask for the other.
@@ -448,8 +447,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `class black_box {` breaks 4: a log is a page of code, and easy to get wrong. Wanted:
   `kept::log<entry> box(flash, {.name = "rides"});`.
-- `vtr::task<bool> blank() {` breaks 4: the log has to find out whether the chip is free,
-  and cannot share it. Wanted: that `kept::log` does, in a place that it is given.
+- `vtr::task<void> create() {` breaks 4: the log takes the whole chip, and somebody has to
+  make it one. Wanted: that `kept::log` shares it, in a place that it is given.
 - `std::vector<std::byte> memory(step());` breaks 1: the caller pads to whole program
   units. Wanted: `co_await flash.program(place, next)`, which does.
 - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: one write takes a vector, a

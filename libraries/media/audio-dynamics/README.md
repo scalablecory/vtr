@@ -110,7 +110,8 @@ stereo, onset relief, reset and the sticky faults; `dynamics_control_test` check
 control path against an independent long-double oracle. The Contour WAV simulation adds a
 long-double full-frame reference and allocation-watched cross-component runs. Per-test
 evidence, the reports with the measurements, and the composition specs that hold this
-library's mutations are in `tests/README.md`.
+library's mutations are in `tests/README.md`; those of its example `band_first` are in
+`tests/mutations.json`.
 
 ## Benchmarks
 

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <print>
@@ -95,4 +96,6 @@ int main(int argc, char** argv) {
                pc.madt().processors);
   plan(pc, 0, 64);
   // guide: end
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
 }

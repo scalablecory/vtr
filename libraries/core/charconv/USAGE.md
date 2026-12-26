@@ -42,7 +42,9 @@ int main(int argc, char** argv) {
   if (!std::isfinite(sum)) // each was a number, and all of them together are too much
     return std::fputs("the sum is out of range\n", stderr), 1;
   std::printf("sum: %s\n", cc::fixed(sum, 2).c_str());
-  return good && std::fflush(stdout) == 0 ? 0 : 1;
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the sum cannot be written"), 1;
+  return good ? 0 : 1;
 }
 ```
 

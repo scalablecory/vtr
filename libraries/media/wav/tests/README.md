@@ -17,7 +17,7 @@ GiB which are not there.
 
 ## wav_file_test
 
-`tests/wav_file_test.cpp`, 12 cases, in a directory of its own: what is in the way has its
+`tests/wav_file_test.cpp`, 13 cases, in a directory of its own: what is in the way has its
 name; tones in one to three channels, loaded at another rate, against the tones at that
 rate; `/dev/full` stands for a full disk; the old file is compared byte by byte after each
 failure, among them an exception from the program's own function. The case of a file that
