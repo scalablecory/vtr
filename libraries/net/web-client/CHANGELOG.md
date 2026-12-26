@@ -9,5 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - It runs on Windows, over `net-windows`; `trains` and `fetch` print the same there.
 - A program that gives a `web::answer` or its client back out of `net::run`, whose network
   is gone then, no longer compiles, and the message says what to give back instead.
+- `web::error::local_name`: a name under `.local`, which this network does not ask anybody
+  for, is told apart from one that does not exist.
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

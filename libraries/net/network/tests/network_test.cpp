@@ -288,6 +288,9 @@ TEST_CASE("network: connect says which step failed") {
            "connection_failure: no name server answered");
   CHECK_EQ(connecting({"lab.example", {}, status::server_failure}),
            "connection_failure: the name servers could not say, or none is set");
+  CHECK_EQ(connecting({"lab.example", {}, status::local_name}),
+           "connection_failure: names under .local are found on the local network, by mDNS, which "
+           "was not asked");
   CHECK_EQ(connecting({"lab.example", {}, status::no_resources}),
            "out_of_space: this machine has no socket or memory left for a connection");
   CHECK_EQ(connecting({"lab.example", loopback6}, false),

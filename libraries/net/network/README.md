@@ -51,7 +51,8 @@ but for coroutine frames, which come from the default pool.
 - A system's network that goes gives coroutines that nobody counts (`vtr::start_detached`)
   a second to end after their stream was closed. One that still waits then, for a time or
   on an open stream or socket, is a panic.
-- `connect` throws `connection_failure` with `connect_error::no_such_name`, `names_silent`,
+- `connect` throws `connection_failure` with `connect_error::no_such_name`, `local_name`
+  (one under `.local`, which this network asks nobody for), `names_silent`,
   `names_failed` or `nobody_answers`, and `out_of_space` with `no_memory`. Nothing is left
   open.
 

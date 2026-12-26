@@ -154,7 +154,7 @@ TEST_CASE("dns connect: a lookup that finds no buffer is no_resources, not a fai
   CHECK_EQ(t.script.queries, 0u);
 }
 
-TEST_CASE("dns connect: a resolver that refuses .local has not found the name") {
+TEST_CASE("dns connect: a resolver that refuses .local is local_name") {
   struct refusing_resolver {
     task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token) {
       dns::result refused;
@@ -168,7 +168,7 @@ TEST_CASE("dns connect: a resolver that refuses .local has not found the name") 
   dns::connector connector(refusing, t.streams, t.sim.ex);
   std::optional<dns::connect_status> ended;
   REQUIRE(t.sim.run(status_of(connector, "grinder.local", &ended), seconds(1)));
-  CHECK(ended == dns::connect_status::name_not_found);
+  CHECK(ended == dns::connect_status::local_name);
 }
 
 TEST_CASE("dns connect: an address that refuses is connect_failed") {

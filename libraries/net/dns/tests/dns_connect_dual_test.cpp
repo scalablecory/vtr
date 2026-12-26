@@ -519,6 +519,21 @@ TEST_CASE("dns connect dual: a refused frame, whichever it is, throws out_of_spa
   CHECK_EQ(nth, before_attempts + 2 + 1); // two attempts, and the round with none refused
 }
 
+TEST_CASE("dns connect dual: local_name is said unless the other lookup failed for a reason of its "
+          "own") {
+  const auto ends = [](dns::status six, dns::status four) {
+    race_lab t;
+    t.lookups.aaaa.answer.code = six;
+    t.lookups.a_reply.answer.code = four;
+    return t.race().status;
+  };
+  using enum dns::status;
+  CHECK(ends(local_name, local_name) == dns::connect_status::local_name);
+  CHECK(ends(local_name, no_data) == dns::connect_status::local_name);
+  CHECK(ends(no_data, local_name) == dns::connect_status::local_name);
+  CHECK(ends(local_name, server_failure) == dns::connect_status::resolver_failure);
+}
+
 TEST_CASE("dns connect dual: a Connection Attempt Delay out of range tries no address") {
   race_lab t;
   race_connector refused{t.lookups, t.racing, t.sim.ex, {}, {.attempt_delay = milliseconds(50)},

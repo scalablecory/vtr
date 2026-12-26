@@ -243,6 +243,8 @@ you asked. To act on one, ask for it:
 
 - `e.is(web::error::timed_out)`: it took longer than `.within`. Try later.
 - `web::error::no_such_name`, `nobody_answers`: the name is wrong, or the server is down.
+- `web::error::local_name`: a name such as `grinder.local` belongs to a device on your own
+  network, and [mdns](../mdns/USAGE.md) finds it.
 - `web::error::cut_off`: the connection broke. What came of a body until then is only a
   part.
 - `web::error::too_long`: `text()` would have been longer than its limit.
