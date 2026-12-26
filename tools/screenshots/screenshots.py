@@ -221,10 +221,10 @@ SHOTS = [
 ]
 
 # The dashboard's panels, each true once the page's script has filled it from its route
-# (dashboard.html, metrics.js, log.js, waterfall.js): a panel the script marked stale is not
-# filled; the stability charts are filled once each has a point (a circle: the first estimate
-# is one averaging time, whose line has no length); the operations once waterfall.js has
-# written its zones' headers.
+# (dashboard.html, metrics.js, log.js, waterfall.js, zones.js): a panel the script marked
+# stale is not filled; the stability charts are filled once each has a point (a circle: the
+# first estimate is one averaging time, whose line has no length); the operations once
+# zones.js has written its zones' headers.
 PANELS = '''(() => {
 const $ = i => document.getElementById(i), fresh = i => $(i).className == '';
 return {

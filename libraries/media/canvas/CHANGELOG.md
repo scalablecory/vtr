@@ -15,6 +15,11 @@ unlicensed (decision 0001).
   a sink only hello-web's image builds. Depends on `qr`.
   Usage guide unchanged: the guide's example draws no code; the image that does is
   hello-web's.
+- Added: `zoned_config::chain` and `row_view::chain`: the newest request's chain (the
+  request, what it runs under and what runs under it, by the records' parent ids) marked
+  by a strip of its lane's colour at each row's left edge (`layout::chain_strip`). Each
+  line keeps its parent's id and each zone a flag per row, also without `chain`.
+  Usage guide unchanged: its example marks no chain.
 
 - Changed: a progress record after an operation's end (a web host's "acked at", a sent
   response's acknowledgment) is added to the ended line's text past a comma, where it was

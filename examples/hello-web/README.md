@@ -10,18 +10,18 @@ for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html
 clock and chart script `/dashboard.js` embedded in the build (decision 0116: the clock,
 the NTP sources and the clock's stability as charts, refreshed every 5 s from the JSON
 routes), items by id as JSON (404 for an unknown one), `GET /items` with all of them as a
-JSON array, `POST /items` reading an item as
-JSON into one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its
-id, 415 for another media type, 400 with an RFC 9457 problem naming the bad member, 413
-past the server's body limit, 507 when the slots are full), `/now`, the time of day as
-JSON with where it comes from (`web::ntp("pool.ntp.org", {.local = "time.home.arpa"})`,
-decision 0108 amendment A4; `vtr/web/time_json.hpp`): `"quality":"synchronized"` with the
-stratum, the last adjustment's offset and the seconds since it, or `"past_holdover"` with
-the same; before NTP's first adjustment the RTC's time, `"quality":"rtc"` and nothing
-more, on a host with one; 503 with Retry-After, the seconds to the next poll, while there
-is no time at all), `/ntp`, the NTP service's state (offset, jitter, frequency, stratum,
-root delay and dispersion, and per source its reach, poll, offset, delay, jitter, kisses
-and selection state, as chrony's `tracking` and `sources` show them): text, or the same
+JSON array, `POST /items` reading an item as JSON into one of eight fixed slots
+(`web-json`, decision 0110: 201 with the item and its id, 415 for another media type, 400
+with an RFC 9457 problem naming the bad member, 413 past the server's body limit, 507 when
+the slots are full), `/now`, the time of day as JSON with where it comes from
+(`web::ntp("pool.ntp.org", {.local = "time.home.arpa"})`, decision 0108 amendment A4;
+`vtr/web/time_json.hpp`): `"quality":"synchronized"` with the stratum, the last
+adjustment's offset and the seconds since it, or `"past_holdover"` with the same; before
+NTP's first adjustment the RTC's time, `"quality":"rtc"` and nothing more, on a host with
+one; 503 with Retry-After, the seconds to the next poll, while there is no time at all),
+`/ntp`, the NTP service's state (offset, jitter, frequency, stratum, root delay and
+dispersion, and per source its reach, poll, offset, delay, jitter, kisses and selection
+state, as chrony's `tracking` and `sources` show them): text, or the same
 `web::time_status` as JSON when the client prefers `application/json` (two routes
 negotiated by Accept, each answer with `Vary: Accept`), `/stability`, the clock's ADEV,
 MDEV and TDEV at eight averaging times as JSON (`web::stability{}`: the NTP service
@@ -39,13 +39,14 @@ panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log
 live log as server-sent events (`web::live_log{}`, amendments A2 and A4: each console line
 as an event named for its level, an error line's "err", "dropped" with the count a stalled
 reader missed), which the log panel shows through `/log.js` (`log.js`, embedded the same
-way) and the operations panel through `/waterfall.js` (`waterfall.js`: the display's
-lanes and zones, a bar and a row per operation, drawn from the same lines), `/cert`, the
-fingerprint and key pin of the certificate the host made, and two
-routes that fail: `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises
-a `vtr::failure`, which `fail` wraps in its own `order_failed` (`std::throw_with_nested`),
-`/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
-Date once NTP set the clock (not from the RTC's time: nothing checked it).
+way) and the operations panel through `/waterfall.js` and `/zones.js` (`waterfall.js`: the
+display's lanes, a bar per operation, drawn from the same lines; `zones.js`: its zones, a
+row per operation, and the chain of the row pointed at or clicked), `/cert`, the
+fingerprint and key pin of the certificate the host made, and two routes that fail:
+`/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
+which `fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain`
+throws an exception of its own whose what() holds markup. Responses carry Date once NTP
+set the clock (not from the RTC's time: nothing checked it).
 
 ### The error page
 
@@ -364,22 +365,22 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the page heap where the build has one, the arenas; a load of five held connections seen
   as five more conn buffers leased, and none once they end) and the pool registry past its
   first page and with its page source refusing (the pools left out in `pools_unlisted`,
-  those listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
-  loading the operations' after the log's), and a view with no hooks answering 404; `/now`
-  503 with Retry-After and no Date until the first step, then the servers' time within a
-  second as JSON (its quality, stratum, offset and age) and Date on every response; 503
-  while the name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources
-  from a pool of six, as text for no Accept, curl's and a browser's, as JSON when
-  preferred (its members and units checked against the status), 406 for neither, each with
-  `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker each
-  replaced from the pool; a server that sends RATE to the client's initial burst kept,
-  polled a step slower and refusing nothing more for an hour, the kiss logged once and
-  counted on `/ntp` (its row's own poll and kiss in the text); with one server and no RTC,
-  the Linux host's case, right after the step of years `/now`'s offset is what the step
-  left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of loss,
-  duplication and reordering; a stop ending the service; `/fail`'s page with its trace
-  naming the raise and `take`, no frame marked, and at least three awaited coroutines
-  after it, then the next request served on that connection and on a new one;
+  those listed kept), `/metrics.js`, `/log.js`, `/zones.js` and `/waterfall.js` as
+  JavaScript (the page loading the operations' after the log's), and a view with no hooks
+  answering 404; `/now` 503 with Retry-After and no Date until the first step, then the
+  servers' time within a second as JSON (its quality, stratum, offset and age) and Date on
+  every response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with
+  four distinct sources from a pool of six, as text for no Accept, curl's and a browser's,
+  as JSON when preferred (its members and units checked against the status), 406 for
+  neither, each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a
+  falseticker each replaced from the pool; a server that sends RATE to the client's
+  initial burst kept, polled a step slower and refusing nothing more for an hour, the kiss
+  logged once and counted on `/ntp` (its row's own poll and kiss in the text); with one
+  server and no RTC, the Linux host's case, right after the step of years `/now`'s offset
+  is what the step left and `/ntp`'s JSON says synchronized; slews after the step; three
+  seeds of loss, duplication and reordering; a stop ending the service; `/fail`'s page
+  with its trace naming the raise and `take`, no frame marked, and at least three awaited
+  coroutines after it, then the next request served on that connection and on a new one;
   `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status

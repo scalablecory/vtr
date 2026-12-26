@@ -80,6 +80,7 @@ class Image:
                       '/metrics.js': (APP / 'metrics.js').read_bytes(),
                       '/log.js': (APP / 'log.js').read_bytes(),
                       '/waterfall.js': (APP / 'waterfall.js').read_bytes(),
+                      '/zones.js': (APP / 'zones.js').read_bytes(),
                       # The image's is the theme's (colors.cpp, made when it compiles); the
                       # page's panels fill without it, the operations' colours from THEME.
                       '/theme.css': THEME}
@@ -306,6 +307,48 @@ class DashboardTest(unittest.TestCase):
                 page.wait_until("({operations: [0, 1, 2].map(z => document.getElementById("
                                 "'z' + z).textContent).join().includes('%s')})" % until, 10)
                 return page.evaluate(expression)
+
+    def test_a_row_pointed_at_or_clicked_marks_its_chain_by_the_parents_the_lines_name(self):
+        # A connection (#40) with a handshake (#44) and two requests (#41, #43) on it; #41
+        # started a lookup (#42), which started a connect (#45). Pointing at #41 marks it,
+        # its connection and the two below it, each with its own lane's colour, and not the
+        # handshake or the other request; leaving the zone clears them; a click keeps the
+        # mark after the pointer leaves, and a second click on the row lets it go.
+        lines = ('info +3.000 I net  > #40 client 10.0.0.4',
+                 'info +3.001 I tls  > #44 handshake (in #40)',
+                 'info +3.002 I http > #41 GET /a (in #40)',
+                 'info +3.003 I dns  > #42 lookup up.test (in #41)',
+                 'info +3.004 I net  > #45 connect up.test (in #42)',
+                 'info +3.010 I http > #43 GET /b (in #40)')
+        marked = ("[...document.querySelectorAll('.zones span')].filter(s => s.style.boxShadow)"
+                  ".map(s => [+s.dataset.id, getComputedStyle(s).boxShadow.split(')')[0]"
+                  " + ')'])")
+        row = "document.querySelector('.zones span[data-id=\"41\"]')"
+        zone = "document.getElementById('z0')"
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({operations: document.getElementById('z0').textContent"
+                                ".includes('GET /b')})", 10)
+                self.assertEqual(page.evaluate(marked), [])
+                page.evaluate(row + ".dispatchEvent(new MouseEvent('mouseover', "
+                              "{bubbles: true}))")
+                page.wait_until("({marked: %s.length > 0})" % marked, 5, pause=0.1)
+                hovered = sorted(page.evaluate(marked))
+                page.evaluate(zone + ".dispatchEvent(new MouseEvent('mouseleave'))")
+                page.wait_until("({cleared: %s.length == 0})" % marked, 5, pause=0.1)
+                page.evaluate(row + ".click()")
+                page.evaluate(zone + ".dispatchEvent(new MouseEvent('mouseleave'))")
+                page.wait_until("({marked: %s.length > 0})" % marked, 5, pause=0.1)
+                kept = sorted(page.evaluate(marked))
+                page.evaluate(row + ".click()")
+                page.wait_until("({cleared: %s.length == 0})" % marked, 5, pause=0.1)
+        http, dns, net = 'rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(255, 0, 255)'
+        self.assertEqual(hovered, [[40, net], [41, http], [42, dns], [45, net]])
+        self.assertEqual(kept, hovered)
 
     def test_a_live_bar_takes_a_sub_row_no_bar_holds_at_its_start_ended_ones_included(self):
         # A lookup of 1 ms, drawn 6 px wide (about 50 ms), then one 9 ms after its end: on

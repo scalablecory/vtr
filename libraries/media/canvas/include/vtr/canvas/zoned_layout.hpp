@@ -50,6 +50,9 @@ inline constexpr std::int32_t zone_inset = 8;
 // A zone row's height, and the mark's box at its left.
 inline constexpr std::int32_t row_height = 21;
 inline constexpr std::int32_t mark_box = 14;
+// The strip at a row's left edge that marks it in the newest request's chain (left of the
+// mark's box, which starts 4 in).
+inline constexpr std::int32_t chain_strip = 3;
 // A row narrower than this has no start time and the narrow state column (glyphs).
 inline constexpr std::int32_t narrow_row_width = 900;
 inline constexpr std::int32_t wide_state_glyphs = 28;

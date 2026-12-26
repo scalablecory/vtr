@@ -32,6 +32,10 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
 - With `zoned_config::scan_code`, a QR code in the waterfall's right corner (the host's
   address for a phone to open, from `qr`), with a caption under it; drawn again only when
   the host gives another code or caption.
+- With `zoned_config::chain`, the newest request's chain marked: a strip of its lane's
+  colour at the left of the rows of that request (the newest start in a `served` lane not
+  under another request), the operations it runs under and those under it, by the
+  records' parent ids, each step within `chain_depth`.
 
 API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cover`),
 `vtr/canvas/shapes.hpp` (`point`, `fill_rounded`, `arc`, `ring`, `stroke`, `check`,
@@ -40,9 +44,9 @@ API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cov
 `glyph_width`, `glyph_height`, `max_scale`), `vtr/canvas/present.hpp` (`present`),
 `vtr/canvas/zoned_sink.hpp` (`zoned_sink`, `zoned_config`, `lane_spec`, `zone_spec`,
 `zoned_palette`, `line_state`, `zoned_stats`, `paint`, `zoned_status_source`,
-`frame_interval`, `zoned_status_period`, `scan_symbol`). The drawing needs `core`, `fmath`
-and text-grid's font; the zoned sink also uses `log` and its timers, and `qr`'s symbol
-type for the scan code.
+`frame_interval`, `zoned_status_period`, `scan_symbol`, `chain_depth`). The drawing needs
+`core`, `fmath` and text-grid's font; the zoned sink also uses `log` and its timers, and
+`qr`'s symbol type for the scan code.
 
 Example: `examples/zoned_display.cpp` (a web server's operations on a 1280 by 800 screen
 in memory, two of its zones side by side, what each zone shows, and the screen saved as an
@@ -73,6 +77,7 @@ Footprint gate: `canvas_footprint`.
 - `src/zoned_sink.cpp`: the zoned display's model: records into lines and bars.
 - `src/zoned_draw.cpp`: the zoned display's layout and drawing.
 - `tests/canvas_scan_test.cpp`: the scan code's corner, read back from the framebuffer.
+- `tests/canvas_chain_test.cpp`: the newest request's chain, by row and by pixel.
 - `tests/canvas_frame.hpp`: a surface framed by guard pixels, for the clipping checks.
 
 ## Ownership, cancellation, allocation
@@ -157,6 +162,11 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
 - `canvas_scan_test` (5 cases): the scan code read back module by module with its quiet
   zone and caption, against another address's code too; drawn again only for a new code
   or caption; a blank corner without one; none without `scan_code`; the lanes it needs.
+- `canvas_chain_test` (5 cases): the newest request, two parents up and two below marked,
+  a sibling on its connection not; a newer request taking the chain, one with no parent
+  too, and a fetch a request starts not; the strip's pixels in each lane's colour and
+  nothing else; a row that leaves the chain drawn again; none without `chain`. The bound
+  of `chain_depth` keeps its mutant (no logger gives an id twice while it is shown).
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding

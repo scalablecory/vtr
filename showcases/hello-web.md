@@ -43,6 +43,7 @@ QEMU's own, not the LAN's. Each frame is a QMP screendump, exact to the pixel
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <hello_web/waterfall_js.hpp>
+#include <hello_web/zones_js.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/h3.hpp>
 #include <vtr/web/html.hpp>
@@ -100,6 +101,10 @@ web::script log_panel() {
 
 web::script waterfall_panel() {
   return {hello_web::waterfall_js};
+}
+
+web::script zones_panel() {
+  return {hello_web::zones_js};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -174,6 +179,7 @@ using api = web::routes<
   web::events<"/log", web::log_stream>,
   web::get<"/log.js", log_panel>,
   web::get<"/waterfall.js", waterfall_panel>,
+  web::get<"/zones.js", zones_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -308,8 +314,11 @@ it instead of repeating the ring. The page's operations panel
 events and draws what the display draws, by its rules: a lane per subsystem with a bar per
 operation over the last four seconds (whole while live, faint once ended, a live one on a
 sub-row no other bar holds, three sub-rows and "+N"), and below it the Web, Network and
-Time zones, a row per operation with a ring, a check or a cross. It needs nothing more
-from the image than the console's lines.
+Time zones ([zones.js](../examples/hello-web/zones.js), at `/zones.js`), a row per
+operation with a ring, a check or a cross. Pointing at a row, or clicking it to keep it,
+marks its chain: the operations it runs under (a request's connection) and those it
+started, by the parent each line names ("in #41"), as the display marks the newest
+request's. It needs nothing more from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 

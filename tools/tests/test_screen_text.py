@@ -652,6 +652,29 @@ class ZonedReadTest(unittest.TestCase):
                          'Web\n  v HTTP   GET /: 200\n  o HTTP   GET /: fetching\n'
                          'Net\n  . HTTP   GET /')
 
+    def test_a_row_in_the_chain_has_its_strip_and_prints_a_bar(self):
+        # Two done rows of the Web zone on 1280x800, the lower with draw_row's chain strip
+        # (chain_strip wide at the row's left edge, 3 in from its top and bottom).
+        weights = [9, 9, 0]
+        zones, _, row_h = st.zoned_layout(1280, 800, 7, weights)
+        left, top, _, rows = zones[0]
+        rgb = canvas(1280, 800)
+        x = left + 4 + 14 + 10 + 12 * 8 + 10
+        for r in (rows - 2, rows - 1):
+            y0 = top + r * row_h
+            draw_text(rgb, 1280, x, y0 + 2, 'HTTP', 1)
+            draw_text(rgb, 1280, x + 5 * 8 + 10, y0 + 2, 'GET /', 1)
+            for fx, fy in st.MARKS[1][1]:
+                put(rgb, 1280, left + 4 + int(fx * 14), y0 + 3 + int(fy * 14), INK)
+        y0 = top + (rows - 1) * row_h
+        for y in range(y0 + 3, y0 + row_h - 3):
+            for dx in range(st.L['chain_strip']):
+                put(rgb, 1280, left + dx, y, (122, 174, 255))
+        shown = st.read_zones(bytes(rgb), 1280, 800, 7, weights, FONT)[0]
+        self.assertEqual([row['chain'] for row in shown[-2:]], [False, True])
+        self.assertEqual(st.zones_text([shown[-2:]], ['Web']),
+                         'Web\n  v HTTP   GET /\n| v HTTP   GET /')
+
     def test_expect_compares_the_whole_reading(self):
         d = tempfile.mkdtemp()
         p, want = Path(d) / 's.ppm', Path(d) / 'want.txt'

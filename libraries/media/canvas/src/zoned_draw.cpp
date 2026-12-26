@@ -522,6 +522,8 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   char took[24];
   std::string_view elapsed;
   signature sig;
+  const bool chained = shown != nullptr && in_chain(*shown);
+  z.chain[row] = chained;
   if (shown != nullptr) {
     const bool live = shown->state == line_state::live;
     if (shown->state != line_state::event) {
@@ -530,7 +532,8 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
       elapsed = text.text();
     }
     sig.add(shown->order);
-    sig.add(static_cast<std::uint64_t>(shown->state) | (pinned ? 0x100u : 0u));
+    sig.add(static_cast<std::uint64_t>(shown->state) | (pinned ? 0x100u : 0u) |
+            (chained ? 0x200u : 0u));
     sig.add({shown->text, shown->text_used});
     sig.add(elapsed);
     if (live)
@@ -549,6 +552,11 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   const line_state state = shown->state;
   if (state == line_state::live)
     fill_rounded(canvas_, area, 4 * scale, colors.live_row);
+  // In the newest request's chain: a strip in its lane's colour at the row's left edge,
+  // left of the mark's box (layout::chain_strip wide; screen_text.py reads it).
+  if (chained)
+    fill(canvas_, {area.left, area.top + 3 * scale, chain_strip * scale, area.height - 6 * scale},
+         lane.ink);
   // The mark, in its box at the row's left.
   const std::int32_t box = mark_box * scale;
   const rect mark{area.left + 4 * scale, area.top + (area.height - box) / 2, box, box};

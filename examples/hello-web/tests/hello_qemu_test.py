@@ -1023,6 +1023,39 @@ def check_zoned(st, serial, ppm, status, label, state):
     return row if isinstance(row, str) else None
 
 
+def start_key(start):
+    """A zone row's start time as a sortable key: an uptime (`+S.mmm`) before any UTC time
+    (`HH:MM:SS.mmm`, `~` for an approximate one), each by its seconds; None for no start."""
+    start = start.replace('~', '')
+    if start.startswith('+'):
+        return (0, float(start[1:]))
+    parts = start.split(':')
+    if len(parts) != 3:
+        return None
+    return (1, int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2]))
+
+
+def check_chain(zones):
+    """The zoned display's chain (zoned_config::chain): of the Web zone's HTTP rows, the one
+    started last is marked and no other (hello_web makes no request under a request), and
+    beside it at most its connection (a NET row, TCP's or QUIC's: its TLS handshake is the
+    connection's, a sibling). Why not, or None."""
+    requests = [row for row in zones[0] if row and row['category'] == 'HTTP' and
+                start_key(row['start']) is not None]
+    if not requests:
+        return None
+    newest = max(requests, key=lambda row: start_key(row['start']))
+    marked = [row for row in requests if row['chain']]
+    if marked != [newest]:
+        return 'the chain marks %r, not the newest request %r alone' % (
+            [row['label'] for row in marked], newest['label'])
+    others = [row for zone in zones[:2] for row in zone
+              if row and row['chain'] and row['category'] != 'HTTP']
+    if len(others) > 1 or any(row['category'] != 'NET' for row in others):
+        return 'the chain marks %r beside the request' % [row['label'] for row in others]
+    return None
+
+
 def check_scan_code(st, serial, rgb, width, height, shown):
     """With the display line's scan code corner: the QR code there reads as `http://` and the
     address the status bar shows, and its caption is the name mDNS answers for. Why not, or
@@ -1063,6 +1096,9 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
     zones = st.read_zones(rgb, width, height, shape[3], shape[4])
     print('hello_qemu: the status bar is %r, %r; the zones:\n%s'
           % (shown, counts, st.zones_text(zones, ['Web', 'Network', 'Time'])))
+    problem = check_chain(zones)
+    if problem:
+        return problem
     for row in zones[0]:
         if row and row['state'] == state and re.search(label, row['label']) and \
                 start in (None, row['start']):

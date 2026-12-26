@@ -526,8 +526,11 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
                 label = read_text(rgb, width, x, ty, (took_left - 10 * s - x) // (GLYPH_W * s),
                                   s, shapes, paper)
                 words = ''
+            # In the newest request's chain: a strip of its lane's colour at the row's left
+            # edge (layout's chain_strip), where a row has its background.
+            chain = _differs(_pixel(rgb, width, left + s, y0 + row_h // 2), paper, 48)
             shown.append({'state': state, 'start': start, 'category': category,
-                          'label': label, 'words': words, 'took': took})
+                          'label': label, 'words': words, 'took': took, 'chain': chain})
         out.append(shown)
     return out
 
@@ -769,7 +772,8 @@ def read_code(rgb, width, height, code, font=None):
 
 
 def zones_text(zones, names=None):
-    """The rows read_zones found, one line each, as zoned_display's example prints them."""
+    """The rows read_zones found, one line each, as zoned_display's example prints them; a
+    row in the newest request's chain starts with "|" in place of a space."""
     marks = {'live': 'o', 'done': 'v', 'failed': 'x', 'cancelled': '-', 'unknown': '?',
              'event': '.'}
     lines = []
@@ -781,8 +785,9 @@ def zones_text(zones, names=None):
             words = row['words']
             if row['state'] == 'live' and words.endswith('\u2026'):
                 words = words[:-1]
-            lines.append('  %s %-6s %s%s' % (marks[row['state']], row['category'], row['label'],
-                                            ': ' + words if words else ''))
+            lines.append('%s %s %-6s %s%s' % ('|' if row.get('chain') else ' ',
+                                              marks[row['state']], row['category'],
+                                              row['label'], ': ' + words if words else ''))
     return '\n'.join(lines)
 
 

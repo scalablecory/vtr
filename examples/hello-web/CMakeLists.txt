@@ -61,6 +61,21 @@ inline constexpr std::string_view waterfall_js = R\"vtrpage(@waterfall_js_text@)
 static_assert(waterfall_js.size() <= 3584, \"waterfall.js: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
+# The operations panel's zones and their chains: zones.js embedded as
+# <hello_web/zones_js.hpp> (hello_web::zones_js), served at /zones.js, bounded as the page
+# is. It draws waterfall.js's lines a row each and marks the chain of the row pointed at.
+set(zones_js ${CMAKE_CURRENT_SOURCE_DIR}/zones.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${zones_js})
+file(READ ${zones_js} zones_js_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/zones_js.hpp CONTENT
+  "// Generated from examples/hello-web/zones.js by its CMakeLists.txt: edit the script.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view zones_js = R\"vtrpage(@zones_js_text@)vtrpage\";
+static_assert(zones_js.size() <= 3584, \"zones.js: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 # Clock and chart script, separate from the styled page; the same response bound.
 set(dashboard_js ${CMAKE_CURRENT_SOURCE_DIR}/dashboard.js)

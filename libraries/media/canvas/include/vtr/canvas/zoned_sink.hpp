@@ -127,6 +127,10 @@ struct zoned_config {
   // A corner at the waterfall's right end for a QR code that a phone scans and its caption
   // (zoned_sink::scan_code), which the tracks stop short of (layout::code_width).
   bool scan_code = false;
+  // The newest request's chain marked: a strip in its lane's colour at the left of each row
+  // whose operation is that request (the newest start in a `served` lane whose parent is
+  // in none), its parents up to its root, or under it (row_view::chain).
+  bool chain = false;
 
   // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first
   // not `beside`), each lane's zone one of them, a window above zero; with scan_code, at
@@ -140,6 +144,10 @@ struct zoned_config {
 using scan_symbol = qr::symbol<2>;
 // The fewest lanes whose waterfall is as tall as the code and its caption.
 inline constexpr std::size_t scan_code_lanes = 6;
+// How many parents the chain (zoned_config::chain) follows from a line, so a cycle of ids
+// (one reused while its old line is still shown) ends: more than a connection, its request
+// and what the request starts take.
+inline constexpr int chain_depth = 8;
 // The bytes of the code's caption kept; a longer one is cut with an ellipsis.
 inline constexpr std::size_t code_caption_bytes = 48;
 
@@ -236,6 +244,7 @@ public:
     std::uint32_t id = 0;
     line_state state = line_state::live;
     bool pinned = false;
+    bool chain = false; // in the newest request's chain (zoned_config::chain)
     std::string_view start, category, label, text;
   };
   // Row `row` (0 at the top) of zone `zone` as the last paint showed it.
@@ -247,8 +256,9 @@ public:
 
 private:
   struct line {
-    std::uint32_t id = 0;    // its operation's id; 0: a free slot
-    std::uint32_t order = 0; // when it was made, in the sink's count of lines
+    std::uint32_t id = 0;     // its operation's id; 0: a free slot
+    std::uint32_t parent = 0; // its operation's parent's id (0: none, or an event)
+    std::uint32_t order = 0;  // when it was made, in the sink's count of lines
     time::instant started{}, ended{};
     line_state state = line_state::live;
     std::uint8_t lane = 0;
@@ -270,6 +280,7 @@ private:
     std::array<std::uint64_t, zone_lines> sig{}; // each row's signature as last drawn
     std::array<std::int16_t, zone_lines> slot{}; // each row's line slot (-1: empty), last paint
     std::array<bool, zone_lines> pinned{};       // whether that row was pinned
+    std::array<bool, zone_lines> chain{};        // whether it was marked in the chain
     std::uint64_t header_sig = 0;
     rect area{}, header{}, body{};
   };
@@ -284,6 +295,10 @@ private:
 
   [[nodiscard]] int lane_of(std::uint16_t category) const noexcept;
   line* find(std::uint32_t id) noexcept;
+  [[nodiscard]] const line* find(std::uint32_t id) const noexcept;
+  // Whether `entry` is in the newest request's chain (zoned_config::chain): it, a parent of
+  // it, or under it, each step within chain_depth.
+  [[nodiscard]] bool in_chain(const line& entry) const noexcept;
   bar* find_bar(std::size_t lane, std::uint32_t id) noexcept;
   [[nodiscard]] std::uint8_t free_sub_row(std::size_t lane, time::instant at,
                                           const bar& self) const noexcept;
@@ -346,6 +361,7 @@ private:
   std::uint32_t lines_made_ = 0;     // every line made, for their order
   std::uint32_t live_ = 0;           // lines live now
   std::uint32_t untracked_live_ = 0; // operations started with no slot, not yet ended
+  std::uint32_t chain_root_ = 0;     // with chain: the newest request's id (begin sets it)
   std::uint64_t served_ = 0;
   std::uint64_t status_sig_ = 0;                      // the status bar as last drawn
   scan_symbol code_{scan_symbol(1, qr::ecc::medium)}; // the scan code, while has_code_
