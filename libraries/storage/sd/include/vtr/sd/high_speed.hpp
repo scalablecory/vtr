@@ -108,6 +108,13 @@ public:
   task<io::result<void>> init(io::cancel_token stop);
   // init() by the name that every device has whose medium can be changed (vtr::drive calls it).
   task<io::result<void>> find_medium(io::cancel_token stop = {}) { return init(stop); }
+  // As sd::card's.
+  [[nodiscard]] std::optional<std::uint32_t> medium_sign() const noexcept
+    requires detecting_host<H>
+  {
+    return card_.medium_sign();
+  }
+  [[nodiscard]] T& timers() const noexcept { return card_.timers(); }
   using transfer = task_awaiter<io::completion<std::size_t>>;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                        io::cancel_token stop = {}) {

@@ -27,6 +27,7 @@ enum class error : std::uint8_t {
   changed,              // after a failed flush the file is shorter than it was
   closed,               // volume() of a drive that is not open
   unsuitable_alignment, // the device wants buffers at multiples of more than 4096 bytes
+  no_card_detect,       // changed() in a slot without the wire that tells of a card
 };
 
 // What happened, for the person who runs the program.
@@ -73,6 +74,8 @@ enum class error : std::uint8_t {
     return "the drive is not open";
   case error::unsuitable_alignment:
     return "this device wants its memory in larger pieces than a drive has";
+  case error::no_card_detect:
+    return "this slot has no wire that tells when a card is put in";
   }
   return "unknown error";
 }
@@ -108,6 +111,7 @@ constexpr errc to_errc(error why) noexcept {
   case error::other_ntfs:
   case error::other_contents:
   case error::unsuitable_alignment:
+  case error::no_card_detect:
     break;
   }
   return errc::unsupported;

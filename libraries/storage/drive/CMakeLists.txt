@@ -14,6 +14,10 @@ vtr_test(NAME drive_files_test SOURCES tests/drive_files_test.cpp DEPS drive blo
 vtr_test(NAME drive_files_exfat_test SOURCES tests/drive_files_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_tree_test SOURCES tests/drive_tree_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_tree_exfat_test SOURCES tests/drive_tree_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_changed_test SOURCES tests/drive_changed_test.cpp
+  DEPS drive block fat executor simulation)
+vtr_test(NAME drive_changed_exfat_test SOURCES tests/drive_changed_test.cpp
+  DEPS drive block exfat executor simulation)
 vtr_test(NAME drive_step_test SOURCES tests/drive_step_test.cpp DEPS drive block fat REFUSES_NTH)
 vtr_test(NAME drive_step_exfat_test SOURCES tests/drive_step_test.cpp DEPS drive block exfat
   REFUSES_NTH)
@@ -29,7 +33,7 @@ foreach(test drive_refused_test drive_refused_exfat_test)
   endif()
 endforeach()
 foreach(test drive_open_exfat_test drive_files_exfat_test drive_tree_exfat_test
-        drive_step_exfat_test drive_refused_exfat_test)
+        drive_changed_exfat_test drive_step_exfat_test drive_refused_exfat_test)
   if(TARGET ${test})
     target_compile_definitions(${test} PRIVATE DRIVE_TESTS_EXFAT)
   endif()

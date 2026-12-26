@@ -48,6 +48,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/drive/clock.hpp> // IWYU pragma: export
 #include <vtr/drive/detail/cause.hpp>
+#include <vtr/drive/detail/medium.hpp>
 #include <vtr/drive/detail/page_memory.hpp>
 #include <vtr/drive/detail/window.hpp>
 #include <vtr/drive/error.hpp>   // IWYU pragma: export
@@ -87,19 +88,6 @@ struct list_options {
   // one directory; a screen has a few lines.
   std::size_t at_most = SIZE_MAX;
 };
-
-namespace detail {
-
-// A device that can look for its medium: `task<io::result<void>> find_medium(cancel_token)`.
-template <class D>
-concept finds_medium = requires(D& device) {
-  { device.find_medium(io::cancel_token{}) } -> std::same_as<task<io::result<void>>>;
-};
-// One whose medium nobody can change, and that says so.
-template <class D>
-concept keeps_medium = requires { requires D::medium_stays; };
-
-} // namespace detail
 
 // `System` is the file system: fat/drive.hpp has one, and says what each member is. `Clock` gives
 // the dates of files, or is no_clock.
@@ -162,6 +150,27 @@ public:
     VTR_ASSERT(!turns_.taken());
     drop();
   }
+
+  // Waits until a card is put in, and tells each one once: the first may be in its place already,
+  // and the same one counts again when it was taken out. False when `stop` was requested. For one
+  // coroutine that greets cards; it has no turn, so others use the drive meanwhile:
+  //
+  //   while (co_await drive.changed(stop))
+  //     co_await greet(drive); // it catches what the calls throw
+  //
+  // It asks the card nothing: one that cannot be used is told too, and the calls say why. After
+  // one that failed it does not tell the same card again, but waits for the next.
+  //
+  // On a drive that is held open the next call lets go of the volume that went away and opens the
+  // drive anew, on the card that is there. What volume()'s user had not synced is lost with it.
+  //
+  // For a device that has medium_sign() (sd::card in a slot with a card detect, usb::stick);
+  // another one does not compile. Throws `invalid_argument` (no_card_detect) when only the board
+  // knows that the wire is missing.
+  task<bool> changed(io::cancel_token stop);
+
+  // For any_drive only: its changed() told this medium.
+  void told_of(std::uint32_t sign) noexcept { seen_.told_of(sign); }
 
   // Waits until no call runs, for a program that may have to stop meanwhile. Gives false when
   // `stop` was requested first, at the latest when the call that runs then has ended.
@@ -330,6 +339,7 @@ private:
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
   [[gnu::noinline]] task<cause> begin(call& now, bool read_only);
+  [[gnu::noinline]] task<cause> open_next();
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
   [[gnu::noinline]] task<cause> open_volume(bool read_only, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
@@ -391,6 +401,7 @@ private:
   std::string_view ours_;         // options::ours
   std::u16string_view partition_; // options::partition
   [[no_unique_address]] detail::dated_by<Clock> time_;
+  [[no_unique_address]] detail::medium_seen<D> seen_;
   detail::page_memory memory_; // while open, or while the device may write to it
   std::optional<report_type> report_;
   bool open_ = false;

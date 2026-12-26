@@ -120,6 +120,22 @@ TEST_CASE("a listing holds more names than its first pages, and stays when the c
   CHECK(run(r.in, r.on.list("/none", {.at_most = 0})).value->is_whole());
 }
 
+#if defined(DRIVE_TESTS_EXFAT) // FAT has no checksum by which an entry could be damaged
+TEST_CASE("a listing leaves out an entry that is damaged, and is not whole then") {
+  std::vector<std::byte> bytes = prepared();
+  const std::array<std::byte, 6> name{std::byte{'m'}, {}, std::byte{'a'}, {}, std::byte{'y'}, {}};
+  const auto at = std::ranges::search(bytes, name);
+  REQUIRE(!at.empty());
+  at.front() = std::byte{'M'};
+  card one(std::move(bytes));
+  rig r(one);
+  auto files = run(r.in, r.on.list("/logs/2026"));
+  REQUIRE(files.ok());
+  CHECK(files.value->empty());
+  CHECK(!files.value->is_whole());
+}
+#endif
+
 TEST_CASE("read() gives a file in parts of the memory's size, and nothing at its end") {
   card one(prepared());
   rig r(one);
@@ -503,6 +519,22 @@ TEST_CASE("a call whose turn comes after one that failed works") {
   CHECK(out[0].is(kit::error::is_dir));
   CHECK(out[1].ok());
   CHECK(loaded(one, ours) == "one\ntwo\n");
+}
+
+TEST_CASE("a turn that a program does not use goes to the next one that waits") {
+  card one(prepared());
+  rig r(one);
+  const auto look_only = [](rig& on) -> task<void> { CHECK(co_await on.on.turn({})); };
+  std::array<outcome<nothing>, 4> out;
+  std::array<bool, 4> done{};
+  REQUIRE(start_detached(watch(r.on.append(ours, "a\n"), out[0], done[0])));
+  REQUIRE(start_detached(watch(look_only(r), out[1], done[1])));
+  REQUIRE(start_detached(watch(look_only(r), out[2], done[2])));
+  REQUIRE(start_detached(watch(r.on.append(ours, "b\n"), out[3], done[3])));
+  while (r.in.poll()) {
+  }
+  CHECK(std::ranges::all_of(done, std::identity{}));
+  CHECK(loaded(one, ours) == "one\na\nb\n");
 }
 
 TEST_CASE("a coroutine that is asked to stop while it waits for its turn does not get it") {

@@ -87,6 +87,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
@@ -163,6 +164,14 @@ public:
   task<io::result<void>> init(io::cancel_token stop);
   // The same, by the name that every device with a medium has (usb::stick, nvme::drive).
   task<io::result<void>> find_medium(io::cancel_token stop = {}) { return init(stop); }
+  // Whether a card is in the slot, and whether it is another one (sd.hpp's detecting_host); the
+  // card is asked nothing. For vtr::drive's changed().
+  [[nodiscard]] std::optional<std::uint32_t> medium_sign() const noexcept
+    requires detecting_host<H>
+  {
+    return h_->card_sign();
+  }
+  [[nodiscard]] T& timers() const noexcept { return *timers_; }
 
   using transfer = task_awaiter<io::completion<std::size_t>>;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,

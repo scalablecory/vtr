@@ -264,6 +264,29 @@ TEST_CASE("usb stick: a request that fails while the stick is there says so at o
   CHECK(mute.ms >= 740);
 }
 
+TEST_CASE("usb stick: medium_sign() is 0 without a stick, and another for each that comes") {
+  bed b;
+  socket_case x(b);
+  CHECK(x.disk.medium_sign() == 0u);
+  x.hub.plug(1, &x.one);
+  x.start();
+  b.plug(0, x.hub);
+  x.go(1500);
+  const auto first = x.disk.medium_sign();
+  CHECK(first.value_or(0) != 0);
+  CHECK(usb::testing::detail::find_now(x).has_value());
+  CHECK(x.disk.medium_sign() == first); // finding it changes nothing
+  x.hub.unplug(1);
+  x.go(600);
+  CHECK(x.disk.medium_sign() == 0u);
+  x.hub.plug(1, &x.one); // the same one
+  x.go(600);
+  CHECK(x.disk.medium_sign().value_or(0) != 0);
+  CHECK(x.disk.medium_sign() != first);
+  x.disk.give_up();
+  CHECK(x.disk.medium_sign() == 0u);
+}
+
 TEST_CASE("usb socket: a way in words, to the longest there is") {
   const usb::socket at = usb::socket{{3}}.behind(1);
   CHECK_EQ(std::string(usb::text(at).c_str()), std::string("socket 1 of the hub in socket 3"));

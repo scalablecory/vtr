@@ -59,8 +59,8 @@ task<void> basic_drive<D, System, Clock>::open(open_options how) {
   co_await turns_.wait();
   call now(*this);
   cause failed;
-  if (open_ && volume_.read_only() && !how.read_only)
-    drop(); // nothing was written
+  if (open_ && (seen_.replaced || (volume_.read_only() && !how.read_only)))
+    drop(); // the medium is gone, or nothing was written
   if (!open_) {
     now.opened = true;
     failed = co_await open_volume(how.read_only, repairs::ours);
@@ -74,6 +74,8 @@ template <io::block_device D, class System, class Clock>
 task<void> basic_drive<D, System, Clock>::close() {
   co_await turns_.wait();
   call now(*this);
+  if (seen_.replaced)
+    drop(); // nothing of this drive's is on the medium that is there
   if (!open_)
     co_return;
   now.opened = true; // closed also when a frame is refused
@@ -93,13 +95,18 @@ task<void> basic_drive<D, System, Clock>::repair() {
   co_await turns_.wait();
   call now(*this);
   cause failed;
+  bool repaired = false;
+  const bool stays = open_;
+  if (seen_.replaced)
+    drop();
   if (!open_) {
     now.opened = true;
     report_.reset(); // of an earlier call
     failed = co_await open_volume(false, repairs::any);
+    repaired = report_.has_value();
+    now.opened = !stays;
   }
   // Also a volume that needs none: a person asked for it.
-  const bool repaired = now.opened && report_.has_value();
   if (!failed && !repaired)
     failed = co_await repair_volume();
   failed = co_await end(now, failed);
@@ -119,6 +126,17 @@ task<void> basic_drive<D, System, Clock>::erase_and_format(typename System::form
     detail::raise_cause(failed);
 }
 
+template <io::block_device D, class System, class Clock>
+task<bool> basic_drive<D, System, Clock>::changed(io::cancel_token stop) {
+  static_assert(detail::tells_of_medium<D>,
+                "this device cannot tell that a card was put in: a drive finds the card that is "
+                "there at each call, so call it when a card is wanted");
+  const bool is_new = co_await detail::next_medium(window_.device(), seen_.told, stop);
+  if (is_new)
+    seen_.told_of(seen_.told);
+  co_return is_new;
+}
+
 // --- one call ---
 
 template <io::block_device D, class System, class Clock>
@@ -127,7 +145,17 @@ auto basic_drive<D, System, Clock>::begin(call& now, bool read_only) -> task<cau
     now.opened = true;
     co_return co_await open_volume(read_only, repairs::ours);
   }
+  if (seen_.replaced)
+    co_return co_await open_next();
   co_return co_await settle();
+}
+
+// Another medium is there than the one that the drive is held open on.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::open_next() -> task<cause> {
+  const bool read_only = volume_.read_only();
+  drop();
+  co_return co_await open_volume(read_only, repairs::ours);
 }
 
 // Repairs what a change of this program left on an open drive when it was broken off.
@@ -167,6 +195,7 @@ void basic_drive<D, System, Clock>::drop() noexcept {
   volume_.abandon();
   open_ = false;
   broken_off_ = false;
+  seen_.closed();
   if (!window_.may_hold_memory())
     memory_.release();
 }
@@ -257,8 +286,10 @@ auto basic_drive<D, System, Clock>::mount(bool read_only) -> task<cause> {
   auto mounting = System::mount(volume_, window_, sectors(), read_only);
   const auto mounted = co_await std::move(mounting);
   open_ = mounted.has_value();
-  if (open_)
+  if (open_) {
+    seen_.opened(window_.device());
     co_return cause{};
+  }
   if (mounted.error() == System::no_volume && window_.has_all())
     co_return co_await what_is_there();
   co_return why(mounted.error());
