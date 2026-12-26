@@ -544,7 +544,7 @@ private:
   // One frame for either (a coroutine calling another would add one).
   vtr::task<bool> emit_to(endpoint to, unsigned fams, filler fill);
 
-  enum class verdict : std::uint8_t { none, rename, rename_service, reprobe, defer };
+  enum class verdict : std::uint8_t { none, rename, rename_service, reprobe, defer, announce };
 
   // What an answer holds: host records (`recs`) with the host's NSEC and `extra` as
   // additional data, or the host's NSEC alone (`nsec`, when `recs` is empty); and the
@@ -604,9 +604,14 @@ private:
   vtr::task<verdict> handle(std::allocator_arg_t, step_frames&, std::span<const std::byte> msg,
                             endpoint from, address_type to);
 
-  // Our service record a received known answer names (with at least half our TTL), or 0.
-  svc_mask known_service(std::span<const std::byte> msg,
-                         const dns::reader::record& rr) const noexcept;
+  // Our service record with the name and the data of a received one, whatever its TTL, or 0.
+  svc_mask our_service(std::span<const std::byte> msg,
+                       const dns::reader::record& rr) const noexcept;
+  // Half the time that our records of a type live: a known answer with less does not count
+  // (7.1), and another responder's record with less is corrected (6.6).
+  [[nodiscard]] std::uint32_t half_life(std::uint16_t type) const noexcept {
+    return (type == dns::type_ptr || type == dns::type_txt ? service_ttl : cfg_.ttl) / 2;
+  }
 
   // The rate-limit kinds of the host part of an answer: its record types, or NSEC.
   static unsigned kinds_of(mask recs, bool nsec) noexcept {
@@ -624,8 +629,8 @@ private:
 
   vtr::task<void> answer_multicast(time::instant now, unsigned fam, plan p, bool probe);
 
-  // One planned answer (a truncated, multi-question or shared-record query, or a TTL
-  // refresh); a second plan merges into the first.
+  // One planned answer (a truncated, multi-question or shared-record query); a second plan
+  // merges into the first.
   struct deferred_answer {
     bool active = false;
     bool multicast = false; // else unicast to `to`
@@ -636,9 +641,9 @@ private:
     address_type querier{};
     bool one_querier = false; // the answer is for `querier` alone: its known answers apply
   };
-  // `querier`: the host whose query planned the answer (none for a refresh).
+  // `querier`: the host whose query planned the answer.
   void defer(time::instant at, unsigned fam, std::optional<endpoint> unicast_to, const plan& p,
-             std::optional<address_type> querier = std::nullopt) noexcept;
+             const address_type& querier) noexcept;
   vtr::task<void> send_deferred(std::allocator_arg_t, step_frames&, time::instant now);
   time::duration random_between(time::duration lo, time::duration hi) noexcept {
     return lo + time::microseconds(rng_.between(0, (hi - lo).count_us()));
@@ -665,11 +670,15 @@ private:
   unsigned step_ = 0;
   pending pending_ = pending::none;
   time::instant last_[families][kinds]{}; // the last multicast of each kind, per family
+  time::instant last_multicast_{};        // of any record of ours, on either family
   time::instant last_qu_{}; // our last QU probe: unicast responses are taken until 2 s after
   deferred_answer deferred_{};
   std::byte nsec_bytes_[dns::max_name + 8]{};
   bool announced_ = false; // announced_name_/set_ may be in caches: goodbye due
   bool relink_ = false;    // link came back: probe and announce again
+  // Announcements still to send because another responder shortened a record of ours; each
+  // announcement that goes out, whatever its reason, takes one away.
+  std::uint8_t announcements_owed_ = 0;
   std::uint8_t announced_fams_ = 0;
   dns::name announced_name_{};
   address_set announced_set_{};

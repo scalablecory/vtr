@@ -115,7 +115,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     }
     if (now >= next) {
       next = act(now);
-      if (state_ == state::probing || state_ == state::announcing)
+      if (pending_ != pending::none)
         co_await own_frame(send_pending(std::allocator_arg, frames));
       continue;
     }
@@ -193,6 +193,11 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
       ++stats_.tiebreaks_lost;
       next = probe_after(cfg_.tiebreak_wait);
+      break;
+    case verdict::announce: // caches would drop a record of ours early (6.6)
+      ++stats_.refreshed;
+      announcements_owed_ = 2;
+      next = std::min(next, timers_->now()); // act() waits for the second since the last one
       break;
     }
   }
@@ -460,7 +465,6 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::act(time::instant now)
   pending_ = pending::none;
   switch (state_) {
   case state::waiting_address:
-  case state::serving:
     return time::instant::max();
   case state::probing:
     if (step_ < cfg_.probes) {
@@ -472,13 +476,20 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::act(time::instant now)
     step_ = 0;
     [[fallthrough]];
   case state::announcing:
-    if (step_ < cfg_.announcements) {
-      pending_ = pending::announce;
+    if (step_ >= cfg_.announcements)
+      set_state(state::serving);
+    [[fallthrough]];
+  case state::serving:
+    if (state_ == state::serving && announcements_owed_ == 0)
+      break;
+    // A second after our last multicast (6), which may have been an answer in between. The
+    // first announcement of a name follows its probes at once.
+    if (step_ > 0 && last_multicast_ + time::seconds(1) > now)
+      return last_multicast_ + time::seconds(1);
+    if (state_ == state::announcing)
       ++step_;
-      return now + cfg_.announce_interval;
-    }
-    set_state(state::serving);
-    return time::instant::max();
+    pending_ = pending::announce;
+    return now + cfg_.announce_interval;
   }
   return time::instant::max();
 }
@@ -668,7 +679,9 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
       if constexpr (with_services)
         for (std::size_t s = 0; s < svc_.n; ++s)
           svc_.s[s].announced_instance = svc_.s[s].instance;
-    } else {
+      if (announcements_owed_ > 0)
+        --announcements_owed_;
+    } else if (state_ == state::announcing) {
       --step_;
     }
   }

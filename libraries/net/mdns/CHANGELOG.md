@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: another responder's goodbye for a record of ours is answered by announcing it
+  again, twice, and so is any record of ours that it gives less than half of its time (RFC
+  6762 6.6, a MUST). It was so for the host's addresses alone, not for a goodbye nor for a
+  service, and not within a second of our own last message, when it was dropped. Not yet
+  for a responder that has our own address. `responder_stats::refreshed` counts the
+  messages that caused it.
+- Fixed: after a probe is answered, the next announcement waits a second from that answer
+  (RFC 6762 6, a MUST NOT).
+  Usage guide unchanged: a program does nothing for either.
 - The usage guide's first program is found by Avahi, through a TAP device (`mdns_first`; its
   test is skipped where a program for it is missing). The simulated one is `mdns_house`.
 - `responder` has the member type `lives_on_network`, by which `net::run` refuses a

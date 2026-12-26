@@ -754,7 +754,7 @@ task<void> message_rules(net3& t, message_rule rule, bool* ok) {
     co_await send_raw(*q, g, dns::flag_qr | dns::flag_aa, 0, "vtr.local", addr(2), 30);
     co_await t.n.ex.sleep_for(milliseconds(50));
     *ok = st.refreshed == base.refreshed + 1 &&
-          st.answered_multicast == base.answered_multicast + 1; // is announced again
+          st.announcements == base.announcements + 1; // is announced again
     break;
   case rule_off_subnet: { // a unicast query from off the subnet is ignored
     t.n.hosts[2]->net.configure({io::ipv4_address::from_octets(192, 168, 5, 5), 24, addr(2)});

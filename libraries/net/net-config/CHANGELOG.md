@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `machine_name` is 8 bytes larger: `mdns`' responder remembers when it last spoke, so that
+  it says nothing twice within a second.
 - `net::machine` (`machine.hpp`, decision 0261): the network of a computer without an
   operating system as one object, a `net::network` for `net::run`, `net::connect` and
   `web::client`: the card, the stack, addresses of both families, names, and the watch on

@@ -251,7 +251,7 @@ constructor and `set_services` do not throw.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
   conflicts, tie-break, goodbyes and unicast sources.
 - `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
-  renames of instances.
+  renames of instances, and records of ours that another responder ends.
 - `mdns_split_test`: eight services that no packet holds, over both families, to a
   neighbor that does not reassemble.
 - `mdns_browse_test`: `browse_table` with time as a number: when it asks, what it tells,

@@ -173,8 +173,8 @@ knows, unless the program names another allocator. Nothing else is allocated.
   240.
 - Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1448
   (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1272.
-- `machine_name` 1720 bytes and 2992 with one service, `service_browser` 464,
-  `lone_service_browser` 704; on `qemu-cortex-m` 1536, 2760, 432 and 576.
+- `machine_name` 1728 bytes and 3000 with one service, `service_browser` 464,
+  `lone_service_browser` 704; on `qemu-cortex-m` 1544, 2768, 432 and 576.
 - `resolver` 3448 bytes over IPv4 and 3520 with an `any_address6` among its address
   objects. It asks 3 servers at most, of the address objects in the order that they were
   given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.6
