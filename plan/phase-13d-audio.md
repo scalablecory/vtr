@@ -219,6 +219,8 @@ The order is the close-out's ("Limitations and recommended order of further work
     - [x] As high as the bass: a treble of 1 has its top at 14.9 dB, near 17 kHz, and
           leaves the bass on its curve (`contour_test`). The owner (2026-12-26): "set the
           same peak limit for treble as bass."
+    - [ ] The README's worst cases (13.8, 16.8, 19.4, 17.2 and 23.4 dB) came from scratch
+          programs: a small one in `research/projects/smartvektor/` computes them again.
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.

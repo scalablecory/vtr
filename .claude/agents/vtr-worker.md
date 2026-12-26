@@ -423,7 +423,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   files change only through Write and Edit; a script may compute content into the
   scratchpad, which the fork then Writes. An Edit whose strings end in a space loses it
   (it broke a mutation entry and two CMake lists): end them at a word. A mutation entry is a claim until `mutate.py`
-  shows it `[killed]`; commit only run entries.
+  shows it `[killed]`; commit only run entries. A bound that you loosen in a test is in
+  your report, with its reason.
+- A design with two knobs or limits of one kind puts their ranges side by side and says why
+  they differ. One value that covers "all settings" names who pays for the settings that
+  nobody uses.
 
 ## Quality
 

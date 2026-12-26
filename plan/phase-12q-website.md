@@ -245,6 +245,11 @@ Claude's reading:
   - The owner on when it lands (2026-12-25): "the contour page still isn't in this, when
     will all of it get merged into one?" It is a page of the site, linked from the others.
     Its looks are tested, and a fresh reader has read it.
+  - [ ] The player (`examples/contour-wav/page/live.hpp`, `seconds_kept`) keeps 0.6 s of
+    sound for new filters to hear before they are faded to, chosen for the filters before
+    decision 0260. 0.15 s passes the test, 0.05 s fails. Find the shortest time that keeps
+    a new filter within a thousandth of one that always ran, over all rates and knobs, and
+    cut to it: at 192 kHz in stereo that memory is about 920 KB.
   - [ ] Heard in headless Edge alone: no Firefox, no Safari, no telephone, and no person
     has listened to it.
   - [x] A demo song, and one switch (the owner, 2026-12-25): "find me a really good public

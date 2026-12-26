@@ -157,6 +157,10 @@ to 4). This file is how tests are written here.
 - The Edit and Write tools decode a valid `\uXXXX` you type into the character, even in
   a C++ raw string: write such a backslash as `\x5c` (`"\x5cu00e9"`), and check the
   input bytes of a test about escapes.
+- A case that passes with one compiler and fails with another: look for undefined behaviour
+  in the test's own input (a sample beyond full scale converted to 16 bits is one) before
+  you touch its bound.
+- A test that something moves checks where it is, not only that it never goes back.
 - A test that asserts an arena peak or a pool's allocation count first lists every
   allocation on the path (a decoded value, a coroutine frame, the block itself), so the
   check fails when the one it is about moves.
