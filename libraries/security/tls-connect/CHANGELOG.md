@@ -11,6 +11,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   has none that helps: none of that name, an expired one, one with another key, or one
   that is trusted only for older certificates. Both on Windows, over `x509-windows`.
   `trust` takes a list with what its system knows.
+- Fix: it builds for a board again, without `<vector>`.
 - Known hazard (README): Windows is asked on the loop's thread.
 - For tests: a server's end with the certificate and the manners that a test wants.
 - Known hazard (README): The network outlives a stream by a second.
