@@ -96,10 +96,14 @@ public:
     // expired one of the same name. It is believed for this check only.
     if (trusted_.system() != nullptr &&
         another_authority_may_help(path.error(), *own, now, *name)) {
-      const auto found = trusted_.system()->authority_for(chain, now);
-      if (const auto root = x509::parse_trust_anchor(found))
-        if (check(std::span(&*root, 1)))
-          return own->key;
+      bool good = false;
+      const auto try_it = [&](x509::bytes authority) {
+        if (const auto root = x509::parse_trust_anchor(authority))
+          good = check(std::span(&*root, 1)).has_value();
+      };
+      trusted_.system()->authority_for(chain, now, try_it);
+      if (good)
+        return own->key; // the server's bytes, and none of the authority's
     }
     return refuse(path.error());
   }

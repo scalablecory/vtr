@@ -196,7 +196,11 @@ def test_problems(m, tests, root, stats=None, patch_cases_=None, unwritten=None)
         return []
     stats['test checked'] += 1
     names = [n for n in m['test'].split(',') if n]
-    out = ['"test" %r is not a ctest name in %s' % (n, preset) for n in names
+    unknown = getattr(tests, 'unknown', {}).get(preset, {})
+    guessed = ' (tools/cmake_tests.py does not know %s, and took it for empty in %s: the test ' \
+              'may be registered all the same)' % (
+                  ', '.join(unknown), '; '.join(unknown.values())) if unknown else ''
+    out = ['"test" %r is not a ctest name in %s%s' % (n, preset, guessed) for n in names
            if n not in known]
     if not flt or out:
         stats['filter skipped'] += bool(flt)
@@ -238,11 +242,13 @@ class CtestTables:
 
     def __init__(self, root):
         self.root, self.cache, self.unread = root, {}, []
+        self.unknown = {}  # preset: {variable that its reading did not know: the condition}
 
     def read(self, preset):
         if preset not in self.cache:
             try:
                 it = cmake_tests.interpret(preset, self.root)
+                self.unknown[preset] = it.unknown
                 self.cache[preset] = (cmake_tests.sources_of(it),
                                       cmake_tests.dirs_of(it, self.root),
                                       cmake_tests.wraps_of(it), it.wrapped, it.sources)

@@ -1,0 +1,15 @@
+[
+ {"file": "tools/mutants_build.py", "why": "a mutant that does not build passes", "from": "    return 1 if broken else 0", "to": "    return 0", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/mutants_build.py", "why": "a mutant is blamed for a file that does not build", "from": "            if got == 'invalid' and not m", "to": "            if False and not m", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/mutants_build.py", "why": "an entry that was not compiled is not named", "from": "    for (spec, why), indices in by.items():", "to": "    for (spec, why), indices in ():", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/mutants_build.py", "why": "one that a run has judged is compiled again", "from": "           if verdict not in BUILT and (spec", "to": "           if (spec", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/mutants_build.py", "why": "without namespaces a compiler reads the file, not the mutant", "from": "            elif not m['file'].endswith('.py') and not pool.side:", "to": "            elif False:", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/mutate/compile.py", "why": "a compile that runs goes on after the time is over", "from": "min(COMPILE_LIMIT, self.until - began)", "to": "COMPILE_LIMIT", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/commit_checks.py", "why": "a bad message is told after the checks", "from": "    why = a.message is not None and bad_message(a.message)", "to": "    why = None", "cmd": "python3 tools/tests/test_commit_checks.py"},
+ {"file": "tools/commit_checks.py", "why": "an empty message passes", "from": "    if not lines:\n        return 'is empty'", "to": "    if not lines:\n        return None", "cmd": "python3 tools/tests/test_commit_checks.py"},
+ {"file": "tools/commit_checks.py", "why": "a message without its attribution passes", "from": "lines[-1], re.I):", "to": "lines[-1], re.I) and False:", "cmd": "python3 tools/tests/test_commit_checks.py"},
+ {"file": "tools/mutants_build.py", "why": "the entries that a merge brings are compiled", "from": "    if merge_base.merging(root):", "to": "    if False:", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/lint/added_lines.py", "why": "the lines that a merge brings are the merger's", "from": "    if found and merge_base.merging(root):", "to": "    if False:", "cmd": "python3 tools/tests/test_added_lines.py"},
+ {"file": "tools/commit_checks.py", "why": "the notes of a check that passed are lost", "from": "                          if line.startswith('[note]')), end='')", "to": "                          if False), end='')", "cmd": "python3 tools/tests/test_commit_checks.py"},
+ {"file": "tools/commit_checks.py", "why": "a changed spec's mutants are not compiled", "from": "     lambda f: f.endswith('mutations.json') and not f.startswith('plan/')),", "to": "     lambda f: False),", "cmd": "python3 tools/tests/test_commit_checks.py"}
+]
