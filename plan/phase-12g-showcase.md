@@ -3009,7 +3009,15 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         `host unreachable after 183 s`, the ping `host unreachable after 4 s`, "cut, the
         laptop sending" `host unreachable after 342 s` (the board's address is asked for
         again and nobody answers).
-    - [ ] The three netstack items cost every image, pinging or not
+    - [x] Closed without the change for the RFC behaviour (the lead, 2026-12-25): the
+          failed resolution's report and the discarded reassembly key stay in every
+          image, the rule every stack follows; the alternative, an option, would let an
+          image deviate. The ping branches are the sub-item below.
+      - [ ] The ping branches in `on_icmp_error` and `on_icmp6_error` reach every image
+            though only a pinging one has an echo waiter (strict pay-for-use): measure
+            them apart, then move them behind the echo waiters' hook so a non-pinging
+            image links none of them.
+    - [x] The three netstack items cost every image, pinging or not
           (`footprint.py diff --symbols` against 4905e8748): hello_minimal and
           web_app_uefi on kvm-x86_64 .text +448 (symbols +430: `flush_pending` +321,
           `on_icmp_error` +87, `expire_reassembly` +26, `on_icmp` +14, `on_fragment` -18);
