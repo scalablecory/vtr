@@ -17,7 +17,7 @@
 #include <vtr/contour/enhancer.hpp>
 #include <vtr/wav/file.hpp>
 
-using vtr::contour::enhancer;
+namespace contour = vtr::contour;
 using namespace vtr::audio::literals;
 
 constexpr int rate = 48000, part = 4 * rate; // four seconds of samples
@@ -25,12 +25,11 @@ constexpr int rate = 48000, part = 4 * rate; // four seconds of samples
 // guide: settings
 const struct {
   const char* name;
-  double strength;
-  enhancer setting;
-} parts[]{{"as it is", 0, {}},
-          {"a little", 1, {.bass_db = 3, .treble_db = 2}},
-          {"a lot", 1, {.bass_db = 5.5, .treble_db = 6}},
-          {"a lot, and held", 1, {.bass_db = 5.5, .treble_db = 6, .hold = true}}};
+  contour::enhancer setting;
+} parts[]{{"as it is", {.bass = 0}},
+          {"yellow", contour::yellow},
+          {"orange", contour::orange},
+          {"red", contour::red}};
 // guide: end
 
 std::vector<float> band() {
@@ -54,14 +53,15 @@ std::vector<float> band() {
 int listen_to_the_band() {
   auto sound = band();
   // guide: change
-  vtr::audio::chain contour{vtr::audio::mono(rate), enhancer{}};
-  for (int n = 0; const auto& [name, strength, setting] : parts) {
-    contour.set_strength(strength);
-    if (!contour.set(setting))
+  // Turned down once, for the strongest of them, so that the voices stay equally loud.
+  vtr::audio::chain runs{vtr::audio::mono(rate), vtr::audio::gain(-room(contour::red)),
+                         contour::enhancer{.bass = 0}};
+  for (int n = 0; const auto& [name, setting] : parts) {
+    if (!runs.set(setting))
       return 1;
     const auto now = std::span(sound).subspan(n * part, part);
-    contour.process(now);
-    std::printf("%2d s: %-16s the highest peak is %.2f\n", 4 * n++, name,
+    runs.process(now);
+    std::printf("%2d s: %-9s the highest peak is %.2f\n", 4 * n++, name,
                 std::fabs(std::ranges::max(now, {}, [](float x) { return std::fabs(x); })));
   }
   // guide: end
@@ -96,13 +96,12 @@ int listen_to(const char* path, double from) {
   std::vector<vtr::wav::sound> versions;
   std::vector<vtr::audio::lufs> loud;
   auto all = 0_LUFS; // as loud as the softest version, with no peak above -1 dB
-  for (const auto& [name, strength, setting] : parts) {
+  for (const auto& [name, setting] : parts) {
     auto version = passage(*song, from);
-    if (strength > 0)
-      if (const auto done = vtr::audio::apply(version, setting); !done) {
-        std::printf("%s: %s\n", path, describe(done.error()));
-        return 1;
-      }
+    if (const auto done = vtr::audio::apply(version, setting); !done) {
+      std::printf("%s: %s\n", path, describe(done.error()));
+      return 1;
+    }
     const auto heard = vtr::audio::loudness_of(version);
     if (!heard) {
       std::printf("%s: %s\n", path, describe(heard.error()));
@@ -122,9 +121,8 @@ int listen_to(const char* path, double from) {
     const auto now = vtr::audio::loudness_of(version);
     if (!now)
       return 1;
-    std::printf("%4.1f s: %-16s %6.1f LUFS, turned by %+.1f dB\n",
-                double(file.frames()) / file.rate, parts[n].name, now->value,
-                (all - loud[n]).value);
+    std::printf("%4.1f s: %-9s %6.1f LUFS, turned by %+.1f dB\n", double(file.frames()) / file.rate,
+                parts[n].name, now->value, (all - loud[n]).value);
     file.samples.insert(file.samples.end(), version.samples.begin(), version.samples.end());
     file.samples.resize(file.samples.size() + std::size_t(file.rate / 2) * file.channels);
   }

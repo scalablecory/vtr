@@ -2,21 +2,23 @@
 
 ## Unreleased
 
-- `enhancer`: Contour as one effect in a chain of `audio`, with a listener's two knobs in
-  decibels, the middle as loud as it was, and `hold` (decision 0247 item 20). `range` says
-  how far the knobs go, and `knobs_for` finds `prepare`'s two resistances. The library now
-  depends on `audio`. A turn of its knobs costs about 0.01 ms.
-- `filters_for`: the enhancer's four filters alone, the middle as loud as it was. A
-  chain's `turned<enhancer>()` says how far `hold` has the bass down now, for a display.
-- The guide says what makes it more than a boost, measured beside an ordinary boost and a
-  bass shelf: the top that slides as the knob turns, and the deep notes that come later. It
-  names the patent once, and `hold` as the library's own.
-- `contour_listen` takes a song of yours, and makes its four versions equally loud.
+- `enhancer`: Contour as one effect in a chain of `audio`, with two knobs from 0 to 1 and
+  the middle as loud as it was. `bass` gives the frequency response that was measured on a
+  ZO2 2.3, up to 14.9 dB at 23 Hz; `yellow`, `orange` and `red` are three places of it by
+  name (decision 0260). The library now depends on `audio`.
+- `room(enhancer)`: how much softer a sound has to be first, so that its bass has room.
+- Changed: `prepare` gives three sections, not four, and keeps 1 kHz as loud as it was; it
+  came out 20 dB softer. The two `controls` are the enhancer's knobs: 0 leaves the sound
+  as it is and 1 gives the most, for both. They were resistances, and `treble` worked
+  backwards. Storage for a cascade is three states for each channel. Without arguments it
+  is `yellow`.
+- The guide says what makes it more than a boost, measured beside an ordinary boost: the
+  top that slides as the knob turns, the deep notes, and when they come.
+- `contour_listen` takes a song of yours, and makes its versions equally loud.
 - `describe(error)`: each error in words, for the person who runs the program.
-- `USAGE.md`, the usage guide, with eight examples whose output is tested; they replace the
-  two that only called the API. The README has the common sections; its hazards are
-  titled: the middle comes out 20 dB softer, `treble` works backwards, a boosted bass can
-  exceed full scale, the parts are assumed.
+- `USAGE.md`, the usage guide, with examples whose output is tested; they replace the two
+  that only called the API. The README has the common sections; its hazards are titled: "A
+  boosted bass can exceed full scale", "`strength` is not the bass knob".
 - `dynamics_stage` implements `conflict_with` (the one serial-stage child protocol);
   `conflict_fault` is removed.
 

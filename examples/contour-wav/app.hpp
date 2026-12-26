@@ -40,7 +40,7 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
     return std::unexpected(error::size_overflow);
   vtr::audio_process::basic_cascade<Stage> filter;
   if (const auto r = filter.bind(sections, channels, {work.states, work.scratch}, cfg.strength,
-                                 vtr::fmath::pow(10, cfg.gain_db / 20), stage);
+                                 cfg.gain(), stage);
       !r) {
     render_failure<Stage> f{error::process};
     f.source = origin::filter_bind;

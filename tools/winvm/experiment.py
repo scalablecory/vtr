@@ -375,7 +375,7 @@ class Experiment:
         self._from_base(self.results[f'{form}: alone']['test_mode'])
         self._install('contour-install', infs.CONTOUR, form)
         found = {}
-        for level in (1.0, 0.5):  # with the 5 dB more that Contour has at first
+        for level in (1.0, 0.5):  # with the bass and the room that Contour has at first
             out = self.start('contour-loud', play('bass', level=level))
             found[f'loud bass at volume {level}'] = self.levels(out, BASS)
             found[f'volume {level}'] = (out / 'volume.txt').read_text(errors='replace')[:200]
@@ -384,11 +384,11 @@ class Experiment:
         after = self.start('contour-bass', play('soft-bass'))  # as it was turned, and a restart
         # The knob moves while the tone plays.
         live = self.start('contour-live', step(
-            'turn', tone='soft-bass.wav', commands=['treble 0', 'bass 0']))
+            'turn', tone='soft.wav', commands=['treble 0', 'bass 0']))
         found |= {'said': (knob / 'as-user.txt').read_text(errors='replace')[:1500],
                   'soft bass at first': self.levels(knob, BASS),
                   'soft bass when turned': self.levels(after, BASS),
-                  'turned while it plays': sound.ends(live.parent / 'sound.wav', BASS)}
+                  'turned while it plays': sound.ends(live.parent / 'sound.wav', SOFT)}
         if form != 'card':  # to Windows this card is another one, which needs its own INF
             out = self.start('contour-by-windows', step('wait', seconds=60),
                              play('bass', level=0.5), sound_as='card without volume')

@@ -109,18 +109,19 @@ bool holds(const answer& got, std::string_view text) {
 
 TEST_CASE("contour command: status shows every output, the default one first") {
   desk here{"Speakers", "Headphones"};
-  here.settings(1).save({.bass = -6, .treble = 1.5, .hold = true});
+  here.settings(1).save({.bass = 1, .treble = 0.25});
   here.settings(1).set_strength(0.5);
   here.settings(1).turn_off();
   const answer got = here.say({"status"});
   CHECK_EQ(got.status, 0);
   CHECK_EQ(got.text, std::string("Speakers (the default output)\n"
                                  "  Contour is on, at strength 1\n"
-                                 "  bass 5 dB, treble 4 dB, loud bass is not held back\n"
+                                 "  bass 0.6, treble 0\n"
+                                 "  the rest of the sound is 8.6 dB softer, to make room for that\n"
                                  "  no sound has gone through it since Windows started\n"
                                  "Headphones\n"
                                  "  Contour is off, at strength 0.5\n"
-                                 "  bass -6 dB, treble 1.5 dB, loud bass is held back\n"
+                                 "  bass 1, treble 0.25\n"
                                  "  no sound has gone through it since Windows started\n"));
   // It says "on" of what is set, and beside it whether the engine has run it.
   here.engines[0].start({.rate = 48000, .channels = 2});
@@ -132,14 +133,14 @@ TEST_CASE("contour command: status shows every output, the default one first") {
 TEST_CASE("contour command: without a name, the output is meant that has Contour") {
   desk here{"Speakers", "Headphones"};
   here.only_on = 1;
-  CHECK_EQ(here.say({"bass", "2"}).status, 0);
-  CHECK_EQ(here.settings(1).load().bass, 2.0);
-  CHECK_EQ(here.settings(0).load().bass, 5.0);
+  CHECK_EQ(here.say({"bass", "0.4"}).status, 0);
+  CHECK_EQ(here.settings(1).load().bass, 0.4);
+  CHECK_EQ(here.settings(0).load().bass, 0.6);
   const answer got = here.say({"status"});
   CHECK_EQ(got.status, 0);
   CHECK(holds(got, "Speakers (the default output)\n  as Windows makes it, without Contour\n"));
   CHECK(holds(got, "Headphones\n  Contour is on"));
-  const answer wrong = here.say({"bass", "3", "--output", "Speakers"});
+  const answer wrong = here.say({"bass", "0.3", "--output", "Speakers"});
   CHECK_EQ(wrong.status, 1);
   CHECK(holds(wrong, "Nothing was changed: this effect is not on this output"));
 }
@@ -155,8 +156,9 @@ TEST_CASE("contour command: install tells what it does, asks, and does it on tha
   const answer told{0, here.told};
   CHECK(holds(told, "added to this output of Windows:\n\n  Headphones\n\n"));
   for (const auto word :
-       {"for itself passes it by", "Copy-protected films were not tried", "All sound stops",
-        "close it and open it again", "a new one", "Windows' own effects", "A certificate is made",
+       {"for itself passes it by", "8.6 dB softer, to make room for the bass",
+        "Copy-protected films were not tried", "All sound stops", "close it and open it again",
+        "a new one", "Windows' own effects", "A certificate is made",
         "A second card of the same model gets\n  it too", "its key is\n  deleted",
         "as the maker of any program or driver", "If the power goes", "ends after a day",
         "virtual machine only", "\"contour remove\"", "then restart the computer",
@@ -270,25 +272,27 @@ TEST_CASE("contour command: remove says what is there, and needs no output") {
 TEST_CASE("contour command: each verb changes its own setting, on the default output") {
   desk here{"Speakers", "Headphones"};
   const auto now = [&] { return here.settings(0).load(); };
-  CHECK_EQ(here.say({"bass", "-3.5"}).text,
+  CHECK_EQ(here.say({"bass", "0.8"}).text,
            std::string("Speakers (the default output)\n"
                        "  Contour is on, at strength 1\n"
-                       "  bass -3.5 dB, treble 4 dB, loud bass is not held back\n"
+                       "  bass 0.8, treble 0\n"
+                       "  the rest of the sound is 12.0 dB softer, to make room for that\n"
                        "  no sound has gone through it since Windows started\n"));
-  CHECK(now().bass == -3.5 && now().treble == 4 && !now().hold);
-  CHECK_EQ(here.say({"treble", "+6"}).status, 0);
-  CHECK(now().bass == -3.5 && now().treble == 6 && !now().hold);
-  CHECK_EQ(here.say({"hold", "on"}).status, 0);
-  CHECK(now().bass == -3.5 && now().treble == 6 && now().hold);
-  CHECK_EQ(here.say({"hold", "off"}).status, 0);
-  CHECK(!now().hold);
-  CHECK_EQ(here.say({"strength", "0.25"}).status, 0);
+  CHECK(now().bass == 0.8 && now().treble == 0);
+  CHECK_EQ(here.say({"treble", "+0.5"}).status, 0);
+  CHECK(now().bass == 0.8 && now().treble == 0.5);
+  CHECK_EQ(here.say({"treble", "0"}).status, 0);
+  // Three quarters of the sound as it came, and a quarter of the one that is 12 dB down.
+  CHECK(holds(here.say({"strength", "0.25"}), "  the rest of the sound is 1.8 dB softer"));
   CHECK_EQ(here.settings(0).strength(), 0.25);
+  CHECK(!holds(here.say({"strength", "0"}), "softer"));
+  CHECK_EQ(here.say({"strength", "1"}).status, 0);
+  CHECK(!holds(here.say({"bass", "0"}), "softer"));
   CHECK_EQ(here.say({"off"}).status, 0);
   CHECK(!here.settings(0).is_on());
   CHECK_EQ(here.say({"on"}).status, 0);
   CHECK(here.settings(0).is_on());
-  CHECK_EQ(here.settings(1).load().bass, 5.0);
+  CHECK_EQ(here.settings(1).load().bass, 0.6);
   CHECK_EQ(here.settings(1).strength(), 1.0);
 }
 
@@ -297,19 +301,19 @@ TEST_CASE("contour command: another output is meant by a part of its name") {
   CHECK_EQ(here.say({"--output", "SPEAK", "bass", "1"}).status, 0);
   CHECK_EQ(here.settings(0).load().bass, 1.0);
   // The whole name of one that is a part of another's.
-  CHECK_EQ(here.say({"bass", "2", "--output", "headphones (card)"}).status, 0);
-  CHECK_EQ(here.settings(1).load().bass, 2.0);
-  CHECK_EQ(here.settings(2).load().bass, 5.0);
+  CHECK_EQ(here.say({"bass", "0.4", "--output", "headphones (card)"}).status, 0);
+  CHECK_EQ(here.settings(1).load().bass, 0.4);
+  CHECK_EQ(here.settings(2).load().bass, 0.6);
   const answer one = here.say({"status", "--output", "2"});
   CHECK(holds(one, "Headphones (Card) 2\n") && !holds(one, "Speakers"));
 
   const int before = here.opened;
-  const answer many = here.say({"bass", "3", "--output", "phones"});
+  const answer many = here.say({"bass", "0.3", "--output", "phones"});
   CHECK_EQ(many.status, 1);
   CHECK_EQ(many.text, std::string("\"phones\" may be each of these:\n"
                                   "  Headphones (Card)\n"
                                   "  Headphones (Card) 2\n"));
-  const answer none = here.say({"bass", "3", "--output", "screen"});
+  const answer none = here.say({"bass", "0.3", "--output", "screen"});
   CHECK_EQ(none.status, 1);
   CHECK(holds(none, "No output has \"screen\" in its name. There are:\n"
                     "  Speakers (Card) (the default output)\n"));
@@ -329,7 +333,7 @@ TEST_CASE("contour command: without Contour, status says so and nothing is opene
                                  "    Contour can be added here.\n"));
   for (const auto word : {"on", "off"})
     CHECK_EQ(here.say({word}).status, 1);
-  const answer bass = here.say({"bass", "5"});
+  const answer bass = here.say({"bass", "0.5"});
   CHECK_EQ(bass.status, 1);
   CHECK(holds(bass, "not installed") && holds(bass, "nothing was changed"));
   CHECK_EQ(here.opened, 0);
@@ -380,7 +384,7 @@ TEST_CASE("contour command: with its sound card taken out, Contour is not called
   CHECK_EQ(got.status, 0);
   CHECK_EQ(got.text, here_not + "The sound of these outputs is as Windows makes it:\n"
                                 "  Headphones (the default output)\n");
-  const answer bass = here.say({"bass", "5"});
+  const answer bass = here.say({"bass", "0.5"});
   CHECK_EQ(bass.status, 1);
   CHECK_EQ(bass.text, "Nothing was changed. " + here_not);
   CHECK_EQ(here.opened, 0);
@@ -397,16 +401,15 @@ TEST_CASE("contour command: what is not understood changes nothing and says why"
   refused({"loud"}, "There is no \"loud\" here.");
   refused({"bass"}, "bass wants a number");
   refused({"bass", "--output", "Speakers"}, "bass wants a number");
-  refused({"hold"}, "hold wants on or off");
-  refused({"hold", "yes"}, "\"yes\" is not on or off.");
+  refused({"hold", "on"}, "There is no \"hold\" here.");
   for (const auto word : {"", "much", "5dB", "4,5", "+", "+-5", "--5", "1e999"})
     refused({"bass", word}, "is not a number");
-  refused({"bass", "5.6"}, "bass goes from -11.7 to 5.5.");
-  refused({"bass", "-11.8"}, "bass goes from -11.7 to 5.5.");
-  refused({"treble", "-1"}, "treble goes from 0 to 6.4.");
-  refused({"treble", "nan"}, "treble goes from 0 to 6.4.");
+  refused({"bass", "5"}, "bass goes from 0 to 1.");
+  refused({"bass", "-0.1"}, "bass goes from 0 to 1.");
+  refused({"treble", "1.1"}, "treble goes from 0 to 1.");
+  refused({"treble", "nan"}, "treble goes from 0 to 1.");
   refused({"strength", "1.01"}, "strength goes from 0 to 1.");
-  refused({"bass", "3", "treble", "2"}, "\"treble\" is too much");
+  refused({"bass", "0.3", "treble", "2"}, "\"treble\" is too much");
   refused({"on", "off"}, "\"off\" is too much");
   refused({"on", "--output"}, "--output wants one name");
   refused({"on", "--output", ""}, "--output wants one name");
@@ -423,13 +426,10 @@ TEST_CASE("contour command: what is not understood changes nothing and says why"
 
 TEST_CASE("contour command: the stops themselves are taken") {
   desk here{"Speakers"};
-  for (const auto word : {"-11.7", "5.5"})
-    CHECK_EQ(here.say({"bass", word}).status, 0);
-  for (const auto word : {"0", "6.4"})
-    CHECK_EQ(here.say({"treble", word}).status, 0);
-  for (const auto word : {"0", "1"})
-    CHECK_EQ(here.say({"strength", word}).status, 0);
-  CHECK(here.settings(0).load().bass == 5.5 && here.settings(0).load().treble == 6.4);
+  for (const auto knob : {"bass", "treble", "strength"})
+    for (const auto word : {"0", "1"})
+      CHECK_EQ(here.say({knob, word}).status, 0);
+  CHECK(here.settings(0).load().bass == 1 && here.settings(0).load().treble == 1);
 }
 
 TEST_CASE("contour command: help names every verb and each knob's stops") {
@@ -437,16 +437,17 @@ TEST_CASE("contour command: help names every verb and each knob's stops") {
   const answer got = here.say({});
   CHECK_EQ(got.status, 0);
   CHECK(here.say({"help"}).text == got.text && here.say({"--help"}).text == got.text);
-  for (const auto word :
-       {"install", "remove", "status", "on ", "off", "strength", "hold", "--output NAME", "--yes"})
+  for (const auto word : {"install", "remove", "status", "on ", "off", "strength", "--output NAME",
+                          "--yes", "the rest of the sound gets softer"})
     CHECK(holds(got, word));
   for (const auto& knob : contour_effect::knobs) {
-    CHECK(holds(got, "contour " + std::string(knob.name)));
-    if (knob.name == "hold")
-      continue;
-    char stops[64];
-    std::snprintf(stops, sizeof(stops), "decibels, from %g to %g\n", knob.least, knob.most);
-    CHECK(holds(got, stops));
+    const auto at = got.text.find("contour " + std::string(knob.name));
+    REQUIRE(at != std::string::npos);
+    const auto line = got.text.substr(at, got.text.find('\n', at) - at);
+    char least[32], most[32];
+    std::snprintf(least, sizeof(least), "from %g,", knob.least);
+    std::snprintf(most, sizeof(most), "to %g", knob.most);
+    CHECK(line.find(least) != std::string::npos && line.find(most) != std::string::npos);
   }
 }
 
@@ -463,7 +464,7 @@ TEST_CASE("contour command: a computer that fails is told of in a sentence") {
   CHECK_EQ(got.status, 1);
   CHECK(holds(got, "Nothing was changed: "));
   here.fault = desk::well;
-  CHECK_EQ(here.settings(0).load().bass, 5.0);
+  CHECK_EQ(here.settings(0).load().bass, 0.6);
 }
 
 TEST_CASE("contour command: without an output, or a default one, nothing is guessed") {

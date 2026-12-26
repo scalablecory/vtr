@@ -18,8 +18,6 @@ vtr_example(NAME contour_picture SOURCES examples/contour_picture.cpp DEPS conto
   OUTPUT examples/contour_picture.svg)
 vtr_example(NAME contour_knobs SOURCES examples/contour_knobs.cpp DEPS contour
   OUTPUT examples/contour_knobs.out)
-vtr_example(NAME contour_hold SOURCES examples/contour_hold.cpp DEPS contour
-  OUTPUT examples/contour_hold.out)
 vtr_example(NAME contour_two SOURCES examples/contour_two.cpp DEPS contour
   OUTPUT examples/contour_two.out)
 vtr_example(NAME contour_parts SOURCES examples/contour_parts.cpp DEPS contour

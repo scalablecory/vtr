@@ -73,13 +73,13 @@ An equal-power crossfade would not generally solve correlated-signal phase mixin
 
 The retained [response probe](strength_probe.cpp) reads the actual prepared
 coefficients and evaluates six rates, nine bass/treble pairs and 1,001 frequencies
-per configuration: **54,054** sampled cases. It analytically minimizes the blend
-magnitude over continuous strength for each frequency. Largest sampled dip below
-both endpoints: **0.922869597 dB**, at 192 kHz, 20 Hz, bass 0, treble 1,
-strength 0.99749829. Dry is 0 dB, wet -44.8339125 dB and mixed -45.7567821 dB.
-This occurs in a deep low-frequency cut: it is evidence of the mapping property,
-not evidence of an audible problem or the cause of perceived sterility. The
-finite frequency/control grid is not a worst-case bound.
+per configuration: **48,048** sampled cases below half the rate. It analytically
+minimizes the blend magnitude over continuous strength for each frequency. Largest
+sampled dip below both endpoints: **1.0586071 dB**, at 44.1 kHz, 19,040 Hz, bass 0,
+treble 1, strength 0.498205513. Dry is 0 dB, wet 0.013562946 dB and mixed
+-1.0586071 dB: near half the rate the treble's filter turns the phase and no longer
+lifts. It is evidence of the mapping property, not of an audible problem. The finite
+frequency/control grid is not a worst-case bound.
 
 Reproduce with:
 

@@ -13,8 +13,10 @@ using std::string;
 
 constexpr const char* what_it_does =
     "\n"
-    "- More bass and treble for what programs play there through Windows. A program that\n"
-    "  takes the sound card for itself passes it by. Copy-protected films were not tried.\n"
+    "- More deep bass for what programs play there through Windows. A program that takes\n"
+    "  the sound card for itself passes it by. Copy-protected films were not tried.\n"
+    "- The rest of the sound gets 8.6 dB softer, to make room for the bass: turn up the\n"
+    "  volume. With less bass it is less.\n"
     "- It becomes a part of the sound card's driver. A second card of the same model gets\n"
     "  it too, and there Windows chooses the volume anew.\n"
     "- All sound stops for some seconds. A program that plays then may stay silent until\n"

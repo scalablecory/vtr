@@ -4,9 +4,21 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## contour_test
 
-`tests/test.cpp`, three cases, on GCC, optimized Clang and ASan: the 96-point rate and
-control grid, deterministic preparation and silence, and excited stereo against
-independent mono execution.
+`tests/test.cpp`, 10 cases, on GCC, optimized Clang and ASan.
+
+- The measured curves: `tests/zo2_measured.inc` holds 426 points of six curves of one
+  ZO2 2.3 (`research/projects/smartvektor/zo_trace.py` read them from the published
+  pictures). The steps 2 to 32 are on the knob; the filters are 0.16 dB from them at most,
+  at 44.1, 48, 96 and 192 kHz, against 1 kHz. The points can be replaced by better ones: the
+  test reads whatever the file holds.
+- Samples against `tests/contour_reference.hpp`, which
+  `research/projects/smartvektor/contour_reference.py` writes with 100 digits from the
+  impedances of the circuit and not from the formulas here: six rates, six settings, the
+  first and the last 8 of 6000 samples, 2.2e-11 apart at most.
+- 401 places of the bass knob with 5 of the treble knob at seven rates: each section is
+  stable, and 1 kHz stays where it was. A knob at 0 changes nothing, and just above 0 next to
+  nothing. More of the knob is more at each pitch, in one hill whose top goes down.
+- Stops, refusals, silence, repeated preparation, and stereo against mono.
 
 ## contour_dynamics_test
 
@@ -16,14 +28,12 @@ tests, the serial-stage composition and its typed faults.
 
 ## contour_enhancer_test
 
-`tests/contour_enhancer_test.cpp`, 13 cases. What the guide says of an ordinary boost, a
-bass shelf and the time at which deep notes come is computed from the filters. Tones of 60
-Hz, 1 kHz and the treble's pitch through a chain get the decibels that the knobs say;
-`knobs_for` holds them over both ranges at ten rates; a knob turned up gives more, and
-stands at its stop beyond its range. The enhancer is the four sections of `prepare`, only
-louder, and the formula that finds its knobs is within 1e-8 dB of what those sections do.
-`hold` turns a loud bass down and leaves a soft one and the voice. A knob turned at any
-place of the sound makes no step.
+`tests/contour_enhancer_test.cpp`, 10 cases, on tones through a chain. The three named
+settings; the same samples as the three filters of `prepare`; both knobs at 0, bit for bit;
+`room` against the highest pitch at three rates, and a full-scale tone at the top of `red`
+that ends at full scale. Both knobs turned through 0 and 0.2 while a tone plays: no step
+between two samples is larger than the tone's own. What the guide says of an ordinary boost,
+of half the strength, and of the time at which deep notes come, and the README of the phase.
 
 ## contour_enhancer_fuzz
 
@@ -32,25 +42,21 @@ chain that gets the sound in other pieces.
 
 ## Composition
 
-The WAV composition (`examples/contour-wav`) also compares with six committed 80-digit
-time fixtures. It keeps `prepare`, a cascade and a band of its own.
+The WAV composition (`examples/contour-wav`) uses `prepare`, a cascade and a band of its own:
+its tests compare its coefficients with `prepare`'s, and its samples with a second
+implementation in `long double`.
 
 ## Mutations
 
-`tests/mutations.json` holds the enhancer's. The model's are in the composition's spec
-`examples/contour-wav/mutations.json` (2 entries for it). Run each with `tools/mutate.py
---spec <file>`.
+`tests/mutations.json`. Run it with `tools/mutate.py --spec <file>`.
 
 ## Reports
 
-- `research/projects/smartvektor/wav-example.md`: the FMA, mutation and allocation
-  evidence of the static path.
+- `research/projects/smartvektor-hardware.md`: the measured curves, and the fit.
 - `research/projects/contour/bass-dynamics-implementation.md`: the dynamic path's
   profile, artifact, fuzz and mutation evidence.
 - `research/projects/contour/api-follow-through.md`: independent relief timing, live
-  target ramps, reusable serial composition, typed diagnostics, compatibility checks and
-  the final validation.
+  target ramps, reusable serial composition, typed diagnostics and compatibility checks.
 - `research/projects/contour/artifact-validation.md`: calibrated whole-chain
   measurements, the tracking bypass, caller-backed structural transitions and metering,
-  and the alias, onset and headroom limits. These measurements do not establish the
-  owner's preferred texture.
+  and the alias, onset and headroom limits.

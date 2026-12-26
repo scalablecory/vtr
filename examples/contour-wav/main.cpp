@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   const auto channels = reader->info().channels;
-  const auto count = config->bands.size() + 4;
+  const auto count = config->bands.size() + wav_app::own_sections;
   auto co = allocate<vtr::signal_filter::section_coefficients>(count);
   auto size = vtr::audio_process::requirements(channels, count);
   if (!co || !size) {
@@ -268,9 +268,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "could not remove incomplete output: %s\n", argv[2]);
     return 1;
   }
-  std::fprintf(stderr,
-               "Wrote %u Hz, %u channels; hypothetical patent model, uncalibrated ZO response\n",
-               reader->info().sample_rate, channels);
+  std::fprintf(stderr, "Wrote %u Hz, %u channels\n", reader->info().sample_rate, channels);
   if (report_meter)
     for (std::size_t channel = 0; channel < channels; ++channel) {
       const auto reading = meter.read(channel);

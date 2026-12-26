@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <optional>
 #include <vtr/audio_effect/running.hpp>
@@ -16,7 +17,7 @@ using std::string;
 using std::string_view;
 
 constexpr string_view help =
-    "contour: more bass and treble for what programs play through an output of Windows\n"
+    "contour: more deep bass for what programs play through an output of Windows\n"
     "\n"
     "  contour install        adds it to an output; it tells what that does, and asks\n"
     "  contour remove         takes all of it away again\n"
@@ -24,10 +25,12 @@ constexpr string_view help =
     "  contour status         what is set, on every output; before it is installed, which\n"
     "                         outputs can have it. It changes nothing\n"
     "  contour on             or off\n"
+    "  contour bass 0.8       from 0, nothing, to 1, all there is\n"
+    "  contour treble 0.5     from 0, nothing, to 1\n"
     "  contour strength 0.5   from 0, the sound as it came, to 1\n"
-    "  contour bass 5         decibels, from -11.7 to 5.5\n"
-    "  contour treble 4       decibels, from 0 to 6.4\n"
-    "  contour hold on        hold back loud bass, or off\n"
+    "\n"
+    "More bass needs room: the rest of the sound gets softer by as much as the bass goes up,\n"
+    "and \"status\" says how much. Turn up the volume for it.\n"
     "\n"
     "  --output NAME          for \"install\", another output than the default one: a part of\n"
     "                         its name will do\n"
@@ -35,11 +38,11 @@ constexpr string_view help =
     "\n"
     "Contour is on one output at a time. Until it is installed, there is nothing to set.\n";
 
-enum class what { help, status, bass, treble, hold, strength, on, off, install, remove };
+enum class what { help, status, bass, treble, strength, on, off, install, remove };
 struct verb {
   string_view name;
   what does;
-  enum { nothing, number, onoff } takes = nothing;
+  enum { nothing, number } takes = nothing;
   double least = 0, most = 1;
 };
 constexpr double least_of(string_view knob) {
@@ -55,7 +58,6 @@ constexpr verb verbs[]{
     {"strength", what::strength, verb::number, 0, 1},
     {"bass", what::bass, verb::number, least_of("bass"), most_of("bass")},
     {"treble", what::treble, verb::number, least_of("treble"), most_of("treble")},
-    {"hold", what::hold, verb::onoff},
     {"install", what::install},
     {"remove", what::remove},
     {"help", what::help},
@@ -65,7 +67,7 @@ constexpr verb verbs[]{
 
 struct request {
   what does = what::help;
-  double number = 0; // or 0 and 1, for off and on
+  double number = 0;
   std::optional<string_view> output;
   // Windows' own name of the output, which this program gives to itself (contour_install.cpp).
   std::optional<string_view> output_id;
@@ -84,12 +86,6 @@ answer unclear(const string& why) { return {2, why + "\n\"contour help\" shows w
 
 // Reads the word behind a verb into `to.number`, or says what is wrong with it.
 std::optional<answer> read_value(const verb& of, string_view word, request& to) {
-  if (of.takes == verb::onoff) {
-    if (word != "on" && word != "off")
-      return unclear(quoted(word) + " is not on or off.");
-    to.number = word == "on";
-    return std::nullopt;
-  }
   const bool plus = word.starts_with('+') && !word.starts_with("+-");
   const string_view digits = plus ? word.substr(1) : word;
   const auto [end, failed] =
@@ -124,8 +120,7 @@ std::optional<answer> read(std::span<const string_view> words, request& to) {
     if (found->takes == verb::nothing)
       continue;
     if (i + 1 == words.size() || words[i + 1] == "--output")
-      return unclear(string(found->name) + " wants " +
-                     (found->takes == verb::number ? "a number" : "on or off") + " behind it.");
+      return unclear(string(found->name) + " wants a number behind it.");
     if (auto wrong = read_value(*found, words[++i], to))
       return wrong;
   }
@@ -175,6 +170,15 @@ std::optional<answer> choose(const std::vector<fx::output>& all, string_view par
   return answer{1, say};
 }
 
+// How much softer the voices are than without Contour, in decibels. `strength` mixes the sound
+// as it came with the one that is turned down.
+string softer_by(const contour_effect& now, double strength) {
+  const double left = 1 - strength + strength * (-now.room()).factor();
+  char room[32];
+  const int count = std::snprintf(room, sizeof(room), "%.1f", std::fabs(20 * std::log10(left)));
+  return {room, static_cast<std::size_t>(count)};
+}
+
 // What is set on an output, or why it cannot be told.
 answer status_of(const fx::output& of, computer& on) {
   string say = name_of(of) + "\n";
@@ -184,8 +188,9 @@ answer status_of(const fx::output& of, computer& on) {
     const double strength = settings.strength();
     say += string("  Contour is ") + (settings.is_on() ? "on" : "off") + ", at strength " +
            text(strength) + "\n";
-    say += "  bass " + text(now.bass) + " dB, treble " + text(now.treble) + " dB, loud bass " +
-           (now.hold ? "is held back" : "is not held back") + "\n";
+    say += "  bass " + text(now.bass) + ", treble " + text(now.treble) + "\n";
+    if (const string softer = softer_by(now, strength); settings.is_on() && softer != "0.0")
+      say += "  the rest of the sound is " + softer + " dB softer, to make room for that\n";
     if (!settings.has_played())
       say += "  no sound has gone through it since Windows started\n";
     // Asked of the effect itself, so that no limit is written down twice.
@@ -229,9 +234,6 @@ void change(const request& to, fx::settings<contour_effect>& settings) {
     break;
   case what::treble:
     now.treble = to.number;
-    break;
-  case what::hold:
-    now.hold = to.number != 0;
     break;
   case what::help:
   case what::status:

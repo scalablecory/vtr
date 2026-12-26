@@ -1,14 +1,14 @@
 contour_listen:
-   0 s: as it is         the highest peak is 0.50
-   4 s: a little         the highest peak is 0.66
-   8 s: a lot            the highest peak is 0.71
-  12 s: a lot, and held  the highest peak is 0.66
+   0 s: as it is  the highest peak is 0.09
+   4 s: yellow    the highest peak is 0.13
+   8 s: orange    the highest peak is 0.15
+  12 s: red       the highest peak is 0.17
   contour.wav has 3072058 bytes
 contour_listen song.wav 4:
-   0.0 s: as it is           -9.7 LUFS, turned by -2.4 dB
-  10.5 s: a little           -9.7 LUFS, turned by -4.7 dB
-  21.0 s: a lot              -9.7 LUFS, turned by -6.8 dB
-  31.5 s: a lot, and held    -9.7 LUFS, turned by -2.1 dB
+   0.0 s: as it is    -7.4 LUFS, turned by -0.1 dB
+  10.5 s: yellow      -7.4 LUFS, turned by -7.0 dB
+  21.0 s: orange      -7.4 LUFS, turned by -9.3 dB
+  31.5 s: red         -7.4 LUFS, turned by -10.7 dB
   contour.wav has 14817658 bytes
 contour_listen song.wav 60:
   song.wav: the sound is too quiet or too short to have a loudness
