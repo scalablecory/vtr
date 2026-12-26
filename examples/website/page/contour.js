@@ -162,9 +162,9 @@ async function go() {
   await context.resume();
   await audio.play().catch(() => {}); // it was paused again at once
 }
-// Plays the demo song once it is there and its level is known, so that the level stays.
+// Plays the demo song once there is a player for it, which was told its level first.
 function start() {
-  if (!starts || !sound || level().room === undefined) return;
+  if (!starts) return;
   starts = false;
   go();
 }
@@ -268,7 +268,6 @@ function leaves(room) {
   $("quieter").hidden = rooms[0] === 0;
   $("softer").hidden = rooms.at(-1) === rooms[0]; // what the treble needs beyond that
   sound?.node.port.postMessage(level());
-  start();
 }
 function looked() {
   for (const each of looking) each.terminate();
