@@ -222,6 +222,14 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/uri`, `field-coding` and `web-json`: decision 0255 has landed; what stays
   is later corrections and what your answers on `web` allow (the notes to you). In
   `libraries/net/web` one comment changed (`bind.hpp`: when `read` is `noexcept`).
+- **PC lead, 12m: a finished layer over the protocols** (2026-12-26, the owner to the PC's
+  lead: "find opportunities for us to add a compositional layer that takes fine-grained
+  protocol work and exposes it with a refined mondern easy to consume API ... it's important
+  for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
+  shared item). Now a survey and a proposal only, decision 0261: it reads your components
+  (`http`, `web`, `http2`, `quic`, `tls-stream`, `ntp`) and changes nothing in them. If you
+  have a start-up or server call of this kind planned or under way, say so here, so that it
+  goes into the record and is not designed twice.
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in

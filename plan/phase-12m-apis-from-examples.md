@@ -37,6 +37,22 @@ stack) go together.
 
 ## Items
 
+- [ ] Shared: a finished layer over the protocols, and a user for each layer. The owner
+      (2026-12-26): "i think the DNS API we have is really nice. while looking at usage
+      examples, find opportunities for us to add a compositional layer that takes
+      fine-grained protocol work and exposes it with a refined mondern easy to consume API.
+      the underlying layers also need to look beautiful, but they may then have a different
+      target consumer. it's important for each library to understand its user."
+      Claude's reading: what `dns` does (messages without I/O, `dns::resolver` for who brings
+      the servers and memory, `system_resolver` and `net::resolver` finished, all called
+      alike) is the pattern to find elsewhere.
+  - [ ] The survey: every guide and example of the protocol, storage and security
+        libraries read for what a program joins by hand; the opportunities, each with its
+        target program, its user, the layers under it and what is missing; and who the user
+        of each existing layer is. Decision 0261, a proposal.
+  - [ ] The items that the survey finds, added here in the order it gives.
+  - [ ] The rubric of 12l judges a component by its own user: a fine-grained layer is not an
+        "informed demo" because a newcomer's first program is long there.
 - [ ] One item per component 12l grades "informed demo", added by 12l's batch, holding
       its friction list (each friction the example line that shows it and the rubric
       point it breaks) and the target example's path.
