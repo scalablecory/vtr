@@ -618,8 +618,12 @@ PC was changed.
   next time; it ends by itself after a day. To give Contour to others properly still takes
   Microsoft's signature, and that costs a company's certificate and an account there. That
   is your decision, and it can wait.
-- **Windows treats the output as a new one** when Contour comes and when it goes. Its
-  volume is set back. Other settings of it may be lost.
+- **All sound stops for some seconds** when Contour comes and when it goes. A program that
+  plays then may stay silent until you close it and open it again.
+- **Windows treats the output as a new one** each time. Its volume is set back. Other
+  settings of it may be lost.
+- It played for an hour in the virtual machine without a change. Sleep was not tried, and
+  neither was a real sound card.
 - Windows' own sound effects for that output are off while Contour is there. Those of your
   sound card's maker go on, or Contour refuses that output and says so.
 - Sound that is already as loud as it can be gets no more bass: Windows takes it away
@@ -724,7 +728,39 @@ output that is not taken, and shows as off.
 | the object, in a page of its own | 280 bytes | 280 bytes |
 | the DLL | 234,496 bytes | 229,888 bytes |
 
-**Only designed:** the program that installs and removes.
+### The installer in Windows
+
+`contour.exe` on 2026-12-25, in the machine of the experiment below, by the parts of
+`tools/winvm/installer.py`. Contour lifts the 60 Hz tone by 5.0 dB. "Clean" means: no
+file, folder, package, device, certificate, key, journal or entry of ours, and the tone as
+before.
+
+| tried | what was found |
+|---|---|
+| installed and removed | +5.0 dB at 60 Hz, 0.0 at 1 kHz; the volume at -10.42 dB before, with it and after; clean. In the registry 8 places differ from before: two empty keys of the effect, the empty list of publishers' certificates, four values and a date of Windows' own |
+| stopped at each step: 10 of the installation, 8 of the removal | removed from there, clean |
+| the power cut after the steps "effect", "card" and "volume" | the journal is there after the start, and `remove` cleans |
+| the card restarted, removed and found again, its driver installed again | +5.0 dB each time |
+| the card taken out | put back: +5.0 dB. Removed while it is out: clean when it is back |
+| two cards; two of one model; a card without a volume of its own; a card with a microphone | clean. Of two cards only the chosen one has it; of two alike both have it, and only the chosen one's volume is set back |
+| beside a maker's effect | as the table of item 19 says |
+| by a user without rights | permission refused: nothing changed. Given: installed, and removed by the entry under "Installed apps" |
+| planted: 3,434 DLLs with the names of Windows' own, a profiler, modules, a profile | none was used. A control program and a PowerShell without our care did load them, with an administrator's rights |
+| installed, off, on and removed while a tone plays | -12, -7, -12, -7, -12 dB, by a new player after the installation and the removal |
+| one hour | the recording has 60 minutes at -7.0 dB without a gap. The engine's process held 7.4 MB after 4 minutes and after 58. Then Windows, whose trial had ended, switched itself off, before the last look at what is there |
+
+**Three faults that only this could find:**
+
+- `ntasn1.dll`, laid beside `contour.exe`, ran with an administrator's rights: a DLL that
+  the program is linked with loads it before the first line runs. Hence the late loading.
+- With a sound playing, the installation failed, and so did each later try until a
+  restart. Hence the pause of the audio service.
+- A program that plays during a removal gets no sound from Windows afterwards, until it is
+  closed and opened again. A new one plays at once. The questions say so.
+
+**Not tried:** a real sound card; an HDMI output whose screen sleeps, but as a card that
+is taken out; sleep, which this machine does not have; a power cut while the certificate
+is trusted; Windows other than build 26300; and nobody has listened.
 
 ### The experiment in Windows
 

@@ -153,10 +153,11 @@ TEST_CASE("contour command: install tells what it does, asks, and does it on tha
   CHECK_EQ(here.asked, 1);
   const answer told{0, here.told};
   CHECK(holds(told, "added to this output of Windows:\n\n  Headphones\n\n"));
-  for (const auto word : {"for itself passes it by", "Copy-protected films were not tried",
-                          "All sound stops", "started again", "a new one", "Windows' own effects",
-                          "A certificate is made", "virtual machine only", "\"contour remove\"",
-                          "then restart the computer", "Install Contour? [y/N] "})
+  for (const auto word :
+       {"for itself passes it by", "Copy-protected films were not tried", "All sound stops",
+        "close it and open it again", "a new one", "Windows' own effects", "A certificate is made",
+        "virtual machine only", "\"contour remove\"", "then restart the computer",
+        "Install Contour? [y/N] "})
     CHECK(holds(told, word));
   CHECK(!holds(told, "permission"));
   CHECK(!holds(told, "stay on beside it"));
@@ -257,8 +258,9 @@ TEST_CASE("contour command: remove says what is there, and needs no output") {
   got = here.say({"remove"});
   CHECK_EQ(got.text, std::string("Contour is removed.\n"));
   CHECK(here.done == std::vector<std::string>{"remove"});
-  for (const auto word : {"its settings and its program", "All sound stops", "a new one once more",
-                          "Windows' own effects", "Remove Contour? [y/N] "})
+  for (const auto word :
+       {"its settings and its program", "All sound stops", "close it and open it again",
+        "a new one once\nmore", "Windows' own\neffects", "Remove Contour? [y/N] "})
     CHECK(here.told.find(word) != std::string::npos);
 }
 

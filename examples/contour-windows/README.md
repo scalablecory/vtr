@@ -29,9 +29,9 @@ card or a USB device, not of Bluetooth.
 
 1. **Install it.** Type `contour install` where `contour.exe` is. It tells you what it
    will do, asks, and then Windows asks for an administrator's permission. It takes about
-   ten seconds. All sound stops for some of them, and what plays then may have to be
-   started again. `contour install --output headphones` is for another output than the
-   default one: a part of its name will do.
+   ten seconds. All sound stops for some of them, and a program that plays then may stay
+   silent until you close it and open it again. `contour install --output headphones` is
+   for another output than the default one: a part of its name will do.
 2. **See what is set.** The program is now in `C:\Program Files\Contour`. Type there:
 
    ```text

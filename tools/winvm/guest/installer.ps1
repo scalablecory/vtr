@@ -106,20 +106,29 @@ function Do-card_again($step) {
 # A line that the host waits for, to do something with the machine.
 function Do-say($step) { Say $step.words }
 
-# A tone over and over, and commands meanwhile. Behind an installation and a removal the player
-# begins again: its sound ended with the output that it had.
+# A program that plays a tone over and over, until it is stopped.
+function Player($tone) {
+  $plays = "`$it = New-Object System.Media.SoundPlayer '$Stick\tones\$tone'; " +
+    '$it.Load(); $it.PlayLooping(); Start-Sleep 600'
+  Start-Process powershell.exe @('-NoProfile', '-Command', "`"$plays`"") -PassThru `
+    -WindowStyle Hidden
+}
+# A tone, and commands meanwhile. Behind an installation and a removal another program plays: one
+# that played during a removal gets no sound from Windows any more, until it is started again.
 function Do-while_it_plays($step) {
   Copy-programs
-  $player = New-Object System.Media.SoundPlayer "$Stick\tones\$($step.tone)"
-  $player.Load()
-  $player.PlayLooping()
-  Start-Sleep 5
+  $player = Player $step.tone
+  Start-Sleep 8
   foreach ($words in $step.commands) {
     Say-of 'contour.exe' $words
-    if ($words -match '^(install|remove)') { $player.Stop(); $player.PlayLooping() }
+    if ($words -match '^(install|remove)') {
+      Stop-Process $player
+      $player = Player $step.tone
+      Start-Sleep 3
+    }
     Start-Sleep 6
   }
-  $player.Stop()
+  Stop-Process $player
 }
 
 function Engine {

@@ -137,9 +137,9 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 
 ## Known hazards
 
-- **Little was seen in Windows' engine.** One build of Windows 11 (26300), one emulated
-  sound card, tones of some seconds, and nothing for hours. Other Windows, other cards,
-  sleep and a change of the format are not tried.
+- **Little was seen in Windows' engine.** One build of Windows 11 (26300), emulated sound
+  cards, tones, and one hour of sound at most. Other Windows, real cards, sleep and a
+  change of the format are not tried.
 - **The knobs need keys that the installation makes.** Windows opens a store only if the
   INF file has declared one for the effect (`FX\0\{id}` with `Default`, `User` and
   `Volatile`), as `installation` does. Without it `settings` throws `elsewhere`, and the
@@ -150,7 +150,8 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
   until `install` or `remove` runs next, or until its end, a day after it was made. Its
   key was gone before the trust began.
 - **An installation is for a model of sound card.** A second card of the same model gets
-  the effect too. Bluetooth and virtual outputs are refused.
+  the effect too, and its volume is not set back: Windows gives it one of its own.
+  Bluetooth and virtual outputs are refused.
 - **The program that installs may run from a folder that others can write to.**
   `installation` reads nothing from there and nothing that the environment names. But
   Windows loads DLLs from beside a program before its first line runs: one that takes
@@ -160,7 +161,8 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
   program can know whether it was itself exchanged before Windows asked for the rights.
 - **All sound stops while the card begins anew.** Windows' audio service is stopped for
   it, for about two seconds, since a card that plays cannot begin anew without a restart
-  of the computer. What played may have to be started again. If the installing program is
+  of the computer. A program that played may stay silent until it is closed and opened
+  again; a new one plays at once. If the installing program is
   killed in these seconds, sound is back after `install`, `remove` or the next start.
 - **Windows may refuse to lock the memory.** At first a process may lock less than the size of
   this DLL, so the effect raises the smallest working set of the engine's process, and leaves

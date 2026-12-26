@@ -300,9 +300,9 @@ the owner.
             declare the store (decision 0254 item 11).
       - [x] The command-line program, `contour.exe`: `status`, the knobs, strength, on and
             off, for an output by its name. It installs nothing.
-      - [ ] `contour install` and `contour remove` (decision 0254 items 17 and 18), for the
-            card of one output. The experiment has shown the form of the files and what a
-            removal must clean up.
+      - [ ] `contour install` and `contour remove` (decision 0254 items 17 to 19), for the
+            card of one output: built, and tried in the virtual machine (0254, "The
+            installer in Windows"). Partial: the gaps below.
             - [x] A maker's effect that its driver names alone, without a list: a stream or a
                   mode effect is heard beside ours; an endpoint effect hides ours, and one
                   named only in the way of Windows Vista falls silent, so both are refused.
@@ -313,9 +313,22 @@ the owner.
                   lead: the signed driver package stays, and no entries written past it. That
                   would need no certificate, but Microsoft documents no such way, and an
                   update of the card's driver would drop it.
-            - [ ] The removal works after an installation that stopped at any step, after an
-                  update of the card's driver, and with the card unplugged.
+            - [x] The removal works after an installation that stopped at any step, after
+                  the card's driver was installed again, and with the card unplugged.
+            - [x] No program without rights decides what runs with an administrator's: a
+                  DLL beside `contour.exe` did at first. It installs while a sound plays,
+                  too.
             - [ ] The two empty keys of the effect that stay under the output.
+            - [ ] `audio_service.cpp`, the pause of Windows' audio service, has no test
+                  but those in the virtual machine, and no mutation.
+            - [ ] No test sees whether `vtr_carries_effect` still keeps the compiler cache
+                  away: with an old DLL in the cache `contour_program_test` fails, without
+                  one it passes either way.
+            - [ ] A second card of the same model gets the effect too, and its volume is
+                  not set back.
+            - [ ] Not tried: a real card, sleep (the virtual machine has none), an HDMI
+                  output whose screen sleeps, a power cut while the certificate is
+                  trusted.
       - [x] The limiter: none of ours. Windows takes away what is over full scale, and a
             steady tone stays clean (decision 0254 item 10).
       - [ ] How Windows' limiter treats music with loud bass, by listening.
@@ -337,11 +350,13 @@ the owner.
       - [x] By the scripts of `tools/winvm/`: installed, recorded, removed, and the sound and
             Windows' own effects as before. The output is another one to Windows afterwards,
             and two empty keys and an empty list of certificates stay.
-      - [ ] Turned off while it plays there, and all of it by the program that installs.
+      - [x] Turned off while it plays there, all of it by the program that installs, and
+            an hour of sound: the level stayed the same, and so did the engine's memory.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
       - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
       - [x] The listener's as a draft, in the README of `examples/contour-windows`.
-      - [ ] The listener's, true: with the program that installs, and tried in Windows.
+      - [x] The listener's, true: with the program that installs, and tried in the virtual
+            machine.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights and a certificate of ours that the whole PC then trusts, and is only for

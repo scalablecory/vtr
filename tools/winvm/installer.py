@@ -375,7 +375,8 @@ def hour(its):
     """An hour of sound through Contour: its level in each minute, and the engine's memory."""
     its.vm.restore('base')
     wrong = refused(its.start('hour-install', contour(INSTALL), step('longer')))
-    out = its.start('hour', step('play_long', tone='soft-bass.wav', minutes=60), contour(STATUS),
+    # 55 minutes: a Windows whose trial has ended switches itself off after an hour.
+    out = its.start('hour', step('play_long', tone='soft-bass.wav', minutes=55), contour(STATUS),
                     REMAINS, within=80 * 60)
     recording = out.parent / 'sound.wav'
     course = sound.course(recording, BASS, every=10.0)

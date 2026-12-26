@@ -148,12 +148,13 @@ built last.
 - **Before you hand the program out**, have it load its DLLs from Windows' own folder
   only. Else another program can lay one beside it, which then runs with an
   administrator's rights. The README's hazards say how.
-- **Tell your listeners first.** All sound stops for some seconds, and what plays then may
-  have to be started again. To Windows the output is a new one afterwards: `install` sets
-  its volume back, and other settings of it may be lost. Windows wants the package signed,
-  so a certificate is made on the computer, trusted for some seconds, and deleted.
-  `contour.exe` in the repository's `examples/contour-windows` says all this, asks, and
-  gets the administrator's rights itself.
+- **Tell your listeners first.** All sound stops for some seconds, and a program that
+  plays then may stay silent until it is closed and opened again. To Windows the output is
+  a new one afterwards: `install` sets its volume back, and other settings of it may be
+  lost. Windows wants the package signed, so a certificate is made on the computer,
+  trusted for some seconds, and deleted. `contour.exe` in the repository's
+  `examples/contour-windows` says all this, asks, and gets the administrator's rights
+  itself.
 - **One effect is on one output at a time**, of a sound card or a USB device.
   `look(output)` says whether it would be refused, and changes nothing.
 
