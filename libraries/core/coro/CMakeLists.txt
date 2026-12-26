@@ -5,14 +5,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # async_frame.cpp: the boundary every promise's unhandled_exception calls
 # (vtr_coro_keep_exception, async_frame.hpp), out of line so throw-trace's capture wraps it.
 # callback.cpp: the table behind vtr::callback, which only a program that uses it links.
-# start_in.cpp: what vtr::start_in keeps, which only a program that calls it links.
 vtr_library(NAME coro KIND portable DEPS core allocators
-  SOURCES src/async_frame.cpp src/callback.cpp src/start_in.cpp)
+  SOURCES src/async_frame.cpp src/callback.cpp)
 vtr_test(NAME coro_test SOURCES tests/coro_test.cpp DEPS coro)
 vtr_test(NAME coro_when_all_results_test SOURCES tests/coro_when_all_results_test.cpp DEPS coro)
 vtr_test(NAME coro_callback_test SOURCES tests/coro_callback_test.cpp DEPS coro)
 vtr_test(NAME coro_start_test SOURCES tests/coro_start_test.cpp DEPS coro)
-vtr_test(NAME coro_start_in_test SOURCES tests/coro_start_in_test.cpp DEPS coro REFUSES_NTH)
 vtr_test(NAME coro_lifetime_test SOURCES tests/coro_lifetime_test.cpp DEPS coro)
 vtr_test(NAME coro_exception_test SOURCES tests/coro_exception_test.cpp DEPS coro)
 vtr_test(NAME coro_elide_test SOURCES tests/coro_elide_test.cpp DEPS coro)
@@ -67,8 +65,6 @@ vtr_example(NAME coro_memory SOURCES examples/coro_memory.cpp DEPS coro
   OUTPUT examples/coro_memory.out)
 vtr_example(NAME coro_errors SOURCES examples/coro_errors.cpp examples/event_loop.hpp DEPS coro
   OUTPUT examples/coro_errors.out)
-vtr_example(NAME coro_give_up SOURCES examples/coro_give_up.cpp examples/event_loop.hpp DEPS coro
-  OUTPUT examples/coro_give_up.out)
 vtr_example(NAME coro_page_test SOURCES examples/coro_page_test.cpp DEPS coro
   OUTPUT examples/coro_page_test.out)
 vtr_example(NAME coro_refusals SOURCES examples/coro_refusals.cpp DEPS coro

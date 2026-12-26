@@ -315,10 +315,8 @@ Each batch of 12l appends its components' items under its own heading below.
       give up. For: a program that has an event loop, whose answers come as callbacks.
       Target example: examples/coro_errors.cpp. The earlier target is what the guide's own
       programs do now: `coro_example.cpp`, `coro_memory.cpp` and this one.
-      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
-        breaks 1: wanted a start that returns an owner,
-        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
-        goes.
+      - `page.handle().resume();` breaks 1: the start of a task that stays in its variable
+        is spelled with a raw handle.
       - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
         task throws goes to the one handler.
       - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
@@ -331,30 +329,27 @@ Each batch of 12l appends its components' items under its own heading below.
         (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
         is called, and a hidden "current" allocator would be a load for every coroutine of
         every program.
-  - [ ] A started task that its owner can give up. What was tried first is given up
-        (2026-12-26): `vtr::start_owned(task)` for any `vtr::task` that waits for
-        callbacks alone, which found out by a walk over the task's frames, and a count,
-        whether all its waits can be let go. A fresh reader broke it with programs. A task
-        that another one awaits by reference outlives the owner, and a later answer jumps
-        into a freed frame; two errors can cancel in the count. An owner with static
-        lifetime panics at a normal exit, since the table of callbacks goes first. A
-        destructor that answers a sibling, or a move assignment from within one, breaks
-        the giving up. A wait begun through `open_scope` is not seen, a task with an
-        over-aligned result is refused wrongly, and each answer looks through the thread's
-        past peak of callbacks (98 us after 10,000). No coroutine type of its own either:
-        once an await takes its task (below), a `vtr::task` that waits for callbacks is
-        given up by destroying it, so a second type would only forbid what already works.
-        Two programs, a shop's page and a lamp that fades, were written with `vtr::task`
-        as the owner, and need nothing else but a start.
-    - [x] That start, `vtr::start_in(showing_, show(product), report)`, for tasks that
-          wait for `vtr::callback`s (`coro_start_in_test`). A page may open the next one
-          from inside its own run or its failure handler: it goes on until its next wait
-          and is destroyed then. When a task is given up, the callbacks that the thread
-          waits for have to account for all of it, each part of a join by its share; one
-          that waits for anything else is a panic by name, not a freed frame. hello_web
-          and hello_minimal are the same to the byte by it, and a program that uses
-          `callback` without it runs no instruction more: one load of a global pointer, on
-          Windows too. Both programs are in coro's guide (`coro_give_up.cpp`).
+  - [x] A started task that its owner can give up, without a new function (2026-12-26):
+        the owner keeps a `vtr::task`, starts it with `handle().resume()`, and gives it up
+        by assigning to it or by going. Each awaiter answers for itself: it lets go, or
+        panics by name. A page that is followed by another one returns which, and the one
+        who owns the pages loops, so the frame that runs has ended before the next begins.
+        Both programs are in coro's guide: a shop's pages and a lamp that fades
+        (`coro_give_up.cpp`).
+    - [x] Closed without the change: a call that gives up any task, also from inside its
+          own run. It was built twice, and a fresh reader broke each with programs.
+          `vtr::start_owned(task)` walked the task's frames and counted whether all its
+          waits were callbacks. A task that another one awaited by reference outlived the
+          owner, two errors cancelled in the count, a wait through `open_scope` was not
+          seen, and each answer looked through the thread's past peak of callbacks (98 us
+          after 10,000). `vtr::start_in(variable, task)` counted from the table of
+          callbacks and marked what ran. A run whose frame got the address of one that had
+          ended went on after its owner, a part of a `when_all` that destroyed the owner
+          left its sibling to run in freed memory, a coroutine that waited for two
+          callbacks counted twice, and correct programs panicked from 25 joins within one
+          another on. The one cause: whether a task may go was worked out from outside, by
+          a count, where only each awaiter knows it. Nobody had asked for it by name. It
+          is worth another look with a program that cannot return its next step.
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of

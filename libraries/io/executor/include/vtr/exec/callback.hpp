@@ -33,10 +33,9 @@ class [[nodiscard]] callback_awaiter : vtr::detail::callback_wait<T, Undo>,
 public:
   template <class Begin>
   callback_awaiter(executor& ex, io::cancel_token stop, Begin& begin)
-      : vtr::detail::callback_wait<T, Undo>(&go_on), ex_(&ex), stop_(stop) {
-    if (stop.requested())
-      this->waiter = std::noop_coroutine();
-    else
+      : vtr::detail::callback_wait<T, Undo>(&go_on), ex_(&ex), stop_(stop),
+        stopped_(stop.requested()) {
+    if (!stopped_)
       this->ask(begin);
   }
   callback_awaiter(const callback_awaiter&) = delete;
@@ -44,11 +43,11 @@ public:
   ~callback_awaiter() { ex_->unpost(node_); } // destroyed after the answer, before it ran
 
   bool await_ready() noexcept {
-    if (stopped() || this->here())
+    if (stopped_ || this->here())
       return true;
     if (stop_.requested()) // `begin` itself asked for it
-      stop_now();
-    return stopped();
+      stopped_ = this->give_up();
+    return stopped_;
   }
   void await_suspend(std::coroutine_handle<> waiter) noexcept {
     node_.handle = waiter;
@@ -56,7 +55,7 @@ public:
   }
   // Throws: what `done.fail` was given, or what making the T threw.
   io::result<T> await_resume() {
-    if (stopped())
+    if (stopped_)
       return std::unexpected(io::error::canceled);
     if constexpr (std::is_void_v<T>) {
       this->take();
@@ -67,14 +66,7 @@ public:
   }
 
 private:
-  // Whether the stop came first. It is kept in the word of the wait's front that
-  // vtr::callback has for its waiter, which here is in node_.
-  [[nodiscard]] bool stopped() const noexcept { return static_cast<bool>(this->waiter); }
-  void stop_now() noexcept {
-    if (this->give_up())
-      this->waiter = std::noop_coroutine();
-  }
-  static void go_on(vtr::detail::callback_front& to) noexcept {
+  static void go_on(vtr::detail::callback_answer<T>& to) noexcept {
     auto& self = static_cast<callback_awaiter&>(to);
     if (!self.node_.handle)
       return; // within `begin`: await_ready finds it
@@ -83,12 +75,13 @@ private:
   }
   static void canceled(io::cancel_registration* r) noexcept {
     auto* self = static_cast<callback_awaiter*>(r);
-    self->stop_now(); // an answer unregisters, so there is none
+    self->stopped_ = self->give_up(); // an answer unregisters, so there is none
     self->ex_->post(self->node_);
   }
   executor* ex_;
   io::cancel_token stop_;
   schedule_node node_{};
+  bool stopped_; // the stop came first
 };
 
 // The header comment. Await it at once; `begin` is called here, and not kept.

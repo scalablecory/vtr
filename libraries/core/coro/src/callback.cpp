@@ -45,25 +45,13 @@ struct table {
   }
 };
 
-void* first_wait(table& t, std::uint32_t& from) noexcept {
-  while (from < t.used)
-    if (void* const wait = t.at(from++).wait)
-      return wait;
-  return nullptr;
-}
-
 #if __STDC_HOSTED__
 struct thread_table : table {
   constexpr thread_table() noexcept = default;
   thread_table(const thread_table&) = delete;
   thread_table& operator=(const thread_table&) = delete;
   // A call that comes later still, from another thread_local's destructor, finds nothing.
-  // While somebody waits all stays as it is: an object with static lifetime, which goes
-  // later, may own the coroutine, and gives its wait up then.
   ~thread_table() {
-    std::uint32_t from = 0;
-    if (first_wait(*this, from))
-      return;
     used = free = 0;
     for (std::uint32_t r = 1; r < rows; ++r)
       if (place* const p = std::exchange(row[r], nullptr))
@@ -129,9 +117,5 @@ void* take_wait(wait_number number) noexcept {
   }
   return wait;
 }
-
-void* next_wait(std::uint32_t& place) noexcept { return first_wait(waits(), place); }
-
-constinit std::atomic<void (*)(callback_front&) noexcept> resume_by{&resume_waiter};
 
 } // namespace vtr::detail

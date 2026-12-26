@@ -107,40 +107,6 @@ inline std::uintptr_t frame_function(const void* address) noexcept {
   return words[1];
 }
 
-// The frame of the coroutine that awaits `at`'s, or null where the chain ends. `came_from` is
-// the frame that led to `at`'s, or null, and `end` the no-op coroutine's. On the way through
-// a join, `through(join)` is called.
-template <class Through>
-[[gnu::always_inline]] inline void* awaiter_of(async_frame& at, const void* came_from,
-                                               const void* end, Through&& through) noexcept {
-  // The continuation's word, read as a word: a join child's promise holds a tagged link
-  // to its join there instead (async_join_tag), a group child's one to its group, which
-  // ends the chain (async_end_tag).
-  std::uintptr_t link = 0;
-  std::memcpy(&link, static_cast<const void*>(&at), sizeof link);
-  if ((link & async_join_tag) != 0) {
-    const auto* const join = reinterpret_cast<const async_join*>(link - async_join_tag);
-    through(*join);
-    link = reinterpret_cast<std::uintptr_t>(join->parent.address());
-  } else if ((link & async_end_tag) != 0) {
-    return nullptr;
-  }
-  void* const next = reinterpret_cast<void*>(link);
-  if (next == nullptr || next == end || next == came_from)
-    return nullptr;
-#ifdef _MSC_VER
-  // With Microsoft's library each source file has a no-op coroutine of its own, two words
-  // long, whose resume and destroy functions are one. The linker can fold another's two
-  // (/OPT:ICF) only where resuming does no more than free the frame, which no promise that
-  // suspends at its end does, as every one of vtr's: the walk would end there, early.
-  std::uintptr_t resume = 0;
-  std::memcpy(&resume, next, sizeof resume);
-  if (resume == frame_function(next))
-    return nullptr;
-#endif
-  return next;
-}
-
 // Calls `visit(frame_function)` for `from` and each coroutine awaiting it, outward (from a
 // `when_all` child to the join's parent), until the no-op coroutine, a null continuation, a
 // continuation leading back to the frame the walk came from (a detached starter's: detached.hpp), a
@@ -162,9 +128,30 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
     void* const here = frame_address(*at);
     visit(frame_function(here));
     ++count;
-    void* const next = awaiter_of(*at, came_from, end, [](const async_join&) {});
-    if (next == nullptr)
+    // The continuation's word, read as a word: a join child's promise holds a tagged link
+    // to its join there instead (async_join_tag), a group child's one to its group, which
+    // ends the chain (async_end_tag).
+    std::uintptr_t link = 0;
+    std::memcpy(&link, static_cast<const void*>(at), sizeof link);
+    if ((link & async_join_tag) != 0) {
+      const auto* const join = reinterpret_cast<const async_join*>(link - async_join_tag);
+      link = reinterpret_cast<std::uintptr_t>(join->parent.address());
+    } else if ((link & async_end_tag) != 0) {
       break;
+    }
+    void* const next = reinterpret_cast<void*>(link);
+    if (next == nullptr || next == end || next == came_from)
+      break;
+#ifdef _MSC_VER
+    // With Microsoft's library each source file has a no-op coroutine of its own, two words
+    // long, whose resume and destroy functions are one. The linker can fold another's two
+    // (/OPT:ICF) only where resuming does no more than free the frame, which no promise that
+    // suspends at its end does, as every one of vtr's: the walk would end there, early.
+    std::uintptr_t resume = 0;
+    std::memcpy(&resume, next, sizeof resume);
+    if (resume == frame_function(next))
+      break;
+#endif
     came_from = here;
     at = &std::coroutine_handle<async_frame>::from_address(next).promise();
   }

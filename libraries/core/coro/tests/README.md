@@ -18,23 +18,12 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   passed by type through nested calls and a single-instance pool serving ten calls with
   one block; frames 64-byte aligned from every source; a kept stateless allocator costs no
   space; `task_awaiter`, awaited and not.
-- `coro_start_in_test.cpp` (18 cases), over a source that keeps every `done`: a task that
-  ends, one that gives way to the next, and answers for one that has gone; a page that
-  opens the next at once, after a wait, twice, from its handler and from a part of a
-  `when_all`; one that destroys its owner; its variable moved while it waits and from
-  within it; two that give each other up, one within the other's answer; locals that
-  answer a wait of the same task, or start another in the variable, as they go; joins
-  within joins with each number of parts ended; an owner that goes after its thread's
-  table of waits, as a thread's own and with static lifetime at the program's end; each
-  frame refused; and the panic by name for a wait that is no callback, alone, beside
-  callbacks, after one, in a task that something else resumed, and on another thread.
-- `coro_lifetime_test.cpp` (10 cases), with frames in memory that is filled when it is
+- `coro_lifetime_test.cpp` (9 cases), with frames in memory that is filled when it is
   freed and then watched for writes: how long a parameter, and a `task`, lives, against
   what the await relies on; the order in which a task's locals, its result and its
   parameters go, for a call, a variable, a throw and a task that is never awaited; a task
   destroyed while it waits for one made outside, also in a `when_all` and through a
-  `task_awaiter`; the variable destroyed first, after which the task goes on; and an
-  assignment whose old task looks at the variable and assigns to it as it goes.
+  `task_awaiter`; and the variable destroyed first, after which the task goes on.
 - `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
   that can only be moved, ended in each of the six orders; tasks that do not wait; two
   failures beside a result, of which the first is thrown and the result destroyed; the

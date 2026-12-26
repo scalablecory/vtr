@@ -2,10 +2,11 @@
 // answer never comes.
 #include "event_loop.hpp"
 
+#include <coroutine>
 #include <cstdio>
 #include <vtr/coro/callback.hpp>
+#include <vtr/coro/detached.hpp>
 #include <vtr/coro/start.hpp>
-#include <vtr/coro/start_in.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 
@@ -53,9 +54,11 @@ int main() {
   // guide: end
 
   // guide: give-up
-  vtr::task<void> page;
-  vtr::start_in(page, forgotten_page(), report);
-  loop.run(); // the loop has nothing left, and the page has not finished
-  page = {};
+  const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());
+  if (!page) // no memory to start it
+    return 1;
+  page.resume(); // to its first wait
+  loop.run();    // the loop has nothing left, and the page has not finished
+  page.destroy();
   // guide: end
 }

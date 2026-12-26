@@ -19,24 +19,21 @@ cancellation: those are `executor`'s and `async-io`'s.
 - `callback`, which waits for anything that calls back, without an allocation; a late or a
   second call does nothing.
 - `start`, for a task that nobody waits for, and a handler for what it throws.
-- `start_in`, for a task that waits for `callback`s and goes with the variable it is in,
-  or when another is started there.
 - `fixed_frames<Slots, Bytes>`, memory of a fixed size for the frames.
 - Under Clang 20 and later, an awaited call's frame inside its caller's.
 
 API: `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue), `vtr/coro/when_all.hpp`
 (`when_all`), `vtr/coro/callback.hpp` (`callback`), `vtr/coro/start.hpp` (`start`),
-`vtr/coro/start_in.hpp` (`start_in`), `vtr/coro/fixed_frames.hpp` (`fixed_frames`),
-`vtr/coro/frame.hpp` (where a frame comes from, in order: an `std::allocator_arg`
-parameter, the object's `coroutine_frame_allocator()`, the default pool), and for what
-starts tasks itself `vtr/coro/detached.hpp` (`start_detached`, `make_detached`,
-`detached_hook`). Each header's comments are the reference.
+`vtr/coro/fixed_frames.hpp` (`fixed_frames`), `vtr/coro/frame.hpp` (where a frame comes
+from, in order: an `std::allocator_arg` parameter, the object's
+`coroutine_frame_allocator()`, the default pool), and for what starts tasks itself
+`vtr/coro/detached.hpp` (`start_detached`, `make_detached`, `detached_hook`). Each
+header's comments are the reference.
 
 Examples: `examples/coro_example.cpp` (a page that waits for two answers at once and then
 for a third), `examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
 (frames in memory of the program's own), `examples/coro_errors.cpp` (failures, and an
-answer that never comes), `examples/coro_give_up.cpp` (a page that the customer leaves,
-and a lamp that gets another order), `examples/coro_page_test.cpp` (a test) and
+answer that never comes), `examples/coro_page_test.cpp` (a test) and
 `examples/coro_refusals.cpp` (each frame refused once).
 
 Untrusted input: none.
@@ -63,9 +60,6 @@ Footprint gate: `coro_footprint`.
 - `src/callback.cpp`: the table of waits that a `callback_done` is looked up in, one for
   each thread or core.
 - `include/vtr/coro/start.hpp`: `start`, with and without a handler and an allocator.
-- `include/vtr/coro/start_in.hpp`: `start_in`, with and without a handler.
-- `src/start_in.cpp`: what gives such a task up: which ones run on this thread or core,
-  and whether one waits for callbacks alone.
 - `include/vtr/coro/fixed_frames.hpp`: `fixed_frames`, slots for frames.
 - `include/vtr/coro/detached.hpp`: `start_detached`, `make_detached`, `detached_hook`,
   the starter that ends a chain with no header, and the panic for an exception that
@@ -89,15 +83,6 @@ operations do not allow it: abandoning one is a usage error, and panics. Destroy
 whose `when_all` still runs destroys the children that have not ended, the last one first,
 and with them what each waits in, under the same rules; no child may be the one who
 destroys it. Coroutine lambdas with captures are not used.
-
-Assigning to a task that holds a frame puts the new one in its place first, then destroys
-the old: what its locals do on their way out finds the new one in the variable.
-
-A task that `start_in` started goes with its variable, also while it runs: given up from
-within its own run, it goes on until its next wait or its end, and is destroyed then. Each
-of its waits must be a `vtr::callback` by then, which is checked: the callbacks that are
-waited for on the thread have to account for every task that it waits for. Anything else
-is a panic that names `start_in`.
 
 Cancellation is not built into the task: it is passed explicitly as a
 `vtr::io::cancel_token` to the operations that support it, and comes back as a value,
@@ -146,11 +131,9 @@ coro throws one failure of its own, and carries what a task's body lets escape (
   throws what making the answer from the arguments of `done(...)` threw: `done` catches
   that, a conversion boundary, since the task waits for it and the source could do nothing
   about it. `done` throws nothing.
-- `start_in` throws `out_of_space` when one of its two frames is refused. The task never
-  ran and is gone, and the variable holds what it held.
-- A started task's exception goes to `start`'s or `start_in`'s handler. It panics as below
-  when there is none, when the handler takes a `std::exception` and it is not one, and
-  when the handler throws.
+- A started task's exception goes to `start`'s handler. It panics as below when there is
+  none, when the handler takes a `std::exception` and it is not one, and when the handler
+  throws.
 - A detached task's exception goes to its hook's `on_failure`; with none it panics:
   "exception escaped the detached task NAME (TYPE)". The starters, `final_suspend` and
   the hooks are `noexcept`, so nothing reaches the executor loop.
@@ -183,13 +166,6 @@ nothing walks it in a program without throw-trace's capture.
 - `start`'s frame has 64 bytes with GCC (debug) and 40 with Clang (optimized), and the
   handler's. A coroutine that does nothing but await one `callback<int>` has 160 and 112
   (`tools/frames/frames.py list`, `coro_start_test` and `coro_callback_test`).
-- `start_in`'s two frames have 168 bytes with GCC (debug) and 136 with Clang (optimized),
-  and the handler's. From a program's first `start_in` on, an answer to any `callback`
-  looks at each task that waits for the one it resumes: 58 instructions more with GCC and
-  52 with Clang for a task that waits itself, 25 and 22 more for each level of three below
-  it (callgrind, `-O2`). Giving up looks through the thread's places until the waits are
-  found. A program without it pays no instruction, and 8 bytes for the pointer that says
-  so.
 - `callback`'s table has 32 places of 16 bytes for each thread, or each core in an image,
   and doubles from there. A program that awaits none links none of it. A place is retired
   after 2^32 uses, so no number comes twice.
@@ -210,13 +186,11 @@ nothing walks it in a program without throw-trace's capture.
   `exception_ptr` across a suspension, keeps its place; a rethrow through an await takes a
   second record until the next frame's handler ends, however deep the chain. Hosted builds
   use the toolchain's runtime, which allocates.
-- Pay-for-use: headers, one out-of-line function, and the only global state is
-  `callback`'s table and pointer and `start_in`'s list of what runs. The pointer is the
-  only atomic, read and written `relaxed`, so as a plain word; the default pool it takes
-  frames from has per-CPU state (`allocators`). The async frame header costs no word in a
-  task's promise (its two members are what the promise held before), and a detached
-  starter and a `when_all` child have none, so their frames and code are as they were
-  without the chain (`coro_frames`).
+- Pay-for-use: headers, one out-of-line function and `callback`'s table, which is the only
+  global state. There are no atomics; the default pool it takes frames from has per-CPU
+  state (`allocators`). The async frame header costs no word in a task's promise (its two
+  members are what the promise held before), and a detached starter and a `when_all` child
+  have none, so their frames and code are as they were without the chain (`coro_frames`).
 
 ## Known hazards
 
@@ -261,8 +235,8 @@ nothing walks it in a program without throw-trace's capture.
 - Generators and async generators (no `co_yield`).
 - `when_all` over a range of tasks, whose number is known only when it runs:
   `exec::with_scope` starts them in a loop.
-- Giving up a task that waits for something other than a `callback`: `start_in` panics, as
-  above. A stop is a cancel token's, and a scope for such tasks is `exec::with_scope`.
+- An owner for a started task that gives it up: `make_detached`'s handle does, and dangles
+  once the task has ended.
 - Cancellation built into tasks (passed explicitly, above), and time limits.
 - Moving a suspended task, or its stored exception, to another core.
 
@@ -272,10 +246,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
-- `coro_start_in_test` (18 cases): a task given up from outside, by itself, its handler,
-  another task and its owner's end; every refused frame; and the panic for a wait that is
-  no callback.
-- `coro_lifetime_test` (10 cases): who frees a task that is awaited, when, and in which
+- `coro_lifetime_test` (9 cases): who frees a task that is awaited, when, and in which
   order.
 - `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
   early.
