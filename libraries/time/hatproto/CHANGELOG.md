@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The example `hatproto_say` says on stderr what is wrong with a command, not to the HAT,
+  and both it and `hatproto_watch` fail when their output is not taken.
 - `text.hpp` writes its numbers with `charconv::digits`; the lines are the same.
   Usage guide unchanged: nothing that a caller sees has changed.
 - `text_reader` (`text_reader.hpp`, decision 0249): the serial line read back, with a fuzz
