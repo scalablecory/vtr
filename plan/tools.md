@@ -2842,10 +2842,13 @@ Done:
   header, and the gate runs those of a `testing/` header, the images' included. A changed
   contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of
   coro's second batch, 2026-12-26.)
-- [ ] **N111.** Small ones for pages: the comparison of places as a function in
-  `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
-  console's errors when a page gives no report; and `precheck` names every component that
-  the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
+- [ ] **N111.** Small ones for pages. (From the self-review of Contour's movement,
+  2026-12-26.)
+  - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
+    the controls and what each is about, it says what else moved.
+  - [ ] `website_contour_looks_test` still has a comparison of its own.
+  - [ ] `run_page.py` prints the console's errors when a page gives no report.
+  - [ ] `precheck` names every component that the branch changed.
 - [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
   of careless.py's second part, 2026-12-26.)
   - [x] It runs the tests that a test's fixtures require and builds what is missing (five

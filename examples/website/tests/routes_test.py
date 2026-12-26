@@ -48,9 +48,9 @@ class Routes(unittest.TestCase):
                              ' '.join(sorted(places.split(), key=int)), code)
 
     def test_the_method_or_the_type_is_marked_where_it_tells_two_routes_apart(self):
+        picture = self.page['lengths'].replace('<wbr>', '')
         marked = {path: re.findall(r'<i>([^<]*)</i>', ''.join(re.findall('<span>.*?</span>', row)))
-                  for path, row in re.findall(r'data-path="([^"]*)"(.*?)</tr>',
-                                              self.page['lengths'], re.S)}
+                  for path, row in re.findall(r'data-path="([^"]*)"(.*?)</tr>', picture, re.S)}
         self.assertEqual({path: words for path, words in marked.items() if words}, {
             '/': ['text/plain', 'text/html'], '/items': ['GET', 'POST'],
             '/ntp': ['text/plain', 'application/json']})
@@ -59,6 +59,12 @@ class Routes(unittest.TestCase):
             several.setdefault(line.split('|')[2], []).append(line)
         self.assertEqual({path: len(words) for path, words in marked.items() if words},
                          {path: len(each) for path, each in several.items() if len(each) > 1})
+
+    def test_a_long_name_breaks_after_a_sign_and_not_inside_of_a_word(self):
+        self.assertEqual(tree.code('web::a_b(c, "text/x")<'),
+                         'web::<wbr>a_<wbr>b(<wbr>c, "text/<wbr>x")&lt;')
+        self.assertEqual(tree.code('/items'), '/items')
+        self.assertIn('web::<wbr>time_<wbr>status_<wbr>page', self.page['lengths'])
 
     def test_the_example_looks_where_the_compiler_does(self):
         places, = {line.split('|')[1] for line in LINES

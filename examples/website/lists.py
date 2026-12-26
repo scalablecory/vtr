@@ -92,8 +92,19 @@ def board(name, path, counts, page):
         said += '; of those tested, %d changed since' % later
     return ('<details class="board"><summary><b>%s</b> <span><span aria-hidden="true">%s</span> '
             '%s</span></summary>\n<p>%s</p>\n<ul>%s</ul>\n<p>%s</p></details>' % (
-                html.escape(name), squares, said, tree.prose(about), listed,
+                re.sub(r'(\(\S+\))', r'<i class="one">\1</i>', html.escape(name)), squares, said,
+                tree.prose(about), listed,
                 tree.link(path, 'The tests, and what is left to do')))
+
+
+def where_it_ran(names):
+    """What the boards' page says first, of the boards with recorded runs. A virtual machine is
+    no physical board, and is named apart from them."""
+    virtual = [name for name in names if 'virtual machine' in name]
+    physical = [name for name in names if name not in virtual]
+    said = ('Physical boards with recorded runs: %s.' % ', '.join(physical) if physical else
+            'vtr has not run on a physical board yet.')
+    return said + ''.join(' The %s has recorded runs.' % name for name in virtual)
 
 
 def boards(read=tree.read):
@@ -109,9 +120,7 @@ def boards(read=tree.read):
     ran = [name for name, _, counts in known if counts[0]]
     return {
         'count': str(len(known)),
-        'hardware': '%s recorded runs on the real thing.' % (
-            'Only the %s has' % ran[0] if len(ran) == 1 else
-            '%s have' % ', '.join(ran) if ran else 'None has'),
+        'hardware': where_it_ran(ran),
         'levels': '\n'.join('<div><dt><i class="dot %s"></i>%s</dt><dd>%s</dd></div>' % (
             level, level, tree.prose(levels[level])) for level in used),
         'boards': '\n'.join(board(name, path, counts, read(path)) for name, path, counts in known),

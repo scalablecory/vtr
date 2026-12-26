@@ -6,7 +6,7 @@
 <script type="module">
 // Real keys, and what the browser tells a screen reader of the first page and of hello-web's
 // (/_test/tree.js). How a certain screen reader says it is not tested.
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
 import { ringed } from "./contrast.js";
 
@@ -53,6 +53,7 @@ async function stops() {
 // ---- the first page
 await until(() => frame.contentDocument?.getElementById("pause")?.hidden === false, "the first page");
 page = frame.contentWindow;
+await letters(page);
 lines.push("the first page:");
 find("#color-title").scrollIntoView();
 await until(() => !find("#hue").hidden, "the slider");
@@ -83,6 +84,7 @@ frame = document.body.appendChild(document.createElement("iframe"));
 frame.src = "/vtr/hello-web.html";
 await until(() => frame.contentDocument?.getElementById("hint")?.hidden === false, "hello-web's page");
 page = frame.contentWindow;
+await letters(page);
 lines.push("the page of hello-web:");
 await drawn();
 await told();

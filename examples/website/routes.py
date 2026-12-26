@@ -92,10 +92,10 @@ def rows(program, routes):
     ends, handler_of = {}, {}
     for _, method, path, handler, options in routes:
         decides = [word for word, _ in deciders(routes, path)]
-        first, *types = [('<i>%s</i>' if word in decides else '%s') % html.escape(word)
+        first, *types = [('<i>%s</i>' if word in decides else '%s') % tree.code(word)
                          for word in (method, *map(accepted, options))]
         ends.setdefault(path, []).append('<span>%s <b>%s</b>%s</span>' % (
-            first, html.escape(handler), ''.join(' <small>%s</small>' % each for each in types)))
+            first, tree.code(handler), ''.join(' <small>%s</small>' % each for each in types)))
         handler_of[path] = handler
     fixed = [path for path in ends if '{' not in path]
     out = []
@@ -135,7 +135,7 @@ def example(routes, fixed):
         same = [path for path in same if path[place] == EXAMPLE[place]]
         steps.append('character %d is <b>%s</b>: %s' % (place + 1, EXAMPLE[place], listed(same)))
     told = ['<b>%s</b> %s <code>%s</code>' % (html.escape(word), 'by' if i else 'is answered by',
-                                              html.escape(handler))
+                                              tree.code(handler))
             for i, (word, handler) in enumerate(deciders(routes, EXAMPLE))]
     if not told:
         raise tree.Stale('%s has one route, and its steps are those of two' % EXAMPLE)
@@ -161,7 +161,7 @@ def values(program):
     return {
         'routes': 'using api = web::routes&lt;\n%s\n&gt;;' % '\n'.join(
             '  <span class="route">%s%s</span>' % (
-                html.escape(text, quote=False), ',' if i < len(routes) else '')
+                tree.code(text), ',' if i < len(routes) else '')
             for i, (text, *_) in enumerate(routes, 1)),
         'lengths': picture, 'route_count': str(len(routes)), 'example': EXAMPLE,
         'steps': example(routes, fixed),

@@ -21,13 +21,6 @@ const arrive = async (file) => {
   [page, doc] = [frame.contentWindow, frame.contentDocument];
   await letters(page);
 };
-// Those of "?wide", or a system's own: GitHub's runner has DejaVu Sans for system-ui. This text
-// is 861 pixels long in Arial, 994 in DejaVu Sans.
-const wideLetters = () => {
-  const pen = document.createElement("canvas").getContext("2d");
-  pen.font = `100px ${page.getComputedStyle(doc.body).fontFamily}`;
-  return pen.measureText("the quick brown fox").width > 950;
-};
 const looksAndWidths = async () => { // of the page that is there, with all of it open
   for (const each of all("details")) each.open = true;
   for (const [name, form] of Object.entries(await looks())) {
@@ -41,8 +34,8 @@ const looksAndWidths = async () => { // of the page that is there, with all of i
     await drawn();
     const beyond = all("summary *, .levels *, li, h1, h2").filter((each) => each.checkVisibility() && each.getBoundingClientRect().right > wide);
     const middles = all(".top nav a").map((each) => each.getBoundingClientRect()).map(({ top, bottom }) => (top + bottom) / 2).sort((a, b) => a - b);
-    // One, or on a telephone two; wide letters do not fit in two of the narrowest.
-    const most = wide > 1000 ? 1 : wide === 320 && wideLetters() ? 4 : 2;
+    // One; two in a narrower window, and three on a telephone.
+    const most = wide > 1216 ? 1 : wide > 392 ? 2 : 3;
     const rows = 1 + middles.filter((at, i) => i > 0 && at - middles[i - 1] > 8).length;
     if (wide === 480) {
       const above = Math.max(...all(".top nav :is(.home, .told, .source)").map((each) => each.getBoundingClientRect().bottom));
@@ -51,8 +44,18 @@ const looksAndWidths = async () => { // of the page that is there, with all of i
     }
     say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.textContent.slice(0, 20)).join(" | ") || "none"}, the way to the pages in few lines: ${rows <= most}`);
   }
-  frame.style.width = "1280px";
   for (const each of all("details")) each.open = false;
+  // The way to the pages: when it has several lines, no link has one for itself.
+  const alone = [];
+  for (let wide = 320; wide <= 1280; wide += 20) {
+    frame.style.width = `${wide}px`;
+    await drawn();
+    const middle = (each) => { const { top, bottom } = each.getBoundingClientRect(); return (top + bottom) / 2; };
+    const links = all(".top nav a"), near = (one, other) => Math.abs(middle(one) - middle(other)) <= 8;
+    for (const each of links) if (links.filter((other) => near(each, other)).length === 1) alone.push(`${wide} ${each.textContent.trim()}`);
+  }
+  say("  links alone in a line", alone.join(", "));
+  frame.style.width = "1280px";
   await drawn();
 };
 const way = async () => {

@@ -3,13 +3,13 @@
 <head>
 {{head}}
 <title>vtr: C++ from scratch, down to the bare machine</title>
-<meta name="description" content="vtr is a set of C++23 libraries written from scratch. See a C++ file that boots as a web server, a page that makes its theme from one color, and a bass boost that moves.">
+<meta name="description" content="vtr is a set of C++23 libraries written from scratch. See a C++ file that a virtual machine boots as a web server, a page that makes its theme from one color, and a bass boost that moves.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="vtr: C++ from scratch, down to the bare machine">
-<meta property="og:description" content="C++23 libraries written from scratch: a web server that boots with no operating system, a page's theme from one color, and a bass boost that moves.">
+<meta property="og:description" content="C++23 libraries written from scratch: a web server that a virtual machine boots with no operating system, a page's theme from one color, and a bass boost that moves.">
 <meta property="og:url" content="{{address}}">
 <meta property="og:image" content="{{address}}screen.png">
-<meta property="og:image:alt" content="The recorded screen of a web server that boots with no operating system: a line for each request, connection and clock query">
+<meta property="og:image:alt" content="The recorded screen of a web server that a virtual machine boots with no operating system: a line for each request, connection and clock query">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="first.css">
 <script type="module" src="first.js"></script>
@@ -20,15 +20,17 @@
 {{nav}}
   <h1>C++ from scratch, down to the bare machine</h1>
   <p>vtr is a set of C++23 libraries, from the driver of a network card to web pages, color and
-    sound. A program made of them can boot with no operating system, or run in your browser.</p>
+    sound. A program made of them can boot in a virtual machine with no operating system, or run
+    in your browser.</p>
 </header>
 
 <main id="main">
-<section class="preview" aria-labelledby="hello-title">
+<section class="preview program" aria-labelledby="hello-title">
   <div class="words">
-    <h2 id="hello-title">This C++ file boots as a web server</h2>
-    <p>There is no operating system under it. You write what answers a request, and turn on the
-      rest a line at a time: a certificate, HTTPS, HTTP/2, HTTP/3.</p>
+    <h2 id="hello-title">This C++ program boots as a web server</h2>
+    <p><strong>There is no operating system.</strong> Your app boots directly in a
+      virtual machine. You add the components that it needs: HTTPS, HTTP/3, a name on the
+      network, the screen that you see here.</p>
   </div>
   <figure class="shot">
     <img id="screen" src="screen.png" width="{{width}}" height="{{height}}" alt="The server's own screen: bars for what it is doing, and a line for each request, connection and clock query.">
@@ -38,10 +40,8 @@
       <button type="button" id="pause" hidden>Pause</button>
     </figcaption>
   </figure>
-  <div class="rest">
-    <pre><code>{{excerpt}}</code></pre>
-    <p><a class="go" href="hello-web.html">See what each line does</a></p>
-  </div>
+  <pre class="sample"><code>{{sample}}</code></pre>
+  <p class="on"><a class="go" href="hello-web.html">See what each line of code does</a></p>
 </section>
 
 <section class="color" aria-labelledby="color-title">
@@ -64,12 +64,12 @@
     </div>
   </div>
   <div class="try">
-    <label class="live" for="hue" hidden>Hue</label>
+    <div class="live turn" hidden><label for="hue">Hue</label>
+      <button type="button" id="back" class="away">Back to orange</button></div>
     <input class="live" type="range" id="hue" min="0" max="100" step="0.5" value="0" hidden>
     <pre><code>constexpr auto look = theme::from(<b id="seed">{{seed}}</b>);
 constexpr theme::checked&lt;look&gt; colors;</code></pre>
-    <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>
-      <button type="button" id="back" hidden>Back to orange</button></p>
+    <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a></p>
     <p>There you choose any color and see it on a form, a page and a chart, with the C++ and
       the style sheet that it gives. It goes on beyond sRGB, to the colors of Display P3 and
       Rec. 2020 where your screen has them.</p>

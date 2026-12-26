@@ -11,7 +11,9 @@ const shortest = Math.min(...varied.map(({ dataset }) => `${dataset.before}0${da
 
 const mark = (kind, text) => {
   const out = document.createElement(kind);
-  out.textContent = text;
+  // A long name breaks where tree.py lets it.
+  out.append(...text.split(/(?<=::|\(|_|\w\/)(?=\w)/).flatMap((piece, i) =>
+    (i ? [document.createElement("wbr"), piece] : [piece])));
   return out;
 };
 const listed = (names) => names.flatMap((name, i) =>
@@ -98,7 +100,8 @@ examples.append("For example ");
 const { before, after } = varied[0].dataset;
 const twice = fixed.filter((row) => /^[A-Z]+$/.test(deciders(row)[0])).slice(0, 1).map((row) => row.dataset.path);
 for (const path of [input.value, ...twice, `${before}42${after}`]) {
-  const button = mark("button", path);
+  const button = document.createElement("button");
+  button.textContent = path;
   button.type = "button";
   button.addEventListener("click", () => {
     input.value = path;
@@ -108,5 +111,6 @@ for (const path of [input.value, ...twice, `${before}42${after}`]) {
 }
 input.parentElement.after(examples);
 input.readOnly = false;
+input.labels[0].textContent = "Try a path"; // without this script the page shows one, and takes none
 input.addEventListener("input", show);
 show();
