@@ -76,8 +76,8 @@ public:
   // The end of the one chain that Windows finds without any fault and without a network, unless
   // `untrusted` names that end, it is not for servers or its trust has ended. Windows itself
   // has then heeded the names and the date that it knows for this authority.
-  [[nodiscard]] std::vector<std::byte> authority_for(std::span<const bytes> sent,
-                                                     der::seconds now) const noexcept override;
+  void authority_for(std::span<const bytes> sent, der::seconds now,
+                     authority_taker take) const noexcept override;
 
 private:
   distrusted untrusted_;

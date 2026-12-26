@@ -212,15 +212,14 @@ der::seconds listed_until(::HCERTSTORE trusted, ::PCCERT_CONTEXT root,
 
 } // namespace
 
-std::vector<std::byte> windows_trust::authority_for(std::span<const bytes> sent,
-                                                    der::seconds now) const noexcept {
+void windows_trust::authority_for(std::span<const bytes> sent, der::seconds now,
+                                  authority_taker take) const noexcept {
   if (sent.empty())
-    return {};
+    return;
   // What the server sent lies in a store of its own, in memory and for this call only.
   const store beside(
       ::CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr));
   const ::PCCERT_CONTEXT own = context_of(sent[0]);
-  std::vector<std::byte> authority;
   if (beside.get() != nullptr && own != nullptr) {
     for (const bytes der : sent.subspan(1)) // one that Windows does not read is not there
       (void)::CertAddEncodedCertificateToStore(
@@ -239,18 +238,18 @@ std::vector<std::byte> windows_trust::authority_for(std::span<const bytes> sent,
     ::PCCERT_CHAIN_CONTEXT found = nullptr;
     if (ask_.get(ask_.engine, own, &at, beside.get(), &wanted, only_here, nullptr, &found) != 0) {
       const ::PCCERT_CONTEXT end = faultless_end(*found);
+      bool good = false;
       try {
-        if (end != nullptr && is_anchor(end, untrusted_))
-          authority.assign(der_of(end).begin(), der_of(end).end());
-      } catch (const std::bad_alloc&) {
-        authority.clear(); // no memory, no authority
+        good = end != nullptr && is_anchor(end, untrusted_);
+      } catch (const std::bad_alloc&) { // no memory, no authority
       }
+      if (good)
+        take(der_of(end)); // the bytes are Windows', until `found` is given back
       ask_.free(found);
     }
   }
   if (own != nullptr)
     ::CertFreeCertificateContext(own);
-  return authority;
 }
 
 std::vector<std::byte> read_registry(::HKEY root, const wchar_t* key, const wchar_t* value) {
