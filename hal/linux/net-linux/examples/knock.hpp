@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,5 +40,12 @@ task<std::vector<std::string>> knock_everywhere(auto& net, auto& names,
       all.start(knock(net, names, hosts[i], port, found[i]));
   });
   co_return found;
+}
+
+task<void> tell(auto& net, std::span<const std::string_view> hosts) {
+  auto names = net.resolver(); // as this system finds them
+  const auto found = co_await knock_everywhere(net, names, hosts, 80);
+  for (std::size_t i = 0; i < hosts.size(); ++i)
+    std::printf("%s: %s\n", hosts[i].data(), found[i].c_str());
 }
 // guide: end

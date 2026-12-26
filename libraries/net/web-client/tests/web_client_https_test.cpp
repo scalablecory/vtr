@@ -1,5 +1,6 @@
 // web::client over https: whom it believes, what it says of the others, and how it ends.
 #include "world.hpp"
+#include <memory>
 #include <vtr/net/run.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -67,6 +68,17 @@ TEST_CASE("web client: a certificate that is not good is told, and nothing is as
   w.trusts = false;
   refused("authentication_failure: its certificate is from nobody that is trusted here");
   w.trusts = true;
+  // A system that distrusts it, though somebody that it trusts has signed it.
+  struct system : x509::system_trust {
+    [[nodiscard]] bool distrusts(const x509::certificate&) const noexcept override { return true; }
+  };
+  x509::certificate_list list;
+  REQUIRE(list.add(w.theirs.authorities()[0].der).has_value());
+  list.keep(std::make_unique<system>());
+  w.list = &list;
+  refused("authentication_failure: its certificate, or one that vouches for it, is on this "
+          "system's list of those not to trust");
+  w.list = nullptr;
   CHECK_EQ(securely(w, "lab.example"),
            "authentication_failure: its certificate is for another name");
   CHECK(w.heard.empty());

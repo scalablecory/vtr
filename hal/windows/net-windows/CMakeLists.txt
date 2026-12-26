@@ -11,7 +11,9 @@ vtr_test(NAME net_windows_test SOURCES tests/net_windows_test.cpp DEPS net-syste
 vtr_benchmark(NAME net_windows_bench SOURCES benchmarks/net_windows_bench.cpp DEPS net-system)
 # The programs of net-linux's guide that stay on loopback: the same sources do the same here.
 set(guide ../../linux/net-linux/examples)
-vtr_example(NAME net_windows_guide_test SOURCES ${guide}/net_app_test.cpp DEPS net-system
+vtr_example(NAME net_windows_guide_test SOURCES ${guide}/net_app_test.cpp DEPS network-testing
   OUTPUT ${guide}/net_app_test.out)
+vtr_example(NAME net_windows_guide_hour SOURCES ${guide}/thermometer_test.cpp
+  DEPS network-testing OUTPUT ${guide}/thermometer_test.out)
 vtr_example(NAME net_windows_guide_cost SOURCES ${guide}/net_linux_cost.cpp DEPS net-system
   ASKS_NAMES OUTPUT tests/guide_cost.out)

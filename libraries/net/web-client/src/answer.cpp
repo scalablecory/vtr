@@ -25,7 +25,7 @@ void raise_error(error code) {
   case errc::no_space:
     raise<out_of_space>(code);
   case errc::not_found:
-    if (code != error::no_such_name)
+    if (code != error::no_such_name && code != error::local_name)
       raise<state_conflict>(code);
     [[fallthrough]];
   default:
@@ -38,6 +38,7 @@ void raise_as_web_error(const failure& below) {
   using tls_error = tls::connect_error;
   constexpr std::pair<net_error, error> reaching[] = {
       {net_error::no_such_name, error::no_such_name},
+      {net_error::local_name, error::local_name},
       {net_error::names_silent, error::names_silent},
       {net_error::names_failed, error::names_failed},
       {net_error::nobody_answers, error::nobody_answers},
@@ -47,6 +48,7 @@ void raise_as_web_error(const failure& below) {
       {tls_error::not_yet_valid, error::certificate_not_yet_valid},
       {tls_error::other_name, error::certificate_for_another_name},
       {tls_error::unknown_authority, error::certificate_from_nobody},
+      {tls_error::distrusted, error::certificate_distrusted},
       {tls_error::bad_certificate, error::certificate_refused},
       {tls_error::not_tls, error::not_tls},
       {tls_error::no_common_version, error::no_common_tls},

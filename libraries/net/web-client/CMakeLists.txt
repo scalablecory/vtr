@@ -16,6 +16,8 @@ vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
 foreach(t web_client_redirect_test web_client_unasked_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system)
 endforeach()
+vtr_test(NAME web_client_made_up_test SOURCES tests/web_client_made_up_test.cpp
+  DEPS web-client network-testing)
 # These two also take the network's own resolver, for addresses that it answers by itself.
 vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
   DEPS web-client net-system ASKS_NAMES)
@@ -30,15 +32,17 @@ vtr_benchmark(NAME web_client_bench SOURCES benchmarks/web_client_bench.cpp
 vtr_example(NAME report SOURCES examples/report.cpp DEPS web-client net-linux uring x509
   OUTPUT examples/report.out DRIVER examples/report.py)
 vtr_example(NAME web_client_app_test SOURCES examples/web_client_app_test.cpp
-  DEPS web-client net-system OUTPUT examples/web_client_app_test.out)
+  DEPS web-client network-testing OUTPUT examples/web_client_app_test.out)
 # Their servers: on Linux small_web.py's, on Windows in the program, as small_web.py says.
 set(small_web examples/small_web.py)
 if(WIN32)
   list(APPEND small_web tests/web_client_small_web_windows.cpp)
 endif()
-vtr_example(NAME trains SOURCES examples/trains.cpp ${small_web}
+vtr_example(NAME trains SOURCES examples/trains.cpp examples/trains.hpp ${small_web}
   DEPS web-client net-system json ASKS_NAMES
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
+vtr_example(NAME trains_test SOURCES examples/trains_test.cpp
+  DEPS web-client json network-testing OUTPUT examples/trains_test.out)
 vtr_example(NAME fetch SOURCES examples/fetch.cpp ${small_web} DEPS web-client net-system
   ASKS_NAMES OUTPUT examples/fetch.out DRIVER examples/fetch.py)
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.

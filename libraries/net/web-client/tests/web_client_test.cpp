@@ -376,6 +376,9 @@ TEST_CASE("web client: each thing that can go wrong has a text of its own") {
   CHECK_EQ(w.ask_for("http://silent.example/"), "connection_failure: no name server answered");
   CHECK_EQ(w.ask_for("http://broken.example/"),
            "connection_failure: the name servers could not say, or none is set");
+  CHECK_EQ(w.ask_for("http://grinder.local/"),
+           "connection_failure: names under .local are found on the local network, by mDNS, which "
+           "was not asked");
   CHECK_EQ(w.ask_for("http://lab.example:1/"), "connection_failure: nobody answers there");
   CHECK_EQ(w.host, "lab.example");
 

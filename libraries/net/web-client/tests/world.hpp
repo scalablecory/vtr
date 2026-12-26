@@ -87,7 +87,8 @@ public:
   web::request_options options;
   tls::testing::test_credentials theirs;
   bool trusts = true, lookup_hangs = false;
-  bool secure_door_sleeps = false; // takes connections, and shakes no hands
+  const x509::certificate_list* list = nullptr; // whom to believe instead of theirs
+  bool secure_door_sleeps = false;              // takes connections, and shakes no hands
 
   // What was seen.
   std::vector<std::string> heard; // the requests
@@ -210,16 +211,17 @@ private:
                                     {"a.wild.test", loopback},
                                     {"::1", loopback},
                                     {"silent.example", {}, dns::status::timed_out},
-                                    {"broken.example", {}, dns::status::server_failure}});
+                                    {"broken.example", {}, dns::status::server_failure},
+                                    {"grinder.local", {}, dns::status::local_name}});
     io::cancel_source over;
     on.loop().spawn(open(w, door, false, over.token()));
     on.loop().spawn(open(w, safe_door, true, over.token()));
     std::string end;
     {
-      test_client web(
-          on, names,
-          {.authorities = w.trusts ? w.theirs.authorities() : std::span<const x509::certificate>(),
-           .clock = w.theirs.clock});
+      const tls::trust whom = w.list != nullptr ? tls::trust(*w.list)
+                              : w.trusts        ? tls::trust(w.theirs.authorities())
+                                                : tls::trust(std::span<const x509::certificate>());
+      test_client web(on, names, {.authorities = whom, .clock = w.theirs.clock});
       try {
         end = co_await client(w, web);
       } catch (const vtr::failure& e) {

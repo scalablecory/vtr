@@ -1088,5 +1088,13 @@
  {"file": "tools/hooks/no_commit_beside_mutant.py", "why": "the hook does not see a cd before git", "from": "for m in CD.finditer(cmd[:git.start() + 1])]", "to": "for m in ()]", "cmd": "python3 tools/tests/test_no_commit_beside_mutant.py"},
  {"file": "tools/hooks/no_commit_beside_mutant.py", "why": "only the first git of a command counts", "from": "        out.append(d)\n    return out", "to": "        out.append(d)\n        break\n    return out", "cmd": "python3 tools/tests/test_no_commit_beside_mutant.py"},
  {"file": "tools/hooks/no_commit_beside_mutant.py", "why": "git stash list is refused", "from": "stash(?!\\s+(?:list|show|drop)\\b)", "to": "stash", "cmd": "python3 tools/tests/test_no_commit_beside_mutant.py"},
+ {"file": "tools/mutate/unproven.py", "why": "main's entries count as the branch's", "from": "enumerate(entries) if m in fresh]", "to": "enumerate(entries)]", "cmd": "python3 tools/tests/test_mutate_unproven.py"},
+ {"file": "tools/mutate/unproven.py", "why": "a survivor passes for proven", "from": "GOOD = ('killed', 'expected')", "to": "GOOD = ('killed', 'expected', 'survived')", "cmd": "python3 tools/tests/test_mutate_unproven.py"},
+ {"file": "tools/mutate/unproven.py", "why": "an expected survivor counts as unproven", "from": "GOOD = ('killed', 'expected')", "to": "GOOD = ('killed',)", "cmd": "python3 tools/tests/test_mutate_unproven.py"},
+ {"file": "tools/mutate/unproven.py", "why": "the runs' files are not read", "from": "    for path in verdicts.files(tree):", "to": "    for path in ():", "cmd": "python3 tools/tests/test_mutate_unproven.py"},
+ {"file": "tools/mutate/unproven.py", "why": "the kept records are not read", "from": "        if record:\n            found[i]", "to": "        if False:\n            found[i]", "cmd": "python3 tools/tests/test_mutate_unproven.py"},
+ {"file": "tools/mutate/unproven.py", "why": "a run in another worktree is not seen", "from": "[] if save or not entries else [", "to": "[] if True else [", "cmd": "python3 tools/tests/test_mutate_unproven.py"},
+ {"file": "tools/gate.py", "why": "a gate does not name the entries that never ran", "from": "    for line in () if progress.stopped else unjudged_entries():", "to": "    for line in ():", "cmd": "python3 tools/tests/test_gate_progress.py"},
+ {"file": "tools/gate.py", "why": "a gate that stopped names them too", "from": "    for line in () if progress.stopped else unjudged_entries():", "to": "    for line in unjudged_entries():", "cmd": "python3 tools/tests/test_gate_progress.py"},
  {"file": "tools/hooks/no_commit_beside_mutant.py", "why": "the refusal speaks of a build", "from": "held.refusal(root, held.COMMIT)", "to": "held.refusal(root)", "cmd": "python3 tools/tests/test_no_commit_beside_mutant.py"}
 ]

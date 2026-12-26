@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """The checks to run before a commit, at the same time, with one exit status:
 
+    tools/commit_checks.py --message FILE && git commit -F FILE
     tools/commit_checks.py && git commit ...
     tools/commit_checks.py --since REV      the branch's change since it left REV
     tools/commit_checks.py --all            every check, whatever changed
 
+With --message the message is looked at first, and nothing runs when git would not take the file
+or it does not end with a Co-Authored-By line.
+
 The change is what differs from HEAD (staged, unstaged and untracked files, a deleted or
 renamed file under its old name too). Each check has one line:
 
-    [ok] or [FAIL]   it ran; a failed one's whole output follows the lines, as a block
+    [ok] or [FAIL]   it ran; a failed one's whole output follows the lines, as a block, and
+                     the [note] lines of one that passed follow its own
     [skip]           the change holds no file that the check reads
 
   plan         tools/plan.py check
@@ -21,7 +26,10 @@ renamed file under its old name too). Each check has one line:
                                                  changed file, and those whose test or
                                                  case it renamed; every spec after a
                                                  change to cmake/ or tools/mutate
-  usage        tools/usage/usage.py check
+  mutants      tools/mutants_build.py            for a changed mutation spec: its new entries'
+                                                 mutants compile; after 30 s the others are
+                                                 named as not known to
+  usage       tools/usage/usage.py check
   lines        tools/lint/added_lines.py         always: white space, conflict markers and
                                                  paths of your home directory in added lines
   deps         tools/check-deps/check_deps.py    for C++ and CMake files: what each library
@@ -41,10 +49,12 @@ runs these checks and the rest.
 While tools/mutate.py runs in this checkout, or has left a mutant in it, nothing is checked:
 what is staged then may be a mutant, and the checks would read one.
 
-Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV) or that refusal."""
+Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV), a message that is no good or
+that refusal."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
+import re
 import subprocess
 import sys
 import time
@@ -66,11 +76,11 @@ def for_every_spec(f):
 
 
 def shows_usage(f):
-    """Whether `f` is a usage guide or its index, an example one may show, or what says which
-    components there are."""
+    """Whether `f` is a usage guide or its index, the root README, an example one may show, or
+    what says which components there are."""
     return f.endswith(('USAGE.md', 'CMakeLists.txt')) or '/examples/' in f or \
-        under('cmake/', 'plan/phase-12l', 'tools/usage/', 'tools/plan',
-              'tools/generated_block.py')(f)
+        f == 'README.md' or under('tools/run', 'cmake/', 'plan/phase-12l', 'tools/usage/',
+                                  'tools/plan', 'tools/generated_block.py')(f)
 
 
 def for_tool_tests(f):
@@ -109,6 +119,8 @@ CHECKS = (
     ('py_lint', ['tools/lint/py_lint.py', '--changed', '{rev}'],
      lambda f: f.endswith('.py')),
     ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
+    ('mutants', ['tools/mutants_build.py', '{rev}'],
+     lambda f: f.endswith('mutations.json') and not f.startswith('plan/')),
     ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
     ('lines', ['tools/lint/added_lines.py', '{rev}'], lambda f: True),
     ('deps', ['tools/check-deps/check_deps.py', '--commit', '{files}'], is_cxx),
@@ -148,12 +160,31 @@ def run(cmd, root):
     return p.returncode, p.stdout, time.monotonic() - start
 
 
+def bad_message(path):
+    """Why `git commit -F path` would fail or make a commit without its attribution, or None."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except (OSError, ValueError) as e:
+        return 'cannot be read: %s' % e
+    if not lines:
+        return 'is empty'
+    if not re.match(r'co-authored-by: \S', lines[-1], re.I):
+        return 'does not end with a Co-Authored-By line'
+    return None
+
+
 def main(argv=None, root=ROOT, checks=CHECKS):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--since', metavar='REV', default='HEAD')
     ap.add_argument('--all', action='store_true')
+    ap.add_argument('--message', metavar='FILE')
     a = ap.parse_args(argv)
+    why = a.message is not None and bad_message(a.message)
+    if why:
+        print('[FAIL] the message file %s %s; nothing was checked' % (a.message, why))
+        return 2
     why = held.refusal(root, held.COMMIT)
     if why:
         print(why)
@@ -183,6 +214,9 @@ def main(argv=None, root=ROOT, checks=CHECKS):
         print('%s %s  %.1f s' % ('[FAIL]' if status else '[ok]', name, seconds))
         if status:
             failed.append((name, todo[name], out))
+        else:
+            print(''.join('    %s\n' % line for line in out.splitlines()
+                          if line.startswith('[note]')), end='')
     for name, cmd, out in failed:
         print('==> %s: %s\n%s\n==> end of %s' % (name, ' '.join(cmd), out.rstrip(), name))
     rest = not_staged(root)

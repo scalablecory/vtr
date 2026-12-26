@@ -7,9 +7,7 @@ Names: target `vtr::web-client`, include `<vtr/web/...>`, namespace `vtr::web`.
 Asks a web server by its address, for a program that uses a web service or loads a file.
 It is made from a network in one line and does what a person means by an address: names,
 https, redirects. It is one request and one answer over HTTP/1.1, and no browser: it keeps
-no cookies and unpacks nothing. It runs on Linux and Windows. On Windows some https sites
-that Windows itself trusts are refused, as from nobody that is trusted: those whose
-authority Windows has not loaded yet (`x509-windows`).
+no cookies and unpacks nothing. It runs on Linux and Windows.
 
 [USAGE.md](USAGE.md) shows it in use.
 
@@ -26,7 +24,7 @@ API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `field
 
 Examples: `examples/trains.cpp` (a web service that speaks JSON), `examples/fetch.cpp` (a
 body of any length), `examples/report.cpp` (a server with an authority of one's own),
-`examples/web_client_app_test.cpp` (testing a program that uses it),
+`examples/trains_test.cpp` and `examples/web_client_app_test.cpp` (testing such programs),
 `examples/web_client_cost.cpp` (what a request takes).
 
 Untrusted input: none of its own (answers are parsed by `http`, addresses and redirects by `uri`, TLS by `tls` and `x509`, each fuzzed there)
@@ -87,6 +85,7 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 - HTTP/2, proxies, cookies, compressed answers, the headers of a body in several parts.
 - Bodies that are sent in pieces.
 - Keeping an https connection for the next request.
+- On Windows, https to a site whose authority Windows would have to fetch.
 
 ## Verification
 
@@ -100,11 +99,14 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
   authorities.
 - `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
   heads or bits of a chunk without end, and connections that are too old.
+- `web_client_made_up_test` (12 cases): the client on `network-testing`'s network, against
+  its web server: certificates, silence, cut answers, dates.
 - `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and
   OpenSSL, by name, with an authority that the system there trusts, or does not.
-- `web_client_app_test_runs`, `web_client_cost_runs`: the other examples.
+- `trains_test_runs`, `web_client_app_test_runs`, `web_client_cost_runs`: the other
+  examples.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

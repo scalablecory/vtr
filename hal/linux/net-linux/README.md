@@ -22,7 +22,8 @@ API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
 
 Examples: `examples/net_linux_first.cpp` (a door bell on a TCP port),
 `examples/whos_there.cpp` (many connections at the same time), `examples/net_app_test.cpp`
-(testing such a program), `examples/net_linux_cost.cpp` (the objects' sizes).
+and `examples/thermometer_test.cpp` (testing such programs, on `network-testing`'s
+network), `examples/net_linux_cost.cpp` (the objects' sizes).
 
 Untrusted input: none (the kernel parses the network; names are `dns`'s, fuzzed there)
 Footprint gate: `net-linux_footprint`
@@ -76,7 +77,7 @@ connected or accepted: a program that writes a byte at a time sends as many pack
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
-  `net_linux_cost_runs`.
+  `thermometer_test_runs`, `net_linux_cost_runs`.
 - Mutations: `tests/mutations.json`.
 - **Not tested**: a real kernel from before Linux 5.11.
 

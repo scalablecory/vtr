@@ -46,6 +46,16 @@ class MergeBase(unittest.TestCase):
         self.git('update-ref', 'refs/heads/main', self.two)
         self.assertEqual(self.with_main(), (self.two, 'main'))
 
+    def test_how_far_origin_main_is_ahead(self):
+        self.assertIsNone(merge_base.behind(self.dir.name))
+        self.git('update-ref', 'refs/remotes/origin/main', self.two)
+        self.assertIn(' is 0 commit(s) ahead', merge_base.behind(self.dir.name))
+        self.git('checkout', '-q', 'upstream')
+        self.commit('three')
+        self.git('update-ref', 'refs/remotes/origin/main', self.commit('four'))
+        self.git('checkout', '-q', 'work')
+        self.assertIn(' is 2 commit(s) ahead', merge_base.behind(self.dir.name))
+
     def test_without_a_main_there_is_none(self):
         self.git('branch', '-m', 'main', 'trunk')
         self.assertEqual(self.with_main(), (None, None))

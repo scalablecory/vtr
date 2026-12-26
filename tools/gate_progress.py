@@ -1,6 +1,11 @@
 """What `check.py gate` says while it runs: a line as each step starts, why it stopped and
 which steps it then never reached, and where the time went."""
+import os
+import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gate_reach  # noqa: E402  the interop runner's label and preset
 
 
 def seconds(secs):
@@ -24,6 +29,8 @@ class Progress:
         # built, the names of its tests)}.
         self.built = {}
         self.skips = []  # of each step that failed only by skips: (known here, the others)
+        self.ran = {}  # {component: the names of its tests that ran, on any preset}
+        self.left_out = {}  # {component: {test: {preset: why it did not run there}}}
         self._now = now
         self._begun = now()
         self._running = None  # (step, when it started)
@@ -66,6 +73,36 @@ class Progress:
         times = self.presets.setdefault(preset, [0.0, 0.0])
         times[0] += building
         times[1] += testing
+
+    def tested(self, component, preset, ran, left_out):
+        """The tests of a component that ran on `preset`, and those left out: {test: why}."""
+        self.ran.setdefault(component, set()).update(ran)
+        for test, why in left_out.items():
+            self.left_out.setdefault(component, {}).setdefault(test, {})[preset] = why
+
+    def complete(self, component, preset):
+        """Whether a pass on `preset` stands for the component's tests there: none was left out
+        but the interop runner's cases, for which the gate's record has a label of its own."""
+        return not any(preset in on and not on[preset].startswith(gate_reach.INTEROP)
+                       for on in self.left_out.get(component, {}).values())
+
+    def missing(self, component, elsewhere=()):
+        """(how many tests of `component` ran on no preset of this gate, the lines that name
+        them with the reason). `elsewhere`: [(preset, its tests)] that only presets have which
+        the gate does not run."""
+        ran, groups = self.ran.get(component, set()), {}
+        for test, on in self.left_out.get(component, {}).items():
+            if test not in ran:
+                # An interop case is left out on all presets but one, whose reason says more.
+                preset = gate_reach.INTEROP_PRESET if gate_reach.INTEROP_PRESET in on else \
+                    next(iter(on))
+                groups.setdefault('on %s, %s' % (preset, on[preset]), []).append(test)
+        for preset, tests in elsewhere:
+            groups['only %s has them: tools/check.py gate %s --presets %s --only tests' % (
+                preset, component, preset)] = tests
+        return sum(map(len, groups.values())), [
+            '    %d not run (%s): %s' % (len(tests), why, ', '.join(sorted(tests)))
+            for why, tests in groups.items()]
 
     def not_run(self):
         """The line that names the steps a stopped gate never reached, or None."""

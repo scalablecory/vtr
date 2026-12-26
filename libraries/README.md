@@ -16,7 +16,7 @@ what each library is for, how they depend on each other and what conventions the
 |---|---|
 | [`core/`](core/README.md) | core, wide, wide-text, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
 | [`io/`](io/README.md) | async-io, executor, simulation |
-| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, network, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, quic, http3, ntp, phy |
+| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, network, network-testing, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
 | [`media/`](media/README.md) | audio, audio-effect, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas |

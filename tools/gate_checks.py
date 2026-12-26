@@ -34,7 +34,7 @@ def windows_note(dirs):
         return None
     try:
         there = set(cmake_tests.test_dirs(WINDOWS, ROOT).values())
-        tree = gate_record.Tree(ROOT, {n: d for n, d, _, _ in check.components()})
+        tree = gate_record.Tree(ROOT, gate.owners())
     except (cmake_tests.Unsupported, proven.Unreadable, OSError, ValueError, KeyError,
             IndexError):
         return None

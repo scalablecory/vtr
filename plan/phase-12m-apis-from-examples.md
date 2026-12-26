@@ -77,32 +77,33 @@ stack) go together.
           from the same sources. The concept says, and the contract suite tests on each
           system, that bytes already received win over a cancel that comes after the read
           began.
-      - [ ] A name under `.local` that no resolver here answers reads "there is no such
-            name", on both systems: `dns::connector` folds `status::local_name` into
-            `name_not_found`. Wanted: a status of its own there and in the errors of
-            `network`, `tls-connect` and `web-client`, with a text that says that such
-            names are found on the link.
+      - [x] A name under `.local` that no resolver here answers has a status of its own in
+            `dns::connector` and in the errors of `network`, `tls-connect` and
+            `web-client`, with a text that says that such names are found on the link.
       - [ ] `partial`: on Windows `web::client` and `tls::connect` refuse some sites that
-            Windows itself trusts, those whose authority is not in the store yet, and
-            trust some that it distrusts. Next after the merge, before anything else of
-            0261, in this order (the lead, 2026-12-26); what is known is under the
-            `x509-windows` item.
-        - [ ] Every certificate of a verified path, the server's too, is looked up in
+            Windows itself trusts, those whose authority it would have to fetch. What
+            Windows distrusts is refused, and it is asked for the others. Next after the
+            merge, before anything else of 0261, in this order (the lead, 2026-12-26);
+            what is known is under the `x509-windows` item.
+        - [x] Every certificate of a verified path, the server's too, is looked up in
               Windows' lists of distrusted ones, without a request. A kind of hash that we
               do not know is a failure and never passed over. Its parser is fuzzed, and
               the vectors are of a list of our own making.
-        - [ ] The missing authority (the lead, 2026-12-26): where our verifier says
+        - [x] The missing authority (the lead, 2026-12-26): where our verifier says
               `unknown_issuer`, Windows is asked once with `CertGetCertificateChain`, AIA,
               revocation and requests off, inside the handshake's step, and our verifier
               runs again with the root it names. Only a status of 0 and one simple chain
-              to a self-signed end count, and a root that no list names; at most 16 are
-              kept. It costs up to some 60 ms of the loop's thread at a program's first
-              unknown root. The guide says so, and that Windows then adds the root to its
-              own list, as for every program that asks.
+              to a self-signed end count, and a root that no list names. None is kept
+              (0242 item 15): a program with an old list pays about 1 ms for each such
+              connection. It costs up to some 60 ms of the loop's thread at a program's
+              first unknown root. The guide says so, and that Windows then adds the root
+              to its own list, as for every program that asks.
         - [ ] A root that Windows knows only over the network stays refused: asking for it
               would send a request to Microsoft from inside that call.
-    - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
-          a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
+    - [x] A server that misbehaves on demand in `net::testing` (a list of steps: these
+          bytes, a wait, a close, a reset, a byte a second): `net::testing::server`, of E.
+      - [ ] It speaks TCP. `dns`' tests want one that answers datagrams: on the made-up
+            network UDP reaches this machine alone.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
           limit.
@@ -154,10 +155,21 @@ stack) go together.
           the chain, with its dates still checked.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
-    - [ ] Slice 3: `net::testing::office` is a `net::network`, with an authority of its
-          own (`libraries/net/net-config-testing/`, the PC's).
-    - [ ] Slice 3: its web server and the bad days of one: an expired certificate, silence
-          in the middle of an answer, a connection that is cut. In web-client's testing/.
+    - [x] Slice 3: `net::testing::made_up_network` is a `net::network` that a test makes
+          up, with names, a clock, a date, a cable and an authority of its own
+          (`libraries/net/network-testing/`). It passes the contract suite of the systems'
+          networks. The office stays for programs on the native stack.
+      - [ ] `net::testing::office` is a `net::network` too, with slice 5's `net::machine`.
+      - [ ] A program that waits for what never comes ends the whole test program, and the
+            tests after it do not run. An exception needs a way to destroy tasks that
+            wait: `exec::executor` keeps no list of the frames that it spawned, and
+            `exec::task_scope` and `sync`'s lists panic when they go with a waiter.
+      - [ ] First numbers of `network_testing_bench`, on a quiet machine.
+    - [x] Slice 3: its web server and the bad days of one (`web::testing::server`): an
+          expired certificate, silence in the middle of an answer, a connection that is
+          cut.
+      - [ ] A server over TLS that plays steps and is no web server:
+            `libraries/security/tls-connect/examples/lamp_app_test.cpp` keeps its own.
   - [ ] F. The time by name (record, "F. The right time, by name"): what the `ntp` item
         asks for as `client.query(name)` and `disciplined_clock`, and 12i's A1 as one NTP
         part for both native hosts. Under it:
@@ -199,8 +211,9 @@ stack) go together.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
-      decision 0261. Target example: examples/web_client_app_test.cpp, with a server of
-      one line.
+      decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
+      - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
+        wanted that Windows is asked for the authority that is missing (slice 2 above).
       - "Keeping an https connection for the next request." breaks 3: wanted that it is
         kept, as a plain one is (B above).
       - [ ] Keep the connection of an answer without a body: the workaround in
@@ -210,8 +223,6 @@ stack) go together.
         told as `cut_off` today. It needs a read beside the write, which `http::client`
         does not have.
       - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
-      - `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: wanted
-        `web::testing::server says(net, "open");` (slice 3 above).
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.
@@ -3219,9 +3230,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
 - [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
       the authority that is missing. New with batch 6 (0242 item 15).
       Target example: examples/x509_windows_first.cpp as it is; only its answer gets truer.
-      - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
-        an authority that it trusts and does not have yet. A decision first: it asks
-        Microsoft's server, so it blocks, and tells it something.
+      - "A good server can be unknown here" breaks 4: `tls::connect` has Windows look for
+        the missing authority on this computer. Wanted: also one that it has to fetch. A
+        decision first: it asks Microsoft's server, so it blocks, and tells it something.
         - What is known (Microsoft's pages on `CertGetCertificateChain` and
           `CERT_CHAIN_PARA`, read 2026-12-26; nothing was tried). vtr calls no such
           function: `system_anchors()` lists two stores, with no flag to set, and checks
@@ -3246,13 +3257,19 @@ does not follow. Not `color`, `theme` and `text-grid`.
           resource. It took 55.9 ms the first time, about 1 ms after that, and 15.7 ms in
           a new process. The root is then in the machine's AuthRoot. An issuer that nobody
           has gave 0x00010000, left the store as it was, and later cost 0.07 ms.
-      - "Microsoft's own list of distrusted certificates is not read" breaks 4 (found
-        2026-12-26): on the machine looked at the store Disallowed was empty, while
-        `DisallowedCertEncodedCtl` in the registry held a list. Wanted: every certificate
-        of a chain is looked up in both, before it is trusted. Not tried: which hashes the
-        list's entries are.
-      - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
-        wanted that date beside the certificate, and `verify_chain` that heeds it.
+      - Microsoft's own list of distrusted certificates is read (2026-12-26). Its entries
+        of 16 bytes are the MD5 of the public key's bits, the longer ones the hash of the
+        signed part in the signature's own algorithm.
+      - [x] A defect (found 2026-12-26, by comparing 66 roots of one PC with what Windows
+            says of each): the end of an authority's trust was read also where its mark is
+            empty, so two that Windows trusts for servers were left out and not counted.
+            And the date beside an authority, from which on Windows does not trust new
+            certificates of its, was ignored: five that were in the list have one for
+            servers. Both mended in one commit; `x509_windows_compare` now finds no
+            difference on that PC.
+      - [ ] `x509-linux` does not read the dates that Mozilla has beside some authorities
+            (its distrust-after), which the usual bundle of PEM does not carry. The list
+            can hold them (`certificate_list::add` with a date).
       - "Not reviewed for production use" breaks 4: as for `crypto`.
       - Holds 1: one call without options.
       - Holds 2: its failure is an exception with a sentence, and never an empty list.

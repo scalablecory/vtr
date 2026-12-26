@@ -419,7 +419,7 @@ TEST_CASE("dns linux: dns::connector connects to a name of the hosts file") {
   exec::run(t.loop, connect_to(connector, "door", port, &ended), t.ring);
   CHECK(ended == dns::connect_status::connected);
   exec::run(t.loop, connect_to(connector, "grinder.local", 80, &ended), t.ring);
-  CHECK(ended == dns::connect_status::name_not_found);
+  CHECK(ended == dns::connect_status::local_name);
   CHECK_EQ(t.scripts[0].queries, 0u);
 }
 

@@ -1,0 +1,10 @@
+[
+ {"file": "tools/build_diff.py", "why": "what went is not named", "from": "(('-', before[name] - after[name]), ('+',", "to": "(('-', ()), ('+',", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "what came is not named", "from": "('+', after[name] - before[name])", "to": "('+', ())", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "a program that is new is not named", "from": "    return sorted(set(after) - set(before)),", "to": "    return [],", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "a difference ends with 0", "from": "    return int(differs)", "to": "    return 0", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "a tree that cannot be configured ends as one without a difference", "from": "            print('    ' + line)\n        return 2", "to": "            print('    ' + line)\n        return 0", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "the place of a checkout counts as a difference", "from": "        root + '/', '')", "to": "        root + '//', '')", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "--to is not read", "from": "for r in (rev, a.to))", "to": "for r in (rev, None))", "cmd": "python3 tools/tests/test_build_diff.py"},
+ {"file": "tools/build_diff.py", "why": "a cut line does not say so", "from": "(len(some) - cut) if len(some) > cut else '')", "to": "(len(some) - cut) if False else '')", "cmd": "python3 tools/tests/test_build_diff.py"}
+]

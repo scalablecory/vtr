@@ -227,13 +227,14 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
   win.
 - NXDOMAIN or a bad name with no address yet ends it at once (RFC 8020). With no address
   the status is the first failed lookup's (AAAA's before A's), or `name_not_found` when
-  each said the name has none.
+  each said the name has none (`local_name` for one under `.local`).
 
 ### Errors
 `resolver::resolve` returns every outcome as a `status` in its `result`, and
 `connector::connect` as a `connect_status`: `connected` (the stream and the peer),
-`name_not_found` (NXDOMAIN, no data, an answer with no address, a name that is not valid
-or one under `.local` that no server is asked for), `resolver_timeout`, `resolver_failure`
+`name_not_found` (NXDOMAIN, no data, an answer with no address or a name that is not
+valid), `local_name` (one under `.local`, which no server is asked for: `mdns` finds it),
+`resolver_timeout`, `resolver_failure`
 (SERVFAIL, REFUSED, a truncated answer without TCP, no servers), `no_resources` (no socket
 or buffer for the lookup), `connect_failed` (every address refused, unreachable or past
 its bound) or `canceled`. They are values because a server, or whoever answers for it,
@@ -331,7 +332,7 @@ its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks f
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
-(18 cases) connects by name over IPv4, `dns_connect_dual_test` (26 cases) over dual-stack
+(18 cases) connects by name over IPv4, `dns_connect_dual_test` (27 cases) over dual-stack
 streams, with the races over timed lookups and simulated connections, and in each a
 connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks the
 decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
