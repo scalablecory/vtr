@@ -110,7 +110,7 @@ struct oops : std::exception {
   const char* what() const noexcept override { return "<oops> & \"why\""; }
 };
 
-[[gnu::noinline]] std::string_view fail_plain() {
+std::string_view fail_plain() {
   throw oops{};
 }
 

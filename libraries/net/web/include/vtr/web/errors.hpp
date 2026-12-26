@@ -55,10 +55,14 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF;
 // and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
 // which the page marks: application frames with a `*` (shaded in HTML, where the platform's
-// are folded); `place_at(pc, out)`, the file and line of the call that returns to `pc`
-// ("hello.cpp:104"), or empty, which the page shows with the name of an application's frame
-// (for an awaited coroutine it asks with the byte after its destroy function's start: the line
-// where the coroutine begins); and `source_at(pc)`, the text of that line, static, or empty.
+// are folded). For the application's lines it may have `place_at(pc, level, out)`, the file and
+// line of the call that returns to `pc` ("hello.cpp:104"), or empty, which the page shows with
+// the name of the application's function there (for an awaited coroutine it asks with the byte
+// after its destroy function's start: the line where the coroutine begins); `source_at(pc,
+// level)`, the text of that line, static, or empty; and `inlined_at(pc, level, out)`, the name
+// of an application's function that the compiler inlined at that call, which the page shows as
+// a call of its own: `level` 0 is the innermost, and past the last the name is empty, while
+// the place and the text are those in the function that holds the call.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {
@@ -97,10 +101,11 @@ struct page_symbols {
   std::string_view (*image)(std::span<char>) noexcept = nullptr;
   // The source's `origin_at`, or null when it has none.
   frame_origin (*origin_at)(std::uintptr_t) noexcept = nullptr;
-  // The source's `place_at`, or null when it has none.
-  std::string_view (*place_at)(std::uintptr_t, std::span<char>) noexcept = nullptr;
+  // The source's `inlined_at` and `place_at`, or null when it has none.
+  std::string_view (*inlined_at)(std::uintptr_t, std::uint32_t, std::span<char>) noexcept = nullptr;
+  std::string_view (*place_at)(std::uintptr_t, std::uint32_t, std::span<char>) noexcept = nullptr;
   // The source's `source_at`, or null when it has none or the page leaves the lines out.
-  std::string_view (*source_at)(std::uintptr_t) noexcept = nullptr;
+  std::string_view (*source_at)(std::uintptr_t, std::uint32_t) noexcept = nullptr;
 };
 // `S::image`, or null.
 template <class S>
@@ -122,12 +127,23 @@ constexpr auto origin_of() noexcept -> frame_origin (*)(std::uintptr_t) noexcept
   else
     return nullptr;
 }
+// `S::inlined_at`, or null.
+template <class S>
+constexpr auto inlined_of() noexcept
+    -> std::string_view (*)(std::uintptr_t, std::uint32_t, std::span<char>) noexcept {
+  if constexpr (requires(std::uintptr_t pc, std::uint32_t level, std::span<char> out) {
+                  { S::inlined_at(pc, level, out) } noexcept -> std::same_as<std::string_view>;
+                })
+    return &S::inlined_at;
+  else
+    return nullptr;
+}
 // `S::place_at`, or null.
 template <class S>
 constexpr auto place_of() noexcept
-    -> std::string_view (*)(std::uintptr_t, std::span<char>) noexcept {
-  if constexpr (requires(std::uintptr_t pc, std::span<char> out) {
-                  { S::place_at(pc, out) } noexcept -> std::same_as<std::string_view>;
+    -> std::string_view (*)(std::uintptr_t, std::uint32_t, std::span<char>) noexcept {
+  if constexpr (requires(std::uintptr_t pc, std::uint32_t level, std::span<char> out) {
+                  { S::place_at(pc, level, out) } noexcept -> std::same_as<std::string_view>;
                 })
     return &S::place_at;
   else
@@ -135,8 +151,8 @@ constexpr auto place_of() noexcept
 }
 // Whether `S` has a `source_at`.
 template <class S>
-concept has_source_lines = requires(std::uintptr_t pc) {
-  { S::source_at(pc) } noexcept -> std::same_as<std::string_view>;
+concept has_source_lines = requires(std::uintptr_t pc, std::uint32_t level) {
+  { S::source_at(pc, level) } noexcept -> std::same_as<std::string_view>;
 };
 // The default page (src/error_page.cpp): writes it into `rs`, with the source lines of the
 // application's frames when `source_lines`. Two instantiations are there: `Source` false has
@@ -159,6 +175,7 @@ void answer_with_page(const http::request_head& head, const std::exception* thro
                       .type_name = &Symbols::type_name,
                       .image = image_of<Symbols>(),
                       .origin_at = origin_of<Symbols>(),
+                      .inlined_at = inlined_of<Symbols>(),
                       .place_at = place_of<Symbols>()};
     if constexpr (Source)
       from.source_at = &Symbols::source_at;
@@ -186,6 +203,9 @@ void answer_with_page(const http::request_head& head, const std::exception* thro
 // router alone.
 template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
+  // The page names the functions of a trace: a router that has it then calls each handler from
+  // a function of its own (detail/invoke.hpp), so that a throw is always known to be its.
+  static constexpr bool names_functions = !std::same_as<Symbols, no_symbols>;
   bool shown = true;        // false: the bare 500, as a program without the page answers
   bool source_lines = true; // false: no text of the application's source, in HTML or text
 
@@ -203,7 +223,8 @@ struct basic_error_page {
 // names). So it has no field for them.
 template <symbol_source Symbols = no_symbols>
 struct basic_error_page_without_source {
-  bool shown = true; // basic_error_page's
+  static constexpr bool names_functions = !std::same_as<Symbols, no_symbols>; // likewise
+  bool shown = true;                                                          // basic_error_page's
 
   void answer_failure(const http::request_head& head, const std::exception* thrown,
                       http::response& rs) noexcept {

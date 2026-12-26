@@ -334,8 +334,8 @@ too; a client reads the number).
 What a handler throws is a bare 500, unless the state you pass holds an error handler. One
 comes with the library (`errors.hpp`): a page that says what was thrown, where, and what
 called it. On a web host (a program made with `vtr_app(... TRACES)`) it is
-`web::error_page`, and it names the functions, files and lines of your own code and shows
-the lines themselves:
+`web::error_page`, and it names the functions, files and lines of your own code, also of a
+short function that the compiler has inlined, and shows the lines themselves:
 
 | Passed to `web::run` | What a client gets when a handler threw |
 |---|---|

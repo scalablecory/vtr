@@ -21,8 +21,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `stats::dropped` counts a piece that had room for the exception alone.
 - `cause_of` no longer rethrows on Linux and in an image, so it takes no exception slot.
 - `line_table` (`vtr/throw_trace/lines.hpp`) reads the table of source lines. Its
-  `place_at` gives a call's file and line as text, and `source_at` the text of that line,
-  where the table has it: web's error page shows both. The table's format is new (`VTL3`).
+  `place_at` gives a call's file and line as text, `source_at` the text of that line,
+  where the table has it, and `inlined_at` the names of the application's functions
+  inlined there: web's error page shows them. The table's format is new (`VTL4`).
 - Usage guide unchanged: these two are for a page that names frames its own way; `print`
   shows what it did.
 - Fix: a throw in a child of `fork()`, or a `find` in a signal handler, could wait for
