@@ -118,7 +118,7 @@ for the rest.
 | A miss | goes on to the next alternative, which the compiler knows; nothing is searched again |
 | The method | compared as text at the route found, not turned into a number for each request |
 | A path without '%' | a fixed route pays no test for escapes; a capture of text sees a '%' in the search for its end; a catch-all searches its rest for one; a miss searches the whole path |
-| A path with '%' | when nothing takes it as it stands, or a capture with a '%' stands where a text of the table may, it is decoded into a small copy on the stack and walked again by the same code |
+| A path with '%' | when nothing takes it as it stands, or a capture is to take a '%' and any other way was tried before that capture, here or at a segment before, it is decoded into a small copy on the stack and walked again by the same code |
 
 - **1. One matcher.** The decoded copy is cut where no route's text can still match, so
   its size is known from the table. Captures are taken from the request as it was sent,
@@ -245,6 +245,19 @@ second text's paths, so a refusal there would not have gone on to the catch-all.
 are `web_match_test`, `web_large_table_test` and `web_match_qemu`, which runs the first
 one's paths in an image on x86-64, AArch64, a Cortex-M and riscv32. Image bytes:
 `footprint.py diff` on kvm-x86_64 and qemu-aarch64.
+
+**A fault that this comparison did not find.** A fresh reader found it before the code was
+published. The walk over the copy was asked for only where a text stood beside the capture
+that takes the '%', or beside one before it. With GET `/docs/{name}/edit` and GET
+`/docs/{path...}`, the request `/docs/a/%65dit` went to the catch-all, so an escape went
+round whatever access rules the first route has; with other methods or predicates it got
+the wrong refusal. The four tables compared all have a fixed route, and in such a table
+every capture has a text tried before it: the 1.3 million requests could not show it. The
+rule is now the simpler one in the table above, and costs those four tables nothing
+(instructions and `.text` are the same to the digit). `web_match_tables_test` compares 40
+tables drawn at random with a reference; with the fault put back it fails on 3 of them.
+Another 480 tables, from nine other seeds, agreed, as did 160 drawn by the reader's
+generator, 40,000 requests each.
 
 **The comparison of the candidates** used prototypes kept out of the tree. Instructions:
 callgrind over random orders of requests; "as in an image" is the same file with

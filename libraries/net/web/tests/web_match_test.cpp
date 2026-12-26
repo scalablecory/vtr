@@ -2,6 +2,7 @@
 // allocation of its own size, and what it does to a path by words (detail/words.hpp) against a loop
 // over its bytes.
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -172,6 +173,59 @@ TEST_CASE("web: a refusal tells the methods of the routes the path matched, esca
     CHECK_EQ(escaped.allow, plain.allow);
   }
   CHECK_EQ(match<match_cases::api>("DELETE", "/nothing/%61").allow, 0u);
+}
+
+TEST_CASE("web: a text behind a capture, sent escaped, comes before a catch-all") {
+  using table = match_cases::edit_or_file;
+  const exact path("/docs/a/%65dit");
+  const auto got = match<table>("GET", path.view);
+  CHECK_EQ(got.route, 0);
+  CHECK_EQ(got.captures[0], "a"sv);
+  CHECK_EQ(match<table>("GET", "/docs/a/%65dix").route, 1);
+  CHECK_EQ(match<table>("GET", "/docs/a/%65dix").captures[0], "a/%65dix"sv);
+}
+
+TEST_CASE("web: a text behind a capture, sent escaped, is found though a catch-all refuses") {
+  using table = match_cases::edit_or_put;
+  const exact path("/docs/a/%65dit");
+  CHECK_EQ(match<table>("GET", path.view).route, 0);
+  CHECK_EQ(match<table>("PUT", path.view).route, 1);
+}
+
+TEST_CASE("web: a text behind a number, sent escaped, comes before a capture behind a name") {
+  using table = match_cases::number_or_names;
+  const exact path("/n/7/%78");
+  const auto got = match<table>("GET", path.view);
+  CHECK_EQ(got.route, 0);
+  CHECK_EQ(got.captures[0], "7"sv);
+  CHECK_EQ(match<table>("PUT", path.view).route, 1);
+  CHECK(match_cases::as_plain<table>("DELETE", path.view, "/n/7/x"));
+}
+
+TEST_CASE("web: a text sent escaped is found though the way to it parts two segments before") {
+  using table = match_cases::two_places_on;
+  const exact path("/n/7/b/%78");
+  const auto got = match<table>("GET", path.view);
+  CHECK_EQ(got.route, 0);
+  CHECK_EQ(got.captures[1], "b"sv);
+  CHECK_EQ(match<table>("PUT", path.view).route, 1);
+}
+
+TEST_CASE("web: of two predicates that refuse an escaped path the first route's gives the status") {
+  using table = match_cases::refused_twice;
+  const exact path("/n/7/%78");
+  CHECK_EQ(match<table>("GET", path.view).miss, 412);
+  CHECK_EQ(match<table>("GET", "/n/a/%78").miss, 428);
+}
+
+TEST_CASE("web: Allow has the methods of every route that an escaped path matches decoded") {
+  using table = match_cases::methods_apart;
+  const exact path("/%2d/%61");
+  const auto got = match<table>("DELETE", path.view);
+  CHECK_EQ(got.route, -1);
+  CHECK_EQ(got.allow, match<table>("DELETE", "/-/a").allow);
+  CHECK_EQ(std::popcount(got.allow), 3); // GET, HEAD and PUT
+  CHECK(match_cases::escapes_change_nothing());
 }
 
 TEST_CASE("web: a table with more lengths, or first bytes, than one switch has cases") {

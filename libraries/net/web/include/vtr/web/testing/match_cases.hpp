@@ -275,6 +275,46 @@ inline constexpr match_case capture_cases[] = {
     {"GET", "/%65/tru%65/z", -1},
 };
 
+// Tables without a route of texts alone in which a route that comes first matches a path only
+// with an escape decoded, and a later one takes the path as it stands: a text behind an
+// earlier capture. In `edit_or_file` a request that reaches the wrong one is a way round the
+// access rules of the other.
+using edit_or_file =
+    web::routes<web::get<"/docs/{name}/edit", any<sv>>, web::get<"/docs/{path...}", any<sv>>>;
+using edit_or_put =
+    web::routes<web::get<"/docs/{name}/edit", any<sv>>, web::put<"/docs/{path...}", any<sv>>>;
+using number_or_names =
+    web::routes<web::get<"/n/{id}/x", any<u32>>, web::put<"/n/{name}/{w}", any<sv, sv>>>;
+// The way tried first is two places above the capture that takes the escape.
+using two_places_on = web::routes<web::get<"/n/{id}/{v}/x", any<u32, sv>>,
+                                  web::put<"/n/{name}/{v}/{w}", any<sv, sv, sv>>>;
+// As `number_or_names`, with a predicate each, which no request here meets, of a status of its own.
+using refused_twice =
+    web::routes<web::get<"/n/{id}/x", any<u32>, web::header<"x-never", "1", 412>>,
+                web::get<"/n/{name}/{w}", any<sv, sv>, web::header<"x-never", "2", 428>>>;
+using methods_apart =
+    web::routes<web::head<"/{a}/a", any<sv>>, web::head<"/{a}", any<sv>>,
+                web::get<"/{a}/{path...}", any<sv, sv>>,
+                web::head<"/{a}/ab/{path...}", any<sv, sv>>, web::put<"/{path...}", any<sv>>>;
+
+// Whether a path is answered as `plain` is, the same path without its escapes: by the same
+// route, or refused with the same methods and the same status.
+template <class Routes>
+bool as_plain(sv method, sv path, sv plain) {
+  const outcome got = match<Routes>(method, path), want = match<Routes>(method, plain);
+  return got.route == want.route && got.allow == want.allow && got.miss == want.miss;
+}
+// The requests to the tables above, all of them.
+inline bool escapes_change_nothing() {
+  return as_plain<edit_or_file>("GET", "/docs/a/%65dit", "/docs/a/edit") &&
+         as_plain<edit_or_put>("GET", "/docs/a/%65dit", "/docs/a/edit") &&
+         as_plain<number_or_names>("GET", "/n/7/%78", "/n/7/x") &&
+         as_plain<number_or_names>("DELETE", "/n/7/%78", "/n/7/x") &&
+         as_plain<two_places_on>("GET", "/n/7/b/%78", "/n/7/b/x") &&
+         as_plain<refused_twice>("GET", "/n/7/%78", "/n/7/x") &&
+         as_plain<methods_apart>("DELETE", "/%2d/%61", "/-/a");
+}
+
 // Whether `got` is what the case says; its captures lie in `path`, which is what was sent.
 inline bool agrees(const match_case& want, const outcome& got, sv path) {
   if (got.route != want.route)

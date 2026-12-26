@@ -409,7 +409,8 @@ in this component.
 Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Matching, captures, escapes, refusals and `Allow` (40 cases of `web_test`); the matcher
   by itself, its reads within the path, a table's overlaps against all pairs of random
-  ones (10 cases of `web_match_test`), its paths in an image, 32-bit ones too
+  ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference
+  (1 case of `web_match_tables_test`), its paths in an image, 32-bit ones too
   (`web_match_qemu`), and 200 routes at Clang's default limit (`web_large_table_test`);
   bindings (24 cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
