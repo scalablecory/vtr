@@ -327,7 +327,7 @@ their types. `dns_failures_test` (14 cases) checks what is remembered of a failu
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
 `dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
-`dns_search_test` (12 cases) checks the search line, `ndots` and completed names,
+`dns_search_test` (13 cases) checks the search line, `ndots` and completed names,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
