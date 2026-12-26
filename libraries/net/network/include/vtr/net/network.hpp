@@ -32,7 +32,9 @@ namespace vtr::net {
 // - `loop()`: the executor that everything here runs on. The network is its source of events,
 //   so `exec::run(net.loop(), task, net)` works too.
 // - `connect(to, stop)`: a TCP connection. Values: the stream, `canceled`, `no_buffer_space`.
-//   Throws `connection_failure` when nobody answers there.
+//   Throws `connection_failure` when nobody answers there. What is written to it goes at once
+//   (Nagle's algorithm is off, for accepted streams too): held back until the peer has
+//   acknowledged what came before, a request after a handshake waits some 40 ms.
 // - `listen(at)`: a listener; `at` with the port 0 takes a free one. Throws `state_conflict`
 //   (`address_in_use`) for a port that is taken.
 // - `bind(at)`: a UDP socket, throwing as listen does.

@@ -17,11 +17,19 @@ if(TARGET web_client_memory_test)
   set_target_properties(web_client_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(web_client_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
-vtr_example(NAME trains SOURCES examples/trains.cpp DEPS web-client net-linux uring json
-  OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web)
+vtr_benchmark(NAME web_client_bench SOURCES benchmarks/web_client_bench.cpp
+  DEPS web-client net-linux uring)
+vtr_example(NAME report SOURCES examples/report.cpp DEPS web-client net-linux uring x509
+  OUTPUT examples/report.out DRIVER examples/report.py)
+vtr_example(NAME web_client_app_test SOURCES examples/web_client_app_test.cpp
+  DEPS web-client net-linux uring OUTPUT examples/web_client_app_test.out)
+vtr_example(NAME trains SOURCES examples/trains.cpp examples/small_web.py
+  DEPS web-client net-linux uring json
+  OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
 vtr_example(NAME fetch SOURCES examples/fetch.cpp DEPS web-client net-linux uring
   OUTPUT examples/fetch.out DRIVER examples/fetch.py)
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
+# GCC makes one for each read, so there the last digit depends on how the bytes arrive.
 set(web_cost_output "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING OR CMAKE_CXX_FLAGS)
   # no output to compare with

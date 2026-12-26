@@ -58,7 +58,9 @@ exhaustion (`try_acquire`). Outcomes are `std::optional<T>`, an outcome enum, `b
 a cancelable wait, `std::expected<T, O>` with `O` holding outcomes only, or
 `io::completion<T>` for a buffer-owning I/O operation. A function whose purpose is to find
 returns `std::optional`; one that acts on its target throws `state_conflict`
-(`not_found`). Until a library is converted (phase 13j's E9), its `io::result` and
+(`not_found`). A finished form (decision 0261) may have two overloads that differ in the
+token alone: with one it returns `std::optional<T>`, empty when it was stopped, and
+without one `T`. Until a library is converted (phase 13j's E9), its `io::result` and
 `std::expected` failures stay as they are: convert a library whole, not one call.
 
 ## Documenting (items 13 and 14)

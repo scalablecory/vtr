@@ -9,6 +9,8 @@ It is made from a network in one line and does what a person means by an address
 https, redirects. It is one request and one answer over HTTP/1.1, and no browser: it keeps
 no cookies and unpacks nothing.
 
+[USAGE.md](USAGE.md) shows it in use.
+
 - `get`, `post`, and `request` with any other method; fields of the program's own.
 - One time limit for everything until the head of the answer; a token stops every step.
 - The answer: status, fields, its body as one text with a limit or in pieces.
@@ -21,7 +23,9 @@ API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `field
 `vtr/web/answer.hpp` (`answer`), `vtr/web/client_error.hpp` (`error`).
 
 Examples: `examples/trains.cpp` (a web service that speaks JSON), `examples/fetch.cpp` (a
-body of any length), `examples/web_client_cost.cpp` (what a request takes).
+body of any length), `examples/report.cpp` (a server with an authority of one's own),
+`examples/web_client_app_test.cpp` (testing a program that uses it),
+`examples/web_client_cost.cpp` (what a request takes).
 
 Untrusted input: none of its own (answers are parsed by `http`, addresses and redirects by `uri`, TLS by `tls` and `x509`, each fuzzed there)
 Footprint gate: `web-client_footprint`
@@ -78,7 +82,7 @@ silence in a body. `examples/web_client_cost.cpp` counts the allocations.
 
 ## Verification
 
-- `web_client_test` (20 cases), against a server on the loopback interface: requests as they
+- `web_client_test` (23 cases), against a server on the loopback interface: requests as they
   go out, addresses, methods and fields that are refused, bodies in each framing, limits, each
   failure and its text, a stop and the time limit at each step, connections that are kept.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
@@ -87,8 +91,10 @@ silence in a body. `examples/web_client_cost.cpp` counts the allocations.
   authorities.
 - `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
-- `trains_runs`, `fetch_runs`: the examples against servers of Python and OpenSSL, by name,
-  with an authority that the system there trusts.
+- `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and
+  OpenSSL, by name, with an authority that the system there trusts, or does not.
+- `web_client_app_test_runs`, `web_client_cost_runs`: the other examples.
+- Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

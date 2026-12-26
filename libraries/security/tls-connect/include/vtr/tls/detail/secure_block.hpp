@@ -272,7 +272,6 @@ block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref
 template <io::converted_stream Stream>
 task<void> finish(secure_block<Stream>& block, time::duration within) {
   block.state().shutdown_write();
-  block.let_goodbye_out();
   io::cancel_source late;
   const exec::executor::deadline limit(block.loop(), late, block.loop().now() + within);
   std::byte dropped[256];

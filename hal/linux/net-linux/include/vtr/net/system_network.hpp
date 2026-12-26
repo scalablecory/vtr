@@ -77,7 +77,9 @@ public:
   // As uring::connect; an IPv6 address on a machine that has none is network_unreachable.
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
   // As uring::tcp6_listener::listen.
-  listener_type listen(const io::ipv6_endpoint& at) { return listener_type::listen(ring_, at); }
+  listener_type listen(const io::ipv6_endpoint& at) {
+    return listener_type::listen(ring_, at, 128, {.nodelay = true});
+  }
   // As uring::udp6_socket::bind.
   socket_type bind(const io::ipv6_endpoint& at) { return socket_type::bind(ring_, at); }
   [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }

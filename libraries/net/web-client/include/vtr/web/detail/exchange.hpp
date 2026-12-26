@@ -192,7 +192,6 @@ private:
     }
     if (!stop.requested())
       raise_error(*broken);
-    give_up(error::cut_off); // what comes after the stop has a hole
     co_return std::nullopt;
   }
 

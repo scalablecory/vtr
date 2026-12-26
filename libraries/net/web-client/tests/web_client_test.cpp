@@ -282,6 +282,49 @@ TEST_CASE("web client: text takes no more than it was allowed") {
   CHECK_EQ(w.ask_for("/"), "out_of_space: its answer is longer than the program takes");
 }
 
+TEST_CASE("web client: a body in many pieces takes no more than it was allowed either") {
+  world w;
+  w.answer = [](const std::string&) {
+    return reply{"HTTP/1.1 200 OK\r\n\r\n" + std::string(100'000, 'x'), then::hangs_up};
+  };
+  // Each piece is shorter than the limit, as the client's buffer is.
+  CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {
+    auto page = co_await web.get(on.at("/"));
+    const auto text = co_await page.text(99'999);
+    co_return std::to_string(text.size());
+  }),
+           "out_of_space: its answer is longer than the program takes");
+}
+
+TEST_CASE("web client: a stop between two pieces loses nothing") {
+  world w;
+  w.answer = [](const std::string&) { return ok("0123456789"); };
+  CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {
+    auto page = co_await web.get(on.at("/"));
+    io::cancel_source stop;
+    stop.request_cancel();
+    const auto none = co_await page.text(100, stop.token());
+    CHECK(!none);
+    CHECK(!page.finished());
+    co_return std::string(co_await page.text()); // it is asked again, without the stop
+  }),
+           "0123456789");
+}
+
+TEST_CASE("web client: a text grows by a long piece after a short one") {
+  web::detail::kept_text text;
+  std::string all;
+  for (const std::size_t size :
+       {std::size_t{10}, std::size_t{1000}, std::size_t{0}, std::size_t{100'000},
+        std::size_t{1} << 20, // whole pages, behind whose end AddressSanitizer looks
+        std::size_t{7}}) {
+    const std::string more(size, static_cast<char>('a' + all.size() % 26));
+    CHECK(text.add(more));
+    all += more;
+    CHECK(text.view() == all);
+  }
+}
+
 TEST_CASE("web client: text gives what reading in pieces has left") {
   world w;
   w.answer = [](const std::string&) {

@@ -3,6 +3,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
 #include <utility>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/network_contract.hpp>
@@ -44,7 +47,26 @@ bool passes(io::ipv6_address at) {
   return all;
 }
 
+// Whether the system holds nothing back that is written to `stream`.
+bool goes_at_once(const uring::tcp6_stream& stream) {
+  int on = 0;
+  socklen_t size = sizeof(on);
+  return ::getsockopt(stream.fd(), IPPROTO_TCP, TCP_NODELAY, &on, &size) == 0 && on != 0;
+}
+
+task<void> look_at_both_ends(net::system_network& net) {
+  auto door = net.listen({loopback6, 0});
+  auto to = co_await net.connect(door.local_endpoint());
+  auto from = co_await door.accept();
+  REQUIRE(to.has_value());
+  REQUIRE(from.has_value());
+  CHECK(goes_at_once(*to));
+  CHECK(goes_at_once(*from));
+}
+
 } // namespace
+
+TEST_CASE("net linux: what is written goes at once, on both ends") { net::run(look_at_both_ends); }
 
 TEST_CASE("net linux: the system's network passes the suite, over IPv6 and over IPv4") {
   CHECK(passes(loopback6));

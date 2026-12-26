@@ -149,6 +149,8 @@ TEST_CASE("web client: what stayed behind does not come back with the origin") {
       if (line.contains(" /from "))
         return moved(302, on.at("/away", "other.example"));
       if (line.contains(" /away "))
+        return moved(302, "/further"); // the same origin as before this step, not the first
+      if (line.contains(" /further "))
         return moved(302, on.at("/home"));
       return ok("home");
     };
@@ -156,9 +158,10 @@ TEST_CASE("web client: what stayed behind does not come back with the origin") {
     return world::ask(on, web);
   }),
            "200 OK: home");
-  REQUIRE(w.heard.size() == 3);
-  CHECK(!w.heard[1].contains("1234"));
-  CHECK(!w.heard[2].contains("1234"));
+  REQUIRE(w.heard.size() == 4);
+  CHECK(w.heard[0].contains("1234"));
+  for (std::size_t each = 1; each < 4; ++each)
+    CHECK(!w.heard[each].contains("1234"));
 }
 
 TEST_CASE("web client: a password in a Location is not sent, nor one in the first address") {

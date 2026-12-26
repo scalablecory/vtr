@@ -1,0 +1,5 @@
+open:    open
+broken:  unknown
+silent:  unknown: it took too long
+strange: unknown: what it answered is not HTTP, or has a head over 16 KiB
+chatty:  unknown: its answer is longer than the program takes

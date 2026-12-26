@@ -39,13 +39,16 @@ bool opens_ipv6() noexcept {
   return fd >= 0 || (errno != EAFNOSUPPORT && errno != EPERM && errno != EACCES);
 }
 
+// What is written goes when it is written (vtr/net/network.hpp).
+constexpr uring::tcp_options at_once{.nodelay = true};
+
 // Over an IPv4 socket. The stream reads and writes as any other; its endpoints are not
 // asked for by those who hold it as a byte stream.
 task<io::outcome<uring::tcp6_stream>> connect_ipv4(uring::ring& ring, io::ipv6_endpoint to,
                                                    io::cancel_token stop) {
   if (!to.is_v4())
     raise<connection_failure>(errc::network_unreachable);
-  auto made = co_await uring::connect(ring, to.v4(), stop);
+  auto made = co_await uring::connect(ring, to.v4(), stop, at_once);
   if (!made)
     co_return std::unexpected(made.error());
   co_return uring::tcp6_stream(ring, made->release());
@@ -67,7 +70,7 @@ system_network::system_network() : has_ipv6_(opens_ipv6()) {
 
 task<io::outcome<uring::tcp6_stream>> system_network::connect(io::ipv6_endpoint to,
                                                               io::cancel_token stop) {
-  return has_ipv6_ ? uring::connect(ring_, to, stop) : connect_ipv4(ring_, to, stop);
+  return has_ipv6_ ? uring::connect(ring_, to, stop, at_once) : connect_ipv4(ring_, to, stop);
 }
 
 } // namespace vtr::net

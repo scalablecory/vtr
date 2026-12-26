@@ -9,6 +9,8 @@ own, or one that vtr has no library for. One call looks the name up, connects, s
 hands and checks who answers, and gives an `io::byte_stream` that owns all its memory. It
 is for clients. A server, or a program that places each buffer itself, uses `tls-stream`.
 
+[USAGE.md](USAGE.md) shows it in use.
+
 - `tls::connect(net, host, port)`: by name, with the authorities and the time of the
   network's system, or those that the options name.
 - `tls::over(net, stream, name)`: over a connection that is open already.
@@ -20,7 +22,11 @@ API: `vtr/tls/connect.hpp` (`connect`, `over`, `connect_options`, `trust`,
 `time_source`), `vtr/tls/connect_error.hpp` (`connect_error`), `vtr/tls/secure_stream.hpp`
 (`secure_stream`).
 
+Examples: `examples/mail_hello.cpp` (what a mail server is), `examples/lamp_app_test.cpp`
+(the options, and testing a program that uses it).
+
 Untrusted input: none of its own (records, handshake and certificates are parsed by `tls` and `x509`, fuzzed there)
+Footprint gate: `tls-connect_footprint`
 
 ## Files
 
@@ -74,6 +80,7 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
   each thing that a server can do wrong; what a bare network lacks; a stop and the time
   limit at each step; streams that go while they send.
 - `tls_connect_memory_test` (1 case): no memory left.
+- `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

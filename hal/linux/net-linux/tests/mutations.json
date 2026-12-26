@@ -1,4 +1,6 @@
 [
+ {"file": "hal/linux/net-linux/src/system_network.cpp", "from": "at_once{.nodelay = true}", "to": "at_once{.nodelay = false}", "test": "net_linux_test", "filter": "goes at once", "why": "a request after a handshake waits 40 ms for the server's acknowledgement"},
+ {"file": "hal/linux/net-linux/include/vtr/net/system_network.hpp", "from": "{.nodelay = true}", "to": "{.nodelay = false}", "test": "net_linux_test", "filter": "goes at once", "why": "an accepted stream holds its answer back"},
  {"file": "hal/linux/net-linux/src/system_network.cpp", "from": "  if (why == ENOSYS)", "to": "  if (why == ENOSYS && false)", "test": "net_linux_start_test", "filter": "read differently", "why": "a kernel without io_uring reads as an old one"},
  {"file": "hal/linux/net-linux/src/system_network.cpp", "from": "  if (why == EPERM || why == EACCES)", "to": "  if (why == EACCES)", "test": "net_linux_start_test", "filter": "read differently", "why": "a forbidden io_uring reads as an old kernel"},
  {"file": "hal/linux/net-linux/src/system_network.cpp", "from": "    raise<out_of_space>(system_error::no_memory);", "to": "    raise<io_failure>(system_error::no_memory);", "test": "net_linux_start_test", "filter": "no descriptor left", "why": "exhaustion is thrown as an io_failure"},

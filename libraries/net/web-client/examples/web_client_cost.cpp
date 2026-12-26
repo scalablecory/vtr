@@ -46,9 +46,11 @@ task<void> measure_all(net::system_network& net) {
   using secure = tls::secure_stream<net::system_network::stream_type>;
   std::printf("the client: %zu bytes, an answer: %zu\n", sizeof(web), sizeof(web::answer));
   std::printf("a secure connection: %zu bytes\n", secure::memory);
+  // guide: asked
   co_await measure(web, "http, a new connection:", "http://lab.example/");
   co_await measure(web, "http, the one that was kept:", "http://lab.example/");
   co_await measure(web, "https:", "https://www.lab.example/");
+  // guide: end
 }
 
 } // namespace

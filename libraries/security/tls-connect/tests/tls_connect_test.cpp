@@ -323,6 +323,9 @@ TEST_CASE("tls connect: what the network does not know has to be given") {
   auto options = theirs.options();
   options.within = time::milliseconds(20);
   CHECK_EQ(with(options), "connection_failure: there was no secure connection in time");
+  // An empty list is a list: nobody is trusted, and not whom the system trusts.
+  options.authorities = std::span<const x509::certificate>();
+  CHECK_EQ(with(options), "connection_failure: there was no secure connection in time");
   options.clock = {};
   CHECK(with(options).starts_with("state_conflict: nothing says what time it is"));
   options.authorities = {};

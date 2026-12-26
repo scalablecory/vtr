@@ -102,8 +102,9 @@ Nearly all of it is the same everywhere: a ring, a clock, an executor, entropy, 
   enough for a program. `what()` says which step failed and why, from the component's own
   list: "nobody answers", "its certificate has expired". It cannot say who: an exception
   is at most 24 bytes beside its base and holds no text (decision 0257 item 18). The
-  program knows whom it asked and prints that beside it. Being stopped is a value: a call
-  that is given a token returns a `std::optional`, empty when it was stopped, and one
+  program knows whom it asked and prints that beside it. After a redirect it does not, so
+  the object that asked says at whom it was (`web.host()`). Being stopped is a value: a
+  call that is given a token returns a `std::optional`, empty when it was stopped, and one
   without a token has nothing of the kind to check.
 - **8. A time limit is an option of the call** (`{.within = 5_s}`), with a default that
   ends. It covers all that the call does, the lookup and the handshake too.
@@ -146,7 +147,7 @@ It is built in slices, each with something to run at its end:
 
 | Slice | What | At its end a visitor runs | Files |
 |---|---|---|---|
-| 1 | on Linux: the network, its concept, and `web::client` for `http` and `https`, with as much of D as that needs | `trains`, and `fetch https://...`, both below | new only: net-linux, tls-connect, web-client. `uring`, `http` and `tls-stream` are called as they are |
+| 1 | on Linux: the network, its concept, and `web::client` for `http` and `https`, with as much of D as that needs | `trains`, and `fetch https://...`, both below | new: network, net-linux, tls-connect, web-client; and `uri`, which has the redirect rules. `uring`, `http` and `tls-stream` are called as they are |
 | 2 | the same on Windows | the same two sources | new: net-windows; `iocp` is the PC's |
 | 3 | E | `trains` against an expired certificate and a server that hangs | the PC's |
 | 4 | C over plain HTTP; then `web::https{}` with a certificate of its own | the porch lamp in a browser | new: web-server |
@@ -221,13 +222,17 @@ assert(lab.requests("/fridges/3") == 60);
   executor and the system's entropy, and nothing else. It has `loop()`,
   `connect(endpoint, stop)`, `listen(endpoint)`, `bind(endpoint)` and `entropy()`, and it
   *names* the types that go with it (`resolver_type`, `stream_type`). Who needs a resolver
-  makes one from it, so a server pays for none. Where there is one, it also has
-  `authorities()` and a wall clock. With a network that has none, `tls::connect` does not
-  compile without the options that give them, and says which.
+  makes one from it (`resolver()`), so a server pays for none. The concept and
+  `net::connect(net, names, host, port)`, a connection by name, are a component of their
+  own, `network`. What is written to a stream goes at once (Nagle's algorithm is off):
+  with it on, the first request over TLS waited 40 ms for an acknowledgement. Where there
+  is one, the network also has `authorities()` and a wall clock. With a network that has
+  none, `tls::connect` without the options that give them throws `state_conflict` and says
+  which is missing.
 - **What it knows:** why there are no sockets (an old kernel, or `io_uring` forbidden);
   whether this machine has IPv6, and so which sockets reach whom; that Ctrl-C ends the
-  program in order; on a machine, that the cable was out and the address has to be asked
-  for again.
+  program in order (with slice 4, whose server needs it); on a machine, that the cable was
+  out and the address has to be asked for again.
 - **What `net::machine` is.** The card, its frames, the stack, DHCP and IPv6
   configuration, and the watch on the cable, as `net-config` has them. `run` starts them,
   then the program, and gives the address back at the end. A `connect` before the first
@@ -251,13 +256,16 @@ the request for a handler: GET over plain HTTP, bodies to 4 KiB.
 
 ```cpp
 // Says when the next trains leave: trains STATION
+using namespace vtr;
+using namespace vtr::literals; // 10_s
+
 struct train {
   std::string to;
   int minutes = 0;
   static constexpr auto json = json::members();
 };
 
-task<void> show_trains(net::system_network& net, std::string_view station) {
+task<void> show_trains(auto& net, std::string_view station) {
   web::client web(net);
   const auto page = uri::with_query("https://trains.example/next", {{"from", station}});
   auto answer = co_await web.get(page, {.within = 10_s});
@@ -328,15 +336,15 @@ and a request waits for the first good time, within its limit. Without the two o
   `text(limit)` (1 MiB unless told; more is thrown, not cut), `read()`. A `text()` on an
   answer that is about to go does not compile, since the view would outlive it. An answer
   that is not read to its end closes its connection.
-- **Memory:** the client holds a resolver (3,120 bytes, or a little over 5 KB with the
-  system's files) and, from the first `https` on, the authorities: the system's whole list
-  on Linux and Windows, the ones that the program names on a board. A TLS connection holds
-  70,415 bytes of buffers in `tls-stream` today, too much for one that is idle (item 9).
-  So the first version closes an HTTPS connection after its answer and keeps only plain
-  ones, and its guide says what a second handshake costs; it keeps both once an idle
-  `tls-stream` can give its buffers back. Frames: a `get` waits in one of its own above
-  `connect`'s (5,184 to 5,632 bytes) and then the handshake's; an answer between two reads
-  holds none. No numbers of its own before it is built.
+- **Memory:** the client is 376 bytes and holds no resolver and no authorities: both are
+  made for a connection and go when it stands, so an idle client costs nothing but its
+  plain connections, and a changed system file is seen at the next one. An answer is a
+  pointer to its request, about 1,760 bytes in the pool, with 16 KiB while a head or a
+  body comes and two such buffers while a request goes out. A TLS connection takes 64 KiB
+  of pages, too much for one that is idle (item 9). So the first version closes an HTTPS
+  connection after its answer and keeps only plain ones; it keeps both once an idle
+  `tls-stream` can give its buffers back. An answer between two reads holds no frame. The
+  guide of `web-client` counts the allocations.
 - **Not twice:** this is `web::client` of 12i's B2, which replaces the fetcher, and
   `http::fetch(url)` of 12m's `http` item, which `http` cannot have (it may know no TCP or
   TLS). B2 keeps the binding to a handler.
@@ -450,14 +458,20 @@ int main() try {
 ```
 
 Without an operating system the options are B's: `{.authorities = ours, .clock = time}`.
+`io::read_line` and `io::write_text` are the `async-io` item's and do not exist yet; until
+then the example (`libraries/security/tls-connect/examples/mail_hello.cpp`) takes a
+`line_reader` and a lease.
 
 - **What it knows:** whom this system trusts; that the name must be in the certificate and
   in the first message; that a connection cut without a goodbye is a cut-off answer and
   not an end; how to say goodbye and hear the other's.
-- **The way down:** `tls::over(stream, "imap.example", options)` for a connection that is
-  open already (STARTTLS, a proxy), then `tls-stream` with every buffer the caller's.
-- **Memory:** one block from pages with today's 70,415 bytes. Frames only while a call
-  waits.
+- **The way down:** `tls::over(net, stream, "imap.example", options)` for a connection
+  that is open already (STARTTLS, a proxy), then `tls-stream` with every buffer the
+  caller's.
+- **What it does not trust:** a device's own certificate, which no authority signed, also
+  when the program names it. `web::kept_in` (C) needs that, as an option of its own.
+- **Memory:** one block of 64 KiB from pages with all buffers in it. Frames only while a
+  call waits.
 
 ### E. The test network with servers in it
 
@@ -682,7 +696,7 @@ program is for somebody other than its reader. "Two": it serves two at once.
 - **0096 item 12** wants one signature for an operation. A call with a token returns a
   `std::optional` and the one without does not (item 7). Decision 0252 item 4 has the
   empty `optional` for a "no"; that a call which cannot be stopped does not have it is
-  new, and to be added to 0096 with the first slice.
+  new, and stands in 0096 item 12 since the first slice.
 - **0252, 0245, 0246, 0248** stand. `net::run` is 0252's `exec::run` with a network.
 - **Phase 11e** has pooled connections across versions, with shards for each core. It
   replaces what is behind B's calls when it comes.
@@ -716,6 +730,9 @@ form that has to reach into `detail/`.
 - The guides and examples at `6d44ebfb7`, read on 2026-12-26. Lines were counted by a
   script, without blank lines, comments and `#` lines, up to the call that starts the
   program's own work.
-- Bytes come from the guides of `dns`, `dns-linux` and `tls-stream`. Nothing was measured
-  or compiled for this record.
+- Bytes come from the guides of `dns`, `dns-linux` and `tls-stream`, and for slice 1 from
+  `libraries/net/web-client/examples/web_client_cost.cpp`. The programs of the later
+  slices were not compiled.
+- Slice 1: `trains` and `fetch` run in ctest against servers of Python and OpenSSL, by
+  name, with an authority that the system there trusts (`trains_runs`, `fetch_runs`).
 - The pages linked under "Outside vtr".

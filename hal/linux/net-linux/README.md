@@ -48,7 +48,8 @@ list of authorities.
 ## Limits and frames
 
 A ring of 256 submissions and 1024 operations, `uring`'s defaults, which grows its table
-of operations. `connect` waits in one frame.
+of operations. `connect` waits in one frame. Nagle's algorithm is off on every stream,
+connected or accepted: a program that writes a byte at a time sends as many packets.
 
 ## Known hazards
 
@@ -64,8 +65,8 @@ of operations. `connect` waits in one frame.
 
 ## Verification
 
-- `net_linux_test` (2 cases): the contract suite of `network`, over `::1` and over
-  127.0.0.1; the time of day.
+- `net_linux_test` (3 cases): the contract suite of `network`, over `::1` and over
+  127.0.0.1; that what is written goes at once; the time of day.
 - `net_linux_start_test` (3 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
 - `net_linux_first_runs`: the example, with IPv4 and IPv6 callers.
