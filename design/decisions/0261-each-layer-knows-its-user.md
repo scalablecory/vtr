@@ -427,6 +427,36 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
 - **Memory:** a buffer for a request and one for its answer while it runs, from pages; an
   idle connection holds what `http`'s server holds today. One frame for `serve` and one
   tree for each connection. Numbers with the first version.
+- **Only this machine** means its browser too, which has pages of others open. A Host that
+  is another name is refused with 421, against names that are pointed here (DNS
+  rebinding), and a change that another website's page asks for with 403. `web::called`
+  allows a name. With `from_everywhere` every name is answered, since the server cannot
+  know its own; the alternative, 421 there too, would refuse a phone that uses a name that
+  nobody listed. A change is taken from a page whose origin has the request's own Host,
+  port included, or a name in `web::called` at any port, and refused from every other. The
+  scheme is not compared: behind a server that ends TLS the page is `https` and the
+  request is not.
+- **Servers that share a key file** make it one at a time, under a lock of the system
+  (`flock` on the directory, on Windows a file that nobody else can open), and serve what
+  is in it then. The wait for the lock ends after 2 s: a start never waits without a
+  bound, and a file system without locks stops none. The price is a certificate that is in
+  no file, when two write at once there. An unnamed file (`O_TMPFILE`) would leave nothing
+  after a kill, but `linkat` cannot replace a file, so it would be a second way beside the
+  rename.
+- **The end** has a time, 5 s (`times::last_answers`); what is open then is cut off. A
+  handler that ignores its token is waited for, with a line that says so, and a second
+  Ctrl-C ends the program. The alternative, to return without it, would leave it running
+  over objects that are gone.
+- **One port speaks one protocol.** Plain HTTP on a port for https gets a 400 that says to
+  write `https://`. A redirect is the alternative; it needs the request read and parsed
+  before TLS, for a page that a person opens once.
+- **A kept file that is damaged or foreign** stays as it is, and `serve` throws. One that
+  others can read is told, and served with; refusing it would stop a device whose disk
+  has no rights.
+- **A client of such a server** takes its certificate alone (`exactly` of `web::client`
+  and `tls::connect`), in its dates, whatever its name and the authorities. It is named by
+  its bytes or by the fingerprint that the server prints; compared is the SHA-256 of all
+  bytes, which nobody can make a second certificate for.
 - **In three steps.** `serve` over plain HTTP. Then HTTPS with HTTP/1.1, over
   `tls-stream` and `own_certificate`, as `examples/https` joins them: it needs nothing
   from web-host, so it waits for nobody. Then HTTP/2, HTTP/3 and the certificate that
@@ -766,4 +796,10 @@ form that has to reach into `detail/`.
   passes in `hal/linux/net-linux/examples/thermometer_test.cpp`; both run on Linux and
   Windows. Partial: UDP to other machines is lost, a server over TLS is a web server or
   none, and `tls-connect`'s own test keeps its server.
+- Slice 4: C's program is `libraries/net/web-server/examples/porch_lamp.cpp`, and the ones
+  over https and beside other work are next to it; all are asked by curl in ctest. The
+  same server runs on Windows' sockets and files (`web_server_system_test`). An idle
+  connection takes 6.4 KiB with GCC and 12.0 KiB with Clang. Partial: https without memory
+  (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`); on a machine without an
+  operating system it is compiled, and tried on a network of the test's own.
 - The pages linked under "Outside vtr".

@@ -55,6 +55,7 @@ struct common {
   Network* net;
   Names* names; // null: the network's own, made for each lookup
   tls::trust authorities = {};
+  tls::exact_certificate exactly = {};
   tls::time_source clock = {};
   kept_text host = {}; // whom the last request was at
   std::array<std::optional<idle_connection>, max_idle> idle = {};
@@ -219,6 +220,9 @@ private:
     const auto found = place_of(address, words);
     if (!found)
       return found;
+    // Over http anybody can answer. A redirect does not come here: from https it never leads there.
+    if (!found->secure && shared_->exactly.given())
+      return std::unexpected(error::exactly_without_https);
     if constexpr (WithTls)
       if (found->secure && !x509::reference_identity::from_host(found->name))
         return std::unexpected(error::bad_address); // no certificate can be for it
@@ -355,6 +359,7 @@ private:
     Network& net = *shared_->net;
     const tls::connect_options how{.within = config_.head_timeout,
                                    .authorities = shared_->authorities,
+                                   .exactly = shared_->exactly,
                                    .clock = shared_->clock,
                                    .alpn = protocols};
     if (shared_->names != nullptr)

@@ -3,8 +3,9 @@
 //   auto mail = co_await tls::connect(net, "imap.example", 993);
 //
 // It looks the name up, connects, and speaks TLS 1.3 with who answers. The server has to show a
-// certificate for that name, in its dates, from an authority that this system trusts. Nothing
-// turns that off. What comes back is an io::byte_stream (vtr/tls/secure_stream.hpp).
+// certificate for that name, in its dates, from an authority that this system trusts, or, with
+// the option `exactly`, one certificate that the program has. Nothing turns that off. What comes
+// back is an io::byte_stream (vtr/tls/secure_stream.hpp).
 //
 // All of it has one time limit, `within`. What fails is thrown with the step that failed:
 // net::connect_error until there is a connection, then tls::connect_error.
@@ -29,6 +30,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/tls/connect_error.hpp>
 #include <vtr/tls/connection.hpp>
+#include <vtr/tls/exact_certificate.hpp>
 #include <vtr/tls/secure_stream.hpp>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/system_trust.hpp>
@@ -77,6 +79,9 @@ private:
 struct connect_options {
   time::duration within = time::seconds(30); // for all of it: name, connection and handshake
   trust authorities = {};
+  // The server's own certificate, when it made it itself: it and no other is accepted, in place
+  // of what the authorities say. Its bytes, or its SHA-256 fingerprint as text ("AB:CD:...").
+  exact_certificate exactly = {};
   time_source clock = {};
   // What the client can speak, the favorite first (ALPN, RFC 7301), as {"h2", "http/1.1"}; the
   // stream's `alpn()` says what the server chose. The texts outlive the stream.

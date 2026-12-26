@@ -2658,6 +2658,12 @@ Done:
     its comment.
 - [x] `build-target:` labels on the interop and script tests, `build-nothing`, and
   `tools/tests/build_target_labels.py linux-gcc --check` in `ci.sh deps` (bbaeaa933).
+- [ ] **M60.** A test with `REFUSES_NTH` compiles the sources of every library below it
+  into itself, so weak definitions meet strong ones: `throw-trace`'s `uncaught.cpp`
+  replaces `coro`'s `escaped_detached`, and on Windows `web`'s `error_page.cpp` does not
+  link. `libraries/net/web-server/CMakeLists.txt` filters both out by hand for
+  `web_server_memory_test`. Wanted: `_vtr_refuses_nth` in `cmake/vtr.cmake` leaves such
+  sources in their libraries. (From the Windows PC's `web::serve` worker, 2026-12-26.)
 
 ## N. Other tools
 

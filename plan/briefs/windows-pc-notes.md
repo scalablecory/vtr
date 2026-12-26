@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`web::serve`: a web server in one call inside any program** (2026-12-26, 0261's slice 4,
+  `libraries/net/web-server`), on Linux and Windows and in a test, over `web` and `http` as
+  they are; `web::https{}` makes and keeps a certificate. In your files: two casts for
+  32-bit builds in `http`'s `detail/server_head.hpp`, no change of what it does. **For you**,
+  each written out in 12m, part C: TSM-1 also ends or hangs this server when a sender's
+  frame gets no memory (`plan/reviews/2026-12-26-tls-stream-out-of-memory-web-server.patch`
+  has the case); `io::accept_gate` waits without a bound when somebody else holds the
+  descriptors; Clang keeps the frames of all awaited callees side by side, so an idle
+  HTTP/1.1 connection takes 12.0 KiB against GCC's 6.4; a body refused by its length needs a
+  hook in `http`.
 - **The address sanitizer sees a coroutine's freed frame** (2026-12-26, 12m): free blocks of
   `default_pool` are poisoned under it, so a use of one is reported until its memory is
   taken again. Other builds have no code for it. A `vtr::task` empties its variable before

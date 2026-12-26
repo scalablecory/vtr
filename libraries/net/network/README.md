@@ -31,6 +31,8 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/network.hpp`: the concept, with what each call gives and throws.
 - `include/vtr/net/run.hpp`: `run`, `run_on` and `needs_network`.
 - `include/vtr/net/connect.hpp`: `connect` and its errors.
+- `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give and throw,
+  which the systems' networks have beside the concept.
 - `include/vtr/net/testing/network_contract.hpp`: the contract suite, 10 cases.
 - `include/vtr/net/testing/system_network_checks.hpp`: what an operating system's own
   network must pass, over its loopback interface.

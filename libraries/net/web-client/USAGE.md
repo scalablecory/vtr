@@ -191,8 +191,11 @@ ours.key:1: this is a private key, and a certificate was wanted: keep the key to
 ```
 
 `ours` comes from `x509::read_pem`, which takes the text of the file. There is no option
-that turns the check off. A device that made its own certificate, without an authority,
-cannot be asked over https yet.
+that turns the check off. For a device that made its own certificate, without an
+authority, `.exactly` takes that one certificate in place of the authorities, or its
+SHA-256 fingerprint as the device shows it, `AB:CD:...` with all 32 pairs. It holds for
+every address that the client is asked for, and one with `http://` is refused, since a
+server shows no certificate there.
 
 A resolver of your own is one argument more, `web::client web(net, names, {...})`: any of
 [`dns`](../dns/USAGE.md). `request("DELETE", address, "")` sends other methods.
@@ -228,8 +231,8 @@ co_await measure(web, "https:", "https://www.lab.example/");
 <!-- output: examples/web_client_cost.clang.out -->
 ```text
 $ web_client_cost
-the client: 400 bytes, an answer: 8
-a secure connection: 59040 bytes
+the client: 440 bytes, an answer: 8
+a secure connection: 59072 bytes
 http, a new connection:      13 bytes, 24 blocks of the pool, 0 larger ones, 5 with new
 http, the one that was kept: 13 bytes, 14 blocks of the pool, 0 larger ones, 0 with new
 https:                       13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new

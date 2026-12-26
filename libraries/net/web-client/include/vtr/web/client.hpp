@@ -80,6 +80,11 @@ struct request_options {
 // The options of a client. What they look into outlives it.
 struct client_options {
   tls::trust authorities = {}; // whom to believe over https; else whom this system trusts
+  // The certificate of the one server that this client is for, which made it itself: it and no
+  // other is accepted, whatever the authorities say and wherever a redirect leads. Its bytes, or
+  // its SHA-256 fingerprint as text ("AB:CD:..."), which is read when this is made. An http
+  // address is refused then: whoever answers there shows no certificate.
+  tls::exact_certificate exactly = {};
   tls::time_source clock = {}; // the time that certificates are checked by; else the network's
 };
 
@@ -90,8 +95,8 @@ struct client_options {
 //
 // Every call reads what it is given until its task has ended, so `co_await` it where it is
 // called. All throw web::error:
-//   invalid_argument (bad_address, bad_method, bad_field, request_too_large) before anything is
-//     sent;
+//   invalid_argument (bad_address, bad_method, bad_field, request_too_large,
+//     exactly_without_https) before anything is sent;
 //   connection_failure (no_such_name, local_name, names_silent, names_failed, nobody_answers,
 //     refused, cut_off, timed_out);
 //   authentication_failure for a certificate;
@@ -109,10 +114,10 @@ public:
   using lives_on_network = void; // net::needs_network
   // Names are looked up as this system does.
   explicit client(Network& net, client_options options = {}) noexcept
-      : common_{&net, nullptr, options.authorities, options.clock} {}
+      : common_{&net, nullptr, options.authorities, options.exactly, options.clock} {}
   // Names are looked up by `names`, any resolver of vtr::dns.
   client(Network& net, Names& names, client_options options = {}) noexcept
-      : common_{&net, &names, options.authorities, options.clock} {}
+      : common_{&net, &names, options.authorities, options.exactly, options.clock} {}
   client(const client&) = delete;
   client& operator=(const client&) = delete;
 

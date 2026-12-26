@@ -49,6 +49,7 @@ void raise_as_web_error(const failure& below) {
       {tls_error::other_name, error::certificate_for_another_name},
       {tls_error::unknown_authority, error::certificate_from_nobody},
       {tls_error::distrusted, error::certificate_distrusted},
+      {tls_error::other_certificate, error::certificate_not_the_one},
       {tls_error::bad_certificate, error::certificate_refused},
       {tls_error::not_tls, error::not_tls},
       {tls_error::no_common_version, error::no_common_tls},
