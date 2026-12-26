@@ -116,7 +116,7 @@
   "from": "      if (!was_dead)\n        raise_error(*failed);",
   "to": "      if (!was_dead || kept)\n        raise_error(*failed);",
   "test": "web_client_test",
-  "filter": "that the server closed is replaced",
+  "filter": "that dies under a GET",
   "why": "a kept connection that had died is told to the program"
  },
  {

@@ -584,6 +584,26 @@ TEST_CASE("web client: a kept connection that the server closed is replaced, onc
   CHECK_EQ(w.connections, 2);
 }
 
+TEST_CASE("web client: a kept connection that dies under a GET is replaced, a new one is not") {
+  world w;
+  int requests = 0;
+  w.answer = [&](const std::string&) { // hangs up at the second request, without a word
+    return ++requests == 2 ? reply{"", then::hangs_up} : ok("hello");
+  };
+  CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {
+    on.address = "/";
+    const std::string first = co_await world::ask(on, web);
+    const std::string second = co_await world::ask(on, web);
+    co_return first + ", " + second;
+  }),
+           "200 OK: hello, 200 OK: hello");
+  CHECK_EQ(w.connections, 2);
+  CHECK_EQ(w.heard.size(), std::size_t{3});
+  w.answer = [](const std::string&) { return reply{"", then::hangs_up}; };
+  CHECK_EQ(w.ask_for("/"), "connection_failure: it hung up before its answer was whole");
+  CHECK_EQ(w.heard.size(), std::size_t{1});
+}
+
 TEST_CASE("web client: an answer that is dropped before its end closes its connection") {
   world w;
   w.answer = [](const std::string&) { return ok(std::string(100'000, 'x')); };
