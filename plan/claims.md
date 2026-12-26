@@ -305,6 +305,10 @@ Claude's reading, the protocol both leads follow:
   of `coro` and `sync` and later corrections. One forced addition in yours,
   `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
   `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
+- **PC lead, 12m: files, log and network changes on a desktop system** (2026-12-26):
+  `hal/windows/ioring`, `iphelper`, `log-windows` and `random-windows`, `hal/linux/log-linux`
+  and `random-linux`, and `from(source)` in `libraries/core/random`. `libraries/core/log`,
+  `iocp`, `uring` and `async-io` are called as they are.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
