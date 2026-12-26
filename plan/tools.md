@@ -2784,12 +2784,17 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N93.** `check.py gate website` runs two of the website's four host tests and none of
+  its browser tests, and says "its steps passed": a gate runs the tests of its component or
+  names those it left out. `mutate.py`, stopped by a signal, names `--skip-proven` for the
+  rest. `tools/browser/look.py` builds a page and takes it at given sizes. (From the
+  self-review of the demo songs, 2026-12-25.)
 - [ ] **N92.** `ci.sh outer` ends at `linux-gcc-dependents` with "the changed components' own
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
   changed between the two is not tested again when its record is stale. The changed stage
-  should take those tests in. The tier run in another checkout gets past it. (The PC's lead, a round that
-  failed twice with no failing test, 2026-12-25.)
+  should take those tests in. The tier run in another checkout gets past it. (The PC's
+  lead, a round that failed twice with no failing test, 2026-12-25.)
 - [ ] **N91.** `tools/browser/look.py` takes a script to put into the page; `check.py test`
   takes a pattern that names several tests; and the check for words cut off or on each
   other, written for the page of Contour, runs over every page of the site. (From the

@@ -48,7 +48,8 @@ the lead's messages are lost with it. This file stays.
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
-  mutant. A hook and `commit_checks.py` refuse it.
+  mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
+  mutate it then; the message says which entries have not run.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
   harness allows shell edits, and `cp` over a source is one. So is a Python script that
   writes them, which no hook sees: several small edits go in one call as several Edits.
@@ -401,7 +402,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   benchmark binary builds, record the numbers as an unticked sub-item, send the lead
   `MEASURE: ...`, and carry on; never queue on the lock with a long `--wait`. On `PAUSE`,
   stop your builds and ctest runs, let a mutation run, gate or QEMU test past half
-  finish, reply `paused` and end your turn; start nothing until `RESUME`. Where the
+  finish, commit something if your branch has no commit yet (a worktree without one is
+  removed when you stop), reply `paused` with `SendMessage` to `main` and end your turn;
+  start nothing until `RESUME`. A script whose `cd` into a checkout fails stops there: it
+  would go on in the owner's. Where the
   harness then wants a report, `paused` and what is left in two lines is one; when a report
   of yours has already been delivered, send them with `SendMessage`. A change to a hot
   function is timed, old against new, at its first build. A report's numbers are taken
