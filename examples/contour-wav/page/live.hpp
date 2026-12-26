@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vtr/audio/chain.hpp>
@@ -25,6 +26,11 @@
 #include <vtr/filter_design/response.hpp>
 
 namespace wav_app {
+constexpr bool numbers(const knobs& how) noexcept {
+  return how.strength == how.strength && how.enhancer.bass_db == how.enhancer.bass_db &&
+         how.enhancer.treble_db == how.enhancer.treble_db;
+}
+
 // How much louder Contour makes each pitch.
 class curve {
 public:
@@ -33,7 +39,7 @@ public:
     const auto filters = vtr::contour::filters_for(rate, how.enhancer);
     const auto held =
         vtr::audio_dynamics::prepare(rate, vtr::audio::config_of(vtr::contour::held_bass()));
-    if (!filters || !held)
+    if (!filters || !held || !numbers(how))
       return std::nullopt;
     curve made(rate, how, *filters, held->coefficients());
     made.level_ = 1 / made.height(vtr::contour::middle_hz, 0);
@@ -118,22 +124,26 @@ public:
     if (!made)
       return std::nullopt;
     VTR_ASSERT(memory.size() >= memory_for(rate, channels));
-    return live(rate, channels, *made, memory);
+    live player(rate, channels, *made, memory);
+    std::array<float, block> silence{}; // while the strength glides to where it is
+    for (double left = rate * 0.02 * channels; left >= 0; left -= block)
+      player.heard_.contour.process(silence);
+    return player;
   }
 
-  // Heard without a click, within a tenth of a second. While a knob goes on turning, the sound
-  // follows about as often as that. False when a knob is no number, and nothing changes.
+  // Heard without a click, within a tenth of a second if `process` may do all it wants. While a
+  // knob goes on turning, the sound follows about as often as that. False when a knob is no
+  // number, and nothing changes.
   //
   // The deep end of the filters needs most of a second of sound to settle. New ones get it from
   // the memory, faster than it is played, and are then faded to.
   bool set(const knobs& how) noexcept {
-    const auto made = ready(rate_, channels_, how);
-    if (!made)
+    if (!numbers(how))
       return false;
     if (changing_)
-      waiting_ = made;
+      waiting_ = how;
     else
-      begin(*made);
+      begin(how);
     return true;
   }
   // The song with Contour, or as it is. Contour goes on in secret, so the switch is heard at once.
@@ -154,7 +164,12 @@ public:
   [[nodiscard]] std::size_t delay() const noexcept { return ahead_; }
 
   // The next block, in place. What comes out is from -1 to 1.
-  void process(std::span<const sound> channels) noexcept {
+  //
+  // Returns how many blocks went through filters: 1, or 2 while one sound fades to another, or
+  // more while new filters settle, all of them about as dear. `most` is for a machine that has no
+  // time for that many: so many of the memory at once, 2 at least, and a knob is heard later.
+  std::size_t process(std::span<const sound> channels,
+                      std::size_t most = std::numeric_limits<std::size_t>::max()) noexcept {
     VTR_ASSERT(channels.size() == channels_);
     piece& now = pieces_[at_];
     std::array<float, block * most_channels> memory; // NOLINT: written before it is read
@@ -169,7 +184,8 @@ public:
     heard_.contour.process(made);
     std::array<float, block * most_channels> other; // NOLINT: written before it is read
     const auto next = std::span(other).first(made.size());
-    const bool fades = changing_ && catch_up(next);
+    const std::size_t more = changing_ ? catch_up(next, std::max(most, std::size_t{2})) : 0;
+    const bool fades = changing_ && to_hear_ > played_; // `next` is the newest block
     double peak = 0;
     for (std::size_t i = 0; i < block; ++i) {
       const double part = with_.next(), changed = fades ? change_.next() : 0;
@@ -196,6 +212,7 @@ public:
       waiting_.reset();
     }
     give(channels);
+    return 1 + more;
   }
 
 private:
@@ -226,10 +243,7 @@ private:
     auto made = vtr::audio::chain_for(source{{rate, channels}}, how.enhancer);
     if (!shape || !made)
       return std::nullopt;
-    made->set_strength(how.strength);
-    std::array<float, block> silence{}; // while the strength glides there
-    for (double left = rate * 0.02 * channels; left >= 0; left -= block)
-      made->process(silence);
+    made->set_strength(how.strength); // it glides there in its first 20 ms
     return setting{*made, shape->level()};
   }
   // The place of block `number` in the memory.
@@ -238,22 +252,25 @@ private:
     return memory_.subspan(number % (memory_.size() / size) * size, size);
   }
   // From the oldest block that is still there when the next one has come.
-  void begin(const setting& next) noexcept {
+  void begin(const knobs& how) noexcept {
     const std::size_t blocks = memory_.size() / (block * channels_);
-    coming_ = next;
+    const auto next = ready(rate_, channels_, how);
+    VTR_ASSERT(next.has_value()); // the rate was taken, and the knobs are numbers
+    coming_ = *next;
     to_hear_ = played_ < blocks ? 0 : played_ + 1 - blocks;
     changing_ = true;
     change_ = glide(0);
     change_.aim(1, glide_);
   }
-  // Lets the new filters hear what they have missed. True when they are there: `out` is then
-  // what they make of the newest block.
-  bool catch_up(std::span<float> out) noexcept {
-    for (std::size_t n = blocks_at_once(rate_); n > 0 && to_hear_ <= played_; --n, ++to_hear_) {
+  // Lets the new filters hear what they have missed, at most so many blocks of it, and says how
+  // many. `out` is what they make of the last one.
+  std::size_t catch_up(std::span<float> out, std::size_t most) noexcept {
+    most = std::min({most, blocks_at_once(rate_), played_ + 1 - to_hear_});
+    for (std::size_t n = 0; n < most; ++n, ++to_hear_) {
       std::ranges::copy(kept(to_hear_), out.begin());
       coming_.contour.process(out);
     }
-    return to_hear_ > played_;
+    return most;
   }
 
   // A block on its way, and the most that it may be turned so that nothing is cut off.
@@ -312,8 +329,8 @@ private:
   }
 
   setting heard_;
-  setting coming_;                 // while `changing_`: it catches up, and is then faded to
-  std::optional<setting> waiting_; // the last one asked for meanwhile
+  setting coming_;               // while `changing_`: it catches up, and is then faded to
+  std::optional<knobs> waiting_; // the last ones asked for meanwhile
   bool changing_ = false;
   std::span<float> memory_; // the song as it came, a ring of blocks
   std::size_t played_ = 0;  // how many blocks have come

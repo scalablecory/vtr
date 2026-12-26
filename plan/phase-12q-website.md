@@ -175,10 +175,9 @@ Claude's reading:
   where the result would be cut off both are turned down alike.
   - [ ] `contour_listen`, the guide's example for a listener, still compares by loudness
     (LUFS), against the owner's rule above: match it at the middle too.
-  - [ ] The page is rough and waits for the owner's remarks. After them: mutations for the
-    page, `config_of`, `turned()` and `hold`, the guides, READMEs and changelogs, a file over
-    256 MB in the real page, a browser without module workers, a fuzz run of a minute, a
-    fresh reader, the 32-bit presets and the gate.
+  - [ ] The page is rough and waits for the owner's remarks. After them: tests of its
+    looks and wording, a fresh reader, and the gate. Heard in headless Edge alone so far:
+    no Firefox, no Safari, no telephone.
 - [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
   pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
   handler throws, and not only its picture here; the text version for `curl` stays.

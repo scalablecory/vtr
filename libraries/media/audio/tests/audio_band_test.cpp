@@ -327,6 +327,56 @@ TEST_CASE("hold_back: the named beginnings are those of audio-dynamics") {
   same(73, audio::holding::bass_notes(), dynamics::config::bass_notes(73));
   same(6000, audio::holding::hiss(), dynamics::config::hiss());
 }
+TEST_CASE("hold_back: turned says how far the band is down, for a display") {
+  const audio::holding how{.q = 1.5, .threshold = -24_dB, .ratio = 10};
+  for (const double in : {-30.0, -14.0, -4.0}) {
+    audio::chain runs{audio::mono(rate), audio::hold_back(80_Hz, how)};
+    CHECK_EQ(runs.turned<audio::held_band>().value, 0.0); // nothing was heard yet
+    auto sound = tone(80, std::pow(10, in / 20), 96000);
+    runs.process(sound);
+    const double down = runs.turned<audio::held_band>().value;
+    CHECK(std::fabs(down - (in < -27 ? 0 : -0.9 * (in + 24))) < 0.2);
+    std::vector<float> silence(96000);
+    runs.process(silence);
+    CHECK(runs.turned<audio::held_band>().value > -0.01); // and it comes back
+  }
+  // Of two bands each has its own, by its place.
+  audio::chain two{audio::mono(rate), audio::hold_back(80_Hz, how), audio::gain(0_dB),
+                   audio::hold_back(3_kHz, how)};
+  auto deep = tone(80, 0.6, 96000);
+  two.process(deep);
+  CHECK(two.turned<0>().value < -10);
+  CHECK_EQ(two.turned<2>().value, 0.0);
+}
+TEST_CASE("hold_back: config_of is the same band for a cascade of audio-dynamics") {
+  namespace dynamics = vtr::audio_dynamics;
+  const auto band = audio::hold_back(90_Hz, {.q = 1.2,
+                                             .threshold = -20_dB,
+                                             .ratio = 5,
+                                             .knee = 4_dB,
+                                             .most = 9_dB,
+                                             .punch = 0.3,
+                                             .attack = audio::duration(0.02),
+                                             .release = audio::duration(0.2),
+                                             .notice = audio::duration(0.012)});
+  auto sound = tone(90, 0.6, 24000);
+  sound.resize(36000);
+  const auto heard = through(sound, band);
+  const auto plan = dynamics::prepare(rate, audio::config_of(band));
+  REQUIRE(plan);
+  dynamics::workspace<1> memory;
+  dynamics::processor runs;
+  REQUIRE(runs.bind(*plan, {.channels = 1}, memory));
+  double most = 0, changed = 0;
+  for (std::size_t i = 0; i < sound.size(); ++i) {
+    double sample = static_cast<double>(sound[i]);
+    REQUIRE(runs.process(std::span(&sample, 1)));
+    most = std::max(most, std::fabs(sample - static_cast<double>(heard[i])));
+    changed = std::max(changed, std::fabs(sample - static_cast<double>(sound[i])));
+  }
+  CHECK(changed > 0.2);
+  CHECK(most < 1e-7); // but for the rounding to a `float`
+}
 TEST_CASE("hold_back: a setting that cannot be is refused by name, and the old one stays") {
   using audio::error;
   audio::chain room{audio::mono(8000), audio::hold_back(100_Hz)};

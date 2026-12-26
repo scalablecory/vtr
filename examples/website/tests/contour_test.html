@@ -92,11 +92,13 @@ const tones = (seconds, bass, rate = 44100) => {
   return bytes;
 };
 
+await until(() => /16,000/.test($("chart").getAttribute("aria-label")), "the chart"); // it is drawn with a frame of the screen
 say("before a file", `${words("bass-says")}, ${words("treble-says")}, ${words("strength-says")}, a player: ${seen("player")}, to save: ${seen("save-it")}`);
 say("  the chart", $("chart").getAttribute("aria-label"));
 
 choose(file("Tones.wav", tones(30, 0.05)));
 await settled();
+await until(() => /0:30/.test(words("time")), "how long it is"); // the browser's own reading of the file
 say("a file", `${words("name")}, ${words("form")}, ${words("time")}`);
 say("  the level", words("level"));
 await rest(300);
@@ -186,6 +188,57 @@ drop(file("Tief.WAVE", { format: "u8", rate: 11025, channels: 1, frames: 5001 })
 await settled();
 say("dropped", `${words("name")}, ${words("form")}, ${words("treble-says")}, refused: ${seen("refused")}`);
 say("  to save", (await saved()).words);
+
+// A computer that is too slow: the audio thread's clock says that each block took so long.
+const { addModule } = page.AudioWorklet.prototype, rates = [];
+let took = 0.5;
+page.AudioWorklet.prototype.addModule = async function (address) {
+  await addModule.call(this, new URL(`slow_clock.js?${took}`, location.href).href);
+  return addModule.call(this, new URL(address, page.location).href);
+};
+const Context = page.AudioContext;
+page.AudioContext = class extends Context {
+  constructor(how) { super(how); rates.push(this.sampleRate); }
+};
+const fast = { format: "s16", rate: 192000, channels: 1, frames: 192000 * 12 };
+choose(file("fast.wav", fast));
+await settled();
+played = null;
+await press("play", "Enter");
+await until(() => played, "the fast song");
+const old = played;
+await until(() => played !== old && !played.paused, "the song at a lower rate");
+const goesOnAt = played.currentTime;
+await until(() => played.currentTime > goesOnAt + 1, "the song going on");
+say("a slow computer", `played at ${rates.join(", then ")} Hz; from where it was: ${old.currentTime > 0.3 && goesOnAt > old.currentTime - 0.01}, playing: ${words("play") === "Pause"}, the first one is quiet: ${old.paused}`);
+took = 2;
+choose(file("fast.wav", fast));
+await settled();
+await press("play", "Enter");
+await until(() => seen("silent"), "a sentence");
+say("  a slower one", `${words("silent")} A player: ${seen("player")}`);
+took = 0;
+
+delete page.BaseAudioContext.prototype.audioWorklet;
+choose(song);
+await until(() => seen("silent") && /browser/.test(words("silent")), "a sentence without the audio thread");
+say("without AudioWorklet", `${words("silent")} A player: ${seen("player")}`);
+say("  to save", (await saved()).words);
+
+// The page as other browsers have it: what is missing is taken away before its script runs.
+const text = await (await fetch("/vtr/contour.html")).text();
+for (const [name, missing] of [
+  ["without module workers", "Worker = class { constructor() {} terminate() {} };"], // it does not look at `type`
+  ["without workers", "delete globalThis.Worker;"], ["without WebAssembly", "delete globalThis.WebAssembly;"],
+]) {
+  const other = document.createElement("iframe");
+  other.srcdoc = text.replace("<head>", `<head><base href="/vtr/"><script>${missing}<\/script>`);
+  document.body.append(other);
+  const at = (id) => other.contentDocument?.getElementById(id);
+  await until(() => at("none")?.checkVisibility(), name);
+  say(name, `${at("none").textContent.trim().replace(/\s+/g, " ")} The tool: ${at("tool").checkVisibility()}`);
+  other.remove();
+}
 
 const asked = page.performance.getEntriesByType("resource").map(({ name }) => new URL(name)).filter(({ protocol }) => protocol !== "blob:");
 say("asked for", [...new Set(asked.map(({ origin, pathname, search }) => (origin === location.origin ? "" : origin) + pathname + search))].sort().join(" "));

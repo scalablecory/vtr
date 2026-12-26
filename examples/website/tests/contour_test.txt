@@ -30,5 +30,12 @@ no WAV: This is not a WAV file, whatever its name says. Save the music as WAV in
   over the page: the browser leaves it to the page: true, the frame shows it: true
 dropped: Tief.WAVE, 0:00, mono, 11,025 Hz, +2.7 dB at 4.4 kHz, refused: false
   to save: Saved as Tief-contour.wav, 10 KB, 16 bits. All of it is turned down by 4.2 dB, or the loudest places would be cut off. d050f9e5
+a slow computer: played at 192000, then 48000 Hz; from where it was: true, playing: true, the first one is quiet: true
+  a slower one: This computer is too slow to play it with Contour. You can still save it with Contour. A player: false
+without AudioWorklet: This browser cannot play it with Contour. You can still save it with Contour. A player: false
+  to save: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 4.3 dB, or the loudest places would be cut off. 67a022ed
+without module workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
+without workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
+without WebAssembly: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
 asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/contour_live.wasm /vtr/contour/module.js /vtr/contour/worker.js /vtr/contour_chart.js /vtr/site.css
 kept: cookies 0, entries 0, databases 0

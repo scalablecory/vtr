@@ -8,6 +8,7 @@ import { Chart, decibels } from "./contour_chart.js";
 const $ = (id) => document.getElementById(id);
 const knobs = { strength: $("strength"), bass: $("bass"), treble: $("treble"), hold: $("hold") };
 const REST = 300; // milliseconds after the last turn of a knob
+const SLOWER = 48000; // the rate for a computer that is too slow for a higher one
 const PLAY = "M3 1l11 7-11 7z", PAUSE = "M2 1h4v14H2zM10 1h4v14h-4z";
 
 let file = null, form = null, chart = null;
@@ -72,15 +73,32 @@ function silence() {
   URL.revokeObjectURL(url);
   context.close();
 }
-// Plays with Contour; without the browser's audio thread, or for a file that it does not know, a
-// sentence says so, and the file can still be saved.
-async function connect(number) {
-  const quiet = (words) => {
-    silence();
-    $("player").hidden = true;
-    $("silent").textContent = `${words} You can still save it with Contour.`;
-    $("silent").hidden = false;
-  };
+// No player for this file, and why. It can still be saved.
+function quiet(words) {
+  silence();
+  $("player").hidden = true;
+  $("silent").textContent = `${words} You can still save it with Contour.`;
+  $("silent").hidden = false;
+}
+// A computer that is too slow for the song at its own rate plays it at a lower one, from where it was.
+function slower() {
+  const { audio, context } = sound, from = { at: audio.currentTime, plays: !audio.paused };
+  if (context.sampleRate <= SLOWER) return quiet("This computer is too slow to play it with Contour.");
+  silence();
+  begin(SLOWER, from);
+}
+function begin(rate, from) {
+  const number = song;
+  connect(number, rate, from).catch((error) => {
+    if (number !== song) return;
+    console.error(error);
+    quiet("The player did not start.");
+  });
+}
+// Plays with Contour, at `rate` samples a second.
+async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
+  if (!globalThis.AudioContext || !("audioWorklet" in AudioContext.prototype))
+    return quiet("This browser cannot play it with Contour.");
   const audio = new Audio(), url = URL.createObjectURL(file);
   audio.preload = "auto";
   audio.onerror = () => {
@@ -88,13 +106,9 @@ async function connect(number) {
   };
   let context;
   try {
-    context = new AudioContext({ sampleRate: form.rate });
+    context = new AudioContext({ sampleRate: rate });
   } catch { // a rate that this browser does not take: it changes the song's to its own
     context = new AudioContext();
-  }
-  if (!context.audioWorklet) {
-    context.close();
-    return quiet("This browser cannot play with Contour here.");
   }
   const channels = Math.min(form.channels, 2); // more are heard as two
   const [bytes] = await Promise.all([
@@ -113,7 +127,8 @@ async function connect(number) {
     if (data.failed) {
       console.error(data.failed);
       quiet("Something went wrong in the player that is not your file's fault.");
-    } else {
+    } else if (data.slow) slower();
+    else {
       if (knobs.hold.checked) held(data.held);
       level(data.room);
     }
@@ -126,6 +141,10 @@ async function connect(number) {
   level(0);
   playing();
   makeRoom();
+  if (at > 0) audio.currentTime = at;
+  if (!plays) return;
+  await context.resume();
+  await audio.play().catch(() => {}); // it was paused again at once
 }
 const loudness = () => Number($("volume").value) ** 2; // as loud as it looks
 function playing() {
@@ -205,7 +224,7 @@ function known(found, number) {
   if (knobs.treble.value !== asked) turn(); // it went back to the end of the slider: so does the sound
   else label();
   $("save-it").hidden = false;
-  connect(number).catch((error) => { if (number === song) broken(error); });
+  begin(form.rate);
 }
 function save() {
   const begun = performance.now(), name = `${file.name.replace(/\.wave?$/i, "")}-contour.wav`;

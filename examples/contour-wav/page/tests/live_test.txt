@@ -2,3 +2,11 @@
 96000 Hz, channels 1, strength 0.35, bass -4, treble 2.5, hold true, height 0.5: held -6.0, room 0.0, samples b6f0e04e
 48000 Hz, channels 2, strength 1, bass 5, treble 4, hold true, height 1.36: held -6.0, room -6.6, samples a3e20e28
 a rate that Contour does not take: Error: no player for 8000 Hz, 1 channels; the song goes on as it is: true
+0 ms for five of 2.9 ms each: Error: at once 1000; the song as it is: false
+0.1 ms for five of 2.9 ms each: Error: at once 47; the song as it is: false
+0.5 ms for five of 2.9 ms each: Error: at once 8; the song as it is: false
+1 ms for five of 2.9 ms each: Error: at once 3; the song as it is: false
+4.2 ms for five of 2.9 ms each: Error: at once 2; the song as it is: false
+4.5 ms for five of 2.9 ms each: too slow; the song as it is: false
+-5 ms for five of 2.9 ms each: Error: at once 1000; the song as it is: false
+1000000000 ms for five of 2.9 ms each: too slow; the song as it is: false

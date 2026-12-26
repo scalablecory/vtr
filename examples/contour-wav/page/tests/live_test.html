@@ -31,8 +31,9 @@ function crc(buffer) {
     }
   return ((sum ^ 0xffffffff) >>> 0).toString(16).padStart(8, "0");
 }
-async function play(rate, count, now, height, messages = []) {
+async function play(rate, count, now, height, before) {
   const context = new OfflineAudioContext(count, BLOCKS * 128, rate), said = [];
+  if (before) await context.audioWorklet.addModule(URL.createObjectURL(new Blob([before], { type: "text/javascript" })));
   await context.audioWorklet.addModule("/player.js");
   const node = new AudioWorkletNode(context, "contour", {
     channelCount: count, channelCountMode: "explicit", outputChannelCount: [count],
@@ -42,7 +43,6 @@ async function play(rate, count, now, height, messages = []) {
   const source = new AudioBufferSourceNode(context, { buffer: song(context, count, height) });
   source.connect(node).connect(context.destination);
   source.start();
-  for (const message of messages) node.port.postMessage(message);
   const heard = await context.startRendering();
   await new Promise((done) => setTimeout(done, 100));
   return { heard, said };
@@ -62,6 +62,26 @@ await part("a fault", async () => {
   const { heard, said } = await play(8000, 1, { strength: 1, bass: 5, treble: 4, hold: false }, 0.5);
   const own = song({ createBuffer: (c, n, sampleRate) => new AudioBuffer({ numberOfChannels: c, length: n, sampleRate }), sampleRate: 8000 }, 1, 0.5);
   lines.push(`a rate that Contour does not take: ${said.at(-1)?.failed}; the song goes on as it is: ${crc(heard) === crc(own)}`);
+});
+await part("a slow machine", async () => {
+  const own = song({ createBuffer: (c, n, sampleRate) => new AudioBuffer({ numberOfChannels: c, length: n, sampleRate }), sampleRate: 44100 }, 2, 0.25);
+  for (const ms of [0, 0.1, 0.5, 1, 4.2, 4.5, -5, 1e9]) {
+    // A clock by which each block takes so long, and what the player asks of the module at the end.
+    const clock = `let now = 0, blocks = 0;
+      Date.now = () => now += ${ms};
+      const { Instance } = WebAssembly;
+      WebAssembly.Instance = function (...all) {
+        const { exports } = new Instance(...all);
+        const play = (most) => {
+          if (++blocks % 1000 === 0) throw new Error("at once " + most);
+          return exports.play(most) + 4; // as if it had been five, so that 1000 blocks are enough
+        };
+        return { exports: { ...exports, play } };
+      };`;
+    const { heard, said } = await play(44100, 2, { strength: 1, bass: 5, treble: 4, hold: false }, 0.25, clock);
+    const { failed, slow } = said.at(-1);
+    lines.push(`${ms} ms for five of 2.9 ms each: ${slow ? "too slow" : failed}; the song as it is: ${crc(heard) === crc(own)}`);
+  }
 });
 await report(true, lines.join("\n") + "\n");
 </script>

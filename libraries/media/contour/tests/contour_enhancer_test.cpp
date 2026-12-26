@@ -195,6 +195,22 @@ TEST_CASE("enhancer: hold turns a loud bass down, and leaves a soft one and the 
   after.process(two);
   CHECK(std::memcmp(one.data(), two.data(), one.size() * sizeof(float)) == 0);
 }
+TEST_CASE("enhancer: turned says how far hold has the bass down, and nothing without it") {
+  audio::chain runs{audio::mono(48000), contour::enhancer{.hold = true}};
+  auto soft = tone(48000, 60, 0.01, 1), loud = tone(48000, 60, 0.5, 1);
+  runs.process(soft);
+  CHECK_EQ(runs.turned<contour::enhancer>().value, 0.0);
+  runs.process(loud);
+  CHECK(near(runs.turned<contour::enhancer>().value, -6, 0.05));
+  CHECK(runs.set(contour::enhancer{.hold = false}));
+  auto more = tone(48000, 60, 0.5, 2);
+  runs.process(more);
+  CHECK(near(runs.turned<contour::enhancer>().value, 0, 0.01));
+  audio::chain open{audio::mono(48000), contour::enhancer{}};
+  loud = tone(48000, 60, 0.5, 1);
+  open.process(loud);
+  CHECK_EQ(open.turned<contour::enhancer>().value, 0.0);
+}
 TEST_CASE("enhancer: a knob turns while it plays, without a step, and hold comes and goes") {
   const double rate = 48000;
   auto sound = tone(rate, 60, 0.4, 11);

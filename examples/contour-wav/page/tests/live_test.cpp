@@ -353,6 +353,36 @@ TEST_CASE("live: a turned knob is heard within a tenth of a second") {
   CHECK(off < 1e-3);
 }
 
+TEST_CASE("live: a slow machine does no more at once than it is told, and hears a knob later") {
+  const auto sound = tone(48000, 1500, 60, 0.3);
+  auto always = player_of(48000, 1, set_to(1, -6, 4));
+  REQUIRE(always);
+  const auto wanted = play(*always, sound);
+  // 0.6 s are 227 blocks: with 2 at once, while each played one adds one, they take as long.
+  for (const auto& [most, settled_after] :
+       {std::pair{std::size_t{0}, std::size_t{245}}, {2, 245}, {4, 95}, {SIZE_MAX, 38}}) {
+    auto player = player_of(48000, 1, set_to(1, 5, 4));
+    REQUIRE(player);
+    std::vector<float> heard = sound[0];
+    std::size_t dearest = 0, all = 0;
+    for (std::size_t n = 0; n < heard.size() / block; ++n) {
+      if (n == 500)
+        CHECK(player->set(set_to(1, -6, 4)));
+      const std::array<live::sound, 1> one{std::span(heard).subspan(n * block, block)};
+      const std::size_t did = player->process(one, most);
+      CHECK(n < 500 ? did == 1 : did >= 1);
+      dearest = std::max(dearest, did);
+      all += did;
+    }
+    CHECK_EQ(dearest, 1 + std::clamp(most, std::size_t{2}, std::size_t{10}));
+    CHECK(all < 1500 + 700); // and then it has done with it
+    double off = 0;
+    for (std::size_t i = (500 + settled_after) * block; i < heard.size(); ++i)
+      off = std::max(off, std::fabs(static_cast<double>(heard[i] - wanted[0][i])));
+    CHECK(off < 1e-3);
+  }
+}
+
 TEST_CASE("live: while a knob goes on turning the sound follows it") {
   // Sixty turns in a second, from +5 to -7 dB, as a dragged slider sends them.
   const auto sound = tone(48000, 1125, 60, 0.2);
@@ -445,9 +475,12 @@ TEST_CASE("live: what cannot be played is refused, and a knob that is no number 
   CHECK(!player_of(48000, 0, {}));
   const double nan = std::nan("");
   CHECK(!player_of(48000, 1, set_to(1, nan, 4)));
+  CHECK(!player_of(48000, 1, set_to(nan, 5, 4)));
   auto player = player_of(48000, 1, {});
   REQUIRE(player);
   CHECK(!player->set(set_to(1, 5, nan)));
+  CHECK(!player->set(set_to(1, nan, 4)));
+  CHECK(!player->set(set_to(nan, 5, 4)));
   auto sound = tone(48000, 100, 100, 0.2);
   sound[0][500] = static_cast<float>(nan);
   sound[0][501] = static_cast<float>(HUGE_VAL);

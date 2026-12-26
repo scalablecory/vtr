@@ -173,6 +173,19 @@ bass treble   30 Hz  60 Hz 120 Hz 400 Hz  1 kHz  3 kHz  8 kHz 16 kHz
    5      4    +4.2   +5.0   +3.1   +0.4   +0.0   +0.4   +2.2   +4.0
 ```
 
+The knobs change the shape of the curve and not only its height, since both are variable
+resistors around the one amplifier of the circuit:
+
+- The bass is a hill. With 5 dB at 60 Hz its top is near 50 Hz, and at 20 Hz 2.1 dB are
+  left. With less bass the top moves up, from 43 Hz at the most to 114 Hz where 60 Hz gets
+  nothing.
+- More treble begins higher and rises more steeply.
+- The voices stay: whatever is turned, 1000 Hz comes out as loud as it went in.
+
+To draw the curve, `filters_for` in `<vtr/contour/enhancer.hpp>` gives the four filters of
+an `enhancer`, and `response_db` of [`filter-design`](../filter-design/USAGE.md) says what
+they do to a pitch.
+
 A knob that is turned further than it goes stands at its end. The bass can be cut deeper
 than it can be raised, and the treble has only a rise: at its least it is half a decibel up.
 
@@ -192,7 +205,15 @@ the bass   more bass   and held
 ```
 
 Up to about -30 dB the bass is raised, and from -20 dB on it is even a decibel softer than
-it came. These numbers are a first proposal. For others, leave `hold` off and put a
+it came. It comes back in about a tenth of a second, and the first moment of a drum's
+stroke is held back less than the boom after it. A display that shows this asks the chain
+now and then: `sound.turned<vtr::contour::enhancer>()` is how far the bass is down, 0 dB
+or less.
+
+Without `hold` Contour is a filter: it adds no tone that was not there, and does not make
+soft and loud more alike.
+
+These numbers are a first proposal. For others, leave `hold` off and put a
 [`hold_back`](../audio-dynamics/USAGE.md) of your own behind the enhancer, or two: one for
 the deep bass and one for the body above it.
 

@@ -46,9 +46,10 @@ VTR_WASM_EXPORT(sound_at) float* sound_at(unsigned channel) {
   VTR_ASSERT(channel < wav_app::live::most_channels);
   return sound[channel];
 }
-VTR_WASM_EXPORT(play) void play() {
+// The answer and `most` are those of `live::process`: how many blocks it was the work of.
+VTR_WASM_EXPORT(play) unsigned play(unsigned most) {
   const std::array<wav_app::live::sound, 2> both{sound[0], sound[1]};
-  playing().process(std::span(both).first(count));
+  return playing().process(std::span(both).first(count), most);
 }
 
 // The chart: the pitches go to `points_at`, numbers of 64 bits, each with a place after it for its

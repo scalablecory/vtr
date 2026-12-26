@@ -13,6 +13,9 @@ or copy of either. [USAGE.md](USAGE.md) shows it in use.
 - `enhancer`: two knobs in decibels, at 60 Hz and at 16 kHz against 1 kHz, that turn while
   it plays, and `hold` for a bass that is loud already. The middle stays as loud as it was.
 - `range(rate)`: how far the two knobs go at a sample rate.
+- `filters_for(rate, enhancer)`: the four filters of an `enhancer` without its chain, the
+  middle as loud as it was; a chain's `turned<enhancer>()` says how far `hold` has the
+  bass down now.
 - `prepare(rate, controls)`: four sections, each stable by itself, of the loaded
   input, feedback and output-coupling network of the patent's Figure 3 (orders 2, 2, 1 and
   1); its inverted polarity is compensated, so that dry and wet add.
@@ -24,9 +27,9 @@ or copy of either. [USAGE.md](USAGE.md) shows it in use.
 - Without `enhancer` and the stage there is no state or code of the dynamics:
   `contour_static_no_dynamics` checks an example for that.
 
-API: `vtr/contour/enhancer.hpp` (`enhancer`, `held_bass`, `range`, `knob_ranges`,
-`knobs_for`, `treble_hz`), `vtr/contour/model.hpp` (`controls`, `prepare`, `error`),
-`vtr/contour/dynamics.hpp` (`dynamics_stage`, `dynamic_cascade`).
+API: `vtr/contour/enhancer.hpp` (`enhancer`, `filters_for`, `held_bass`, `range`,
+`knob_ranges`, `knobs_for`, `treble_hz`), `vtr/contour/model.hpp` (`controls`, `prepare`,
+`error`), `vtr/contour/dynamics.hpp` (`dynamics_stage`, `dynamic_cascade`).
 
 Examples: `examples/contour_first.cpp` (a file made better),
 `examples/contour_listen.cpp` (settings to hear, as a WAV), `examples/contour_knobs.cpp`
@@ -89,12 +92,13 @@ resampling, device and file I/O.
 ## Verification
 
 `contour_enhancer_test` measures the two knobs on tones over their ranges at every rate, a
-knob that turns while it plays, and `hold`. `contour_test` covers the rate and control grid,
-deterministic preparation and silence, and stereo against independent mono execution;
-`contour_dynamics_test` checks the dynamic path against a long-double full-chain oracle,
-with moving-window, alias and allocation tests. The WAV composition compares with committed
-80-digit fixtures. The mutation spec is `tests/mutations.json`; `tests/README.md` has the
-per-test evidence, the reports and the composition spec that holds the model's mutations.
+knob that turns while it plays, `hold` and what `turned` says of it. `contour_test` covers
+the rate and control grid, deterministic preparation and silence, and stereo against
+independent mono execution; `contour_dynamics_test` checks the dynamic path against a
+long-double full-chain oracle, with moving-window, alias and allocation tests. The WAV
+composition compares with committed 80-digit fixtures. The mutation spec is
+`tests/mutations.json`; `tests/README.md` has the per-test evidence, the reports and the
+composition spec that holds the model's mutations.
 
 ## Benchmarks
 

@@ -174,5 +174,9 @@
     "why": "Exclusive output creation protects existing and aliased input files."
   },
  {"file": "libraries/media/wav/include/vtr/wav/error.hpp", "from": "\"the file ends too early\"", "to": "\"this is not a WAV file\"", "test": "wav_test", "filter": "each error has a text", "why": "two values have the same text"},
- {"file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp", "from": "\"there is no room for every sample\"", "to": "\"the sound ends inside a sample\"", "test": "sample_test", "filter": "each error has a text", "why": "two values have the same text"}
+ {"file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp", "from": "\"there is no room for every sample\"", "to": "\"the sound ends inside a sample\"", "test": "sample_test", "filter": "each error has a text", "why": "two values have the same text"},
+ {"file": "examples/contour-wav/config.hpp", "from": "    cfg.listener->hold = value == \"on\";", "to": "    cfg.listener->hold = value != \"on\";", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "on is on"},
+ {"file": "examples/contour-wav/config.hpp", "from": "    if (seen & any_dynamics) // two settings for the one band", "to": "    if (seen & any_dynamics & 0)", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "hold and a dynamics key are two settings for one band"},
+ {"file": "examples/contour-wav/config.hpp", "from": "key == \"hold\" ? value != \"on\" && value != \"off\"", "to": "key == \"hold\" ? value.empty()", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "a word that is neither on nor off is refused"},
+ {"file": "examples/contour-wav/config.hpp", "from": "    cfg.take(*cfg.listener);", "to": "    (void)0;", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "the band is the enhancer's own"}
 ]
