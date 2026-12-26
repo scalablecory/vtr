@@ -31,9 +31,9 @@ Footprint gate: `fat_footprint`, `m1_footprint_uefi`.
 
 Header-only.
 
-- `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
-  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `mount_options`
-  and `volume_stats`.
+- `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors, Letters>` with its sector cache,
+  path operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`;
+  `mount_options` and `volume_stats`.
 - `include/vtr/fat/error.hpp`: `error`, a text for each (`describe`), and `result`.
 - `include/vtr/fat/detail/fat_impl.hpp`: the bodies of `parse_boot_sector`, mount,
   sync, the path and the file operations.
@@ -46,7 +46,8 @@ Header-only.
 - `include/vtr/fat/drive.hpp`: `drive`, and `drive_system`, FAT as the library `drive`
   wants a file system to be.
 - `include/vtr/fat/name.hpp`: 8.3 and long names: UTF-8 and UTF-16 conversion, case
-  folding, validity, numeric-tail short names and the short-name checksum.
+  rules (`all_letters`, `ascii_letters`), validity, numeric-tail short names and the
+  short-name checksum.
 - `include/vtr/fat/format.hpp`: `format`: boot sector, FSInfo and backup for FAT32,
   zeroed FATs and an empty root.
 - `include/vtr/fat/check.hpp`: `check` and `repair`, the read-only consistency check
@@ -203,9 +204,9 @@ size, entry position): two handles writing one file, or a handle kept across `re
 of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one volume
 object it fits again). `open` with `write = false` gives a handle whose writes fail with
 `read_only`. No allocation; coroutine frames come from the default pool (the deepest chain
-is a path lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`, `victim`,
-`sync`, `write_back`, the device's awaiter; `search` holds a 512-byte UTF-16 name and a
-scan state with another).
+is a path lookup: `open`, `locate`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
+`write_back`, the device's awaiter; `search` holds a scan state with a UTF-16 name of 520
+bytes).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call
@@ -222,7 +223,11 @@ on a directory of a few thousand slots.
 - A directory has at most 65536 entries, as the specification says. One more is
   `no_space`. What stands behind them on a damaged or foreign volume is not read
   (`corrupt`), but `check` and `repair` read it.
-- Long names compare case-insensitively for ASCII letters only.
+- Names compare without case by the volume's last template argument: `ascii_letters` (the
+  default, A to Z alone) or `all_letters`, by the table of `vtr/core/upcase.hpp`, which is
+  exFAT's and Windows'. A letter that needs two UTF-16 units has one case there.
+- `free_bytes()` reads the whole FAT once a mount: on FAT32 of 32 GB with 32 KiB clusters
+  4 MB. With 64 KB of memory for it that is 64 requests, without memory 8,192 of a sector.
 - Short names are generated `BASIS~N` with N counting up until one is free (each try
   scans the directory, so creating many similar names in one directory is quadratic).
 - One request moves whole sectors in neighbouring clusters, up to the device's transfer
@@ -263,11 +268,12 @@ on a directory of a few thousand slots.
   so it changes nothing (point 8). One that copies or empties files starts again after
   each eight of them. A copy finds its clusters among the free ones only: lost clusters
   are given back after it, so it can fail with `no_space` on a volume that has those.
-- An operation's frames take up to 18 KB at once with GCC 14 in a debug build, and up to
-  15 KB with an optimizing Clang 20: `open`, `mkdir` and `remove`. A repair takes 6 and
-  9 KB, `read`, `write` and `sync` 1 to 4 KB (`examples/fat_cost.cpp`). Clang would make
-  one frame of a call and what it calls, so seven coroutines that ask the device or run
-  once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
+- An operation's frames take up to 4.3 KB at once with GCC 14 in a debug build, and up to
+  3.8 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
+  No frame of a lookup holds a long name but the scan's, which has it in UTF-16; `stat`
+  and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not. Clang
+  would make one frame of a call and what it calls, so the coroutines that ask the device
+  or run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
 
 ## Known hazards
 
@@ -318,7 +324,7 @@ exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, moving a direct
 another one (`rename` gives it a new name where it is), a `rename` over a file that
 exists, timestamps from a clock (the composition sets one date and time with `set_time()`,
 which a mount keeps; access dates are not updated), setting or clearing the read-only mark
-(a file that has it is not written), case folding beyond ASCII, OEM code pages (short
+(a file that has it is not written), OEM code pages (short
 names with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
@@ -327,6 +333,10 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   the order of writes, and interop both ways with `mkfs.fat`, mtools and `fsck.fat -n` (a
   skip without them). `fat_cache_test`: a cache full of dirty sectors.
 - `fat_directory_test` (2 cases): a directory's limit, met by a loop and by a full one.
+- `fat_names_test` (4 cases): which spellings are one name, by both rules, a rename
+  between them, and names of every length and size of character read back.
+- `fat_space_test` (4 cases): `free_bytes()` against the checker's count on each FAT type,
+  while files come and go, after another system's change, and after a failed request.
 - `fat_crash_test`: a power cut at every write of a workload (every second on FAT32), with
   lost, torn and reordered writes. `fat_run_test`: data in runs of sectors, and a cut at
   each write of one.

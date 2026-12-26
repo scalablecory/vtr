@@ -58,6 +58,8 @@ Footprint gate: `core_footprint`.
   span (checked).
 - `include/vtr/core/crc32.hpp`: `crc32`, and the same in pieces: `crc32_init`,
   `crc32_update`, `crc32_final`.
+- `include/vtr/core/upcase.hpp`: `upcase`, the capital of a UTF-16 unit by the table that
+  exFAT recommends and Windows has, for names of files (714 bytes).
 - `include/vtr/core/bytes.hpp`: `from_be`, `from_le`, `to_be` and `to_le` between an
   integer and an array of its bytes, or a span of fixed length (decision 0243).
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
@@ -127,7 +129,8 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 ## Verification
 
 - `tests/core_test.cpp`: the lists and the queue, byte order, the address types and their
-  windows, `memory_overlaps`, `crc32`, and that a misused list panics.
+  windows, `memory_overlaps`, `crc32`, `upcase` against the checksum in exFAT's
+  specification, and that a misused list panics.
 - `tests/core_intrusive_test.cpp`: elements copied, assigned, destroyed and taken out in a
   loop.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and

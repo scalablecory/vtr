@@ -2,10 +2,9 @@
 // names in UTF-16, the short-name checksum, the numeric-tail short names made for long
 // names, and the UTF-8 <-> UTF-16 conversions the API's UTF-8 names need.
 //
-// Case: long names compare case-insensitively for ASCII letters only (Windows folds with
-// the volume's upcase rules; a name differing only in non-ASCII case is a different name
-// here). Short names are stored uppercase; NT's lowercase flags (0x08 base, 0x10 extension)
-// are honoured when a short name is shown.
+// Case: a volume compares names by one of two rules, `all_letters` or `ascii_letters`. Short
+// names are stored uppercase; NT's lowercase flags (0x08 base, 0x10 extension) are honoured when a
+// short name is shown.
 #pragma once
 
 #include <array>
@@ -13,7 +12,9 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/upcase.hpp>
 
 namespace vtr::fat {
 
@@ -27,54 +28,81 @@ struct name16 {
   [[nodiscard]] std::u16string_view view() const noexcept { return {units.data(), size}; }
 };
 
-// UTF-8 to UTF-16; false for malformed UTF-8 (overlong, surrogates, past U+10FFFF,
-// truncated) or more than max_name_units units.
+// The units of a UTF-8 text one after the other, without a buffer for them.
+class utf16_reader {
+public:
+  constexpr explicit utf16_reader(std::string_view text) noexcept : rest_(text) {}
+  // The next unit is in `out`. False at the end, and before a part that is malformed (overlong, a
+  // surrogate, past U+10FFFF, truncated), which bad() tells apart.
+  constexpr bool next(char16_t& out) noexcept {
+    if (low_ != 0) {
+      out = std::exchange(low_, u'\0');
+      return true;
+    }
+    if (rest_.empty() || bad_)
+      return false;
+    const auto lead = static_cast<unsigned char>(rest_[0]);
+    std::size_t bytes = 4;
+    std::uint32_t point = lead & 0x07;
+    if (lead < 0x80) {
+      point = lead;
+      bytes = 1;
+    } else if ((lead & 0xe0) == 0xc0) {
+      point = lead & 0x1f;
+      bytes = 2;
+    } else if ((lead & 0xf0) == 0xe0) {
+      point = lead & 0x0f;
+      bytes = 3;
+    } else if ((lead & 0xf8) != 0xf0) {
+      bad_ = true;
+      return false;
+    }
+    bad_ = bytes > rest_.size();
+    for (std::size_t k = 1; k < bytes && !bad_; ++k) {
+      const auto more = static_cast<unsigned char>(rest_[k]);
+      bad_ = (more & 0xc0) != 0x80;
+      point = (point << 6) | (more & 0x3f);
+    }
+    constexpr std::uint32_t least[5] = {0, 0, 0x80, 0x800, 0x10000};
+    if (bad_ || point < least[bytes] || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) {
+      bad_ = true;
+      return false;
+    }
+    rest_.remove_prefix(bytes);
+    out = static_cast<char16_t>(point);
+    if (point >= 0x10000) {
+      out = static_cast<char16_t>(0xd800 + ((point - 0x10000) >> 10));
+      low_ = static_cast<char16_t>(0xdc00 + (point & 0x3ff));
+    }
+    return true;
+  }
+  [[nodiscard]] constexpr bool bad() const noexcept { return bad_; }
+
+private:
+  std::string_view rest_;
+  char16_t low_ = 0; // the second unit of the character just read
+  bool bad_ = false;
+};
+
+// UTF-8 to UTF-16; false for malformed UTF-8 (utf16_reader) or more than max_name_units units.
 constexpr bool to_utf16(std::string_view s, name16& out) noexcept {
   out.size = 0;
-  for (std::size_t i = 0; i < s.size();) {
-    const auto b0 = static_cast<unsigned char>(s[i]);
-    std::uint32_t cp = 0;
-    std::size_t n = 0;
-    if (b0 < 0x80) {
-      cp = b0;
-      n = 1;
-    } else if ((b0 & 0xe0) == 0xc0) {
-      cp = b0 & 0x1f;
-      n = 2;
-    } else if ((b0 & 0xf0) == 0xe0) {
-      cp = b0 & 0x0f;
-      n = 3;
-    } else if ((b0 & 0xf8) == 0xf0) {
-      cp = b0 & 0x07;
-      n = 4;
-    } else {
+  utf16_reader from(s);
+  for (char16_t unit = 0; from.next(unit);) {
+    if (out.size == max_name_units)
       return false;
-    }
-    if (i + n > s.size())
-      return false;
-    for (std::size_t k = 1; k < n; ++k) {
-      const auto b = static_cast<unsigned char>(s[i + k]);
-      if ((b & 0xc0) != 0x80)
-        return false;
-      cp = (cp << 6) | (b & 0x3f);
-    }
-    constexpr std::uint32_t min_for[5] = {0, 0, 0x80, 0x800, 0x10000};
-    if (cp < min_for[n] || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-      return false;
-    if (cp >= 0x10000) {
-      if (out.size + 2 > max_name_units)
-        return false;
-      cp -= 0x10000;
-      out.units[out.size++] = static_cast<char16_t>(0xd800 + (cp >> 10));
-      out.units[out.size++] = static_cast<char16_t>(0xdc00 + (cp & 0x3ff));
-    } else {
-      if (out.size + 1 > max_name_units)
-        return false;
-      out.units[out.size++] = static_cast<char16_t>(cp);
-    }
-    i += n;
+    out.units[out.size++] = unit;
   }
-  return true;
+  return !from.bad();
+}
+
+// The units of a UTF-8 name, or 0 for one that no file can have: malformed, empty, too long.
+constexpr std::size_t utf16_size(std::string_view name) noexcept {
+  std::size_t size = 0;
+  utf16_reader from(name);
+  for (char16_t unit = 0; from.next(unit);)
+    ++size;
+  return from.bad() || size > max_name_units ? 0 : size;
 }
 
 // UTF-16 to UTF-8 into `out`; the byte count, or 0 for a malformed name (an unpaired
@@ -112,16 +140,48 @@ constexpr std::size_t to_utf8(std::u16string_view s, std::span<char> out) noexce
   return o;
 }
 
+// Whether every surrogate among the units has its other half: to_utf8() refuses them otherwise.
+constexpr bool well_formed(std::u16string_view units) noexcept {
+  for (std::size_t i = 0; i < units.size(); ++i) {
+    if (units[i] < 0xd800 || units[i] > 0xdfff)
+      continue;
+    if (units[i] > 0xdbff || i + 1 == units.size() || units[i + 1] < 0xdc00 ||
+        units[i + 1] > 0xdfff)
+      return false;
+    ++i;
+  }
+  return true;
+}
+
 constexpr char16_t fold(char16_t c) noexcept {
   return c >= u'a' && c <= u'z' ? static_cast<char16_t>(c - 32) : c;
 }
-constexpr bool same_name(std::u16string_view a, std::u16string_view b) noexcept {
-  if (a.size() != b.size())
-    return false;
-  for (std::size_t i = 0; i < a.size(); ++i)
-    if (fold(a[i]) != fold(b[i]))
+
+// Which letters are alike in the names of a volume (volume's last template argument).
+//
+// Every letter, by the table that Windows has (core/upcase.hpp, whose bytes it costs): `Été.txt`
+// and `éTÉ.txt` are one file, as on other systems.
+struct all_letters {
+  static constexpr char16_t capital(char16_t unit) noexcept { return upcase(unit); }
+};
+// a to z only, for a program whose names have no others.
+struct ascii_letters {
+  static constexpr char16_t capital(char16_t unit) noexcept { return fold(unit); }
+};
+
+// Whether a name on the disk is `name` (UTF-8) in some spelling; `out_exact`: in this one.
+template <class Letters>
+constexpr bool same_name(std::u16string_view on_disk, std::string_view name,
+                         bool& out_exact) noexcept {
+  out_exact = true;
+  utf16_reader from(name);
+  char16_t unit = 0;
+  for (const char16_t has : on_disk) {
+    if (!from.next(unit) || Letters::capital(has) != Letters::capital(unit))
       return false;
-  return true;
+    out_exact = out_exact && has == unit;
+  }
+  return !from.next(unit) && !from.bad();
 }
 
 // Whether `c` may appear in a long name (6.3: not a control character or one of
@@ -287,5 +347,49 @@ constexpr std::size_t short_name_text(const short_name& s, std::uint8_t nt_flags
   }
   return o;
 }
+
+namespace detail {
+// What a new entry is written from.
+struct new_name {
+  short_name basis{};           // the short name, or with `long_units` the start of one with a tail
+  std::uint16_t long_units = 0; // of the long name; 0: the short name says it all
+};
+// False for a name that no new entry may have.
+constexpr bool plan_name(std::string_view name, new_name& out) noexcept {
+  name16 units;
+  if (!to_utf16(name, units) || !valid_name(units.view()))
+    return false;
+  bool lossy = false;
+  out.long_units = 0;
+  if (!exact_short_name(units.view(), out.basis)) {
+    out.basis = basis_name(units.view(), lossy);
+    out.long_units = static_cast<std::uint16_t>(units.size);
+  }
+  return true;
+}
+
+inline constexpr std::size_t units_a_part = 13; // of a long name in one slot
+// Where they are in it (section 7).
+inline constexpr std::uint8_t unit_places[units_a_part] = {1,  3,  5,  7,  9,  14, 16,
+                                                           18, 20, 22, 24, 28, 30};
+// Part `number` (from 0 on) of a name that plan_name() took: its units, 0 behind the last and
+// then 0xFFFF.
+constexpr std::array<char16_t, units_a_part> name_part(std::string_view name,
+                                                       std::size_t number) noexcept {
+  std::array<char16_t, units_a_part> part;
+  part.fill(0xffff);
+  utf16_reader from(name);
+  const std::size_t start = number * units_a_part;
+  char16_t unit = 0;
+  for (std::size_t at = 0; at < start + units_a_part; ++at) {
+    const bool more = from.next(unit);
+    if (at >= start)
+      part[at - start] = more ? unit : u'\0';
+    if (!more)
+      break;
+  }
+  return part;
+}
+} // namespace detail
 
 } // namespace vtr::fat

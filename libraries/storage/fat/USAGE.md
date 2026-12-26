@@ -387,14 +387,14 @@ nothing                     240       0      0       0
 format a card of 8 MiB     3040       2     12       2
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
-make a directory          18512       2      7       3
-open a new file in it     18032       2      0       0
+make a directory           4192       2      7       3
+open a new file in it      4320       2      0       0
 the first line, sync       2736       2      5       4
 one more, sync             2656       2      2       2
 write 64 KiB, sync         2736       2      4       3
 read 64 KiB                1808       3      0       0
-the next name in a list    5808       1      0       0
-remove the file           11568       3      1       1
+the next name in a list    2128       1      0       0
+remove the file            3456       3      1       1
 repair                     6176      38      0       0
 the volume: 528 bytes, and 4096 for its sectors
 ```
@@ -402,9 +402,8 @@ the volume: 528 bytes, and 4096 for its sectors
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
-- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here, and
-  with an optimizing Clang 20 [up to 15 KB](examples/fat_cost.clang.out). Reading, writing
-  and syncing take much less. On a small controller, open your files at the start.
+- **How large are the frames?** Up to 4.3 KB, and with an optimizing Clang 20
+  [up to 3.8 KB](examples/fat_cost.clang.out). A repair takes 6 and 9 KB.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
   one more write for each of the card's two tables, and a flush. The first line of a new
@@ -498,9 +497,9 @@ nowhere.img: I/O failure
 ```
 
 Errors are numbers here, and 5 is `not_found`. Names are found in capitals or small
-letters alike, for the letters A to Z. For others the library does not know that they
-belong together: it takes `Été.txt` and `éTÉ.txt` for two files and makes both, and a PC
-then shows the same name twice. Keep to one spelling for such names.
+letters alike, for the letters A to Z. When your program's names have other letters, make
+the volume a `fat::volume<disk_type, 8, fat::all_letters>`, so that `Été.txt` and
+`éTÉ.txt` are one file, as on a PC. The table for it takes 0.7 KB of the program.
 
 For another device, change `disk_type`. Any `io::block_device` in the form that returns
 its errors will do: for an SD card on a board that is `vtr::sd::legacy::card` over the
@@ -753,12 +752,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   itself.
 - "timestamps from a clock" breaks 4: files get the date that you set last, so a station
   that runs for days has to set it again. Wanted: `fat::volume volume(card, clock);`.
-- "case folding beyond ASCII" breaks 4: `Été.txt` and `éTÉ.txt` can stand side by side.
-  Wanted: names compared as other systems do.
-- "An operation's frames take up to 18 KB" breaks 4: a controller with 32 KB of memory can
-  hardly open a file. Wanted: 4 KB at most.
 - "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
   your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
-- "Its free count is not trusted" breaks 4: `free_hint()` tells how many clusters are
-  left, but only on FAT32 and not after a power cut. Otherwise it takes a check of the
-  whole card. Wanted: `co_await volume.free_bytes()`.

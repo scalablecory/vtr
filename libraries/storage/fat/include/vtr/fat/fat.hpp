@@ -128,23 +128,28 @@ struct slot_pos {
   std::uint32_t offset = 0;
 };
 
-// A directory entry as listed or found.
-struct entry_info {
+// A directory entry without its long name, which is most of its bytes: what the volume's own
+// steps hand on.
+struct entry_record {
   short_name sname{};
   std::uint8_t attributes = 0;
   std::uint8_t nt_flags = 0;
   std::uint32_t size = 0;
   std::uint32_t first_cluster = 0;
   std::uint16_t write_date = 0, write_time = 0;
-  std::array<char, max_name_bytes> name{}; // UTF-8 (the long name, else the short one)
-  std::size_t name_size = 0;
   bool has_long_name = false;
   // Its slots: the long-name ones in order, then the short one (last).
-  std::array<slot_pos, 21> slots{};
   std::uint8_t slot_count = 0;
-  [[nodiscard]] std::string_view name_view() const noexcept { return {name.data(), name_size}; }
+  std::array<slot_pos, 21> slots{};
   [[nodiscard]] bool is_dir() const noexcept { return attributes & attr::directory; }
   [[nodiscard]] slot_pos where() const noexcept { return slots[slot_count - 1]; }
+};
+
+// A directory entry as listed or found.
+struct entry_info : entry_record {
+  std::array<char, max_name_bytes> name{}; // UTF-8 (the long name, else the short one)
+  std::size_t name_size = 0;
+  [[nodiscard]] std::string_view name_view() const noexcept { return {name.data(), name_size}; }
 };
 
 // A directory to iterate (dir_cursor) or a file to read and write (file).
@@ -218,7 +223,8 @@ inline constexpr std::size_t sectors_a_step = 4;
 // CacheSectors: sectors the cache holds, at least the most a step needs at the same time;
 // `cache` memory must be CacheSectors * sector size bytes, aligned to the device's
 // buffer_alignment.
-template <io::block_device D, std::size_t CacheSectors = 8>
+// Letters: which letters of a name are alike, all_letters or ascii_letters (name.hpp).
+template <io::block_device D, std::size_t CacheSectors = 8, class Letters = ascii_letters>
 class volume {
   static_assert(detail::sectors_a_step <= block::sectors_together &&
                     CacheSectors >= block::sectors_together,
@@ -251,6 +257,11 @@ public:
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   // Free clusters, when known (FSInfo at mount, kept up to date): 0xFFFFFFFF if unknown.
   [[nodiscard]] std::uint32_t free_hint() const noexcept { return free_count_; }
+  // The free space, counted: other systems leave FSInfo's number wrong. The first call after a
+  // mount or a repair reads the whole FAT, later ones nothing. `memory`, of two sectors or more
+  // and aligned as the cache, is used until the call ends and takes many sectors a request;
+  // without it they come one by one through the cache.
+  [[gnu::noinline]] task<result<std::uint64_t>> free_bytes(std::span<std::byte> memory = {});
   // The date and time that entries made or changed from now on get, also over a mount (the
   // composition sets them from its clock). Encoded as spec 4.4 says: date = (year - 1980) << 9
   // | month << 5 | day, time = hour << 11 | minute << 5 | second / 2.
@@ -368,7 +379,14 @@ public:
   }
   // The next entry (long name assembled; "." and "..", volume labels and deleted entries
   // skipped), or not_found at the end; not_dir when list() was given a file.
-  task<result<entry_info>> next(dir_cursor& c);
+  task<result<entry_info>> next(dir_cursor& c) {
+    entry_info entry;
+    if (auto r = co_await next(c, entry); !r)
+      co_return std::unexpected(r.error());
+    co_return entry;
+  }
+  // The same into an object of the caller's, which one entry after the other can use.
+  task<result<void>> next(dir_cursor& cursor, entry_info& out);
 
   // --- files -------------------------------------------------------------------------------------
   // Appends up to lease.tailroom() bytes of `f` from `offset` to the lease; the count (0
@@ -481,7 +499,7 @@ private:
   // repair() began: no write until it has finished, and the volume stays marked dirty.
   void require_repair() noexcept {
     needs_repair_ = true;
-    set_dirty_flag_ = false;
+    set_dirty_flag_ = counted_ = false;
   }
 
   static constexpr std::uint32_t fat12_state_byte = 37, fat12_dirty = 0x01;
@@ -559,7 +577,7 @@ private:
   }
   void write_short(std::byte* p, const short_name& n, std::uint8_t attributes,
                    std::uint32_t cluster, std::uint32_t size) const noexcept;
-  file to_file(const entry_info& e) const noexcept;
+  file to_file(const entry_record& e) const noexcept;
   // Writes a file's size, first cluster, attributes and write time into its entry.
   task<result<void>> update_entry(const file& f);
 
@@ -579,38 +597,41 @@ private:
 
   // A directory scan's state between entries: the long name being assembled.
   struct scan_state {
-    entry_info e;
+    explicit scan_state(entry_record& into) noexcept : e(into) {}
+    entry_record& e; // the caller's, so that no step copies it; of use after step::ok only
     std::array<char16_t, 260> lfn{};
     std::uint8_t expect = 0, checksum = 0, lfn_slots = 0;
     bool lfn_ok = false;
     std::size_t lfn_len = 0;
-    void reset() noexcept {
-      e = {};
-      lfn_ok = false;
-      lfn_slots = 0;
-    }
+    [[nodiscard]] std::u16string_view long_name() const noexcept { return {lfn.data(), lfn_len}; }
   };
   // Scans on from the cursor through cached sectors to the next live entry (labels and
-  // deleted entries skipped; "." and ".." returned): ok (in s.e), end (the end marker or
-  // the directory's end), miss (sector `miss` of kind `mk` is needed; the cursor stays at
-  // the slot that needs it), corrupt.
+  // deleted entries skipped; "." and ".." returned): ok (in s.e, and with has_long_name its
+  // long_name()), end (the end marker or the directory's end), miss (sector `miss` of kind `mk`
+  // is needed; the cursor stays at the slot that needs it), corrupt.
   step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept;
+  // The name of the entry in `s`, which is `out` itself.
+  static void put_name(const scan_state& s, entry_info& out) noexcept;
 
-  // The first entry of `dir` named `name` (its long name, or its short name as text,
-  // compared case-insensitively), or whose short name is `sn`; not_found if none.
-  [[gnu::noinline]] task<result<entry_info>> search(const file& dir, const name16* name,
-                                                    const short_name* sn);
-  [[gnu::noinline]] task<result<entry_info>> find(const file& dir, std::string_view name) {
-    name16 want;
-    if (!to_utf16(name, want) || want.size == 0 || name == "." || name == "..")
+  // What a search is for: a name (the long one, or the short one as text, in any spelling), with
+  // `sname` that short name, or with neither any entry at all.
+  struct wanted {
+    std::string_view name{};
+    const short_name* sname = nullptr;
+    entry_info* named = nullptr; // the object for the entry, when its name is asked for too
+    bool exact = false;          // the answer: it has `name` in this spelling
+  };
+  static bool matches(const scan_state& s, wanted& what) noexcept;
+  // The first such entry of `dir` ("." and ".." aside), in `out`; not_found if none.
+  [[gnu::noinline]] task<result<void>> search(const file& dir, wanted& what, entry_record& out);
+  // The same for a name, which is checked first.
+  task<result<void>> find(const file& dir, wanted& what, entry_record& out) {
+    if (utf16_size(what.name) == 0 || what.name == "." || what.name == "..")
       co_return std::unexpected(error::invalid_name);
-    co_return co_await search(dir, &want, nullptr);
+    co_return co_await search(dir, what, out);
   }
 
   task<result<bool>> dir_is_empty(const file& dir);
-
-  // Splits `path` into its directory (resolved into `dir`) and its last component.
-  task<result<void>> walk_to_parent(std::string_view path, file& dir, std::string_view& leaf);
 
   // Puts `cluster` and size 0 into the last of the free slots, 0 and 0 into the others, and
   // makes that durable (a sync, only when it changes one): a power cut that tears the entry
@@ -640,21 +661,27 @@ private:
   bool hide_new_sizes() noexcept;
   void show_new_sizes() noexcept;
 
-  // Makes the entries for `name` in `dir` (long-name slots and the short one). `whole`: for a
-  // caller who then keeps the short one from counting until a sync has saved the others; no cut
-  // leaves another name then.
-  task<result<entry_info>> create_entry(const file& dir, std::string_view name,
-                                        std::uint8_t attributes, std::uint32_t cluster,
-                                        bool whole = false);
+  // Makes the entries for `name` in `dir` (long-name slots and the short one), and says in `out`
+  // where. `whole`: for a caller who then keeps the short one from counting until a sync has
+  // saved the others; no cut leaves another name then.
+  [[gnu::noinline]] task<result<void>> create_entry(const file& dir, std::string_view name,
+                                                    std::uint8_t attributes, std::uint32_t cluster,
+                                                    entry_record& out, bool whole = false);
+  // The slots of create_entry(): `total` free ones after another, the directory grown if needed.
+  // `end`: the slot after them when it becomes the directory's end and is not empty.
+  [[gnu::noinline]] task<result<void>> free_slots(const file& dir, std::uint32_t total,
+                                                  entry_record& out, slot_pos& end);
 
-  // The entry at `path`, with its directory and its name there, also when it is not_found.
-  [[gnu::noinline]] task<result<entry_info>> locate(std::string_view path, file& dir,
-                                                    std::string_view& leaf);
+  // The entry at `path`, with its directory `dir`, also when it is not_found. what.name becomes
+  // its name there. That is empty after a success for the root, which has no entry, and after a
+  // failure when there is no such directory.
+  [[gnu::noinline]] task<result<void>> locate(std::string_view path, file& dir, wanted& what,
+                                              entry_record& out);
   // The first byte of a slot, which says whether it counts.
   task<result<void>> set_first_byte(slot_pos at, std::byte value);
   // Deletes an entry, and syncs. Its short part goes first and alone: torn off without it, the
   // parts of its long name would leave the file under its short name (NOTES~1.TXT).
-  [[gnu::noinline]] task<result<void>> delete_entry(const entry_info& entry);
+  [[gnu::noinline]] task<result<void>> delete_entry(const entry_record& entry);
   // The entry a rename() makes for a file that has one, or create() for a new file. Leaving its
   // scope before the call is done (an error, a refused frame) takes it back while the device
   // has nothing that counts.
@@ -663,7 +690,7 @@ private:
   // tell apart.
   struct second_entry {
     volume* of; // null: settled
-    const entry_info& entry;
+    const entry_record& entry;
     bool counts = false; // it has its first byte, in the cache
     bool tried = false;  // a sync began to write that
     ~second_entry();
@@ -686,6 +713,7 @@ private:
   block::flush_state flush_{};     // of what was written since the last flush that succeeded
   std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
   bool claims_set_ = false;        // set_claims() needs a sync, and none since has succeeded
+  bool counted_ = false;           // free_count_ is free_bytes()'s own count, kept up to date
   std::array<new_file, 8> new_{};  // one more makes a sync
   std::size_t new_count_ = 0;
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;
