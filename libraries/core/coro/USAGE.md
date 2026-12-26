@@ -317,8 +317,8 @@ it does when the handler itself throws, and when a handler that wants a `std::ex
 would have to take something else, such as a thrown `int`.
 
 **The answer never comes.** The coroutine waits for ever and keeps its frame. To be able
-to give it up, start it in two steps and destroy it. What the callback's function returned
-then runs, which is the place to tell the source that nobody listens any more:
+to give it up, start it in a variable, and empty that. What the callback's function
+returned then runs, which is the place to tell the source that nobody listens any more:
 
 <!-- example: examples/coro_errors.cpp#forgotten -->
 ```cpp
@@ -332,12 +332,10 @@ vtr::task<void> forgotten_page() {
 
 <!-- example: examples/coro_errors.cpp#give-up -->
 ```cpp
-const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());
-if (!page) // no memory to start it
-  return 1;
-page.resume(); // to its first wait
-loop.run();    // the loop has nothing left, and the page has not finished
-page.destroy();
+vtr::task<void> page;
+vtr::start_in(page, forgotten_page(), report);
+loop.run(); // the loop has nothing left, and the page has not finished
+page = {};
 ```
 
 [`coro_errors.cpp`](examples/coro_errors.cpp) runs the three pages:
@@ -349,14 +347,11 @@ a page failed: connection refused
 the question is taken back
 ```
 
-Destroying it frees the frames of the coroutines it was waiting for too, those in a
-`when_all` included. Do it only while the coroutine still waits: once it has ended, its
-frame is gone. A `done` that is called later is harmless, but memory of the coroutine that
-you lent to the source is not: take it back in that returned function. A coroutine in the
-middle of reading or writing one of vtr's streams must not be destroyed: that ends the
-program. So it is better to see that each question gets an answer, a failure at the
-latest. With `vtr::executor` a time limit does it: `vtr::exec::callback` is the same call,
-and listens to a cancel token.
+The frames of the coroutines it was waiting for go too, those in a `when_all` included. A
+`done` that is called later is harmless, but memory of the coroutine that you lent to the
+source is not: take it back in that returned function. Better still, see that each
+question gets an answer, a failure at the latest. With `vtr::executor` a time limit does
+it: `vtr::exec::callback` is the same call, and listens to a cancel token.
 
 A task that you keep in a variable goes with the await: after `co_await std::move(order);`
 its frame and its parameters are gone, and `order` is empty. A lease or a lock that you
@@ -365,6 +360,101 @@ passed to it is given back there, not at the end of the block.
 One mistake no message will tell you about: a coroutine that takes a reference to
 something that is gone when it goes on. Pass by value what its caller does not keep, and
 do not give a coroutine lambda captures.
+
+## When the customer goes on to the next page
+
+A page that is no longer wanted should not print its price. `vtr::start_in` starts a task
+in a variable, and gives up the one that was there. When the page object goes, its task
+goes with it:
+
+<!-- example: examples/coro_give_up.cpp#page -->
+```cpp
+class product_page {
+public:
+  explicit product_page(event_loop& loop) : loop_(&loop) {}
+
+  void open(int product) {
+    vtr::start_in(showing_, show(product), [this](const std::exception&) { open(1); });
+  }
+
+private:
+  vtr::task<void> show(int product) {
+    const auto [cents, pieces] =
+        co_await vtr::when_all(price(*loop_, product), stock(*loop_, product));
+    std::printf("%d ms: product %d: %d cents, %d in stock\n", loop_->now, product, cents, pieces);
+  }
+
+  event_loop* loop_;
+  vtr::task<void> showing_; // the last member: the task uses the others
+};
+```
+
+The handler gets what the task throws, as with `vtr::start`, and may open the next page
+itself. A lamp that gets another order while it fades is the same program:
+
+<!-- example: examples/coro_give_up.cpp#lamp -->
+```cpp
+class lamp {
+public:
+  explicit lamp(event_loop& loop) : loop_(&loop) {}
+
+  void fade_to(int level) { vtr::start_in(fading_, fade(level)); }
+
+private:
+  vtr::task<void> fade(int level) {
+    while (level_ != level) {
+      level_ += level_ < level ? 1 : -1;
+      std::printf("%d ms: level %d\n", loop_->now, level_);
+      co_await vtr::callback([this](auto done) { loop_->call_after(5, done); });
+    }
+  }
+
+  event_loop* loop_;
+  int level_ = 0;
+  vtr::task<void> fading_;
+};
+```
+
+<!-- example: examples/coro_give_up.cpp#use -->
+```cpp
+product_page page(loop);
+page.open(7);
+page.open(2); // 7 is given up
+loop.run();
+page.open(3); // fails, and its handler opens 1
+loop.run();
+
+{
+  lamp bedside(loop);
+  bedside.fade_to(3);
+  loop.call_after(7, [&] { bedside.fade_to(0); });
+  loop.call_after(12, [&] { bedside.fade_to(9); });
+  loop.call_after(14, [&] { loop.due.clear(); }); // the evening is over
+  loop.run();
+} // the lamp goes while it fades
+```
+
+[`coro_give_up.cpp`](examples/coro_give_up.cpp) prints:
+
+<!-- output: examples/coro_give_up.out -->
+```text
+20 ms: product 2: 200 cents, 2 in stock
+60 ms: product 1: 100 cents, 1 in stock
+60 ms: level 1
+65 ms: level 2
+67 ms: level 1
+72 ms: level 2
+```
+
+- **May a task give itself up?** Yes, by opening the next page from its own body, or by
+  destroying the object it belongs to. It goes on until its next wait or its end, and is
+  gone then. After it has destroyed its object it must not use it.
+- **What may it wait for?** Only for `vtr::callback`s, itself or in the tasks it waits
+  for. If it waits for anything else at the moment you give it up, such as one of vtr's
+  streams, the program ends and says so: whatever it waits for would later go on in memory
+  that is gone. In a program with `vtr::executor`, start such tasks with
+  `vtr::exec::with_scope` and stop them with a cancel token.
+- **And threads?** Start it, answer it and give it up on one thread.
 
 ## Testing your program
 
@@ -428,7 +518,6 @@ and the memory each take one call.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());` breaks 1:
-  to give up a task takes a raw handle, which dangles once the task has ended. Wanted: a
-  start that returns an owner, `auto page = vtr::start_owned(forgotten_page());`, which
-  gives the task up when it goes.
+- `vtr::start_in(page, forgotten_page(), report);` breaks 3 for a task that waits for
+  something that is no `vtr::callback`: it can be started so, and giving it up ends the
+  program. Wanted: the same call for a task that waits for vtr's streams and timers.

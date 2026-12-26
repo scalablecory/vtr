@@ -283,6 +283,53 @@ TEST_CASE("coro: a task made outside and waited for to its end gives its result"
   CHECK(!frames.written_after_free());
 }
 
+TEST_CASE("coro: what goes with an assigned task finds the new one, and may assign again") {
+  struct at_end {
+    vtr::task<int>* variable;
+    vtr::task<int>* next;
+    bool* found;
+    at_end(vtr::task<int>& in, vtr::task<int>& then, bool& saw)
+        : variable(&in), next(&then), found(&saw) {}
+    at_end(const at_end&) = delete;
+    at_end& operator=(const at_end&) = delete;
+    ~at_end() {
+      *found = variable->valid();
+      *variable = std::move(*next);
+    }
+  };
+  const auto held = [](vtr::task<int>& in, vtr::task<int>& then, bool& saw) -> vtr::task<int> {
+    const at_end local(in, then, saw);
+    co_return co_await vtr::callback<int>([](auto) {});
+  };
+  const auto gives = [](int number, int& gone) -> vtr::task<int> {
+    const counted local(gone);
+    co_await vtr::callback<int>([](auto) {});
+    co_return number;
+  };
+  int gone_new = 0, gone_next = 0;
+  bool found = false;
+  {
+    vtr::task<int> next = gives(2, gone_next);
+    next.handle().resume();
+    vtr::task<int> variable;
+    variable = held(variable, next, found);
+    variable.handle().resume();
+    vtr::task<int> newer = gives(1, gone_new);
+    newer.handle().resume();
+    variable = std::move(newer);
+    CHECK(found);
+    CHECK(gone_new == 1); // its place was taken in turn
+    CHECK(gone_next == 0);
+    CHECK(variable.valid());
+    CHECK(!next.valid());
+    vtr::task<int>& same = variable;
+    variable = std::move(same); // to itself: nothing happens
+    CHECK(variable.valid());
+    CHECK(gone_next == 0);
+  }
+  CHECK(gone_next == 1);
+}
+
 TEST_CASE("coro: a task destroyed while it waits in a when_all or through a task_awaiter for one "
           "made outside") {
   for (const bool all : {false, true}) {

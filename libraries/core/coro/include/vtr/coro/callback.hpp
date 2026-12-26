@@ -28,6 +28,7 @@
 // (`no_space`), with `begin` not called, when the table cannot grow.
 #pragma once
 
+#include <atomic>
 #include <concepts>
 #include <coroutine>
 #include <cstdint>
@@ -51,6 +52,9 @@ struct wait_number {
 wait_number list_wait(void* wait);
 // The wait of that number, which is no longer listed after this; null when it is not.
 void* take_wait(wait_number number) noexcept;
+// The first wait listed at `place` or behind it, and `place` set behind that one; null when
+// there is none.
+void* next_wait(std::uint32_t& place) noexcept;
 
 // What a source gave in the place of a value. A kind is kept by its parts, so that nothing
 // is allocated and it is thrown in the awaiting task.
@@ -81,14 +85,29 @@ struct kept_failure {
   }
 };
 
+// The front of every wait on the table, whatever it waits for.
+struct callback_front {
+  void (*answered)(callback_front&) noexcept; // called once the answer is here
+  // Who goes on: null until the await, and once nobody shall. (exec::callback has a use of
+  // its own for it.)
+  std::coroutine_handle<> waiter{};
+};
+inline void resume_waiter(callback_front& wait) noexcept {
+  if (wait.waiter)
+    wait.waiter.resume();
+}
+// What an answer to a `callback` calls: resume_waiter, until a program calls start_in
+// (start_in.hpp), which needs to know what runs. One for all threads.
+extern std::atomic<void (*)(callback_front&) noexcept> resume_by;
+
 // Where an answer goes until the coroutine takes it.
 template <class T>
-struct callback_answer {
+struct callback_answer : callback_front {
   std::optional<value_or_nothing<T>> value;
   kept_failure failure;
-  void (*const answered)(callback_answer&) noexcept; // called once the answer is here
 
-  explicit callback_answer(void (*call)(callback_answer&) noexcept) noexcept : answered(call) {}
+  explicit callback_answer(void (*call)(callback_front&) noexcept) noexcept
+      : callback_front{call} {}
   // The wait is off the table already, so a T that cannot be made is an answer too: the
   // coroutine would wait for ever if only the source heard of it.
   template <class... Value>
@@ -222,21 +241,22 @@ template <class T, class Undo>
 class [[nodiscard]] callback_awaiter : detail::callback_wait<T, Undo> {
 public:
   template <class Begin>
-  explicit callback_awaiter(Begin& begin) : detail::callback_wait<T, Undo>(&go_on) {
+  explicit callback_awaiter(Begin& begin)
+      : detail::callback_wait<T, Undo>(detail::resume_by.load(std::memory_order_relaxed)) {
     this->ask(begin);
   }
 
   bool await_ready() const noexcept { return this->here(); }
-  void await_suspend(std::coroutine_handle<> waiter) noexcept { waiter_ = waiter; }
+  template <class P>
+  void await_suspend(std::coroutine_handle<P> waiter) noexcept {
+    // A coroutine of another kind has no header by which the chain of those that wait for it
+    // could be followed (async_frame.hpp), so it is no part of a task that start_in started.
+    if constexpr (!is_async_frame_promise<P>)
+      this->answered = &detail::resume_waiter;
+    this->waiter = waiter;
+  }
   // Throws: what `done.fail` was given, or what making the T threw.
   T await_resume() { return this->take(); }
-
-private:
-  static void go_on(detail::callback_answer<T>& to) noexcept {
-    if (const auto waiter = static_cast<callback_awaiter&>(to).waiter_)
-      waiter.resume();
-  }
-  std::coroutine_handle<> waiter_{}; // null until the await: the answer waits for it
 };
 
 // The header comment. Await it at once; `begin` is called here, and not kept.

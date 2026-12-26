@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `callback`'s awaiter is a word smaller on 64-bit targets.
+  Usage guide unchanged: no call of it changes.
 - `task_scope` and `executor::deadline` have the member type `lives_on_network`, by which
   `net::run` refuses a program that returns one (decision 0261).
   Usage guide unchanged: nobody returns one in it.

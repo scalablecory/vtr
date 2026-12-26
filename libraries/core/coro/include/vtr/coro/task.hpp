@@ -163,11 +163,12 @@ public:
   task() noexcept = default;
   explicit task(handle_type h) noexcept : h_(h) {}
   task(task&& o) noexcept : h_(std::exchange(o.h_, {})) {}
+  // Holds `o`'s frame before its own old one goes: what that frame's locals do on their way
+  // out finds the new one here, and may assign again.
   task& operator=(task&& o) noexcept {
-    if (this != &o) {
-      destroy();
-      h_ = std::exchange(o.h_, {});
-    }
+    const handle_type now = std::exchange(o.h_, {});
+    if (const handle_type old = std::exchange(h_, now))
+      old.destroy();
     return *this;
   }
   ~task() { destroy(); }

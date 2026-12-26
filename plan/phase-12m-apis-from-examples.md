@@ -346,13 +346,15 @@ Each batch of 12l appends its components' items under its own heading below.
         given up by destroying it, so a second type would only forbid what already works.
         Two programs, a shop's page and a lamp that fades, were written with `vtr::task`
         as the owner, and need nothing else but a start.
-    - [ ] That start, `vtr::start_in(showing_, show(product), report)` or a better name,
-          for tasks that wait for `vtr::callback`s. It has to let a page open the next one
-          from inside its own run or its failure handler, which frees the frame that runs:
-          a prototype does, by marking the run while a callback's answer lasts. Its limit:
-          a task resumed by anything else is not marked. The conditions are the lead's of
-          2026-12-26: free for images and for programs without it, one thread, and both
-          programs in the guide.
+    - [x] That start, `vtr::start_in(showing_, show(product), report)`, for tasks that
+          wait for `vtr::callback`s (`coro_start_in_test`). A page may open the next one
+          from inside its own run or its failure handler: it goes on until its next wait
+          and is destroyed then. When a task is given up, the callbacks that the thread
+          waits for have to account for all of it, each part of a join by its share; one
+          that waits for anything else is a panic by name, not a freed frame. hello_web
+          and hello_minimal are the same to the byte by it, and a program that uses
+          `callback` without it runs no instruction more: one load of a global pointer, on
+          Windows too. Both programs are in coro's guide (`coro_give_up.cpp`).
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
@@ -368,10 +370,10 @@ Each batch of 12l appends its components' items under its own heading below.
           transfer or request, since the controller has its address, and so does an owner
           of one: a card, a bus of `sdio`, a stick, a disk, a keyboard, a hub, an ECM
           device and a LAN95xx.
-      - [ ] Two of these checks do not see a coroutine that waits for its timer: a
-            keyboard's `run()` between two reads (up to `poll_period`), and a hub's
-            `reset()` between two looks at the port. A counter of their own would, for a
-            word in each object.
+      - [x] They see a coroutine that waits for its timer too: a keyboard's `run()`
+            between two reads, and a hub's reset or enumeration between two looks at the
+            port. A count in each says that somebody is inside; the keyboard's took a byte
+            that was padding, the hub's was there.
       - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
             kept until the device is done with it. `ecm_device` and `lan95xx::device`
             panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
@@ -381,6 +383,11 @@ Each batch of 12l appends its components' items under its own heading below.
             shrinks by as much. A second receive at a time would be refused, as in the
             other drivers; now it is queued. A frame that the cancel no longer stops is
             best dropped: kept, its buffer could outlive its pool.
+            Why it is not built (2026-12-26): no program would use it. netstack's receive
+            loop and every demo end their receive with a cancel token, which both drivers
+            obey, and a program that abandons one is told by name. It becomes worth its
+            bytes with the first program that gives up a task that receives from one of
+            these devices.
     - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
           `~stream_state` asserts that no write runs, but not that no read does. It takes
           a state destroyed while a read waits.

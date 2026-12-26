@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr::start_in(showing_, show(product), handler)` starts a task that waits for
+  `vtr::callback`s in a variable of its owner's. Another one started there, an assignment or
+  the owner's end gives it up, also from within the task or its handler. One that waits for
+  something else at that moment ends the program with a panic that says so.
+- Changed: assigning to a `task` stores the new one before it destroys the old, whose
+  locals may look at the variable, or assign to it.
+- A task with static lifetime that waits for a `callback` when the program ends takes its
+  callback back, as any other does.
 - Fixed: a coroutine destroyed while it waited for a task that somebody else had made left
   that task running, and its end resumed freed memory. An await takes the task now, so it
   is destroyed with the coroutine that waits for it.
