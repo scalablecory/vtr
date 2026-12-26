@@ -24,6 +24,7 @@ struct dial {
   std::string_view name;
   double least, most, first; // `first` is where it stands at first
   bool is_switch;            // 0 or 1
+  unsigned place;            // where a system stores it, from 0, behind the retired knobs
 };
 // Where everything stands: `knobs` has as many numbers as the effect has dials.
 struct standing {
@@ -82,7 +83,12 @@ inline constexpr auto dials_of = [] {
   constexpr auto all = knobs_of<Effect>();
   std::array<dial, all.size()> made{};
   for (std::size_t i = 0; i < all.size(); ++i)
-    made[i] = {all[i].name, all[i].least, all[i].most, all[i].get(Effect{}), all[i].on != nullptr};
+    made[i] = {.name = all[i].name,
+               .least = all[i].least,
+               .most = all[i].most,
+               .first = all[i].get(Effect{}),
+               .is_switch = all[i].on != nullptr,
+               .place = detail::retired_knobs_of<Effect>() + static_cast<unsigned>(i)};
   return made;
 }();
 
