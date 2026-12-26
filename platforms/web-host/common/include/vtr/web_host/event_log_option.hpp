@@ -41,6 +41,18 @@ struct event_log_at {
   static constexpr log::level min_level = Min;
   static constexpr std::size_t level_slots = Slots;
   [[no_unique_address]] detail::start_levels<Slots> start{}; // set by with()
+  // Records the UEFI host's serial console may fall behind the other sinks by before it
+  // drops lines and says how many (its queue, web_host::console_queue, from the page heap):
+  // at the default about a second of the 115,200-baud console's lines. From 1 to
+  // max_console_records (valid()); a host without such a queue ignores it.
+  std::uint32_t console_records = 64;
+  // The most records whose bytes a size_t holds (above the field's range on 64 bits).
+  static constexpr std::uint64_t max_console_records = SIZE_MAX / sizeof(log::record);
+
+  // Whether a host can build what this asks for: console_records in its range.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return console_records >= 1 && std::uint64_t{console_records} <= max_console_records;
+  }
 
   // This option with category `which` starting at `at` (below Min: Min, which the
   // compile-time filter keeps).

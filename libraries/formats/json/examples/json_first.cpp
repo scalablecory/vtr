@@ -1,8 +1,10 @@
-// Reads a server's settings, and says what is wrong with those that it cannot use.
+// Reads a server's settings from a file, or says where the file has a mistake:
+// json_first server.json
 #include <cstdint>
+#include <fstream>
 #include <print>
+#include <sstream>
 #include <string>
-#include <string_view>
 #include <vtr/json/json.hpp>
 
 namespace json = vtr::json;
@@ -16,18 +18,20 @@ struct settings {
       json::members(json::or_default(&settings::workers), json::refuse_unknown);
 };
 
-void start(std::string_view text) {
-  if (const auto wanted = json::read<settings>(text))
-    std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
-  else
-    std::println("settings:{}", json::explain(text, wanted.error()));
-}
+int main(int argc, char** argv) {
+  const char* name = argc > 1 ? argv[1] : "server.json";
+  std::ifstream file(name, std::ios::binary);
+  std::ostringstream all;
+  if (!file || !(all << file.rdbuf())) {
+    std::println("{}: cannot be read, or is empty", name);
+    return 1;
+  }
+  const std::string text = all.str();
 
-int main() {
-  start(R"({"host": "example.org", "port": 8080})");
-  start(R"({"port": 443, "workers": 16, "host": "caf\u00e9.example"})");
-  start(R"({"host": "example.org", "port": 80800})");
-  start(R"({"host": "example.org", "port": "8080"})");
-  start(R"({"host": "example.org", "prot": 8080})");
-  start(R"({"host": "example.org"})");
+  const auto wanted = json::read<settings>(text);
+  if (!wanted) {
+    std::println("{}:{}", name, json::explain(text, wanted.error()));
+    return 1;
+  }
+  std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
 }

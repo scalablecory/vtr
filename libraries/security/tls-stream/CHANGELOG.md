@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The pump's hook: `stream_state` and `stream` take a fourth parameter, `Hook`
+  (`no_pump_hook` by default, which adds nothing), told `sealed(n, queued)` after each seal
+  and `written(taken)` after each transport write the pump makes, and `held_plaintext()`;
+  an observer places a written byte in the transport's stream with them (the hello-web
+  event log's request ends over TLS). The wire is unchanged.
+Usage guide unchanged: the hook is for an observer of the wire, which no task in the guide
+needs; the guide's streams take the default.
+
 - A usage guide, `USAGE.md`, with its tested examples: a client over io_uring TCP against
   OpenSSL servers that answer, have the wrong name or authority, speak no TLS, hang up or
   are not there (`examples/tls_first.cpp`, `tls_peers.py`), and the simulated pair's

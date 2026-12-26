@@ -1299,5 +1299,41 @@ TEST_CASE("netstack: a device's thrown transmit failure is a dropped frame, not 
   CHECK_EQ(h.net.stats().tx_dropped - dropped, d.transmits);
 }
 
+namespace {
+// A receive loop's `after` (net::receive_loop): counts its calls and, at each, whether the
+// stacks had taken as many frames as it was called for (the frame first, then the hook).
+struct counting_hook {
+  const std::vector<net::testing::sim_host*>* hosts = nullptr;
+  unsigned calls = 0;
+  bool after_input = true;
+  void operator()() noexcept {
+    ++calls;
+    std::uint64_t taken = 0;
+    for (const net::testing::sim_host* h : *hosts)
+      taken += h->net.stats().rx_frames;
+    after_input = after_input && taken >= calls;
+  }
+};
+task<void> send_one(net::udp_socket& s, lease out) {
+  out.append(8);
+  (void)co_await s.send_to(std::move(out), {addr(2), 9});
+}
+} // namespace
+
+TEST_CASE("netstack: a receive loop calls its hook once after each frame its stack took") {
+  net::testing::basic_sim_network<net::stack_protocols{}, counting_hook> n(1);
+  n.input_hook.hosts = &n.hosts;
+  n.add_host(1);
+  n.add_host(2);
+  auto socket = n.hosts[0]->net.udp_bind(0);
+  fixed_buffer_pool<2048, 2> pool;
+  REQUIRE(n.run(send_one(socket, pool.try_acquire())));
+  (void)n.run_until([&] { return n.ex.now() >= instant{milliseconds(50).ns}; });
+  const std::uint64_t taken = n.hosts[0]->net.stats().rx_frames + n.hosts[1]->net.stats().rx_frames;
+  CHECK(taken >= 3u); // the ARP request and reply, the datagram
+  CHECK_EQ(n.input_hook.calls, taken);
+  CHECK(n.input_hook.after_input);
+}
+
 // The stack secret has no default: forgetting it does not compile.
 static_assert(!std::is_default_constructible_v<net::stack_config>);

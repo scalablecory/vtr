@@ -92,9 +92,9 @@ For a program without an operating system, start from a
 ### media
 
 - [audio](media/audio/USAGE.md): make a recording better, or a sound that is playing. **shippable**
-- [audio-dynamics](media/audio-dynamics/USAGE.md): hold the boom, keep the bass. **informed demo**
+- [audio-dynamics](media/audio-dynamics/USAGE.md): turn down the one note that booms. **informed demo**
 - [audio-effect](media/audio-effect/USAGE.md): an effect with knobs, turned while it plays. **informed demo**
-- [audio-meter](media/audio-meter/USAGE.md): is this sound any good?. **shippable**
+- [audio-meter](media/audio-meter/USAGE.md): how loud a recording is, and what is wrong with it. **shippable**
 - [audio-process](media/audio-process/USAGE.md): put a sound through an effect. **informed demo**
 - [audio-sample](media/audio-sample/USAGE.md): sound as bytes, sound as numbers. **shippable**
 - [audio-transition](media/audio-transition/USAGE.md): change the sound without a click. **informed demo**
@@ -104,7 +104,7 @@ For a program without an operating system, start from a
 - [filter-design](media/filter-design/USAGE.md): from "less mud" to the numbers a filter runs on. **shippable**
 - [gain-curve](media/gain-curve/USAGE.md): how much to turn a loud sound down. **shippable**
 - [signal-envelope](media/signal-envelope/USAGE.md): follow how loud it is, smoothly. **shippable**
-- [signal-filter](media/signal-filter/USAGE.md): take the hum out, a number at a time. **shippable**
+- [signal-filter](media/signal-filter/USAGE.md): take the hum out of a recording or a sensor. **shippable**
 - [signal-resample](media/signal-resample/USAGE.md): the same sound at another sample rate. **shippable**
 - [text-grid](media/text-grid/USAGE.md): a screen of text where there is only a screen. **informed demo**
 - [theme](media/theme/USAGE.md): a whole color theme from one color. **informed demo**
@@ -153,7 +153,7 @@ No guide yet: network, network-testing.
 - [regs](platform/regs/USAGE.md): device registers that know what they allow. **shippable**
 - [serial-bus](platform/serial-bus/USAGE.md): talk to a chip on I2C or SPI, and test it without one. **informed demo**
 - [spi](platform/spi/USAGE.md): SPI chips driven while the program does something else. **informed demo**
-- [topology](platform/topology/USAGE.md): put each worker where its data is. **shippable**
+- [topology](platform/topology/USAGE.md): which processors share a core, a cache or memory. **shippable**
 - [usb](platform/usb/USAGE.md): keyboards, sticks and network adapters without an operating system. **informed demo**
 
 ### security

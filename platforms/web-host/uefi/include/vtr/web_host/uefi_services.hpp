@@ -333,7 +333,7 @@ private:
 
   // The view's metrics hook (`set` is this), with web::metrics: the server's, the router's,
   // the HTTPS part's, the native stack's, the DHCP client's and the mDNS part's counters,
-  // read now.
+  // and with web::zoned_display and a display the paint task's, read now.
   static void metrics_of(const void* set, web::server_metrics& out) noexcept {
     const auto* self = static_cast<const option_services*>(set);
     web_host::fill_http(out, self->machine_->ex.now() - self->started_, self->stats_,
@@ -359,6 +359,12 @@ private:
     if constexpr (has<mdns>)
       web_host::fill_mdns(out, std::get<part_type<mdns>>(self->parts_).stats());
     self->pools_.fill_memory(out, arena_memory());
+    if constexpr (!std::is_void_v<log_option>) {
+      const auto& log = std::get<part_type<log_option>>(self->parts_);
+      if constexpr (requires { log.display_stats(); })
+        if (const auto* shown = log.display_stats())
+          web_host::fill_display(out, *shown);
+    }
   }
   // With web::metrics, once the parts and the application are built: the machine's pools,
   // the stack's connection buffers, the fetcher's (when the table fetches) and each part's

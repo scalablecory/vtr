@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The guide's first program reads its settings from a file, and names the file in what it
+  says about a mistake.
 - Enumerations by their names: `json::names("debug", level::debug, ...)` in a function
   `json_names(level)` beside the type (`vtr/json/names.hpp`). The errors `unknown_name`
   and `unnamed_value`; the refusal of a type with an enumeration is a

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide begins with the machine that the program runs on
+  (`examples/topology_here.cpp`, with `topology-linux`); the machines that are written
+  down are under "Testing your program".
 - `cpu_set` can be gone through (`for (unsigned id : set)`), and has `|`, `-`, `&=`, `|=`
   and `-=` (decision 0250).
 - `machine::groups(workers, level)`: the workers in groups that share a cache, each worker

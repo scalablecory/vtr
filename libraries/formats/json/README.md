@@ -77,7 +77,7 @@ if (!wanted) // the line, the column, and the line itself
   std::println("{}", vtr::json::explain(text, wanted.error()));
 ```
 
-Examples: `examples/json_first.cpp` (a program's settings, read and written),
+Examples: `examples/json_first.cpp` (a program's settings, from a file),
 `examples/json_names.cpp` (an enumeration by its names),
 `examples/json_backup.cpp` (nested lists, and a mistake shown at its place),
 `examples/json_forecast.cpp` (one value, and a list of any length, out of a large text),

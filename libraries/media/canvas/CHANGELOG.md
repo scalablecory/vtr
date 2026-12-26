@@ -6,6 +6,11 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Changed: a progress record after an operation's end (a web host's "acked at", a sent
+  response's acknowledgment) is added to the ended line's text past a comma, where it was
+  counted as an orphan (`zoned_stats::orphans`).
+  Usage guide unchanged: its example logs no progress after an end.
+
 - Changed: `zoned_sink::paint` copies a frame's parts to the screen after drawing them
   all, rows that follow one another joined into one rectangle (`zoned_stats::copies`),
   where each part was copied as it was drawn: a screen read during a frame saw the new

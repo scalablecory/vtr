@@ -153,6 +153,33 @@ TEST_CASE("hello-web twin: /metrics' dhcp object carries each DHCP client counte
            R"("rebinds":7,"expirations":8,"addresses_lost":9})");
 }
 
+TEST_CASE("hello-web twin: /metrics' display object carries the paint task's frames, its "
+          "longest frame and the mean of its frames' times") {
+  // The twin has no display (its zoned_display part holds nothing), so the UEFI host's fill
+  // is checked on counters named as canvas::zoned_stats names them.
+  struct {
+    std::uint64_t frames = 0, still = 0, frame_ns_max = 0, frame_ns_total = 0;
+  } kept;
+  vtr::web::server_metrics none;
+  CHECK(!none.display.has_value()); // a host without a display gives no object
+  vtr::web_host::fill_display(none, kept);
+  REQUIRE(none.display.has_value());
+  CHECK_EQ(none.display->frame_ns_mean, 0u); // no frame yet: no mean, not a division by 0
+  kept.frames = 4;
+  kept.still = 9;
+  kept.frame_ns_max = 7000000;
+  kept.frame_ns_total = 10000000;
+  vtr::web::server_metrics out;
+  vtr::web_host::fill_display(out, kept);
+  REQUIRE(out.display.has_value());
+  char buf[256];
+  vtr::json::writer writer{vtr::json::buffer_sink{buf}};
+  vtr::json::write(writer, *out.display);
+  REQUIRE(writer.complete());
+  CHECK_EQ(std::string(writer.out().view()),
+           R"({"frames":4,"still":9,"frame_ns_max":7000000,"frame_ns_mean":2500000})");
+}
+
 TEST_CASE("hello-web twin: /metrics counts a route that throws as a 5xx answer") {
   twin t;
   REQUIRE(t.started == 0);

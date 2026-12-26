@@ -31,9 +31,11 @@ API: `vtr/audio_dynamics/band.hpp` (all of it: `config`, `prepare`, `prepared`,
 `vtr/audio_dynamics/control.hpp` (`controls`, `controller_config`, `control_plan`,
 `control_ramp`, `controller`, `group_state`, `error`, `fault`).
 
-Examples: `examples/band_first.cpp` (a booming note held back, in a chain),
-`examples/band_notes.cpp` (a bass line, by the band itself), `examples/band_punch.cpp` (a drum, and the knobs while it plays), `examples/band_duck.cpp`
-(music under a voice), `examples/band_refused.cpp` (what is refused),
+Examples: `examples/band_first.cpp` (a booming note of a WAV file held back),
+`examples/band_steady.cpp` (a steady tone through a chain, checked by hand),
+`examples/band_notes.cpp` (a bass line, by the band itself), `examples/band_punch.cpp` (a
+drum, and the knobs while it plays), `examples/band_duck.cpp` (music under a voice),
+`examples/band_refused.cpp` (what is refused),
 `examples/band_picture.cpp` (the guide's picture).
 
 Untrusted input: none.

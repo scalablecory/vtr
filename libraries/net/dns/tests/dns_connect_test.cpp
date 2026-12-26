@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -169,6 +170,42 @@ TEST_CASE("dns connect: a resolver that refuses .local is local_name") {
   std::optional<dns::connect_status> ended;
   REQUIRE(t.sim.run(status_of(connector, "grinder.local", &ended), seconds(1)));
   CHECK(ended == dns::connect_status::local_name);
+}
+
+// A resolver that takes a lookup's context too: it records the context of each lookup asked
+// (-1 for one asked without), and has no address for any name.
+struct context_resolver {
+  std::vector<int> contexts;
+  task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token) {
+    contexts.push_back(-1);
+    co_return none(type);
+  }
+  task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token, int context) {
+    contexts.push_back(context);
+    co_return none(type);
+  }
+  static dns::result none(std::uint16_t type) noexcept {
+    dns::result out;
+    out.code = dns::status::no_data;
+    out.type = type;
+    return out;
+  }
+};
+task<void> connect_with(auto& connector, int context, std::optional<dns::connect_status>* out) {
+  const auto made = co_await connector.connect("web.test", 80, {}, context);
+  *out = made.status;
+}
+
+TEST_CASE("dns connect: a context given to the connect goes to its lookup; none, and the "
+          "resolver is asked without one") {
+  lab t;
+  context_resolver resolver;
+  dns::connector connector(resolver, t.streams, t.sim.ex);
+  std::optional<dns::connect_status> ended;
+  REQUIRE(t.sim.run(connect_with(connector, 7, &ended), seconds(1)));
+  CHECK(ended == dns::connect_status::name_not_found);
+  REQUIRE(t.sim.run(status_of(connector, "web.test", &ended), seconds(1)));
+  CHECK(resolver.contexts == (std::vector<int>{7, -1}));
 }
 
 TEST_CASE("dns connect: an address that refuses is connect_failed") {
