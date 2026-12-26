@@ -758,10 +758,11 @@ Done:
   has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
   its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
   lead, 2026-12-24.)
-- [ ] **C66.** `check.py gate NAME` ends with "windows-clang: not run" when the registry
-  lists the component for Windows. The gate tests on linux-gcc, linux-clang and
-  linux-asan; one that passed whole hid that `json`, `nmea` and `wide` gave Windows
-  another answer for `__int128`. (From the math-defects self-review, 2026-12-24.)
+- [x] **C66.** `check.py gate NAME` ends with "not passed on windows-clang at this code"
+  and the command when the component has tests there (`gate_checks.windows_note`). The
+  gate tests on linux-gcc, linux-clang and linux-asan; one that passed whole hid that
+  `json`, `nmea` and `wide` gave Windows another answer for `__int128`. (From the
+  math-defects self-review, 2026-12-24; that it is true after a pass, N106.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
@@ -2804,6 +2805,11 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N108.** Small ones of the gate: `check.py test` runs a list of names in one ctest call
+  where the names need no filter, so that `-j` counts; `--check-spec` remarks on a variable
+  that the CMake reader does not know only when it could change the answer; and
+  tests/freestanding's `storage_probe.cpp` (54 s) and `device_probe.cpp` (40 s) are split,
+  which each cold gate waits for. (From the self-review of tools batch 15, 2026-12-26.)
 - [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's
   change made stale (a type changed, and old entries no longer compiled, seen at the end).
   `tools/mutants_build.py` compiles new entries within a time; the touched ones need the

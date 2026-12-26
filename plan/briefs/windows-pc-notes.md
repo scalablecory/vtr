@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **main did not build for a board between 738c51eff and this commit** (2026-12-26, the PC's
+  fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` and every
+  image with `x509-crypto` or `tls-connect` failed. Repaired. No check had built that probe:
+  `check.py gate` and `precheck` now build it beside `freestanding_link_probe` (about 45 s
+  more on each image preset when cold, nothing when warm). **For you**: no tier builds it
+  either. The last line would, with "build-target:vtr_freestanding_probe" as one more label
+  of the test `freestanding_link_probe_qemu` in the root `CMakeLists.txt`; `ci.sh outer` has
+  no stage for an image preset at all.
 - **Gates run every test of a component, or say which they left out** (2026-12-26, tools C72,
   C71, C73, N86, N97 to N107). 268 tests of 38 components were in no gate; all pass on
   linux-gcc and linux-clang. A gate can take longer for it, and says by how much. A test name
