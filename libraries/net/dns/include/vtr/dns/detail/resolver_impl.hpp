@@ -490,7 +490,7 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::remember(const na
   std::uint32_t held = cfg_.failure_ttl;
   if (known && known->held != 0 &&
       now < known->answer.expires + time::seconds(cfg_.max_failure_ttl))
-    held = std::min(2u * known->held, cfg_.max_failure_ttl);
+    held = std::min<std::uint32_t>(2u * known->held, cfg_.max_failure_ttl);
   r.expires = now + time::seconds(held);
   entry& slot = known ? *known : make_room(true);
   slot = {.q = q, .type = type, .held = static_cast<std::uint16_t>(held), .answer = r};
