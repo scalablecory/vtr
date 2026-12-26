@@ -116,3 +116,13 @@ The grant (US8787598B2) speaks of time and of gain where the application shows c
 - Beside an ordinary peak at 60 Hz of 10.7 dB, `orange` gives 9.0 dB more at 20 Hz, 6.9 at
   30, and 2.2 at 120 and 200 Hz.
 - A stereo chain with only this effect has 656 bytes. It had 2,448 with `hold`.
+- **In Windows' engine**, 2026-12-26, in the virtual machine of decision 0254: how many dB
+  softer a tone is than without Contour, each as computed from the curves and the room.
+
+  | bass, treble | 30 Hz | 60 Hz | 1 kHz | 10 kHz |
+  |---|---|---|---|---|
+  | 0.6, 0 (yellow) | 0.09 | 0.40 | 8.57 | 8.90 |
+  | 0.8, 0 (orange) | 0.00 | 1.35 | 12.01 | 12.37 |
+  | 1, 0 (red) | 0.23 | 2.80 | 14.91 | 15.27 |
+  | 1, 1 | 0.23 | 2.80 | 14.73 | 6.67 |
+  | 0, 0 | 0.00 | 0.00 | 0.00 | 0.00 |

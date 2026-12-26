@@ -1,0 +1,9 @@
+# Changelog: net-linux
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental: `net::system_network`, a Linux system's network as one object, and
+  `net::run`, which starts a program on it (decision 0261).
+- Known hazard (README): Two networks in one program are two loops.

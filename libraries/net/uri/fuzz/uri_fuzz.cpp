@@ -26,7 +26,9 @@
 //   - resolve_same_origin(): what it keeps is absolute, on the site, has no name, and holds no
 //     byte that a browser reads otherwise; the arena's form agrees;
 //   - with_query() and form: what is set is what is read back, and the rest stays;
-//     with_path(): the last segment decodes to the name.
+//     with_path(): the last segment decodes to the name;
+//   - follow_redirect(): it gives an http or https address with a host, a port and no name,
+//     never leaves https, and says "same origin" when same_origin() does.
 // The calls checked throw for none of these inputs: every outcome of the library is a value.
 #include <algorithm>
 #include <array>
@@ -36,6 +38,7 @@
 #include <vector>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/memory.hpp>
+#include <vtr/uri/redirect.hpp>
 #include <vtr/uri/text.hpp>
 
 using namespace vtr;
@@ -331,6 +334,30 @@ void fuzz_put_together(std::string_view s) {
   check(uri::decode(std::string_view(deeper).substr(deeper.rfind('/') + 1)) == s);
   check(uri::normalize(deeper)->starts_with("https://a/b/"));
 }
+
+void fuzz_redirect(std::string_view s) {
+  const std::string_view half = s.substr(0, s.size() / 2), rest = s.substr(s.size() / 2);
+  const std::pair<std::string_view, std::string_view> pairs[] = {
+      {"https://ann:pw@shop.example/a/b?c#d", s}, {"http://shop.example:8080", s}, {half, rest}};
+  for (const auto& [from, location] : pairs) {
+    alloc::testing::test_memory memory; // every allocation a heap run of its exact size
+    alloc::arena arena(memory);
+    const auto next = uri::follow_redirect(from, location, arena);
+    check(arena.used() <= 2 * (from.size() + location.size()) + 6);
+    if (!next) {
+      check(next.error() != uri::redirect_refusal::no_room);
+      continue;
+    }
+    const auto old = uri::parse(from), parts = uri::parse(next->address);
+    check(old && parts && is_http(parts->scheme) && parts->userinfo().empty());
+    check(parts->authority.find('@') == std::string_view::npos && !parts->host().empty());
+    check(parts->port().value_or(0) != 0);
+    check(old->scheme.size() != 5 || parts->scheme.size() == 5); // https stays https
+    check(next->same_origin == uri::same_origin(from, next->address));
+    check(next->address.find_first_of("\\\t\r\n ") == std::string_view::npos);
+    check(!old->has_fragment || parts->has_fragment);
+  }
+}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -349,5 +376,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fuzz_mistake(s);
   fuzz_same_origin(s);
   fuzz_put_together(s);
+  fuzz_redirect(s);
   return 0;
 }

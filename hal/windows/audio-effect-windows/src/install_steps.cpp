@@ -50,6 +50,7 @@ std::optional<step> take_back(computer& on, const install_progress& progress) {
     if (known)
       on.write_journal(*was = {.whole = false, .card = was->card, .was = *now});
   });
+  part(step::card, [&] { on.forget_settings(); }); // which nobody can open without the keys
   // The keys before the package: Windows begins the card anew when it takes the package out, and
   // would make another output of what is still in the keys.
   part(step::card, [&] { on.clean_cards(); });

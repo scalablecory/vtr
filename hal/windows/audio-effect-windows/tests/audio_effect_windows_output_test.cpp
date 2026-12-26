@@ -86,6 +86,7 @@ struct computer final : fx::testing::counted<IMMDeviceEnumerator>, IMMDeviceColl
   std::deque<device> all;
   int chosen = -1; // the default one, if there is one
   HRESULT answer = S_OK;
+  DWORD wanted = DEVICE_STATE_ACTIVE; // the outputs that are to be asked for
 
   STDMETHODIMP QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
   STDMETHODIMP_(ULONG) AddRef() override { return ++count; }
@@ -93,7 +94,7 @@ struct computer final : fx::testing::counted<IMMDeviceEnumerator>, IMMDeviceColl
   STDMETHODIMP EnumAudioEndpoints(EDataFlow flow, DWORD states,
                                   IMMDeviceCollection** out) override {
     CHECK_EQ(flow, eRender);
-    CHECK_EQ(states, static_cast<DWORD>(DEVICE_STATE_ACTIVE));
+    CHECK_EQ(states, wanted);
     *out = nullptr;
     if (FAILED(answer))
       return answer;
@@ -216,6 +217,26 @@ TEST_CASE("output: the store of the effect is that of the output with the id") {
   CHECK_EQ(here.all[1].store.count, 2u); // ours to give back
   store->Release();
   CHECK(here.whole());
+}
+
+TEST_CASE("output: the settings are forgotten on every output, whatever one of them refuses") {
+  computer here;
+  here.wanted = DEVICE_STATEMASK_ALL;
+  for (const wchar_t* id : {L"{a}", L"{b}", L"{c}", L"{d}"}) {
+    here.all.emplace_back(id, L"One");
+    fx::settings<night>(here.all.back().store).save({.hold = 3});
+  }
+  here.all[0].answer = HRESULT_FROM_WIN32(ERROR_NOT_FOUND); // the effect is not on it
+  here.all[1].store.read_only = true;
+  fx::windows::forget_settings(here, night_id);
+  std::vector<double> holds;
+  for (auto& each : here.all)
+    holds.push_back(fx::settings<night>(each.store).load().hold);
+  CHECK(holds == std::vector<double>{3, 3, 12, 12});
+  CHECK(here.whole());
+  here.answer = E_FAIL;
+  CHECK(thrown(output_error::untold, [&] { fx::windows::forget_settings(here, night_id); }) ==
+        kind::io_failure);
 }
 
 TEST_CASE("output: what may go wrong with the store is told apart") {

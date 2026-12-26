@@ -73,8 +73,10 @@ of a format may name 16383 channels. No coroutines.
 
 ## Known hazards
 
-- **What is stored counts the knobs.** The settings of an effect that is in use are known by
-  the knob's place in the list. So a new knob goes to the end, and none is taken away.
+- **What is stored counts the knobs.** The settings of an effect that is in use are known
+  by the knob's place in the list. So a new knob goes to the end, and none is taken away.
+  If the knobs become others, or mean something else, `retired_knobs` says how many there
+  were in all versions before: old settings are then ignored.
 - **A refused effect stays refused.** A `running` that began with a sound or a setting that
   the chain cannot have passes everything on, also after its knobs have been turned back.
   Make a new one.
@@ -90,8 +92,8 @@ of a format may name 16383 channels. No coroutines.
 
 ## Verification
 
-- `audio_effect_knobs_test` (4 cases): the list, the stops, the UUID, and the table through
-  which a system's half reaches the effect.
+- `audio_effect_knobs_test` (5 cases): the list, the places, the stops, the UUID, and the
+  table through which a system's half reaches the effect.
 - `audio_effect_running_test` (14 cases): bit-equal to the chain at every block size;
   strength, off and on; the delay; silence and tails; samples that are no sound; refusals;
   effects that throw.

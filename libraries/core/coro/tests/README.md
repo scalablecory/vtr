@@ -43,10 +43,11 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   one whose move would throw; a late call after the place was given to another wait, which
   it does not reach; a `begin` that throws; 200 waits at once; no allocation; and what is
   no `begin`.
-- `coro_start_test.cpp` (7 cases): a task started and gone; the handler as a call that
+- `coro_start_test.cpp` (8 cases): a task started and gone; the handler as a call that
   takes the exception and one that takes the pointer; the panics without one; the frame
-  around the task refused; `fixed_frames` at its limits of number, size and alignment,
-  with every frame of a program in it, and gone too early.
+  around the task refused, and in the place that an object names for its coroutines;
+  `fixed_frames` at its limits of number, size and alignment, with every frame of a
+  program in it, and gone too early.
 - `coro_refuse_nth_test.cpp`: `vtr/allocators/testing/refuse_nth.hpp`, which the pool asks
   in a test built with `REFUSES_NTH`: a task's own frame (its call throws), the detached
   starter's (the spawn says no) and each child's (the hook is told) refused in turn; a

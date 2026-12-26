@@ -1,0 +1,8 @@
+$ report ours.pem https://our.example/fridges/3 4.5
+200 OK
+$ report ours.pem https://our.example/fridges/7 4.5
+404 Not Found
+$ report ours.pem https://www.example/fridges/3 4.5
+https://www.example/fridges/3: its certificate is from nobody that is trusted here
+$ report ours.key https://our.example/fridges/3 4.5
+ours.key:1: this is a private key, and a certificate was wanted: keep the key to yourself

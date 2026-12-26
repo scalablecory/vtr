@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr::start(shop, shop.order(), handler)` takes the frame around the task from where the
+  member coroutines of `shop` have theirs, its `coroutine_frame_allocator()`: the memory
+  is named once, in the class. `detached.hpp` says what a task that is given up by hand
+  must not wait for.
 - An exception that leaves a detached task is printed with its trace before the panic, in
   a program that calls `throw_trace::print_uncaught` (decision 0257). Others are as they
   were, but for a null pointer and a test of it on Windows, in the function that panics.

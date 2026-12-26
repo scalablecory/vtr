@@ -141,6 +141,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   the lead to choose from (`tools/ci/cost.py estimate` prices a tier). A preset
   a developer uses is never changed to fit a tier. When a promise fails in a few cases,
   mend those by a second look before making the search dearer for all.
+- A design that promises safety starts with half a page, before code: the user's program,
+  the bad state, everybody who can bring it about (a static owner, an object held by
+  reference, a destructor that calls back), what refuses each (the compiler, a check at run
+  time, a sentence), and what else must change for it. If a use after free is refused only
+  at run time, or the promise needs a reading of all code there is, send that page to the
+  lead for a reader first: a type that closes the set is usually the answer. In a mixed
+  batch such an item comes after the small ones.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -250,13 +257,16 @@ On the Windows PC (`uname -r` says `microsoft`):
   `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
   --base-rev` take it by default. A change to a hot path of the runtime (throw, allocate,
   resume) runs `insn.py` at its first build: it needs no quiet window.
-- When main has moved, merge it before the first full two-compiler run, not after.
+- When main has moved, merge it before the first full two-compiler run, not after. The merge
+  is a call of its own: look at its result before you start jobs on the tree.
+- Splitting a file is a commit of its own, before the change that needed it.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
-  For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route)
+  For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
+  what reads a stranger's bytes, a client too)
   ask the lead for a fresh reader when the first tests are green, before mutants,
   documents and gates. For a fast path that may answer before the full one, give the
   reader the list of what may come first, with the test of each.

@@ -199,6 +199,10 @@ The conventions:
   `remove`) throws `state_conflict` (`not_found`) (R9). `io::result<T>` is renamed
   `io::outcome<T>` as each library converts in E9, so a remaining `io::result` is a site
   not yet converted (R2); a debug assertion in the awaiters checks a code's class.
+  Amended by [0261](0261-each-layer-knows-its-user.md) item 7: a finished form may have
+  two overloads that differ in the cancel token alone. The one with a token returns
+  `std::optional<T>`, empty when it was stopped; the one without returns `T`, since it
+  cannot be stopped and its caller would have nothing to check. Both throw alike.
 - **13. The `Throws:` line.** A public function that can throw ends its comment with
   `Throws:`, kind by kind, each with its codes and condition, then the values it returns
   instead: "Throws: `state_conflict` (`exists`) when `exclusive` and the path exists;

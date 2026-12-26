@@ -20,18 +20,17 @@
 // value that the struct gives it, and `json::at_most(20, &wish::name)`, the most elements of
 // a list, names of a map or bytes of a text.
 //
-// Member types (decision 0108 item 1): every integer type but `bool` and the character
-// types, `double`, `float`, `bool`, `std::string_view`, `json::bounded<char, N>` (text),
-// `std::optional<M>` (an optional member: omitted on write when empty, absent or `null`
-// on read), a described type (an object), and arrays: `json::bounded<M, N>` in and out,
-// `std::span<const M>` too (read into the caller's store), `std::array<M, N>` out only.
-// Where there is a heap also `std::string`, `std::vector<M>` and `std::map<std::string, M>`,
-// an object with any names; they are known by their shape, not by an include
-// (bind.hpp's `writable` and `readable`; another member type is a compile error where the
-// type is read or written).
-// A name that is empty, repeated, or holds a byte JSON would escape or one past ASCII is a
-// compile error here, so the writer writes names as they are and the reader matches them
-// with `raw_equals`; so is one member under two names, which would let a body set it
+// Member types (decision 0108 item 1): every integer type but `bool` and the character types,
+// `double`, `float`, `bool`, `std::string_view`, `json::bounded<char, N>` (text), an enumeration
+// that has its names beside it (a string: names.hpp), `std::optional<M>` (an optional member:
+// omitted on write when empty, absent or `null` on read), a described type (an object), and arrays:
+// `json::bounded<M, N>` in and out, `std::span<const M>` too (read into the caller's store),
+// `std::array<M, N>` out only. Where there is a heap also `std::string`, `std::vector<M>` and
+// `std::map<std::string, M>`, an object with any names; they are known by their shape, not by an
+// include (bind.hpp's `writable` and `readable`; another member type is a compile error where the
+// type is read or written). A name that is empty, repeated, or holds a byte JSON would escape or
+// one past ASCII is a compile error here, so the writer writes names as they are and the reader
+// matches them with `raw_equals`; so is one member under two names, which would let a body set it
 // twice. `fields()` (or `fields(refuse_unknown)`) describes a type with no members.
 #pragma once
 

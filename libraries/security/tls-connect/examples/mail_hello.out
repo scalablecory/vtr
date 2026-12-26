@@ -1,0 +1,10 @@
+$ mail_hello imap.example
+* OK [CAPABILITY IMAP4rev1] Lettuce ready.
+* BYE Until tomorrow.
+a1 OK Logout completed.
+$ mail_hello false.example
+false.example: its certificate is from nobody that is trusted here
+$ mail_hello www.example
+www.example: nobody answers there
+$ mail_hello nowhere.example
+nowhere.example: there is no such name

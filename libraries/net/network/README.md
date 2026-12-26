@@ -1,0 +1,78 @@
+# network
+
+Status: experimental (0.1.0). Decision 0261 (A).
+
+Names: target `vtr::network`, include `<vtr/net/...>` (which `netstack` and `net-linux`
+share), namespace `vtr::net`.
+
+What a program with sockets takes as one object, whichever machine it runs on: the concept
+`net::network`, the function that starts a program on one, and a connection to a name.
+It is no network itself: `net-linux` has the one of a Linux system.
+
+[The guide of net-linux](../../../hal/linux/net-linux/USAGE.md) shows it in use.
+
+- One concept for connections, listeners, UDP sockets, names, entropy and time.
+- `net::run`: runs a program on a network until all that it started has ended, gives what
+  it returned, and throws what it threw.
+- `net::connect`: looks a name up and connects, over IPv6 and IPv4 side by side.
+- A contract suite for networks, and a resolver for tests whose names are made up.
+
+API: `vtr/net/network.hpp` (`network`), `vtr/net/run.hpp` (`run`), `vtr/net/connect.hpp`
+(`connect`, `connect_error`).
+
+Example: `examples/network_first.cpp` (waits until a server takes connections).
+
+Untrusted input: none (the resolver that it is given parses the answers of name servers)
+Footprint gate: `network_footprint`
+
+## Files
+
+- `include/vtr/net/network.hpp`: the concept, with what each call gives and throws.
+- `include/vtr/net/run.hpp`: `run`.
+- `include/vtr/net/connect.hpp`: `connect` and its errors.
+- `include/vtr/net/testing/network_contract.hpp`: the contract suite, 7 cases.
+- `include/vtr/net/testing/made_up_names.hpp`: a resolver over a table.
+
+## Ownership, cancellation, allocation
+
+`run` borrows the network, which outlives it, and may be called again with the same one.
+`connect` reads its `host` until its task has ended, and holds a copy of the name in its
+frame. With a token its task gives an empty `std::optional` when it was stopped, in the
+lookup and in the connecting alike; the sockets it had open are closed. Neither allocates
+but for coroutine frames, which come from the default pool.
+
+### Errors
+
+- `run` throws what `launch` and its task threw, when what they left has ended, for a
+  second at most. A task that still runs then cannot be stopped by anybody: that is a
+  panic, as in `exec::run`.
+- `connect` throws `connection_failure` with `connect_error::no_such_name`, `names_silent`,
+  `names_failed` or `nobody_answers`, and `out_of_space` with `no_memory`. Nothing is left
+  open.
+
+## Limits and frames
+
+`connect` has no time limit of its own; each address gets the connector's 5 s
+(`dns::connect_config`). `io::within` limits the whole.
+
+## Known hazards
+
+- **A service that never ends keeps `run` from returning.** Start it in
+  `exec::with_scope`, which stops it with the rest.
+
+## Not supported
+
+- Which address refused, and how: `nobody_answers` is all that `dns::connector` tells.
+
+## Verification
+
+- `network_test` (7 cases), on `net-linux`'s network: what `run` gives and throws, that it
+  waits for what was left, and its panic; `connect` to an address of either family, each
+  error, and a stop during the lookup.
+- `network_first_runs`: the example, whose server starts late.
+- The contract suite runs on `net-linux`'s network (`net_linux_test`).
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+`network_bench`: a connection over the loopback interface, to an address and to a name.

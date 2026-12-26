@@ -121,7 +121,14 @@ public:
     called_through("OpenVolatilePropertyStore");
     return open_one(volatile_, access, out);
   }
-  STDMETHODIMP ResetUserPropertyStore() override { return E_NOTIMPL; }
+  STDMETHODIMP ResetUserPropertyStore() override {
+    called_through("ResetUserPropertyStore");
+    if (read_only)
+      return E_ACCESSDENIED;
+    const holding held(lock_);
+    values_.clear();
+    return S_OK;
+  }
   STDMETHODIMP ResetVolatilePropertyStore() override { return E_NOTIMPL; }
   STDMETHODIMP RegisterPropertyChangeNotification(
       IAudioSystemEffectsPropertyChangeNotificationClient*) override {

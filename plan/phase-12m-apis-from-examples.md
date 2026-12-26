@@ -65,10 +65,17 @@ stack) go together.
         vtr/net/system_network.hpp, chosen in `cmake/vtr.cmake` as `x509-system` is.
         The network part of 12i A1's host type is this, and so is the `netstack` item's
         `net::machine<card_type>`: agree with the Linux lead first (`plan/claims.md`).
-    - [ ] Slice 1: the concept `net::network` with a contract test that each network runs;
-          `net::system_network` and `net::run` on Linux, throwing why there are no
-          sockets. New files only.
-    - [ ] Slice 2: the same on Windows, over `iocp`.
+    - [x] Slice 1: the concept `net::network` (`libraries/net/network/`) with a contract
+          test that each network runs; `net::system_network` and `net::run` on Linux
+          (`hal/linux/net-linux/`), throwing why there are no sockets.
+      - [ ] Listeners and UDP sockets on a machine without IPv6: `uring`'s IPv6 types
+            cannot open there. The Linux lead's file.
+      - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
+            network for another system, or a library over the concept, has the headers.
+    - [ ] Slice 2: the same on Windows, over `iocp`. The concept says, and the contract suite
+          tests on each system, that bytes already received win over a cancel.
+    - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
+          a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
           limit.
@@ -84,14 +91,13 @@ stack) go together.
         `libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp`,
         `x509::system_anchors()`, `uri`. New: libraries/net/web-client, namespace
         `vtr::web`.
-    - [ ] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
+    - [x] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
           bodies in pieces and `text(limit)`; redirects by rules without I/O in `uri`,
           fuzzed; a plain connection kept, a TLS one closed after its answer. Its
-          programs: `trains` and `fetch URL`, run against the servers of
-          `examples/https`'s interop test and a public one. Files: new, and `uri`'s (the
-          PC's).
-    - [ ] Its errors: one list of its own, each text saying which step failed and why.
-          Decision 0096 gets the rule for a call with a token (the record's item 7).
+          programs: `trains` and `fetch URL`, run against servers of Python and OpenSSL
+          by name, and by hand against a public one.
+    - [x] Its errors: one list of its own, each text saying which step failed and why.
+          Decision 0096 has the rule for a call with a token.
     - [ ] Kept HTTPS connections, once an idle `tls-stream` gives its 70,415 bytes back.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
   - [ ] C. `web::serve` (record, "C. A web server in your own program"): what the `web`
@@ -110,10 +116,15 @@ stack) go together.
   - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
         `tls-stream`, `dns::connector`, `x509::system_anchors()`. New:
         libraries/security/tls-connect, namespace `vtr::tls`.
-    - [ ] Slice 1: the stream as one object that owns transport, buffers and state, as far
-          as `web::client` needs it.
-    - [ ] The rest: `tls::over(stream, name)`, `finish()`, the mail example; it reads
-          lines, which are the `async-io` item's `io::read_line`.
+    - [x] Slice 1: the stream as one object that owns transport, buffers and state;
+          `tls::connect` and `tls::over(net, stream, name)`, `finish()`, and the mail
+          example (`libraries/security/tls-connect/examples/mail_hello.cpp`).
+    - [ ] Trusting one exact certificate. A device that made its own (`x509-crypto`'s
+          `own_certificate`) is refused also when that certificate is in `.authorities`,
+          because it has no mark of an authority (`tls_connect_test`, "a device's own
+          certificate"). A client of `web::serve`'s kept certificate (slice 4) needs it.
+          Wanted: an option that names the certificate, compared byte for byte in place of
+          the chain, with its dates still checked.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
     - [ ] Slice 3: `net::testing::office` is a `net::network`, with an authority of its
@@ -148,6 +159,49 @@ stack) go together.
         by the record's items 12 to 14: naming an expert excuses a program's length and
         nothing else, and no grade changes by it alone.
     - [ ] The `usage-guide` skill and `.claude/rules/readme.md` say the same.
+- [ ] `net-linux` ([guide](../hal/linux/net-linux/USAGE.md)): new with decision 0261.
+      Target example: examples/net_linux_first.cpp, which sends its line in one call.
+      - `std::ranges::copy(std::as_bytes(std::span(coming)), words.append(coming.size()).begin());`
+        breaks 1: wanted `io::write_text(*visitor, "somebody comes\n")`, of the `async-io`
+        item.
+      - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
+        `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
+      - "Ending the program in order at Ctrl-C." breaks 4: wanted a token that Ctrl-C sets
+        (slice 4 above).
+      - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
+      - Holds 3: the program's functions take any network and any resolver.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
+      decision 0261. Target example: examples/web_client_app_test.cpp, with a server of
+      one line.
+      - "Keeping an https connection for the next request." breaks 3: wanted that it is
+        kept, as a plain one is (B above).
+      - [ ] Keep the connection of an answer without a body: the workaround in
+        `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
+        bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").
+      - [ ] Read an answer that comes while a large body goes out: a 413 with a hang-up is
+        told as `cut_off` today. It needs a read beside the write, which `http::client`
+        does not have.
+      - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
+      - `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: wanted
+        `web::testing::server says(net, "open");` (slice 3 above).
+      - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
+        unpacks an answer from a service that compresses whether asked or not.
+      - Holds 1: a page is one call with its address, and a client is one line.
+      - Holds 2: each failure is thrown with a text that says which step failed.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
+      decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
+      - `out.set_region(0, static_cast<std::uint32_t>(bye.size()));` breaks 1: wanted
+        `io::write_text(mail, "a1 LOGOUT\r\n")`, of the `async-io` item.
+      - `while (const auto line = lines.next(rest)) {` breaks 1: wanted
+        `io::read_line(mail)`, of the same item.
+      - "Trusting one exact certificate" breaks 4: wanted `{.exactly = its_certificate}`
+        (D above).
+      - Holds 2: each reason to refuse a server has a text and a kind of its own.
+      - Holds 3: time limit, authorities, clock and protocols are options with defaults,
+        and the resolver is one argument.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] One item per component 12l grades "informed demo", added by 12l's batch, holding
       its friction list (each friction the example line that shows it and the rubric
       point it breaks) and the target example's path.
@@ -220,16 +274,13 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 1, core
 
 - [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): a started task that its owner can
-      give up, and the memory of the frames named once. Target example:
-      examples/coro_errors.cpp. The earlier target is what the guide's own programs do now:
-      `coro_example.cpp`, `coro_memory.cpp` and this one.
+      give up. For: a program that has an event loop, whose answers come as callbacks.
+      Target example: examples/coro_errors.cpp. The earlier target is what the guide's own
+      programs do now: `coro_example.cpp`, `coro_memory.cpp` and this one.
       - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
         breaks 1: wanted a start that returns an owner,
         `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
         goes.
-      - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
-        breaks 1: wanted the memory named once, at the start. (Against it: a coroutine
-        takes its frame before `start` is called.)
       - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
         task throws goes to the one handler.
       - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
@@ -237,6 +288,52 @@ Each batch of 12l appends its components' items under its own heading below.
         program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
+  - [x] The memory of the frames is named once, in the class whose members the coroutines
+        are, and `vtr::start(shop, shop.order(), off)` takes its own frame there too
+        (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
+        is called, and a hidden "current" allocator would be a load for every coroutine of
+        every program.
+  - [ ] A started task that its owner can give up: a coroutine type of its own, by a
+        worker of its own. What was tried first is given up (2026-12-26):
+        `vtr::start_owned(task)` for any `vtr::task` that waits for callbacks alone, which
+        found out by a walk over the task's frames, and a count, whether all its waits can
+        be let go. A fresh reader broke it with programs. A task that another one awaits
+        by reference outlives the owner, and a later answer jumps into a freed frame; two
+        errors can cancel in the count. An owner with static lifetime panics at a normal
+        exit, since the table of callbacks goes first. A destructor that answers a
+        sibling, or a move assignment from within one, breaks the giving up. A wait begun
+        through `open_scope` is not seen, a task with an over-aligned result is refused
+        wrongly, and each answer looks through the thread's past peak of callbacks (98 us
+        after 10,000). Try first: a coroutine type for work that waits for callbacks
+        alone. Its promise's `await_transform` takes a `vtr::callback`, another task of
+        that type by value (so that a frame owns its children), and a join of those;
+        anything else does not compile. Giving it up is then the destruction of one frame,
+        with no walk, count or cost for others. Its limit: it cannot await an ordinary
+        `vtr::task`, for which there is `exec::with_scope`. Whoever takes it checks first
+        that the code of a page or a game is well served by it.
+  - [ ] A task that is destroyed while it waits for one that somebody else owns leaves its
+        frame's address in that one, which goes on with it at its end: a jump through a
+        freed frame (seen on GCC: it ends the program). It takes
+        `co_await std::move(other)` with `other` outside the frame, and somebody who
+        destroys the waiting task's handle:
+        `task<void> outer(task<void>& other) { co_await std::move(other); }`, resumed by
+        hand, destroyed, and then `other` is resumed to its end. `detached.hpp` says what
+        to keep to. A `task::awaiter` whose destructor takes the address back would cost
+        every await a store, so measure that before choosing it.
+  - [ ] Awaiters that do not let go when the frame that waits is destroyed: the operation
+        ends later and resumes a freed frame. None bites while a program lets its tasks
+        run to their end; each does once a task is given up during that wait. Found by
+        reading:
+    - [ ] `usb`: `transfer_awaiter` (`usb/host.hpp`) and `ecm_device::receive_awaiter`
+          (`usb/cdc_ecm.hpp`), whose transfer itself, with its buffer, lies in the frame;
+          the same in `lan95xx`'s `device::receive_awaiter` (`lan95xx/lan95xx.hpp`).
+    - [ ] `sd`: `request_awaiter` (`sd/sd.hpp`), given up during a request to the card.
+    - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
+          `~stream_state` asserts that no write runs, but not that no read does. It takes
+          a state destroyed while a read waits.
+    - [ ] The examples' own: `sim_bell` in `examples/multicore-http/sim.cpp` and
+          `examples/multiqueue-http/sim.cpp`, and `later` in `throw_trace_awaited.cpp`,
+          which a reader may copy.
   - [x] `co_await vtr::callback<int>([&](auto done) { ... })` waits for anything that calls
         back, takes a failure through `done.fail`, and drops a late or second call
         (decision 0252 item 14).
@@ -298,17 +395,14 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [ ] Its benchmark beside `malloc` (`gheap_windows_bench`) waits for a quiet machine; the
         README has a first look on a machine at work.
-- [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
+- [x] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
       once, loads that know where their bytes end, and an object that leaves its list by
       itself (decision 0256 items 1 to 8). Target example: examples/core_example.cpp, with
-      png_size.hpp and core_sessions.cpp: the picture reader with its two errors declared in
-      three lines and its numbers read from a span, and the chat sessions with no
-      destructor.
-      - `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: wanted
-        a missing code that does not compile. A `switch` finds it, and costs the two
-        functions and the object that the list replaces.
-      - `quietest_first_.push_back(s);` breaks 4: wanted `insert(before, s)` and `back()`,
-        for a list in order of anything but time (found by a reader, 2026-12-25).
+      png_size.hpp and core_sessions.cpp: the picture reader with its two errors declared
+      in three lines and its numbers read from a span, and the chat sessions with no
+      destructor. For: a parser, a driver or a library that runs on a board as well.
+      - Holds 5: a code that `list_errors` leaves out does not compile, and is named.
+      - Holds 4: `insert(at, s)` and `back()` keep a list in any order.
       - Holds 1: a load, a throw, an element that leaves its list and a loop over it are
         one short line each.
       - Holds 2: the kinds are thrown and caught by names that say what failed.
@@ -378,10 +472,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
 - [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): a task can await what another
       thread sends. Target example: examples/sync_levels.cpp: the sound thread's levels
-      awaited by a task.
-      - `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: wanted
-        the value back that was not sent, as `try_send` leaves it.
-      - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
+      awaited by a task. For: a program of tasks on the executor, and with the rings for
+      any two threads.
+      - Holds 1: a thread that takes from a ring sleeps in one call, `levels.wait(bell)`.
+      - Holds 2: a value that could not be sent is still the caller's, with `send` as with
+        `try_send`.
       - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
         between two executors.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -395,8 +490,8 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
-  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends, and
-        `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
+  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends (a thread has
+        `ring.wait(bell)`). Decision 0252 item 17 is its design, as
         proposed, and a prototype ran there. Also to settle: an executor over `uring` or
         `iocp`, whose doorbells have to be joined to it, and more than one sender.
   - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
@@ -484,14 +579,12 @@ Each batch of 12l appends its components' items under its own heading below.
         expected values of the tests that hold one. In the tree nothing is affected:
         `netstack` derives a key for each purpose, and the others use theirs in one way.
         The guide and the README say that a key has one use.
-- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
+- [x] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
       calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
-      `.ns`.
-      - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
-        `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
-      - `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: wanted
-        `const egg_timer egg(clock, 30_ms);`, a `clock_ref` that a clock converts to
-        (against it: it hides that the clock has to live longer).
+      `.ns`. For: a program with a loop of its own that has to know what is due next.
+      - Holds 1: `due.repeat(light, 1_s, now)`, and `egg_timer egg(clock, 30_ms)`: a clock
+        converts to a `clock_ref`, and one that is gone after the call does not compile.
+        (`tls::clock_ref` is another type, of the calendar's time; it is as it was.)
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -921,19 +1014,22 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): enumerations by their names,
-      and memory of the right size declared from the struct. Target example:
-      examples/json_board.cpp without its `1700`. The earlier target is `json_first.cpp`
-      now (decision 0255).
-      - "Among them are enumerations" breaks 4: wanted
-        `json::names("debug", level::debug, "error", level::error)` beside the type.
-        First: every reader of settings meets it, and glaze has it.
-      - `std::byte room[1700];` breaks 1: wanted `json::room<plan, 512> memory;`.
+- [x] `json` ([guide](../libraries/formats/json/USAGE.md)): enumerations by their names
+      (`json::names`, `json_names.cpp`), and memory of the right size declared from the
+      struct (`json::room<plan, 512>`, `json_board.cpp`). The earlier target is
+      `json_first.cpp` now (decision 0255). For: a program that takes JSON from people and
+      other programs, and knows what should be in it.
+      - Holds 1: no size is worked out by hand, and an enumeration is one function.
+      - Holds 4: settings, lists, maps and enumerations, with a heap and without; what is
+        missing (a tree, comments) is said on the guide's first page.
       - Holds 2: a mistake is one call from its line, its place and a text, and a type
         that cannot be read is named when it is compiled.
       - Holds 3: the member's type chooses the heap (`std::string`, `std::vector`) or the
         caller's memory (`std::string_view`, `std::span`).
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `json::names` refuses a forgotten value when it is compiled, as `list_errors` does
+        (`core/detail/enumerators.hpp`); and `json_number_test` no longer names the last
+        error code.
   - [x] `json::read<settings>(text)` fills `std::string`, `std::vector` and `std::map`;
         `json::members()` takes the names from the struct, and `or_default` lets a member
         with its default be absent (decision 0255 items 1 to 5).
@@ -1057,6 +1153,32 @@ Each batch of 12l appends its components' items under its own heading below.
         connections per address in `server_config`.
       - Holds 3: the handler kinds, the limits, the heap and `server_connection` for a
         loop of one's own are a type or a field away, and the handler is `http`'s.
+- [ ] Handlers as types, in `web` (the Linux lead's component: see `plan/claims.md` for who
+      builds it). The owner (2026-12-26): "i'm interested in handlers becoming functor types.
+      then those types can be annotated. this moves things into the types rather than into a
+      big `web::get<...` statement.", and "the handler type could also take the 'injected'
+      types like store in its constructor, separator from operator()". Asked whether to
+      support plain functions, handler types with parameters and handler types with members,
+      with hello-web moving to handler types: "yes, all three styles is OK". The study, with
+      sizes, times and wrong programs: `research/projects/routing/handler-types.md`; the
+      prototype is commit d884b3ccd on the PC, not for main.
+  - [ ] `struct find : web::get<"/items/{id}"> { store& db; ... operator()(std::uint32_t id)
+        const; };` stands in `web::routes<...>` beside today's lines, with a constructor or
+        without. The rule: what the program gives may be a member or a parameter; what the
+        request brings is a parameter. One object for each request, `const` when called.
+  - [ ] `web::route_text<api>`: the list of routes made by the compiler, since a table of
+        names no longer shows the paths. The website's picture draws from it.
+  - [ ] The guide says plainly that a member coroutine left running after the answer uses a
+        dead object: such a helper is `static` and takes what it needs. Look for a way to
+        refuse it; the study found none.
+  - [ ] hello-web moves to handler types, with what quotes `hello.cpp`. Expected cost: 48
+        bytes of `.text` on kvm-x86_64, explained in the study. The error page names
+        `fail::operator()(...)`: show `fail`.
+  - [ ] A type that nobody lists in a table is a 404 without a word: look for a cheap way
+        to say so.
+  - [ ] Annotations, each when a program uses it: `web::summary<"...">`, then options for a
+        group of routes. Who may call is a parameter (a logged-in `user`), which needs a
+        parameter kind that any method can have and that can refuse with its own answer.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
       library, so that a routed program outside the tree does not repeat `http`'s setup;
       text answers formatted into the arena; state that wakes its events routes.

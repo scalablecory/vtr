@@ -10,7 +10,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <type_traits>
+#include <vtr/core/panic.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/time/timer_heap.hpp>
 
@@ -45,6 +47,28 @@ public:
 
   // Takes out and gives the first if it is due at `now`, else nullptr.
   T* pop_expired(instant now) noexcept { return known(heap_.pop_expired(now)); }
+
+  // Has the entry due again `every` so often, more than zero, counted from its `when`: at the
+  // first of those moments after `now`, and in any case after `when`. Those that are over
+  // already are left out, so a program that was held up does not catch up, and keeps in step.
+  // The entry was just taken out, or is still in:
+  //   while (lamp* light = due.pop_expired(now)) { due.repeat(*light, 1_s, now); ... }
+  void repeat(T& entry, duration every, instant now) noexcept {
+    VTR_ASSERT(every > duration::zero());
+    timer_node& n = node(entry);
+    instant again = n.when + every;
+    if (now > n.when) { // unsigned, so that the whole range of an instant fits
+      const std::uint64_t over =
+          static_cast<std::uint64_t>(now.ns) - static_cast<std::uint64_t>(n.when.ns);
+      const auto since_a_turn =
+          static_cast<std::int64_t>(over % static_cast<std::uint64_t>(every.ns));
+      again = now + (every - nanoseconds(since_a_turn));
+    }
+    if (n.armed())
+      heap_.erase(n);
+    n.when = again;
+    heap_.insert(n);
+  }
 
 private:
   static timer_node& node(T& entry) noexcept {

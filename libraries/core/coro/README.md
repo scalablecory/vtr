@@ -248,7 +248,8 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.
 - `coro_callback_test` (12 cases): answers, failures, late calls, a place used again.
-- `coro_start_test` (7 cases): the handler, a refused frame, and `fixed_frames`.
+- `coro_start_test` (8 cases): the handler, a refused frame, an object's frames, and
+  `fixed_frames`.
 - `coro_refused_test` (3 cases): no memory under `when_all`, `callback` and a detached
   start.
 - `coro_refuse_nth_test` (3 cases): each frame of a call refused in its turn, through

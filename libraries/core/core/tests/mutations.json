@@ -170,8 +170,62 @@
   "from": "  return \"unknown error\";",
   "to": "  return list.entries[0].text;",
   "test": "core_failure_test",
-  "filter": "failure: a code that its library forgot",
-  "why": "a code that is not listed does not take another's text"
+  "filter": "failure: a value that is none of its library's codes",
+  "why": "a value that is not listed does not take another's text"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "    if (!listed)\n      return static_cast<int>(value);",
+  "to": "    if (!listed && false)\n      return static_cast<int>(value);",
+  "test": "core_failure_refused_6",
+  "why": "a code that the list forgets does not compile"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  for (std::size_t value = 0; value < values_looked_at; ++value) {",
+  "to": "  for (std::size_t value = 0; value < values_looked_at - 1; ++value) {",
+  "test": "core_failure_refused_6",
+  "why": "the last value of 8 bits is looked at too"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    after->prev->next = h;",
+  "to": "    (void)0;",
+  "test": "core_intrusive_test",
+  "filter": "core: an element goes in right before another one",
+  "why": "the element before the new one leads to it"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    after->prev = h;",
+  "to": "    (void)0;",
+  "test": "core_intrusive_test",
+  "filter": "core: an element goes in right before another one",
+  "why": "the element after the new one leads back to it"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    return static_cast<T&>(*static_cast<Hook*>(head_.prev));",
+  "to": "    return static_cast<T&>(*static_cast<Hook*>(head_.next));",
+  "test": "core_intrusive_test",
+  "filter": "core: an element goes in right before another one",
+  "why": "the back is the last element, not the first"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    VTR_ASSERT(after->linked());",
+  "to": "    (void)0;",
+  "test": "core_intrusive_test",
+  "filter": "core: an element does not go in before one of no list",
+  "why": "before an element of no list there is no place"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    VTR_ASSERT(!h->linked()); // so it is not `at` itself either",
+  "to": "    (void)0;",
+  "test": "core_intrusive_test",
+  "filter": "core: an element does not go in before one of no list",
+  "why": "an element that is in a list already, `at` itself included, would cut that list"
  },
  {
   "file": "libraries/core/core/include/vtr/core/failure.hpp",

@@ -11,7 +11,21 @@ namespace {
 constexpr double no_number = std::numeric_limits<double>::quiet_NaN();
 
 struct plain {}; // no knobs at all
+struct changed { // which had three other knobs before
+  double low = 0, high = 1;
+  static constexpr auto knobs = fx::knobs(&changed::low, "low", 0, 1, &changed::high, "high", 0, 1);
+  static constexpr unsigned retired_knobs = 3;
+};
 } // namespace
+
+TEST_CASE("knobs: each has a place of its own in what is stored, behind those that are retired") {
+  const auto all = fx::host::dials_of<tint>;
+  for (unsigned i = 0; i < all.size(); ++i)
+    CHECK_EQ(all[i].place, i);
+  const auto later = fx::host::dials_of<changed>;
+  CHECK_EQ(later[0].place, 3u);
+  CHECK_EQ(later[1].place, 4u);
+}
 
 TEST_CASE("knobs: the list has each field with its name, its stops and where it starts") {
   const auto all = fx::host::dials_of<tint>;

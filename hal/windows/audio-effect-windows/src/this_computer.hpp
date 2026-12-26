@@ -62,6 +62,7 @@ public:
   std::optional<volume> read_volume(const std::string& card) override;
   void set_volume(const std::string& card, const volume&) override;
   trial try_it(const std::string& card) override;
+  void forget_settings() override;
 
   [[nodiscard]] const package_names& names() const noexcept { return names_; }
   [[nodiscard]] std::uint32_t code() const noexcept { return code_; }

@@ -1,0 +1,387 @@
+[
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "    if (!which.same_origin && !describes_a_body(each.name) && !one_of(each.name, harmless))",
+  "to": "    if (!which.same_origin && http::iequal(each.name, \"Authorization\"))",
+  "test": "web_client_redirect_test",
+  "filter": "does not go to another origin",
+  "why": "only Authorization stays behind: a cookie and a key of the program's own go along"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "    \"Host\", \"TE\"",
+  "to": "    \"TE\"",
+  "test": "web_client_test",
+  "filter": "a field that would be another line",
+  "why": "a second Host field goes out"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "    if (!which.body && describes_a_body(each.name))",
+  "to": "    if (!which.body && false)",
+  "test": "web_client_redirect_test",
+  "filter": "a body's fields go when the body does",
+  "why": "a GET says what type its body has"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "host.empty() || port == 0)",
+  "to": "host.empty())",
+  "test": "web_client_test",
+  "filter": "what is no web address",
+  "why": "port 0 is connected to"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "  out.name = literal ? host.substr(1, host.size() - 2) : host;",
+  "to": "  out.name = literal && false ? host.substr(1, host.size() - 2) : host;",
+  "test": "web_client_test",
+  "filter": "a name, a password and a fragment",
+  "why": "an address of IPv6 is looked up with its brackets"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "        parts->authority.substr(static_cast<std::size_t>(host.data() - parts->authority.data()));",
+  "to": "        parts->authority;",
+  "test": "web_client_test",
+  "filter": "a name, a password and a fragment",
+  "why": "the name and password of an address go out in the Host field"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "  return !text.empty() && text != \"CONNECT\" && text != \"TRACE\" &&\n         std::ranges::all_of(text, http::is_tchar);",
+  "to": "  return !text.empty() && text != \"CONNECT\" && text != \"TRACE\";",
+  "test": "web_client_test",
+  "filter": "what is no web address",
+  "why": "a method may hold another line; http refuses it a second time, as a request that is too large"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "  return (status == 303 && method != \"HEAD\") ||",
+  "to": "  return status == 303 ||",
+  "test": "web_client_redirect_test",
+  "filter": "HEAD stays HEAD",
+  "why": "a HEAD becomes a GET behind a 303"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "         ((status == 301 || status == 302) && method == \"POST\");",
+  "to": "         ((status == 301 || status == 302) && method != \"HEAD\");",
+  "test": "web_client_redirect_test",
+  "filter": "which redirects are followed",
+  "why": "a PUT becomes a GET behind a 302"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "      fields.same_origin = fields.same_origin && next->same_origin; // it never comes back",
+  "to": "      fields.same_origin = next->same_origin;",
+  "test": "web_client_redirect_test",
+  "filter": "what stayed behind does not come back",
+  "why": "a secret goes to where another origin sent the client"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "      if (redirects == max_redirects)",
+  "to": "      if (redirects > max_redirects)",
+  "test": "web_client_redirect_test",
+  "filter": "ten redirects are followed",
+  "why": "an eleventh redirect is followed"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "          head.content_length <= buffer_bytes)",
+  "to": "          head.content_length != 0)",
+  "test": "web_client_redirect_test",
+  "filter": "whose words never end",
+  "why": "the client waits for a long body that nobody reads"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "        co_await skip_body(stop);",
+  "to": "        (void)0;",
+  "test": "web_client_redirect_test",
+  "filter": "ten redirects are followed",
+  "why": "a redirect's words are not read, and its connection cannot be used again"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (!there_.secure && is_safe(request.method) && body.empty()) {",
+  "to": "    if (!there_.secure) {",
+  "test": "web_client_test",
+  "filter": "a plain connection is kept",
+  "why": "a POST goes over a connection that may be dead"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "      if (!was_dead)\n        raise_error(*failed);",
+  "to": "      if (!was_dead || kept)\n        raise_error(*failed);",
+  "test": "web_client_test",
+  "filter": "that dies under a GET",
+  "why": "a kept connection that had died is told to the program"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "      if (each && net->loop().now() - each->since > idle_for)",
+  "to": "      if (each && net->loop().now() - each->since > idle_for * 2)",
+  "test": "web_client_test",
+  "filter": "idle connections are few",
+  "why": "an old connection is used again"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "each->port == port && each->name.view() == name)",
+  "to": "(each->port == port || port != 0) && each->name.view() == name)",
+  "test": "web_client_test",
+  "filter": "idle connections are few",
+  "why": "a request goes to another server of the same machine"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    const bool again = may_keep && http_->reusable() && !wire_.is_secure();",
+  "to": "    const bool again = may_keep && !wire_.is_secure();",
+  "test": "web_client_test",
+  "filter": "a plain connection is kept",
+  "why": "a connection is kept that the server said it closes"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (!body.empty() || has_a_body(request.method))",
+  "to": "    if (!body.empty())",
+  "test": "web_client_test",
+  "filter": "a body goes out whole",
+  "why": "an empty POST does not say that it is empty"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (!stop.requested())\n      raise_error(*broken);",
+  "to": "    if (!stop.requested() && false)\n      raise_error(*broken);",
+  "test": "web_client_test",
+  "filter": "a body that broke stays broken",
+  "why": "a body that was cut off looks like one that has ended"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (!broken && !stop.requested()) {",
+  "to": "    if (!broken) {",
+  "test": "web_client_test",
+  "filter": "a stop between two pieces",
+  "why": "a stop that came before a read breaks the body off"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/wire.hpp",
+  "from": "        time.stop.register_callback(*this, &stopped);",
+  "to": "        (void)&stopped;",
+  "test": "web_client_test",
+  "filter": "stopped at each step",
+  "why": "a stop does not reach http's reads"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/wire.hpp",
+  "from": "          secure_->shutdown_write();",
+  "to": "          (void)0;",
+  "test": "web_client_https_test",
+  "filter": "a goodbye after it",
+  "why": "a secure connection ends without a goodbye"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/client.hpp",
+  "from": "      if (!stop.requested())\n        detail::raise_error(error::timed_out);",
+  "to": "      if (!stop.requested() && false)\n        detail::raise_error(error::timed_out);",
+  "test": "web_client_test",
+  "filter": "stopped at each step",
+  "why": "a request that took too long is told as one that was stopped"
+ },
+ {
+  "file": "libraries/net/web-client/src/answer.cpp",
+  "from": "  if (below.domain() == nullptr && error_for(below.code()) == error::no_memory)",
+  "to": "  if (below.domain() == nullptr && below.code() == errc::no_space)",
+  "test": "web_client_memory_test",
+  "filter": "no socket left",
+  "why": "a resolver without a descriptor is told as core's failure, not the client's"
+ },
+ {
+  "file": "libraries/net/web-client/src/answer.cpp",
+  "from": "    if (piece->size() > limit - one.text.size()) {",
+  "to": "    if (piece->size() > limit) {",
+  "test": "web_client_test",
+  "filter": "in many pieces takes no more",
+  "why": "the limit holds for each piece, not for the text"
+ },
+ {
+  "file": "libraries/net/web-client/src/answer.cpp",
+  "from": "    if (one.head.content_length > limit)",
+  "to": "    if (one.head.content_length > limit && false)",
+  "test": "web_client_test",
+  "filter": "text takes no more",
+  "why": "a body that is known to be too long is begun, and its first pieces are lost"
+ },
+ {
+  "file": "libraries/net/web-client/src/answer.cpp",
+  "from": "return c >= ' ' && c <= '~' ? c : '?';",
+  "to": "return c != '\\x1b' ? c : '?';",
+  "test": "web_client_test",
+  "filter": "a no of the server",
+  "why": "a server's words can move the cursor of who prints them"
+ },
+ {
+  "file": "libraries/net/web-client/src/kept_text.cpp",
+  "from": "std::max(size_ + more.size(), 2 * room_)",
+  "to": "std::max(more.size(), 2 * room_)",
+  "test": "web_client_test",
+  "filter": "a text grows",
+  "preset": "linux-asan",
+  "why": "a text is written behind its room"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "        kept = co_await only_waits();",
+  "to": "        kept = true;",
+  "test": "web_client_unasked_test",
+  "filter": "what a server says unasked",
+  "why": "what came on an idle connection is taken for the next answer"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": ": head.status == 408);",
+  "to": ": head.status == 1);",
+  "test": "web_client_unasked_test",
+  "filter": "a 408 on a kept connection",
+  "why": "a server that was tired of waiting is taken to have answered"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "      end_well(false);",
+  "to": "      end_well();",
+  "test": "web_client_unasked_test",
+  "filter": "bytes behind an answer without a body",
+  "why": "the rest of a wrong body is the next answer"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/open_answer.hpp",
+  "from": "    if (bytes > left_) {",
+  "to": "    if (bytes > left_ && false) {",
+  "test": "web_client_unasked_test",
+  "filter": "one limit together",
+  "why": "1xx heads take memory without a limit"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (head_room.is_over || code == errc::message_too_long)",
+  "to": "    if (code == errc::message_too_long)",
+  "test": "web_client_unasked_test",
+  "filter": "one limit together",
+  "why": "heads over the limit are told as no HTTP"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (head_room.is_over || code == errc::message_too_long)",
+  "to": "    if (head_room.is_over)",
+  "test": "web_client_unasked_test",
+  "filter": "one limit together",
+  "why": "a head larger than the buffer is told as no HTTP"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    head_room.lift();",
+  "to": "    (void)0;",
+  "test": "web_client_unasked_test",
+  "filter": "trailers have room",
+  "why": "trailers behind large heads are refused"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "io::within(*loop, silence_, stop,",
+  "to": "io::within(*loop, silence_ * 720, stop,",
+  "test": "web_client_unasked_test",
+  "filter": "no piece in time",
+  "why": "bits of a chunk line keep a read waiting for hours"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    config_.read_timeout = silence_;",
+  "to": "    (void)silence_;",
+  "test": "web_client_unasked_test",
+  "filter": "no piece in time",
+  "why": "the request's limit ends a read of the body"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    shared_->close_old();",
+  "to": "    (void)0;",
+  "test": "web_client_unasked_test",
+  "filter": "every request closes",
+  "why": "old connections stay for as long as no GET takes them"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "    return (octet < 0x20 && c != '\\t') || octet == 0x7f;",
+  "to": "    return octet == 0x7f;",
+  "test": "web_client_test",
+  "filter": "a field that would be another line",
+  "why": "a control character goes out in a field"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "    return (octet < 0x20 && c != '\\t') || octet == 0x7f;",
+  "to": "    return octet < 0x20 && c != '\\t';",
+  "test": "web_client_test",
+  "filter": "a field that would be another line",
+  "why": "a DEL goes out in a field"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "    return (octet < 0x20 && c != '\\t') || octet == 0x7f;",
+  "to": "    return octet < 0x20 || octet == 0x7f;",
+  "test": "web_client_test",
+  "filter": "a field's value may hold",
+  "why": "a tab is refused"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "\"Expect\", \"Trailer\"};",
+  "to": "\"Trailer\"};",
+  "test": "web_client_test",
+  "filter": "a field that would be another line",
+  "why": "the client promises to wait for a 100, and does not"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": " && text != \"TRACE\" &&",
+  "to": " &&",
+  "test": "web_client_test",
+  "filter": "what is no web address",
+  "why": "a TRACE goes out with a body"
+ },
+ {
+  "file": "libraries/net/web-client/src/place.cpp",
+  "from": "  if (host.contains('%'))",
+  "to": "  if (host.contains('%') && false)",
+  "test": "web_client_redirect_test",
+  "filter": "never from https to http",
+  "why": "two parts of the client see two names in one address"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "        raise_error(redirects == 0 ||",
+  "to": "        raise_error(redirects >= 0 ||",
+  "test": "web_client_redirect_test",
+  "filter": "never from https to http",
+  "why": "a server's bad address is told as the program's fault"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "      if (found->secure && !x509",
+  "to": "      if (found->secure && false && !x509",
+  "test": "web_client_test",
+  "filter": "what is no web address",
+  "why": "a name that no certificate can be for is looked up and connected to"
+ },
+ {
+  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
+  "from": "    if (head_bytes(method, *found, image) > max_request_head)",
+  "to": "    if (head_bytes(method, *found, image) > max_request_head * 9)",
+  "test": "web_client_test",
+  "filter": "what is no web address",
+  "why": "a request that is too large is refused only when the server is there"
+ }
+]

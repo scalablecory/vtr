@@ -40,7 +40,7 @@ inline constexpr indented_t indented{};
 namespace detail {
 
 [[noreturn, gnu::cold, gnu::noinline]] inline void raise_unwritten(error why) {
-  if (why == error::not_finite)
+  if (why == error::not_finite || why == error::unnamed_value)
     vtr::raise<vtr::invalid_argument>(why);
   if (why == error::invalid_utf8)
     vtr::raise<vtr::malformed_data>(why);
@@ -60,10 +60,11 @@ std::string to_text(const V& value) {
 
 } // namespace detail
 
-// `value` as one JSON text (bind.hpp's `write` says how), without a line break at its end.
-// Throws: `invalid_argument` (`not_finite`) for a NaN or an infinity, `malformed_data`
-// (`invalid_utf8`) for a text that is not UTF-8, `out_of_space` (`overflow`) when there is no
-// memory for the text. A program that wants a value instead calls `write` itself.
+// `value` as one JSON text (bind.hpp's `write` says how), without a line break at its end. Throws:
+// `invalid_argument` for a NaN or an infinity (`not_finite`) and for an enumeration's value that
+// has no name (`unnamed_value`), `malformed_data` (`invalid_utf8`) for a text that is not UTF-8,
+// `out_of_space` (`overflow`) when there is no memory for the text. A program that wants a value
+// instead calls `write` itself.
 template <writable V>
 [[nodiscard]] std::string to_text(const V& value) {
   return detail::to_text<0>(value);

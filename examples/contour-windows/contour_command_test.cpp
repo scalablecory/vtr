@@ -4,10 +4,15 @@
 
 #include <cmath>
 #include <deque>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <vtr/audio_effect/testing/engine.hpp>
 #include <vtr/testing/testing.hpp>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 
 namespace {
 namespace fx = vtr::audio_effect;
@@ -102,6 +107,15 @@ struct desk final : contour_command::computer {
     return contour_command::run({words.begin(), words.size()}, *this);
   }
 };
+// The knobs that Contour had: bass and treble in decibels, and a switch.
+struct in_decibels {
+  static constexpr fx::about about = contour_effect::about;
+  double bass = 5, treble = 4;
+  bool hold = false;
+  static constexpr auto knobs =
+      fx::knobs(&in_decibels::bass, "bass", -11.7, 5.5, &in_decibels::treble, "treble", 0, 6.4,
+                &in_decibels::hold, "hold");
+};
 bool holds(const answer& got, std::string_view text) {
   return got.text.find(text) != std::string::npos;
 }
@@ -128,6 +142,52 @@ TEST_CASE("contour command: status shows every output, the default one first") {
   CHECK(!holds(here.say({"status", "--output", "Speakers"}), "no sound has gone"));
   CHECK(holds(here.say({"status", "--output", "Headphones"}), "no sound has gone"));
   here.engines[0].stop();
+}
+
+TEST_CASE(
+    "contour command: help is the text in contour_help.out, and asks nothing of the computer") {
+  std::string beside(1000, '\0'); // the test itself, whatever folder it is started in
+  beside.resize(GetModuleFileNameA(nullptr, beside.data(), 1000));
+  beside.erase(beside.find_last_of('\\') + 1);
+  std::ifstream file(beside + "contour_help.out", std::ios::binary);
+  const std::string want(std::istreambuf_iterator<char>(file), {});
+  REQUIRE(want.size() > 100);
+  desk here{"Speakers"};
+  for (const auto word : {"help", "--help", "/?"}) {
+    const answer got = here.say({word});
+    CHECK_EQ(got.status, 0);
+    CHECK_EQ(got.text, want);
+  }
+  CHECK_EQ(here.opened, 0);
+  CHECK(here.told.empty());
+}
+
+TEST_CASE("contour command: what the knobs in decibels left in the store is not read as 0 to 1") {
+  desk here{"Speakers"};
+  fx::settings<in_decibels> before(here.engines[0].store());
+  before.save({.bass = 5, .treble = 3, .hold = true});
+  before.set_strength(0.5);
+  CHECK(holds(here.say({"status"}), "at strength 0.5\n  bass 0.6, treble 0\n"));
+  // The effect in the engine reads it the same way: 1 kHz is as with nothing stored.
+  desk empty{"Speakers"};
+  empty.settings(0).set_strength(0.5);
+  std::vector<float> with(960), without;
+  for (std::size_t i = 0; i < with.size(); ++i)
+    with[i] = 0.1F * std::sin(0.13F * static_cast<float>(i / 2));
+  without = with;
+  const auto through = [](desk& on, std::vector<float>& block) {
+    on.engines[0].start({.rate = 48000, .channels = 2});
+    on.engines[0].process(block);
+    on.engines[0].stop();
+  };
+  through(here, with);
+  through(empty, without);
+  CHECK(with == without);
+  // And a new setting leaves the old ones alone.
+  CHECK_EQ(here.say({"bass", "0.8"}).status, 0);
+  CHECK_EQ(here.settings(0).load().bass, 0.8);
+  CHECK_EQ(before.load().bass, 5.0);
+  CHECK(before.load().hold);
 }
 
 TEST_CASE("contour command: without a name, the output is meant that has Contour") {

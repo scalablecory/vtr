@@ -15,15 +15,19 @@ vtr_test(NAME contour_windows_test SOURCES contour_windows_test.cpp
 vtr_test(NAME contour_command_test
   SOURCES contour_command_test.cpp contour_command.cpp contour_install.cpp
   DEPS audio-effect-windows contour)
+if(TARGET contour_command_test)
+  # The file, for the test to read: a path would be one of Linux in a program of Windows.
+  configure_file(contour_help.out contour_help.out COPYONLY)
+endif()
 foreach(user IN ITEMS contour_windows_test contour_command_test)
   if(TARGET ${user})
     add_dependencies(${user} contour_effect)
   endif()
 endforeach()
-# contour.exe. Its test asks for the help alone: `status` would print this computer's outputs.
+# contour.exe. No test starts it, since it can change the computer: that is for tools/winvm.
 vtr_example(NAME contour
   SOURCES contour.cpp contour_command.cpp contour_dll.cpp contour_install.cpp elevation.cpp
-  DEPS audio-effect-windows contour OUTPUT contour_help.out ARGS help)
+  DEPS audio-effect-windows contour)
 # For the virtual machine: an installation that ends in the middle.
 vtr_example(NAME cut_off SOURCES machine/cut_off.cpp contour_dll.cpp
   DEPS audio-effect-windows contour)

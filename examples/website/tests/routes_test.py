@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The routes on the first page are the table that the compiler made of them: routes_test.py
+"""The routes on hello-web's page are the table that the compiler made of them: routes_test.py
 PROGRAM, which is routes_table.cpp. Mutations: mutations.json."""
 import re
 import subprocess

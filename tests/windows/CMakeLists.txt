@@ -1,6 +1,6 @@
 # What only Windows builds beyond the components: an application, and the layers above the
-# sockets over Windows' completion port.
-add_subdirectory(${VTR_ROOT}/examples/contour-windows contour-windows)
+# sockets over Windows' completion port. A gate looks for a component's tests in vtr/<name>.
+add_subdirectory(${VTR_ROOT}/examples/contour-windows ${CMAKE_BINARY_DIR}/vtr/contour-windows)
 
 #
 # Programs written for io_uring, compiled from their own files without a change:

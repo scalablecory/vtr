@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -33,6 +34,18 @@ class ThisTree(unittest.TestCase):
                     self.fail(str(e))
                 self.assertIn({'linux-gcc': 'quic_runner_quic_go_retry',
                                'kvm-x86_64': 'hello_web_qemu'}[preset], names)
+
+    def test_an_application_is_built_where_a_gate_looks_for_it(self):
+        """That is vtr/<name> in the build, whichever CMake file adds it: elsewhere the gate
+        fails on a target that does not exist. Reads the checkout, writes nothing."""
+        files = [ct.ROOT + '/CMakeLists.txt', *Path(ct.ROOT, 'tests').glob('*/CMakeLists.txt')]
+        added = [found for file in files for found in re.findall(
+            r'^\s*add_subdirectory\((?:\$\{VTR_ROOT\}/)?examples/([\w-]+)\s*([^)]*)\)',
+            Path(file).read_text(encoding='utf-8'), re.M)]
+        self.assertIn('contour-windows', [name for name, _ in added])
+        self.assertIn('web-app', [name for name, _ in added])
+        self.assertEqual([(name, where) for name, where in added
+                          if where.strip('"') != '${CMAKE_BINARY_DIR}/vtr/' + name], [])
 
 
 class GlobalProperties(unittest.TestCase):

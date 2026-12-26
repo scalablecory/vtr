@@ -17,8 +17,9 @@ freestanding; it allocates nothing.
   to one. `try_push` fails when full and `drain` takes a batch; values are moved through,
   a lease included. `mpsc_ring::try_push_with` writes a large value straight into its
   cell.
-- `wake_flag`: a consumer goes to sleep without missing a message, and is rung once for
-  each sleep.
+- `bell<Signal>`: `ring.wait(bell)` sleeps until a message is there, or the bell is closed
+  and the ring empty. Below it `wake_flag`, for a consumer that is no thread: it goes to
+  sleep without missing a message, and is rung once for each sleep.
 
 API: `vtr/sync/sync.hpp`, `vtr/sync/rings.hpp`. Each header's comments are the reference;
 the second states the order of the memory operations and the progress of each ring.
@@ -35,7 +36,7 @@ Footprint gate: `sync_footprint`.
 ## Files
 
 - `include/vtr/sync/sync.hpp`: the single-core primitives.
-- `include/vtr/sync/rings.hpp`: the cross-core rings and the wake flag.
+- `include/vtr/sync/rings.hpp`: the cross-core rings, the wake flag and the bell.
 - `examples/printer.hpp`: the shared printer of two of the examples.
 
 ## Ownership, cancellation, allocation
@@ -61,12 +62,12 @@ a wait that was granted and then canceled succeeds, and one canceled first says
 ### Errors
 
 Nothing throws. A wait that was called off returns `error::canceled`, and so does a send;
-a send to a closed channel returns `error::closed`, and its value is destroyed.
-`try_send` returns `sent`, `full` or `closed`, and moves from the value only when it was
-sent. A receive returns `nullopt` when canceled, and when the channel is closed and empty.
-A channel's values have a `noexcept` move, or it does not compile: a value is moved after
-its receiver was chosen. Destroying a primitive that a task waits on panics, and so does
-destroying a locked mutex.
+a send to a closed channel returns `error::closed`. `try_send` returns `sent`, `full` or
+`closed`. Both move from the value only when it was sent: `send(v)` of a variable leaves
+it there, and the value of `send(T(...))` goes with the statement. A receive returns
+`nullopt` when canceled, and when the channel is closed and empty. A channel's values have
+a `noexcept` move, or it does not compile: a value is moved after its receiver was chosen.
+Destroying a primitive that a task waits on panics, and so does destroying a locked mutex.
 
 ### Concurrency
 
@@ -125,12 +126,13 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
 - `sync_test`: the single-core primitives under simulation, deterministic for a seed:
   a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
   each wait before and after its grant, handoff against barging senders and receivers,
-  close, and each primitive destroyed after it woke its waiters, under ASan.
+  close, a value that was not sent still with its sender, and each primitive destroyed
+  after it woke its waiters, under ASan.
 - `sync_take_test` (8 cases): turns and guards, however their task ends, limits around
   them, and what `try_send` leaves with its caller.
 - `sync_dropped_0` to `_4`: a dropped lock, turn or send is a warning with both compilers,
   and a channel's value whose move may throw does not compile.
-- `sync_rings_test` (three shards): the real ring and wake-flag code under the model
+- `sync_rings_test` (three shards): the real ring, wake-flag and bell code under the model
   checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
   real threads, and under TSan on linux-tsan.
 - `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its

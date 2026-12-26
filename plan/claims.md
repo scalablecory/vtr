@@ -95,6 +95,14 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
+    handlers becoming functor types. then those types can be annotated. this moves things
+    into the types rather than into a big `web::get<...` statement." The owner has seen
+    the study's before and after and chosen (2026-12-26): "yes, all three styles is OK".
+    The item, with what is settled and what is open, is "Handlers as types" in
+    `plan/phase-12m-apis-from-examples.md`; the code is yours. **Question:** do you build
+    it, or may the PC, in `libraries/net/web` and `examples/hello-web/hello.cpp`? The PC
+    starts nothing before you answer.
   - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
     two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
@@ -226,10 +234,10 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Decision 0261 has landed, a proposal. **Under way: its slice 1**, the
-  network on Linux and `web::client`: new components net-linux (`hal/linux/`), web-client
-  (`libraries/net/`) and tls-connect (`libraries/security/`), their entries in
-  `cmake/vtr.cmake`, the registries and dependency lists, and redirect rules in `uri`.
+  shared item). Decision 0261 has landed, a proposal, and **its slice 1**, the
+  network on Linux and `web::client`: `network`, `net-linux`, `web-client`, `tls-connect`
+  and the redirect rules in `uri`; the PC keeps these for corrections and goes on with
+  slice 2, the same on Windows (net-windows in `hal/windows/`).
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
   planned or under way, say so here.
@@ -250,12 +258,8 @@ Claude's reading, the protocol both leads follow:
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
   the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour for corrections and the owner's later measurements. Also
-  section 5's items on texture (2026-12-26, the owner: "find ways to innovate --- how to
-  make an even cooller bass boost? the analog ZO2 had a certain noise to it that added
-  texture to things and it'd be interesting to try to add that in as another knob."): a
-  study with prototypes in `research/projects/smartvektor/` first. What else 13d holds stays
-  free.
+  and the website's page of Contour for corrections and the owner's later measurements. What
+  else 13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
@@ -282,10 +286,8 @@ Claude's reading, the protocol both leads follow:
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
-  `sync` and `core`, and `libraries/formats/json`: enumerations by name, a timer that
-  repeats, a started task with an owner, a value that was not sent comes back, a list of
-  errors that cannot miss one. Additions; a caller of yours changes only if it does not
-  compile otherwise (item 3).
+  `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
+  of `coro` and `sync` and later corrections. No file of yours changed.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

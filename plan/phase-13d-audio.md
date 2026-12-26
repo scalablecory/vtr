@@ -141,21 +141,22 @@ The order is the close-out's ("Limitations and recommended order of further work
 
 ## 5. Sound and physical targets, chosen explicitly
 
-- [ ] Identify the cause or causes of the owner's desired "more analogy" character.
-      Use measured, matched-level comparisons and owner listening, then define the
-      target behaviour and acceptance limits. No cause is established yet.
-- [ ] Validate that only the selected character survives cleanup within the artifact
-      limits, with regression measurements and listening references. The mechanisms
-      exist; the character choice and perceptual thresholds don't.
-- [ ] Determine whether texture needs more than linear filtering. Compare contour-only
-      behaviour first, and add mechanisms only with evidence.
-- [ ] Build the next comparison and texture experiment
-      (`research/projects/smartvektor/beyond-patents.md`). First fixed-level WAV
-      comparisons, then separately packaged antialias and texture primitives, then a
-      separate evaluation of bass dynamics. Change a default only on artifacts and the
-      owner's preference.
+- [x] No texture in Contour. The owner, after two rounds of listening to trial effects
+      (2026-12-26): "lets drop Texture from vtr." Nobody proposes added overtones or noise
+      for Contour again unless the owner asks.
+- [ ] A cooler bass boost, without texture (the owner, the same day: "how to make an even
+      cooller bass boost?"): Contour's own knob moved by each blow of the bass. The owner
+      heard three trials beside the same amount of bass held still: "deeper as it rings and
+      deeper as it hits are both interesting", then "it gets less exciting when held still.
+      build the knob". One knob: plain Contour in the middle, deeper as it hits to the left,
+      deeper as it rings to the right.
+  - [ ] In `libraries/media/contour`, `contour_wav` and the website's Contour page (decision
+        0263); 0 is Contour bit for bit and costs nothing.
+  - [ ] The owner hears the library's own version on the website's page.
+  - [ ] In `contour-windows`, with a round in the test machine.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
-      transitions against that study's acceptance experiments. Playback-specific
+      transitions against the acceptance experiments of
+      `research/projects/smartvektor/beyond-patents.md`. Playback-specific
       virtual bass stays distinct from original-ZO fidelity.
 - [ ] Characterize noise and artifacts per primitive and per complete configuration:
       input versus added, operating ranges, unknowns
@@ -191,11 +192,12 @@ The order is the close-out's ("Limitations and recommended order of further work
           `contour-windows`.
     - [ ] The web page's text, knobs and charts (`examples/contour-wav/page/`,
           `examples/website/`) still call what is gone.
-    - [ ] `contour-windows` has not run in the virtual machine with these knobs:
-          `tools/winvm/installer.py` expects 8.6 dB less of the voices, which only its
-          unit tests have seen.
-    - [ ] The owner has not heard the library's own yellow, orange and red. If they still
-          miss the texture, that is the item above on nonlinear texture.
+    - [x] `contour-windows` with these knobs in the virtual machine: installed, turned,
+          upgraded and removed, with the levels of its curves (decisions 0254 and 0260,
+          "Evidence"). A removal forgets the settings now.
+          - [ ] The hour of sound was not repeated with these knobs, and a removal while
+                the output is unplugged was not looked at for settings that stay.
+    - [ ] The owner has not heard the library's own yellow, orange and red.
     - [ ] The phase and a gain that follows the level were never measured on the unit; the
           next item has it.
   - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices and

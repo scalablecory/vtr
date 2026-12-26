@@ -2,8 +2,8 @@
 // (decision 0254 item 11), for the effect and for the programs that turn its knobs.
 //
 // The keys are the effect's own UUID with a number: 2 on or off, 3 the strength, 4 and up the
-// knobs in their order. Numbers are VT_R8, switches VT_BOOL. For as long as Windows runs, 2 also
-// has the effect's mark, a VT_FILETIME.
+// knobs, each at its `place`. Numbers are VT_R8, switches VT_BOOL. For as long as Windows runs,
+// 2 also has the effect's mark, a VT_FILETIME.
 #pragma once
 #include "windows.hpp"
 

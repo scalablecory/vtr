@@ -4,9 +4,9 @@
 Windows 11, for what programs play there (decision 0254), turns its knobs, and takes it
 away again. The effect itself is `contour_effect.dll`, which `contour.exe` carries inside.
 
-**It has run in a virtual machine only**, where its installation, its removal and turning
-it were tried with a gentler sound than it has here (`tools/winvm/README.md`). It has not
-run on a real computer, and nobody has listened to it. Its tests run in the engine of
+**It has run in a virtual machine only**, where its installation, its removal, turning it
+and the levels of its sound were tried (`tools/winvm/README.md`). It has not run on a real
+computer, and nobody has listened to it. Its tests run in the engine of
 [`audio-effect-windows`](../../hal/windows/audio-effect-windows/README.md).
 
 | knob | from | to | at first |
@@ -67,8 +67,9 @@ bass gets softer for it, so turn up the volume.
    | `contour off` | the sound as it was, to compare; `contour on` brings Contour back |
 
 5. **Remove it.** Type `contour remove`, or choose Contour under "Installed apps" in
-   Windows' settings. Everything of it goes. The program itself goes when the computer
-   starts next.
+   Windows' settings. Everything of it goes, and what you set too: installed again, it
+   begins with bass 0.6. The program itself goes when the computer starts next. Remove it
+   while your loudspeakers are connected, or Windows may keep what you set.
 
 What is different while it is there:
 
@@ -117,14 +118,15 @@ There is no window with knobs. A window is a later item.
   knobs and what each turns down, every corner of them at the rates of sound cards, 5.1,
   and 10 ms of rubbish from a broken program: the output is below full scale again within
   a tenth of a second, and as it would have been, to 1 % of full scale, within 0.6 s.
-- `contour_command_test.cpp` (19 cases): each command on outputs of the test, whose
+- `contour_command_test.cpp` (21 cases): each command on outputs of the test, whose
   settings are the DLL's in the engine for tests; words that are not understood; no
   output, no Contour, its sound card taken out, and a Windows that fails; what `install`
-  and `remove` say, ask and refuse, with rights and without. `contour_help.out` is what
-  `contour help` prints.
+  and `remove` say, ask and refuse, with rights and without; the help, which is
+  `contour_help.out`; settings of the earlier knobs, in decibels, which count for nothing.
 - `contour_program_test.cpp` (2 cases): the finished `contour.exe` lets Windows load no DLL
   at its start that another program could have laid beside it, and carries the effect as it
-  was built last.
+  was built last. It reads the file. No test here starts the program, which can change the
+  computer: `tools/winvm` does, in a virtual machine.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not
@@ -133,5 +135,5 @@ understand. It opens an output's settings only when Contour is installed; before
 
 ```sh
 tools/check.py test -p windows-clang \
-  contour_windows_test,contour_command_test,contour_program_test,contour_runs
+  contour_windows_test,contour_command_test,contour_program_test
 ```

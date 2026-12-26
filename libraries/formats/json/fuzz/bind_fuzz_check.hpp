@@ -27,11 +27,17 @@ struct pieces {
   std::size_t asked = 0;
 };
 
+enum class kind { plain, accented, none };
+constexpr auto json_names(kind) {
+  return json::names("plain", kind::plain, "\u00e9\"", kind::accented, "", kind::none);
+}
+
 // One JSON, as a struct that owns what it holds and as one that looks at the text.
 struct kept_part {
   std::string name;
   std::vector<int> counts = {1, 2};
   std::optional<double> ratio;
+  std::optional<fuzz::kind> kind;
   static constexpr auto json =
       json::members(json::at_most(6, json::or_default(&kept_part::counts)));
 };
@@ -48,6 +54,7 @@ struct seen_part {
   std::string_view name;
   std::span<const int> counts = two;
   std::optional<double> ratio;
+  std::optional<fuzz::kind> kind;
   static constexpr auto json =
       json::members(json::at_most(6, json::or_default(&seen_part::counts)));
 };
@@ -58,6 +65,14 @@ struct seen {
   std::vector<bool> flags;
   static constexpr auto json = json::members(
       json::or_default(&seen::note, &seen::weights, &seen::flags), json::refuse_unknown);
+};
+// Without a heap at all: what a json::room is for.
+struct placed {
+  std::span<const seen_part> parts;
+  std::string_view note;
+  std::span<const bool> flags;
+  static constexpr auto json =
+      json::members(json::or_default(&placed::note, &placed::flags), json::refuse_unknown);
 };
 
 // Whether a text for a person holds nothing but printable bytes and line ends, in UTF-8.
@@ -85,11 +100,41 @@ inline const char* check_mistake(std::string_view text, const mistake& why) {
 }
 
 inline bool same(const mistake& a, const mistake& b) {
-  return a.code == b.code && a.offset == b.offset && a.pointer == b.pointer;
+  return a.code == b.code && a.offset == b.offset && a.pointer == b.pointer && a.names == b.names;
+}
+
+// Reads `text` into a room for texts of `Bytes`, on the heap at its size; what is wrong, or
+// nullptr. A longer text says nothing.
+template <std::size_t Bytes>
+const char* check_room(std::string_view text) {
+  if (text.size() > Bytes)
+    return nullptr;
+  const auto memory = std::make_unique<room<placed, Bytes>>();
+  const auto got = read<placed>(text, *memory);
+  if (got.has_value())
+    return nullptr;
+  switch (got.error().code) {
+  case error::overflow:
+    return "a room that a text of its length fills";
+  // What is only said of a member that the struct names, whose pointer always has a place.
+  case error::wrong_type:
+  case error::missing_member:
+  case error::duplicate_member:
+  case error::not_integer:
+  case error::out_of_range:
+  case error::too_long:
+  case error::unknown_name:
+    return got.error().pointer_lost ? "a pointer without a place" : nullptr;
+  default:
+    return nullptr;
+  }
 }
 
 // Reads `text` as a `kept`, and in every other way; what disagrees, or nullptr.
 inline const char* check_struct(std::string_view text) {
+  for (const char* wrong : {check_room<64>(text), check_room<300>(text)})
+    if (wrong != nullptr)
+      return wrong;
   const auto owned = read<kept>(text);
   pieces store;
   const auto viewed = read<seen>(text, store);

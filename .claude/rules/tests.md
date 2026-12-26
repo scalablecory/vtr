@@ -407,6 +407,20 @@ A benchmark of a state machine asserts the state that its name says ("locked", "
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
 
+A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
+its margin there, so what loads "when near" gets `root: document` and a test at the margin's
+edge; and one frame shows one page for the whole test (after a second one Tab stops working).
+
+What installs itself is removed in a test after every setting has been changed, and what is
+left is read as names and values. A setting whose meaning or unit changes gets a new place in
+the store in the same commit, with a test that the old value is ignored.
+
+A test of what runs over an abstraction names its types (`net::system_network::stream`), not
+those of the one implementation there is: it is to run on the next one unchanged.
+
+A test over every value of an enum does not name the last one: the next value breaks it, or
+is left out in silence.
+
 A contract suite for a memory provider also runs over one whose chunk is larger than its
 page, and on linux-asan at its first build. A tool test never depends on an outside
 server, nor sends one anything (a child process's environment included).

@@ -63,7 +63,8 @@ Dependencies are always component names (`async-io`), never target names; a help
 adds a missing dependency from its directory (`vtr_require`), so order does not matter.
 `random-system` in `DEPS` stands for `random-linux` or `random-windows`, whichever is for
 the system that is built for; `vtr::random-system` is its target (decision 0242).
-`x509-system` stands for `x509-linux` or `x509-windows` in the same way.
+`x509-system` stands for `x509-linux` or `x509-windows` in the same way, and `net-system`
+for `net-linux`.
 
 | Function | Arguments | What it does |
 |---|---|---|

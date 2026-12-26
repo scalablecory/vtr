@@ -18,6 +18,8 @@ no lenient browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in us
 - `form`: a form's or query's values by name, decoded.
 - `explain` says for a person what is wrong with an address, without repeating a name and
   password in it; `find_mistake` gives the place.
+- `follow_redirect`: where a web client goes after a server's redirect, never from https to
+  http, and whether a password may follow it there.
 
 - Parsing of a URI-reference against RFC 3986's whole grammar, escapes included, into
   scheme, authority, path, query and fragment, telling absent from empty.
@@ -38,7 +40,8 @@ the rest: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `refere
 `resolve_same_origin`, `stays_on`, `usual_port`), `vtr/uri/encode.hpp` (`encode`,
 `encoded_size`, `encode_into`), `vtr/uri/percent.hpp` (`decode`, `decodes_to`, `escapes`,
 `path_segments`, `query_params`), `vtr/uri/normalize.hpp` (`remove_dot_segments`,
-`resolve`, `normalize`), `vtr/uri/mistake.hpp` (`find_mistake`, `describe`).
+`resolve`, `normalize`), `vtr/uri/mistake.hpp` (`find_mistake`, `describe`). On its own:
+`vtr/uri/redirect.hpp` (`follow_redirect`), for who writes a web client.
 
 ```cpp
 const std::string login = uri::with_query("https://shop.example/login", {{"next", page}});
@@ -68,6 +71,7 @@ Footprint gate: `uri_footprint`.
 - `include/vtr/uri/origin.hpp`: `same_origin`, `resolve_same_origin`, `stays_on`,
   `usual_port`.
 - `include/vtr/uri/mistake.hpp`: `find_mistake`, the place where `parse` stops.
+- `include/vtr/uri/redirect.hpp`: `follow_redirect`, a client's next address.
 - `include/vtr/uri/text.hpp`: the calls that give a `std::string`, `form` and `explain`.
 - `include/vtr/uri/detail/text_impl.hpp`: their bodies.
 - `include/vtr/uri/detail/chars.hpp`: the character-class table of RFC 3986's grammar.
@@ -77,6 +81,7 @@ Footprint gate: `uri_footprint`.
 - `src/encode.cpp`: percent-encoding and the form serializer.
 - `src/origin.cpp`: origins, and a reference's host, port and userinfo.
 - `src/mistake.cpp`: the search for the leftmost fault.
+- `src/redirect.cpp`: the rules of a redirect.
 
 ## Ownership, cancellation, allocation
 
@@ -87,7 +92,8 @@ arena is released or rewound to before it: `decode` exactly the decoded size (no
 the text needs no decoding, or holds an invalid escape), `resolve` at most
 `base.size() + ref.size() + 3` bytes, `normalize` at most `text.size() + 3`.
 `resolve_same_origin` takes two pieces, at most `2 * (home.size() + link.size()) + 9`
-bytes, and `encode` exactly the encoded size, nothing for a text that needs no encoding.
+bytes, `follow_redirect` two, at most `2 * (from.size() + location.size()) + 6`, and
+`encode` exactly the encoded size, nothing for a text that needs no encoding.
 The calls of `text.hpp` allocate their `std::string` from the heap. Nothing else
 allocates, and nothing suspends.
 
@@ -162,6 +168,7 @@ What each test covers is in [tests/README.md](tests/README.md).
   resolutions, with no deviation: `uri_resolve_test`.
 - Links and origins against a table of what a browser does with each: `uri_origin_test`;
   the table against a real browser, where there is one: `uri_browser_test`.
+- A redirect to every kind of address, also those that are refused: `uri_redirect_test`.
 - Encoding, `with_query`, `with_path`, `form`, and `explain` with names and passwords that
   it must not repeat: `uri_text_test`.
 - Properties over every entry point (what is recomposed is the input, normalizing twice is

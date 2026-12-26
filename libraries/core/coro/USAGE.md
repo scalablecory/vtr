@@ -3,9 +3,12 @@
 A page needs a price and a stock level from two services, and then a delivery date that
 depends on the stock. With callbacks, that is a counter, a struct to keep the first answer
 until the second one comes, and three functions that nobody can read in order. With
-`vtr::task` it is one function that says `co_await` where it waits. It needs no thread and
-no particular event loop: it works with the one you have. If you have none, start with
-`vtr::executor`, which brings timers, time limits and cancellation for the same tasks.
+`vtr::task` it is one function that says `co_await` where it waits.
+
+This is for a program that has an event loop already, a window system's, a game's or a
+library's, whose answers come as callbacks. It needs no thread, and fits the loop that you
+have. If you have none, start with [`vtr::executor`](../../io/executor/USAGE.md), which
+brings timers, time limits and cancellation for the same tasks.
 
 ## A first program
 
@@ -188,40 +191,44 @@ frame; one from the default pool takes 8 for that.
 ## Keep the frames in memory of your own
 
 On a small machine, or to keep one customer's order together, give the frames a place.
-`vtr::fixed_frames<3, 512>` has room for three of up to 512 bytes each. Every coroutine
-that is to use it takes it first:
+`vtr::fixed_frames<3, 512>` has room for three of up to 512 bytes each. Make the
+coroutines members of a class, and name the place there, once for all of them:
 
 <!-- example: examples/coro_memory.cpp#order -->
 ```cpp
-vtr::task<int> price(std::allocator_arg_t, auto&, event_loop& loop, int cents) {
-  co_return co_await ask(loop, 10, cents);
-}
+template <class Frames>
+struct shop {
+  event_loop& loop;
+  Frames frames = {};
+  Frames& coroutine_frame_allocator() noexcept { return frames; } // for all of them below
 
-vtr::task<void> order(std::allocator_arg_t, auto& frames, event_loop& loop) {
-  int total = 0;
-  for (const int cents : {1299, 450, 2000})
-    total += co_await price(std::allocator_arg, frames, loop, cents);
-  std::printf("%d ms: %d.%02d euros\n", loop.now, total / 100, total % 100);
-}
+  vtr::task<int> price(int cents) { co_return co_await ask(loop, 10, cents); }
 
-void run_order(auto& frames) {
-  event_loop loop;
+  vtr::task<void> order() {
+    int total = 0;
+    for (const int cents : {1299, 450, 2000})
+      total += co_await price(cents);
+    std::printf("%d ms: %d.%02d euros\n", loop.now, total / 100, total % 100);
+  }
+};
+
+void run_order(auto& shop) {
   const auto off = [](const std::exception& e) { std::printf("the order is off: %s\n", e.what()); };
   try {
-    vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);
+    vtr::start(shop, shop.order(), off);
   } catch (const vtr::out_of_space& e) { // no room for the order itself
     off(e);
   }
-  loop.run();
+  shop.loop.run();
 }
 ```
 
 <!-- example: examples/coro_memory.cpp#main -->
 ```cpp
-vtr::fixed_frames<3, 512> enough; // the start, the order, and the price it waits for
-run_order(enough);
+shop<vtr::fixed_frames<3, 512>> roomy{loop}; // the start, the order, and the price it waits for
+run_order(roomy);
 
-vtr::fixed_frames<3, 32> cramped;
+shop<vtr::fixed_frames<3, 32>> cramped{loop};
 run_order(cramped);
 ```
 
@@ -234,14 +241,17 @@ allocations outside: 0
 ```
 
 Three slots are enough for three prices, since the frame of one price is gone before the
-next is asked for. `order` passes `frames` on to what it calls: a coroutine called without
-it takes the default pool. The slots have to outlive the frames in them; if they do not,
-the program ends there.
+next is asked for. A coroutine of vtr looks for `coroutine_frame_allocator` in its class;
+the first argument of `start` says that its own frame goes there, too. A coroutine outside
+the class, called by one inside, takes the default pool. To give it the same place, let it
+take `std::allocator_arg_t` and the frames as its first two parameters:
+`tax(std::allocator_arg, frames, cents)`. The slots have to outlive the frames in them; if
+they do not, the program ends there.
 
 The cramped order found no room for its own frame. That throws `vtr::out_of_space` from
-the call `order(...)`, and a refusal of the start's frame throws the same, so one `catch`
-hears of both. A price that finds no room throws inside the order, which goes to the
-handler. To choose the number of bytes, run the program with large slots and print
+the call `shop.order()`, and a refusal of the start's frame throws the same, so one
+`catch` hears of both. A price that finds no room throws inside the order, which goes to
+the handler. To choose the number of bytes, run the program with large slots and print
 `frames.largest()`.
 
 Any object with an `allocate` and a `deallocate` that are `noexcept` will do in place of
@@ -418,6 +428,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   to give up a task takes a raw handle, which dangles once the task has ended. Wanted: a
   start that returns an owner, `auto page = vtr::start_owned(forgotten_page());`, which
   gives the task up when it goes.
-- `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
-  breaks 1: the memory is named twice, and once more at each call inside. Wanted: named
-  once, at the start.

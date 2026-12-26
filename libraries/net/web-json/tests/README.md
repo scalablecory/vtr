@@ -2,11 +2,12 @@
 
 The summary is in the component's [README](../README.md#verification).
 
-- `web_json_test` (23 cases): results, spans, a 100 KiB array past the response buffer,
-  201 with Location and without, a body by value and by `const&`, escapes and surrogate
-  pairs, every 415 (content codings and quoted parameters included), 400 and 413 path with
-  its problem body and pointer, a problem too large for the response buffer, the arena
-  rewound, 507, 500 for a result with no buffer left (201 included) or non-finite.
+- `web_json_test` (24 cases): results, an enumeration by its names, spans, a 100 KiB array
+  past the response buffer, 201 with Location and without, a body by value and by
+  `const&`, escapes and surrogate pairs, every 415 (content codings and quoted parameters
+  included), 400 and 413 path with its problem body and pointer, a problem too large for
+  the response buffer, the arena rewound, 507, 500 for a result with no buffer left (201
+  included) or non-finite.
 - `web_json_serve_test` (2 cases): a 100 KiB JSON array from one route table served whole
   over HTTP/1.1 and HTTP/2, from 4 KiB response buffers.
 - `web_json_time_test` (6 cases): a reading of each quality and a status with every member

@@ -19,6 +19,7 @@ cites the decision records behind it.
 | [`linklocal`](linklocal/README.md) | IPv4 link-local addresses (RFC 3927) when DHCP gives none |
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
+| [`network`](network/README.md) | A machine's network as one object, the same calls on each: the concept, the start of a program, and connecting to a name |
 | [`net-config`](net-config/README.md) | For a machine on `netstack`: its address, its name under `.local` and the services around it, an object for each, with the reason when there is none |
 | [`net-config-testing`](net-config-testing/README.md) | A network in the program with servers, a router and neighbors, for tests of what uses `net-config`; hosted only |
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
@@ -28,6 +29,7 @@ cites the decision records behind it.
 | [`qpack`](qpack/README.md) | QPACK (RFC 9204): HTTP/3's field compression, sans-I/O |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
+| [`web-client`](web-client/README.md) | Asks a web server by its address, over http and https |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
 | [`http3`](http3/README.md) | HTTP/3 (RFC 9114) server connection over `quic`, into `http`'s request type |
@@ -44,13 +46,15 @@ dns      <- mdns
 http, field-coding <- http2
 field-coding <- qpack
 http, qpack, quic <- http3
+dns      <- network
+network, uri, http <- web-client
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:
 they are written over `async-io`'s concepts, so one client runs on kernel sockets, on
 `netstack` and in the simulator. `http` needs no executor, `uring`, TCP or TLS (a
 checked rule). Outside the area: `ntp` uses `time/` (`timebase`, `estimation`), `quic`
-uses `security/` (`crypto`, `tls`).
+uses `security/` (`crypto`, `tls`), `web-client` too (`tls-connect`).
 
 ## Shared conventions
 

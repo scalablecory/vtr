@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `timer_queue::repeat(entry, every, now)`: due again at its next turn after `now`, in
+  step, without the turns that were missed.
+- A function that takes a `clock_ref` is called with the clock itself, a const one too:
+  `egg_timer egg(clock, 30_ms)`. A clock that is made in the call does not compile.
 - `text` (`text.hpp`): a duration to print, `2.500 ms` as `log` writes it, and from a minute
   on `26 min 30 s` (decision 0252). The library now needs `charconv`, for this header alone.
 - `timer_queue<T>` (`timer_queue.hpp`): a `timer_heap` that gives back a `T`, shows its

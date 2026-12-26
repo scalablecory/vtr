@@ -20,6 +20,24 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **29,696 bytes of `.rodata` for one line in hello-web.** `struct api : web::routes<...> {};`
+  in place of `using api = web::routes<...>;` shortens every type name that holds the table;
+  `.text` stays the same (kvm-x86_64, measured at cbbd0acbe by the PC for the study
+  `research/projects/routing/handler-types.md`). It is your file: take it, or say that the PC
+  may. What quotes `hello.cpp` changes with it, and so may the website's
+  `examples/website/routes.py`.
+- **`web::client` for Linux programs** (2026-12-26, decision 0261's slice 1): new components
+  `network`, `net-linux`, `tls-connect` and `web-client`, and `uri::follow_redirect`. Nothing
+  of yours changed, and hello_web is the same to the byte. A fresh reader found two faults in
+  `http::client` on the way: one can take a server's stray bytes for the next answer, the
+  other lets 1xx heads fill memory. Both are under "Known gaps" with a reproduction and a
+  proposed fix; `web-client` works around them.
+- **`sync`, `json` and `core` changed for their callers** (2026-12-26). `co_await
+  c.send(v)` of a variable moves from `v` when it is sent, where it copied before; to keep
+  it, `c.send(T(v))`. No sender in the tree is outside `sync`. `json::error` has two new
+  codes, `unknown_name` and `unnamed_value`, for a `switch` over all. An `errors_of` list
+  that forgets a code does not compile any more where one is thrown;
+  `vtr::list_errors<error>(...)` counts them for you.
 - **HTTP/1.1's server is in hello_web twice for nearly no gain** (measured for the owner,
   `research/http1-per-stream-type.md`). Two items in phase 12h, "Code size", would take about
   105 KB off the image: one server for both ports, and TLS's handshake keyed by the hash.
@@ -935,7 +953,53 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   ESP32's own Wi-Fi, Bluetooth and flash, are in no plan item.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
-- `io::no_delay` does nothing, silently, on a stream that has no such option.
+- `http2` and `http3`: an awaiter that does not let go when the task that waits is
+  destroyed. Read in the code by the PC while it looked at every awaiter (12m, `coro`),
+  and nothing changed there. It takes somebody who destroys the task of `run()` or `serve`
+  while it waits for its last handlers; a program that lets it end never meets it.
+  `handlers_done` (`http2/detail/server_tasks.hpp`) leaves the frame in `wake_.waiter`,
+  and `all_ended` (`http3/detail/server_impl.hpp`) in `serve_waiter_`: the last handler
+  then resumes a freed frame. In `http2` the handlers' own frames go on as well, and refer
+  to the connection.
+- `io::no_delay` does nothing, silently, on a stream that has no such option. `uring`'s
+  streams are such: they take `nodelay` at `connect` and `listen` and have no
+  `set_nodelay`. A client over TLS then waits 40 ms for each new connection, because
+  Nagle's algorithm holds the request until the server has acknowledged the handshake.
+  `net::system_network` asks for it at both places; who opens `uring`'s streams directly
+  has to. Wanted in `hal/linux/uring/include/vtr/uring/net.hpp`: `set_nodelay(bool)`, as
+  the native stack's streams have it.
+- Two faults in `http::client` (`detail/client_read.hpp`), found by a reader of
+  `web-client`, which works around both:
+  - Bytes behind the head of an answer without a body are dropped, and `reusable()` stays
+    true. `HTTP/1.1 204 No Content\r\n\r\nxxxx` in one segment, then a second request on
+    the connection: the rest of what the server sends there is read as its answer. The
+    same behind `Content-Length: 0` and an answer to HEAD. Proposed: in `receive`, where
+    the phase becomes `done`, the check that `end_body` makes: `keep_alive = false` when
+    the buffer holds more than the head.
+  - Interim heads add up in the caller's arena without a limit: 32 MiB of `103` heads held
+    about 300 MiB. Proposed: rewind the arena after each interim head, and count them all
+    against `lim.max_head`.
+- What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
+  for the owner of each:
+  - `http::client`: takes no cancel token.
+  - `http::client`: the cause of a failed send is lost, and an answer that came before the
+    end of the request (a 413) cannot be read after it.
+  - `http::client`: a head that is too large, one that is none, and a refused arena are
+    the same `io_failure`; `error()` says which only in words.
+  - `http::client`: eight fields besides the prepared ones, a request head of 1,024 bytes
+    unless told, and a buffer that it holds while idle.
+  - `http::reason_phrase`: "Status" for a number that it does not know, which no caller
+    can tell from a phrase.
+  - `tls::stream`: four arrays of hand-made sizes, 70,415 bytes also when idle, and an end
+    in three steps (`close`, `quiesce`, destroy); its pump is not in `stats().live_tasks`.
+  - `tls`: credentials for tests are in `examples/`; `tls-connect` has a copy for
+    `testing/`.
+  - `uring`: `ring.init` says only that it failed; the IPv6 stream, listener and UDP types
+    do not work on a machine without IPv6.
+  - `exec::run`: cannot take an executor that exists and throw what the task threw;
+    nothing starts a task whose frame was made before.
+  - `dns::connector`: one `connect_failed` for every cause; it and `http` take stream
+    sources of the older form only.
 - The other half of NTP's slow start is in the network stack and the hosts, and not taken by
   the PC, with sub-items in `plan/phase-13-precision-time.md`:
   - `stack::ipv6_source_for` gives a link-local source for a global destination while the

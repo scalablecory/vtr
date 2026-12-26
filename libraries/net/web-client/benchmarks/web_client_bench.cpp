@@ -1,0 +1,108 @@
+// A small page from a server of this program on the loopback interface: over the connection that
+// was kept, over a new one, and over https with its handshake, of which the server's half is in
+// the number too.
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vtr/bench/bench.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/net/system_network.hpp>
+#include <vtr/net/testing/made_up_names.hpp>
+#include <vtr/tls/testing/secure_peer.hpp>
+#include <vtr/tls/testing/test_credentials.hpp>
+#include <vtr/web/client.hpp>
+
+using namespace vtr;
+
+namespace {
+
+constexpr io::ipv6_address here = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
+constexpr std::string_view page = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n21.5 degrees";
+
+struct plain_end {
+  uring::tcp6_stream stream;
+  std::byte heard[2048];
+  task<bool> hears(io::cancel_token stop) {
+    const auto got = co_await stream.read(lease::borrow(heard), stop);
+    co_return got.status && *got.status != 0;
+  }
+  task<void> says(std::string& text) {
+    auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
+    out.set_region(0, static_cast<std::uint32_t>(text.size()));
+    (void)co_await io::write_all(stream, std::move(out), {}, io::write_option::flush);
+  }
+};
+
+// Answers each request, which comes whole over this interface.
+task<void> serve(uring::tcp6_stream stream, io::cancel_token stop) {
+  plain_end peer{std::move(stream), {}};
+  std::string text(page);
+  try {
+    for (bool there = co_await peer.hears(stop); there; there = co_await peer.hears(stop))
+      co_await peer.says(text);
+  } catch (const failure&) { // the client hung up
+  }
+}
+task<void> serve_securely(net::system_network& net, uring::tcp6_stream stream,
+                          tls::testing::identity who, io::cancel_token stop) {
+  tls::testing::secure_peer peer(net, std::move(stream), who);
+  try {
+    const bool shaken = co_await peer.greet(stop);
+    if (shaken) {
+      const std::string asked = co_await peer.hear(stop);
+      if (!asked.empty())
+        co_await peer.say(page);
+    }
+  } catch (const failure&) { // the client hung up
+  }
+  co_await peer.quiet();
+}
+task<void> open(net::system_network& net, uring::tcp6_listener& door,
+                const tls::testing::test_credentials* who, io::cancel_token stop) {
+  while (true) {
+    auto stream = co_await door.accept(stop);
+    if (!stream)
+      co_return;
+    net.loop().spawn(who != nullptr ? serve_securely(net, std::move(*stream), who->who(), stop)
+                                    : serve(std::move(*stream), stop));
+  }
+}
+
+enum class over { kept, fresh, https };
+
+task<void> gets(net::system_network& net, std::uint64_t times, over how) {
+  tls::testing::test_credentials theirs;
+  auto door = net.listen({here, 0});
+  io::cancel_source end;
+  net.loop().spawn(open(net, door, how == over::https ? &theirs : nullptr, end.token()));
+  net::testing::made_up_names names(net.loop(), {{"server.test", here}});
+  const std::string address =
+      (how == over::https ? "https://server.test:" : "http://server.test:") +
+      std::to_string(door.local_endpoint().port()) + "/";
+  web::client web(net, names, {.authorities = theirs.authorities(), .clock = theirs.clock});
+  for (std::uint64_t i = 0; i < times; ++i) {
+    // A POST never goes over a kept connection.
+    auto answer = co_await web.request(how == over::fresh ? "POST" : "GET", address, "");
+    const auto text = co_await answer.text();
+    if (text != "21.5 degrees")
+      panic("another page");
+  }
+  end.request_cancel();
+  co_await net.loop().sleep_for(time::milliseconds(20));
+}
+
+} // namespace
+
+BENCHMARK("web client: a page over the connection that was kept", n) {
+  net::run([&](auto& net) { return gets(net, n, over::kept); });
+}
+BENCHMARK("web client: a page over a new connection", n) {
+  net::run([&](auto& net) { return gets(net, n, over::fresh); });
+}
+BENCHMARK("web client: a page over https, both ends", n) {
+  net::run([&](auto& net) { return gets(net, n, over::https); });
+}
+
+VTR_BENCH_MAIN

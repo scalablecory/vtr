@@ -15,6 +15,10 @@ The summary is in the component's [README](../README.md#verification).
   home, kept or refused as the table says, and never kept where the browser leaves the
   site; hosts, ports and schemes that make one origin and those that do not; a full arena
   is not "no".
+- `uri_redirect_test` (9 cases): a Location that is a path, a query, empty or a whole
+  address; another host, port or scheme; https to http, `file:` and `javascript:`, a host
+  or port that is none; names and passwords, fragments, escapes; a full arena at each of
+  the two pieces.
 - `uri_browser_test`: the same table given to `new URL()` in a browser without a window;
   skipped where there is none (Microsoft Edge 159 agreed with every row on 2026-12-25).
 - `uri_text_test` (11 cases): encoding for a path, a query and a form; `with_query` and

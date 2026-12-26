@@ -4,6 +4,9 @@ Somebody typed `80800` as the port, or `"8080"` with quotes, or `prot`. All thre
 perfectly good JSON. Here you write the struct, and get it filled, with every value in the
 range of its type, or the line and the member that are wrong, ready to print.
 
+This is for a program that takes JSON from people and from other programs, a file of
+settings, a saved list, a message to a device, and knows what should be in it.
+
 One header serves a program with a heap, with `std::string` and `std::vector`. With
 `std::string_view` and `std::span` in their place, [it needs none](#without-a-heap): then
 all that a text can take is the memory that you gave, whoever wrote it, and it runs on a
@@ -11,15 +14,14 @@ board without an operating system. That is what this library has over others.
 
 **When you have an ordinary computer and speed is what counts, look at
 [glaze](https://github.com/stephenberry/glaze) first.** It reads into structs too, also
-reads comments, takes enumerations by their names, and is, by its own figures, faster.
-What you do not get here:
+reads comments, finds the names of enumerations itself, and is, by its own figures,
+faster. What you do not get here:
 
 - It builds no tree. To look around in JSON whose shape you do not know, or to change one
   value of a file, take [nlohmann/json](https://github.com/nlohmann/json) (its
   `ordered_json` keeps the order of the members).
 - The whole text has to be in memory, and comments are refused.
-- A struct cannot hold an enumeration, a `std::unordered_map` or itself. For a `"level":
-  "debug"`, take a `std::string` and compare it.
+- A struct cannot hold a `std::unordered_map` or itself.
 - It needs C++23 and exceptions: with `-fno-exceptions` it does not compile.
 - The highest speed: a `json::reader` goes through some 300 MB of ordinary records a
   second on a laptop of 2014 ([measured](README.md#benchmarks)). For gigabytes, take
@@ -107,6 +109,47 @@ that this page uses down to [Without a heap](#without-a-heap). Link `vtr::json`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## One word out of a few
+
+A level, a color, a mode: in the file it is a word, and in your program an `enum`. Write
+the words once, in a function beside it:
+
+<!-- example: examples/json_names.cpp#names -->
+```cpp
+enum class level { debug, info, error };
+constexpr auto json_names(level) {
+  return json::names("debug", level::debug, "info", level::info, "error", level::error);
+}
+
+struct logging {
+  level everything = level::info;
+  std::map<std::string, level> parts;
+  static constexpr auto json =
+      json::members(json::or_default(&logging::everything, &logging::parts));
+};
+
+void take(std::string_view text) {
+  if (const auto wanted = json::read<logging>(text))
+    std::println("{}", json::to_text(*wanted));
+  else
+    std::println("logging:{}", json::explain(text, wanted.error()));
+}
+```
+
+<!-- output: examples/json_names.out -->
+```text
+{"everything":"info","parts":{"network":"debug"}}
+logging:1:46: none of the names debug, info, error (/parts/network)
+  {"everything": "error", "parts": {"network": "verbose"}}
+                                               ^
+```
+
+The mistake says which words there are, and the `json::mistake` has them in `names`.
+Upper and lower case differ. Two values with one name, or one value under two, do not
+compile. A value that you left out is found when it is written: `to_text` throws
+`vtr::invalid_argument`, `value without a name`. For an `enum` inside a class, write
+`friend` before the `constexpr`.
+
 ## Read lists, save them again
 
 A backup tool has a list of folders, each with a list of its own:
@@ -189,6 +232,7 @@ empty.json:1:1: unexpected end of text
 |---|---|
 | `bool`, `float`, `double`, any whole number type of up to 64 bits | `true`, `12.5`, `-3` |
 | `std::string` | text |
+| an `enum` with [names](#one-word-out-of-a-few) | one of the names, as text |
 | `std::vector<T>` | a list |
 | `std::map<std::string, T>` | an object with any names, each once |
 | another struct with `json::members` or `json::fields` | an object |
@@ -224,10 +268,11 @@ the `json::mistake`, if your program wants them: `code`, `offset`, `line`, `colu
 
 `to_text(mine)`, without `json::indented`, writes it all on one line. An empty
 `std::optional` is left out. It throws when your struct holds what JSON has not: a NaN, an
-infinity (`vtr::invalid_argument`), or a text that is not UTF-8 (`vtr::malformed_data`).
-What came out of a text never does, only what your program put in, a default value of
-yours included. A `float` or a `double` gets the fewest digits that read
-back as the same one, so 100000.0 becomes `1e+05`, which a whole number member refuses.
+infinity or an `enum`'s value without a name (`vtr::invalid_argument`), or a text that is
+not UTF-8 (`vtr::malformed_data`). What came out of a text never does, only what your
+program put in, a default value of yours included. A `float` or a `double` gets the fewest
+digits that read back as the same one, so 100000.0 becomes `1e+05`, which a whole number
+member refuses.
 
 **To save a file, write to a new one beside it and rename that,** so that a full disk or a
 lost connection to it leaves the old one whole.
@@ -326,11 +371,9 @@ struct plan {
   std::span<const step> steps;
   static constexpr auto json = json::members(json::at_most(24, &plan::steps));
 };
-static_assert(json::most_memory<plan>(512) <= 1600);
 
 void take(std::string_view message) {
-  std::byte room[1700];
-  vtr::alloc::arena memory(room);
+  json::room<plan, 512> memory; // whatever a message of 512 bytes says
   const auto wanted = json::read<plan>(message, memory);
   if (!wanted) {
     const std::string_view where = wanted.error().pointer;
@@ -350,15 +393,20 @@ void take(std::string_view message) {
   put into `memory` only if it has an escape, such as `\u00e9`. The elements of a list are
   put there, once and at their exact size. So keep both, the message and `memory`, as long
   as you use the struct. `read(text)` without the memory does not take such a struct.
-- `memory` is an [arena](../../core/arena/USAGE.md): memory for many small things that go
-  together. With `alloc::arena_from(alloc::default_heap)` it grows by itself.
-- `json::most_memory<plan>(512)` is the most that a message of 512 bytes can take,
-  computed while compiling. `room` has 100 more, which the arena itself needs. When it is
-  too small, the error says `no memory left for the value`; when only the `pointer` has no
-  room, `pointer` is empty and `pointer_lost` is true.
+- **`json::room<plan, 512>` has room for a plan out of any message of up to 512 bytes,**
+  whoever wrote it. The size is computed while compiling: here it is 1,160 bytes, with
+  room for all 24 steps. A longer message is read as well, until the room is full: then
+  the error says `no memory left for the value`. `memory.clear()` makes it free for the
+  next message.
+- The `pointer` of an error lies in the room, too. Only when the message brings long names
+  of its own can there be no place left for it: then it is empty, and `pointer_lost` is
+  true.
+- Anything with `allocate(bytes, align)` can stand in place of a room, such as an
+  [arena](../../core/arena/USAGE.md). With `alloc::arena_from(alloc::default_heap)` it
+  grows by itself, and you need not know how long a message gets.
 
-`<vtr/json/bind.hpp>` has `read`, `read_next` and `write`, `<vtr/json/members.hpp>` and
-`<vtr/json/memory.hpp>` the calls of the same names. Link `vtr::arena` too.
+`<vtr/json/bind.hpp>` has `read`, `read_next` and `write`, `<vtr/json/members.hpp>` the
+call of the same name, and `<vtr/json/memory.hpp>` the room.
 
 A `json::reader` goes through a text piece by piece, and stops where you want to read a
 struct. This keeps one hour at a time:
@@ -377,9 +425,8 @@ std::optional<hour> coldest(json::reader& in) {
   if (!in.find("hours") || in.next() != json::token::begin_array)
     return std::nullopt;
   while (in.more()) {
-    std::byte room[64];
-    vtr::alloc::arena notes(room);
-    const auto next = json::read_next<hour>(in, notes);
+    json::room<hour, 100> memory;
+    const auto next = json::read_next<hour>(in, memory);
     if (!next)
       return std::nullopt;
     if (!found || next->celsius < found->celsius)
@@ -507,6 +554,8 @@ example with `json::error::too_long`. What a user meets most:
 | `out_of_range` | `number out of range` | 70000 or -1 for a `std::uint16_t`, `1e400` for a `double` |
 | `not_integer` | `number is not an integer` | `80.5`, but also `80.0` and `8e1`, for a whole number |
 | `too_long` | `array or string too long` | more than `at_most` or a `json::bounded` allows; for a list, `pointer` ends with the first that is too many |
+| `unknown_name` | `none of the names` | a word that the `enum` has no value for, or in the wrong case; `explain` adds which there are |
+| `unnamed_value` | `value without a name` | writing a value of an `enum` that its `json::names` leaves out |
 | `missing_member` | `required member missing` | also when only `Port` is there, as names have to match exactly; with `json::refuse_unknown` that is `unknown_member` |
 | `duplicate_member` | `member named twice` | a member of the struct, or a name of a map, twice in one object; skipped ones are not checked for this |
 | `unknown_member` | `unknown member` | a name that is not in the struct, with `json::refuse_unknown` |
@@ -572,12 +621,8 @@ and its `pointer`.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- "Among them are enumerations" breaks 4: a `"level": "debug"` is in many settings files,
-  and you have to compare the text yourself. Wanted:
-  `json::names("debug", level::debug, "error", level::error)` beside the type.
-- `std::byte room[1700];` breaks 1: the size is worked out by hand, although
-  `json::most_memory` knows it. Wanted: `json::room<plan, 512> memory;`.
+vtr's web servers read every JSON body with it, and its parser is fuzzed and tested with
+the cases of [JSONTestSuite](https://github.com/nst/JSONTestSuite). It is experimental: a
+name may still change.

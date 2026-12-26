@@ -10,6 +10,7 @@ HTTPS and QUIC. Each library's README cites the decision records behind it.
 | [`x509-crypto`](x509-crypto/README.md) | A signature verifier for `x509` on `crypto`, for callers that want one ready-made |
 | [`tls`](tls/README.md) | TLS 1.3 client and server, sans-I/O: the caller moves bytes in and out |
 | [`tls-stream`](tls-stream/README.md) | TLS over any `io::byte_stream`, as an `io::byte_stream` |
+| [`tls-connect`](tls-connect/README.md) | A secure connection to a server by its name, as one object with all its memory |
 
 ## How they depend on each other
 
@@ -18,11 +19,12 @@ HTTPS and QUIC. Each library's README cites the decision records behind it.
 ```text
 crypto <- x509-crypto, tls
 x509   <- x509-crypto, tls
-tls    <- tls-stream
+tls    <- tls-stream <- tls-connect
 ```
 
-Outside the area, `quic` (`libraries/net/`) uses `crypto` and `tls`, and the web app's
-HTTPS builds use `tls-stream`.
+Outside the area, `quic` (`libraries/net/`) uses `crypto` and `tls`, `web-client` uses
+`tls-connect`, and the web app's HTTPS builds use `tls-stream`. `tls-connect` finds the
+server through `network` (`libraries/net/`).
 
 Two components do one job here, and the one named for it is not the one TLS uses:
 

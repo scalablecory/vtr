@@ -1,0 +1,115 @@
+[
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "                 .server_name = keep(name),",
+  "to": "                 .server_name = keep(name.empty() ? name : \"server.test\"),",
+  "test": "tls_connect_test",
+  "filter": "a certificate for another name",
+  "why": "the certificate is checked for a fixed name and not for the one that was asked for"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "      why_ = word_for(checks_.last_error());",
+  "to": "      (void)word_for(checks_.last_error());",
+  "test": "tls_connect_test",
+  "filter": "a certificate out of its dates",
+  "why": "why a certificate was refused is forgotten"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "    if (now < before_vtr) {",
+  "to": "    if (now < before_vtr && false) {",
+  "test": "tls_connect_test",
+  "filter": "a clock that was never set",
+  "why": "an old certificate is good to a clock that was never set"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});",
+  "to": "    if (false)\n      crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});",
+  "test": "tls_connect_memory_test",
+  "filter": "leaves nothing",
+  "why": "what was sent and heard stays in memory that others get"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "      return connect_error::unknown_authority;",
+  "to": "      return connect_error::bad_certificate;",
+  "test": "tls_connect_test",
+  "filter": "a certificate from nobody that is trusted",
+  "why": "an unknown authority has no text of its own"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "    if (state_.peer_failed())",
+  "to": "    if (state_.peer_failed() && false)",
+  "test": "tls_connect_test",
+  "filter": "each thing that a server can do wrong",
+  "why": "a server's no is told as a fault of the protocol"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "    return client_.cipher_suite() == 0 ? connect_error::not_tls : connect_error::broken;",
+  "to": "    return connect_error::broken;",
+  "test": "tls_connect_test",
+  "filter": "each thing that a server can do wrong",
+  "why": "a server that speaks no TLS is told as one that speaks it wrongly"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "      static_cast<link*>(one)->block->state_.close();",
+  "to": "      (void)one;",
+  "test": "tls_connect_test",
+  "filter": "a stream that goes while it sends",
+  "why": "the end waits without a limit for a server that takes nothing",
+  "timeout": 30
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/secure_stream.hpp",
+  "from": "    block_->state().shutdown_write();\n    block_->let_goodbye_out();",
+  "to": "    block_->state().shutdown_write();",
+  "test": "tls_connect_test",
+  "filter": "a goodbye goes out also when the stream goes at once",
+  "why": "a stream that goes takes its goodbye and what it sent with it"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "  const exec::executor::deadline limit(block.loop(), late, block.loop().now() + within);",
+  "to": "  const exec::executor::deadline limit(block.loop(), late, block.loop().now() + within * 300);",
+  "test": "tls_connect_test",
+  "filter": "finish does not wait",
+  "why": "finish waits longer than it was told for a goodbye"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "  if (room == nullptr)\n    raise_error(connect_error::no_memory);",
+  "to": "  if (room == nullptr)\n    raise_error(connect_error::no_random_numbers);",
+  "test": "tls_connect_memory_test",
+  "filter": "no memory for a connection",
+  "why": "no memory is told as something else"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp",
+  "from": "  if (option.given())\n    return *option.given();",
+  "to": "  if (option.given() && false)\n    return *option.given();",
+  "test": "tls_connect_test",
+  "filter": "a certificate out of its dates",
+  "why": "the program's clock is not asked"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp",
+  "from": "  if (options.authorities.given())",
+  "to": "  if (options.authorities.given() && !options.authorities.given()->empty())",
+  "test": "tls_connect_test",
+  "filter": "what the network does not know",
+  "why": "an empty list of authorities is taken for none given, so the system's are trusted"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/connect.hpp",
+  "from": "    return detail::connect_and_shake(net, names, host, port, options, end);\n  });\n  if (!made && !stop.requested())",
+  "to": "    return detail::connect_and_shake(net, names, host, port, options, end);\n  });\n  if (!made && false)",
+  "test": "tls_connect_test",
+  "filter": "stopped at each step",
+  "why": "a connection that took too long looks like one that was stopped"
+ }
+]

@@ -97,5 +97,5 @@ what a screen reader gets:
   heading "Where it comes from"
   image "5 curves of Contour, and dots for what was measured of a ZO2: no dot is more than 0.16 dB beside its curve."
   heading "Save what you hear"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Contour | Libraries | Boards | Source on GitHub | play | Place in the song | volume | demo | file | boost | bass | yellow | orange | red | treble | The same in numbers | save | Its patent | measured on a ZO2 | vtr's Contour library | contour_wav
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | play | Place in the song | volume | demo | file | boost | bass | yellow | orange | red | treble | The same in numbers | save | Its patent | measured on a ZO2 | vtr's Contour library | contour_wav
 without a ring that is seen: none
