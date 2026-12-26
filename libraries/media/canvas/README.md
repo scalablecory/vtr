@@ -162,8 +162,8 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
 - `canvas_scan_test` (5 cases): the scan code read back module by module with its quiet
   zone and caption, against another address's code too; drawn again only for a new code
   or caption; a blank corner without one; none without `scan_code`; the lanes it needs.
-- `canvas_chain_test` (5 cases): the newest request, two parents up and two below marked,
-  a sibling on its connection not; a newer request taking the chain, one with no parent
+- `canvas_chain_test` (5 cases): the newest request, two parents up, two below and one
+  beside its fetch marked, a sibling on its connection not; a newer request taking the chain, one with no parent
   too, and a fetch a request starts not; the strip's pixels in each lane's colour and
   nothing else; a row that leaves the chain drawn again; none without `chain`. The bound
   of `chain_depth` keeps its mutant (no logger gives an id twice while it is shown).

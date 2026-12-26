@@ -144,7 +144,7 @@ zoned_sink::line* zoned_sink::find(std::uint32_t id) noexcept {
 }
 
 bool zoned_sink::in_chain(const line& entry) const noexcept {
-  if (!config_.chain || chain_root_ == 0 || entry.id == 0)
+  if (chain_root_ == 0 || entry.id == 0) // no root without zoned_config::chain (begin)
     return false;
   if (entry.id == chain_root_)
     return true;

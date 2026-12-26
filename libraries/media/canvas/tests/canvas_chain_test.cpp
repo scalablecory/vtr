@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string_view>
 #include <vector>
 #include <vtr/canvas/zoned_layout.hpp>
@@ -27,6 +28,9 @@ constexpr lane_spec lanes[] = {
     {.category = log::cat::http.id, .name = "HTTP", .ink = 0x7aaeff, .zone = 0, .served = true},
     {.category = log::cat::tls.id, .name = "TLS", .ink = 0x6fd6a8, .zone = 0},
     {.category = log::cat::net.id, .name = "NET", .ink = 0xf5b26b, .zone = 1},
+    // Served in another zone than HTTP's: a request there leaves the Web zone's rows as
+    // they were, but for the chain.
+    {.category = log::cat::dns.id, .name = "DNS", .ink = 0xc9a0ff, .zone = 1, .served = true},
 };
 constexpr zone_spec zones[] = {{"Web", 9}, {"Network", 6}};
 constexpr zoned_config chained{.lanes = lanes, .zones = zones, .chain = true};
@@ -74,6 +78,7 @@ TEST_CASE("zoned display: the newest request, its connection and what it starts 
   auto connection = s.lg.start<log::cat::net, "client 10.0.0.4">(listener.id());
   auto handshake = s.lg.start<log::cat::tls, "handshake">(connection.id());
   auto request = s.lg.start<log::cat::http, "GET /a">(connection.id());
+  auto beside = s.lg.start<log::cat::net, "write log">(request.id());
   auto fetch = s.lg.start<log::cat::http, "GET upstream/">(request.id());
   auto lookup = s.lg.start<log::cat::net, "resolve upstream">(fetch.id());
   s.paint();
@@ -82,7 +87,9 @@ TEST_CASE("zoned display: the newest request, its connection and what it starts 
   CHECK(s.marked("listen :80"));       // two parents up
   CHECK(s.marked("GET upstream/"));    // a fetch the request started: under it, not the root
   CHECK(s.marked("resolve upstream")); // two below
+  CHECK(s.marked("write log"));        // beside the fetch: so the fetch is not the root
   CHECK(!s.marked("handshake"));
+  beside.done<"done">();
   lookup.done<"10.0.0.9">();
   listener.done<"closed">();
   // An ended request keeps its chain until a newer one comes.
@@ -151,23 +158,24 @@ TEST_CASE("zoned display: the chain's mark is a strip of its lane's colour at ea
 }
 
 TEST_CASE("zoned display: a row that leaves the chain is drawn again without its strip") {
-  // The older request's row: the same line, state and text before and after, so only the
-  // chain's mark can make it drawn again.
+  // The older request's row: the same line, state and text before and after, and the newer
+  // request in the other zone, so only the chain's mark can make the row drawn again.
   screen moved(chained), fresh(chained);
   auto older = moved.lg.start<log::cat::http, "GET /a">();
   older.done<"200">();
   moved.paint();
-  auto newer = moved.lg.start<log::cat::http, "GET /b">();
+  CHECK(moved.marked("GET /a"));
+  auto newer = moved.lg.start<log::cat::dns, "query b.test">();
   moved.paint();
-  // The same rows drawn once, from the start, with the chain already on GET /b.
+  // The same rows drawn once, from the start, with the chain already on the query.
   auto first = fresh.lg.start<log::cat::http, "GET /a">();
   first.done<"200">();
-  auto second = fresh.lg.start<log::cat::http, "GET /b">();
+  auto second = fresh.lg.start<log::cat::dns, "query b.test">();
   fresh.paint();
   CHECK(!moved.marked("GET /a"));
-  // The zones, below the waterfall (its three lanes of 24 from 78: canvas_zoned_test's
+  // The zones, below the waterfall (its lanes, 24 each from 78: canvas_zoned_test's
   // lanes_top), whose bars differ by when each paint saw them.
-  constexpr std::size_t zones_top = 78 + 24 * 3;
+  constexpr std::size_t zones_top = 78 + 24 * std::size(lanes);
   const bool same = std::equal(moved.back.begin() + zones_top * 1024, moved.back.end(),
                                fresh.back.begin() + zones_top * 1024);
   CHECK(same);
