@@ -39,9 +39,10 @@ public:
     return vtr::random::make_key(vtr::random::getrandom_source{});
   }
 
-  // Runs `program` to its end. Ctrl-C cancels `stop`, on which it should end.
+  // Runs `program` to its end. Ctrl-C and `kill` cancel `stop`, on which it should end.
   void run(vtr::task<void> program, vtr::io::cancel_source& stop) {
-    std::signal(SIGINT, [](int) { pressed_ = 1; });
+    for (const int signal : {SIGINT, SIGTERM})
+      std::signal(signal, [](int) { pressed_ = 1; });
     vtr::io::cancel_source over;
     loop.spawn(vtr::net::receive_loop(net, card, buffers_, over.token()));
     loop.spawn(watch_keyboard(stop, over.token()));
@@ -71,5 +72,5 @@ private:
         co_return;
     stop.request_cancel();
   }
-  static inline volatile std::sig_atomic_t pressed_ = 0; // Ctrl-C
+  static inline volatile std::sig_atomic_t pressed_ = 0; // Ctrl-C, or `kill`
 };

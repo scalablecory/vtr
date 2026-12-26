@@ -38,4 +38,6 @@ int main(int argc, char** argv) {
     return failed(argv[2], describe(saved.error()));
   std::printf("%s: %zu frames for %zu, and still %.2f seconds\n", argv[2], copy.frames(),
               song->frames(), copy.seconds());
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
 }

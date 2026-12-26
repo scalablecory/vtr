@@ -71,8 +71,9 @@ int main() {
 ```
 
 In a network that `unshare -rn` makes for one shell, you can try it without being root, if
-your system has `/dev/net/tun` and allows such networks. In this repository the program is
-the target `ip_ping`; go to where it was built:
+your system has `/dev/net/tun` and allows such networks. In this repository
+`tools/check.py build -p linux-gcc ip_ping` builds the program, in
+`build/linux-gcc/vtr/ip`:
 
 <!-- output: examples/ip_ping.out -->
 ```text
@@ -245,21 +246,24 @@ std::span<std::byte> answer_ping(std::span<const std::byte> packet, std::span<st
 }
 ```
 
-What goes out goes through `pieces_of`. It is a loop over the pieces of a packet, here for
-a device that takes 1500 bytes at a time:
+`now()` is the time on `std::chrono::steady_clock`, as a `vtr::time::instant`. What goes
+out goes through `pieces_of`. It is a loop over the pieces of a packet, here for a device
+that takes 1500 bytes at a time, headers included:
 
 <!-- example: examples/ip_ping_large.cpp#loop -->
 ```cpp
-constexpr std::size_t mtu = 1500; // what tun0 takes at a time
-// The number of the next packet that is cut. Who guesses it can slip in a piece of their own.
-auto id = static_cast<std::uint16_t>(std::random_device{}());
+constexpr std::size_t mtu = 1500;                             // what tun0 takes at a time
+auto id = static_cast<std::uint16_t>(std::random_device{}()); // of the next packet that is cut
 
 static std::array<std::byte, 65535> room;
 for (ssize_t size; (size = read(wire, room.data(), room.size())) > 0;) {
   const auto packet = std::span(room).first(static_cast<std::size_t>(size));
-  for (const std::span<std::byte> piece : ip::pieces_of(answer_ping(packet, room), mtu, id++))
+  const auto answer = answer_ping(packet, room);
+  for (const std::span<std::byte> piece : ip::pieces_of(answer, mtu, id))
     if (write(wire, piece.data(), piece.size()) < 0)
       std::perror("a piece is lost");
+  if (answer.size() > mtu)
+    ++id;
 }
 ```
 
@@ -288,8 +292,9 @@ PING 192.0.2.2 (192.0.2.2) 8000(8028) bytes of data.
 rtt min/avg/max/mdev = ... ms
 ```
 
-An answer that fits is its own only piece, unchanged, and an empty one has none, so the
-loop needs no case for either.
+The whole program is [`ip_ping_large.cpp`](examples/ip_ping_large.cpp); the two are in
+`<vtr/ip/reassembler.hpp>` and `<vtr/ip/pieces.hpp>`. An answer that fits is its own only
+piece, unchanged, and an empty one has none, so the loop needs no case for either.
 
 `pieces_of` copies nothing and takes no memory. Each piece lies in the packet itself, and
 its header is written over the end of the piece before. So send a piece before the loop
@@ -299,12 +304,14 @@ there, copy each piece first.
 
 The number, `id`, is how the other end knows which pieces belong together. Two packets on
 their way to one machine with the same number are mixed up, and a stranger who guesses the
-number can slip in a piece. So the first is random, and the next one counts on.
+number can slip in a piece. So the first is random, and the next one counts on. That keeps
+out who never gets an answer; whoever may ping you sees the number, and knows the next.
+Where that matters, count for each destination, each from a random start of its own.
 
-Cut only what you have written. `pieces_of` clears "don't fragment", which every packet
-from this library's writers has. That is yours to decide, and never a router's. A packet
-with options, or one that is a piece already, is a mistake of the program, and it panics.
-IPv6 packets are not cut by this library.
+Cut only what you have written. `pieces_of` clears "don't fragment", which the writers of
+whole packets set unless you ask them not to. That is yours to decide, and never a
+router's. A packet with options, or one that is a piece already, is a mistake of the
+program, and stops it. IPv6 packets are not cut by this library.
 
 Send less at once where you have the choice: when one piece is lost, the whole packet is.
 

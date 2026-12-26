@@ -66,6 +66,12 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::printf("%s: %.1f seconds without the hum\n", argv[2], double(saved->frames) / talk->rate());
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
+  if (saved->cut_off) {
+    std::printf("%s ends too early: this is only its beginning\n", argv[1]);
+    return 1;
+  }
 }
 ```
 
@@ -90,13 +96,17 @@ $ ./filter_hum talk.wav clean.wav fifty
 0 Hz: a setting of the filter is out of its range: is its frequency below half the sample rate?
 $ ./filter_hum tlak.wav clean.wav 50
 tlak.wav: there is no such file
+$ ./filter_hum half.wav clean.wav 50
+clean.wav: 1.5 seconds without the hum
+half.wav ends too early: this is only its beginning
 ```
 
 The hum is gone and the voice is as loud as it was. A `notch` takes one pitch away, and
 `q` says how sharply: with `pitch / 5`, what is softer by 3 dB or more is a band of 5 Hz.
 A hum with more overtones than four wants more of them. What you lose is what the voice
 had at just those pitches, and in the first fifth of a second some of the hum can still be
-heard.
+heard. In a recording that is as loud as a file can hold, a wave without its hum can stand
+higher than before: the program then says how many samples it cut.
 
 A `chain` runs its filters one after the other, and remembers a little of what went
 through. So each channel has one of its own, and it belongs to one number of samples a

@@ -11,7 +11,8 @@ the band was turned down](examples/band_picture.svg)
 ## A first program
 
 Give it a recording of yours, and the pitch of the note: 41 Hz is the lowest E of a bass,
-55 its A, 73 its D and 98 its G.
+55 its A, 73 its D and 98 its G. The program itself prints one line; the levels between
+the runs below are what a test measured in the files.
 
 <!-- example: examples/band_first.cpp -->
 ```cpp
@@ -47,11 +48,14 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  if (const auto saved = wav::save(argv[2], *song, {.format = wav::pcm16}); !saved) {
+  const auto saved = wav::save(argv[2], *song, {.format = wav::pcm16});
+  if (!saved) {
     std::printf("%s: %s\n", argv[2], describe(saved.error()));
     return 1;
   }
   std::printf("%s: %.1f seconds\n", argv[2], song->seconds());
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
 }
 ```
 
@@ -73,11 +77,11 @@ $ ./band_first song.wav better.wav D
 D Hz: the held band has a setting that is out of its range
 ```
 
-Between the runs stands what a test measured in the files. The bass that boomed is 17.7 dB
-down, and the guitar and the voice lost no more than a tenth of a decibel. Nor did a bass
-that is soft, though it plays the same note.
+The bass that boomed is 17.7 dB down, and the guitar and the voice lost no more than a
+tenth of a decibel. Nor did a bass that is soft, though it plays the same note.
 
-`q` says how narrow the band is: at 1.5 it is about an octave wide. From the threshold on,
+`q` says how narrow the band is: at 1.5 it is about an octave wide. Two notes that are
+closer than that are in each other's band, and need a higher `q`. From the threshold on,
 `ratio` says how little is left: of each 10 dB more, one. `hold_back` is an effect of
 [`audio`](../audio/USAGE.md) like its others: `apply` puts a whole sound through as many
 as you give it, and for a sound that is playing they stand in [a

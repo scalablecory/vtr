@@ -53,16 +53,18 @@ int main() {
   std::fflush(stdout);
 
   // guide: loop
-  constexpr std::size_t mtu = 1500; // what tun0 takes at a time
-  // The number of the next packet that is cut. Who guesses it can slip in a piece of their own.
-  auto id = static_cast<std::uint16_t>(std::random_device{}());
+  constexpr std::size_t mtu = 1500;                             // what tun0 takes at a time
+  auto id = static_cast<std::uint16_t>(std::random_device{}()); // of the next packet that is cut
 
   static std::array<std::byte, 65535> room;
   for (ssize_t size; (size = read(wire, room.data(), room.size())) > 0;) {
     const auto packet = std::span(room).first(static_cast<std::size_t>(size));
-    for (const std::span<std::byte> piece : ip::pieces_of(answer_ping(packet, room), mtu, id++))
+    const auto answer = answer_ping(packet, room);
+    for (const std::span<std::byte> piece : ip::pieces_of(answer, mtu, id))
       if (write(wire, piece.data(), piece.size()) < 0)
         std::perror("a piece is lost");
+    if (answer.size() > mtu)
+      ++id;
   }
   // guide: end
   std::perror("tun0");

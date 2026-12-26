@@ -1,9 +1,9 @@
-// Reads a server's settings from a file, and says what is wrong with those that it cannot
-// use: json_first server.json
+// Reads a server's settings from a file, or says where the file has a mistake:
+// json_first server.json
 #include <cstdint>
 #include <fstream>
-#include <iterator>
 #include <print>
+#include <sstream>
 #include <string>
 #include <vtr/json/json.hpp>
 
@@ -21,11 +21,12 @@ struct settings {
 int main(int argc, char** argv) {
   const char* name = argc > 1 ? argv[1] : "server.json";
   std::ifstream file(name, std::ios::binary);
-  if (!file) {
-    std::println("{}: cannot be opened", name);
+  std::ostringstream all;
+  if (!file || !(all << file.rdbuf())) {
+    std::println("{}: cannot be read, or is empty", name);
     return 1;
   }
-  const std::string text(std::istreambuf_iterator<char>(file), {});
+  const std::string text = all.str();
 
   const auto wanted = json::read<settings>(text);
   if (!wanted) {

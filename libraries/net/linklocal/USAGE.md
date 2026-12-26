@@ -103,12 +103,15 @@ rtt min/avg/max/mdev = ... ms
 ```
 
 Linux has the address that the machine asks for first, so the machine has to take another
-one, and Linux finds it there. This takes some ten seconds, because the machine asks three
-times whether anybody has an address before it takes it, and here it asks for two.
+one, and Linux finds it there: give `ping` the address that the program prints. This takes
+seven to nine seconds: Linux objects to the first address at once, and for the second the
+machine asks three times whether anybody has it, a second or two apart, and waits two
+more.
 
 In a network that `unshare -rn` makes for one shell, you can try it without being root, if
-your system has `/dev/net/tun` and allows such networks. In this repository the program is
-the target `linklocal_first`; go to where it was built.
+your system has `/dev/net/tun` and allows such networks and `io_uring`. In this repository
+`tools/check.py build -p linux-gcc linklocal_first` builds the program, in
+`build/linux-gcc/vtr/linklocal`.
 
 - **The address** follows from the number of the network card, so it is the same after
   each start, unless a neighbor has it. A machine that had to take another one keeps that
@@ -118,9 +121,10 @@ the target `linklocal_first`; go to where it was built.
   do little there: set an event, and let a task do the drawing.
 - **The hook** lets the stack tell the agent when another machine has taken the address.
   It keeps a pointer to the agent: take it back, as here, when the stack lives longer.
-- **`attach_device`** connects the card to the stack a second time, with a small change:
-  the answers to "who has this address?" go to everybody. The standard wants that for
-  these addresses, so that two machines with the same one notice it.
+- **`attach_device`** connects the card to the stack anew, in place of what
+  `tap_machine.hpp` did, with a small change: the answers to "who has this address?" go to
+  everybody. The standard wants that for these addresses, so that two machines with the
+  same one notice it.
 - **`run` works until you cancel its token**, and then takes the address from the stack.
   Let it end before you destroy the agent. You may call it again.
 - **`exec::when_all`** runs tasks side by side until all have ended. If one ends by an
@@ -132,8 +136,8 @@ No person can guess 169.254.195.236. (A program can: it follows from the number 
 network card.) So show the address, or let the machine have a name:
 [`mdns`](../mdns/USAGE.md) works with such an address too.
 
-Link `vtr::linklocal` and `vtr::netstack`, and for the TAP device `vtr::uring` and
-`vtr::random-linux`.
+Link `vtr::linklocal`, `vtr::netstack` and `vtr::executor`, and for the TAP device
+`vtr::uring` and `vtr::random-linux`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

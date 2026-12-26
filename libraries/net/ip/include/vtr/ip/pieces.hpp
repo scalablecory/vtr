@@ -21,8 +21,10 @@ namespace vtr::ip {
 // have left, or been copied, before the loop asks for the next: this is not for a send that is
 // still under way after the call, as on a ring. Afterwards the packet is no longer whole.
 //
-// `id` is what the other end knows the pieces of one packet by: another one for each packet to the
-// same address, the first of them random, since somebody who guesses it can slip in a piece.
+// `id` is what the other end knows the pieces of one packet by. It must not come again to the same
+// address while a piece of the first may still be on its way (RFC 6864 4.3), so count on from it,
+// from a random start: somebody who guesses it can slip in a piece. Whoever gets one of your cut
+// packets knows the next number, unless each destination has a count of its own.
 //
 // It is for packets of your own. "Don't fragment" is cleared in what is cut, which the sender may
 // decide and a router may not. `packet` is as a writer of this library gives it: anything but one

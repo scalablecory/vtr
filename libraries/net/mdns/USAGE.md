@@ -117,8 +117,10 @@ $ avahi-browse -rt _http._tcp
 
 You need root for the device, and a running Avahi, which most Linux desktops have, with
 its tools (`avahi-utils`). `ping coffee.local` works too where Linux asks Avahi for names
-(`libnss-mdns`). In this repository the program is the target `mdns_first`; go to where it
-was built. `sudo ip link delete tap0` takes the device away again.
+(`libnss-mdns`). A firewall has to let UDP port 5353 in on `tap0`, and the kernel has to
+allow `io_uring`. In this repository `tools/check.py build -p linux-gcc mdns_first` builds
+the program, in `build/linux-gcc/vtr/mdns`. Bring it back with `fg` to end it with Ctrl-C;
+`sudo ip link delete tap0` then takes the device away again.
 
 `dig -p 5353 @224.0.0.251 coffee.local`, which you will find on the web, got no answer
 with the `dig` that we tried (9.18): it asks the group, and hears only what the group's
@@ -147,9 +149,10 @@ own address sends. With the machine's address, `@192.0.2.2`, it works.
 - All texts must live as long as the responder, which keeps pointers to them.
 
 In an image, the stack stands on your network card's driver, and `machine_life` stays as
-it is. Link `vtr::mdns` and `vtr::netstack`; for the TAP device also `vtr::uring` and
-`vtr::random-linux`. The other programs of this page run in a small house that exists only
-in the program ([Testing your program](#testing-your-program)), with `vtr::simulation`.
+it is. Link `vtr::mdns`, `vtr::netstack` and `vtr::executor`; for the TAP device also
+`vtr::uring` and `vtr::random-linux`. The other programs of this page run in a small house
+that exists only in the program ([Testing your program](#testing-your-program)), with
+`vtr::simulation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

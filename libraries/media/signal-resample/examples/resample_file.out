@@ -11,3 +11,6 @@ $ ./resample_file song.wav new.wav 48
 48: one sample rate is more than 256 times the other
 $ ./resample_file sogn.wav new.wav 48000
 sogn.wav: there is no such file
+$ ./resample_file loud.wav new.wav 48000
+new.wav: 4800 frames for 4410, and still 0.10 seconds
+2218 samples were too loud for the file, and are cut

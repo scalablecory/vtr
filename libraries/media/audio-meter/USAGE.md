@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
     std::printf("channel %u: peak %6.1f dB, average %6.1f dB, offset %+.2f\n", channel + 1,
                 peak.read(channel).value, r.rms_db(), r.dc);
   }
+  return end ? 0 : 1;
 }
 ```
 
@@ -107,6 +108,11 @@ rides 0.12 above the middle, as a bad cable makes it: that is the offset, 0 in a
 recording. LUFS counts as an ear does, and leaves the pauses out. A decibel is measured
 from full scale, a sample of 1. The average is the RMS level, the root of the mean of the
 squares. The peak is looked for between the samples too, where a loudspeaker's curve goes.
+
+Look at the peak before you turn a recording up: 11 dB more is fine here, but a peak of -3
+dB would end up far above full scale, and be cut off. The next section heeds both. And a
+file with one channel, played by two loudspeakers, is 3 dB louder than what is counted
+here: `sine.wav` would be 0 LUFS there.
 
 A `layout` says how the samples lie: so many a second, left and right side by side. The
 `2` is how many channels there is room for; in a program that knows them, `stereo(48000)`

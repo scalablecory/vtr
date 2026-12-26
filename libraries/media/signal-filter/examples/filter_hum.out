@@ -14,3 +14,6 @@ $ ./filter_hum talk.wav clean.wav fifty
 0 Hz: a setting of the filter is out of its range: is its frequency below half the sample rate?
 $ ./filter_hum tlak.wav clean.wav 50
 tlak.wav: there is no such file
+$ ./filter_hum half.wav clean.wav 50
+clean.wav: 1.5 seconds without the hum
+half.wav ends too early: this is only its beginning

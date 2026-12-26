@@ -129,7 +129,9 @@ a mistake of the program gives it. Every function is `noexcept`.
 - **A piece from `pieces_of` is overwritten by the next.** A send that is still under way
   when the loop goes on, as on a card's ring, sends the wrong bytes: copy the piece first.
 - **The number of the pieces can be guessed.** Who does can slip in a piece of their own.
-  `pieces_of` takes the number from its caller, who begins at random.
+  `pieces_of` takes the number from its caller. One count that begins at random hides it
+  only from who never gets a cut packet; a count for each destination, each from a random
+  start, hides it from all but the receiver.
 - **A flood of fragments can push out a real datagram.** A peer that sends first fragments
   and never the rest holds a place for each until its time is over. When all are taken the
   oldest gives way, and one that writes many source addresses can take them all.

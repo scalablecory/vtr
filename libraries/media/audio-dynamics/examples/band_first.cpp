@@ -30,9 +30,12 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  if (const auto saved = wav::save(argv[2], *song, {.format = wav::pcm16}); !saved) {
+  const auto saved = wav::save(argv[2], *song, {.format = wav::pcm16});
+  if (!saved) {
     std::printf("%s: %s\n", argv[2], describe(saved.error()));
     return 1;
   }
   std::printf("%s: %.1f seconds\n", argv[2], song->seconds());
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
 }

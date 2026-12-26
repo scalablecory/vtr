@@ -29,3 +29,5 @@ with folder():
     show('./filter_hum talk.wav talk.wav 50')
     show('./filter_hum talk.wav clean.wav fifty')
     show('./filter_hum tlak.wav clean.wav 50')
+    pathlib.Path('half.wav').write_bytes(pathlib.Path('talk.wav').read_bytes()[:96044])
+    show('./filter_hum half.wav clean.wav 50')

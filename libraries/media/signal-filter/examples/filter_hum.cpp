@@ -46,4 +46,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::printf("%s: %.1f seconds without the hum\n", argv[2], double(saved->frames) / talk->rate());
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
+  if (saved->cut_off) {
+    std::printf("%s ends too early: this is only its beginning\n", argv[1]);
+    return 1;
+  }
 }

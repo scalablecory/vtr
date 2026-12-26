@@ -34,3 +34,5 @@ with folder():
         'song.wav', 'card.wav', 'speech.wav')))
     show('./resample_file song.wav new.wav 48')
     show('./resample_file sogn.wav new.wav 48000')
+    write('loud.wav', 44100, 0.1, lambda t: (9 * tone(t, 440),))  # distorted: up to full scale
+    show('./resample_file loud.wav new.wav 48000')

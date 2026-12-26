@@ -1,5 +1,6 @@
 // A level meter for a recording: envelope_first drum.wav
 // Its needle jumps up with the sound and sinks back slowly.
+#include <algorithm>
 #include <cstdio>
 #include <span>
 #include <vtr/signal_envelope/follower.hpp>
@@ -17,7 +18,7 @@ int main(int argc, char** argv) {
   }
 
   const unsigned channels = file->channels();
-  const auto twentieth = static_cast<unsigned>(file->rate() / 20); // of a second, in frames
+  const auto twentieth = std::max(1u, unsigned(file->rate() / 20)); // of a second, in frames
   vtr::signal_envelope::follower needle(file->rate(),
                                         {.rise_seconds = 0.005, .fall_seconds = 0.15});
   unsigned long long frames = 0;

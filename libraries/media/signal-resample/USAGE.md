@@ -60,6 +60,8 @@ int main(int argc, char** argv) {
     return failed(argv[2], describe(saved.error()));
   std::printf("%s: %zu frames for %zu, and still %.2f seconds\n", argv[2], copy.frames(),
               song->frames(), copy.seconds());
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
 }
 ```
 
@@ -81,10 +83,16 @@ $ ./resample_file song.wav new.wav 48
 48: one sample rate is more than 256 times the other
 $ ./resample_file sogn.wav new.wav 48000
 sogn.wav: there is no such file
+$ ./resample_file loud.wav new.wav 48000
+new.wav: 4800 frames for 4410, and still 0.10 seconds
+2218 samples were too loud for the file, and are cut
 ```
 
 What was there is as loud as before, and nothing came to it. 16,000 samples a second
-cannot hold a pitch of 13,000 Hz, so that one is taken out.
+cannot hold a pitch of 13,000 Hz, so that one is taken out. The new file has 16 bits a
+sample, whatever the old one had. In a song that is as loud as a file can hold, the new
+samples can lie above the old ones and find no room: the program then says how many it
+cut. Turn such a song down first.
 
 `resampler<2>` has room for two channels, left and right side by side, or for one.
 `process` reads one block and writes another, and stops when either is used up. It returns

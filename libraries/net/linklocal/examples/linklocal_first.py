@@ -13,13 +13,13 @@ TAKEN = '169.254.195.236'  # it follows from the card's number
 net.enter('ping')
 net.add_device('tap0', 'tap', TAKEN + '/16')
 program = net.start('./linklocal_first')
-line = program.stdout.readline().decode()  # after some ten seconds
+line = program.stdout.readline().decode()  # after seven to nine seconds
 print(line, end='', flush=True)
 address = line.split()[-1]
 if address == TAKEN:
     sys.exit('two machines have one address')
 net.show('ping -c 1 ' + address)
 
-program.send_signal(signal.SIGINT)
+program.send_signal(signal.SIGTERM)  # mdns_first gets the other one
 if program.wait(5) != 0:
-    sys.exit('Ctrl-C does not end the program well')
+    sys.exit('kill does not end the program well')

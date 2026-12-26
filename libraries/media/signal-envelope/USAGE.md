@@ -18,6 +18,7 @@ slowly.
 ```cpp
 // A level meter for a recording: envelope_first drum.wav
 // Its needle jumps up with the sound and sinks back slowly.
+#include <algorithm>
 #include <cstdio>
 #include <span>
 #include <vtr/signal_envelope/follower.hpp>
@@ -35,7 +36,7 @@ int main(int argc, char** argv) {
   }
 
   const unsigned channels = file->channels();
-  const auto twentieth = static_cast<unsigned>(file->rate() / 20); // of a second, in frames
+  const auto twentieth = std::max(1u, unsigned(file->rate() / 20)); // of a second, in frames
   vtr::signal_envelope::follower needle(file->rate(),
                                         {.rise_seconds = 0.005, .fall_seconds = 0.15});
   unsigned long long frames = 0;
@@ -77,8 +78,8 @@ $ ./envelope_first drum.wav
 
 Two blows of a drum, the second one softer. A time says how long the needle takes for 63
 percent of the way; after three such times it is 95 percent there. `level()` is the size
-of a sample, 1 for full scale. The needle is three numbers that you set and two that it
-keeps: a call allocates nothing, throws nothing and never waits. Link
+of a sample, 1 for full scale. The needle is a few numbers: a call allocates nothing,
+throws nothing and never waits. Link
 `vtr::signal-envelope`, and `vtr::wav` for the file.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
