@@ -23,6 +23,7 @@
 #include <vector>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/error.hpp>
+#include <vtr/x509/system_trust.hpp>
 
 namespace vtr::x509 {
 
@@ -53,11 +54,26 @@ public:
   [[nodiscard]] std::size_t left_out() const noexcept { return left_out_; }
   void leave_one_out() noexcept { ++left_out_; }
 
+  // Whether the system that this list came from refuses `cert` whoever signed it: ask about
+  // each certificate that a server sends, as x509_crypto::verify_chain_for and tls::connect do
+  // when they are given the list. False for a list that came from no system.
+  [[nodiscard]] bool distrusts(const certificate& cert) const noexcept {
+    return system() != nullptr && system()->distrusts(cert);
+  }
+  // What `distrusts` asks: null for a list that came from no system. It goes with the list.
+  [[nodiscard]] const system_trust* system() const noexcept { return system_.get(); }
+  // For `system_anchors`: takes what a std::unique_ptr owns.
+  template <class Unique>
+  void keep(Unique system) noexcept {
+    system_ = system_trust_owner(system.release());
+  }
+
 private:
   std::vector<std::vector<std::byte>> owned_; // each stays where it is when this one grows
   std::vector<certificate> parsed_;
   std::vector<bytes> encoded_;
   std::size_t left_out_ = 0;
+  system_trust_owner system_; // empty but for a list of a system that has one
 };
 
 // Why a text gives no certificates.

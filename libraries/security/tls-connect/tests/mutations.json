@@ -9,8 +9,8 @@
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
-  "from": "      why_ = word_for(checks_.last_error());",
-  "to": "      (void)word_for(checks_.last_error());",
+  "from": "    why_ = word_for(why);",
+  "to": "    (void)word_for(why);",
   "test": "tls_connect_test",
   "filter": "a certificate out of its dates",
   "why": "why a certificate was refused is forgotten"

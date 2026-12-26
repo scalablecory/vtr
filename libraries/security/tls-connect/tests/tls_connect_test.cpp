@@ -3,6 +3,7 @@
 #include "fixture.hpp"
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/run.hpp>
@@ -261,6 +262,56 @@ TEST_CASE("tls connect: a certificate from nobody that is trusted") {
     CHECK_EQ(by_system, nobody);
   else
     CHECK(by_system.contains("authorities"));
+}
+
+TEST_CASE(
+    "tls connect: a certificate that the system distrusts, in the option and in the network") {
+  struct system : x509::system_trust {
+    bool refuses;
+    explicit system(bool r) : refuses(r) {}
+    [[nodiscard]] bool distrusts(const x509::certificate& cert) const noexcept override {
+      return refuses && !cert.is_ca; // the server's own
+    }
+  };
+  static const auto list_of = [](const credentials& theirs, bool refuses) {
+    x509::certificate_list list;
+    REQUIRE(list.add(theirs.authorities()[0].der).has_value());
+    list.keep(std::make_unique<system>(refuses));
+    return list;
+  };
+  constexpr std::string_view refused = "authentication_failure: its certificate, or one that "
+                                       "vouches for it, is on this system's list of those not "
+                                       "to trust";
+  for (const bool refuses : {false, true}) {
+    meeting one;
+    const auto list = list_of(one.theirs, refuses);
+    auto options = one.theirs.options();
+    options.authorities = list;
+    CHECK_EQ(one.greeting(options), refuses ? refused : "hello\n");
+    CHECK_EQ(one.saw.refused, refuses);
+
+    // The same list as a network gives it, without the option.
+    struct knowing : net::system_network {
+      const credentials* theirs = nullptr;
+      bool refuses = false;
+      x509::certificate_list authorities() const { return list_of(*theirs, refuses); }
+    };
+    static_assert(tls::knows_authorities<knowing>);
+    options.authorities = {};
+    const auto hello = [](knowing& net, made_up_names& names, std::uint16_t port,
+                          tls::connect_options with) -> task<std::string> {
+      co_return co_await greet(co_await tls::connect(net, names, "server.test", port, with));
+    };
+    const meeting::act client = [&](auto& net, auto& names, std::uint16_t port) {
+      return hello(static_cast<knowing&>(net), names, port, options);
+    };
+    const std::string end = net::run_on<knowing>([&](knowing& net) {
+      net.theirs = &one.theirs;
+      net.refuses = refuses;
+      return meeting::both(net, one, client);
+    });
+    CHECK_EQ(end, refuses ? refused : "hello\n");
+  }
 }
 
 TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {

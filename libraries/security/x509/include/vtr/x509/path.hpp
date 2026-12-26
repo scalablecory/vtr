@@ -26,6 +26,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -61,6 +62,13 @@ struct verified_path {
   std::array<std::uint8_t, N> peer_index{}; // the path, leaf (index 0) first
   std::size_t anchor = 0;                   // index of the anchor in the store
 };
+
+// A signature_verifier that also knows certificates which are refused whoever signed them.
+template <class V>
+concept distrusting_verifier =
+    signature_verifier<V> && requires(V& verifier, const certificate& cert) {
+      { verifier.distrusts(cert) } -> std::same_as<bool>;
+    };
 
 namespace detail {
 
@@ -109,6 +117,11 @@ struct search_input {
 // (unknown_issuer when no issuer was found at all). With an error, `*out_failed_at` is the
 // number of the peer's certificate that it is about, from 0, or peer_chain.size() when it is
 // about an anchor.
+//
+// A `verifier` that is a distrusting_verifier is asked about each certificate of the peer. A
+// path holds none that it distrusts, and another path is taken when there is one. When there
+// is none, `distrusted` names the lowest such certificate in the way. The anchors are the
+// caller's to choose: it is not asked about them.
 template <std::size_t MaxPeerCerts = 8, signature_verifier V>
 [[nodiscard]] result<verified_path<MaxPeerCerts>>
 verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anchors,
@@ -123,6 +136,7 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
     return std::unexpected(error::too_many_certificates);
   std::array<certificate, MaxPeerCerts> certs;
   std::array<bool, MaxPeerCerts> usable{};
+  [[maybe_unused]] std::array<bool, MaxPeerCerts> distrusted{};
   for (std::size_t i = 0; i < peer_chain.size(); ++i) {
     auto c = parse(peer_chain[i], options.limits);
     if (!c) {
@@ -132,6 +146,12 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
     }
     certs[i] = *c;
     usable[i] = true;
+    if constexpr (distrusting_verifier<V>) {
+      distrusted[i] = verifier.distrusts(certs[i]);
+      if (distrusted[0])
+        return std::unexpected(error::distrusted);
+      usable[i] = !distrusted[i];
+    }
   }
   verified_path<MaxPeerCerts> out;
   const detail::search_input in{
@@ -145,6 +165,22 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
   if (auto r = detail::verify(in, out.peer_index, out.length, out.anchor); !r) {
     if (out_failed_at != nullptr)
       *out_failed_at = out.length;
+    if constexpr (distrusting_verifier<V>) {
+      // Was that because of one that is distrusted? Then there is a path with it.
+      bool any = false;
+      for (std::size_t i = 1; i < peer_chain.size(); ++i) {
+        any = any || distrusted[i];
+        usable[i] = usable[i] || distrusted[i];
+      }
+      if (any && detail::verify(in, out.peer_index, out.length, out.anchor)) {
+        std::size_t at = 0;
+        while (!distrusted[out.peer_index[at]])
+          ++at;
+        if (out_failed_at != nullptr)
+          *out_failed_at = out.peer_index[at];
+        return std::unexpected(error::distrusted);
+      }
+    }
     return std::unexpected(r.error());
   }
   return out;

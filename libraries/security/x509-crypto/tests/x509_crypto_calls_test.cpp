@@ -6,6 +6,7 @@
 #include <chrono>
 #include <concepts>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -123,6 +124,33 @@ TEST_CASE("verify_chain_for without an algorithm refuses what needs it") {
   using namespace x509_crypto::algorithms;
   CHECK_EQ(judge<ecdsa_p256>("example.com", {"leaf", "ica"}), "ok");
   CHECK_EQ(judge<ed25519 | rsa_pss>("example.com", {"leaf", "ica"}), "bad_signature 0");
+}
+
+TEST_CASE("verify_chain_for with a whole list refuses what its system distrusts") {
+  struct system : x509::system_trust {
+    x509::bytes refused;
+    explicit system(const char* name) : refused(der_of(name)) {}
+    [[nodiscard]] bool distrusts(const x509::certificate& cert) const noexcept override {
+      return x509::der::equal(cert.der, refused);
+    }
+  };
+  const auto with = [](const char* refused) {
+    x509::certificate_list trusted;
+    REQUIRE(trusted.add(der_of("root")).has_value());
+    if (refused != nullptr)
+      trusted.keep(std::make_unique<system>(refused));
+    const x509::bytes sent[] = {der_of("leaf"), der_of("ica")};
+    const auto answer = verify_chain_for("example.com", sent, trusted, june);
+    // The certificates alone do not say it.
+    CHECK(verify_chain_for("example.com", sent, trusted.certificates(), june).has_value());
+    return answer ? "ok"
+                  : std::string(to_string(answer.error().why)) + " " +
+                        std::to_string(answer.error().at);
+  };
+  CHECK_EQ(with(nullptr), "ok");
+  CHECK_EQ(with("root384"), "ok");
+  CHECK_EQ(with("leaf"), "distrusted 0");
+  CHECK_EQ(with("ica"), "distrusted 1");
 }
 
 TEST_CASE("a time in milliseconds or of another clock is none at which to judge") {

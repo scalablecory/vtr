@@ -31,6 +31,7 @@
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/secure_stream.hpp>
 #include <vtr/x509/certificate.hpp>
+#include <vtr/x509/system_trust.hpp>
 
 namespace vtr::tls {
 
@@ -41,21 +42,20 @@ concept owned_certificates = requires(const List& list) {
 };
 
 // Whom to believe, as an option: the certificates of a list or of a span, which live until the
-// call has ended. Without any, those that the network's system trusts.
+// call has ended. Without any, those that the network's system trusts. Of a system's list that
+// the program keeps, give the list: its span no longer knows whom the system distrusts.
 class trust {
 public:
   trust() noexcept = default;
   template <owned_certificates List>
-  trust(const List& list) noexcept : given_(list.certificates()) {}
+  trust(const List& list) noexcept : given_(list) {}
   template <owned_certificates List>
   trust(const List&& list) = delete; // it would be gone before the server answers
   trust(std::span<const x509::certificate> list) noexcept : given_(list) {}
-  [[nodiscard]] const std::optional<std::span<const x509::certificate>>& given() const noexcept {
-    return given_;
-  }
+  [[nodiscard]] const std::optional<x509::trusted_view>& given() const noexcept { return given_; }
 
 private:
-  std::optional<std::span<const x509::certificate>> given_;
+  std::optional<x509::trusted_view> given_;
 };
 
 // The time of day, as an option: any object with `unix_ms()`, which lives until the call has
