@@ -16,9 +16,12 @@ What each test checks; the README's Verification is the summary.
   change; CONTINUATION in and out; the abuse limits (resets the peer's frames make a
   server send spending the reset budget its own resets spend, CVE-2025-8671, beside
   streams answered, refused and a client's resets that spend none); GOAWAY in both roles;
-  40 malformed requests (`:path` "*" without OPTIONS, userinfo in `:authority`, empty and
+  48 malformed requests (`:path` "*" without OPTIONS, userinfo in `:authority`, empty and
   colon names, CR, NUL and surrounding whitespace in values, controls, SP and high octets
-  in pseudo fields, differing Content-Length) with their accepted twins, a trailer with a
+  in pseudo fields, differing Content-Length, a `:scheme` or `:authority` outside RFC
+  3986's syntax, a TE other than "trailers") with their accepted twins (TE's "trailers" in
+  any case, a scheme with each character a scheme may have, an IP literal and every
+  sub-delim in an authority), a percent cut off by an authority's end, a trailer with a
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.

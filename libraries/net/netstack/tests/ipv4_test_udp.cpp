@@ -416,6 +416,50 @@ TEST_CASE("netstack-ipv4: overlapping fragments discard the datagram") {
   CHECK_EQ(reasm.available(), 2u); // its buffer is free at once, not at the timeout
 }
 
+TEST_CASE("netstack-ipv4: the rest of an overlapped datagram is dropped until the reassembly "
+          "timeout") {
+  fixed_buffer_pool<4096, 2> reasm; // outlives the stack
+  sim_network n(12);
+  auto& host = n.add_host(2);
+  host.net.enable_reassembly(reasm);
+  auto sock = host.net.udp_bind(5000);
+  const io::mac_address mac = host.port.mac();
+  const net::stack& st = host.net;
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(mac, addr(2)));
+  const auto dgram = udp_datagram(addr(2), 5000, 2000, 2);
+  const std::span<const std::byte> d(dgram);
+  REQUIRE(d.size() > 1008u);
+  auto evil = dgram;
+  evil[1000] = std::byte{0xee};
+  const auto whole = [&] { // fragment zero, then the rest: a datagram by itself
+    peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, d.first(1008), 8, 0, true));
+    peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, d.subspan(1008), 8, 126, false));
+  };
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, d.first(1008), 8, 0, true));
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, std::span(evil).subspan(1000), 8, 125, false));
+  advance(n, milliseconds(10));
+  REQUIRE(st.stats().reassembly_overlaps == 1u);
+  const auto dropped = st.stats().fragments_dropped;
+  // Another datagram starts meanwhile: it takes a free slot, not the discarded key's.
+  peer.send(ipv4_frame(mac, addr(2), ip::proto::udp, d.first(1008), 9, 0, true));
+  whole(); // RFC 5722's policy (decision 0022): the key is kept as discarded
+  advance(n, milliseconds(10));
+  CHECK_EQ(st.stats().reassembled, 0u);
+  CHECK_EQ(st.stats().fragments_dropped, dropped + 2);
+  CHECK_EQ(reasm.available(), 1u); // the other's; a discarded key holds no buffer
+  advance(n, seconds(31));         // its deadline: the key ends silently; the other times out
+  CHECK_EQ(st.stats().reassembly_timeouts, 1u);
+  CHECK_EQ(peer.count(ethernet::type_ipv4, ip::proto::icmp, ip::icmp::time_exceeded), 1u);
+  CHECK_EQ(reasm.available(), 2u);
+  whole(); // the identification is free again
+  advance(n, milliseconds(10));
+  CHECK_EQ(st.stats().reassembled, 1u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
 TEST_CASE("netstack-ipv4: a reassembly timeout sends time exceeded only if fragment zero came") {
   fixed_buffer_pool<4096, 2> reasm; // outlives the stack
   sim_network n(12);

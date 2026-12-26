@@ -18,7 +18,7 @@ Footprint gate: `hello_web_footprint_ntp`, `hello_web_footprint_stability`, `hel
 
 | Host | Include dir | Preset | What it wires |
 |---|---|---|---|
-| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (the resolvers' first-round wait, web::ntp's and the fetcher's, 10 to 60000; default dns::config's 2 s); `--h3-connections N` (web::h3's QUIC connections at once, 1 to 4096; default the option's); SIGINT and SIGTERM stop it; RLIMIT_NOFILE raised to its hard limit, and exit 2 when that cannot hold the connection limit, two listeners and 64 more; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
+| linux | `linux/include`, `linux/src/main.cpp` | linux-gcc, linux-clang (and the sanitizer presets) | io_uring kernel sockets; `--port N` (default 8080); `--interface IF` (mDNS's; default: the default route's); `--arena-page BYTES` (the request arenas' page size; default 4096); `--dns-timeout-ms MS` (the resolvers' first-round wait, web::ntp's and the fetcher's, 10 to 60000; default dns::config's 2 s); `--h3-connections N` (web::h3's QUIC connections at once, 1 to 4096; default the option's); SIGINT and SIGTERM stop it; RLIMIT_NOFILE raised to its hard limit, and exit 2 when that cannot hold the connection limit, two listeners, each listener's multishot accept queue (the connection limit and one more) and 64 more; the resolver's servers from `/etc/resolv.conf`; seeds from getrandom(2); the realtime clock as the router's wall clock (Date) |
 | uefi | `uefi/include`, `uefi/src/host.cpp`, `uefi/src/virtio_nic.cpp` | kvm-x86_64, qemu-aarch64 | entropy (RDSEED/RDRAND, RNDR), the NIC on PCI with MSI-X (virtio-net for `run`; a service set may name an Intel NIC), the native stack, DHCP, port 80, the console's boot timing and ready line; the resolver follows the lease's DNS server. An image with more services than a route table runs them on the same machine (`run_services`, below) |
 | sim | `sim/include` | hosted presets (the `NAME_sim` library) | the native stack of a simulated host a twin test gives through `sim_host::environment`; `run` starts serving and returns |
 
@@ -608,9 +608,10 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`,
   `--dns-timeout-ms`, `--h3-connections`), the descriptor limit (`reserve_descriptors`:
   RLIMIT_NOFILE's soft limit raised to its hard one, and a connection limit it cannot hold
-  refused, exit 2; connections queued by a multishot listener besides those served can
-  still reach EMFILE, which ends the request and waits for a descriptor's close before
-  rearming it), the signals, getrandom(2), the realtime clock, `/etc/resolv.conf`.
+  refused, exit 2; the count, `descriptors_needed` in `linux/include/vtr/web/app.hpp`,
+  includes each served listener's multishot accept queue, so the connections it queues
+  besides those served do not reach EMFILE either), the signals, getrandom(2), the
+  realtime clock, `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on `route_nic`.
 - `uefi/include/vtr/web_host/route_nic.hpp`: `route_nic`, the NIC `run` serves on:
   virtio-net (an image that finds its NIC at boot has its own file of this name).

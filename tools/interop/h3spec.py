@@ -152,6 +152,8 @@ def self_signed(work):
 def start(target, binary, work):
     """Starts the server: (process, port)."""
     if target == 'quic-hq':
+        # Its default slots and its records of closed connections hold every case's
+        # connection at once (server_slots in libraries/net/quic/examples/hq.cpp).
         chain, key = self_signed(work)
         p = subprocess.Popen([binary, 'serve', '--chain', chain, '--key-file', key,
                               '--connections', '100000'],

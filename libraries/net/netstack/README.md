@@ -202,9 +202,11 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
 - `tcp_connect`, `tcp6_connect`: throw `invalid_argument` for a broadcast, multicast or
   port-0 destination, and (`address_unavailable`, `unsupported`) with no source address
   or no IPv6; `connection_failure` for a refusal (`connection_refused`), a timeout
-  (`timed_out`), a stack without an address (`network_unreachable`) or an ICMP hard
-  error. A destination with no next hop, and one whose address resolution fails, end
-  only in `timed_out` (Known hazards). `canceled` and `no_buffer_space` (every connection
+  (`timed_out`, or the soft error heard meanwhile: `host_unreachable` when the address
+  resolution failed, or an ICMP net or host unreachable), a stack without an address or
+  a destination with no next hop (`network_unreachable`, at once, before a SYN) or an
+  ICMP hard error. A soft error does not end a connect before its timeout (RFC 9293
+  MUST-56; Known hazards). `canceled` and `no_buffer_space` (every connection
   slot busy, no buffer for its connection, or no free local port: answered at once) stay
   values.
 - `accept`: the values are `io::is_accept_outcome`'s (`closed` for a closed listener,
@@ -239,7 +241,9 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   broadcast, sending nothing.
 - `ping`: a value always (`io::completion<echo_reply>`): `unsupported`,
   `address_unavailable`, `network_unreachable`, `message_too_long` and `no_buffer_space`
-  before sending; no reply ends only with the token (`canceled`).
+  before sending; `host_unreachable` (or `network_unreachable`) when the address
+  resolution fails or an ICMP error quoting the request arrives; else no reply ends only
+  with the token (`canceled`).
 
 Callers not yet converted (http, dhcp, dhcp6, dns, mdns, ntp, the compositions, until
 13j's E9) use `vtr/net/legacy.hpp`: `net::legacy::tcp_stream`, `net::legacy::udp_socket`
@@ -491,7 +495,9 @@ families (an IPv4 address as is or mapped: ICMP; an IPv6 one: ICMPv6) sends a re
 the caller's identifier, sequence and data and waits for the reply with the same
 identifier and sequence from the address asked (any member's for a group or broadcast
 address); the reply's data comes back in the lease with its source and the round-trip
-time on the stack's clock. No reply waits for the token (a deadline makes the timeout);
+time on the stack's clock. A failed address resolution, or a received error quoting the
+request (its identifier and sequence, to the address asked), ends it with the error (RFC
+1122 3.2.2.1); else no reply waits for the token (a deadline makes the timeout);
 several pings wait at once; requests past the path MTU go in fragments. The waiters are a
 list linked through the awaiters from one pointer in the stack (8 bytes, null when nothing
 waits), and the reply input is reached through a waiting awaiter, so a composition that
@@ -618,15 +624,17 @@ DHCPv6 is the `dhcp6` library, attached through `net::dhcp6_host_adapter`.
 - **ARP is unauthenticated.** Any host on the link can answer for an address and take
   its traffic, as with every IPv4 stack; the stack defends its own address (RFC 5227
   2.4) but cannot tell a forged reply for a neighbour from a real one.
-- **An IPv4 destination nobody can reach takes a connect's whole timeout.** A
-  `tcp_connect` to an address with no next hop (beyond the subnet, with no gateway or
-  route for it) is not refused at once, and an address resolution that fails is reported
-  to nobody: the SYN is retried and the connect throws `timed_out` after 183 s with the
-  default `tcp::config`; a UDP datagram or a ping parked for an address that does not
-  answer is dropped without a word. IPv6 neighbor discovery reports its failure, but to
-  TCP as a soft error: a `tcp6_connect` to an on-link address nobody has also waits its
-  whole timeout, then throws `host_unreachable`. Shown by `examples/netstack_trouble.cpp`;
-  open in phase 12g.
+- **A connect to an on-link address nobody has waits its whole timeout, as RFC 9293
+  requires.** A failed address resolution (ARP or neighbor discovery) reaches TCP as a
+  soft error, on which RFC 9293 MUST-56 forbids it to abort (RFC 4861 7.2.2 makes IPv6's
+  failure an ICMPv6 address unreachable; IPv4's is treated alike): the SYN is retried, and
+  the connect throws the soft error it heard, `host_unreachable`, after 183 s with the
+  default `tcp::config`, for IPv4 and IPv6 alike. This is the standard's rule, not a
+  fault; Linux aborts a connect at the first soft error in SYN-SENT, which RFC 5461 4.1
+  records as a violation of RFC 1122 4.2.3.9. A program that wants its answer sooner gives
+  a connect a deadline of its own. Tests: `netstack_test` "connecting to an address nobody
+  has throws host_unreachable after its retries"; shown by
+  `examples/netstack_trouble.cpp`.
 - **Neighbor discovery is unauthenticated** (no SEND, RFC 3971), as ARP: a host on the
   link can answer for an address, advertise itself as a router, redirect, or answer every
   DAD solicitation so each identifier the host tries is a duplicate (after three retries
@@ -635,10 +643,6 @@ DHCPv6 is the `dhcp6` library, attached through `net::dhcp6_host_adapter`.
   `ipv6_reassembly` slots busy with first fragments of distinct identifications and evict
   every legitimate reassembly before it completes (as IPv4's). More slots
   (`stack_limits::ipv6_reassembly`) raise the cost of the attack, not its possibility.
-- **An IPv4 overlap frees its reassembly slot.** An overlapping fragment discards the
-  datagram, but the slot is freed, not kept as discarded, so later fragments of the same
-  datagram start a new reassembly that may complete (IPv6 keeps the key, RFC 5722). Open
-  in phase 12g.
 - **A full group table delays a join.** A group being left keeps its entry until its
   leave's reports are sent (a few seconds); a join that finds no other entry fails
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
@@ -665,7 +669,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (70 cases), `netstack_orphan_test` (2), `netstack_ipv4_test`,
+- `netstack_test` (71 cases), `netstack_orphan_test` (2), `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment
   (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer,

@@ -186,7 +186,9 @@ On the desired sound:
 > the first Zo's boost sounded better, like it gave the music a real visceral
 > texture. the second Zo, although cleaner, sounded almost sterile.
 
-The owner's second unit is a ZO 2.2 or 2.3; the exact revision is uncertain.
+The preferred unit is the ZO2 2.3 that the owner measured in 2012; the sterile one is the
+ZO3 ("the ZO2 is what was reviewed there. there is a ZO3, however, that was the sterile
+version", 2026-12-25).
 
 On the controls:
 

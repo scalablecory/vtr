@@ -456,7 +456,8 @@ public:
   [[nodiscard]] std::size_t writable(stream_id id) const noexcept;
 
   // Closes with an application error (CONNECTION_CLOSE 0x1d; before the handshake is
-  // confirmed, 0x1c with APPLICATION_ERROR in Initial and Handshake packets, 10.2.3).
+  // confirmed, 0x1c with APPLICATION_ERROR in Initial and Handshake packets, 10.2.3). The
+  // closing period starts at the next send or on_timeout; next_timeout() is due until then.
   void close(std::uint64_t app_code, std::span<const std::byte> reason = {}) noexcept;
   // Client: probes the path through local socket `local` (with a new connection ID) and
   // moves to it once validated (RFC 9000 9.2). False when migration is not allowed now.
@@ -789,6 +790,8 @@ private:
   void fail(transport_error e, std::uint64_t frame_type = 0) noexcept;
   // Enters draining for three PTOs (10.2.2), with the closed event raised.
   void enter_draining(instant now) noexcept;
+  // Closing after close(): its three PTOs start at `now`, the driver's first turn after.
+  void start_closing_period(instant now) noexcept;
   // Closed: wipes every key.
   void finish() noexcept;
   void restart_idle(instant now) noexcept;

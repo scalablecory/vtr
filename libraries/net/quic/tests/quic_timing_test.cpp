@@ -590,3 +590,56 @@ TEST_CASE("quic closing: CONNECTION_CLOSE is repeated at the 1st, 2nd, 4th, 8th 
   CHECK(answered == std::vector<int>({1, 2, 4, 8, 16}));
   CHECK(h.client.state() == conn_state::closing);
 }
+
+TEST_CASE("quic closing: a close after a quiet spell times its closing period from the "
+          "driver's next turn, so its CONNECTION_CLOSE goes (10.2)") {
+  established<> peers;
+  timeline t(peers);
+  auto& h = peers.h;
+  REQUIRE(h.settle(time::milliseconds(100))); // acknowledgements done: nothing due
+  const instant last_event = h.now;
+  h.now += time::seconds(10); // quiet for far longer than three PTOs, within the idle timeout
+  REQUIRE(h.client.next_timeout() > h.now); // only the idle timeout is armed
+  h.client.close(9);
+  // A driver's turn: a timer that is due fires, then what is owed is sent.
+  if (h.client.next_timeout() <= h.now)
+    h.client.on_timeout(h.now);
+  REQUIRE(h.client.state() == conn_state::closing);
+  const std::size_t seen = t.all.size();
+  REQUIRE(h.flush());
+  bool closed = false;
+  for (std::size_t i = seen; i < t.all.size(); ++i)
+    for (const auto& p : t.all[i].packets)
+      closed |= t.all[i].way == dir::to_server && p.has(frame_type::connection_close_app);
+  CHECK(closed);
+  // The period runs from now, three PTOs, not from the last event before the quiet spell.
+  const instant end = h.client.next_timeout();
+  // Three PTOs: the estimator's base and the server's max_ack_delay (its default, 25 ms).
+  const duration pto = h.client.rtt().pto_base() + time::milliseconds(25);
+  CHECK(end - h.now == pto * 3);
+  CHECK(end - last_event > time::seconds(10));
+  h.client.on_timeout(end - time::milliseconds(1));
+  CHECK(h.client.state() == conn_state::closing);
+  h.client.on_timeout(end);
+  CHECK(h.client.state() == conn_state::closed);
+}
+
+TEST_CASE("quic closing: a close's closing period starts at the driver's first turn after it, "
+          "a send or a timer") {
+  for (const bool by_send : {true, false}) {
+    established<> peers;
+    auto& h = peers.h;
+    REQUIRE(h.settle(time::milliseconds(100)));
+    h.now += time::seconds(10);
+    h.client.close(9);
+    CHECK(h.client.next_timeout() <= h.now); // due: the period is not started
+    if (by_send)
+      REQUIRE(h.flush()); // a driver that sends first
+    else
+      h.client.on_timeout(h.now); // one whose timer fires first
+    REQUIRE(h.client.state() == conn_state::closing);
+    const instant end = h.client.next_timeout();
+    CHECK(end > h.now);
+    CHECK(end - h.now < time::seconds(10));
+  }
+}

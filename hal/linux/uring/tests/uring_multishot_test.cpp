@@ -310,6 +310,80 @@ TEST_CASE("uring multishot: the request the kernel ends with no descriptor free 
   CHECK_EQ(WIFEXITED(status) ? WEXITSTATUS(status) : -1, 0);
 }
 
+namespace {
+// In a child: a listener queueing at most `queue` connections, with `spare` descriptor
+// numbers free past the queue's. A first accept takes one connection (and closes it), then
+// `queue` connect with no accept waiting, then one more. The exit status: 0 when the queue
+// filled, the last connection was closed as overflow and the request is still in the
+// kernel; 10 when the kernel ended the request (no descriptor for the last); else a step's.
+int fill_queue_within(std::uint32_t queue, int spare) {
+  const ::pid_t pid = ::fork();
+  if (pid < 0)
+    return -1;
+  if (pid == 0) {
+    ::alarm(5);
+    uring::ring ring;
+    if (!ring.init())
+      vtr::testing::exit_child(2);
+    auto listener = listen_on(ring, queue);
+    int clients[9];
+    if (queue + 2 > std::size(clients))
+      vtr::testing::exit_child(3);
+    for (std::uint32_t i = 0; i < queue + 2; ++i)
+      if ((clients[i] = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) < 0)
+        vtr::testing::exit_child(3);
+    const int next = ::dup(0); // every descriptor below it is the process's own
+    ::close(next);
+    ::rlimit limit{};
+    ::getrlimit(RLIMIT_NOFILE, &limit);
+    limit.rlim_cur = static_cast<::rlim_t>(next) + queue + static_cast<::rlim_t>(spare);
+    if (::setrlimit(RLIMIT_NOFILE, &limit) < 0)
+      vtr::testing::exit_child(3);
+    const ::sockaddr_in at = uring::to_sockaddr(listener.local_endpoint());
+    const auto dial = [&](int c) {
+      return ::connect(c, reinterpret_cast<const ::sockaddr*>(&at), sizeof at) == 0;
+    };
+    accept_seen first;
+    start_detached(accept_one(listener, {}, &first)); // submits the request under the limit
+    if (!dial(clients[0]) || !wait_for(ring, [&] { return first.done; }) ||
+        first.code == io::error::no_descriptors)
+      vtr::testing::exit_child(4);
+    for (std::uint32_t i = 1; i <= queue; ++i)
+      if (!dial(clients[i]))
+        vtr::testing::exit_child(5);
+    if (!wait_for(ring, [&] { return listener.stats()->queued == queue; }))
+      vtr::testing::exit_child(6);
+    if (!dial(clients[queue + 1]))
+      vtr::testing::exit_child(7);
+    if (wait_for(ring, [&] { return listener.stats()->overflow == 1; }))
+      vtr::testing::exit_child(listener.stats()->submissions == 1 ? 0 : 8);
+    // No overflow: the queued connections come first, then the request's end.
+    for (std::uint32_t i = 0; i <= queue; ++i) {
+      accept_seen next_seen;
+      start_detached(accept_one(listener, {}, &next_seen));
+      if (!wait_for(ring, [&] { return next_seen.done; }))
+        vtr::testing::exit_child(9);
+      if (i == queue)
+        vtr::testing::exit_child(next_seen.code == io::error::no_descriptors ? 10 : 11);
+    }
+    vtr::testing::exit_child(12);
+  }
+  int status = 0;
+  if (::waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
+    return -1;
+  return WEXITSTATUS(status);
+}
+} // namespace
+
+TEST_CASE("uring multishot: a queue of `limit` connections needs `limit` descriptors, and one "
+          "more for the connection it closes as overflow, or the kernel ends the request") {
+  // web::app's reserve_descriptors counts each served listener's queue so (its limit, plus
+  // one for the overflow closed at once): with them the request lives on; without the one,
+  // EMFILE ends it.
+  CHECK_EQ(fill_queue_within(4, 1), 0);
+  CHECK_EQ(fill_queue_within(4, 0), 10);
+}
+
 TEST_CASE("uring multishot: a second accept while one waits panics") {
   CHECK(vtr::testing::panics([] {
     uring::ring r;

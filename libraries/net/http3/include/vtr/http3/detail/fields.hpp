@@ -56,7 +56,6 @@ constexpr bool hex(char c) noexcept {
 }
 
 // 4.3.1: a :scheme is RFC 3986 3.1's scheme: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ).
-// http2's copy has no such check.
 inline bool scheme_syntax(std::string_view v) noexcept {
   if (v.empty() || !alpha(v.front()))
     return false;
@@ -68,7 +67,7 @@ inline bool scheme_syntax(std::string_view v) noexcept {
 
 // 4.3.1: an :authority is RFC 3986 3.2's authority: unreserved, percent-encoded octets,
 // sub-delims, ":", "@", "[" and "]" (an IP literal) only; each "%" followed by two hex
-// digits (which the loop then passes as digits and letters). http2's copy has no such check.
+// digits (which the loop then passes as digits and letters).
 inline bool authority_syntax(std::string_view v) noexcept {
   constexpr std::string_view other = "-._~!$&'()*+,;=:@[]";
   for (std::size_t i = 0; i < v.size(); ++i) {

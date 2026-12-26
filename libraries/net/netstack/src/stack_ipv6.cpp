@@ -605,6 +605,14 @@ void stack::on_icmp6_error(const icmp6::error_info& e) noexcept {
       u->has_error = true;
       return;
     }
+  } else if (e.protocol == ip::v6::next::icmp6 && !too_big && echo_waiters_ &&
+             std::to_integer<std::uint8_t>(e.transport[0]) == icmp6::type::echo_request) {
+    // About a ping of ours: it ends with the error, as tcp6's hook names it.
+    const bool no_route =
+        e.type == icmp6::type::dest_unreachable && e.code == icmp6::unreachable::no_route;
+    if (echo_input(e.original_destination, e.transport,
+                   no_route ? io::error::network_unreachable : io::error::host_unreachable))
+      return;
   }
   // Any other packet of ours (an echo reply, a datagram from a closed port, ...): Packet
   // Too Big still lowers the estimate (RFC 8201 4). TCP's are the hook's, which checks the

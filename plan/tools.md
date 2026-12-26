@@ -698,6 +698,10 @@ Done:
 - [ ] **C22.** `check.py gate A,B,C` runs tidy once over the named components' units: six
   gates in a row tidied the same translation units about ten times over (over 15 min).
   (12g async log, 2026-12-24.)
+- [ ] **C23.** `check.py gate NAME --estimate` prints the gate's priced steps before it
+  runs, and the gate tidies only the units changed since its base: netstack's gate spent
+  229 s tidying 135 units for 13 changed, and deps ran four times as commits touched its
+  inputs. (12g defects, 2026-12-25.)
 
 - [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
   current code, without running them. Two entries of `rp2350` proved nothing, one a
@@ -2450,7 +2454,12 @@ Done:
 
 - [ ] **J25.** `tools/qemu/repeat.py TEST -n N -p PRESET`: run a registered test's command N
   times, one line per run and the pass count (hand-written twice in one batch). (12g hwnet,
-  2026-12-24.)
+  2026-12-24.) With `--rev REV`, the same against a clean build of REV, to tell a flake
+  the branch brought from one main had (built by hand for h3spec: 12g defects,
+  2026-12-25).
+- [ ] **J26.** `quic_hq` traces each refusal (its slots' states and the records held):
+  `--trace` samples every 20 ms, too coarse for h3spec's 0.2 s run, and a temporary
+  `fprintf` found the cause. (12g defects, 2026-12-25.)
 
 ## K. README image and screenshots
 
@@ -2760,6 +2769,9 @@ Done:
   takes the link line of an existing CMake target; `rewrap.py` leaves text inside
   backticks alone (it collapsed a quoted double space); `frames.py` lists GCC's
   coroutine frames of a member such as `station::stream`. (12l usage10, 2026-12-25.)
+- [ ] **N27.** A hook refusing a pipe before `&&` in a command that commits (`check |
+  grep && git commit` tests grep's status; a worker did it once against the written
+  rule). Hooks are the owner's to change: ask first. (12g defects, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
@@ -2776,7 +2788,7 @@ Done:
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
   changed between the two is not tested again when its record is stale. The changed stage
-  should take those tests in. `ci.sh inner NAME` gets past it. (The PC's lead, a round that
+  should take those tests in. The tier run in another checkout gets past it. (The PC's lead, a round that
   failed twice with no failing test, 2026-12-25.)
 - [ ] **N91.** `tools/browser/look.py` takes a script to put into the page; `check.py test`
   takes a pattern that names several tests; and the check for words cut off or on each

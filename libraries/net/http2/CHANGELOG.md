@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a received TE's "trailers" is matched in any case, a token (RFC 9110 10.1.4), and
+  a request's `:scheme` and `:authority` are checked against RFC 3986's syntax (3.1, 3.2;
+  RFC 9113 8.3.1), malformed otherwise, as http3's are (`detail/fields.hpp`, mirrored
+  in http3's). Usage guide unchanged: no interface changed.
+
 - Changed: a server's stream error on a stream the peer opened whose response has not
   ended (open, or half closed by the peer) spends `config::reset_budget` as the peer's own
   reset does (MadeYouReset, CVE-2025-8671): a peer that makes us reset its requests is

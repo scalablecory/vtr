@@ -106,11 +106,12 @@ vtr::task<void> udp_to_nobody(office& o) {
        answer.status ? "an answer" : io::to_string(answer.status.error()));
 }
 
-// A ping that nobody answers ends only with its token: here a deadline of a second.
+// A ping to an address nobody has ends when the stack stops asking who has it; one that a
+// host gets but does not answer ends only with its token: here a deadline of ten seconds.
 vtr::task<void> ping_nobody(office& o) {
   const auto began = o.loop.now();
   io::cancel_source late;
-  const exec::executor::deadline limit(o.loop, late, o.loop.now() + vtr::time::seconds(1));
+  const exec::executor::deadline limit(o.loop, late, o.loop.now() + vtr::time::seconds(10));
   const auto reply = co_await o.laptop.ping(o.nobody, 1, 1, o.buffers.try_acquire(), late.token());
   show(o, began, "a ping to an address nobody has",
        reply.status ? "a reply" : io::to_string(reply.status.error()));

@@ -40,7 +40,7 @@ bool check_fields(std::span<http::field> f, std::size_t from, stream_slot& s, bo
     const http::field& x = f[i];
     if (!valid_name(x.name) || !valid_value(x.value) || connection_specific(x.name))
       return false;
-    if (request && x.name == "te" && x.value != "trailers")
+    if (request && x.name == "te" && !equal_any_case(x.value, "trailers")) // a token: any case
       return false;
     if (x.name == "content-length") {
       std::uint64_t v = 0;
@@ -304,7 +304,10 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
   } else if (ev.path == "*" && ev.method != "OPTIONS") {
     return stream_fail(id, error_code::protocol_error); // 8.3.1: "*" is OPTIONS's alone
   }
-  // 8.3.1: no userinfo in :authority for http and https (nor in CONNECT's host and port).
+  // 8.3.1: :scheme and :authority as RFC 3986 writes them (3.1, 3.2); no userinfo in
+  // :authority for http and https (nor in CONNECT's host and port).
+  if ((has_scheme && !scheme_syntax(ev.scheme)) || !authority_syntax(ev.authority))
+    return stream_fail(id, error_code::protocol_error);
   if (ev.authority.find('@') != std::string_view::npos &&
       (ev.method == "CONNECT" || ev.scheme == "http" || ev.scheme == "https"))
     return stream_fail(id, error_code::protocol_error);
