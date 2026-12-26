@@ -348,7 +348,7 @@ Claude's reading:
   - Claude's reading: the notice stays on the first page alone, and the mark in each
     page's header leads to it; the first page has a heading that says what vtr is; on a
     narrow window the hue slider stands before the text that explains it.
-  - What the first page loads before a visitor scrolls: 456 KB, where it was 919; the
+  - What the first page loads before a visitor scrolls: 457 KB, where it was 919; the
     studio's module (524) and Contour's (61) come when their section is near.
   - `website_page_test` is `website_first_test` and `website_hello_test` now.
   - [ ] The owner's remarks on it.

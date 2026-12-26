@@ -49,7 +49,7 @@ will do.
 
 Sizes as the files are, in KB of 1,000 bytes:
 
-- The first page is 456, 415 of them the opening of the recording: the boot and the first
+- The first page is 457, 415 of them the opening of the recording: the boot and the first
   requests, up to the first frame that stands for a second. It starts once it has come;
   until then the recording's last frame stands there (16). Two modules come when a visitor
   is within 200 pixels of their place: the studio's for the slider (524, 107 of its 520 of

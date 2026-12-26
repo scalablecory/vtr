@@ -66,9 +66,10 @@ publishes it, how and when. What a page may load is settled: decision 0238 item 
   one way on. An address that named a part of the first page which is on hello-web's leads
   there.
 - **8. The first page plays the opening of the recording**, cut from it when the site is
-  built (`opening.py`): whole frames, byte for byte, up to the first that stands for a
-  second. A still picture would weigh 16 KB and not show that the machine boots; a second
-  recording would have to be taken and kept beside the first.
+  built (`opening.py`): its frames up to the first that stands for a second, which then
+  stands for three; the pictures are not encoded again. A still picture would weigh 16 KB
+  and not show that the machine boots; a second recording would have to be taken and kept
+  beside the first.
 
 ## Consequences
 
@@ -78,7 +79,7 @@ publishes it, how and when. What a page may load is settled: decision 0238 item 
 - The studio's own page has no way to a site; only the site's copy does, so another shape
   of the two lines where it is put in ends the run until `make_site.py` knows it.
 - The opening is nine tenths of the first page's weight before a visitor scrolls (415 of
-  456 KB), and half of the recording's.
+  457 KB), and half of the recording's.
 - We look again when whole guides are to be pages, which would need a translator of Markdown,
   and when the owner wants the site to follow `main`.
 
