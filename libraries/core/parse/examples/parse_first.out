@@ -1,2 +1,10 @@
+$ (printf 'Hello,\r'; sleep 1; printf '\n..bashrc is back.\r\n.'; sleep 1; printf '\r\n') | ./parse_first
 Hello,
 .bashrc is back.
+$ printf 'Hello,\r\nthe key is' | ./parse_first
+Hello,
+the key is
+(the rest of the mail is missing)
+$ printf 'Hello,\n.\r\n' | ./parse_first
+Hello,
+(a line of it does not end with CR LF)

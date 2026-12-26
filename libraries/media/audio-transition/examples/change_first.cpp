@@ -1,36 +1,66 @@
-// A listener switches from a dark sound to a bright one, in the middle of a note. The
-// change takes a hundredth of a second, and does not click.
-#include <cmath>
+// Plays a song through two sounds by turns, a dark and a bright one, two seconds each, as if
+// somebody pressed a button: change_first song.wav changed.wav
+#include <algorithm>
 #include <cstdio>
+#include <exception>
 #include <span>
-#include <vector>
+#include <stdexcept>
 #include <vtr/audio_transition/switcher.hpp>
 #include <vtr/filter_design/design.hpp>
+#include <vtr/wav/file.hpp>
 
-int main() {
-  const int rate = 48000; // samples a second
-  const auto dark = vtr::filter_design::peaking(rate, 3000, 0.4, -18),
-             bright = vtr::filter_design::peaking(rate, 3000, 0.4, 9);
-  if (!dark || !bright)
+namespace wav = vtr::wav;
+
+int main(int argc, char** argv) try {
+  if (argc != 3) {
+    std::puts("usage: change_first FROM.wav TO.wav");
     return 1;
-
-  vtr::audio_transition::switcher<1, 1> player; // one filter, one channel
-  if (!player.play({*dark}))
-    return 1;
-
-  std::vector<float> note(rate / 2);
-  for (int i = 0; i < std::ssize(note); ++i)
-    note[i] = float(0.2 * std::sin(0.03 * i) + 0.1 * std::sin(0.42 * i));
-
-  for (std::size_t at = 0; at < note.size(); at += 1000) {
-    if (at == 12000) { // the listener presses the button
-      if (!player.play({*bright}))
-        return 1;
-      std::puts("0.25 s: changing");
-    }
-    if (!player.process(std::span(note).subspan(at, 1000)))
-      return 1;
-    if (at == 12000 && !player.changing())
-      std::printf("%.2f s: bright\n", double(at + 1000) / rate);
   }
+  auto song = wav::open(argv[1]);
+  if (!song || song->channels() != 2) {
+    std::printf("%s: %s\n", argv[1], song ? "not in stereo" : describe(song.error()));
+    return 1;
+  }
+  const auto dark = vtr::filter_design::peaking(song->rate(), 3000, 0.4, -18),
+             bright = vtr::filter_design::peaking(song->rate(), 3000, 0.4, 9);
+  if (!dark || !bright) { // below 6000 samples a second there is no such pitch
+    std::printf("%s: %s\n", argv[1], describe((dark ? bright : dark).error()));
+    return 1;
+  }
+
+  vtr::audio_transition::switcher<1, 2> player; // one filter, two channels
+  const auto two_seconds = 2 * 2 * static_cast<std::size_t>(song->rate());
+  std::size_t until_press = 0; // samples
+  int presses = 0;
+  const auto change = [&](std::span<float> block) {
+    while (!block.empty()) {
+      if (until_press == 0) { // somebody presses the button
+        const bool to_dark = presses % 2 == 0;
+        if (const auto done = player.play({to_dark ? *dark : *bright}); !done)
+          throw std::runtime_error(describe(done.error()));
+        std::printf("%d s: %s\n", 2 * presses++, to_dark ? "dark" : "bright");
+        until_press = two_seconds;
+      }
+      const auto now = block.first(std::min(until_press, block.size()));
+      if (const auto done = player.process(now); !done)
+        throw std::runtime_error(describe(done.error().code));
+      until_press -= now.size();
+      block = block.subspan(now.size());
+    }
+  };
+
+  const auto saved = wav::save(argv[2], *song, {.format = song->info().encoding}, change);
+  if (!saved) {
+    std::printf("%s: %s\n", argv[2], describe(saved.error()));
+    return 1;
+  }
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
+  if (saved->cut_off) {
+    std::printf("%s ends too early: this is only its beginning\n", argv[1]);
+    return 1;
+  }
+} catch (const std::exception& e) {
+  std::printf("%s: %s\n", argv[1], e.what());
+  return 1;
 }

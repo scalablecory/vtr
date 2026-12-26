@@ -2,12 +2,12 @@
 // what `parse` still accepts. Takes a .dtb file.
 #include <cstddef>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <print>
 #include <span>
+#include <sstream>
+#include <string>
 #include <string_view>
-#include <vector>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
@@ -42,8 +42,21 @@ void print(std::string_view how, const tally& result) {
 }
 
 int main(int argc, char** argv) {
-  std::ifstream file(argc > 1 ? argv[1] : "", std::ios::binary);
-  std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
+  if (argc != 2) {
+    std::println("usage: devicetree_damaged FILE.dtb");
+    return 1;
+  }
+  const char* name = argv[1];
+  std::ostringstream all;
+  if (!(all << std::ifstream(name, std::ios::binary).rdbuf())) {
+    std::println("{}: cannot be read, or is empty", name);
+    return 1;
+  }
+  std::string bytes = all.str();
+  if (const auto tree = dt::blob::parse(std::as_bytes(std::span(bytes))); !tree) {
+    std::println("{}: {}", name, describe(tree.error())); // it is damaged already
+    return 1;
+  }
 
   // guide: damage
   tally cut;

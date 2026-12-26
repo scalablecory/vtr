@@ -106,8 +106,8 @@ the one that a real caller has over the one that shows a feature.
   another system wrote, on a full one, and with a read that fails once.
 - An example that takes a file never overwrites its input (`std::filesystem::equivalent`,
   before it opens anything), tells what it cut or left out, and returns non-zero when it
-  failed. Before its guide is written, run it with no file, a directory, an empty file, half
-  a file, a missing one, and the same file under both names.
+  failed. Before its guide is written, `tools/usage/careless.py NAME` runs it with no file, a
+  directory, an empty file, half a file, a missing one, and the same file under both names.
 - For each `if (!x)` in code that people will copy, list the errors that reach it: a failed
   read is not a missing file, and a pause meant for one failure may serve all. The same for
   each `(void)` and each result dropped: what does it say when something is wrong?

@@ -11,7 +11,9 @@ foreach(name IN ITEMS contract ownership port doorbell limits)
 endforeach()
 vtr_example(NAME iocp_echo SOURCES examples/iocp_echo.cpp DEPS iocp pools
   OUTPUT examples/iocp_echo.out)
-foreach(name IN ITEMS first limits datagrams threads cost errors)
+vtr_example(NAME iocp_first SOURCES examples/iocp_first.cpp DEPS iocp executor pools
+  OUTPUT examples/iocp_first.out DRIVER examples/iocp_first.py)
+foreach(name IN ITEMS limits datagrams threads cost errors)
   vtr_example(NAME iocp_${name} SOURCES examples/iocp_${name}.cpp
     DEPS iocp executor pools OUTPUT examples/iocp_${name}.out)
 endforeach()

@@ -1,3 +1,4 @@
+$ ./uri_first < links.txt
 https://www.mybank.example@login.example/account goes to login.example
 http://[2001:db8::7]:8080/status goes to [2001:db8::7]
 /news/today.html names no server

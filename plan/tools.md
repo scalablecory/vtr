@@ -2828,11 +2828,19 @@ Done:
 - [x] **N105.** `check.py test -p windows-clang A,B`: a test that only another preset has
   is skipped and named when others of the list exist; the option `--skip-missing` is gone.
   (From the same self-review as N104; B61, tools batch 15, 2026-12-26.)
-- [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
+- [x] **N104.** Runs an example carelessly, `tools/usage/careless.py NAME`: one that takes file
   names with none, a directory, an empty file, half a file, a missing one, and one file
-  under both names; a line for each with status, signal, and whether the input changed. When
-  the next batch of such examples comes. (From the self-review of 12l's first programs,
-  2026-12-26.)
+  under both names; a line for each with status, signal, and whether the input changed.
+  Good input comes from the example's own test. (From the self-review of 12l's first
+  programs, 2026-12-26.) Over the tree it found 8 examples that a directory ends with an
+  exception, and 6 that succeed or say nothing when a file is missing or wrong; repaired
+  but for the next line. A command line that does not succeed again in the trial's
+  directory is `untested`, not `ok`.
+  - [ ] Files that an example finds without being told their names (`crypto_backup`'s key
+        and its box) and what a driver writes into a pipe (`parse_first`) are not tried.
+  - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`), `x509_first`,
+        `x509_crypto_document` end with an uncaught exception for a directory, and
+        `uring_disk` returns 0 after `failed: I/O failure`.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
   are checked to exist, by `tools/usage/usage.py check`, which `commit_checks.py` runs
   after a change of that file. (From the self-review of the root README, 2026-12-26; tools
