@@ -1215,7 +1215,10 @@ TEST_CASE("web errors: source_lines off shows no source line, in HTML or as text
   web::router<api, sleeper, placed_page_t> r(f.sleep, page);
   for (const std::string_view accept : {"text/html", "text/plain"}) {
     std::string replies[3];
-    for (std::size_t i = 0; i < 3; ++i) { // one call site, so that the traces are the same
+    // One call site, so that the traces are the same; `volatile`, or the compiler unrolls the
+    // loop into three.
+    const volatile std::size_t rounds = 3;
+    for (std::size_t i = 0; i < rounds; ++i) {
       page.source_lines = i != 1;
       REQUIRE(f.run(exchange(f, r, get("/raise", accept), &replies[i])));
     }
@@ -1227,7 +1230,7 @@ TEST_CASE("web errors: source_lines off shows no source line, in HTML or as text
     CHECK(!has(without, "<code>"));
     CHECK_EQ(count_of(without, ".cpp:12"), count_of(with, ".cpp:12"));
     CHECK_EQ(count_of(without, "\n  #"), count_of(with, "\n  #"));
-    CHECK(again == with);
+    CHECK_EQ(again, with);
   }
 }
 
