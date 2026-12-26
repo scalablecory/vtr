@@ -109,7 +109,7 @@ struct server {
 
 // Takes every trace that has a frame out of `page`, and returns how many there were.
 int take_traces(std::string& page) {
-  constexpr std::string_view heading = "trace (the throw first):\n  #0 0x";
+  constexpr std::string_view heading = "calls, the latest first:\n  #0 0x";
   int taken = 0;
   for (std::size_t at = page.find(heading); at != std::string::npos; at = page.find(heading)) {
     std::size_t end = page.find('\n', at) + 1;
@@ -130,24 +130,25 @@ TEST_CASE("error page on Windows: a nest shows every cause inward, by the applic
   CHECK_EQ(take_traces(page), 3);
   // Without symbols of its own, the page names a type as Microsoft's type_info does.
   const std::string outer = "exception: " + std::string(typeid(request_failed).name()) +
-                            "\nwhat: request failed\ncaused by: ";
-  const std::string middle = "caused by: " + std::string(typeid(load_failed).name()) +
-                             "\nwhat: load <failed>\ncaused by: ";
-  const std::string_view inner = "caused by: vtr::io_failure\ncode: I/O failure\n"
-                                 "what: I/O failure\n";
+                            "\nwhat: request failed\n\n\nthrown while handling this:\n";
+  const std::string middle = "exception: " + std::string(typeid(load_failed).name()) +
+                             "\nwhat: load <failed>\n\n\n"
+                             "thrown while handling this, the root cause:\n";
+  const std::string_view inner = "exception: vtr::io_failure\nwhat: I/O failure\n"
+                                 "code: I/O failure\n";
   const std::size_t first = page.find(outer), second = page.find(middle), third = page.find(inner);
   REQUIRE(first != std::string::npos);
   REQUIRE(second != std::string::npos);
   REQUIRE(third != std::string::npos);
   CHECK(first < second);
   CHECK(second < third);
-  CHECK(!page.contains("(the throw first)"));
-  CHECK(!page.contains("caused by: a type"));
+  CHECK(!page.contains("the latest first"));
+  CHECK(!page.contains("handling a type"));
 }
 
 TEST_CASE("error page on Windows: a cause that is no std::exception is said to be one") {
   server s;
   const std::string reply = s.get("/number");
   CHECK(reply.contains("what: load <failed>\n"));
-  CHECK(reply.contains("caused by: a type not derived from std::exception\n"));
+  CHECK(reply.contains("thrown while handling a type not derived from std::exception\n"));
 }
