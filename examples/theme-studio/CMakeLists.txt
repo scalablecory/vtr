@@ -8,9 +8,11 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   vtr_wasm_module(NAME theme_studio SOURCES studio/page.cpp studio/page_field.cpp studio/outline.cpp
       ${studio_sources}
     DEPS wasm theme color fmath charconv)
-  # The page as a server needs it: these files and no other.
+  # The page as a server needs it: these files and no other. Its letters, buttons and header are
+  # those of the website's pages, from their own sheet.
   set(site ${CMAKE_CURRENT_BINARY_DIR}/site)
-  set(files page/index.html page/studio.css page/studio.js page/preview.js)
+  set(page page/index.html ../website/page/site.css page/studio.css page/studio.js page/preview.js)
+  set(files ${page})
   list(TRANSFORM files PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
   add_custom_target(theme_studio_site ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${site}
@@ -18,14 +20,17 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
       ${VTR_ROOT}/hal/wasm/page/module.js $<TARGET_FILE:theme_studio> ${site}
     DEPENDS theme_studio)
   vtr_browser_test(NAME theme_studio_page_test PAGE tests/page_test.html MODULES theme_studio
-    FILES page/index.html page/studio.css page/studio.js page/preview.js
+    FILES ${page}
     EXPECT tests/page_test.txt SCREEN srgb RUNNER)
   vtr_browser_test(NAME theme_studio_screen_test PAGE tests/screen_test.html MODULES theme_studio
-    FILES page/index.html page/studio.css page/studio.js page/preview.js
+    FILES ${page}
     EXPECT tests/screen_test.txt SCREEN p3 RUNNER)
   vtr_browser_test(NAME theme_studio_keys_test PAGE tests/keys_test.html MODULES theme_studio
-    FILES page/index.html page/studio.css page/studio.js page/preview.js
+    FILES ${page}
     EXPECT tests/keys_test.txt SCREEN srgb RUNNER)
+  vtr_browser_test(NAME theme_studio_steady_test PAGE tests/steady_test.html MODULES theme_studio
+    FILES ${page}
+    EXPECT tests/steady_test.txt SCREEN srgb RUNNER)
   return()
 endif()
 

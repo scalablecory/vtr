@@ -286,10 +286,10 @@ Claude's reading, the protocol both leads follow:
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
   `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
-  page of Contour too; what stays is the open items, and **now** a new look of the studio,
-  which the owner asked for on 2026-12-26, with a third color in `libraries/media/theme`
-  (a theme that does not ask for it stays the same to the bit). It reads and never changes your
-  guides, hello-web's source and the README. The next free decision number is 0260.
+  page of Contour too, and the studio's new look with a third color in
+  `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
+  stays is the open items. It reads and never changes your guides, hello-web's source and
+  the README. The PC's next free decision number is 0264.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

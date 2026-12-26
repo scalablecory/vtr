@@ -3,28 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Make a color theme by eye, and take it with you as C++ for vtr::theme.">
 <title>Theme studio</title>
+<link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="studio.css">
 <script type="module" src="studio.js"></script>
 </head>
 <body>
-<main id="studio" hidden>
-<header>
-  <h1>Theme studio</h1>
-  <button type="button" class="how" id="how" popovertarget="guide" aria-haspopup="dialog">How this works</button>
-  <p>Drag to your color. The rest of the theme follows, in light and in dark.</p>
-  <button type="button" class="quiet" id="undo" aria-keyshortcuts="Control+Z">Undo</button>
-  <button type="button" class="quiet" id="redo" aria-keyshortcuts="Control+Shift+Z">Redo</button>
-  <label class="page-look">This page is <select id="page-look">
-    <option value="auto">as your system</option><option value="0">light</option><option value="1">dark</option>
-  </select></label>
+<header class="top small">
+  <div class="opening">
+    <h1>Theme studio</h1>
+    <p>Drag to a color, and the rest of the theme follows.
+      <button type="button" class="how" id="how" popovertarget="guide" aria-haspopup="dialog">How this works</button></p>
+    <div class="acts">
+      <button type="button" class="quiet" id="undo" aria-keyshortcuts="Control+Z">Undo</button>
+      <button type="button" class="quiet" id="redo" aria-keyshortcuts="Control+Shift+Z">Redo</button>
+      <label class="page-look">This page is <select id="page-look">
+        <option value="auto">as your system</option><option value="0">light</option><option value="1">dark</option>
+      </select></label>
+    </div>
+  </div>
 </header>
-<p class="notice" id="notice" role="status" hidden></p>
-
+<main id="studio" hidden>
 <div class="work">
+<div class="side" id="color-side">
 <section class="picker" aria-label="Color">
   <div class="mover" id="mover">
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
@@ -48,35 +52,36 @@
   </div>
   </div>
   <div class="recipe">
-    <fieldset class="harmonies" id="harmony"><legend>Second color</legend>
-      <label><input type="radio" name="harmony" value="0"><i></i><span>Neighbor</span></label>
-      <label><input type="radio" name="harmony" value="1"><i></i><span>Triad</span></label>
-      <label><input type="radio" name="harmony" value="2"><i></i><span>Split</span></label>
-      <label><input type="radio" name="harmony" value="3"><i></i><span>Opposite</span></label>
-      <label><input type="radio" name="harmony" value="4"><i></i><span>My own</span></label>
-    </fieldset>
+    <fieldset class="switch harmonies" id="harmony"><legend>Goes with it</legend><p class="about" id="about-harmony"></p><div class="positions">
+      <label><input type="radio" name="harmony" value="0"><b class="partners"><i></i><i></i></b><span>Neighbor</span></label>
+      <label><input type="radio" name="harmony" value="1"><b class="partners"><i></i><i></i></b><span>Triad</span></label>
+      <label><input type="radio" name="harmony" value="2"><b class="partners"><i></i><i></i></b><span>Split</span></label>
+      <label><input type="radio" name="harmony" value="3"><b class="partners"><i></i><i></i></b><span>Opposite</span></label>
+      <label><input type="radio" name="harmony" value="4"><b class="partners"><i></i><i></i></b><span>My own</span></label>
+    </div></fieldset>
     <div class="reach">
-    <fieldset class="choice" id="contrast"><legend>Contrast</legend>
+    <fieldset class="switch choice" id="contrast"><legend>Contrast</legend><div class="positions">
       <label><input type="radio" name="contrast" value="0"><span>Standard</span></label>
       <label><input type="radio" name="contrast" value="1"><span>High</span></label>
-    </fieldset>
+    </div></fieldset>
     <label class="range">Colors up to <select id="range"><option value="0">sRGB</option><option value="1">P3</option><option value="2">Rec. 2020</option></select></label>
     </div>
     <p class="proof"><i aria-hidden="true"></i> Your screen has P3 when you see a square in this one.</p>
-    <p class="about" id="about-harmony"></p>
   </div>
 </section>
+<section class="notes" id="verdict" aria-labelledby="notes-title">
+  <h2 id="notes-title"></h2>
+  <ul id="notes"></ul>
+</section>
+</div>
 
+<div class="side" id="use-side">
 <section class="previews" aria-label="The theme in use">
   <div class="bar">
     <div class="tabs" id="views" role="tablist" aria-label="What to look at">
       <button type="button" role="tab" id="tab-form" aria-controls="shown" data-view="form">A form</button>
       <button type="button" role="tab" id="tab-reading" aria-controls="shown" data-view="reading">A page to read</button>
       <button type="button" role="tab" id="tab-chart" aria-controls="shown" data-view="chart">A chart</button>
-    </div>
-    <div class="series" id="series" hidden>
-      <label>Colors <select id="members"></select></label>
-      <button type="button" class="quiet" id="chart-in">Add them to the theme</button>
     </div>
     <label class="eyes" id="as-on-row" hidden>Shown as on <select id="as-on">
       <option value="2">this screen</option><option value="1">P3 screens</option><option value="0">sRGB screens</option>
@@ -88,18 +93,21 @@
   <div class="role-row" id="role-row">
     <p class="hint" id="hint">Click any part below to give it a color of its own.</p>
     <div class="shades of-role" id="shades" role="group" aria-label="Colors of this part"></div>
-    <fieldset class="choice of-role" id="where"><legend class="unseen">Change it in</legend>
+    <fieldset class="switch choice of-role" id="where"><legend class="unseen">Change it in</legend><div class="positions">
       <label><input type="radio" name="where" value="0"><span>Light</span></label>
       <label><input type="radio" name="where" value="1"><span>Dark</span></label>
       <label><input type="radio" name="where" value="2"><span>Both</span></label>
-    </fieldset>
+    </div></fieldset>
     <button type="button" class="quiet of-role" id="take-back">Take back</button>
-    <button type="button" class="main of-role" id="part-done">Done</button>
+    <button type="button" class="go of-role" id="part-done">Done</button>
   </div>
   <div class="pair" id="shown" role="tabpanel"></div>
+  <div class="series away" id="series">
+    <label>Colors of the chart <select id="members"></select></label>
+    <button type="button" class="quiet" id="chart-in">Add them to the theme</button>
+  </div>
 </section>
 
-<aside>
   <section class="code" aria-label="Take it with you">
     <div class="bar">
       <div class="tabs" id="outputs" role="tablist" aria-label="Written as">
@@ -108,23 +116,25 @@
       </div>
       <button type="button" class="not-yet" id="not-yet" aria-haspopup="dialog" hidden>Does not compile yet</button>
       <button type="button" class="quiet" id="paste" aria-haspopup="dialog">Paste</button>
-      <button type="button" class="main" id="copy">Copy</button>
+      <button type="button" class="go" id="copy">Copy</button>
     </div>
     <div class="output" id="output" role="tabpanel" tabindex="0"></div>
-    <label class="pin" id="pin-row"><input type="checkbox" id="pin" aria-labelledby="pin-name" aria-describedby="pin-why"><span><span id="pin-name">Keep exactly these colors</span> <small id="pin-why">If a later vtr would choose others, your build tells you.</small></span></label>
-    <label class="pin" id="oklch-row" hidden><input type="checkbox" id="oklch" aria-labelledby="oklch-name" aria-describedby="oklch-why"><span><span id="oklch-name">Finer than hex: oklch()</span> <small id="oklch-why">The same colors before they are rounded to 24 bits. Most screens show no difference; a 10-bit screen or a gradient has more to work with. Browsers since 2023 know it.</small></span></label>
+    <div class="pins"><div>
+    <label class="pin" id="pin-row"><input type="checkbox" id="pin" aria-labelledby="pin-name" aria-describedby="pin-why"><span><span id="pin-name">Keep exactly these colors</span> <small id="pin-why">Your build tells you if a later vtr would not.</small></span></label>
+    </div><div>
+    <label class="pin" id="oklch-row"><input type="checkbox" id="oklch" aria-labelledby="oklch-name" aria-describedby="oklch-why"><span><span id="oklch-name">Finer than hex: oklch()</span> <small id="oklch-why">Not rounded to 24 bits. For browsers since 2023.</small></span></label>
     <label class="pin" id="pixel-row" hidden><input type="checkbox" id="pixel" aria-labelledby="pixel-name" aria-describedby="pixel-why"><span><span id="pixel-name">With a wide pixel</span> <small id="pixel-why">Edge shows wide colors in full only on a page with a wide picture; this adds one of a pixel, which nobody sees.</small></span></label>
     <label class="pin" id="hdr-row" hidden><input type="checkbox" id="hdr" aria-labelledby="hdr-name" aria-describedby="hdr-why"><span><span id="hdr-name">Rec. 2020 colors on HDR screens, too</span> <small id="hdr-why">Such monitors say that they have P3 alone. What one cannot show it cuts, which can turn a hue.</small></span></label>
+    </div></div>
   </section>
-  <section class="notes" aria-labelledby="notes-title">
-    <h2 id="notes-title"></h2>
-    <ul id="notes"></ul>
-  </section>
-</aside>
 </div>
-<div class="eyes-on" id="eyes-on" hidden>
-  <p><b role="status" id="eyes-words"></b> <small>Codes and names stay the true colors.</small></p>
-  <button type="button" class="quiet" id="eyes-back">Back to true colors</button>
+</div>
+<div class="below">
+  <div id="notice-box" hidden><p id="notice" role="status"></p> <button type="button" class="quiet" id="notice-close">Close</button></div>
+  <div id="eyes-on" hidden>
+    <p><b role="status" id="eyes-words"></b> <small>Codes and names stay the true colors.</small></p>
+    <button type="button" class="quiet" id="eyes-back">Back to true colors</button>
+  </div>
 </div>
 </main>
 <p class="unseen" id="told" role="status"></p>
@@ -140,7 +150,7 @@
   <p id="paste-about">The C++, as you copied it or as it stands in your code. It takes the place of the theme here; Undo brings that back.</p>
   <textarea id="pasted" rows="9" wrap="off" spellcheck="false" autocomplete="off" aria-label="The snippet" aria-describedby="paste-about paste-why"></textarea>
   <p id="paste-why" role="alert" hidden></p>
-  <button type="button" class="main" id="use-paste">Use this theme</button>
+  <button type="button" class="go" id="use-paste">Use this theme</button>
 </div>
 <p id="stopped" class="stopped">Loading the theme library.</p>
 <noscript><p class="stopped">The studio runs the theme library in your browser, and needs JavaScript for it.</p></noscript>

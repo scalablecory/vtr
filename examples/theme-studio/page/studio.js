@@ -23,9 +23,9 @@ const formNames = ["light", "dark", "both"];
 const gamutNames = ["sRGB", "P3"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
-  "A close neighbor on the color circle: calm.",
-  "A third of the circle away: one of a triad\u2019s two partners.",
-  "Next to the opposite: strong, and does not fight.",
+  "The neighbors on the color circle: calm.",
+  "Three colors, evenly around the circle.",
+  "The two beside the opposite: strong, but softer.",
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
 ];
@@ -53,7 +53,10 @@ let frame = 0;     // the animation frame that will draw, or 0
 const done = [], undone = []; // links: the designs up to this one, and those that were undone
 
 const wantsDark = matchMedia("(prefers-color-scheme: dark)");
-const oneColumn = matchMedia("(max-width: 1080px)"); // as studio.css has it
+// As studio.css has them: in one column, or beside each other.
+const oneColumn = matchMedia("(max-width: 1080px)");
+// The light preview over the dark one, each as wide as the column (studio.css).
+const stacked = matchMedia("(min-width: 1081px) and (max-width: 1639px)");
 // Whether the screen says that it has Display P3, or Rec. 2020, and this browser can draw in it.
 // A window moves between screens, so the answer changes.
 const p3Screen = matchMedia("(color-gamut: p3)"), rec2020Screen = matchMedia("(color-gamut: rec2020)");
@@ -86,6 +89,7 @@ const pageForm = () => {
 const formOf = (who) => (who.form === 2 ? pageForm() : who.form);
 const colorOf = (who) => who.kind === "seed" ? module.ask("seed")
   : who.kind === "second" ? module.ask("partner", "", ownHarmony)
+  : who.kind === "third" ? module.ask("other_partner", "", ownHarmony)
   : module.ask("color_of", who.role, formOf(who));
 const same = (a, b) => a.kind === b.kind && a.role === b.role && a.form === b.form;
 
@@ -106,6 +110,7 @@ function put() {
   shownColor = module.ask("held");
   if (target.kind === "seed") module.call("set_seed");
   else if (target.kind === "second") module.call("set_second");
+  else if (target.kind === "third") module.call("set_third");
   else if (!module.tell("give", target.role, target.form))
     notice("This theme has as many colors of its own as it can hold.");
   later();
@@ -152,8 +157,8 @@ function drawUndo() {
 }
 
 function notice(text) {
+  $("notice-box").hidden = text === "";
   $("notice").textContent = text;
-  $("notice").hidden = text === "";
 }
 
 // Takes the design of the address. False when it has none that the module takes.
@@ -337,6 +342,9 @@ function drawChips(given) {
   const own = module.call("harmony") === ownHarmony;
   const chips = [{ who: { kind: "seed" }, says: "Your color" },
     { who: { kind: "second" }, says: "Second color", small: own ? "" : "found for you", off: own && "second" }];
+  const third = module.call("third");
+  if (third) chips.push({ who: { kind: "third" }, says: "Third color", small: third === 1 ? "found for you" : "", off: "third" });
+  else if (module.call("can_find_third")) chips.push({ who: { kind: "no third" }, says: "Add a third color" });
   for (const [form, role] of given)
     chips.push({ who: { kind: "role", role, form: Number(form) }, says: words.get(role),
       small: formNames[form], off: `${formNames[form]}.${role}` });
@@ -347,6 +355,11 @@ function drawChips(given) {
       patch(), says, small ? make("small", {}, small) : "");
     button.onclick = () => aim(who);
     const chip = make("div", { class: "chip" }, button);
+    if (who.kind === "no third") {
+      chip.classList.add("offer");
+      button.removeAttribute("aria-pressed");
+      button.onclick = () => change(() => module.call("find_third"));
+    }
     if (off) {
       const remove = make("button", { type: "button", class: "off", "data-at": "off " + off,
         "aria-label": `Take back: ${says} ${small}` }, "\u00d7");
@@ -359,28 +372,40 @@ function drawChips(given) {
     $("chips").scrollLeft = chosen.offsetLeft - ($("chips").clientWidth - chosen.offsetWidth) / 2;
   });
   chips.forEach(({ who }, i) => {
-    paint($("chips").children[i].querySelector("i"), colorOf(who));
+    if (who.kind !== "no third") paint($("chips").children[i].querySelector("i"), colorOf(who));
   });
 }
 
-// Beside the previews the snippet ends where the window does, with six lines at least, for which
-// the field gives up some of its height. What stands above them is as high as the letters of
-// this system make it, so it is measured.
+// Beside the previews the field gets all the height that the window has, with the verdict under it
+// still in sight. The box of the snippet, under the previews, goes to the end of the window, and
+// has a usual snippet's height where that is less. What stands around them is as high as the
+// letters of this system make it, so it is measured.
 function fit() {
   if (oneColumn.matches) return $("studio").removeAttribute("style");
-  const field = $("canvas").offsetHeight;
-  const above = $("output").getBoundingClientRect().top + scrollY - field, room = innerHeight - 1 - above;
+  const box = (at) => at.getBoundingClientRect();
   const between = (least, value, most) => Math.min(most, Math.max(least, value));
-  const canvas = between(72, room - 122, 126);
-  $("studio").style.setProperty("--canvas-high", `${canvas}px`);
-  $("studio").style.setProperty("--output-high", `${between(122, room - canvas, 400)}px`);
+  const [picker, code, output] = [".picker", ".code", ".output"].map((each) => document.querySelector(each));
+  const field = $("canvas").offsetHeight, wide = $("canvas").offsetWidth;
+  const line = parseFloat(getComputedStyle(output).lineHeight);
+  const under = $("notes-title").offsetHeight + 24;
+  const canvas = between(160, innerHeight - under - (box(picker).bottom + scrollY - field), wide * 0.7);
+  const least = code.offsetHeight - output.offsetHeight + 6 * line + 2;
+  const high = between(least, innerHeight - 10 - (box(code).top + scrollY), least + 6 * line);
+  $("studio").style.setProperty("--canvas-high", `${Math.round(canvas)}px`);
+  $("studio").style.setProperty("--code-high", `${high}px`);
 }
 
 // In one column the row of a part goes with the field, which stays in sight while the part is
-// changed.
+// changed, and the remarks come last: above the previews they would move them.
 function placeRow() {
-  if (oneColumn.matches) $("mover").append($("role-row"));
-  else $("shown").before($("role-row"));
+  if (oneColumn.matches) {
+    $("mover").append($("role-row"));
+    $("shown").after($("series"));
+  } else {
+    $("shown").before($("role-row"));
+    $("role-row").append($("series"));
+  }
+  $(oneColumn.matches ? "use-side" : "color-side").append($("verdict"));
 }
 // Does what changes the height of the page above `at`, and leaves `at` where the eye had it, but
 // below the field that stays.
@@ -420,15 +445,20 @@ function drawRole() {
 function drawRecipe() {
   const which = module.call("harmony");
   choose("harmony", which);
-  document.querySelectorAll("#harmony i").forEach((each, i) => {
+  // Each choice shows all the partners that it finds.
+  document.querySelectorAll("#harmony .partners").forEach((partners, i) => {
     const none = i === ownHarmony && which !== ownHarmony;
-    each.classList.toggle("none", none);
+    const [first, other] = partners.children;
+    const others = none ? "" : module.ask("other_partner", "", i);
+    first.classList.toggle("none", none);
+    other.hidden = !others;
     if (none) {
-      each.style.background = "";
-      delete each.dataset.color;
+      first.style.background = "";
+      delete first.dataset.color;
     } else {
-      paint(each, module.ask("partner", "", i));
+      paint(first, module.ask("partner", "", i));
     }
+    if (others) paint(other, others);
   });
   [...$("about-harmony").children].forEach((each, i) => each.classList.toggle("now", i === which));
   choose("contrast", module.call("high_contrast"));
@@ -437,7 +467,7 @@ function drawRecipe() {
 // ---- the previews
 
 function partsOf(form) {
-  return [...forms[form].querySelectorAll(`.view[data-view=${view}] .part, .level`)];
+  return [...forms[form].querySelectorAll(".view:not([hidden]) .part:not(.away), .level")];
 }
 // The part that shows a role: one that is about it first.
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
@@ -476,7 +506,7 @@ const seenBy = () => (lentEyes || eyes ? `, ${$("eyes").selectedOptions[0].text.
 function drawPreviews() {
   forms.forEach((form, i) => {
     form.style.cssText = module.ask("style", "", i);
-    form.querySelector(".top small").textContent = seenBy();
+    form.querySelector(".head small").textContent = seenBy();
     for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
   document.querySelectorAll(".chosen").forEach((each) => {
@@ -491,14 +521,14 @@ function drawPreviews() {
     }
   }
   const charted = module.call("charted");
-  const lines = charted || members;
-  if ($("shown").dataset.lines !== String(lines)) {
-    $("shown").dataset.lines = lines;
-    drawCharts($("shown"), lines);
+  const lines = charted || members, wide = stacked.matches ? 560 : 400;
+  if ($("shown").dataset.lines !== `${lines} ${wide}`) {
+    $("shown").dataset.lines = `${lines} ${wide}`;
+    drawCharts($("shown"), lines, wide);
   }
   $("members").value = lines;
   $("chart-in").textContent = charted ? "Take them out of the theme" : "Add them to the theme";
-  $("series").hidden = view !== "chart";
+  $("series").classList.toggle("away", view !== "chart" || (!oneColumn.matches && target.kind === "role"));
   for (const each of $("views").children) select(each, each.dataset.view === view);
 }
 function select(tab, selected) {
@@ -527,9 +557,10 @@ function drawNotes() {
   $("not-yet").hidden = faults === 0 || output !== "cpp";
   const things = (count) => (count === 1 ? "One thing" : `${count} things`);
   $("notes-title").textContent = faults ? `${things(faults)} to mend before this compiles`
-    : remarks ? `${things(remarks)} to look at`
+    : remarks ? `${remarks === 1 ? "One remark" : `${remarks} remarks`} on this theme`
     : groups.length ? `Nothing to mend, and ${things(groups.length).toLowerCase()} to know`
     : "Everything here can be read and told apart";
+  $("verdict").dataset.weight = faults ? 2 : remarks ? 1 : 0;
   rebuild($("notes"), JSON.stringify([groups]), () => groups.map((group, i) => {
     const more = group.more ? ` And ${group.more} more like it.` : "";
     const mark = make("span", { class: `mark w${group.weight}`, "aria-hidden": "true" }, group.weight === 0 ? "i" : "!");
@@ -591,7 +622,7 @@ function openNote(group, from) {
   const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After" + seenBy()), sample(drawn, colors));
   preview(ways[0].slice(2));
   const buttons = ways.map(([text, color, ...colors], i) => {
-    const button = make("button", { type: "button", class: i === 0 ? "main" : "quiet" }, text);
+    const button = make("button", { type: "button", class: i === 0 ? "go" : "quiet" }, text);
     button.onpointerenter = button.onfocus = () => preview(colors);
     if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(color));
     button.onclick = () => {
@@ -635,13 +666,12 @@ function sheet() {
 
 function drawOutput() {
   for (const each of $("outputs").children) select(each, each.dataset.output === output);
-  $("pin-row").hidden = output !== "cpp";
+  document.querySelectorAll(".pins > div").forEach((each, i) => each.classList.toggle("away", (output === "css") !== (i === 1)));
   $("pin").checked = module.call("pinned") === 1;
-  $("oklch-row").hidden = output !== "css";
   $("oklch").checked = module.call("unrounded") === 1;
-  $("pixel-row").hidden = output !== "css" || module.call("widest") < 1;
+  $("pixel-row").hidden = module.call("widest") < 1;
   $("pixel").checked = module.call("pixel") === 1;
-  $("hdr-row").hidden = output !== "css" || module.call("widest") < 2;
+  $("hdr-row").hidden = module.call("widest") < 2;
   $("hdr").checked = module.call("on_hdr") === 1;
   const place = $("output");
   const text = output === "cpp" ? module.ask("snippet", "", 1) : sheet();
@@ -698,6 +728,7 @@ async function copy() {
   }
   $("copy").textContent = copied ? "Copied" : "Failed"; // no word wider than "Copied" (studio.css)
   $("told").textContent = copied ? "Copied" : "Not copied. Select the text to copy it.";
+  if (!copied) notice("Your browser did not let the page copy. Select the text to copy it.");
   setTimeout(() => ($("copy").textContent = "Copy"), 1500);
 }
 
@@ -738,6 +769,8 @@ function takePaste() {
 function draw() {
   frame = 0;
   module.call("refresh", view === "chart" ? members : 0);
+  if (target.kind === "third" && !module.call("third")) aim({ kind: "seed" });
+  document.querySelectorAll("[data-roles*=third]").forEach((each) => each.classList.toggle("away", !module.call("third")));
   takeScreens();
   takeEyes();
   const dark = pageForm();
@@ -865,12 +898,24 @@ function listen() {
     at.focus({ preventScroll: true });
   };
   oneColumn.addEventListener("change", placeRow);
+  stacked.addEventListener("change", later);
+  $("notice-close").onclick = () => {
+    notice("");
+    $("knob").focus({ preventScroll: true });
+  };
   $("harmony").onchange = () => change(() => {
     const which = Number(chosenIn("harmony"));
     if (which !== ownHarmony) return module.call("set_harmony", which);
     module.call("keep_second");
     aim({ kind: "second" });
   });
+  // A choice that finds two partners brings both. Pressed again after the third was taken away, it
+  // brings it back; a choice that is already made sends no change.
+  $("harmony").onclick = (event) => {
+    const which = Number(event.target.value ?? NaN); // a press on the words comes as one on the input, too
+    if (which === module.call("harmony") && module.call("can_find_third") && !module.call("third"))
+      change(() => module.call("set_harmony", which));
+  };
   $("contrast").onchange = () => change(() => module.call("set_contrast", Number(chosenIn("contrast"))));
   $("pin").onchange = () => change(() => module.call("set_pinned", Number($("pin").checked)));
   $("oklch").onchange = () => change(() => module.call("set_unrounded", Number($("oklch").checked)));
@@ -905,7 +950,7 @@ function listen() {
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      const all = [...at.closest(".view").querySelectorAll(".part")];
+      const all = [...at.closest(".view").querySelectorAll(".part:not(.away)")];
       const next = all[(all.indexOf(at) + step + all.length) % all.length];
       at.tabIndex = -1;
       next.tabIndex = 0;
@@ -1010,6 +1055,9 @@ takeScreen();
 placeRow();
 listen();
 const linked = readAddress();
+// The website has its own color here, so that the way to the studio changes none.
+if (location.hash === "" && document.documentElement.dataset.first)
+  module.tell("read_link", document.documentElement.dataset.first);
 $("stopped").hidden = true;
 $("studio").hidden = false;
 draw();

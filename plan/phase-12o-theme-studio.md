@@ -147,6 +147,38 @@ Claude's reading:
     colors when it gets a bar of its own; "Paste" and "Copy", beside "Does not compile
     yet" and "Copied".
 
+  The owner (2026-12-26): "Theme Studio doesn't look that great when it's fullscreened for
+  me. It also doesn't match the rest of the theme on the github pages static app." Of the
+  first answer to it, the same day: "the 4 column layout is what i don't like, i think. i
+  want the beautiful gradient to take up more space. also (this is a new ask) we have
+  triad but it only shows a second color -- we should add a third color so triad shows all
+  options it finds." Of the second: "theme studio: i like it but it seems like the
+  neighbor/triad/split should all add a third color? only triad adds the third right now."
+  - [x] The page has the website's letters, header, buttons and switches, from its own
+    sheets (`theme_studio_steady_test`, `website_make_test`).
+  - [x] The field is the largest thing on the page in every window from 1280 by 800 to
+    3840 by 2000, in three columns at most, with the title on the edges of the work
+    (`theme_studio_steady_test`). Claude's reading: nothing that is pressed moves the rest,
+    the whole snippet is in the first window at 1920 by 950, and "Copy" at 1280 by 800.
+  - [x] `vtr::theme` has a third color for a recipe that asks, `.third()` for the
+    harmony's other partner or `.third(color)`, with the roles that `second` has, told
+    apart from the others and checked (`theme_third_test`; decision 0239, item 30). A
+    theme that does not ask is as before, to the bit.
+  - [x] The studio's module: Neighbor, Triad and Split bring both of their colors, and a
+    visit without a link opens with three; a link, a snippet and a pasted snippet have the
+    third (`studio_core_test`, `studio_paste_test`, `studio_compiled_*_test`). Links from
+    before open with two colors. Claude's reading: a third color can be taken away, given
+    by hand, and moved, as the second can.
+  - [x] The page shows it: the forms, the row of colors and the two dots of each harmony
+    (`theme_studio_page_test`). Claude's reading: Opposite has no third; a third of the
+    person's own stays whatever is chosen; the x takes it away, and "Add a third color" or
+    the choice pressed again brings it back.
+  - [ ] Seen by a fresh reader and left as it is:
+    - [ ] a wrong color code gets a red edge and no words;
+    - [ ] at the ends of lightness the knob covers a part of the colors above the field;
+    - [ ] a gray has no hue to turn, so its partners are the same gray (the library's);
+    - [ ] "Take back" and "Split" are not clear to everybody.
+
   Claude's reading of the wish for oklch: the colors are written as derived, before any
   rounding to 8 bits, and the checks run on the values as written. Of the one before it:
   the theme library supports these colors, and not the page alone; Rec. 2100 includes

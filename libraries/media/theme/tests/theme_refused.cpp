@@ -2,7 +2,7 @@
 // compiler's message (CMakeLists.txt). Cases 0, 12 and 14 compile.
 #include <vtr/theme/checked.hpp>
 #include <vtr/theme/css.hpp>
-#if VTR_CASE >= 14
+#if VTR_CASE == 14 || VTR_CASE == 15
 #include <vtr/theme/unrounded.hpp>
 #endif
 
@@ -26,6 +26,9 @@ constexpr auto changed = theme::from(0x6d28d9)
                              .with(danger, 0xff5555)
                              .expect(0x7d9e8796);
 [[maybe_unused]] constexpr theme::checked<changed> changed_colors;
+// It has a third color where the recipe asks for one: another number than with two.
+constexpr auto three = theme::from(0xdc2626).partner(0x0ea5e9).third().expect(0x96cc2e08);
+[[maybe_unused]] constexpr theme::checked<three> three_colors;
 // Remarks are refused where there are any: this theme has one, in the dark.
 constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
 [[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
@@ -61,6 +64,10 @@ constexpr auto look =
     theme::from(0x6d28d9).add(lane, theme::categories().readable_on(track, theme::for_marks));
 #elif VTR_CASE == 13 // more colors than there is room for
 constexpr auto look = theme::from(0x6d28d9).add(theme::role_set{"many", 80}, theme::distinct());
+#elif VTR_CASE == 16 // the one harmony that has no third color
+constexpr auto look = theme::from(0x6d28d9).partner(theme::harmony::complement).third();
+#elif VTR_CASE == 17 // a role of the third color, in a theme that did not ask for one
+constexpr auto look = theme::from(0x6d28d9).with(third_text, 0x123456);
 #elif VTR_CASE == 9  // one mode, read without an object
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
 constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0];
@@ -68,7 +75,7 @@ constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0]
 constexpr auto look = theme::from(0x6d28d9).add(lane, theme::categories());
 #endif
 
-#if VTR_CASE >= 14
+#if VTR_CASE == 14 || VTR_CASE == 15
 constexpr theme::unrounded<look> colors;
 #elif VTR_CASE != 9
 constexpr theme::checked<look> colors;

@@ -177,7 +177,7 @@ const arrive = async (address) => {
   await until(() => other.contentDocument?.readyState === "complete" && other.contentWindow.location.pathname.startsWith("/vtr/"), address);
   await letters(other.contentWindow);
 };
-const ways = new Set(), exist = new Map();
+const ways = new Set(), exist = new Map(), places = new Set();
 for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libraries.html", "boards.html"]) {
   await arrive(`/vtr/${name}`);
   const links = [...other.contentDocument.querySelectorAll('nav[aria-label="Site"] a')];
@@ -191,6 +191,13 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
     const most = wide > 1216 ? 1 : wide > 392 ? 2 : 3;
     if (rows > most || links.some((each) => box(each).right > wide || box(each).left < 0)) torn.push(`${wide}: ${rows}`);
   }
+  // The wordmark and the source, in windows from a laptop's to a large one's. The links between
+  // make room for the bold one.
+  for (const wide of [1280, 1920, 2560]) {
+    other.style.width = `${wide}px`;
+    await drawnIn(other.contentWindow);
+    places.add(`${wide}: ${Math.round(box(links[0]).left)} ${Math.round(box(links[0]).top)} ${Math.round(box(links.at(-1)).right)}`);
+  }
   other.removeAttribute("style");
   const here = links.filter((each) => each.ariaCurrent === "page");
   const pale = links.filter((each) => contrast(numbers(other.contentWindow.getComputedStyle(each).color), under(each)) < 4.5);
@@ -198,6 +205,7 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
   for (const { pathname, hash, origin } of links.map(({ href }) => new URL(href))) if (origin === page.location.origin) exist.set(pathname + hash, [pathname, hash]);
 }
 say("it is one way", ways.size === 1 ? [...ways][0].replace(/https:\S+/, "GitHub") : [...ways].join(" / "));
+say("from page to page the header stands still", places.size === 3 ? "true" : [...places].join(", "));
 const lost = [];
 for (const [name, [path, hash]] of exist) {
   const answer = await fetch(path.replace(/\/$/, "/index.html"));

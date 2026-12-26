@@ -1,6 +1,6 @@
 // Programs with a theme for wider screens that must not compile, each for the reason that its
-// test expects to read in the compiler's message (CMakeLists.txt). Cases 0 to 2 and
-// 10 compile.
+// test expects to read in the compiler's message (CMakeLists.txt). Cases 0 to 2, 10
+// and 11 compile.
 #include <vtr/theme/css.hpp>
 #include <vtr/theme/unrounded.hpp>
 #include <vtr/theme/wide.hpp>
@@ -38,6 +38,14 @@ constexpr auto look = theme::from(theme::p3(0x00c26e));
 constexpr auto look = theme::from(theme::oklch(0.4016, 0.23086, 239.31))
                           .partner(theme::harmony::complement)
                           .contrast(theme::level::high);
+#elif VTR_CASE == 11 // a third color beside all of it, which also has to step aside
+constexpr auto look =
+    theme::from(theme::rec2020(0x00ff00))
+        .partner(theme::harmony::analogous)
+        .third()
+        .contrast(theme::level::high)
+        .add(track, theme::mix(surface, third, 0.1).carries({text, text_soft}))
+        .add(eight, theme::distinct().clear_of({danger, third}).readable_on({surface, track}));
 #else
 constexpr auto look = theme::from(0x6d28d9);
 #endif

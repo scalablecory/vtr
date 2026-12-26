@@ -3,6 +3,7 @@
 //   inline constexpr theme::recipe look =
 //       theme::from(0x6d28d9)                                  // the brand color
 //           .partner(theme::harmony::analogous)                // or a second color
+//           .third()                                           // and a third; most need none
 //           .with(danger, 0xb00020)                            // this one, exactly
 //           .add(track, theme::mix(surface, text, 0.1)         // a role of my own
 //                           .carries({text, accent_text}))     // and the text that lies on it
@@ -32,9 +33,10 @@
 
 namespace vtr::theme {
 
-// Where the partner of the brand color lies on the wheel. A theme has one partner: of the two
-// that the first three have, the first, as in triad(brand)[0]. It is moved aside when it
-// would be a red like that of `danger`.
+// Where the partner of the brand color lies on the wheel. The first three have two, and the
+// second color of a theme is the first of them, as in triad(brand)[0]; the other one is its
+// third color, when it asks for one. A partner is moved aside when it would be a red like that
+// of `danger`.
 enum class harmony { analogous, triad, split_complement, complement };
 
 // How far round the wheel that is.
@@ -51,6 +53,17 @@ enum class harmony { analogous, triad, split_complement, complement };
   }
   return 180;
 }
+// Whether a harmony has another partner, as in triad(brand)[1], and how far round the wheel that
+// one is, the same way. A complement stands alone.
+[[nodiscard]] constexpr bool has_other_partner(harmony where) noexcept {
+  return where != harmony::complement;
+}
+[[nodiscard]] constexpr double degrees_of_other(harmony where) noexcept {
+  return 360 - degrees_of(where);
+}
+
+// Where the third color of a theme comes from, if it has one.
+enum class third_color { none, found, given };
 
 // A role of the program's own, or a set of them, and its rule.
 struct addition {
@@ -78,6 +91,8 @@ struct recipe {
   given_color second_seed{};
   bool has_second = false;
   harmony turn = harmony::split_complement; // when there is no second seed
+  third_color third_from = third_color::none;
+  given_color third_seed{}; // when third_from is `given`
   level wanted = level::standard;
   bounded_list<addition, 32> additions{};
   bounded_list<replacement, 96> replacements{};
@@ -113,17 +128,27 @@ struct recipe {
     };
     if (has_second)
       also(second_seed);
+    if (third_from == third_color::given)
+      also(third_seed);
     for (const replacement& each : replacements)
       also(each.color);
     return out == gamut::none ? gamut::rec2020 : out;
   }
-  // What the library's own colors come from: the seeds, the partner and the contrast level.
+  // Whether the theme has a third color: not when one is to be found and the harmony has none,
+  // which the check refuses.
+  [[nodiscard]] constexpr bool has_third() const noexcept {
+    return third_from == third_color::given ||
+           (third_from == third_color::found && (has_second || has_other_partner(turn)));
+  }
+  // What the library's own colors come from: the seeds, the partners and the contrast level.
   [[nodiscard]] constexpr recipe seeds_only() const noexcept {
     recipe out;
     out.seed = seed;
     out.second_seed = second_seed;
     out.has_second = has_second;
     out.turn = turn;
+    out.third_from = third_from;
+    out.third_seed = third_seed;
     out.wanted = wanted;
     return out;
   }
@@ -140,6 +165,22 @@ struct recipe {
     recipe out = *this;
     out.has_second = false;
     out.turn = where;
+    return out;
+  }
+  // A third color, with the roles that the second has: `third`, `on_third` and so on. It is the
+  // other partner of the harmony or, beside a second color that was given, the hue farthest
+  // from both. A complement has no other partner: the check refuses it there. The theme is
+  // otherwise the same, and one that does not ask has none of those roles.
+  [[nodiscard]] constexpr recipe third() const noexcept {
+    recipe out = *this;
+    out.third_from = third_color::found;
+    return out;
+  }
+  // A third color of the program's own.
+  [[nodiscard]] constexpr recipe third(given_color color) const noexcept {
+    recipe out = *this;
+    out.third_seed = color;
+    out.third_from = third_color::given;
     return out;
   }
   // The contrast to aim for and to check.

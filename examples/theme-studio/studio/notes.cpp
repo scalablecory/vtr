@@ -21,9 +21,10 @@ sentence& add_role(sentence& out, const role& who) noexcept {
   }
   if (const named_role* const known = find_role(who.name))
     return out.add(known->inside);
-  return out.add(who == roles::brand     ? "your color"
-                 : who == roles::partner ? "your second color"
-                                         : who.name);
+  return out.add(who == roles::brand           ? "your color"
+                 : who == roles::partner       ? "your second color"
+                 : who == roles::other_partner ? "your third color"
+                                               : who.name);
 }
 
 constexpr std::string_view person(theme::vision who) noexcept {

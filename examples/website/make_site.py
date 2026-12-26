@@ -35,8 +35,10 @@ from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
-STUDIO_HEAD = '<link rel="stylesheet" href="studio.css">\n'  # what with_way looks for
-STUDIO_BODY = '<body>\n'
+# What with_way looks for.
+STUDIO_ROOT = '<html lang="en">\n'
+STUDIO_HEAD = '<link rel="stylesheet" href="site.css">\n'
+STUDIO_BODY = '<header class="top small">\n'
 LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
 
 
@@ -267,8 +269,13 @@ def first_values(hello):
     return {name: hello[name] for name in ('address', 'repository', 'width', 'height',
                                            'boot_speed', 'request_speed')} | {
         'sample': sample.listing(),
-        'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
+        'seed': seed(),
     }
+
+
+def seed():
+    """The color that the site's theme is made from, as C++ has it."""
+    return one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0]
 
 
 def values(address):
@@ -329,15 +336,20 @@ def pages(address):
 
 
 def with_way(page):
-    """The studio's PAGE with the way to the other pages above it. The studio stands alone
-    elsewhere, so only the site's copy has one; it lies a folder deeper than the others."""
-    for place in (STUDIO_HEAD, STUDIO_BODY):
+    """The studio's PAGE as one of the site's: with the way to the others in its header, their
+    sheets and picture for the tab, and their color to begin with. The studio stands alone
+    elsewhere, so only the site's copy has these; it lies a folder deeper than the others."""
+    for place in (STUDIO_ROOT, STUDIO_HEAD, STUDIO_BODY):
         if page.count(place) != 1:
             raise Stale("the studio's page has no single " + place.strip())
-    way = re.sub(r'href="(?!https:)(?:\./)?', 'href="../', parts()['nav'])
+    known = parts()
+    way = re.sub(r'href="(?!https:)(?:\./)?', 'href="../', known['nav'])
     way = way.replace('href="../theme-studio/"', 'href="./" aria-current="page"')
-    return (page.replace(STUDIO_HEAD, STUDIO_HEAD + '<link rel="stylesheet" href="../way.css">\n')
-            .replace(STUDIO_BODY, '%s<div class="site">\n%s\n</div>\n' % (STUDIO_BODY, way)))
+    links = re.findall(r'<link [^>]*>\n?', known['head'])
+    head = ''.join(link.strip() + '\n' for link in links).replace('href="', 'href="../')
+    first = 'data-first="seed=%s&amp;third=found"' % seed()[2:].lower()
+    return (page.replace(STUDIO_ROOT, STUDIO_ROOT.replace('>', ' %s>' % first))
+            .replace(STUDIO_HEAD, head).replace(STUDIO_BODY, '%s%s\n' % (STUDIO_BODY, way)))
 
 
 def fill(page, known):
@@ -381,7 +393,7 @@ def make(out, studio, contour, address):
     for played in [known['file'] for known in song.credits()]:
         shutil.copyfile(ROOT / song.SONG / played, out / 'song' / played)
     shutil.copytree(contour, out / 'contour')
-    shutil.copytree(studio, out / 'theme-studio')
+    shutil.copytree(studio, out / 'theme-studio', ignore=shutil.ignore_patterns('site.css'))
     page = (studio / 'index.html').read_text(encoding='utf-8')
     (out / 'theme-studio/index.html').write_text(with_way(page), encoding='utf-8')
 
