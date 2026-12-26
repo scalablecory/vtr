@@ -233,7 +233,8 @@ change 2), each under a line naming its old parent.
       split it under a minute at load. `fat_torn_test` (12 cases) the same: 41.3 s
       alone, past 120 s in the outer tier at load 11 (2026-12-25, with `exfat_torn_test`
       again), and `kept_power_test` (6 cases) 42.9 s alone, past 120 s at load 10 on a
-      thermally throttled machine the same evening.
+      thermally throttled machine the same evening; `gpsdo_days_runs` 20.4 s alone, past its
+      60 s at load 13 (2026-12-25).
 - [ ] `m1_kernel_zcu102_idle` takes 61 s (2026-12-25, in `aarch64-kernel`'s gate on the
       Windows PC; 62.25 s on 2026-12-23 and 61.47 s on 2026-12-24). It counts the timer
       wakeups between two of the image's counter dumps, which are 30 s apart. Dumps 15 s
