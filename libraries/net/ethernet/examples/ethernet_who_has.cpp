@@ -1,8 +1,12 @@
-// Answers "who has 192.168.1.20?", so that others on the wire can find this device.
+// Answers "who has 192.0.2.20?", so that Linux finds it at the other end of a wire: a TAP device.
 #include <array>
 #include <cstdio>
-#include <optional>
+#include <fcntl.h>
+#include <linux/if.h>
+#include <linux/if_tun.h>
 #include <span>
+#include <sys/ioctl.h>
+#include <unistd.h>
 #include <vtr/ethernet/frame.hpp>
 
 namespace ethernet = vtr::ethernet;
@@ -10,42 +14,40 @@ using vtr::io::ipv4_address;
 using vtr::io::mac_address;
 
 constexpr mac_address my_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x20}};
-constexpr auto my_ip = ipv4_address::from_octets(192, 168, 1, 20);
+constexpr auto my_ip = ipv4_address::from_octets(192, 0, 2, 20);
 
-// Turns a received question into the answer to it, in place. Nothing: it was not for us.
-std::optional<std::span<std::byte>> answer(std::span<std::byte> frame) {
+// Writes the answer to a question for us into `room`, which has 60 bytes at least and may be where
+// the question lies. Empty: the frame is something else.
+std::span<std::byte> answer(std::span<const std::byte> frame, std::span<std::byte> room) {
   const auto outer = ethernet::parse(frame);
   if (!outer || outer->type != ethernet::type_arp)
-    return std::nullopt;
-  const auto asked = ethernet::parse_arp(ethernet::payload_of(frame));
+    return {};
+  const auto asked = ethernet::parse_arp(frame.subspan(ethernet::header_size));
   if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip ||
       asked->sender_mac.is_multicast()) // the answer would go to many
-    return std::nullopt;
-  const auto reply = ethernet::write_arp_reply(frame, *asked, my_mac);
-  return reply ? std::optional(*reply) : std::nullopt; // none: the frame was cut short
-}
-
-void show(std::span<const std::byte> frame) {
-  for (std::size_t i = 0; i < ethernet::header_size + ethernet::arp_size; ++i)
-    std::printf("%02x%s", std::to_integer<unsigned>(frame[i]), i % 14 == 13 ? "\n" : " ");
+    return {};
+  const auto reply = ethernet::write_arp_reply(room, *asked, my_mac);
+  return reply ? *reply : std::span<std::byte>{};
 }
 
 int main() {
-  // The bench: a phone at 192.168.1.7 asks everyone on the wire.
-  constexpr mac_address phone{{0x02, 0x00, 0x00, 0x00, 0x00, 0x07}};
-  std::array<std::byte, ethernet::min_frame> room;
-  for (const ipv4_address wanted : {my_ip, ipv4_address::from_octets(192, 168, 1, 21)}) {
-    const auto question =
-        ethernet::write_arp_frame(room, mac_address::broadcast(),
-                                  {ethernet::arp_op::request, phone, {0xc0a8'0107}, {}, wanted});
-    if (!question)
-      return 1;
-    show(*question);
-    if (const auto reply = answer(*question)) {
-      std::puts("for us, so we send");
-      show(*reply);
-    } else {
-      std::puts("not ours: we say nothing");
-    }
+  // A wire: one end is the network card tap0 of Linux, the other is this file.
+  const int wire = open("/dev/net/tun", O_RDWR);
+  ifreq device{{"tap0"}, {}};
+  device.ifr_flags = IFF_TAP | IFF_NO_PI; // whole frames, and nothing around them
+  if (wire < 0 || ioctl(wire, TUNSETIFF, &device) < 0) {
+    std::perror("tap0");
+    return 1;
   }
+  std::puts("192.0.2.20 can be found");
+  std::fflush(stdout);
+
+  std::array<std::byte, 1514> room;
+  for (ssize_t size; (size = read(wire, room.data(), room.size())) > 0;) {
+    const auto reply = answer(std::span(room).first(static_cast<std::size_t>(size)), room);
+    if (!reply.empty() && write(wire, reply.data(), reply.size()) < 0)
+      std::perror("an answer is lost");
+  }
+  std::perror("tap0");
+  return 1;
 }

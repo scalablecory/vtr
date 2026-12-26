@@ -8,8 +8,13 @@ vtr_test(NAME ethernet_test SOURCES tests/ethernet_test.cpp tests/ethernet_resol
 vtr_fuzz(NAME ethernet_frame_fuzz SOURCES fuzz/frame_fuzz.cpp DEPS ethernet
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 # The usage guide's programs (USAGE.md), their output checked.
-vtr_example(NAME ethernet_who_has SOURCES examples/ethernet_who_has.cpp DEPS ethernet
-  FOOTPRINT ethernet OUTPUT examples/ethernet_who_has.out)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device
+  vtr_example(NAME ethernet_who_has SOURCES examples/ethernet_who_has.cpp DEPS ethernet FOOTPRINT ethernet
+    OUTPUT examples/ethernet_who_has.out DRIVER examples/ethernet_who_has.py)
+  if(TEST ethernet_who_has_runs) # tools/netns/example_net.py skips it where Linux gives no such network
+    set_tests_properties(ethernet_who_has_runs PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endif()
 foreach(example ethernet_send ethernet_watch)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp DEPS ethernet
     OUTPUT examples/${example}.out)

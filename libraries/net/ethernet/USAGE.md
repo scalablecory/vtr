@@ -14,15 +14,21 @@ stack over the same device, take [netstack](../netstack/README.md).
 
 ## A first program
 
-A device with one address, and a phone that looks for it:
+A device with one address, and Linux looks for it. A TAP device is a network card on one
+side, and on the other a file from which a program reads the frames sent there, one at a
+time, and into which it writes its own:
 
 <!-- example: examples/ethernet_who_has.cpp -->
 ```cpp
-// Answers "who has 192.168.1.20?", so that others on the wire can find this device.
+// Answers "who has 192.0.2.20?", so that Linux finds it at the other end of a wire: a TAP device.
 #include <array>
 #include <cstdio>
-#include <optional>
+#include <fcntl.h>
+#include <linux/if.h>
+#include <linux/if_tun.h>
 #include <span>
+#include <sys/ioctl.h>
+#include <unistd.h>
 #include <vtr/ethernet/frame.hpp>
 
 namespace ethernet = vtr::ethernet;
@@ -30,67 +36,77 @@ using vtr::io::ipv4_address;
 using vtr::io::mac_address;
 
 constexpr mac_address my_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x20}};
-constexpr auto my_ip = ipv4_address::from_octets(192, 168, 1, 20);
+constexpr auto my_ip = ipv4_address::from_octets(192, 0, 2, 20);
 
-// Turns a received question into the answer to it, in place. Nothing: it was not for us.
-std::optional<std::span<std::byte>> answer(std::span<std::byte> frame) {
+// Writes the answer to a question for us into `room`, which has 60 bytes at least and may be where
+// the question lies. Empty: the frame is something else.
+std::span<std::byte> answer(std::span<const std::byte> frame, std::span<std::byte> room) {
   const auto outer = ethernet::parse(frame);
   if (!outer || outer->type != ethernet::type_arp)
-    return std::nullopt;
-  const auto asked = ethernet::parse_arp(ethernet::payload_of(frame));
+    return {};
+  const auto asked = ethernet::parse_arp(frame.subspan(ethernet::header_size));
   if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip ||
       asked->sender_mac.is_multicast()) // the answer would go to many
-    return std::nullopt;
-  const auto reply = ethernet::write_arp_reply(frame, *asked, my_mac);
-  return reply ? std::optional(*reply) : std::nullopt; // none: the frame was cut short
-}
-
-void show(std::span<const std::byte> frame) {
-  for (std::size_t i = 0; i < ethernet::header_size + ethernet::arp_size; ++i)
-    std::printf("%02x%s", std::to_integer<unsigned>(frame[i]), i % 14 == 13 ? "\n" : " ");
+    return {};
+  const auto reply = ethernet::write_arp_reply(room, *asked, my_mac);
+  return reply ? *reply : std::span<std::byte>{};
 }
 
 int main() {
-  // The bench: a phone at 192.168.1.7 asks everyone on the wire.
-  constexpr mac_address phone{{0x02, 0x00, 0x00, 0x00, 0x00, 0x07}};
-  std::array<std::byte, ethernet::min_frame> room;
-  for (const ipv4_address wanted : {my_ip, ipv4_address::from_octets(192, 168, 1, 21)}) {
-    const auto question =
-        ethernet::write_arp_frame(room, mac_address::broadcast(),
-                                  {ethernet::arp_op::request, phone, {0xc0a8'0107}, {}, wanted});
-    if (!question)
-      return 1;
-    show(*question);
-    if (const auto reply = answer(*question)) {
-      std::puts("for us, so we send");
-      show(*reply);
-    } else {
-      std::puts("not ours: we say nothing");
-    }
+  // A wire: one end is the network card tap0 of Linux, the other is this file.
+  const int wire = open("/dev/net/tun", O_RDWR);
+  ifreq device{{"tap0"}, {}};
+  device.ifr_flags = IFF_TAP | IFF_NO_PI; // whole frames, and nothing around them
+  if (wire < 0 || ioctl(wire, TUNSETIFF, &device) < 0) {
+    std::perror("tap0");
+    return 1;
   }
+  std::puts("192.0.2.20 can be found");
+  std::fflush(stdout);
+
+  std::array<std::byte, 1514> room;
+  for (ssize_t size; (size = read(wire, room.data(), room.size())) > 0;) {
+    const auto reply = answer(std::span(room).first(static_cast<std::size_t>(size)), room);
+    if (!reply.empty() && write(wire, reply.data(), reply.size()) < 0)
+      std::perror("an answer is lost");
+  }
+  std::perror("tap0");
+  return 1;
 }
 ```
 
+In a network that `unshare -rn` makes for one shell, you can try it without being root, if
+your system has `/dev/net/tun` and allows such networks. In this repository the program is
+the target `ethernet_who_has`; go to where it was built. `ip neigh add` with `use` makes
+Linux ask for an address, and `ip neigh show` says what it knows:
+
 <!-- output: examples/ethernet_who_has.out -->
 ```text
-ff ff ff ff ff ff 02 00 00 00 00 07 08 06
-00 01 08 00 06 04 00 01 02 00 00 00 00 07
-c0 a8 01 07 00 00 00 00 00 00 c0 a8 01 14
-for us, so we send
-02 00 00 00 00 07 02 00 00 00 00 20 08 06
-00 01 08 00 06 04 00 02 02 00 00 00 00 20
-c0 a8 01 14 02 00 00 00 00 07 c0 a8 01 07
-ff ff ff ff ff ff 02 00 00 00 00 07 08 06
-00 01 08 00 06 04 00 01 02 00 00 00 00 07
-c0 a8 01 07 00 00 00 00 00 00 c0 a8 01 15
-not ours: we say nothing
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add 192.0.2.1/24 dev tap0
+# ip link set tap0 up
+# ./ethernet_who_has &
+192.0.2.20 can be found
+# ip neigh add 192.0.2.20 dev tap0 use
+# ip neigh add 192.0.2.21 dev tap0 use
+# ip neigh show dev tap0
+192.0.2.20 lladdr 02:00:00:00:00:20 REACHABLE
+192.0.2.21 INCOMPLETE
 ```
 
-The first line of each frame says to whom, from whom, and what is inside (`08 06` is ARP,
-the protocol of that question). The answer goes out in the buffer in which the question
-came. `parse` and `parse_arp` return nothing for bytes that are something else, so
-`answer` can be given each frame that arrives. `write_arp_reply` writes the whole frame,
-60 bytes with the zeros that fill it up. Link `vtr::ethernet`.
+Linux has found 192.0.2.20, and still asks for 192.0.2.21, which nobody has. The question
+is ARP, a protocol of its own beside IP. It goes to every card on the wire, and the answer
+to the one that asked. `parse` and `parse_arp` return nothing for bytes that are something
+else, so `answer` can be given each frame that arrives.
+
+The answer may be written over the question, but give `answer` the whole buffer for it,
+not only the part that was read: Linux asks here with 42 bytes, and `write_arp_reply`
+writes a whole frame, 60 bytes with the zeros that fill it up.
+
+A `ping` to this address waits in vain, for the program answers nothing but this question.
+The ping's answer is in [ip](../ip/USAGE.md). On a board, the frames come from the driver
+of the network port. Link `vtr::ethernet`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -347,17 +363,19 @@ buffer.
 ## Testing your program
 
 There is no device in any of these functions, so a test writes the frame that a machine
-would send and calls yours. `ethernet_who_has.cpp` plays the phone that way. You pass the
-time in, so the example above goes through a minute in no time, and comes out the same in
-each run.
+would send and calls yours. `ethernet_watch.cpp` plays a router, a phone and a stranger
+that way. Try some frames that are shorter than 60 bytes, too: on a cable there are none,
+but a TAP device gives them out as they were written. You pass the time in, so
+`ethernet_send.cpp` goes through a minute in no time, and comes out the same in each run.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-For IPv4 it is ready: a frame is one call, and the way to a neighbour is another. The
-network stack of this repository finds its IPv4 neighbours with the memory underneath, the
-`neighbor_cache`, and does not use the `resolver` yet.
+For IPv4 it is ready: a frame is one call, and the way to a neighbour is another. A test
+has Linux look for the first program on this page; the others meet simulated neighbours.
+The network stack of this repository finds its IPv4 neighbours with the memory underneath,
+the `neighbor_cache`, and does not use the `resolver` yet.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

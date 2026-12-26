@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program is found by Linux, through a TAP device
+  (`ethernet_who_has`; its test `ethernet_who_has_runs` is skipped where Linux gives no
+  such device). Fixed there: the example gave no answer to a question of 42 bytes, as
+  Linux asks on a TAP device, because it wrote its answer of 60 into the part that was
+  read.
 - `resolver<N>` (`resolver.hpp`, decision 0240): the way from an IPv4 address to a MAC
   address, with its questions and failures pulled by `next_output`. It is made of
   `neighbor_cache`, which has `begin` and `next_due` for it.

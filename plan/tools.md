@@ -1287,10 +1287,11 @@ Done:
   Today the files are edited in the tree and restored by hand. (From the `net-low-apis`
   self-review, 2026-12-24. Its wish for a comparison of two benchmark builds exists:
   `tools/bench/collect.py --ab`.)
-- [ ] **E68.** A ctest helper puts an example's packet function on a TUN device in
-  `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
-  `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
-  the same self-review.)
+- [x] **E68.** A driver of an example puts it on a TUN or TAP device in `unshare -rn` and
+  runs a command of Linux against it: `tools/netns/example_net.py`, with `ping` for
+  `ip_ping`, `curl` for `tcp_web`, `ip neigh` for `ethernet_who_has` and `nc` for
+  `udp_report` (2026-12-25). `dns-linux`'s drivers keep `small_network.py`: they need no
+  device, and what they share with it is one call. (From the same self-review.)
 - [x] **E69.** `usage.py sync` and `check` refuse a guide's marker without a fence right
   below it, whose block was silently absent, and an example's `// guide:` line with more
   than a name, which the formatter makes by joining it with the comment after it. (From

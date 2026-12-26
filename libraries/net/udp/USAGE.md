@@ -12,15 +12,23 @@ system there is [netstack](../netstack/README.md), which uses this library.
 
 ## A first program
 
-One line of a log becomes a whole packet, for a log server at 192.168.1.2 and then for one
-with an IPv6 address:
+Each line that this program reads becomes a whole packet, for a log server at 192.0.2.1
+and then for one with an IPv6 address. The packets go into a TUN device, which is a file
+for the program, and for Linux a network interface from which they come in:
 
 <!-- example: examples/udp_report.cpp -->
 ```cpp
-// Makes one line of a log into a whole IP packet: no socket, no operating system.
+// Sends each line that it reads to two log servers, one over IPv4 and one over IPv6. It has no
+// socket: it writes whole packets into a TUN device, and Linux gets them as from a wire.
 #include <array>
 #include <cstdio>
-#include <span>
+#include <fcntl.h>
+#include <iostream>
+#include <linux/if.h>
+#include <linux/if_tun.h>
+#include <string>
+#include <sys/ioctl.h>
+#include <unistd.h>
 #include <vtr/udp/packet.hpp>
 
 namespace ip = vtr::ip;
@@ -28,57 +36,70 @@ namespace udp = vtr::udp;
 using vtr::io::ipv4_address;
 using vtr::io::ipv6_address;
 
-void show(const ip::written& packet) {
-  if (!packet) {
-    std::printf("no packet: %s\n", ip::describe(packet.error()));
-    return;
-  }
-  for (std::size_t i = 0; i < packet->size(); ++i)
-    std::printf("%02x%s", std::to_integer<unsigned>((*packet)[i]),
-                i % 16 == 15 || i + 1 == packet->size() ? "\n" : " ");
+void send(int wire, const ip::written& packet) {
+  if (!packet)
+    std::printf("not sent: %s\n", ip::describe(packet.error()));
+  else if (write(wire, packet->data(), packet->size()) < 0)
+    std::perror("not sent");
 }
 
 int main() {
-  constexpr auto cellar = ipv4_address::from_octets(192, 168, 1, 20);
-  constexpr auto log_server = ipv4_address::from_octets(192, 168, 1, 2);
-  std::array<std::byte, 1500> room; // what Ethernet carries in one frame
+  const int wire = open("/dev/net/tun", O_RDWR);
+  ifreq device{{"tun0"}, {}};
+  device.ifr_flags = IFF_TUN | IFF_NO_PI; // whole IP packets, and nothing around them
+  if (wire < 0 || ioctl(wire, TUNSETIFF, &device) < 0) {
+    std::perror("tun0");
+    return 1;
+  }
+  constexpr auto cellar = ipv4_address::from_octets(192, 0, 2, 20);
+  constexpr auto server = ipv4_address::from_octets(192, 0, 2, 1);
+  constexpr auto cellar6 = ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x20);
+  constexpr auto server6 = ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
 
-  show(udp::write_packet(room, {cellar, 40000}, {log_server, 514}, "<14>cellar: door open"));
-
-  constexpr auto cellar6 = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x20);
-  constexpr auto log_server6 = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 2);
-  show(udp::write_packet(room, {cellar6, 40000}, {log_server6, 514}, "<14>cellar: door open"));
-
-  show(udp::write_packet(std::span(room).first(40), {cellar, 40000}, {log_server, 514},
-                         "<14>cellar: door open"));
+  std::array<std::byte, 1500> room; // the longest packet that the wire takes
+  for (std::string line; std::getline(std::cin, line);) {
+    line = "<14>cellar: " + line + "\n"; // 14: from a program, for information
+    send(wire, udp::write_packet(room, {cellar, 40000}, {server, 514}, line));
+    send(wire, udp::write_packet(room, {cellar6, 40000}, {server6, 514}, line));
+  }
 }
 ```
 
+The log servers are two `nc`, with ordinary sockets of Linux. In a network that
+`unshare -rn` makes for one shell, you can try it without being root, if your system has
+`/dev/net/tun` and allows such networks. In this repository the program is the target
+`udp_report`; go to where it was built:
+
 <!-- output: examples/udp_report.out -->
 ```text
-45 00 00 31 00 00 40 00 40 11 b7 55 c0 a8 01 14
-c0 a8 01 02 9c 40 02 02 00 1d 2f 80 3c 31 34 3e
-63 65 6c 6c 61 72 3a 20 64 6f 6f 72 20 6f 70 65
-6e
-60 00 00 00 00 1d 11 40 fe 80 00 00 00 00 00 00
-00 00 00 00 00 00 00 20 fe 80 00 00 00 00 00 00
-00 00 00 00 00 00 00 02 9c 40 02 02 00 1d b5 c3
-3c 31 34 3e 63 65 6c 6c 61 72 3a 20 64 6f 6f 72
-20 6f 70 65 6e
-no packet: the packet does not fit into its buffer: send less at once, or use a larger buffer
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip address add 2001:db8::1/64 dev tun0
+# ip link set tun0 up
+# nc -ul 192.0.2.1 514 &
+# nc -ul 2001:db8::1 514 &
+# echo "door open" | ./udp_report
+<14>cellar: door open
+<14>cellar: door open
+# seq -s , 500 | ./udp_report
+not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
+not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
 ```
 
 `write_packet` takes the memory to write into, where the datagram is from and to, and the
 data, which may be text or bytes. It returns the part of the memory that it filled, or an
-`ip::error` that says why there is none; the last call shows one. The memory is the limit,
-so a buffer of 1500 bytes never gives a packet that Ethernet cannot carry.
+`ip::error` that says why there is none: the numbers up to 500 in one line are too long.
+The memory is the limit, so a buffer of 1500 bytes never gives a packet that Ethernet
+cannot carry.
 
 An address and a port together are an endpoint, the type that sockets take as well. Two
 IPv4 ones make an IPv4 packet, two IPv6 ones an IPv6 packet. Include
 `<vtr/udp/packet.hpp>` and link `vtr::udp`, which brings [ip](../ip/USAGE.md).
 
-A tunnel takes these bytes as they are. On Ethernet, 14 more go in front:
-[ethernet](../ethernet/USAGE.md) writes them, and finds out whose address belongs there.
+A tunnel takes such packets as they are, like the TUN device. On Ethernet, 14 bytes more
+go in front: [ethernet](../ethernet/USAGE.md) writes them, and finds out whose address
+belongs there.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -205,15 +226,17 @@ There is nothing to replace. A packet is an array of bytes, so a test makes one 
 `udp_answer.cpp` is such a test: its `question` is the phone's packet, in which it then
 flips a bit.
 
-Both sides of that test come from this library, and would agree on a mistake. The first
-example's IPv4 bytes were computed a second time by a short Python program; for your own
-format, save a packet and let `tcpdump -vv -r` or Wireshark read it.
+Both sides of that test come from this library, and would agree on a mistake. So let
+somebody else read your packets as well: Linux's sockets behind a TUN device, as in the
+first program, get nothing if a length or a checksum is wrong, and `tcpdump -vvni tun0`
+says what it sees.
 
 ## Where it stands
 
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Write a sensor, a beacon or a tunnel with it. The network stack of this repository sends
-and receives its IPv4 datagrams through the older calls in `<vtr/udp/udp.hpp>`; the ones on
-this page have their own tests, and no image uses them yet. It does not cut a large
-datagram into fragments, and it always makes a checksum.
+Write a sensor, a beacon or a tunnel with it. A test has Linux's sockets take what the
+first program on this page sends, over IPv4 and IPv6. The network stack of this repository
+sends and receives its IPv4 datagrams through the older calls in `<vtr/udp/udp.hpp>`; the
+ones on this page have their own tests, and no image uses them yet. It does not cut a
+large datagram into fragments, and it always makes a checksum.
