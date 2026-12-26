@@ -508,15 +508,23 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   (`tests/display_out_test.cpp`, 2 cases): the UEFI host's `web_host::display_out` under
   `host_events` hands each clock change (the RTC's time, then NTP's) to the display's
   marked sink with its instant, so a line logged before NTP's time and drawn after it
-  keeps the RTC's marked time; without a display nothing is drawn.
+  keeps the RTC's marked time; without a display nothing is drawn. `hello_web_delivery`
+  (`tests/delivery_test.cpp`, 6 cases): the event log's request ends over TLS, against a
+  scripted stack, TCP stream and TLS state: two pipelined responses sealed together end
+  at their seal's TCP place, a response sealed apart at its own inside a write carrying
+  both, one written by the pump before it was told, a write taking part of the records, a
+  seal taking part of what is held, and a close ending what the pump holds.
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
-  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 4 cases), the program built
+  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 6 cases), the program built
   with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an error
   answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
-  0108 item 17); a live-log stream over HTTP/2 logged when the connection's end stops it,
-  from the client's address.
+  0108 item 17); the host's server bounds a request's receipt; a live-log stream over
+  HTTP/2 logged when the connection's end stops it, from the client's address; each
+  request of two interleaved streams ends when the TLS record holding its response's last
+  byte is sent (`/`'s, sealed with `/big`'s first frames, a round trip after the first
+  segment).
   `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 1 case), the program built
   with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host only: HTTP/3 on an
   IPv4-only UDP socket, the QUIC connection, its handshake and its requests logged with

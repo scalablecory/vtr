@@ -278,15 +278,15 @@ and a duration that ticks. A line still live when newer ones would scroll it awa
 pinned at its zone's foot until it ends. Each connection, HTTP/3's QUIC ones included, is
 an operation from its first packet to its close and the parent of its handshake and its
 requests, a fetch the parent of its DNS lookup; a request on the native stack ends when
-its response's last byte went out (over HTTP/3, the packet carrying its FIN). Its task
-paints only the rows that changed, and nothing at all while nothing moves. The colours are
-`hello_web::display_look`, from [colors.hpp](../examples/hello-web/colors.hpp): one theme,
-`vtr::theme`'s, built from a single brand colour and checked when it compiles (text
-contrast on its surface, the lanes told apart from each other and from the status colours,
-under the three common colour vision deficiencies too). The same theme writes the
-dashboard's `/theme.css`, so the screen and the browser match. On the Linux host the
-option changes nothing; an image without it keeps text-grid's line log, and one without
-`DISPLAY` neither.
+its response's last byte went out (over TLS, the record holding it; over HTTP/3, the
+packet carrying its FIN). Its task paints only the rows that changed, and nothing at all
+while nothing moves. The colours are `hello_web::display_look`, from
+[colors.hpp](../examples/hello-web/colors.hpp): one theme, `vtr::theme`'s, built from a
+single brand colour and checked when it compiles (text contrast on its surface, the lanes
+told apart from each other and from the status colours, under the three common colour
+vision deficiencies too). The same theme writes the dashboard's `/theme.css`, so the
+screen and the browser match. On the Linux host the option changes nothing; an image
+without it keeps text-grid's line log, and one without `DISPLAY` neither.
 
 **`web::live_log{}`** streams the event log to the page as it happens (decision 0116
 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each

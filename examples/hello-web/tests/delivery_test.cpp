@@ -1,0 +1,230 @@
+// The event log's request ends over TLS (web_host/delivery.hpp, common, so it runs hosted):
+// a response written to a TLS stream ends at the TCP written mark of the pump write that took
+// its last byte, never at the mark when its server told it written. A scripted stack, TCP
+// stream and TLS state stand in for netstack's and tls-stream's: the test moves their marks
+// and calls the pump's hook as tls::stream_state does.
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+#include <vtr/testing/testing.hpp>
+#include <vtr/web_host/delivery.hpp>
+
+using namespace vtr;
+using web_host::connection_watch;
+using web_host::held_request;
+
+namespace {
+
+// A stack with a transmit function the tap can go in front of.
+struct fake_stack {
+  using transmit_fn = int (*)(void* ctx, int frame, std::uint32_t segment_size) noexcept;
+  struct transmitter {
+    transmit_fn fn = nullptr;
+    void* ctx = nullptr;
+  };
+  transmit_fn fn = [](void*, int, std::uint32_t) noexcept { return 0; };
+  void* ctx = nullptr;
+  transmitter swap_transmitter(transmitter next) noexcept {
+    const transmitter was{fn, ctx};
+    fn = next.fn;
+    ctx = next.ctx;
+    return was;
+  }
+  // A frame goes: whatever function is in place now (the tap, while an end waits).
+  void transmit() noexcept { (void)fn(ctx, 0, 0); }
+};
+
+// A TCP stream's marks, moved by the test.
+struct fake_tcp {
+  struct marks {
+    std::uint32_t written = 0;
+    std::uint32_t sent = 0;
+    std::uint32_t acknowledged = 0;
+  };
+  fake_stack* stack = nullptr;
+  marks now{};
+  [[nodiscard]] fake_stack* owner() const noexcept { return stack; }
+  [[nodiscard]] std::optional<marks> send_marks() const noexcept { return now; }
+};
+
+// A TLS stream's state: its transport, its pump's hook and the plaintext it holds unsealed.
+struct fake_tls {
+  fake_tcp tcp;
+  web_host::tls_pump_marks marks;
+  std::size_t held = 0;
+  fake_tcp& transport() noexcept { return tcp; }
+  web_host::tls_pump_marks& hook() noexcept { return marks; }
+  [[nodiscard]] std::size_t held_plaintext() const noexcept { return held; }
+  std::size_t queued = 0; // ciphertext in `out`
+  // The application writes `n` bytes of plaintext.
+  void write(std::size_t n) noexcept { held += n; }
+  // The pump seals what is held into records of `bytes` ciphertext behind what `out` holds.
+  void seal(std::uint32_t bytes) noexcept {
+    const std::size_t n = held;
+    held = 0;
+    queued += bytes;
+    marks.sealed(n, queued);
+  }
+  // A pump write returns, TCP having taken `bytes` from the front of `out`.
+  void pump_written(std::uint32_t bytes) noexcept {
+    queued -= bytes;
+    tcp.now.written += bytes;
+    marks.written(bytes);
+  }
+};
+
+// The events deliveries tells: each sending step and each end, by status.
+struct events {
+  std::vector<std::uint16_t> sending, delivered;
+  void request_sending(held_request& held) noexcept { sending.push_back(held.status); }
+  void request_delivered(const held_request& held, connection_watch& /*conn*/) noexcept {
+    delivered.push_back(held.status);
+  }
+};
+
+// A connection over TLS followed by deliveries.
+struct fixture {
+  fake_stack stack;
+  fake_tls tls;
+  events seen;
+  web_host::deliveries<events> ends{seen};
+  connection_watch conn;
+  fixture() {
+    tls.tcp.stack = &stack;
+    tls.tcp.now = {.written = 1000, .sent = 1000, .acknowledged = 1000};
+    conn.follow_tls(tls);
+    conn.responses_told();
+  }
+  ~fixture() { ends.closed(conn); }
+  // The handler answers with status `status`: its end is held.
+  void answered(std::uint16_t status) {
+    held_request* held = ends.hold(conn);
+    REQUIRE(held != nullptr);
+    held->status = status;
+  }
+  // Frames leave until TCP's sent mark is `sent`.
+  void send_to(std::uint32_t sent) {
+    tls.tcp.now.sent = sent;
+    stack.transmit();
+  }
+};
+
+} // namespace
+
+TEST_CASE("hello-web delivery: two pipelined TLS responses sharing one pump write end no "
+          "earlier than the TCP mark of the records holding their last bytes") {
+  fixture f;
+  // The pump writes an earlier record (40 plaintext bytes, 62 on the wire), not yet returned.
+  f.tls.write(40);
+  f.tls.seal(62);
+  // Meanwhile both responses are written into the stream and their server tells each.
+  f.tls.write(100);
+  f.answered(200);
+  f.ends.written(f.conn);
+  f.tls.write(80);
+  f.answered(201);
+  f.ends.written(f.conn);
+  // Neither is in TCP yet: each says it is sending.
+  CHECK(f.seen.delivered.empty());
+  CHECK(f.seen.sending == (std::vector<std::uint16_t>{200, 201}));
+  // The earlier write returns; then one seal and one write carry both responses' records,
+  // which end at byte 1000 + 62 + 222.
+  f.tls.pump_written(62);
+  CHECK(f.seen.delivered.empty());
+  f.tls.seal(222);
+  f.tls.pump_written(222);
+  // The frames carrying the earlier record and part of the shared seal leave: the first
+  // response's bytes may be among them, but its end waits for its seal's last byte.
+  f.send_to(1000 + 62);
+  f.send_to(1000 + 62 + 150);
+  CHECK(f.seen.delivered.empty());
+  f.send_to(1000 + 62 + 222);
+  CHECK(f.seen.delivered == (std::vector<std::uint16_t>{201, 200}));
+  CHECK(!f.ends.tapping()); // nothing waits: the tap is out
+}
+
+TEST_CASE("hello-web delivery: a TLS response sealed apart from the next ends at its own "
+          "records' TCP place, inside the pump write that carried both") {
+  fixture f;
+  f.tls.write(100);
+  f.answered(200);
+  f.ends.written(f.conn);
+  f.tls.seal(122); // the first response's records: bytes 1000 to 1122
+  f.tls.write(50);
+  f.answered(201);
+  f.ends.written(f.conn);
+  f.tls.seal(72); // the second's, behind it
+  f.tls.pump_written(194);
+  f.send_to(1000 + 121);
+  CHECK(f.seen.delivered.empty());
+  f.send_to(1000 + 122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+  f.send_to(1000 + 194);
+  CHECK(f.seen.delivered == (std::vector<std::uint16_t>{200, 201}));
+}
+
+TEST_CASE("hello-web delivery: a TLS response its pump has already written takes its records' "
+          "TCP place when told") {
+  fixture f;
+  f.tls.write(100);
+  f.tls.seal(122);
+  f.tls.pump_written(122); // the pump wrote it before the server told
+  f.answered(200);
+  f.ends.written(f.conn);
+  CHECK(f.seen.delivered.empty()); // in TCP, not yet sent
+  CHECK(f.seen.sending == std::vector<std::uint16_t>{200});
+  f.send_to(1000 + 121);
+  CHECK(f.seen.delivered.empty());
+  f.send_to(1000 + 122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+}
+
+TEST_CASE("hello-web delivery: a TLS pump write that takes part of a response's records arms "
+          "nothing; the write that takes the rest does") {
+  fixture f;
+  f.tls.write(100);
+  f.answered(200);
+  f.ends.written(f.conn);
+  f.tls.seal(122);
+  f.tls.pump_written(60); // part of the record
+  f.send_to(1000 + 60);
+  CHECK(f.seen.delivered.empty());
+  f.tls.pump_written(62); // the rest
+  CHECK(f.seen.delivered.empty());
+  f.send_to(1000 + 122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+}
+
+TEST_CASE("hello-web delivery: a TLS seal of part of what is held does not place a response "
+          "whose last byte it left") {
+  fixture f;
+  f.tls.write(100);
+  f.answered(200);
+  f.ends.written(f.conn);
+  // `out` has room for 60 of the 100 bytes: the first seal leaves 40 held.
+  f.tls.held = 40;
+  f.tls.queued += 82;
+  f.tls.marks.sealed(60, f.tls.queued);
+  f.tls.pump_written(82);
+  f.send_to(1000 + 82);
+  CHECK(f.seen.delivered.empty());
+  f.tls.seal(62);
+  f.tls.pump_written(62);
+  f.send_to(1000 + 144);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+}
+
+TEST_CASE("hello-web delivery: a TLS connection that closes ends the responses its pump still "
+          "holds, and a pump write after it tells nobody") {
+  fixture f;
+  f.tls.write(100);
+  f.answered(500);
+  f.ends.written(f.conn);
+  f.ends.closed(f.conn);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{500});
+  CHECK(f.tls.marks.moved == nullptr);
+  f.tls.seal(122);
+  f.tls.pump_written(122); // the stream's last write, after the connection's end
+  CHECK_EQ(f.seen.delivered.size(), 1u);
+}

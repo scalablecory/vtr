@@ -367,6 +367,13 @@ if(NOT VTR_FREESTANDING)
     target_include_directories(hello_web_display_out PRIVATE
       ${VTR_ROOT}/platforms/web-host/common/include)
   endif()
+  # The event log's request ends over TLS (tests/delivery_test.cpp; web_host/delivery.hpp
+  # is common, so it runs hosted) against a scripted stack, TCP stream and TLS state.
+  vtr_test(NAME hello_web_delivery SOURCES tests/delivery_test.cpp DEPS pools async-io)
+  if(TARGET hello_web_delivery)
+    target_include_directories(hello_web_delivery PRIVATE
+      ${VTR_ROOT}/platforms/web-host/common/include)
+  endif()
 endif()
 # hello-web's HTTP/3 path serving a directory (qns/qns.cpp): the QUIC interop runner's
 # http3 case's server (tools/interop/qns/run_endpoint.sh), and its name check's test.

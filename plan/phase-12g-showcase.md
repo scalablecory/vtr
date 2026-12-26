@@ -2241,25 +2241,35 @@ line), each part's absence still proven by a footprint gate.
                   hello_web_h3_twin's "an HTTP/3 connection is an operation ..." (with a 2
                   KiB client window, `/waterfall.js` ends a round trip after `/`, which
                   ends in the turn that answered it).
-          - [ ] Over TLS the written mark is the TCP stream's when http::connection
-                tells: a record TLS still holds then is not counted, so such an end can
-                come early.
-            - [ ] Left open in the j3 batch (2026-12-25). What tls-stream keeps
-                  (`plain_len_` unsealed, `q_len_` queued ciphertext) does not place a
-                  response's last byte in TCP's sequence space. Counters of plaintext
-                  sealed and taken would, but a look at them comes only with the tap's
-                  frames, which leave during the pump's write, before such a counter
-                  moves, so on an idle connection the end would wait for its close. The
-                  lead's decision for whoever builds it: a pump-write completion hook,
-                  called after each transport write the pump makes returns, as a template
-                  knob on the stream, not plain fields, so a TLS program that does not
-                  tell pays no pointer, counter or test per write (strict pay-for-use
-                  first); the event log reads TCP's written mark when it fires. The end
-                  then lands at the TCP mark of the pump write that carried the response's
-                  last record, so records sealed after it into that same write can delay
-                  it (this over-wait is written into the log's docs with it). Its case:
-                  two pipelined responses that share one pump write, the first's end no
-                  earlier than the TCP mark of the write holding its last byte.
+          - [x] Over TLS a request ends when the TLS record holding its response's last
+                byte is sent: tls-stream's pump hook (`stream_state`'s fourth parameter,
+                `tls::no_pump_hook` by default: no byte, call or branch) is told each seal
+                (`sealed(n, queued)`: the plaintext and where its records end in `out`)
+                and each transport write (`written(taken)`), after it returns, and the
+                event log's `tls_pump_marks` (delivery.hpp; an HTTPS host's slot takes it
+                only with the event log) places the seal holding the response's last byte
+                in the transport's byte stream; once the transport has taken it, the end's
+                target is that place's TCP sequence number (the written mark less what was
+                taken past it: TCP carries the TLS stream's bytes alone). The lead's
+                decision was the pump-write completion hook as a template knob, with the
+                end at the TCP mark of the pump write that carried the last record; the
+                seal's place is finer, the same hook. What can still delay an end: a seal
+                takes all the plaintext held, so a response sealed into one record with
+                the next's first bytes (pipelined, or HTTP/2's other streams) ends with
+                that record, by at most `plain` (4 KiB) late, never early; the client
+                cannot open the record sooner (delivery.hpp's header comment, the web-host
+                README). The wire is unchanged. hello_minimal and web_app_uefi +0 on
+                kvm-x86_64 and qemu-aarch64; hello_web +1,200 symbol bytes on kvm-x86_64
+                (`deliveries::pump_wrote` 360, the TLS branch of `arm_if` 346,
+                `fill_queue` +82; +808 on qemu-aarch64), hello_web_events +1,141 (+760).
+                Tests: tls_stream_test's "the pump's hook is told each seal ..." and "...
+                counts a transport write that takes part of `out`"; hello_web_delivery's
+                six cases (two pipelined responses sealed together end no earlier than
+                their seal's TCP place, one sealed apart at its own inside the write
+                carrying both, a part write, a part seal, a close);
+                hello_web_events_h2_twin's interleaved case (`/` ends with the record it
+                shares with `/big`'s first frames, a round trip later than the TCP mark
+                when told).
           - [ ] The tap serves one stack at a time: a connection on a second stack while
                 the tap is on the first ends its request at the answer.
         - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
@@ -2328,6 +2338,8 @@ line), each part's absence still proven by a footprint gate.
               taken from a frame drawn whole, and the browser panel's bars on free
               sub-rows with times kept across the uptime-to-UTC switch. The README's, the
               showcase's and docs/README.md's captions are rewritten with the retake.
+              The 2026-12-26 observation batch changes them too: an HTTPS request's bar
+              ends when the TLS record holding its response's last byte is sent.
     - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
           `/waterfall.js`, 3,523 bytes, held to decision 0116's 3,584 by its generated
           header's `static_assert`) draws the display's lanes and zones from `/log`'s
