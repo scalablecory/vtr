@@ -49,12 +49,17 @@ class Run(unittest.TestCase):
     def test_as_many_run_at_a_time_as_asked_and_no_more(self):
         lock, now, most = threading.Lock(), [0], [0]
         both = threading.Barrier(2, timeout=30)  # broken unless two run at a time
+        third = threading.Event()
 
-        def run(_):
+        def run(t):
             with lock:
                 now[0] += 1
                 most[0] = max(most[0], now[0])
+                if now[0] > 2:
+                    third.set()
             both.wait()
+            if t[0] in ('t0', 't1'):
+                third.wait(1)  # a third that may run has the time to begin, on a busy machine too
             with lock:
                 now[0] -= 1
             return 0, '', 1.0
