@@ -50,6 +50,7 @@ the sizes 700 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 390 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 320 wide: bars: true, long enough: true, uneven: false, cut: none
 windows: 108, one column and two columns, wrong: none
+a line whose words are in sight moves the window: none
 pressing moves: none
 steps that have to be scrolled: none
 asked for beyond its own folder: none

@@ -2805,10 +2805,13 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N111.** Small ones for pages: the comparison of places as a function in
-  `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
-  console's errors when a page gives no report; and `precheck` names every component that
-  the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
+- [ ] **N111.** Small ones for pages. (From the self-review of Contour's movement,
+  2026-12-26.)
+  - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
+    the controls and what each is about, it says what else moved.
+  - [ ] `website_contour_looks_test` still has a comparison of its own.
+  - [ ] `run_page.py` prints the console's errors when a page gives no report.
+  - [ ] `precheck` names every component that the branch changed.
 - [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
   test's fixtures require and builds what is missing (five whole runs did not try
   `wav_meter`, whose input another test writes); it ends with one list of all that was not
