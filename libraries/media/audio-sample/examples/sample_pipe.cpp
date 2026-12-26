@@ -31,11 +31,15 @@ int main() {
     }
     const auto done = encode(samples::format::pcm_u8, *block, small, noise);
     if (!done || std::fwrite(small.data(), 1, done->bytes, stdout) != done->bytes)
-      return 1;
+      return std::perror("writing"), 1;
   }
   if (in.pending() > 0) {
     std::fputs("the sound ended inside a sample\n", stderr);
     return 1;
   }
   // guide: end
+  if (std::ferror(stdin))
+    return std::perror("reading"), 1;
+  if (std::fflush(stdout) != 0)
+    return std::perror("writing"), 1;
 }

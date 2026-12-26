@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New: `replaces(path, from)` (`file.hpp`): whether a file saved to `path` takes the place
+  of the file `from`, by any name or as the `.part` that is written first. A program that
+  loads a sound and saves it asks this; without it, `take.wav.part` saved as `take.wav` was
+  gone afterwards.
+  Usage guide unchanged: its programs do not save what they read by a name that is given.
 - A sound to a file and back in one call: `load`, `save`, `open` and `create` in
   `file.hpp`; `from_bytes` and `to_bytes` for a file in memory; `input` and `output` over a
   source or a sink of the program's, without the heap (decision 0247 item 6). `problem` says

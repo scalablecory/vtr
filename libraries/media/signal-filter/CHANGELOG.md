@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The example `filter_hum` refuses a pitch with something behind it (`50x`).
 - The usage guide begins with a WAV file that the reader names, freed of its hum
   (`examples/filter_hum.cpp`); the heartbeat is under "Testing your program".
 - `chain<N>` in `chain.hpp`: sections that keep their state, take any sample, and can be

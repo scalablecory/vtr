@@ -47,5 +47,7 @@ int main(int argc, char** argv) {
     std::printf("channel %u: peak %6.1f dB, average %6.1f dB, offset %+.2f\n", channel + 1,
                 peak.read(channel).value, r.rms_db(), r.dc);
   }
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the numbers"), 1;
   return end ? 0 : 1;
 }

@@ -11,7 +11,7 @@ clean.wav: 3.0 seconds without the hum
 $ ./filter_hum talk.wav ./talk.wav 50
 ./talk.wav: this is the file that is being read: write to another one, and rename it then
 $ ./filter_hum talk.wav clean.wav fifty
-0 Hz: a setting of the filter is out of its range: is its frequency below half the sample rate?
+fifty: not a number
 $ ./filter_hum tlak.wav clean.wav 50
 tlak.wav: there is no such file
 $ ./filter_hum half.wav clean.wav 50
