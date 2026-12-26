@@ -2823,9 +2823,9 @@ Done:
         none bad), 1 (bad) and 2 (nothing could be run: no such revision, a build that
         fails, a mutation run in the tree). What it could not try it lists, and does not
         fail for it. The line in `tools/gate.py` waits for a merge.
-  - [ ] Not tried by any run, as no command line of theirs succeeds without a network or a
-        peer: 40 examples, most of the network's. A cage with a peer in it is a larger
-        work.
+  - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
+        examples, most of them the network's, which want a peer. A cage with a peer in it
+        is a larger work.
 - [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
   over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
   to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
@@ -2868,12 +2868,13 @@ Done:
         line).
   - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`) ends with an
         uncaught exception for a directory; `uring_disk` returns 0 after
-        `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
-        `fat_card` and `partition_file`, return 0 when their output cannot be written;
-        `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
-        leaves half a picture there and does not say so. `contour_listen` (`contour`) takes
-        `4,5` and `4x` for 4, writes over a song that is called `contour.wav.part`, and
-        fails without a word when the band's file cannot be written.
+        `failed: I/O failure`; `http_fetch`, `quic_hq` and `whos_there`, and of the
+        drives' `fat_card` and `partition_file`, return 0 when their output cannot be
+        written; `fat_first` and `exfat_first` return 0 on a full disk; `grid_first`
+        (`text-grid`) leaves half a picture there and does not say so. `contour_listen`
+        (`contour`) takes `4,5` and `4x` for 4, writes over a song that is called
+        `contour.wav.part`, and fails without a word when the band's file cannot be
+        written.
   - [x] An example that is not built is built first (N110).
   - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
         an example finds below its directory, and two runs at once.
