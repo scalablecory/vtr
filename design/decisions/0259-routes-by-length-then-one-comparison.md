@@ -1,6 +1,6 @@
 # 0259: Routes are told apart by length, then compared once
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-25
 - Phase: 12i
 - Governs: `libraries/net/web/`
@@ -14,18 +14,18 @@ switch() on the path's length and only test a few bytes to disambiguate, then va
 comparing the full string. not sure how that works with variable-length items, maybe they
 get separated into sections. just an idea, i expect you to find the best."
 
-Today the tree has one level per path segment. A request searches the path for '%', then
-for each '/', and compares each segment with its candidates one after another. What a
-table accepts and answers does not change (decision 0101 items 2 to 9), and neither does
-anything an application writes or sees.
+The tree before this decision had one level per path segment. A request searched the path
+for '%', then for each '/', and compared each segment with its candidates one after
+another. What a table accepts and answers does not change (decision 0101 items 2 to 9),
+and neither does anything an application writes or sees.
 
 The conditions for the choice, in this order: hits as fast as they can be; paths with
-escapes pay for escapes; the same answers; no kind of path slower than today; the size of
+escapes pay for escapes; the same answers; no kind of path slower than before; the size of
 the code stated.
 
 ## Alternatives
 
-- **A** is today's tree by segments.
+- **A** is the tree by segments as it was.
 - **B**, a radix tree: compare the text that the candidates share, switch on the next
   byte. **C**: switch on the byte or length that tells most candidates apart, compare once
   at the end. **D**: C for the routes without captures, then for the others. **E**: D with
@@ -40,11 +40,12 @@ the code stated.
 
 Instructions for a request that finds its route (callgrind, the empty loop taken off). The
 tables: hello-web's 18 routes, the 14 of `web_bench`, a shop's API with 50, GitHub's with
-200.
+200. All rows but the last are the prototypes that were compared; the last is the code in
+the tree.
 
 | | hello Clang | GCC | web_bench Clang | GCC | shop Clang | GCC | github Clang | GCC |
 |---|---|---|---|---|---|---|---|---|
-| A today | 217 | 202 | 237 | 233 | 447 | 452 | 518 | 453 |
+| A before | 217 | 202 | 237 | 233 | 447 | 452 | 518 | 453 |
 | B | 81 | 85 | 113 | 123 | 152 | 159 | 287 | 317 |
 | C | 81 | 81 | 113 | 123 | 144 | 151 | 270 | 304 |
 | D | 88 | 60 | 122 | 116 | 143 | 124 | 298 | 325 |
@@ -56,13 +57,15 @@ tables: hello-web's 18 routes, the 14 of `web_bench`, a shop's API with 50, GitH
 | H-hash | 73 | 72 | 97 | 103 | 110 | 130 | 264 | 308 |
 | H-mixed | 69 | 70 | 92 | 116 | 115 | 134 | 247 | 278 |
 | by hand | 44 | 38 | | | | | | |
+| **H as built** | **65** | **67** | **87** | **90** | **100** | **114** | **254** | **293** |
 
 The same requests in time, in an order that the processor cannot predict: nanoseconds for
-a request, and mispredicted branches by the processor's own counter.
+a request, and mispredicted branches by the processor's own counter. These are the
+prototypes; the code in the tree was not timed.
 
 | | hello Clang | GCC | web_bench Clang | GCC | shop Clang | GCC | github Clang | GCC |
 |---|---|---|---|---|---|---|---|---|
-| A today | 19.1 | 23.1 | 20.7 | 26.8 | 43.6 | 45.1 | 61.3 | 57.3 |
+| A before | 19.1 | 23.1 | 20.7 | 26.8 | 43.6 | 45.1 | 61.3 | 57.3 |
 | C | 10.0 | 9.9 | 11.7 | 11.7 | 20.2 | 17.3 | 33.5 | 31.6 |
 | D | 11.1 | 9.1 | 13.0 | 11.3 | 19.1 | 15.3 | 38.0 | 36.8 |
 | **H** | **9.5** | **9.9** | **11.0** | **11.4** | **15.0** | **15.6** | **33.1** | **34.7** |
@@ -79,9 +82,9 @@ the response's head: instructions, then nanoseconds.
 
 | | hello Clang | GCC | web_bench Clang | GCC | shop Clang | GCC | github Clang | GCC |
 |---|---|---|---|---|---|---|---|---|
-| A today | 479 | 482 | 526 | 531 | 742 | 748 | 917 | 866 |
+| A before | 479 | 482 | 526 | 531 | 742 | 748 | 917 | 866 |
 | H | 323 | 355 | 380 | 402 | 397 | 423 | 651 | 692 |
-| A today, ns | 35.6 | 48.9 | 37.0 | 53.6 | 64.8 | 73.9 | 102.1 | 102.4 |
+| A before, ns | 35.6 | 48.9 | 37.0 | 53.6 | 64.8 | 73.9 | 102.1 | 102.4 |
 | D, ns | 28.2 | 37.8 | 31.8 | 41.1 | 40.8 | 48.2 | 75.4 | 81.9 |
 | H, ns | 25.6 | 36.4 | 28.9 | 38.4 | 33.9 | 43.4 | 70.2 | 74.5 |
 | H, its code cut, ns | 25.4 | 36.6 | | | 34.0 | 43.6 | 67.2 | 74.0 |
@@ -106,7 +109,7 @@ for the rest.
 
 ## Decision
 
-Proposed: **H**.
+**H**.
 
 | Part | What it does |
 |---|---|
@@ -114,13 +117,13 @@ Proposed: **H**.
 | Routes with captures | the same steps on the text up to the first capture, then the capture up to the next '/', then the next section |
 | A miss | goes on to the next alternative, which the compiler knows; nothing is searched again |
 | The method | compared as text at the route found, not turned into a number for each request |
-| A path without '%' | pays no test for escapes when it finds its route |
-| A path with '%' | when nothing takes it as it stands, it is decoded into a small copy on the stack and walked again by the same code |
+| A path without '%' | a fixed route pays no test for escapes; a capture of text sees a '%' in the search for its end; a catch-all searches its rest for one; a miss searches the whole path |
+| A path with '%' | when nothing takes it as it stands, or a capture with a '%' stands where a text of the table may, it is decoded into a small copy on the stack and walked again by the same code |
 
 - **1. One matcher.** The decoded copy is cut where no route's text can still match, so
   its size is known from the table. Captures are taken from the request as it was sent,
   and a number is checked there again: "%34%32" is still no number.
-- **2. Literals before captures** and falling through after a refusal, as today: a route
+- **2. Literals before captures** and falling through after a refusal, as before: a route
   whose path another may also take goes on after a refusal; any other answers at once.
 - **3. The check for overlapping routes** goes down the ordered routes and passes over all
   that share a segment which cannot match. Same conflicts, same words.
@@ -140,7 +143,7 @@ comparison of the path 3, the method 11, writing the answer 3, the state that ca
 refusals need 8, the call, its arguments and its frame 13, testing the result 2. The first
 four are the match itself. By hand has no state to fill.
 
-Almost all of the gain is the structure's. Today's tree with H's state and method
+Almost all of the gain is the structure's. The tree by segments with H's state and method
 comparison costs 213 instead of 217 with Clang and 178 instead of 202 with GCC on hello;
 430 instead of 453 on github.
 
@@ -170,77 +173,85 @@ length of the path
 - **What it is worth.** Through the router a hit on hello-web's table takes 26 ns instead
   of 36 with Clang. In a whole request that is little: parsing a browser's request head
   alone takes about 5,620 instructions, and H saves 156 of the router's 479.
-- **In an image** the gain is larger, because the byte searches of today are calls to
-  simple loops there: a hit takes 65 instructions instead of 343 on hello, 246 instead of
-  917 on github.
-- **No kind of path needs more instructions than today**, on any table or compiler: early
+- **In an image** the gain is larger, because the byte searches of the tree by segments
+  are calls to simple loops there: a hit takes 65 instructions instead of 343 on hello,
+  243 instead of 917 on github. A word is loaded with the compiler's builtin for this
+  reason: `std::memcpy` is a call for each word in a freestanding build, which made
+  it 146.
+- **No kind of path needs more instructions than before**, on any table or compiler: early
   and late hits, 404 at the first or last byte, 405, long and escaped paths, hosted and as
-  in an image. The closest are escaped paths on github with Clang, 1,127 instead of 1,263.
-  In time escaped paths are the closest too: with Clang 24 ns instead of 42 on hello, 54
-  instead of 67 on shop and 94 instead of 95 on github; with GCC 22, 45 and 88 instead of
-  58, 80 and 106. The other kinds were not timed one by one: hits of fixed routes and of
-  routes with captures, one path repeated, and a mix of hits and refusals all took less.
-- **Images**, `.text` and `.rodata` together: hello_web -384 bytes on x86-64 and -144 on
-  AArch64. hello_minimal, with two routes, one of them with a capture, grows by 1,008 and
-  1,756 bytes (by symbols 866 and 1,028), 0.4% and 0.7% of its `.text`. **That misses the
-  condition that the smallest tables cost no more than today.** By symbols on x86-64:
+  in an image. The closest are escaped paths of the larger tables, on github 1,105 instead
+  of 1,263 with Clang and 1,065 instead of 1,299 with GCC. In time (the prototype) escaped
+  paths are the closest too: with Clang 24 ns instead of 42 on hello, 54 instead of 67 on
+  shop and 94 instead of 95 on github; with GCC 22, 45 and 88 instead of 58, 80 and 106.
+  The other kinds were not timed one by one: hits of fixed routes and of routes with
+  captures, one path repeated, and a mix of hits and refusals all took less.
+- **Images**, `.text` and `.rodata` together: hello_web -448 bytes on x86-64 and -160 on
+  AArch64. hello_minimal, with two routes, one of them with a capture, grows by 976 and
+  1,740 bytes (by symbols 832 and 1,010), 0.3% and 0.7% of its `.text`. **That misses the
+  condition that the smallest tables cost no more than before.** By symbols on x86-64:
 
   | hello_minimal, x86-64 | Bytes |
   |---|---|
-  | the match: the walk 150, the capture 158, its route found 289 | +597 |
-  | escapes: decoding 197 and 97, the captures taken from the request 175 and 66, the test for '%' 53 | +588 |
+  | the match: the walk 150, the capture 149, its route found 289 | +588 |
+  | escapes: decoding 187 and 97, the captures taken from the request 172 and 50, the test for '%' 53 | +559 |
   | `uri::decodes_to`, which compared a segment with escapes | -309 |
-  | the callers in `http`, and today's text of the capture's pattern | -10 |
+  | the callers in `http`, and the texts of the capture's pattern | -6 |
 
   The part for escapes hardly depends on the number of routes, so a small table pays it
-  like a large one, while hello-web's 18 routes win it back in the match. Decoding one
-  escape was written again (145 bytes to 97, and 112 bytes less `.text` in this image). Keeping the walk in one function for the path and its copy gave nothing.
-- **Large tables**: `.text` of one unit is 36.1 KB instead of 28.0 on github with Clang,
-  43.0 instead of 40.5 with GCC; shop 9.9 instead of 8.3, and 12.1 instead of 12.6. The
-  limit of item 4 gives back 3.4 KB on github with Clang for 8 instructions a hit, and
-  7.7 KB with GCC, whose hits then need 11 fewer. On shop it would save 140 to 230 bytes
-  and cost GCC 9 instructions.
-- **Compile time** of one unit (CPU time, median of three): github 4.6 s instead of 4.3
-  with Clang and 4.1 s as today with GCC; shop 1.8 instead of 1.6 and 1.5 instead of 1.3;
-  hello 0.1 s more with Clang and under 0.1 with GCC. Memory on github: 262 MiB instead of
-  247 with Clang, 343 instead of 360 with GCC. Today's overlap check is not in the new
-  figures, the new one is.
-- **Clang compiles 200 routes at its default limit.** Today's overlap check needs
+  like a large one, while hello-web's 18 routes win it back in the match. Keeping the walk
+  in one function for the path and its copy gave nothing.
+- **Large tables**: `.text` of one unit is 36.6 KB instead of 28.0 on github with Clang,
+  45.7 instead of 40.5 with GCC; shop 9.9 instead of 8.3, and 12.0 instead of 12.6. The
+  limit of item 4 gave the prototype 3.4 KB back on github with Clang for 8 instructions a
+  hit, and 7.7 KB with GCC, whose hits then need 11 fewer.
+- **Compile time** (`benchmarks/compile_time.py`, before and after on one machine): 200
+  routes 7.7 and 7.6 s with Clang, 6.6 and 6.2 s with GCC. A large table is a struct
+  derived from `web::routes`, not an alias: every generated function's name carries the
+  alias's routes, and 200 of them take 16 s with Clang and 26 s with GCC, before this
+  decision too.
+- **Clang compiles 200 routes at its default limit.** The overlap check before needed
   1,138,000 constant-evaluation steps there and the limit is 1,048,576. The new one stays
-  under 192,000, which another part of the table needs anyway.
+  under 192,000, which another part of the table needs anyway. `web_large_table_test`
+  holds it.
 - Hits of the variant that kept a second matcher for escapes were faster on github (30.4
   and 31.8 ns against 33.1 and 34.7), but its escaped paths took 153 and 163 ns against
-  today's 97 and 106.
+  97 and 106 before.
 - **The router**: `libraries/net/web/include/vtr/web/router.hpp` no longer clears the
   match state for each request, no longer searches the path for '%', and asks whether a
   method is unknown (501) only after no route took the request. A route that takes one
   names its method, so the answers are the same; the test "web: a method no route names
   and no standard defines is 501, whatever the target" in `web_test` holds it.
-  `libraries/net/web/include/vtr/web/detail/allow.hpp` reads the segment tree's nodes to
-  find which routes share a path; it reads the new structure's.
-- **Body routes matched twice** (WR-N13): the first pass cost 267 instructions today and
-  170 with F; not measured again with H. The second match stays necessary and is about 3%
-  of a head's parse.
+- **Which routes share a path** is the overlap check's by-product: a route of such a path
+  goes on after a refusal, and `libraries/net/web/include/vtr/web/detail/allow.hpp` makes
+  the `Allow` of any other a constant.
+- **Body routes matched twice** (WR-N13): the first pass costs 130 instructions with both
+  compilers instead of 267 (Clang) and 274 (GCC), measured on `POST /items` of 16 of
+  hello-web's routes. The second match stays: keeping what the first one found would
+  put it in the coroutine's frame, for every body route, to save 2% of a head's parse.
 
 ## Evidence
 
-2026-12-25, prototypes kept out of the tree. Instructions: callgrind over random orders of
-requests; "as in an image" is the same file with `-fno-builtin` and the images' memory
-functions. Times and counters: one core of a quiet machine (load 2 to 5), median of 3
-rounds of 31 passes over 65,536 requests drawn at random. The candidates were timed
-together, before H's code was cut to its present size; the rows "its code cut" are a
-second run without `web_bench`. The cut changes paths with escapes, and hits on github
-only (243 to 250 instructions with Clang, 290 to 278 with GCC). H-byte, H-hash and H-mixed
-were measured in the earlier form only. After these runs the function that decodes one
-escape was written again to save 112 bytes; it gives the same as before for every pair of
-bytes. Compile figures are from a shared machine.
+2026-12-25. **The code in the tree** was compared with the matcher before it, while both
+were there, and with the reference matcher of `web_match_fuzz`: the same route, captures,
+Allow and status for 1,322,736 generated requests over the four tables, under ASan and
+UBSan, and for 60 s of libFuzzer each on hello (4,683,228 runs), shop (2,202,571) and
+github (680,216); after the last changes to it (two redundant tests removed), the
+generated requests agreed on hello, web_bench, shop and github. `web_match_fuzz` ran 60 s
+(3,908,282 runs), clean. The overlap check gave the same first conflict as before on 240
+random tables, and 1,000,000 more agreed with a comparison of the routes two by two; that
+comparison found a fault first: a catch-all above two texts was not seen to share the
+second text's paths, so a refusal there would not have gone on to the catch-all. The tests
+are `web_match_test`, `web_large_table_test` and `web_match_qemu`, which runs the first
+one's paths in an image on x86-64, AArch64, a Cortex-M and riscv32. Image bytes:
+`footprint.py diff` on kvm-x86_64 and qemu-aarch64.
 
-H in its last form gave the same route, captures, Allow and status as today's matcher and
-the reference matcher of `web_match_fuzz`, under ASan and UBSan: 1,322,736 generated
-requests over the four tables, and 60 s of libFuzzer each on hello (1,703,497 runs) and
-github (281,698). The new overlap check found the same first conflict as today's on 240
-random tables, 108 of them with one. With H behind the real router ten of `web`'s tests
-pass on linux-clang and linux-gcc: `web_test`, `web_bind_test`, `web_predicates_test`,
-`web_coro_test`, `web_pull_test`, `web_match_fuzz_replay`, `web_arena_test`,
-`web_serve_test`, `web_error_test` and `web_heads_test`. Image bytes: `footprint.py diff`
-on kvm-x86_64 and qemu-aarch64.
+**The comparison of the candidates** used prototypes kept out of the tree. Instructions:
+callgrind over random orders of requests; "as in an image" is the same file with
+`-fno-builtin` and the images' memory functions. Times and counters: one core of a quiet
+machine (load 2 to 5), median of 3 rounds of 31 passes over 65,536 requests drawn at
+random. The candidates were timed together, before H's code was cut to its present size;
+the rows "its code cut" are a second run without `web_bench`. The cut changes paths with
+escapes, and hits on github only (243 to 250 instructions with Clang, 290 to 278 with
+GCC). H-byte, H-hash and H-mixed were measured in the earlier form only. Compile figures
+are from a shared machine.

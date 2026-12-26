@@ -99,9 +99,9 @@
   "file": "libraries/net/web/include/vtr/web/detail/tree.hpp",
   "from": "      return text != no_node;",
   "to": "      return text != no_node && false;",
-  "test": "web_test",
-  "filter": "a literal segment beats a capture beside it",
-  "why": "the texts of a place never tried: the capture beside a literal takes its requests"
+  "test": "web_match_test",
+  "filter": "each path goes to its route",
+  "why": "the texts that follow a place never tried: \"/users/ada/posts\" finds no route"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/match.hpp",
@@ -266,35 +266,35 @@
   "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "      if (p.kind != predicate_kind::accepts && p.kind == q.kind && p.name == q.name &&\n          p.value != q.value)",
   "to": "      if (p.kind != predicate_kind::accepts && p.kind == q.kind && p.name == q.name &&\n          p.value != q.value && false)",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=0 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp",
+  "test": "web_refused_0",
   "why": "routes whose header predicates exclude each other refused as the same requests"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (a.accept >= 0 && b.accept >= 0 && a.preds[a.accept].value != b.preds[b.accept].value)",
   "to": "  if (a.accept >= 0 && b.accept >= 0 && a.preds[a.accept].value != b.preds[b.accept].value && false)",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=0 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp",
+  "test": "web_refused_0",
   "why": "an accepts group refused as the same requests"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (first && second)\n    return conflict_kind::crossing;",
   "to": "  if (first && second && false)\n    return conflict_kind::crossing;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=9 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "test": "web_refused_9",
   "why": "two routes each more specific at one segment accepted, the winner left to declaration order"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (incomparable)\n    return conflict_kind::captures_overlap;",
   "to": "  if (incomparable && false)\n    return conflict_kind::captures_overlap;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=7 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'captures of different kinds'",
+  "test": "web_refused_7",
   "why": "an integer and a text capture in one position accepted"
  },
  {
   "file": "libraries/net/web/include/vtr/web/detail/overlap.hpp",
   "from": "  if (!covered && na != nb)\n    return conflict_kind::none;",
-  "to": "  if (na != nb)\n    return conflict_kind::none;",
-  "cmd": "/usr/bin/g++-14 -std=c++23 -fsyntax-only -DVTR_CASE=15 -Ilibraries/net/web/include -Ilibraries/core/allocators/include -Ilibraries/core/core/include libraries/net/web/tests/web_refused.cpp 2>&1 | grep -q 'each is the more specific'",
+  "to": "  if ((!covered || true) && na != nb)\n    return conflict_kind::none;",
+  "test": "web_refused_15",
   "why": "a catch-all's conflict with a longer route missed"
  },
  {
@@ -820,5 +820,6 @@
  {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "      if ((!s.copied || raw_captures(s, kinds<First>.data(), pattern_of<First>.count)) &&", "to": "      if ((!s.copied || raw_captures(s, kinds<First>.data(), pattern_of<First>.count) || true) &&", "test": "web_match_test", "filter": "each path goes to its route", "why": "the same where another pattern takes the path too: \"/%66/tru%65/c\" stops at the boolean"},
  {"file": "libraries/net/web/include/vtr/web/detail/words.hpp", "from": "  for (; n != 0; --n, ++p)\n    if (*p == '%')", "to": "  for (; n > 1; --n, ++p)\n    if (*p == '%')", "test": "web_match_qemu", "why": "an image does not see a '%' that ends a path", "preset": "kvm-x86_64"},
  {"file": "libraries/net/web/include/vtr/web/detail/tree.hpp", "from": "        in.known = nd.size;", "to": "        in.known = static_cast<u16>(nd.size + 1);", "test": "web_match_test", "filter": "each path goes to its route", "why": "a text one longer than the shortest of its switch is read past the path's end", "preset": "linux-asan"},
- {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "if ((nd.known < nd.size && n < nd.size) ||", "to": "if ((nd.known < nd.size && n < nd.size && false) ||", "test": "web_match_test", "filter": "each path goes to its route", "why": "a text after a capture is read past the end of \"/a/x\"", "preset": "linux-asan"}
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "if ((nd.known < nd.size && n < nd.size) ||", "to": "if ((nd.known < nd.size && n < nd.size && false) ||", "test": "web_match_test", "filter": "each path goes to its route", "why": "a text after a capture is read past the end of \"/a/x\"", "preset": "linux-asan"},
+ {"file": "libraries/net/web/include/vtr/web/detail/match.hpp", "from": "    } else if constexpr (nd.kind == node_kind::split) {\n      return go<nd.next>(s, sink, p, n);", "to": "    } else if constexpr (nd.kind == node_kind::split) {\n      return go<nd.other>(s, sink, p, n);", "test": "web_test", "filter": "a literal segment beats a capture beside it", "why": "the fixed routes never tried: the capture beside a literal takes its requests"}
 ]

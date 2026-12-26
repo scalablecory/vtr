@@ -347,12 +347,12 @@ in this component.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
-- Compile time grows with the table: 11 to 14 s for 200 routes ("Benchmarks").
+- Compile time grows with the table: 6 to 8 s for 200 routes ("Benchmarks").
 
 ## Known hazards
 
 - A table named by an alias (`using api = web::routes<...>`) puts every route in every
-  generated function's name: at 200 routes GCC takes almost five times as long and the
+  generated function's name: at 200 routes GCC takes four times as long and the
   symbols run to kilobytes. Name it as a struct derived from the table
   (`struct api : web::routes<...> {};`).
 - A header predicate compares the field's first value only; a client that repeats the
@@ -434,98 +434,49 @@ search for '%', a counter per refusal, a prepared head for every status), which 
 fair comparison.
 
 Instructions per request (callgrind over 1,000 passes of the 38 requests, less a run that
-sends none; the load does not change them), 2026-12-16, `-O2`. The twins call the same
-Accept, case-blind compare and head helpers as the router, so the ratio is the router's
-own overhead:
+sends none; the load does not change them), 2026-12-25, one-file builds with `-O2`. The
+twins call the same Accept, case-blind compare and head helpers as the router, so the
+ratio is the router's own overhead, or its gain:
 
 | Compiler | Generated | Hand-written with duties | Ratio | Bare | Ratio |
 |---|---|---|---|---|---|
-| Clang 20 | 829 | 801 | 1.035 | 666 | 1.24 |
-| GCC 14 | 824 | 803 | 1.026 | 673 | 1.22 |
+| Clang 20 | 748 | 849 | 0.88 | 713 | 1.05 |
+| GCC 14 | 786 | 860 | 0.91 | 728 | 1.08 |
 
-Before one-pass Accept rating, word-at-a-time compares, inlined folds and the handlers'
-heads first, the same requests took 1,064 against 994 (Clang, 1.07) and 1,032 against
-955 (GCC, 1.08); the CHANGELOG has each step. Code size of the dispatchers on these 14
-routes (`benchmarks/dispatch_size.py`): Clang 8,158 B in 23 functions against the bare
-twin's 3,617 B in 4 (2.26), GCC 9,845 B in 11 against 5,082 B in 7 (1.94).
+The generated router needs fewer than the twin with the same duties partly because it no
+longer searches each path for '%', which the twin does. Finding a route alone, without the
+handler and the response, takes 65 instructions on hello-web's 18 routes, 87 on these 14
+and 254 on 200 routes (Clang; decision 0259). Code size of the dispatchers on these 14
+routes (`benchmarks/dispatch_size.py`): Clang 9,275 B in 41 functions against the bare
+twin's 3,957 B in 4 (2.34), GCC 10,590 B in 20 against 5,082 B in 7 (2.08).
 
-Wall time, Clang 20 (linux-clang, optimized), 2026-12-16, Intel Core i7-4810MQ (2.8 GHz,
-8 hardware threads, not pinned), under the measurement lock on a quiet machine (1-minute
-load 0.97 to 1.00, no other work), `tools/bench/collect.py --runs 5 web_bench`, fastest
-median of five:
+Wall time was last measured before the matcher of decision 0259, and not since: Clang 20
+(linux-clang, optimized), 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads,
+not pinned), under the measurement lock on a quiet machine (1-minute load 0.97 to 1.00, no
+other work), `tools/bench/collect.py --runs 5 web_bench`, fastest median of five:
 
 | Generated (ns/request) | Hand-written with duties | Ratio | Bare | Ratio |
 |---|---|---|---|---|
 | 107.8 | 98.9 | 1.09 | 84.6 | 1.27 |
 
-The wall-time ratio to the twin with duties (1.09) is larger than the instruction ratio
-(1.035). GCC's wall time is not measured: linux-gcc is a debug preset, and the GCC
-instruction counts above come from a one-file `-O2` build.
+GCC's wall time is not measured: linux-gcc is a debug preset.
 
-The numbers below this point predate the fair twin and the two predicates' routes: 12
-routes, 32 requests, against the bare dispatcher.
-
-Provisional: the machine was never quiet (the lock refused at load 8 to 12), so these
-are pinned single runs at load 8.7 to 9.4, 2026-12-14, Intel Core i7-4810MQ. Clang from
-the linux-clang `web_bench`; GCC from the same sources compiled as one file with g++-14
-`-O2` (linux-gcc is a debug preset). The time includes building the response:
-
-| Compiler | Generated (ns/request) | Hand-written (ns/request) | Ratio |
-|---|---|---|---|
-| Clang 20 `-O2` | 230 to 232 | 182 to 186 | 1.25 |
-| GCC 14 `-O2` | 244 to 246 | 195 to 198 | 1.25 |
-
-On a quiet machine (2026-12-15, the same machine, the lock held, 1-minute load 0.96 to
-0.97, `tools/bench/collect.py --ab` alternating five runs of each, the fastest kept),
-Clang 20 `-O2`, before and after the `Allow` values became constants per trie leaf:
-
-| Build | Generated (ns/request) | Hand-written (ns/request) | Ratio |
-|---|---|---|---|
-| before | 121.8 | 92.6 | 1.32 |
-| after | 117.8 | 91.1 | 1.29 |
-
-The generated router is 3.3% faster, the hand-written twin (unchanged code) 1.6%: under
-the 5% a single comparison can tell from noise, and in line with callgrind's 2.6% below.
-
-Instructions per request, which the load does not change (callgrind over 1,000 passes of
-the 32 requests, less a run that sends none): Clang 917 generated against 789
-hand-written (1.16), GCC 885 against 760 (1.16).
-
-Code size of the two dispatchers, everything but the handlers and the helpers both call
-(`benchmarks/dispatch_size.py BINARY`):
-
-| Compiler | Generated | Hand-written | Ratio |
-|---|---|---|---|
-| Clang 20 `-O2` | 7,103 B, 18 functions | 3,747 B, 3 functions | 1.90 |
-| GCC 14 `-O2` | 9,657 B, 14 functions | 3,443 B, 5 functions | 2.80 |
-
-Where the difference goes (callgrind, by function): the generated side does work the
-hand-written twin skips. It reads every predicate field in one generic pass and tracks
-repeats; it reads Accept across repeated fields; it interns the method once; it scans the
-path for '%' to decide whether literals need decoding; and it counts each refusal. Its
-`Allow` values are constants per trie leaf, as the twin's are (they were built in the
-arena: about 200 instructions per 405). Callgrind, 2026-12-15, the same driver before and
-after that change: Clang 953 to 928 instructions per request generated against 760
-hand-written (1.25 to 1.22), GCC 14 `-O2` 967 to 944 against 760 (1.27 to 1.24); the table
-can reach two leaves on one path (`/todos/stats` beside `/todos/{id}`), so it keeps the
-arena-built union as well, and Clang's generated code grew from 8,091 to 8,357 B. Each
-node is a function of its own, so the code is spread over 18 functions where the twin is
-one.
+A route whose path another pattern may also take (`/todos/stats` beside `/todos/{id}`)
+goes on after a refusal and builds the union of the methods for `Allow` in the arena;
+every other route's `Allow` is a constant.
 
 Compile time and code size against the number of routes
 (`benchmarks/compile_time.py OUTDIR`: four route shapes under distinct first literals,
-`-O2 -c`, one run each; the table a derived struct), 2026-12-14, Intel Core i7-4810MQ,
-1-minute load 6 to 8 (provisional, as above):
+`-O2 -c`, the better of two runs, the alias one; the table a derived struct), 2026-12-25,
+AMD Ryzen 9 5950X, 1-minute load 6 to 9 (provisional: other builds were running):
 
 | Routes | GCC 14 compile | GCC `.text` | Clang 20 compile | Clang `.text` |
 |---|---|---|---|---|
-| 10 | 1.48 s | 5,487 B | 2.03 s | 5,062 B |
-| 50 | 3.00 s | 20,632 B | 5.91 s | 22,226 B |
-| 200 | 10.9 s | 80,270 B | 13.7 s | 87,497 B |
-| 200, the table an alias (`--alias`) | 52.6 s | 80,270 B | 39.3 s | 87,497 B |
+| 10 | 1.14 s | 9,188 B | 1.62 s | 7,615 B |
+| 50 | 2.28 s | 31,983 B | 2.78 s | 25,671 B |
+| 200 | 6.22 s | 110,109 B | 7.60 s | 89,062 B |
+| 200, the table an alias (`--alias`) | 25.8 s | 110,109 B | 15.9 s | 89,062 B |
 
 About 1 s of each is the headers. Beyond them the time grows about linearly with the
-routes: the trie is built once, and the conflict check, quadratic in the routes,
-compares hashes before text. With the table named by an alias every generated function's
-name carries every route, which costs GCC almost five times as long at 200 routes ("Known
-hazards").
+routes. With the table named by an alias every generated function's name carries every
+route, which costs GCC four times as long at 200 routes ("Known hazards").
