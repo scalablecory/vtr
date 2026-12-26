@@ -18,10 +18,11 @@ something like that, or who want to look inside.
 
 ## A first program
 
-A web server with a TCP of its own, which any browser or `curl` on the machine can visit.
-Linux has a device for this, called TUN: a network interface on one side, and on the other
-a file from which a program reads the packets sent there, one at a time, and into which it
-writes its own.
+A web server with a TCP of its own, which `curl` or a browser on the machine can visit.
+Linux plays the network here. Its TUN device is a network interface on one side, and on
+the other a file from which a program reads the packets sent there, one at a time, and
+into which it writes its own. So you can try on your desk what is meant for a board,
+against a TCP that you did not write.
 
 <!-- example: examples/tcp_web.cpp -->
 ```cpp
@@ -83,7 +84,9 @@ int main() {
 ```
 
 Linux's own TCP is the other end of the wire. In a network that `unshare -rn` makes for
-one shell, you can try it without being root:
+one shell, you can try it without being root, if your system has `/dev/net/tun` and allows
+such networks. In this repository the program is the target `tcp_web`; go to where it was
+built:
 
 <!-- output: examples/tcp_web.out -->
 ```text
@@ -112,11 +115,18 @@ they are in nobody's way, and `sudo ip link delete tun0` takes everything back.
 
 The program itself is a loop. It waits for a packet, but no longer than the server allows,
 hands over what came, and sends what the server gives to `send`. All that is TCP is in
-`page_server`, the next listing, which knows nothing of Linux: on a board, the same loop
-reads from the network driver.
+`page_server`, the next listing, which knows nothing of Linux. On a board, the time, the
+random numbers and the packets come from elsewhere. An Ethernet port gives frames and not
+packets, and somebody has to answer when others ask for your address:
+[ethernet](../ethernet/USAGE.md) does both.
 
-Include `<vtr/tcp/tcp.hpp>` and link `vtr::tcp`. In all listings here `tcp` is short for
-`vtr::tcp`, `ip` for `vtr::ip`, and `instant` for `vtr::time::instant`.
+For a page of your own, change the text, which is the whole answer, its first line and the
+empty line included. The address is free to choose in the network of `tun0`, and so is the
+port.
+
+Include `<vtr/tcp/tcp.hpp>`, and `<vtr/tcp/packet.hpp>` for whole packets, and link
+`vtr::tcp`. In all listings here `tcp` is short for `vtr::tcp`, `ip` for `vtr::ip`, and
+`instant` for `vtr::time::instant`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -148,7 +158,8 @@ using vtr::time::seconds;
 class page_server {
 public:
   // `secret` comes from the machine's random numbers: who guesses the first number of a
-  // connection can write into it from anywhere. A `page` over 4096 bytes is refused.
+  // connection can write into it from anywhere. `page` has to outlive
+  // the server, and whoever asks for one over 4096 bytes is cut off.
   page_server(ip::interface_config net, std::uint16_t port, std::string_view page,
               const vtr::random::key& secret)
       : net_(net), me_(net.address, port), page_(page), secret_(secret) {}
@@ -229,8 +240,8 @@ Whatever carries the segments, a connection wants the same four things from you:
 What you want to say goes in with `write`, which takes what there is room for and returns
 how much that was. `read` gives what has arrived.
 
-Four things in this server are not TCP, and one without them works until it meets the
-wrong visitor:
+Four things a connection leaves to you. A server without them works, until the wrong
+visitor comes:
 
 - **A secret.** Who guesses the first number of a connection can write into it, and the
   timestamps of a segment can tell how long your device has been running. Both opening
@@ -252,7 +263,8 @@ and is for those who watch the time themselves.
 
 Whoever comes while the place is taken gets no answer. A visitor's TCP then asks again,
 after a second at first and then less and less often, and is let in when the place is
-free.
+free. Some browsers open a connection in reserve and say nothing on it, and that is a
+silent visitor like any other.
 
 Two things are missing. Visitors who never finish connecting can keep the only place
 taken, and [netstack](../netstack/README.md) has an answer to that. And a router that
@@ -269,7 +281,7 @@ Nothing throws. When a connection has ended, `finished()` is true, and if it end
 A connection that was never opened counts as finished too, without an error, so look only
 after `open_active` or `open_passive`.
 
-This is how trouble looks from the side that called:
+This is how trouble looks from the side that called (`examples/tcp_trouble.cpp`):
 
 <!-- output: examples/tcp_trouble.out -->
 ```text

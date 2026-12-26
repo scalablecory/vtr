@@ -19,7 +19,8 @@ using vtr::time::seconds;
 class page_server {
 public:
   // `secret` comes from the machine's random numbers: who guesses the first number of a
-  // connection can write into it from anywhere. A `page` over 4096 bytes is refused.
+  // connection can write into it from anywhere. `page` has to outlive
+  // the server, and whoever asks for one over 4096 bytes is cut off.
   page_server(ip::interface_config net, std::uint16_t port, std::string_view page,
               const vtr::random::key& secret)
       : net_(net), me_(net.address, port), page_(page), secret_(secret) {}
