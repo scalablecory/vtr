@@ -14,11 +14,10 @@ the toolchain.
 *The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
 and a line in its zone, a ring while it runs, then a check or a cross. The lease and
 vtr.local's claim run at once, the claim's probes and announcement shown as they go.
-Taken on a live network, with no delay added: QEMU's user-mode network carries the
-image's traffic through the host's own connection, so pool.ntp.org resolves to real pool
-servers and time.home.arpa to the home network's own time server, their queries take the
-real wide-area and LAN round trips, and the clock moves from the RTC's time to NTP's, the
-times turning to UTC. Then two live-log streams stay open, pinned live at the Web zone's
+QEMU's user-mode network carries the image's traffic through the host's own connection:
+pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
+time server, and the clock moves from the RTC's time to NTP's, the times turning to UTC.
+Then two live-log streams stay open, pinned live at the Web zone's
 foot, while three clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS
 connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
 read, a 404, a 400 and the two failing routes with a cross. A request is handled in
