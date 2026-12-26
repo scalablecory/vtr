@@ -65,9 +65,10 @@ int main() {
 
   vtr::wav::sound sound; // mono, 48000 samples a second
   sound.samples = guitar();
-  if (box.process(sound.samples, sound.samples).why == audio::reason::failed ||
-      !vtr::wav::save("fuzz.wav", sound))
+  if (box.process(sound.samples, sound.samples).why == audio::reason::failed)
     return 1;
+  if (const auto saved = vtr::wav::save("fuzz.wav", sound); !saved)
+    return std::printf("fuzz.wav: %s\n", describe(saved.error())), 1;
   std::puts("fuzz.wav: 3 seconds, three chords");
 
   box.reset();

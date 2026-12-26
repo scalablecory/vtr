@@ -2819,12 +2819,23 @@ Done:
   `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
   console's errors when a page gives no report; and `precheck` names every component that
   the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
-- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
-  test's fixtures require and builds what is missing (five whole runs did not try
-  `wav_meter`, whose input another test writes); it ends with one list of all that was not
-  tried, each with its reason; it does not run programs that a mutation run left in
-  `build/`; and `check.py gate` runs it over a component's changed examples, since nothing
-  runs it today. (From the self-review of careless.py's second part, 2026-12-26.)
+- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
+  of careless.py's second part, 2026-12-26.)
+  - [x] It runs the tests that a test's fixtures require and builds what is missing (five
+        whole runs did not try `wav_meter`, whose input another test writes); it ends with
+        one list of all that was not tried, each with its reason; it does not run programs
+        that a mutation run left in `build/`. `--all` runs every example once, where a
+        search of the sources chose before: that had left out those that read their input
+        by `scanf` or name their words other than `argv`, with 19 bad runs among them.
+  - [ ] `check.py gate` runs it over a component's changed examples, since nothing runs it
+        today. The command is there:
+        `tools/usage/careless.py --component NAME --since REV`, exit 0 (none changed, or
+        none bad), 1 (bad) and 2 (nothing could be run: no such revision, a build that
+        fails, a mutation run in the tree). What it could not try it lists, and does not
+        fail for it. The line in `tools/gate.py` waits for a merge.
+  - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
+        examples, most of them the network's, which want a peer. A cage with a peer in it
+        is a larger work.
 - [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
   over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
   to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
@@ -2867,12 +2878,14 @@ Done:
         line).
   - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`) ends with an
         uncaught exception for a directory; `uring_disk` returns 0 after
-        `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
-        `fat_card` and `partition_file`, return 0 when their output cannot be written;
-        `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
-        leaves half a picture there and does not say so.
-  - [ ] An example that is not built counts as bad: `--all` says so, but does not build
-    it.
+        `failed: I/O failure`; `http_fetch`, `quic_hq` and `whos_there`, and of the
+        drives' `fat_card` and `partition_file`, return 0 when their output cannot be
+        written; `fat_first` and `exfat_first` return 0 on a full disk; `grid_first`
+        (`text-grid`) leaves half a picture there and does not say so. `contour_listen`
+        (`contour`) takes `4,5` and `4x` for 4, writes over a song that is called
+        `contour.wav.part`, and fails without a word when the band's file cannot be
+        written.
+  - [x] An example that is not built is built first (N110).
   - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
         an example finds below its directory, and two runs at once.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
