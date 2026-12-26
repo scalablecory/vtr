@@ -65,7 +65,8 @@ int main() {
 }
 ```
 
-The log servers are two `nc`, with ordinary sockets of Linux. In a network that
+The log servers are two `nc`, OpenBSD's netcat, with ordinary sockets of Linux. `-d` keeps
+them away from the keyboard, which would stop them in the background. In a network that
 `unshare -rn` makes for one shell, you can try it without being root, if your system has
 `/dev/net/tun` and allows such networks. In this repository the program is the target
 `udp_report`; go to where it was built:
@@ -77,8 +78,8 @@ $ unshare -rn
 # ip address add 192.0.2.1/24 dev tun0
 # ip address add 2001:db8::1/64 dev tun0
 # ip link set tun0 up
-# nc -ul 192.0.2.1 514 &
-# nc -ul 2001:db8::1 514 &
+# nc -dul 192.0.2.1 514 &
+# nc -dul 2001:db8::1 514 &
 # echo "door open" | ./udp_report
 <14>cellar: door open
 <14>cellar: door open
@@ -86,6 +87,8 @@ $ unshare -rn
 not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
 not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
 ```
+
+Each server prints the line once: one got it over IPv4, the other over IPv6.
 
 `write_packet` takes the memory to write into, where the datagram is from and to, and the
 data, which may be text or bytes. It returns the part of the memory that it filled, or an
@@ -129,9 +132,11 @@ std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::by
 }
 ```
 
-`udp::parse` gives the two ends, `from` and `to`, and the data, a view into the packet. The
-answer goes from `to` to `from`. It may be written over the question, because the data is
-moved before anything else is written; the views into the question are then no longer good.
+`udp::parse` gives the two ends, `from` and `to`, and the data, a view into the packet.
+The answer goes from `to` to `from`. It may be written over the question, because the data
+is moved before anything else is written; the views into the question are then no longer
+good. Port 0 means that the sender wants no answer. The loop that reads packets from a
+device and writes the answers back is in [ip](../ip/USAGE.md#a-first-program).
 
 The example asks it eight times, as a phone would, or a stranger:
 
@@ -188,7 +193,8 @@ for (std::span<const std::byte> rest = picture; !rest.empty();) {
 
 `send` stands for your device, and is done with both pieces when it returns. One that
 sends later needs both to stay as they are until then: `room` is written again in each
-turn of this loop, and a picture that changes meanwhile no longer fits its checksum.
+turn of this loop, and a picture that changes meanwhile no longer fits its checksum. Real
+blocks also need a number each in front, since they may be lost or change places.
 
 Many devices make the checksum themselves. Give `{.offload = ip::offload::yes}` as the
 last argument, to `write_packet` or `write_headers`. The data is then not read, and only
@@ -201,8 +207,9 @@ That last argument is an `ip::carriage`, and holds what is otherwise chosen for 
 
 ## When it goes wrong
 
-Nothing throws or allocates. Both ways return a `std::expected`, and `ip::describe(error)`
-is its text. What `udp::parse` says beside the refusals of [ip](../ip/USAGE.md):
+Nothing throws or allocates. `parse` and the writers return a `std::expected`, and
+`ip::describe(error)` is the text of its error. What `udp::parse` says beside the refusals
+of [ip](../ip/USAGE.md):
 
 | `ip::error` | What it is |
 |---|---|
@@ -239,4 +246,4 @@ Write a sensor, a beacon or a tunnel with it. A test has Linux's sockets take wh
 first program on this page sends, over IPv4 and IPv6. The network stack of this repository
 sends and receives its IPv4 datagrams through the older calls in `<vtr/udp/udp.hpp>`; the
 ones on this page have their own tests, and no image uses them yet. It does not cut a
-large datagram into fragments, and it always makes a checksum.
+large datagram into fragments, and it cannot leave the checksum out, as IPv4 would allow.

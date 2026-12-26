@@ -100,20 +100,20 @@ outlive them. Both return a `std::expected`, and `describe` is the text of its e
 
 The checks in the middle are yours, because only you know your address. Anyone can write
 any source address, so `can_answer` matters: it refuses those that no other machine can
-have, and an answer to 192.168.1.255 would go to all. So does `request`: two machines that
-answer answers never stop.
+have, and an answer to 192.0.2.255 would go to all. `request` matters too: two machines
+that answer each other's answers never stop.
 
 `write_echo` may write over the ping, because it moves the data first. It gets a buffer as
 its limit and returns the part that it filled. All writers here do so, and refuse a buffer
 that is too small.
 
 A ping with more than 1472 bytes of data (`ping -s 2000`) gets no answer: it comes in
-pieces, which `parse_echo` refuses. [Put the pieces together](#put-the-pieces-together)
-has what is missing.
+pieces, which `parse_echo` refuses. You can [put them together](#put-the-pieces-together),
+but the answer would have to be cut as well, and this library does not cut packets.
 
 On a board, the packets come from a network driver in place of the file. An Ethernet port
-gives frames, with a packet in each, and what they need besides is in
-[ethernet](../ethernet/USAGE.md). Link `vtr::ip`.
+gives frames, with a packet in each: [ethernet](../ethernet/USAGE.md#answer-a-ping) has
+this program for one. Link `vtr::ip`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -258,8 +258,10 @@ over IPv6: 60000 bytes, as sent
 ```
 
 What comes back is a packet like one that was never cut, for `udp::parse`, `tcp::parse` or
-`parse_echo`. It is good until the next `add`. There is no timer to call: a packet that is
-not whole after a minute is given up at the next `add`.
+`parse_echo`. It is good until the next `add`. `now` is the time, a `vtr::time::instant`
+from a clock that never goes back. There is no timer to call: a packet that is not whole
+after a minute is given up at the next `add`. The counts are of packets that came in
+pieces, so the one that was never cut is not among them.
 
 What costs something here is not the pieces but the waiting. The reassembler has all its
 memory inside itself, here four times 4096 bytes and about 180 more for each, and
@@ -307,8 +309,7 @@ messages: "who has this address?", and the ping:
 
 <!-- example: examples/ip_six.cpp#answer -->
 ```cpp
-// Writes the answer to `packet` into `room`, or says why there is none. It is empty if the
-// question is not for us.
+// Writes the answer to `packet` into `room`. An error, or nothing in it: do not answer.
 ip::written answer(std::span<const std::byte> packet, std::span<std::byte> room) {
   const auto outer = v6::parse(packet);
   if (!outer)

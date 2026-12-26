@@ -21,8 +21,9 @@ if 'OpenBSD' not in subprocess.run(['nc', '-h'], capture_output=True, text=True)
 if not pathlib.Path('/proc/self/net/udp6').exists():
     net.skip('this system has no IPv6')
 net.add_device('tun0', 'tun', '192.0.2.1/24', '2001:db8::1/64')
-servers = [net.start('nc -ul 192.0.2.1 514', ready=False),
-           net.start('nc -ul 2001:db8::1 514', ready=False)]
+# -d: a shell stops a program behind it that reads the terminal.
+servers = [net.start('nc -dul 192.0.2.1 514', ready=False),
+           net.start('nc -dul 2001:db8::1 514', ready=False)]
 net.wait_until(lambda: listens('udp') and listens('udp6'), 'no netcat listens')
 net.show('echo "door open" | ./udp_report')
 for server in servers:

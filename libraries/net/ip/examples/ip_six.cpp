@@ -14,8 +14,7 @@ constexpr auto me = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x20);
 constexpr vtr::io::mac_address my_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x20}};
 
 // guide: answer
-// Writes the answer to `packet` into `room`, or says why there is none. It is empty if the
-// question is not for us.
+// Writes the answer to `packet` into `room`. An error, or nothing in it: do not answer.
 ip::written answer(std::span<const std::byte> packet, std::span<std::byte> room) {
   const auto outer = v6::parse(packet);
   if (!outer)

@@ -22,5 +22,6 @@
  {"file": "libraries/net/ethernet/examples/ethernet_who_has.cpp", "from": "std::span(room).first(static_cast<std::size_t>(size)), room);", "to": "std::span(room).first(static_cast<std::size_t>(size)),\n                              std::span(room).first(static_cast<std::size_t>(size)));", "test": "ethernet_who_has_runs", "why": "Linux asks with 42 bytes on a TAP device, and the answer needs 60"},
  {"file": "libraries/net/ethernet/examples/ethernet_who_has.cpp", "from": " || asked->target_ip != my_ip ||", "to": " ||", "test": "ethernet_who_has_runs", "why": "a question for another address is not answered"},
  {"file": "libraries/net/ethernet/examples/ethernet_who_has.cpp", "from": "asked->op != ethernet::arp_op::request || ", "to": "", "test": "ethernet_who_has_runs", "why": "an answer is not answered"},
- {"file": "libraries/net/ethernet/examples/ethernet_who_has.cpp", "from": " ||\n      asked->sender_mac.is_multicast()) // the", "to": ") // the", "test": "ethernet_who_has_runs", "why": "no answer goes to a group"}
+ {"file": "libraries/net/ethernet/examples/ethernet_who_has.cpp", "from": " ||\n      asked->sender_mac.is_multicast()) // the", "to": ") // the", "test": "ethernet_who_has_runs", "why": "no answer goes to a group"},
+ {"file": "libraries/net/ethernet/examples/ethernet_ping.cpp", "from": "outer->type != ethernet::type_ipv4 || outer->destination != my_mac)", "to": "outer->type != ethernet::type_ipv4)", "test": "ethernet_ping_runs", "why": "a ping in a frame for another card is not answered"}
 ]

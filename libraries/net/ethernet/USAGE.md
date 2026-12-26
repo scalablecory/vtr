@@ -95,20 +95,82 @@ $ unshare -rn
 192.0.2.21 INCOMPLETE
 ```
 
-Linux has found 192.0.2.20, and still asks for 192.0.2.21, which nobody has. The question
-is ARP, a protocol of its own beside IP. It goes to every card on the wire, and the answer
-to the one that asked. `parse` and `parse_arp` return nothing for bytes that are something
-else, so `answer` can be given each frame that arrives.
+Linux has found 192.0.2.20, and still asks for 192.0.2.21, which nobody has. After three
+seconds it gives up, and the last line says `FAILED`. The question is ARP, a protocol of
+its own beside IP. It goes to every card on the wire, and the answer to the one that
+asked. `parse` and `parse_arp` return nothing for bytes that are something else, so
+`answer` can be given each frame that arrives.
 
 The answer may be written over the question, but give `answer` the whole buffer for it,
 not only the part that was read: Linux asks here with 42 bytes, and `write_arp_reply`
 writes a whole frame, 60 bytes with the zeros that fill it up.
 
-A `ping` to this address waits in vain, for the program answers nothing but this question.
-The ping's answer is in [ip](../ip/USAGE.md). On a board, the frames come from the driver
-of the network port. Link `vtr::ethernet`.
+On a board, the frames come from the driver of the network port. Link `vtr::ethernet`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Answer a ping
+
+A `ping` to that program waits in vain, for it answers nothing but the question. With
+[ip](../ip/USAGE.md), which comes with this library, `answer` can take the packets too:
+
+<!-- example: examples/ethernet_ping.cpp#answer -->
+```cpp
+// Writes the answer to `frame` into `room`, which may be where the frame lies. Empty: none.
+std::span<std::byte> answer(std::span<const std::byte> frame, std::span<std::byte> room) {
+  const auto outer = ethernet::parse(frame);
+  if (!outer || outer->source.is_multicast()) // the answer would go to many
+    return {};
+  const auto inside = frame.subspan(ethernet::header_size);
+
+  if (outer->type == ethernet::type_arp) {
+    const auto asked = ethernet::parse_arp(inside);
+    if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != net.address ||
+        asked->sender_mac.is_multicast())
+      return {};
+    return ethernet::write_arp_reply(room, *asked, my_mac).value_or(std::span<std::byte>{});
+  }
+
+  if (outer->type != ethernet::type_ipv4 || outer->destination != my_mac)
+    return {};
+  const auto packet = ip::parse(inside, ip::verify::yes);
+  if (!packet || packet->h.destination != net.address || !net.can_answer(packet->h.source))
+    return {};
+  const auto ping = ip::parse_echo(*packet, ip::verify::yes);
+  if (!ping || !ping->request)
+    return {};
+  return ip::write_echo(ethernet::payload_of(room), ip::reply_to(*ping), net.address,
+                        packet->h.source)
+      .and_then([&](std::span<std::byte> reply) { // it is in its place, and gets its header
+        return ethernet::write_frame(room, {outer->source, my_mac, ethernet::type_ipv4}, reply);
+      })
+      .value_or(std::span<std::byte>{});
+}
+```
+
+The rest of the program is the same. `net` has the address and the length of the network's
+part of it, 24 bits. What answers here is the same frame, turned round: the ping's answer
+goes over the ping, and the header before it over the old one, with the two cards
+exchanged. `payload_of(room)` is where the packet lies in the frame.
+
+<!-- output: examples/ethernet_ping.out -->
+```text
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add 192.0.2.1/24 dev tap0
+# ip link set tap0 up
+# ./ethernet_ping &
+192.0.2.20 answers pings
+# ping -c 3 -i 0.2 192.0.2.20
+PING 192.0.2.20 (192.0.2.20) 56(84) bytes of data.
+64 bytes from 192.0.2.20: icmp_seq=1 ttl=64 time=... ms
+64 bytes from 192.0.2.20: icmp_seq=2 ttl=64 time=... ms
+64 bytes from 192.0.2.20: icmp_seq=3 ttl=64 time=... ms
+
+--- 192.0.2.20 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms
+```
 
 ## Send to somebody
 
@@ -162,9 +224,12 @@ private:
 };
 ```
 
+`transmit` has to be done with the frame when it returns, because the next one is written
+into the same `room_`. The router is the `gateway` of the `net` that you give.
+
 The example sends to 8.8.8.8, which goes by way of the router at 192.168.1.1, then to
-everyone on the wire, then a packet that is too long, and then to an address that no
-machine has:
+everyone on the wire. The router asks for us in turn. Then come a packet that is too long,
+an address that no machine has, and 8.8.8.8 once more after a minute:
 
 <!-- output: examples/ethernet_send.out -->
 ```text
@@ -279,9 +344,9 @@ The second function sends over IPv6 without a resolver, since a group's MAC addr
 from its IP address.
 
 A port that carries several networks marks each frame with a tag. `write_frame` takes a
-`vlan_tag` as its third argument, `{.id = 7}`, and `parse_tag` takes one apart: `parse` says
-`type_vlan` for a tagged frame, and then `parse_tag(frame)` has the tag, the real type and
-the payload.
+`vlan_tag` before the packet, `vlan_tag{.id = 7}`, and `parse_tag` takes one apart:
+`parse` says `type_vlan` for a tagged frame, and then `parse_tag(frame)` has the tag, the
+real type and the payload.
 
 ## Notice a stranger
 
@@ -372,8 +437,9 @@ but a TAP device gives them out as they were written. You pass the time in, so
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-For IPv4 it is ready: a frame is one call, and the way to a neighbour is another. A test
-has Linux look for the first program on this page; the others meet simulated neighbours.
+For IPv4 it does all that this page says: a frame is one call, and the way to a neighbour
+is another. Tests have Linux look for the first program on this page and ping the second;
+the others meet simulated neighbours.
 The network stack of this repository finds its IPv4 neighbours with the memory underneath,
 the `neighbor_cache`, and does not use the `resolver` yet.
 
