@@ -209,6 +209,18 @@ A batch lists directories; a `hal/` directory holding several components (`hal/l
 more than about twelve components once expanded are split by the batch's worker into
 parts of the same area, each closed as a batch.
 
+- [ ] First programs that meet something real. The owner, 2026-12-25, on tcp's guide: "using
+      the `<vtr/tcp/testing/line.hpp>` instead of a more real source makes me wonder how
+      realistic the example is". tcp's now serves `curl` over a TUN device; `ip`, `ethernet`
+      and `udp` follow (the PC, claimed). Where a PC has a real source, the first program uses
+      it, and the simulated run goes under "Testing your program":
+  - [ ] `topology`: this machine, as `topology-linux`'s `discover.cpp` does.
+  - [ ] `audio-meter`, `signal-resample` and `signal-filter`: a WAV file named on the command
+        line, read with `wav`; needs a recording that may be committed.
+  - [ ] `netstack` (the Linux lead's): `curl` over a TAP device.
+  - [ ] `mdns` (`avahi-resolve` or `dig` asks) and `linklocal` (Linux as the other machine),
+        over a TAP device.
+  - [ ] `dhcp` and `dhcp6`: dnsmasq in a namespace; their simulated network moves to testing.
 - [x] Batch 0, the machinery: `tools/usage/usage.py` (`status`, `sync`, `index`,
       `check`), the template (`.claude/skills/new-library/usage-template.md`) and the
       `usage-guide` skill, as "How the work runs" step 0 says. Its first `status` run
