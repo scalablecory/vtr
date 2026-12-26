@@ -15,7 +15,10 @@
 // Who destroys the handle of a task that has not ended, in place of letting it run to its
 // end, sees to one thing: whatever the task waits for lets go of it when its awaiter is
 // destroyed, as vtr::callback does and a hand-written awaiter need not. A task that it waits
-// for goes with it, since the await took that one (task.hpp).
+// for with `co_await` goes with it, since the await took that one (task.hpp). So do the
+// tasks of a when_all, a when_any, a with_scope or a task_awaiter that was awaited where it
+// was made (`co_await when_all(f(), g())`). One that was kept outside of the frame that
+// waits does not: it goes on, and resumes a frame that is gone.
 #pragma once
 
 #include <coroutine>

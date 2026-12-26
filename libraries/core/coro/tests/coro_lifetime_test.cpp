@@ -176,6 +176,7 @@ struct sets_while_alive {
   ~sets_while_alive() { *alive = false; }
 };
 int takes_it(sets_while_alive given) { return *given.alive ? 1 : 0; }
+int takes_a_task(vtr::task<int> given) { return given.valid() ? 1 : 0; }
 
 } // namespace
 
@@ -184,6 +185,15 @@ TEST_CASE("coro: a parameter lives as long after its call as the await relies on
   bool alive = false;
   const bool outlives = call(sets_while_alive(alive)) == 1 && alive;
   CHECK(!alive);
+  CHECK_EQ(outlives, vtr::detail::parameter_outlives_call);
+}
+
+// What [[clang::trivial_abi]] on `task` would change, and no other class shows.
+TEST_CASE("coro: a task given to a function lives as long after the call as the await relies on") {
+  int (*const volatile call)(vtr::task<int>) = &takes_a_task;
+  std::string log;
+  const bool outlives = call(holds(log, noted(log, 'p'), false)) == 1 && log.empty();
+  CHECK_EQ(log, std::string("p"));
   CHECK_EQ(outlives, vtr::detail::parameter_outlives_call);
 }
 
@@ -226,6 +236,9 @@ TEST_CASE("coro: a task destroyed while it waits for one made outside is not gon
   CHECK(!frames.written_after_free());
 }
 
+// Safe, since the task uses nothing of what goes: all that it refers to is declared before.
+// `co_await std::move(s.run)`, where `s.run` is a coroutine that uses `s`, is not: destroying
+// `s` during that await leaves a task that reads an object that is gone.
 TEST_CASE("coro: a task that is waited for goes on when the variable it was in is destroyed") {
   const fresh_counts fresh;
   watched_frames frames;

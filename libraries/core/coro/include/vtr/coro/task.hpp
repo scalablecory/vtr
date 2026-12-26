@@ -12,6 +12,13 @@
 //    value) and its frame, at the end of the full-expression with the `co_await`, after the
 //    result is used there and before the next statement. Those of a task never awaited go
 //    with the task.
+//  - So a result that refers to a parameter of the task is good until the end of that
+//    statement. As the range of a `for` it is not: there Windows releases before the loop
+//    and Linux after it. Bind the result first.
+//  - What a task refers to must live until the await ends, also where `t` itself does not:
+//    after `co_await std::move(s.run)`, `s` may go only if the task uses nothing of it.
+//  - A task must not destroy the coroutine that waits for it and go on: it would destroy
+//    itself while it runs.
 //  - Destroying a task frees its frame whatever its state, and with it every task that it is
 //    waiting for, wherever that one was made: nothing goes on in a frame that is gone.
 //    Destroying one suspended inside an operation abandons that operation; the operation,
@@ -143,7 +150,9 @@ struct task_promise<void> : task_promise_base {
 
 } // namespace detail
 
-// A lazy coroutine producing a T; the contract is at the top of this file.
+// A lazy coroutine producing a T; the contract is at the top of this file. Never
+// [[clang::trivial_abi]]: such a parameter ends with its call, and the await relies on one
+// that lives to the end of the full-expression (parameter_outlives_call would not see it).
 template <class T>
 class [[nodiscard]] VTR_CORO_AWAIT_ELIDABLE task {
 public:
