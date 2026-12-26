@@ -2805,6 +2805,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N111.** Small ones for pages: the comparison of places as a function in
+  `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
+  console's errors when a page gives no report; and `precheck` names every component that
+  the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
 - [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
   of careless.py's second part, 2026-12-26.)
   - [x] It runs the tests that a test's fixtures require and builds what is missing (five
@@ -2867,7 +2871,9 @@ Done:
         `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
         `fat_card` and `partition_file`, return 0 when their output cannot be written;
         `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
-        leaves half a picture there and does not say so.
+        leaves half a picture there and does not say so. `contour_listen` (`contour`) takes
+        `4,5` and `4x` for 4, writes over a song that is called `contour.wav.part`, and
+        fails without a word when the band's file cannot be written.
   - [x] An example that is not built is built first (N110).
   - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
         an example finds below its directory, and two runs at once.

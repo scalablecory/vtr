@@ -44,7 +44,9 @@ public:
     return {high_[0], high_[1], high_[2], low_};
   }
   // The same for a chain: `treble`, then `peak`.
-  [[nodiscard]] knobs treble() const noexcept { return {.bass = 0, .treble = treble_}; }
+  [[nodiscard]] vtr::contour::enhancer treble() const noexcept {
+    return {.bass = 0, .treble = treble_};
+  }
   [[nodiscard]] vtr::audio::filter<> peak() const noexcept {
     return vtr::audio::peak(vtr::audio::hertz(bass_hz), vtr::audio::decibels(peak_db_), peak_q);
   }

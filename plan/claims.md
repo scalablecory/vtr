@@ -267,7 +267,8 @@ Claude's reading, the protocol both leads follow:
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
+  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260),
+  and its knob for a bass that moves (0263); **now** that knob in `examples/contour-windows`;
   the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
   and the website's page of Contour for corrections and the owner's later measurements. What
   else 13d holds stays free.

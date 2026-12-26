@@ -1,9 +1,14 @@
 # Whose the demo songs on the page of Contour are, and what their licences ask to be said. The
 # page's lines and the text beside the songs on the site are made from this (song.py). The page's
 # button plays the first.
+#
+# `rooms` is how far the page turns the song down, in dB, at the five places of the treble that
+# contour/level.js names, so that nobody waits for it. The page itself finds the same for a file of
+# one's own; contour_test.html has it do so for these two and prints both.
 [[song]]
 file = "represent-the-game.aac"
 rate = 44100
+rooms = [-13.9, -13.9, -14, -14.2, -14.4]
 title = "Represent the Game"
 artist = "Dafuqex"
 album = "Nightwish"
@@ -15,6 +20,7 @@ changes = "Changed: one minute of it, faded in and out, encoded again. The page 
 [[song]]
 file = "coven-of-witches.aac"
 rate = 44100
+rooms = [-14.9, -14.9, -14.9, -14.9, -14.9]
 title = "Coven Of Witches"
 artist = "Overdream"
 album = "Soundprints (Sun Station Records)"
