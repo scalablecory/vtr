@@ -171,29 +171,33 @@ The order is the close-out's ("Limitations and recommended order of further work
       continuous-strength mapping and rate adaptation. The two-control default and
       caller-added sections are tested. Calibrated curves and a perceptual mapping are
       open.
-  - [ ] `controls` are the rheostats' resistances, so `treble` works backwards: relative
-        to 1 kHz at 48 kHz, 0 gives 5.8 dB at 16 kHz and 1 gives 0.5 dB. `bass` has done
-        most of its work by 0.1, and 0 is a cut of 12 dB at 60 Hz, not a flat response.
-        Everything comes out 20 dB softer, which each caller makes up
-        (12l, 2026-12-23). `contour::enhancer` gives the same circuit knobs in decibels and
-        keeps the middle (decision 0247 item 20); `prepare` and `contour_wav` are unchanged.
-  - [ ] `enhancer`'s two knobs and its `hold` (a band at 60 Hz, q 0.7, 3 to 1 above -25 dB, 6
-        dB at most) are a first proposal.
-        `libraries/media/contour/examples/contour_listen.cpp` writes a file to hear. The
-        owner on it (2026-12-24): "i gave contour the listen, it seemed to work good."
-        Claude's reading: the effect and `hold` are sound in kind; the defaults stay a
-        proposal, since the file is a synthetic loop and not matched in level.
-  - [ ] Contour as strong as the ZO. The owner (2026-12-25), on two songs with the bass at 5
-        dB: "i can't tell much difference from simple boost and contour -- it is very
-        subtle", and "hold isn't what i was looking for -- i was looking for what made
-        smartvektor sound so great to me." Their own measurements of a ZO2 2.3, "the one i
-        adore", peak at 8.5, 11.9 and 14.8 dB (`research/projects/smartvektor-hardware.md`,
-        "Measurement evidence inspected"); our knob ends at 5.5. The owner on filters of
-        those three curves, on the same songs: "the zo options sound great", and on step 16
-        against a boost as strong at 60 Hz: "yes orange sounds better than simple". To build:
-        a knob over the measured range, the peak sliding as measured, fitted
-        to the curves within a stated error, and the web page's text and charts with it. If
-        the owner still misses the texture, that is the item above on nonlinear texture.
+  - [x] `controls` go from no change to the most, `treble` too, and 1 kHz stays as loud as
+        it was, in `prepare` as in `enhancer` (decision 0260).
+  - [x] `hold` is out of the enhancer and of both programs (decision 0260). The owner on
+        it (2026-12-25): "hold isn't what i was looking for".
+  - [ ] Contour is as strong as the ZO in the library, `contour_wav` and `contour-windows`
+        (decision 0260). The owner (2026-12-25), on two songs with the bass at 5 dB: "i
+        can't tell much difference from simple boost and contour -- it is very subtle",
+        and "hold isn't what i was looking for -- i was looking for what made smartvektor
+        sound so great to me." Their own measurements of a ZO2 2.3, "the one i adore",
+        peak at 8.5, 11.9 and 14.8 dB (`research/projects/smartvektor-hardware.md`,
+        "Measurement evidence inspected"). The owner on filters of those three curves, on
+        the same songs: "the zo options sound great", and on step 16 against a boost as
+        strong at 60 Hz: "yes orange sounds better than simple".
+    - [x] The circuit fitted to the six curves, 0.2 dB apart at most from 15 Hz to 20 kHz,
+          and one knob through them, whose top slides as measured (`contour_test`,
+          `contour_enhancer_test`).
+    - [x] Room for the bass: `room`, `room = on` in `contour_wav`, and always in
+          `contour-windows`.
+    - [ ] The web page's text, knobs and charts (`examples/contour-wav/page/`,
+          `examples/website/`) still call what is gone.
+    - [ ] `contour-windows` has not run in the virtual machine with these knobs:
+          `tools/winvm/installer.py` expects 8.6 dB less of the voices, which only its
+          unit tests have seen.
+    - [ ] The owner has not heard the library's own yellow, orange and red. If they still
+          miss the texture, that is the item above on nonlinear texture.
+    - [ ] The phase and a gain that follows the level were never measured on the unit; the
+          next item has it.
   - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices and
         could attach them on a local loopback (line out -> zo -> line in) on the PC for
         comparison. not immediately, but down the road." It waits for them to connect one.
@@ -207,11 +211,14 @@ The order is the close-out's ("Limitations and recommended order of further work
         The owner starts each playback, or allows it for that session.
   - [ ] The treble knob's reference is the owner's ZO FS (2026-12-26: "that review is for
         the ZO2. i also have a ZO FS."). By its guide it has separate bass and treble
-        settings; the ZO2 2.3 has no treble control. Until it is measured, Contour's
-        treble is the strongest curve of the patent's Figure 15: 4.4 dB, near 17 kHz.
-        Measure its treble steps with the bass off, then with the bass up, at 44.1 kHz or
-        more, and fit the treble path as the bass was fitted. Not known: whether the "ZO3"
-        that the owner called sterile is this unit.
+        settings; the ZO2 2.3 has no treble control. Until it is measured, the shape of
+        Contour's treble is our own (decision 0260 item 4). Measure the unit's treble
+        steps with the bass off, then with the bass up, at 44.1 kHz or more, and fit the
+        treble as the bass was fitted. Not known: whether the "ZO3" that the owner called
+        sterile is this unit.
+    - [x] As high as the bass: a treble of 1 has its top at 14.9 dB, near 17 kHz, and
+          leaves the bass on its curve (`contour_test`). The owner (2026-12-26): "set the
+          same peak limit for treble as bass."
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.

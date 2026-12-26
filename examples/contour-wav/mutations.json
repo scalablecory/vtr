@@ -96,14 +96,6 @@
     "why": "Peaking center gain reference."
   },
   {
-    "file": "libraries/media/contour/include/vtr/contour/model.hpp",
-    "from": "bilinear({0, rb * c5, 0}",
-    "to": "bilinear({0, rb * c5 * .5, 0}",
-    "test": "contour_wav_sim",
-    "filter": "80 digit oracle",
-    "why": "Patent transfer versus committed independent oracle."
-  },
-  {
     "file": "examples/contour-wav/config.hpp",
     "from": "if (seen & flag)",
     "to": "if (false)",
@@ -175,8 +167,8 @@
   },
  {"file": "libraries/media/wav/include/vtr/wav/error.hpp", "from": "\"the file ends too early\"", "to": "\"this is not a WAV file\"", "test": "wav_test", "filter": "each error has a text", "why": "two values have the same text"},
  {"file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp", "from": "\"there is no room for every sample\"", "to": "\"the sound ends inside a sample\"", "test": "sample_test", "filter": "each error has a text", "why": "two values have the same text"},
- {"file": "examples/contour-wav/config.hpp", "from": "    cfg.listener->hold = value == \"on\";", "to": "    cfg.listener->hold = value != \"on\";", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "on is on"},
- {"file": "examples/contour-wav/config.hpp", "from": "    if (seen & any_dynamics) // two settings for the one band", "to": "    if (seen & any_dynamics & 0)", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "hold and a dynamics key are two settings for one band"},
- {"file": "examples/contour-wav/config.hpp", "from": "key == \"hold\" ? value != \"on\" && value != \"off\"", "to": "key == \"hold\" ? value.empty()", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "a word that is neither on nor off is refused"},
- {"file": "examples/contour-wav/config.hpp", "from": "    cfg.take(*cfg.listener);", "to": "    (void)0;", "test": "contour_wav_sim", "filter": "hold is the enhancer's own band", "why": "the band is the enhancer's own"}
+ {"file": "examples/contour-wav/config.hpp", "from": "      cfg.room = value == \"on\";", "to": "      cfg.room = value != \"on\";", "test": "contour_wav_sim", "filter": "room turns down by what", "why": "on is on"},
+ {"file": "examples/contour-wav/config.hpp", "from": "      if (value != \"on\" && value != \"off\")", "to": "      if (value.empty())", "test": "contour_wav_sim", "filter": "room turns down by what", "why": "a word that is neither on nor off is refused"},
+ {"file": "examples/contour-wav/settings.hpp", "from": "    return set / (1 + strength * (up - 1));", "to": "    return set / up;", "test": "contour_wav_sim", "filter": "room turns down by what", "why": "half of the effect is turned down as if it were all of it"},
+ {"file": "examples/contour-wav/default.conf", "from": "room = on", "to": "room = off", "test": "contour_wav_cli", "why": "the settings that come with the program let loud music go over full scale"}
 ]

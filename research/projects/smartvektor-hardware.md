@@ -22,9 +22,11 @@ the intended software extension of the family/patent, and keep a bass-only ZO/ZO
 reference configuration for identification. Do not claim the original or 2.3 had
 two independent tone controls, or silently substitute the ZO FS sound target.
 
-The original production circuit, the patent embodiment, the ZO2 revisions and the
-ZO FS cannot be treated as one interchangeable device. Record a target/profile ID
-with each reference curve, measurement and preset mapping.
+The original production circuit, the ZO2 revisions and the ZO FS cannot be treated as one
+interchangeable device. Record a target/profile ID with each reference curve, measurement
+and preset mapping. For the ZO2 2.3 there is strong evidence that its bass path is the
+patent's circuit ("The patent's circuit gives all six curves", below); for the others
+there is none.
 
 **The reference is the unit of the 2012 review, a ZO2 2.3**, which the owner calls "the one
 i adore" (2026-12-25), and: "the ZO2 is what was reviewed there. there is a ZO3, however,
@@ -56,24 +58,57 @@ confirmed explanation of the preferred original texture. The review and its
 measurements are the owner's own (the owner, 2026-12-25: "int64.org is my website btw,
 i wrote that review").
 
-Read off `fr_high.png` (2026-12-25; its grid gives 0.07 dB and 1.4 % of frequency a pixel),
-each curve against its own level at 1 kHz:
+Read off `fr_low.png` and `fr_high.png` (2026-12-25; a pixel is 0.03 and 0.07 dB, and 1.4
+% of the frequency), each curve against its own level at 1 kHz:
 
 | Contour step | Peak | At 60 Hz | At 100 Hz | At 200 Hz | At 4 kHz |
 |---|---|---|---|---|---|
-| 8 of 32 | 8.5 dB at 35 Hz | 8.2 | 6.9 | 4.0 | -0.3 |
+| 1 of 32 | 0.3 dB at 100 Hz | 0.2 | 0.3 | 0.2 | 0.0 |
+| 2 | 2.3 dB at 66 Hz | 2.3 | 2.2 | 1.6 | -0.2 |
+| 4 | 5.2 dB at 51 Hz | 5.2 | 4.6 | 3.0 | -0.3 |
+| 8 | 8.5 dB at 35 Hz | 8.2 | 6.9 | 4.0 | -0.3 |
 | 16 | 11.9 dB at 28 Hz | 10.7 | 8.4 | 4.5 | -0.4 |
 | 32 | 14.8 dB at 22 Hz | 12.2 | 9.1 | 4.7 | -0.3 |
 
-`contour::enhancer`'s bass knob ends at 5.5 dB at 60 Hz, below step 8.
+All 426 points are `libraries/media/contour/tests/zo2_measured.inc`, written by
+[zo_trace.py](smartvektor/zo_trace.py), the sound card's own curve taken off.
+
+### The patent's circuit gives all six curves
+
+[zo_fit.py](smartvektor/zo_fit.py) fits the bass path of the application's Figure 3 to
+those points, with one set of parts for all of them and only the bass resistance moving.
+The best parts are within 0.11 dB of every point from 15 Hz to 20 kHz (0.025 dB rms).
+Standard values near them are within 0.16 dB, and the bilinear transform at 44.1 to 192
+kHz is as near. A second fit, by another reader from another tracing, gave 0.03 dB rms and
+0.18 dB at worst.
+
+The bass resistance comes out linear in the step number, `R10 + step * R`, although the
+first fits left each step's resistance free. That is what a digital potentiometer of 32
+equal steps does, which the application describes (paragraph 0035). It is a strong sign
+that this is the circuit of the 2.3 in the bass. It also says why the peak slides: the
+potentiometer lowers the corner of the input's high-pass, so the fixed bass boost behind
+it is followed further down before it is cut.
+
+What the fit does not say:
+
+- **The parts.** The curves fix products and ratios (R3 with C3 at about 310 Hz), so many
+  sets fit equally well. That the potentiometer has 10 kOhm is a choice.
+- **The output capacitor.** The curves fit with and without one. Its corner depends on the
+  load, 75 ohm here; with other headphones the unit may lose deep bass that this does not
+  show.
+- **The phase.** It was not measured. The circuit has minimum phase apart from its
+  inversion, and that the unit has too is an assumption.
+- **Anything that depends on the level:** clipping, noise, a detector. RMAA measures at
+  one.
+- **Below 15 Hz and between the six steps.** There the circuit is all there is.
 
 Review correction: the first version of this investigation missed the RMAA
 termination/setup statement. Independent review caught it and the source text
 was re-read; the 75 ohm setup above replaces that erroneous "load not given" claim.
 
-Plot digitization may later provide approximate fitting anchors with explicit
-pixel/axis uncertainty. It is not raw complex-response data or a phase measurement.
-Do not freeze exact default coefficients from it.
+Points read off a plot are no raw complex-response data and no phase measurement. The
+owner still has the unit; a loopback recording of it replaces the points, and the fit runs
+again.
 
 ## Hardware numbers cannot yet calibrate coloration
 
@@ -157,9 +192,11 @@ Assume ideal op-amps with AC-grounded bias, linear resistors/capacitors, rheosta
 resistances P1/P2 for A1/A2, and resistive external load R2. No numeric component
 values are claimed. The source has no resistance beyond R7 in this reference.
 
-Source inconsistency: paragraph 0038 puts the A1 tap at the output side of C1,
-whereas Figure 3 draws it before C1. This reference explicitly follows Figure 3.
-That choice must not be mistaken for verification of the production board.
+Source inconsistency: paragraph 0038 puts the A1 tap at the output side of C1, whereas
+Figures 3 and 6 draw it between C5 and C1. The text is probably a slip for C5, whose far
+side the same paragraph calls the output of section A. This reference follows Figure 3. A
+second one: paragraph 0036 lets the peak go lower with each step for bass and treble, but
+paragraph 0044, claim 31 and Figure 5 let the treble's go higher, which is right.
 
 Let `s = j * 2*pi*f` and `parallel(a,b) = 1/(1/a + 1/b)`:
 

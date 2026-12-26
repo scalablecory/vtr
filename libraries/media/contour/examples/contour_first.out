@@ -1,6 +1,5 @@
-a soft bass:
-  60 Hz +5.0, 1000 Hz +0.0, 16000 Hz +4.0 dB
-a loud bass:
-  60 Hz -1.0, 1000 Hz +0.0, 16000 Hz +4.0 dB
+48000 samples a second:
+  30 Hz +0.0, 1000 Hz -12.0, 10000 Hz -12.4 dB
+  the highest sample is 0.93
 8000 samples a second:
   band.wav: the contour enhancer needs 10000 to 192000 samples a second, and this sound has 8000

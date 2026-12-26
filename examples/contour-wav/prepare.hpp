@@ -7,14 +7,16 @@
 #include <span>
 #include <vtr/wav/wav.hpp>
 namespace wav_app {
+// Contour's own filters come first; the bands of the user follow them.
+inline constexpr std::size_t own_sections = 3;
+
 inline std::expected<std::size_t, failure>
 prepare(vtr::wav::description format, settings cfg,
         std::span<vtr::signal_filter::section_coefficients> sections) {
-  if (cfg.bands.size() > std::numeric_limits<std::size_t>::max() - 4 ||
-      sections.size() < cfg.bands.size() + 4)
+  if (cfg.bands.size() > std::numeric_limits<std::size_t>::max() - own_sections ||
+      sections.size() < cfg.bands.size() + own_sections)
     return std::unexpected(error::storage);
-  const auto base = cfg.listener ? vtr::contour::filters_for(format.sample_rate, *cfg.listener)
-                                 : vtr::contour::prepare(format.sample_rate, cfg.knobs);
+  const auto base = vtr::contour::prepare(format.sample_rate, cfg.knobs);
   if (!base)
     return std::unexpected(base.error() == vtr::contour::error::invalid_rate
                                ? error::unsupported_rate
@@ -28,8 +30,8 @@ prepare(vtr::wav::description format, settings cfg,
     auto co = vtr::filter_design::peaking(format.sample_rate, b.frequency, b.q, b.db);
     if (!co)
       return std::unexpected(error::design);
-    sections[4 + i] = *co;
+    sections[own_sections + i] = *co;
   }
-  return 4 + cfg.bands.size();
+  return own_sections + cfg.bands.size();
 }
 } // namespace wav_app

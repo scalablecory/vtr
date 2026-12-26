@@ -1,8 +1,8 @@
-contour, 44100 Hz, channels 2, strength 1, bass 5, treble 4, hold false, height 0.25: held 0.0, room 0.0, loud -14.1, samples 63387fef
-contour, 96000 Hz, channels 1, strength 0.35, bass -4, treble 2.5, hold true, height 0.5: held -6.0, room 0.0, loud -8.2, samples b6f0e04e
-contour, 48000 Hz, channels 2, strength 1, bass 5, treble 4, hold true, height 1.36: held -6.0, room -6.6, loud 0.6, samples a3e20e28
-boost, 48000 Hz, channels 2, strength 1, bass 5, treble 4, hold false, height 0.25: held 0.0, room 0.0, loud -14.2, samples 79378fe8
-original, 48000 Hz, channels 2, strength 1, bass 5, treble 4, hold false, height 0.25: held 0.0, room 0.0, loud -14.2, samples cbe5a913
+contour, 44100 Hz, channels 2, bass 0.8, treble 0, height 0.25: room 0.0, samples 583b7d4e
+contour, 96000 Hz, channels 1, bass 0.35, treble 1, height 0.5: room -4.3, samples 20643440
+contour, 48000 Hz, channels 2, bass 1, treble 0.4, height 1.36: room -14.0, samples 007f4fde
+boost, 48000 Hz, channels 2, bass 0.8, treble 0.5, height 0.25: room 0.0, samples e118feee
+original, 48000 Hz, channels 2, bass 0.8, treble 0.5, height 0.25: room 0.0, samples 473eaf81
 a rate that Contour does not take: Error: no player for 8000 Hz, 1 channels; the song goes on as it is: true
 0 ms for five of 2.9 ms each: Error: at once 1000; the song as it is: false
 0.1 ms for five of 2.9 ms each: Error: at once 47; the song as it is: false

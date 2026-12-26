@@ -35,10 +35,6 @@ file_visitor& visitor() noexcept {
   VTR_ASSERT(made != nullptr); // `open` comes first
   return *made;
 }
-wav_app::knobs turned(double strength, double bass_db, double treble_db, int hold) noexcept {
-  return {.strength = strength,
-          .enhancer = {.bass_db = bass_db, .treble_db = treble_db, .hold = hold != 0}};
-}
 } // namespace
 
 VTR_WASM_TEXT(shared)
@@ -48,19 +44,17 @@ VTR_WASM_EXPORT(open) int open(double size) {
   made = new (place) file_visitor(chosen_file{});
   return visitor().open(static_cast<std::uint64_t>(size));
 }
-// `with` is a `wav_app::voice`: 1 Contour, 2 the ordinary boost.
-VTR_WASM_EXPORT(measure)
-int measure(double strength, double bass_db, double treble_db, int hold, int with) {
-  return visitor().measure(turned(strength, bass_db, treble_db, hold),
-                           static_cast<wav_app::voice>(with));
+// Finds `turned_db` for that treble, in so many rounds through the file.
+VTR_WASM_EXPORT(measure_loudest) int measure_loudest(double treble) {
+  return visitor().measure_loudest(treble);
 }
-// Instead of `measure`, with the `peak` that it gave for the same.
-VTR_WASM_EXPORT(set_peak) void set_peak(double peak) { visitor().set_peak(peak); }
-VTR_WASM_EXPORT(apply)
-int apply(double strength, double bass_db, double treble_db, int hold, int with) {
+VTR_WASM_EXPORT(rounds) double rounds() { return file_visitor::rounds; }
+// Instead of `measure_loudest`, with what it found.
+VTR_WASM_EXPORT(set_turned) void set_turned(double db) { visitor().set_turned(db); }
+// In two rounds. `with` is a `wav_app::voice`: 1 Contour, 2 the ordinary boost.
+VTR_WASM_EXPORT(save) int save(double bass, double treble, int with) {
   result_file out;
-  return visitor().apply(turned(strength, bass_db, treble_db, hold), out,
-                         static_cast<wav_app::voice>(with));
+  return visitor().save({.bass = bass, .treble = treble}, out, static_cast<wav_app::voice>(with));
 }
 VTR_WASM_EXPORT(said) unsigned said(unsigned) { return shared.answer(visitor().said()); }
 // The sentence for a browser that takes no more of the result.
@@ -71,10 +65,3 @@ VTR_WASM_EXPORT(channels) double channels() { return visitor().form().channels; 
 VTR_WASM_EXPORT(seconds) double seconds() { return visitor().seconds(); }
 VTR_WASM_EXPORT(bits) double bits() { return visitor().bits(); }
 VTR_WASM_EXPORT(turned_db) double turned_db() { return visitor().turned_db(); }
-VTR_WASM_EXPORT(peak) double peak() { return visitor().peak(); }
-VTR_WASM_EXPORT(file_peak) double file_peak() { return visitor().file_peak(); }
-// How far the treble goes at this file's rate; the bass goes as far at any.
-VTR_WASM_EXPORT(most_treble_db) double most_treble_db() {
-  const auto knobs = vtr::contour::range(rate());
-  return knobs ? knobs->treble_db.most : 0;
-}

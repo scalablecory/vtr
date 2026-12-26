@@ -322,9 +322,11 @@ installation says which it is.
     APO says "I have a tail".
 - **9. Delay** is the chain's `delay()`: 0 for Contour. It is fixed while the format is
   locked. An effect that is switched off keeps its delay, so switching does not jump.
-- **10. No limiter of ours.** Contour with its default knobs lifts a full-scale 60 Hz tone
-  to +5.0 dB, and full-scale noise to +6.6 dB. Floats carry that, and Windows' own limiter
-  follows an EFX.
+- **10. No limiter of ours.** Contour turns the sound down first, by what its loudest
+  pitch goes up (decision 0260 item 8), so a full-scale tone ends at full scale. Sounds
+  that are loud at many deep pitches at once can go over it still. Floats carry that, and
+  Windows' own limiter follows an EFX. What that limiter does was recorded with a Contour
+  that lifted 60 Hz by 5 dB and turned nothing down:
   - **The recording:** a full-scale 60 Hz tone came out with Contour as it does without:
     at -0.1 dB, and with the same trace of other pitches (-54 dB). So Windows takes the 5
     dB away again, and cleanly.
@@ -366,8 +368,9 @@ installation says which it is.
   audio call takes the newest with one atomic exchange, or sees with one load that there
   is none. Neither waits for the other, and the audio call never sees half of a change.
   The chain then glides (20 ms), or settles a filter first (decision 0247 item 13).
-  Turning both knobs costs the audio thread 7.6 µs (`contour`'s README), once a block at
-  most.
+  Turning both knobs costs the audio thread half a microsecond (`contour`'s README), once
+  a block at most. How far the sound is turned down for them (item 10) is computed before,
+  by the thread that calls.
   - The store, the output and the log are Windows' and may take their time or call back,
     so the object calls them without its own lock. Each read of the store takes a number
     when it begins, and one that is older than the newest that counted is dropped.

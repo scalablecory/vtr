@@ -2717,20 +2717,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
             `bilinear` told the pitch to keep, and `response_db`.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `contour` ([guide](../libraries/media/contour/USAGE.md)): one object, whose knobs
-      are a listener's. Target example: `examples/contour_first.cpp`: a recording made
-      better, 5 dB of bass and 4 of treble, held back when loud, in one line.
-      - [x] `enhancer`, with its two knobs in decibels, `hold`, and `range` (0247 item 20).
-      - `{"a lot, and held", 1, {.bass_db = 5.5, .treble_db = 6, .hold = true}}};`
-        breaks 4: wanted a `hold` that knows how loud the song is.
+      are a listener's. Target example: `examples/contour_first.cpp`: a recording with
+      much more deep bass, and room made for it, in one line.
+      - [x] `enhancer`, with its two knobs from 0 to 1, `yellow`, `orange` and `red`, and
+            `room` (decision 0260).
+      - `vtr::audio::apply(*band, vtr::audio::gain(-vtr::contour::room(orange)), orange);`
+        breaks 3: the room is for the worst tone, so most recordings get softer than they
+        must. Wanted: a call that makes just the room that this recording needs.
       - Holds 1: one line in a chain, or around a whole file.
-      - Holds 2: decibels at pitches that the guide names, and the middle as it was.
-      - Holds 3: the rate, the channels, the strength and the number of held bands are
-        each an argument or a type.
+      - Holds 2: a setting is one word, and the middle stays as loud as it was.
+      - Holds 4: the knobs turn while the music plays, from no change at all to the most.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/dynamics.cpp`, `tests/test.cpp`.
-  - [ ] How the two knobs and `hold` should sound is not settled: it needs the owner's ears
-        (`examples/contour_listen.cpp` writes a file to hear). Phase 13d, section 5, has it.
-        `controls` of `prepare` stay resistances, where `treble` of 0 gives the most.
+  - [ ] How strong the default is, and whether the treble's curve is right, is for the
+        owner's ears (`examples/contour_listen.cpp` writes files to hear). Phase 13d,
+        section 5, has it.
 - [ ] `text-grid` ([guide](../libraries/media/text-grid/USAGE.md)): text at a place, more
       letters, and what was drawn. Target example: examples/grid_target.cpp (new): a
       thermostat on a small display, its temperature changed in place, "Küche" in its

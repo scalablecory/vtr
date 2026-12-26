@@ -1,19 +1,18 @@
 // Contour while the song plays, with a switch between the song as it is, with Contour, and with an
-// ordinary boost as strong (`live`), and what Contour does to each pitch and to a soft and a loud
-// bass, for the page's pictures (`curve`).
+// ordinary boost as strong (`live`), and what Contour does to each pitch, for the page's pictures
+// (`curve`).
 //
-// They are matched at the middle: 1000 Hz is as loud with Contour as without, so what the
-// switch changes is the bass and the treble. The enhancer keeps the middle at full strength; at
-// less, its sound is mixed with the original, which it reaches a little out of step, and the
-// middle of the mixture is up to a quarter of a decibel lower. `curve::level` is what is missing.
+// They are matched at the middle: 1000 Hz is as loud in all three, so what the switch changes is
+// the bass and the treble.
 //
-// The room: where Contour's sound would pass full scale, all are turned down by the same, which
+// The room: where a boosted sound would pass full scale, all are turned down by the same, which
 // does not depend on the switch between Contour and the song. The ordinary boost has a part in it
-// from when it is first chosen. How far is known once the whole song was heard with each
-// (`visitor::measure`, then `room_for`), and then the switch changes no level at all. Until then,
-// and always for what that has not seen, `live` listens a hundredth of a second ahead and is down
-// before a peak would be cut off. It comes up again only when `make_room` says so, and slowly, so
-// the level does not pump.
+// from when it is first chosen. How far is known once the whole song was heard with the bass knob
+// at its end (`visitor::measure_loudest`, then `room_for`), and then neither the switch nor the
+// bass knob changes the level; the treble has a level of its own for each place of its knob, the
+// same for all three. Until then, and always for what that has not seen, `live` listens a
+// hundredth of a second ahead and is down before a peak would be cut off. It comes up again only
+// to what `make_room` says, and slowly, so the level does not pump.
 //
 // No allocation, no lock, nothing thrown.
 #pragma once
@@ -21,7 +20,6 @@
 #include "ordinary.hpp"
 #include <algorithm>
 #include <array>
-#include <expected>
 #include <limits>
 #include <optional>
 #include <span>
@@ -30,9 +28,14 @@
 #include <vtr/filter_design/response.hpp>
 
 namespace wav_app {
-constexpr bool numbers(const knobs& how) noexcept {
-  return how.strength == how.strength && how.enhancer.bass_db == how.enhancer.bass_db &&
-         how.enhancer.treble_db == how.enhancer.treble_db;
+// How far all sounds of a song are to be turned down, in decibels, once the highest sample of the
+// loudest of them is known (`visitor::file_peak`, `peak`): 0, or in tenths as few as make it fit.
+inline double room_for(double highest) noexcept {
+  if (highest <= 1)
+    return 0;
+  // 20 / ln 10 in tenths. The last term is far above what rounding to a float can add.
+  const double tenths = 86.858896380650365530 * vtr::fmath::log(highest) + 1e-3;
+  return -static_cast<double>(static_cast<long long>(tenths) + 1) / 10;
 }
 
 // How much louder Contour makes each pitch.
@@ -40,112 +43,57 @@ class curve {
 public:
   // `nullopt` for a rate that Contour does not take, or a knob that is no number.
   static std::optional<curve> of(double rate, const knobs& how) noexcept {
-    const auto filters = vtr::contour::filters_for(rate, how.enhancer);
-    const auto held =
-        vtr::audio_dynamics::prepare(rate, vtr::audio::config_of(vtr::contour::held_bass()));
-    if (!filters || !held || !numbers(how))
+    const auto filters = vtr::contour::prepare(rate, {how.bass, how.treble});
+    if (!filters)
       return std::nullopt;
-    curve made(rate, how, *filters, held->coefficients());
-    made.level_ = 1 / made.height(vtr::contour::middle_hz, 0);
-    curve whole = made;
-    whole.strength_ = 1; // `hold` hears the bass as it is before the strength
-    whole.level_ = 1;
-    made.before_hold_db_ = whole.db(vtr::contour::bass_hz, 0);
-    return made;
+    return curve(rate, how.treble, *filters);
   }
-  // The pitch in the bass that is raised the most, or `nullopt` when no such top is raised: with
-  // the knob far down the bass only falls. To a hundredth of a semitone.
-  [[nodiscard]] std::optional<double> top_hz() const noexcept {
-    constexpr double low = 20, step = 1.06;
-    double best = low, most = db(low, 0), last = low;
-    for (double hz = low * step; hz < 300; hz *= step) {
-      last = hz;
-      if (const double here = db(hz, 0); here > most) {
+  // In decibels.
+  [[nodiscard]] double db(double hz) const noexcept {
+    return vtr::filter_design::response_db(filters_, rate_, hz);
+  }
+  // The pitch in the bass that is raised the most, or `nullopt` when none is. To a hundredth of a
+  // semitone.
+  [[nodiscard]] std::optional<double> top_hz() const noexcept { return top(10, 300); }
+  // The same for the treble, up to 20 kHz or what the rate has.
+  [[nodiscard]] std::optional<double> treble_top_hz() const noexcept {
+    return top(2000, std::min(20000.0, 0.49 * rate_));
+  }
+  // An ordinary boost as strong as this at 60 Hz, with the same treble.
+  [[nodiscard]] ordinary plain() const noexcept {
+    return ordinary::of(rate_, db(bass_hz), treble_);
+  }
+
+private:
+  using sections = std::array<vtr::signal_filter::section_coefficients, 3>;
+  curve(double rate, double treble, const sections& filters) noexcept
+      : rate_(rate), treble_(treble), filters_(filters) {}
+  // The highest place between the two, if it is raised at all and neither end is higher.
+  [[nodiscard]] std::optional<double> top(double low, double high) const noexcept {
+    constexpr double step = 1.06;
+    double best = low, most = db(low);
+    for (double hz = low; hz < high;) {
+      hz = std::min(hz * step, high);
+      if (const double here = db(hz); here > most) {
         most = here;
         best = hz;
       }
     }
-    if (best == low || best == last || most < 0.05)
+    if (best == low || best == high || most < 0.05)
       return std::nullopt;
-    double under = best / step, over = best * step;
+    double under = best / step, over = std::min(best * step, high);
     while (over > under * 1.0005) {
       const double part = (over - under) / 3;
-      if (db(under + part, 0) < db(over - part, 0))
+      if (db(under + part) < db(over - part))
         under += part;
       else
         over -= part;
     }
     return (under + over) / 2;
   }
-  // How far `hold` turns the bass down, 0 or less, once a steady 60 Hz has gone in for a while;
-  // 0 dB is one that touches full scale.
-  [[nodiscard]] double held_at(double loud_db) const noexcept {
-    const auto how = vtr::audio::config_of(vtr::contour::held_bass()).curve;
-    // The power of a sine is 3 dB below that of its peak.
-    const auto cut = vtr::gain_curve::reduction(how, loud_db + before_hold_db_ - 3.010299956639812);
-    return cut ? -*cut : 0;
-  }
-  // An ordinary boost as strong as this at 60 Hz and in the treble, without `hold`.
-  [[nodiscard]] ordinary plain() const noexcept {
-    return ordinary::of(rate_, db(vtr::contour::bass_hz, 0), db(vtr::contour::treble_hz(rate_), 0));
-  }
-  // In decibels, while `hold` turns the bass down by `held_db`, 0 or less.
-  [[nodiscard]] double db(double hz, double held_db) const noexcept {
-    return 8.6858896380650365530 * vtr::fmath::log(level_ * height(hz, held_db)); // 20 / ln 10
-  }
-  // The factor that makes the middle as loud as it was.
-  [[nodiscard]] double level() const noexcept { return level_; }
-  // How far both sounds are to be turned down, in decibels, once the highest samples of the whole
-  // song are known, as it is and with Contour (`visitor::file_peak`, `peak`): 0, or in tenths as
-  // few as make both fit.
-  [[nodiscard]] double room_for(double file_peak, double peak) const noexcept {
-    const double most = std::max(file_peak, peak * level_);
-    if (most <= 1)
-      return 0;
-    // The last term is far above what rounding to a float can add.
-    const double tenths = 86.858896380650365530 * vtr::fmath::log(most) + 1e-3;
-    return -static_cast<double>(static_cast<long long>(tenths) + 1) / 10;
-  }
 
-private:
-  using section = vtr::signal_filter::section_coefficients;
-  struct wave { // a complex number
-    double re, im;
-    friend wave operator*(wave a, wave b) noexcept {
-      return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
-    }
-  };
-
-  curve(double rate, const knobs& how, const std::array<section, 4>& filters,
-        const section& held) noexcept
-      : rate_(rate), strength_(std::clamp(how.strength, 0.0, 1.0)), filters_(filters), held_(held) {
-  }
-
-  static wave through(const section& one, wave back) noexcept { // `back` is one sample ago
-    const wave two = back * back;
-    const wave over{one.b0 + one.b1 * back.re + one.b2 * two.re,
-                    one.b1 * back.im + one.b2 * two.im};
-    const wave under{1 + one.a1 * back.re + one.a2 * two.re, one.a1 * back.im + one.a2 * two.im};
-    const double power = under.re * under.re + under.im * under.im;
-    return over * wave{under.re / power, -under.im / power};
-  }
-  [[nodiscard]] double height(double hz, double held_db) const noexcept {
-    const double turn = 2 * vtr::fmath::pi * hz / rate_;
-    const wave back{vtr::fmath::cos(turn), -vtr::fmath::sin(turn)};
-    wave all{1, 0};
-    for (const section& one : filters_)
-      all = all * through(one, back);
-    const double less = vtr::audio::decibels(held_db).factor() - 1;
-    const wave band = through(held_, back);
-    all = all * wave{1 + less * band.re, less * band.im};
-    const wave mixed{1 + strength_ * (all.re - 1), strength_ * all.im};
-    return vtr::fmath::sqrt(mixed.re * mixed.re + mixed.im * mixed.im);
-  }
-
-  double rate_, strength_, level_ = 1;
-  double before_hold_db_ = 0; // what 60 Hz has gained where `hold` listens
-  std::array<section, 4> filters_;
-  section held_; // the band that `hold` turns down
+  double rate_, treble_;
+  sections filters_;
 };
 
 // What is heard: the song as it is, with Contour, or with the ordinary boost.
@@ -173,15 +121,10 @@ public:
       return std::nullopt;
     VTR_ASSERT(memory.size() >= memory_for(rate, channels));
     const ordinary plain = curve::of(rate, how)->plain(); // `ready` has taken them
-    const auto boost = vtr::audio::chain_for(source{{rate, channels}}, plain.peak(), plain.shelf());
-    const auto bass =
-        vtr::audio_dynamics::prepare(rate, vtr::audio::config_of(vtr::contour::held_bass()));
-    VTR_ASSERT(boost && bass);
-    live player(rate, channels, *made, memory, *boost, plain.level(), *bass);
-    std::array<float, block> silence{}; // while the strength glides to where it is
-    for (double left = rate * 0.02 * channels; left >= 0; left -= block)
-      player.heard_.contour.process(silence);
-    return player;
+    const auto boost =
+        vtr::audio::chain_for(source{{rate, channels}}, plain.treble(), plain.peak());
+    VTR_ASSERT(boost);
+    return live(rate, channels, *made, memory, *boost, plain.level());
   }
 
   // Heard without a click, within a tenth of a second if `process` may do all it wants. While a
@@ -191,14 +134,15 @@ public:
   // The deep end of the filters needs most of a second of sound to settle. New ones get it from
   // the memory, faster than it is played, and are then faded to.
   bool set(const knobs& how) noexcept {
-    if (!numbers(how))
+    const auto shape = curve::of(rate_, how);
+    if (!shape)
       return false;
     if (changing_)
       waiting_ = how;
     else
       begin(how);
-    const ordinary plain = curve::of(rate_, how)->plain(); // the rate was taken
-    const bool taken = boost_.set<0>(plain.peak()) && boost_.set<1>(plain.shelf());
+    const ordinary plain = shape->plain();
+    const bool taken = boost_.set<0>(plain.treble()) && boost_.set<1>(plain.peak());
     VTR_ASSERT(taken); // as the first ones were
     boost_level_.aim(plain.level(), glide_);
     return true;
@@ -211,22 +155,15 @@ public:
     with_boost_.aim(which == voice::boost ? 1 : 0, glide_);
   }
 
-  // All are turned down by so many decibels, 0 or less (`curve::room_for`). The level goes there
-  // at 6 dB a second, and at once in silence.
-  void make_room(double db) noexcept { wanted_ = std::min(1.0, vtr::audio::decibels(db).factor()); }
+  // All are turned down by so many decibels, 0 or less (`room_for`). The level goes there at 6 dB
+  // a second, and at once in silence. Said together with `set`, it is right for the new knobs: what
+  // the old ones still need until the new ones are heard is forgotten then.
+  void make_room(double db) noexcept {
+    wanted_ = std::min(1.0, vtr::audio::decibels(db).factor());
+    told_ = wanted_;
+  }
   // How far all are turned down, or will be in a moment. 0 or less.
   [[nodiscard]] double room_db() const noexcept { return vtr::audio::decibels::of(wanted_).value; }
-
-  // How far `hold` turns the bass down now, 0 or less.
-  [[nodiscard]] double held_db() const noexcept {
-    return heard_.contour.turned<vtr::contour::enhancer>().value;
-  }
-
-  // How loud the bass of the song itself was lately, as `curve::held_at` counts it, for a display:
-  // the band around 60 Hz over about a tenth of a second.
-  [[nodiscard]] double bass_db() const noexcept {
-    return vtr::audio::decibels::of(vtr::fmath::sqrt(2 * bass_power_)).value;
-  }
 
   // How many blocks later the sound comes out than it goes in.
   [[nodiscard]] std::size_t delay() const noexcept { return ahead_; }
@@ -255,8 +192,7 @@ public:
       std::ranges::copy(made, boosted.begin());
       boost_.process(boosted);
     }
-    listen(made);
-    heard_.contour.process(made);
+    heard_.process(made);
     std::array<float, block * most_channels> other; // NOLINT: written before it is read
     const auto next = std::span(other).first(made.size());
     const std::size_t more = changing_ ? catch_up(next, std::max(most, std::size_t{2})) : 0;
@@ -268,9 +204,9 @@ public:
       for (std::size_t c = 0; c < channels_; ++c) {
         float& kept = now.sound[i * channels_ + c];
         const double was = static_cast<double>(kept);
-        double is = static_cast<double>(made[i * channels_ + c]) * heard_.level;
+        double is = static_cast<double>(made[i * channels_ + c]);
         if (fades)
-          is += changed * (static_cast<double>(next[i * channels_ + c]) * coming_.level - is);
+          is += changed * (static_cast<double>(next[i * channels_ + c]) - is);
         peak = std::max({peak, vtr::fmath::fabs(was), vtr::fmath::fabs(is)});
         double heard = was + part * (is - was);
         if (boosts_) { // the parts are never more than 1 together: both glide in the same steps
@@ -291,6 +227,8 @@ public:
       changing_ = false;
       if (waiting_)
         begin(*waiting_);
+      else if (told_)
+        wanted_ = *told_;
       waiting_.reset();
     }
     give(channels);
@@ -316,19 +254,13 @@ private:
     vtr::audio::form like;
     [[nodiscard]] vtr::audio::form form() const noexcept { return like; }
   };
-  using plain_filters = vtr::audio::chain<8, vtr::audio::filter<>, vtr::audio::filter<>>;
-  // Contour with its knobs in one place, and `curve::level` for them.
-  struct setting {
-    vtr::audio::chain<8, vtr::contour::enhancer> contour;
-    double level;
-  };
+  using plain_filters = vtr::audio::chain<8, knobs, vtr::audio::filter<>>;
+  using setting = vtr::audio::chain<8, knobs>; // Contour with its knobs in one place
   static std::optional<setting> ready(double rate, unsigned channels, const knobs& how) noexcept {
-    const auto shape = curve::of(rate, how);
-    auto made = vtr::audio::chain_for(source{{rate, channels}}, how.enhancer);
-    if (!shape || !made)
+    const auto made = vtr::audio::chain_for(source{{rate, channels}}, how);
+    if (!made)
       return std::nullopt;
-    made->set_strength(how.strength); // it glides there in its first 20 ms
-    return setting{*made, shape->level()};
+    return *made;
   }
   // The place of block `number` in the memory.
   [[nodiscard]] std::span<float> kept(std::size_t number) const noexcept {
@@ -352,26 +284,9 @@ private:
     most = std::min({most, blocks_at_once(rate_), played_ + 1 - to_hear_});
     for (std::size_t n = 0; n < most; ++n, ++to_hear_) {
       std::ranges::copy(kept(to_hear_), out.begin());
-      coming_.contour.process(out);
+      coming_.process(out);
     }
     return most;
-  }
-
-  // The song as it came, for `bass_db`.
-  void listen(std::span<const float> frames) noexcept {
-    double power = 0;
-    for (std::size_t i = 0; i < frames.size(); ++i) {
-      auto& state = bass_kept_[i % channels_];
-      const auto done =
-          vtr::signal_filter::evaluate(bass_band_, state, static_cast<double>(frames[i]));
-      state = done.next;
-      power += done.output * done.output;
-    }
-    bass_power_ += bass_pace_ * (power / static_cast<double>(frames.size()) - bass_power_);
-    if (bass_power_ < 1e-20) { // silence: numbers do not get smaller for ever
-      bass_power_ = 0;
-      bass_kept_ = {};
-    }
   }
 
   // A block on its way, and the most that it may be turned so that nothing is cut off.
@@ -403,15 +318,13 @@ private:
   };
 
   live(double rate, unsigned channels, const setting& made, std::span<float> memory,
-       const plain_filters& boost, double boost_level,
-       const vtr::audio_dynamics::prepared& bass) noexcept
+       const plain_filters& boost, double boost_level) noexcept
       : heard_(made), coming_(made), memory_(memory.first(memory_for(rate, channels))), rate_(rate),
         channels_(channels), glide_(static_cast<unsigned>(rate * 0.02)),
         ahead_(std::clamp(static_cast<std::size_t>(rate * 0.01) / block + 1, std::size_t{2},
                           pieces_.size() - 1)),
         rise_(vtr::audio::decibels(6 * block / rate).factor()), boost_(boost),
-        boost_level_(boost_level), bass_band_(bass.coefficients()),
-        bass_pace_(std::min(1.0, block / (rate * bass.settings().body_seconds))) {}
+        boost_level_(boost_level) {}
 
   // The oldest block, turned from where the last one ended to where the next may begin.
   void give(std::span<const sound> channels) noexcept {
@@ -447,17 +360,14 @@ private:
   std::size_t at_ = 0; // where the next one goes, which is the oldest
   unsigned glide_;     // frames of a change of the switch or the knobs
   std::size_t ahead_;
-  glide with_{1}, change_{0}; // how much of Contour is heard, and of it how much of `coming_`
-  double rise_;               // the most that the turn grows by in a block
-  double turn_ = 1;           // of the last sample given
-  double wanted_ = 1;         // where it goes
-  plain_filters boost_;       // the ordinary boost; it runs once `boosts_`
-  bool boosts_ = false;       // it was chosen; from then on it runs, and has its part in the room
-  glide with_boost_{0};       // how much of it is heard
-  glide boost_level_;         // `ordinary::level`
-  vtr::signal_filter::section_coefficients bass_band_; // the band that `hold` listens to
-  std::array<vtr::signal_filter::section_state, most_channels> bass_kept_{};
-  double bass_pace_;      // the part of the way that `bass_power_` goes in a block
-  double bass_power_ = 0; // in that band of the song, lately
+  glide with_{1}, change_{0};  // how much of Contour is heard, and of it how much of `coming_`
+  double rise_;                // the most that the turn grows by in a block
+  double turn_ = 1;            // of the last sample given
+  double wanted_ = 1;          // where it goes
+  std::optional<double> told_; // by `make_room`
+  plain_filters boost_;        // the ordinary boost; it runs once `boosts_`
+  bool boosts_ = false;        // it was chosen; from then on it runs, and has its part in the room
+  glide with_boost_{0};        // how much of it is heard
+  glide boost_level_;          // `ordinary::level`
 };
 } // namespace wav_app

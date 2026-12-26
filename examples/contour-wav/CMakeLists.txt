@@ -8,12 +8,12 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   set(page ${CMAKE_CURRENT_SOURCE_DIR}/page)
   add_custom_target(contour_page_site ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${site}
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${page}/worker.js ${page}/player.js
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${page}/worker.js ${page}/level.js ${page}/player.js
       ${VTR_ROOT}/hal/wasm/page/module.js $<TARGET_FILE:contour_page> $<TARGET_FILE:contour_live>
       ${site}
     DEPENDS contour_page contour_live)
   vtr_browser_test(NAME contour_page_test PAGE page/tests/page_test.html MODULES contour_page
-    FILES page/worker.js EXPECT page/tests/page_test.txt)
+    FILES page/worker.js page/level.js EXPECT page/tests/page_test.txt)
   vtr_browser_test(NAME contour_live_page_test PAGE page/tests/live_test.html MODULES contour_live
     FILES page/player.js EXPECT page/tests/live_test.txt)
   return()

@@ -3,9 +3,5 @@
 #include <vtr/contour/enhancer.hpp>
 
 namespace wav_app {
-// `strength` is from 0 to 1.
-struct knobs {
-  double strength = 1;
-  vtr::contour::enhancer enhancer{};
-};
+using knobs = vtr::contour::enhancer;
 } // namespace wav_app
