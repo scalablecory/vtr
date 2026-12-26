@@ -2788,7 +2788,7 @@ Done:
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
   changed between the two is not tested again when its record is stale. The changed stage
-  should take those tests in. `ci.sh inner NAME` gets past it. (The PC's lead, a round that
+  should take those tests in. The tier run in another checkout gets past it. (The PC's lead, a round that
   failed twice with no failing test, 2026-12-25.)
 - [ ] **N91.** `tools/browser/look.py` takes a script to put into the page; `check.py test`
   takes a pattern that names several tests; and the check for words cut off or on each

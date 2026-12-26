@@ -24,8 +24,12 @@ two independent tone controls, or silently substitute the ZO FS sound target.
 
 The original production circuit, the patent embodiment, the ZO2 revisions and the
 ZO FS cannot be treated as one interchangeable device. Record a target/profile ID
-with each reference curve, measurement and preset mapping. The owner's exact
-second-unit revision remains 2.2 or 2.3, not resolved by the published 2.3 review.
+with each reference curve, measurement and preset mapping.
+
+**The reference is the unit of the 2012 review, a ZO2 2.3**, which the owner calls "the one
+i adore" (2026-12-25), and: "the ZO2 is what was reviewed there. there is a ZO3, however,
+that was the sterile version". That replaces the earlier reading, here and in the ad-hoc
+plan, that the 2.3 was the cleaner unit.
 
 ## Measurement evidence inspected
 
@@ -48,16 +52,28 @@ given, so the traces cannot identify absolute gain or the clipping boundary.
 The same review reports residual hiss with sensitive IEMs and control clicks.
 It also reports other headphone pairings without audible hiss. These observations
 support load/sensitivity/setup dependence, not a universally noiseless ZO2 or a
-confirmed explanation of the preferred original texture. The review is credited
-to Cory Nelson; whether it is the owner's review/raw data has been asked, not assumed.
+confirmed explanation of the preferred original texture. The review and its
+measurements are the owner's own (the owner, 2026-12-25: "int64.org is my website btw,
+i wrote that review").
+
+Read off `fr_high.png` (2026-12-25; its grid gives 0.07 dB and 1.4 % of frequency a pixel),
+each curve against its own level at 1 kHz:
+
+| Contour step | Peak | At 60 Hz | At 100 Hz | At 200 Hz | At 4 kHz |
+|---|---|---|---|---|---|
+| 8 of 32 | 8.5 dB at 35 Hz | 8.2 | 6.9 | 4.0 | -0.3 |
+| 16 | 11.9 dB at 28 Hz | 10.7 | 8.4 | 4.5 | -0.4 |
+| 32 | 14.8 dB at 22 Hz | 12.2 | 9.1 | 4.7 | -0.3 |
+
+`contour::enhancer`'s bass knob ends at 5.5 dB at 60 Hz, below step 8.
 
 Review correction: the first version of this investigation missed the RMAA
 termination/setup statement. Independent review caught it and the source text
 was re-read; the 75 ohm setup above replaces that erroneous "load not given" claim.
 
 Plot digitization may later provide approximate fitting anchors with explicit
-pixel/axis uncertainty. It is not raw complex-response data, a phase measurement
-or an original-ZO measurement. Do not freeze exact default coefficients from it.
+pixel/axis uncertainty. It is not raw complex-response data or a phase measurement.
+Do not freeze exact default coefficients from it.
 
 ## Hardware numbers cannot yet calibrate coloration
 

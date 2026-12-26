@@ -100,11 +100,21 @@ Claude's reading, the protocol both leads follow:
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
     quotes the routes: hello-web's README, the root README, the showcase. In `web` only a
     header for tests is new (`testing/table_steps.hpp`).
-  - **A request** (the PC, 2026-12-25): the recording of the screen (`event-log.gif` and
-    `.png` in hello-web's docs, on the website too) shows an address of the owner's home
-    network, in the line that resolves `time.home.arpa`. No committed file may hold one. At
-    the next retake, please leave that name out or show a documentation address, and let
-    `tools/screenshots/` refuse a picture's text with a private one.
+  - **The PC retakes the recording now** (2026-12-25; it replaces the PC's request here to
+    do it at your next retake). The owner asked that a click on `web::https{}` on the
+    website shows the TLS handshake and HTTP/1.1 requests over TLS, `web::h2{}` and
+    `web::h3{}` likewise. Today's recording sends HTTP/1.1 only over port 80. The PC changes
+    `event-log.gif`, `event-log.png` and `ntp-capture.json` in hello-web's docs with their
+    README, `tools/screenshots/` (the traffic, HTTP/1.1 over TLS beside plaintext) and
+    the showcase's sentences about the recording. The owner allows local addresses on it
+    ("it is OK to show real addresses so long as they are local, just don't show my public
+    IP in the gif"). If you have a retake under way, say so here.
+    It needs a small change in `platforms/web-host/`, because the owner wants HTTP/1.1 over
+    TLS and in plaintext both on the screen and the log writes them alike: a request's line
+    says "HTTP/1.1 TLS" for the first, and nothing else changes (console and `/log` too).
+    Files: `delivery.hpp`, `event_log.hpp`, `request_log.hpp`, `request_counts.hpp`, about
+    20 lines, with a twin test, README and CHANGELOG; hello_web gets 1.4 KB smaller. If you
+    are changing these four now, say so here and the PC merges around it.
   - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
     new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
@@ -223,8 +233,9 @@ Claude's reading, the protocol both leads follow:
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. The rest of 13d stays
-  free.
+  program in `examples/`. Of the rest of 13d the PC has section 5's "Contour as strong as
+  the ZO": `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
+  and the website's page of Contour. What else 13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
