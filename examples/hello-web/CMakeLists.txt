@@ -358,6 +358,14 @@ if(NOT VTR_FREESTANDING)
     target_include_directories(hello_web_lease_resolver PRIVATE
       ${VTR_ROOT}/platforms/web-host/common/include)
   endif()
+  # The UEFI host's console queue and its size in the event-log option
+  # (tests/console_queue_test.cpp; web_host/console_queue.hpp is common, so it runs hosted).
+  vtr_test(NAME hello_web_console_queue SOURCES tests/console_queue_test.cpp
+    DEPS log allocators)
+  if(TARGET hello_web_console_queue)
+    target_include_directories(hello_web_console_queue PRIVATE
+      ${VTR_ROOT}/platforms/web-host/common/include)
+  endif()
   # The UEFI host's display in its sink fan-out (tests/display_out_test.cpp;
   # web_host/display_out.hpp is common, so it runs hosted): the clock's changes reach the
   # display's sink with their instants, through host_events.

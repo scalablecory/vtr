@@ -510,16 +510,20 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   (`tests/display_out_test.cpp`, 2 cases): the UEFI host's `web_host::display_out` under
   `host_events` hands each clock change (the RTC's time, then NTP's) to the display's
   marked sink with its instant, so a line logged before NTP's time and drawn after it
-  keeps the RTC's marked time; without a display nothing is drawn. `hello_web_delivery`
-  (`tests/delivery_test.cpp`, 13 cases): the event log's request ends over TLS, against a
-  scripted stack, TCP stream and TLS state: two pipelined responses sealed together end at
-  their seal's TCP place, a response sealed apart at its own inside a write carrying both,
-  one written by the pump before it was told, a write taking part of the records, a frame
-  TCP sends inside the pump's write, a seal taking part of what is held, and a close
-  ending what the pump holds; and the acknowledgments through an input tap: one by the
-  first frame whose mark reaches the last byte, two responses and a reused slot each by
-  its own, none after a close or for a response never sent, and no wait without a tap;
-  and connections on two stacks held at once, each by its own stack's tap.
+  keeps the RTC's marked time; without a display nothing is drawn.
+  `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
+  queue holds the option's `console_records` from the page heap and gives them back, none
+  for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a
+  `size_t` holds.
+  `hello_web_delivery` (`tests/delivery_test.cpp`, 13 cases): the event log's request ends
+  over TLS, against a scripted stack, TCP stream and TLS state: two pipelined responses
+  sealed together end at their seal's TCP place, a response sealed apart at its own inside
+  a write carrying both, one written by the pump before it was told, a write taking part
+  of the records, a frame TCP sends inside the pump's write, a seal taking part of what is
+  held, and a close ending what the pump holds; and the acknowledgments through an input
+  tap: one by the first frame whose mark reaches the last byte, two responses and a reused
+  slot each by its own, none after a close or for a response never sent, and no wait
+  without a tap; and connections on two stacks held at once, each by its own stack's tap.
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.

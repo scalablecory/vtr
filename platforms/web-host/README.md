@@ -386,12 +386,14 @@ dropped lines, counted and noted in the log once it reads again; the host ignore
 so a reader that goes costs the same); on UEFI the serial console coloured and paced
 (`log::paced_console`: it writes what the UART's FIFO takes and suspends while it is full,
 so a line never holds the only core for its transmit time) behind a queue of its own
-(`log::queued_sink`, 64 records from the page heap, sent by its task beside the drain):
-the drain gives the display and the live feed every record at once, and only the console,
-at 115,200 baud, falls behind a burst, dropping its own lines and saying how many
-("dropped N records: this sink fell behind"); and the GOP display when the firmware gives
-one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
-clock's offset after the last NTP adjustment and the server it was made from, and a recent
+(`log::queued_sink`, the option's `console_records` from the page heap, 64 unless set,
+sent by its task beside the drain; a count the option's `valid()` refuses, 0 or one whose
+bytes a `size_t` cannot hold, gives no queue and a console line that says so): the drain
+gives the display and the live feed every record at once, and only the console, at 115,200
+baud, falls behind a burst, dropping its own lines and saying how many ("dropped N
+records: this sink fell behind"); and the GOP display when the firmware gives one
+(`text_grid::log_sink`, with a status line of the address, the time, requests, the clock's
+offset after the last NTP adjustment and the server it was made from, and a recent
 kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
 only a host with `web::ntp` keeps them), painted at most once per 50 ms, a bounded pass at
 a time); in the twin a `log::recording_sink` the test reads through `environment::log`.
@@ -517,8 +519,11 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web/log.hpp`: what an application includes for `web::event_log`.
 - `common/include/vtr/web_host/event_log.hpp`: `host_events` (the messages, levels and
   categories).
-- `common/include/vtr/web_host/event_log_option.hpp`: the option, `web::event_log_at`,
-  `web::event_log`, `web::event_log_levels`, and `event_config`.
+- `common/include/vtr/web_host/event_log_option.hpp`: the option, `web::event_log_at`
+  (with `console_records` and `valid()`), `web::event_log`, `web::event_log_levels`, and
+  `event_config`.
+- `common/include/vtr/web_host/console_queue.hpp`: `console_queue`, the UEFI console's
+  queue of the option's records from the page heap.
 - `common/include/vtr/web_host/event_text.hpp`: `lookup_text` (a lookup's status) and
   `utc_text`, texts the event log writes.
 - `common/include/vtr/web_host/display_out.hpp`: `display_out`, the display's sink in a

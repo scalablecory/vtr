@@ -2241,9 +2241,20 @@ line), each part's absence still proven by a footprint gate.
                 warning on the console through the routes, `/fail` and the clock's
                 requests), after a wait for the console to send its queue before `/fail`
                 (`wait_settled`), whose lines it must show.
-            - [ ] The console's queue is 64 records fixed in the UEFI host; make it a
-                  run-time option of the host's event-log part, as the owner's run-time
-                  configured limits ask (2026-12-16).
+            - [x] The console's queue is a run-time option of the host's event-log part,
+                  as the owner's run-time configured limits ask (2026-12-16):
+                  `web::event_log_at`'s `console_records` (64 unless set), which its
+                  `valid()` takes from 1 to the most records whose bytes a `size_t` holds;
+                  the UEFI part builds `web_host::console_queue` (common, so tested
+                  hosted) of that many from the page heap, or none with a console line
+                  when the option is not valid. hello_web +233 symbol bytes on kvm-x86_64
+                  (the line and the count; +184 on qemu-aarch64), hello_web_events +234
+                  (+156); hello_minimal and web_app_uefi +0 on kvm-x86_64 and
+                  qemu-aarch64. Tests: hello_web_console_queue's 5 cases; hello_web_qemu
+                  boots the default.
+                - [ ] The console line for an option that is not valid is printed by no
+                      test: no image is built with such an option (the queue it builds,
+                      none, is tested hosted).
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its

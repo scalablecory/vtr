@@ -39,6 +39,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
+#include <vtr/web_host/console_queue.hpp>
 #include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/host_input.hpp>
@@ -62,39 +63,6 @@ struct display_of {
   struct no_screen {};
   using sink_type = GridSink;
   using screen_type = no_screen;
-};
-
-// Records the console's queue holds (log::queued_sink): how far the 115,200-baud console may
-// fall behind the other sinks before it drops lines and says how many. About a second of
-// the console's lines.
-inline constexpr std::size_t console_records = 64;
-
-// The console's queue: console_records records from the page heap, taken with the part and
-// given back with it; none when the heap has no room (the console then prints only the
-// notices of what it dropped).
-class console_queue {
-public:
-  console_queue() noexcept
-      : slots_(static_cast<log::record*>(alloc::pages::allocate(bytes, alignof(log::record)))) {
-    if (slots_ != nullptr)
-      for (std::size_t i = 0; i < console_records; ++i)
-        ::new (static_cast<void*>(slots_ + i)) log::record;
-  }
-  console_queue(const console_queue&) = delete;
-  console_queue& operator=(const console_queue&) = delete;
-  // The records are trivially destructible: only their pages go back.
-  ~console_queue() {
-    if (slots_ != nullptr)
-      alloc::pages::deallocate(slots_, bytes, alignof(log::record));
-  }
-  [[nodiscard]] std::span<log::record> slots() const noexcept {
-    return slots_ != nullptr ? std::span<log::record>(slots_, console_records)
-                             : std::span<log::record>();
-  }
-
-private:
-  static constexpr std::size_t bytes = console_records * sizeof(log::record);
-  log::record* slots_;
 };
 
 // The event-log part of the set over `Context` (<vtr/web_host/uefi_services.hpp>). With
@@ -131,6 +99,7 @@ public:
   // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
   explicit option_part(const Context& context) noexcept(!live)
       : running_(&context.running), feed_(context.running.ex, live_records(context)),
+        console_queue_(console_option(context)),
         events_(detail::stack_clock(),
                 feed_sinks::make(
                     feed_, time::instant{},
@@ -236,6 +205,15 @@ private:
     self->events_.dhcp_state(self->lease_, from, to, address);
   }
 
+  // The event-log option, for the console's queue (none when it is not valid(), which the
+  // console says once).
+  static const event_log_at<Min, Slots>& console_option(const Context& context) noexcept {
+    const auto& option = context.template option<event_log_at<Min, Slots>>();
+    if (!option.valid())
+      platform::print("console: a queue of %u records is not valid; none\n",
+                      static_cast<unsigned>(option.console_records));
+    return option;
+  }
   // The ring's lines with web::live_log (its option's), else none.
   static std::uint32_t live_records(const Context& context) noexcept {
     if constexpr (live)
@@ -290,8 +268,8 @@ private:
   [[no_unique_address]] typename zoned_of::screen_type screen_;
   // With web::live_log: the feed, before the sinks that write it.
   [[no_unique_address]] typename feed_sinks::feed_type feed_;
-  console_queue console_queue_; // the console's queue, before the sinks that hold it
-  events_type events_;          // after the sink, which it writes to
+  web_host::console_queue console_queue_; // the console's queue, before the sinks that hold it
+  events_type events_;                    // after the sink, which it writes to
   // The lease exchange's operation while one is open (log::op_parts; id 0: none): set by
   // dhcp_changed, ended by address_changed or dhcp_changed.
   log::op_parts lease_{};
