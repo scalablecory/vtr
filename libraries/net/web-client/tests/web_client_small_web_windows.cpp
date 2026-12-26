@@ -353,6 +353,29 @@ F real(const wchar_t* library, const char* name) {
   return made;
 }
 
+// Windows' answer when it trusts the web's authorities and nobody else: from an engine for this
+// one call, never from the machine's own.
+::BOOL WINAPI chain(::HCERTCHAINENGINE engine, ::PCCERT_CONTEXT cert, ::LPFILETIME at,
+                    ::HCERTSTORE beside, ::PCERT_CHAIN_PARA wanted, ::DWORD flags,
+                    ::LPVOID reserved, ::PCCERT_CHAIN_CONTEXT* out) {
+  static const auto windows =
+      real<decltype(&::CertGetCertificateChain)>(L"crypt32.dll", "CertGetCertificateChain");
+  if (the_web() == nullptr)
+    return windows(engine, cert, at, beside, wanted, flags, reserved, out);
+  const ::HCERTSTORE trusted = system_store(0, L"ROOT");
+  ::CERT_CHAIN_ENGINE_CONFIG config{};
+  config.cbSize = sizeof config;
+  config.dwFlags = CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL;
+  config.hExclusiveRoot = trusted;
+  ::HCERTCHAINENGINE own = nullptr;
+  if (!::CertCreateCertificateChainEngine(&config, &own))
+    give_up("Windows makes no engine for the authorities in small_web.txt");
+  const ::BOOL found = windows(own, cert, at, beside, wanted, flags, reserved, out);
+  ::CertFreeCertificateChainEngine(own);
+  ::CertCloseStore(trusted, 0);
+  return found;
+}
+
 } // namespace
 
 extern "C" {
@@ -367,4 +390,7 @@ decltype(&::RegGetValueW) const web_registry = &registry;
 decltype(&::GetComputerNameExW) const web_computer = &computer_name;
 decltype(&::GetSystemDirectoryW) const web_directory = &system_directory;
 decltype(&::CertOpenSystemStoreW) const web_store = &system_store;
+extern decltype(&::CertGetCertificateChain)
+    const web_chain __asm__("__imp_CertGetCertificateChain");
+decltype(&::CertGetCertificateChain) const web_chain = &chain;
 }

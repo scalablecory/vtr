@@ -7,10 +7,8 @@ that is one line, `co_await web.get(address)`, and other work goes on while it w
 your program is made of threads and links libcurl already, that does the same and much
 more: HTTP/2, proxies, cookies, compressed answers.
 
-It runs on Linux with io_uring and on Windows. On Windows some https sites that Windows
-itself trusts are refused: "its certificate is from nobody that is trusted here". Windows
-loads some authorities only when its own check needs them, and the client does not ask for
-them yet.
+It runs on Linux with io_uring and on Windows. There https believes whom Windows trusts,
+which has [three things to know](../../security/tls-connect/USAGE.md#on-windows).
 
 ## A first program
 
@@ -230,8 +228,8 @@ co_await measure(web, "https:", "https://www.lab.example/");
 <!-- output: examples/web_client_cost.clang.out -->
 ```text
 $ web_client_cost
-the client: 376 bytes, an answer: 8
-a secure connection: 59088 bytes
+the client: 400 bytes, an answer: 8
+a secure connection: 59040 bytes
 http, a new connection:      13 bytes, 24 blocks of the pool, 0 larger ones, 5 with new
 http, the one that was kept: 13 bytes, 14 blocks of the pool, 0 larger ones, 0 with new
 https:                       13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new
@@ -368,14 +366,12 @@ servers that speak no HTTP and a test that lasts an hour.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It is good for a program that asks a service now and then, on Linux with io_uring. For
-many requests to one https server it is slow, as each one shakes hands. On Windows it
-does not reach every https site.
+many requests to one https server it is slow, as each one shakes hands.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "On Windows some https sites that Windows itself trusts are refused" breaks 4: whether a
-  service can be asked depends on what the computer did before. Wanted: Windows is asked
-  for the authority that is missing.
+- "On Windows, https to a site whose authority Windows would have to fetch." breaks 4: a
+  few good sites are refused there. Wanted: Windows may fetch it, beside the loop.
 - "Keeping an https connection for the next request." breaks 3: each request over https
   makes a connection and a handshake. Wanted: it is kept, as a plain one is.
 - "Bodies that are sent in pieces." breaks 4: what a POST sends has to lie in memory

@@ -7,9 +7,7 @@ Names: target `vtr::web-client`, include `<vtr/web/...>`, namespace `vtr::web`.
 Asks a web server by its address, for a program that uses a web service or loads a file.
 It is made from a network in one line and does what a person means by an address: names,
 https, redirects. It is one request and one answer over HTTP/1.1, and no browser: it keeps
-no cookies and unpacks nothing. It runs on Linux and Windows. On Windows some https sites
-that Windows itself trusts are refused, as from nobody that is trusted: those whose
-authority Windows has not loaded yet (`x509-windows`).
+no cookies and unpacks nothing. It runs on Linux and Windows.
 
 [USAGE.md](USAGE.md) shows it in use.
 
@@ -87,6 +85,7 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 - HTTP/2, proxies, cookies, compressed answers, the headers of a body in several parts.
 - Bodies that are sent in pieces.
 - Keeping an https connection for the next request.
+- On Windows, https to a site whose authority Windows would have to fetch.
 
 ## Verification
 

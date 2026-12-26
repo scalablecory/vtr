@@ -2,7 +2,7 @@
 //
 //   const auto trusted = x509::system_anchors(); // or your own; once, at the start
 //   const auto now = floor<seconds>(std::chrono::system_clock::now());
-//   const auto answer = x509_crypto::verify_chain_for(host, sent, trusted.certificates(), now);
+//   const auto answer = x509_crypto::verify_chain_for(host, sent, trusted, now);
 //
 // It judges certificates, which anybody can copy, and not the server that shows them. Two
 // things it does not say:
@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vtr/x509-crypto/verifier.hpp>
 #include <vtr/x509/path.hpp>
+#include <vtr/x509/system_trust.hpp>
 
 namespace vtr::x509_crypto {
 
@@ -64,6 +65,24 @@ struct chain_error {
   bool operator==(const chain_error&) const = default;
 };
 
+namespace detail {
+
+template <x509::signature_verifier V>
+std::expected<void, chain_error> judge(std::string_view host, std::span<const x509::bytes> sent,
+                                       std::span<const x509::certificate> trusted, judged_at now,
+                                       const V& signatures) {
+  const auto wanted = x509::reference_identity::from_host(host);
+  if (!wanted)
+    return std::unexpected(chain_error{wanted.error(), 0});
+  std::size_t at = 0;
+  const auto path = x509::verify_chain(sent, trusted, now.seconds(), *wanted, signatures, {}, &at);
+  if (!path)
+    return std::unexpected(chain_error{path.error(), at});
+  return {};
+}
+
+} // namespace detail
+
 // Whether the certificates `sent`, in DER and the server's own first, lead to one of
 // `trusted`, are for the server `host`, and are good at `now`. `host` is a DNS name or an
 // address, without a port, as the user asked for it: never one that the server sent. Reads
@@ -75,15 +94,29 @@ template <std::uint32_t Algorithms = algorithms::all>
 [[nodiscard]] std::expected<void, chain_error>
 verify_chain_for(std::string_view host, std::span<const x509::bytes> sent,
                  std::span<const x509::certificate> trusted, judged_at now) {
-  const auto wanted = x509::reference_identity::from_host(host);
-  if (!wanted)
-    return std::unexpected(chain_error{wanted.error(), 0});
+  return detail::judge(host, sent, trusted, now, basic_verifier<Algorithms>());
+}
+
+// The same with a whole list, as `x509::system_anchors` returns it. Then a chain is also
+// refused, as `distrusted`, for a certificate that the system distrusts whoever signed it: on
+// Windows, of the server's own and of those between it and the authority. And an authority that
+// the system trusts only for certificates from before a date counts for those; the spans of the
+// call above cannot tell either.
+template <std::uint32_t Algorithms = algorithms::all, class List>
+  requires requires(const List& list, const x509::certificate& cert) {
+    std::span<const x509::certificate>(list.certificates());
+    { list.distrusts(cert) } -> std::same_as<bool>;
+  }
+[[nodiscard]] std::expected<void, chain_error>
+verify_chain_for(std::string_view host, std::span<const x509::bytes> sent, const List& trusted,
+                 judged_at now) {
   const basic_verifier<Algorithms> signatures;
-  std::size_t at = 0;
-  const auto path = x509::verify_chain(sent, trusted, now.seconds(), *wanted, signatures, {}, &at);
-  if (!path)
-    return std::unexpected(chain_error{path.error(), at});
-  return {};
+  const x509::trusted_view all(trusted);
+  auto count = all.certificates();
+  if (!sent.empty())
+    if (const auto own = x509::parse(sent[0])) // else verify_chain says what is wrong with it
+      count = all.certificates_for(*own);
+  return detail::judge(host, sent, count, now, x509::heeding_verifier(signatures, trusted));
 }
 
 } // namespace vtr::x509_crypto

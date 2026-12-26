@@ -237,9 +237,12 @@ Claude's reading, the protocol both leads follow:
   shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 3**,
   the network and `web::client` on Linux, on Windows and in a test: `network`, `net-linux`,
   `net-windows`, `network-testing`, `web-client`, `tls-connect` and the redirect rules in
-  `uri`; the PC keeps these for corrections. Now: `hal/windows/x509-windows` with what it
-  needs in `x509` (Windows' lists of distrusted certificates, the dates of its roots, and the
-  roots that it adds when a program asks).
+  `uri`; the PC keeps these for corrections, with `hal/windows/x509-windows` and `x509`'s
+  lists of authorities and of distrusted certificates.
+  **Now: slice 4**, `web::serve` over plain HTTP and `web::https{}` with HTTP/1.1, in a new
+  component libraries/net/web-server, over `web` and `http` as they are; and **slice 5**,
+  `net::machine` in `libraries/net/net-config`. `platform::pc` and `platforms/` stay yours:
+  slice 5 shows its program in an image of its own under an `examples/` directory.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
   planned or under way, say so here.

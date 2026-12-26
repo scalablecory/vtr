@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The example `report` says so when the file of the authority cannot be read; a directory
   ended it with an exception that nobody caught.
 - It runs on Windows, over `net-windows`; `trains` and `fetch` print the same there.
+- New: `client_error::certificate_distrusted`, for a server that the system distrusts. On
+  Windows its lists are looked at, and Windows is asked for an authority that is missing.
 - A program that gives a `web::answer` or its client back out of `net::run`, whose network
   is gone then, no longer compiles, and the message says what to give back instead.
 - `web::error::local_name`: a name under `.local`, which this network does not ask anybody

@@ -25,6 +25,7 @@ enum class error : std::uint8_t {
   certificate_not_yet_valid,
   certificate_for_another_name,
   certificate_from_nobody,
+  certificate_distrusted, // this system refuses it, or one above it, whoever signed it
   certificate_refused,
   not_tls,
   no_common_tls,
@@ -48,7 +49,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 31> errors_of(error) noexcept {
+constexpr error_list<error, 32> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -67,6 +68,8 @@ constexpr error_list<error, 31> errors_of(error) noexcept {
            {certificate_not_yet_valid, "its certificate is not valid yet"},
            {certificate_for_another_name, "its certificate is for another name"},
            {certificate_from_nobody, "its certificate is from nobody that is trusted here"},
+           {certificate_distrusted, "its certificate, or one that vouches for it, is on this "
+                                    "system's list of those not to trust"},
            {certificate_refused, "its certificate cannot be accepted"},
            {not_tls, "it does not speak https there"},
            {no_common_tls, "it does not speak TLS 1.3, or none of the ciphers known here"},
@@ -112,6 +115,7 @@ constexpr errc to_errc(error code) noexcept {
   case certificate_not_yet_valid:
   case certificate_for_another_name:
   case certificate_from_nobody:
+  case certificate_distrusted:
   case certificate_refused:
     return errc::authentication;
   case not_tls:

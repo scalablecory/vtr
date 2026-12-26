@@ -360,6 +360,18 @@ TEST_CASE("path: unsupported algorithms where they are used") {
   CHECK_EQ(run({"key_compressed_point", "ica"}, {"root"}), "unsupported_public_key");
 }
 
+TEST_CASE("path: an authority whose key is too small speaks for nobody, a root as well") {
+  // Its size refuses it, before any signature is looked at.
+  accept_all v;
+  CHECK_EQ(run_with(v, {"leaf", "ica_under_rsa1024"}, {"root_rsa1024"}).what,
+           "unsupported_public_key");
+  CHECK_EQ(run({"leaf_under_rsa1024", "ica_rsa1024"}, {"root"}), "unsupported_public_key");
+  CHECK_EQ(run({"leaf_under_rsa1024"}, {"ica_rsa1024"}), "unsupported_public_key");
+  // The rest of these chains is good: with the usual authorities in their places it passes.
+  CHECK_EQ(run({"leaf_under_rsa1024", "ica"}, {"root"}), "bad_signature"); // RSA's, by an EC key
+  CHECK_EQ(run({"leaf", "ica"}, {"root"}), "ok");
+}
+
 TEST_CASE("path: a CA certificate is accepted as the leaf") {
   CHECK_EQ(run({"leaf_ca", "ica"}, {"root"}), "ok");
 }
