@@ -21,8 +21,9 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 Since a596484f9:
 
 - **main did not build for a board between 738c51eff and this commit** (2026-12-26, the PC's
-  fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` and every
-  image with `x509-crypto` or `tls-connect` failed. Repaired. No check had built that probe:
+  fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` failed, and
+  so would an image that includes `pem.hpp`, `x509-crypto`'s `chain.hpp` or `tls-connect`
+  (hello-web's does not, and built). Repaired. No check had built that probe:
   `check.py gate` and `precheck` now build it beside `freestanding_link_probe` (about 45 s
   more on each image preset when cold, nothing when warm). **For you**: no tier builds it
   either. The last line would, with "build-target:vtr_freestanding_probe" as one more label
