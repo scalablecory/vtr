@@ -39,9 +39,10 @@ enum class connect_error : std::uint8_t {
   no_cable,       // nothing is plugged in, or what is at the other end is off
   no_address,     // nobody gave this machine an address
   no_name_server, // this machine was told of none
+  not_running,    // its net::run is over: who still works does so too late
 };
 
-constexpr error_list<connect_error, 9> errors_of(connect_error) noexcept {
+constexpr error_list<connect_error, 10> errors_of(connect_error) noexcept {
   using enum connect_error;
   return {"connect",
           {{no_such_name, "there is no such name"},
@@ -53,7 +54,9 @@ constexpr error_list<connect_error, 9> errors_of(connect_error) noexcept {
                         "not asked"},
            {no_cable, "this machine has no link: no cable is plugged in, or its other end is off"},
            {no_address, "this machine has no address: nobody on its network gave it one"},
-           {no_name_server, "this machine was not told of any name server"}}};
+           {no_name_server, "this machine was not told of any name server"},
+           {not_running, "this machine's network does not run: the program that net::run was "
+                         "given has ended, or not begun"}}};
 }
 constexpr errc to_errc(connect_error code) noexcept {
   switch (code) {
@@ -69,6 +72,7 @@ constexpr errc to_errc(connect_error code) noexcept {
   case connect_error::no_cable:
   case connect_error::no_address:
   case connect_error::no_name_server:
+  case connect_error::not_running:
     return errc::network_unreachable;
   case connect_error::no_memory:
     break;
@@ -78,8 +82,8 @@ constexpr errc to_errc(connect_error code) noexcept {
 
 namespace detail {
 
-// What the network's own member says: the first that holds of no_cable, no_address and
-// no_name_server. Null without the member, where asking costs nothing.
+// What the network's own member says: the first that holds of not_running, no_cable, no_address
+// and no_name_server. Null without the member, where asking costs nothing.
 template <class Network>
 [[nodiscard]] constexpr std::optional<connect_error> trouble_told(const Network& net) noexcept {
   if constexpr (requires {
@@ -92,10 +96,10 @@ template <class Network>
 
 } // namespace detail
 
-// Why this machine reaches nobody just now: no_cable or no_address, from a network that knows it
-// by a member `std::optional<connect_error> trouble() const noexcept`; null for any other. Who
-// gives up on a peer asks it, so that the program hears of the cable and not that somebody took
-// too long.
+// Why this machine reaches nobody just now: not_running, no_cable or no_address, from a network
+// that knows it by a member `std::optional<connect_error> trouble() const noexcept`; null for any
+// other. Who gives up on a peer asks it, so that the program hears of the cable and not that
+// somebody took too long.
 template <class Network>
 [[nodiscard]] constexpr std::optional<connect_error> trouble_of(const Network& net) noexcept {
   const auto told = detail::trouble_told(net);
@@ -176,8 +180,8 @@ task<T> never_stopped(task<std::optional<T>> work) {
 // ended. Without a time limit of its own: io::within gives one. With a token the task gives a
 // std::optional, empty when it was stopped.
 // Throws: connection_failure (no_such_name, local_name, names_silent, names_failed,
-// nobody_answers, no_cable, no_address, no_name_server) and out_of_space (no_memory), all
-// connect_error; what `names` throws.
+// nobody_answers, no_cable, no_address, no_name_server, not_running) and out_of_space
+// (no_memory), all connect_error; what `names` throws.
 template <network Network, class Names>
 task<std::optional<typename Network::stream_type>>
 connect(Network& net, Names& names, std::string_view host, std::uint16_t port,

@@ -12,7 +12,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   that is trusted only for older certificates. Both on Windows, over `x509-windows`.
   `trust` takes a list with what its system knows.
 - Out of time on a network that knows its machine's trouble (`net::trouble_of`), `connect`
-  and `over` throw that: `net::connect_error::no_cable` or `no_address`.
+  and `over` throw that: `net::connect_error::no_cable`, `no_address` or `not_running`.
 - Fix: it builds for a board again, without `<vector>`.
 - Known hazard (README): Windows is asked on the loop's thread.
 - For tests: a server's end with the certificate and the manners that a test wants.

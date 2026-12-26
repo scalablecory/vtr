@@ -57,17 +57,19 @@ but for coroutine frames, which come from the default pool.
   `names_failed` or `nobody_answers`, and `out_of_space` with `no_memory`. Nothing is left
   open.
 - A network that knows its machine's own trouble says so by a member
-  `std::optional<connect_error> trouble() const noexcept`: `no_cable`, `no_address` or
-  `no_name_server`. `connect` throws that where it explains the failure, and `trouble_of`
-  gives it to whoever else gives up on a peer (`tls::connect`, `web::client`). Systems'
-  networks have no such member, and pay nothing.
+  `std::optional<connect_error> trouble() const noexcept`: `not_running` (its `run` has
+  ended, or not begun), `no_cable`, `no_address` or `no_name_server`. `connect` throws
+  that where it explains the failure, and `trouble_of` gives it to whoever else gives up
+  on a peer (`tls::connect`, `web::client`). Systems' networks have no such member, and
+  pay nothing.
 
 ### A network that works too
 
 A network may do something of its own beside the program, as asking for its address
 (`net::machine` of `net-config`). It has `start()`, which `run` calls before the program,
 `leave() noexcept`, called when the program and all that it spawned have ended, and
-`has_left() const noexcept`, which `run` waits for.
+`has_left() const noexcept`, which `run` waits for. `run` returns 10 s after the program's
+end at the latest, whatever timers there still are.
 
 ## Limits and frames
 

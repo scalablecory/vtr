@@ -186,7 +186,8 @@ TEST_CASE("web client: the machine's own trouble is named in place of a server t
   plain.answer("/", "hello");
   for (const auto& [told, why] :
        {std::pair{net::connect_error::no_cable, web::error::no_cable},
-        std::pair{net::connect_error::no_address, web::error::no_address}}) {
+        std::pair{net::connect_error::no_address, web::error::no_address},
+        std::pair{net::connect_error::not_running, web::error::not_running}}) {
     net.told = told;
     for (const std::size_t at : {std::size_t{0}, std::size_t{40}}) { // its head, its body
       lab.hang_after(at);

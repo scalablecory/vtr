@@ -8,6 +8,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   operating system as one object, a `net::network` for `net::run`, `net::connect` and
   `web::client`: the card, the stack, addresses of both families, names, and the watch on
   the cable. The usage guide begins with it (`examples/fridge_day.cpp`).
+- `machine_config` (`machine_config.hpp`): a limit of 0 is the usual one, so that
+  `{.limits = {.connections = 100}}` changes one thing; a value that will not do is
+  refused with a `machine_config_error`, whose text names the field.
+- `resolver` asks an IPv6 server only when there is an address to ask it from, and once
+  more when all were silent and others have come meanwhile. A router's name servers arm no
+  timer while their `any_address6` does not run.
 - `leased_address::cable_back()` and `any_address6::cable_back()`: the cable was out for a
   moment, so the server is asked whether the address still holds, which is used meanwhile.
 - `leased_address`, `any_address` and `any_address6` (decision 0248): the address of a machine
@@ -22,7 +28,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `address_loss_report` and `router_flags_report`: the stack's hooks as objects, for a
   program that runs `dhcp::client` or `dhcp6::client` itself.
 - Known hazards: "An address is no proof of a cable", "Whoever answers is believed", "Two
-  reports alone on one stack", "`any_address` attaches the card anew", "The trouble is that of
-  the last question", "One name on a stack", "The machine tells everybody about itself", "A
-  resolver believes the servers that it was told of", "What was on its way when the cable
-  went may still go out", "After the cable, a router is not asked".
+  reports alone on one stack", "`any_address` attaches the card anew", "The trouble is
+  that of the last question", "One name on a stack", "The machine tells everybody about
+  itself", "A resolver believes the servers that it was told of", "What was on its way
+  when the cable went may still go out", "A quick move can keep a server's IPv6 address".

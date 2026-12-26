@@ -49,6 +49,7 @@ void raise_as_web_error(const failure& below, std::optional<error> own) {
       {net_error::no_cable, error::no_cable},
       {net_error::no_address, error::no_address},
       {net_error::no_name_server, error::no_name_server},
+      {net_error::not_running, error::not_running},
       {net_error::no_memory, error::no_memory}};
   constexpr std::pair<tls_error, error> securing[] = {
       {tls_error::expired, error::certificate_expired},
@@ -157,7 +158,8 @@ task<std::optional<std::string_view>> read_text(open_answer& one, std::size_t li
   if (whole)
     co_return one.text.view();
   if (!stop.requested()) // the piece that was waited for knows when it was this machine's fault
-    raise_error(one.broken == error::no_cable || one.broken == error::no_address
+    raise_error(one.broken == error::no_cable || one.broken == error::no_address ||
+                        one.broken == error::not_running
                     ? *one.broken
                     : error::timed_out);
   co_return std::nullopt;

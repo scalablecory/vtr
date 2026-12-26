@@ -47,9 +47,16 @@ Since a596484f9:
     code, not tested. A UDP program that trusts its own address believes a stranger then.
     No RFC that I know requires the check for a host; dropping it and counting it in
     `bad_source` breaks nobody, since the stack has no loopback.
-  - Three more: no router is asked after the cable has come back, so an address from the
-    old network's router stays; there is no loopback; a listener on port 0 gets no free
-    port.
+  - **A second addition, `stack::ask_routers_again(known_for)`**, also in a source file of
+    its own. The caller has seen that the cable is in again. On the wire: up to three
+    router solicitations, the first after a random time below 1 s (RFC 4861 6.3.7, which
+    names an interface that works again after a failure). With zero, for another link, the
+    MLD reports and DAD of each address go before them, as at the start (RFC 4862 5.4).
+    What routers told holds for `known_for` more, or is forgotten at once with zero; an
+    address that goes ends its connections without a segment. **Your images want it too**:
+    one that boots before its link is up sends DAD and solicitations into nothing, and has
+    its IPv6 address only when the router next speaks by itself, up to 30 minutes later.
+  - Two more: there is no loopback; a listener on port 0 gets no free port.
   - `dns::resolver` did not compile for 32-bit boards (`std::min` of two types). Repaired,
     and `tests/freestanding/machine_probe.cpp` keeps it so.
 - **`co_await` takes its task** (2026-12-26, 12m, `coro`): destroying a coroutine that waits

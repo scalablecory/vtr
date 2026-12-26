@@ -13,8 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   is gone then, no longer compiles, and the message says what to give back instead.
 - `web::error::local_name`: a name under `.local`, which this network does not ask anybody
   for, is told apart from one that does not exist.
-- `web::error::no_cable`, `no_address` and `no_name_server`: this machine's own trouble,
-  in place of a server that is silent or hung up, on a network that knows it.
+- `web::error::no_cable`, `no_address`, `no_name_server` and `not_running`: this machine's
+  own trouble, in place of a server that is silent or hung up, on a network that knows it.
 - The guide tests its programs on a network that the test makes up, with a web server of a
   few lines (`network-testing`).
 - Known hazard (README): An address from a stranger reaches your own network.

@@ -5,7 +5,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME net-config KIND portable HEADER_ONLY
   DEPS core coro time buffer pools allocators random async-io executor sync ethernet ip netstack
        dhcp dhcp6 linklocal dns mdns network tcp)
-vtr_test(NAME net_machine_test SOURCES tests/net_config_machine.cpp
+vtr_test(NAME net_machine_test
+  SOURCES tests/net_config_machine.cpp tests/net_config_machine_moves.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_config_test
   SOURCES tests/net_config_waits.cpp tests/net_config_leased.cpp tests/net_config_any.cpp

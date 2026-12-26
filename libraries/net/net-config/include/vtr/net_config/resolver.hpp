@@ -7,9 +7,9 @@
 //   const auto found = co_await names.resolve("www.example.com", dns::family::ipv4, stop);
 //
 // It takes one address object or several. Each lookup first compares their name servers with
-// those that it has, and new ones empty its memory; it needs no task of its own. Before there
-// is an address, and after it is gone, a lookup is `no_servers` at once: wait_for_address
-// first.
+// those that it has, and new ones empty its memory; it needs no task of its own. So does one
+// whose servers were all silent, and asks new ones. Before there is an address, and after it is
+// gone, a lookup is `no_servers` at once: wait_for_address first.
 //
 // Servers are asked in the order of the address objects, three at most, a silent one last
 // (dns::silent_last), and again over TCP for an answer that was cut short. With an object for
@@ -19,6 +19,7 @@
 // not exist (dns/hosts.hpp). There is no hosts file, and a short name is not completed.
 #pragma once
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +52,7 @@ struct resolver_config {
 template <class A>
 concept knows_name_servers = requires(const A& address) {
   address.now().name_servers.begin();
+  address.now().address.is_any();
   {
     *address.now().name_servers.begin()
   } -> std::convertible_to<typename std::remove_cvref_t<decltype(address.now())>::address_type>;
@@ -70,6 +72,16 @@ struct resolver_sockets {
   using streams = std::conditional_t<Dual, legacy::tcp6_stream_source, legacy::tcp_stream_source>;
   using resolver = dns::machine_resolver<sockets, streams, exec::executor>;
 };
+// Whether `state`, which tells of `server`, has an address to ask it from. A router tells of its
+// name servers a second or two before the machine has an IPv6 address; until then only one on the
+// cable itself could answer.
+template <class State, class Address>
+[[nodiscard]] constexpr bool can_ask(const State& state, const Address& server) noexcept {
+  if constexpr (std::same_as<Address, io::ipv6_address>)
+    return !state.address.is_any() || server.is_link_local();
+  else
+    return true;
+}
 template <class... Addresses>
 inline constexpr bool any_ipv6 = (std::same_as<address_of<Addresses>, io::ipv6_address> || ...);
 } // namespace detail
@@ -110,26 +122,40 @@ protected: // for net::machine's, which waits for an address before it asks
     return {address, dns::server_port};
   }
   static void add_servers(const auto& known, server_list& to, std::size_t& count) noexcept {
-    for (const auto& each : known.now().name_servers)
-      if (count < to.size())
+    const auto state = known.now();
+    for (const auto& each : state.name_servers)
+      if (count < to.size() && detail::can_ask(state, each))
         to[count++] = server_at(each);
   }
   void look_at_addresses() noexcept {
     server_list now{};
     std::size_t count = 0;
     std::apply([&](const auto*... each) { (add_servers(*each, now, count), ...); }, addresses_);
-    this->take_servers(std::span<const endpoint>(now).first(count));
+    const std::span<const endpoint> these = std::span<const endpoint>(now).first(count);
+    if (!std::ranges::equal(these, this->servers()))
+      ++other_servers_;
+    this->take_servers(these);
   }
   task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
     const typename base::counted under_way(*this);
     look_at_addresses();
     if (const auto known = this->known(host, type, {}))
       co_return *known;
-    co_return co_await this->ask(host, type, stop);
+    for (bool again = false;; again = true) {
+      const std::uint32_t asked = other_servers_;
+      const dns::result found = co_await this->ask(host, type, stop);
+      if (again || found.code != dns::status::timed_out || stop.requested())
+        co_return found;
+      // All were silent: once more if the machine has been told of others meanwhile.
+      look_at_addresses();
+      if (other_servers_ == asked)
+        co_return found;
+    }
   }
 
 private:
   std::tuple<const Addresses*...> addresses_;
+  std::uint32_t other_servers_ = 0; // how often others came with the addresses
 };
 
 } // namespace vtr::net

@@ -266,8 +266,8 @@
  },
  {
   "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
-  "from": "    log_.start(client_.stats());\n    forget_servers();\n",
-  "to": "    log_.start(client_.stats());\n",
+  "from": "    router_servers_.forget();\n",
+  "to": "",
   "test": "net_config_test",
   "filter": "in another network the IPv6 address",
   "why": "the name servers of the old network are forgotten"
@@ -356,8 +356,8 @@
  {"file": "libraries/net/dns/include/vtr/dns/machine_resolver.hpp", "from": "    resolver_.set_servers(servers());", "to": "    (void)0;", "test": "net_config_test", "filter": "it asks the server that came with the address", "why": "the servers that came with the address are asked"},
  {"file": "libraries/net/net-config/include/vtr/net_config/resolver.hpp", "from": "    look_at_addresses();\n    if", "to": "    if (this->servers().empty())\n      look_at_addresses();\n    if", "test": "net_config_test", "filter": "another server with a new lease is asked", "why": "each lookup takes the servers that are known now"},
  {"file": "libraries/net/net-config/include/vtr/net_config/resolver.hpp", "from": "      co_return *known;", "to": "      (void)known;", "test": "net_config_test", "filter": "special names are answered here", "why": "special names go to no server"},
- {"file": "libraries/net/net-config/include/vtr/net_config/resolver.hpp", "from": "      if (count < to.size())\n", "to": "      if (count < 1)\n", "test": "net_config_test", "filter": "of two addresses the servers of the first", "why": "the servers of each address are asked"},
- {"file": "libraries/net/net-config/include/vtr/net_config/resolver.hpp", "from": "      if (count < to.size())\n", "to": "      if (count < 100)\n", "test": "net_config_test", "filter": "more servers than three", "preset": "linux-asan", "why": "a fourth server has no place"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/resolver.hpp", "from": "      if (count < to.size() && ", "to": "      if (count < 1 && ", "test": "net_config_test", "filter": "of two addresses the servers of the first", "why": "the servers of each address are asked"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/resolver.hpp", "from": "      if (count < to.size() && ", "to": "      if (count < 100 && ", "test": "net_config_test", "filter": "more servers than three", "preset": "linux-asan", "why": "a fourth server has no place"},
  {"file": "libraries/net/dns/include/vtr/dns/machine_resolver.hpp", "from": "alloc::default_pool, Streams, silent_last>;", "to": "alloc::default_pool, Streams>;", "test": "net_config_test", "filter": "of two addresses the servers of the first", "why": "a silent server is asked last"},
  {"file": "libraries/net/dns/include/vtr/dns/machine_resolver.hpp", "from": "[&](io::cancel_token either) { return self.resolve(host, kind, either); });", "to": "[&, stop](io::cancel_token) { return self.resolve(host, kind, stop); });", "test": "net_config_test", "filter": "net-config resolver: a limit is timed_out", "why": "the limit ends the lookup itself"},
  {"file": "libraries/net/dns/include/vtr/dns/machine_resolver.hpp", "from": "VTR_ASSERT(lookups_ == 0);", "to": "(void)lookups_;", "test": "net_config_test", "filter": "one that goes before its lookup panics", "why": "an object that goes before its lookup says so"}

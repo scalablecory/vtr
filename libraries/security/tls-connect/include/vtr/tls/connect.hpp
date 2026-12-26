@@ -108,8 +108,8 @@ namespace vtr::tls {
 // (cut_off, refused, timed_out); protocol_failure (not_tls, no_common_version, broken);
 // invalid_argument (bad_name); state_conflict (no_authorities, no_clock, clock_not_set) for what
 // this machine lacks; out_of_space (no_memory); io_failure (no_random_numbers). In place of
-// timed_out net::connect_error (no_cable, no_address), when the network knows that it was that.
-// And what `net.authorities()` throws.
+// timed_out net::connect_error (no_cable, no_address, not_running), when the network knows that
+// it was that. And what `net.authorities()` throws.
 template <net::network Network, io::converted_stream Stream>
 task<std::optional<secure_stream<Stream>>> over(Network& net, Stream stream, std::string_view name,
                                                 connect_options options, io::cancel_token stop) {

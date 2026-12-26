@@ -158,6 +158,48 @@ TEST_CASE("net-config resolver: of two addresses the servers of the first are as
   CHECK(place.run_to_the_end());
 }
 
+TEST_CASE(
+    "net-config resolver: an IPv6 server is asked only when there is an address to ask from") {
+  office place;
+  place.router6 = office::router::none;
+  place.router_name_servers = 1; // the router tells of its server, and gives no address
+  net::any_address6 address(place.machine, place.loop, {.seed = {1, 2}});
+  net::resolver names(place.machine, place.loop, {.seed = {3, 4}}, address);
+  io::cancel_source stop;
+  place.loop.spawn(address.run(stop.token()));
+  place.run_for(seconds(20));
+  REQUIRE(address.now().name_servers.size() == 1u);
+  CHECK_EQ(say(place, names, "www.example.com"), nobody);
+  place.router6 = office::router::prefix;
+  place.advertise_now();
+  place.run_for(seconds(5));
+  CHECK_EQ(say(place, names, "www.example.com"), www4);
+  stop.request_cancel();
+  CHECK(place.run_to_the_end());
+}
+
+TEST_CASE("net-config resolver: servers that come while the first are silent are asked too") {
+  for (const bool others_come : {true, false}) {
+    office place;
+    place.router6 = office::router::managed;
+    place.dhcp.name_server = net::testing::addr(99); // no machine: silent
+    net::leased_address four(place.machine, place.loop, {.seed = {1, 2}});
+    net::any_address6 six(place.machine, place.loop, {.seed = {3, 4}});
+    net::resolver names(place.machine, place.loop, {.seed = {5, 6}}, four, six);
+    io::cancel_source stop;
+    place.loop.spawn(four.run(stop.token()));
+    place.run_for(seconds(20));
+    REQUIRE(!four.now().address.is_any());
+    REQUIRE(six.now().name_servers.empty());
+    if (others_come)
+      place.loop.spawn(six.run(stop.token()));
+    CHECK_EQ(say(place, names, "www.example.com"),
+             others_come ? www4 : std::string(dns::describe(status::timed_out)));
+    stop.request_cancel();
+    CHECK(place.run_to_the_end());
+  }
+}
+
 TEST_CASE("net-config resolver: more servers than three are left out") {
   office place;
   place.router6 = office::router::managed;

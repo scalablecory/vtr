@@ -259,6 +259,7 @@ you asked. To act on one, ask for it:
   network, and [mdns](../mdns/USAGE.md) finds it.
 - `web::error::no_cable`, `no_address`, `no_name_server`: the trouble is on this side. A
   device without an operating system tells you these; Linux and Windows do not say.
+  `not_running`: the program that `net::run` was given there has ended already.
 - `web::error::cut_off`: the connection broke. What came of a body until then is only a
   part.
 - `web::error::too_long`: `text()` would have been longer than its limit.

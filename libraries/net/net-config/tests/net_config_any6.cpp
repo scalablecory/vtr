@@ -168,6 +168,25 @@ TEST_CASE("net-config: a router's name servers come after the DHCPv6 server's, a
   CHECK(t.end());
 }
 
+TEST_CASE("net-config: a name server that a router told of before run() counts, until its time is "
+          "over") {
+  net::testing::office office;
+  office.router6 = office::router::prefix;
+  office.router_name_servers = 1;
+  office.name_server_seconds = 90;
+  any_address6 address(office.machine, office.loop, {.seed = secret});
+  office.run_for(seconds(5));
+  office.router_name_servers = 0; // told of at 2 s, and no more
+  io::cancel_source stop;
+  office.loop.spawn(address.run(stop.token()));
+  office.run_for(seconds(80));
+  CHECK_EQ(address.now().name_servers.size(), 1u);
+  office.run_for(seconds(10));
+  CHECK_EQ(address.now().name_servers.size(), 0u);
+  stop.request_cancel();
+  CHECK(office.run_to_the_end());
+}
+
 TEST_CASE("net-config: in another network the IPv6 address and the name servers go at once") {
   lab t(office::router::managed);
   t.office.router_name_servers = 1;

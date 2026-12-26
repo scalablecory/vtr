@@ -30,7 +30,7 @@ public:
 
   explicit by_hand(measured_board& on)
       : board_(&on), card_(on.make_card(frames_)), settings_(settings(on, card_)),
-        stack_(settings_, net::machine_config{}.limits,
+        stack_(settings_, net::machine_config{}.all_limits(),
                net::ipv6_config{.stable_secret = random::make_key(on.entropy()),
                                 .reassembly = frames_},
                time::clock_ref(on.loop()), frames_, buffers_.pools()),

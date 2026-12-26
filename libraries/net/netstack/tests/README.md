@@ -123,6 +123,9 @@ IPv6 host from a raw peer:
 - Another hardware address (`tests/netstack_ipv6_readdress_test.cpp`): one
   advertisement with Override for each usable address, none for a tentative one, the frame that waited sent
   from the new address, the groups reported again.
+- Routers asked again (`tests/netstack_ask_routers_test.cpp`): what a router repeats stays
+  and what it does not goes; another link, with the addresses checked anew, one that was
+  taken on the last link too.
 - SLAAC and the prefixes it refuses, lifetimes and the two-hour rule, router removal,
   redirects.
 - `set_ipv6_events`: told when an address may be used, is another host's, is removed or

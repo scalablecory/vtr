@@ -111,10 +111,16 @@ stack) go together.
           image (`fridge_network_contract_qemu`), and the record's fridge is a program,
           an image and a test (`examples/fridge/`: `fridge_test`, `fridge_qemu`,
           `fridge_cable_qemu`, `fridge_server_qemu`).
-      - [ ] After a long time without the cable the stack asks no router (RFC 4861 6.3.7
-            lets a host ask when its interface comes up): the IPv6 address of the old
-            network stays, and the new one comes with the router's next word. Needs a
-            call in `netstack`, the Linux lead's.
+      - [x] After each return of the cable the routers are asked again, and an IPv6
+            address that none repeats goes, with its connections (`net_machine_test`,
+            "carried to another network, its IPv6 connections end and its address goes").
+      - [ ] `partial`: a machine with a DHCPv6 server's address alone, moved within ten
+            seconds to a network with a router and a silent DHCPv6 server, keeps that
+            address until its lease ends. DHCPv6's Confirm gets no answer there (RFC 8415
+            18.2.3); the router's prefixes could tell.
+      - [ ] The office of `net-config-testing` answers a name question from its nearer
+            IPv6 address and not from the one asked at, and its router answers no
+            solicitation. `udp6_socket` has no `send_from` as `udp_socket` has.
       - [ ] It has been tried with the simulated card and the e1000e of QEMU alone. The
             other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
             `lan95xx`, `usb`'s ECM) have not run under it.
@@ -145,6 +151,14 @@ stack) go together.
           machine drops the frames. A program that does not call it links nothing of it
           (its own source file; `netstack_ipv6_test`, "end_connections ends IPv4 and IPv6
           connections").
+    - [x] `stack::ask_routers_again(known_for)` in `netstack`, for `net::machine` when the
+          cable is in again: up to three router solicitations (RFC 4861 6.3.7), and on
+          another link DAD of the addresses before them (RFC 4862 5.4). Linked only by a
+          call (its own source file; `netstack_ipv6_test`, "on another link the host
+          begins as on its first (RFC 4862 5.4)").
+      - [ ] Other programs on a real card do not call it: an image that starts before its
+            link is up sends its DAD and its solicitations into nothing, and has an IPv6
+            address when the router next speaks by itself. The Linux lead's.
     - [ ] The guides' examples take `exec::run(ring, launch)` or the network in place of a
           ring, a clock and an executor of their own.
   - [ ] B. `web::client` (record, "B. A page or an API by its URL"): what 12i's B2 plans

@@ -99,7 +99,7 @@ net::connect_error blamed(std::optional<net::connect_error> told,
     net::run(net, [&](auto& on) { return connect_troubled(on, names, port); });
   } catch (const vtr::failure& e) {
     how = io::testing::kind_of(e);
-    for (int code = 0; code < 9; ++code)
+    for (int code = 0; code < 10; ++code)
       if (e.is(static_cast<net::connect_error>(code)))
         thrown = static_cast<net::connect_error>(code);
   }
@@ -404,7 +404,7 @@ TEST_CASE("network: connect blames the machine's own trouble where that explains
   const made_up_names::entry failing{"lab.example", {}, status::server_failure};
   const made_up_names::entry absent{"lab.example", loopback6};
   const made_up_names::entry unknown{"other.example", loopback6};
-  for (const auto own : {no_cable, no_address}) {
+  for (const auto own : {no_cable, no_address, not_running}) {
     CHECK(blamed(own, silent) == own);
     CHECK(blamed(own, failing) == own);
     CHECK(blamed(own, absent) == own);
@@ -421,7 +421,8 @@ TEST_CASE("network: a machine's own trouble has a text and a code of its own") {
   using enum net::connect_error;
   for (const auto& [own, text] :
        {std::pair{no_cable, "no cable is plugged in"}, std::pair{no_address, "has no address"},
-        std::pair{no_name_server, "not told of any name server"}}) {
+        std::pair{no_name_server, "not told of any name server"},
+        std::pair{not_running, "network does not run"}}) {
     CHECK(net::to_errc(own) == errc::network_unreachable);
     std::string said;
     try {

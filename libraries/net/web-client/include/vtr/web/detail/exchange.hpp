@@ -40,9 +40,12 @@ namespace vtr::web::detail {
 // What the network says is wrong with this machine, if it is one that knows (net::trouble_of).
 template <class Network>
 std::optional<error> own_trouble(const Network& net) noexcept {
-  if (const auto told = net::trouble_of(net))
-    return *told == net::connect_error::no_cable ? error::no_cable : error::no_address;
-  return std::nullopt;
+  const auto told = net::trouble_of(net);
+  if (!told)
+    return std::nullopt;
+  return *told == net::connect_error::no_cable     ? error::no_cable
+         : *told == net::connect_error::no_address ? error::no_address
+                                                   : error::not_running;
 }
 
 // What the requests of one client have in common.

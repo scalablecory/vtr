@@ -26,5 +26,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   anybody for, is told apart from one that does not exist.
 - `connect_error::no_cable`, `no_address` and `no_name_server`, from a network that knows
   them (`trouble()`, `trouble_of`); and `run` starts and ends what a network does beside
-  its program (`start`, `leave`, `has_left`). The concept `network` is as it was.
+  its program (`start`, `leave`, `has_left`), for 10 s after the program at most. The
+  concept `network` is as it was.
+- `connect_error::not_running`: the `run` of such a network has ended, or not begun.
 - Known hazard (README): A service that never ends keeps `run` from returning.

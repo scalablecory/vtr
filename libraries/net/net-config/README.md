@@ -43,8 +43,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 `rfc8415.md`, `rfc6762.md`; the routers' name servers of RFC 8106 are row 47 of `rfc4861.md`.
 
 ## Files
-- `include/vtr/net_config/machine.hpp`: `machine`, its config, and the concepts `board`
-  and `machine_card` for what it is made from.
+- `include/vtr/net_config/machine.hpp`: `machine`, and the concepts `board` and
+  `machine_card` for what it is made from.
+- `include/vtr/net_config/machine_config.hpp`: `machine_config`, and
+  `machine_config_error` for a field that is refused.
 - `include/vtr/net_config/detail/machine_impl.hpp`: its member functions.
 - `include/vtr/net_config/detail/machine_stream.hpp`: its connections and listeners.
 - `include/vtr/net_config/detail/self_reach.hpp`: what the machine sends to itself.
@@ -84,9 +86,19 @@ What a `machine` does when its cable is out, or its address goes:
 | What happens | Connections | Meanwhile and after |
 |---|---|---|
 | The cable is out for less than `cable_patience` (10 s) | go on | the server is asked whether the address holds; it is used until it says no |
-| It says no, or nobody answers within 10 s | those of that address end with `connection_aborted` | an address is asked for as at the start |
-| The cable is out for longer | all end with `connection_aborted` | connects and lookups fail at once, `no_cable`; back in, an address is asked for |
+| It says no, or nobody answers within 10 s | all end with `connection_aborted` | addresses of both kinds go, and are asked for as at the start |
+| The cable is out for longer | all end with `connection_aborted` | connects and lookups fail at once, `no_cable`; back in, addresses are asked for |
 | A lease ends with the cable in | those of that address end | those over IPv6 go on |
+
+"The server" is the DHCP server. A machine with IPv6 alone asks the routers, and keeps its
+address when one tells of its network again. The routers are asked in each case, and what
+they told before holds for 10 s more unless they repeat it. A machine that has forgotten a
+network, at a second `net::run` too, sends nothing more under its old addresses, and its
+resolvers empty their memory.
+
+`net::run` waits for what the program spawned on `loop()`, and for no other task. A
+detached one that sleeps goes on in the next `net::run`, if there is one; what it asks of
+the network after the end fails at once, with `not_running`.
 
 An address object owns its socket, its buffers and the client. The stack, the loop and the
 network card must outlive it, and its `run` must have ended before it goes. It is not
@@ -99,9 +111,11 @@ task at a time; `each` may be called at any time.
 The address objects must outlive a `resolver` made with them, and it must outlive its
 lookups, which it counts: its destructor asserts that none is under way. It has no `run`.
 Each lookup compares the servers that the address objects have now with those it knows,
-and others empty its memory. Without an address it has no servers, and a lookup ends with
-`no_servers` at once. A lookup copies its name at the call. It holds a buffer of 2048
-bytes for each lookup that waits for a server.
+and others empty its memory. An IPv6 server counts when there is an IPv6 address to ask it
+from. When all were silent and others have come meanwhile, those are asked once. Without
+an address it has no servers, and a lookup ends with `no_servers` at once. A lookup copies
+its name at the call. It holds a buffer of 2048 bytes for each lookup that waits for a
+server.
 
 `run(stop)` works until `stop` is requested, and may be called again after it has ended.
 Any number of tasks may wait. A wait ends with the address or the new state, with
@@ -114,11 +128,14 @@ default pool, and from there come the 450 bytes or so for each service that a br
 knows, unless the program names another allocator. Nothing else is allocated.
 
 ### Errors
-- `machine`: its constructor throws `invalid_argument` for its config, `io_failure` for a
-  board without random numbers, `out_of_space`, and what the card throws. `connect` throws
+- `machine`: its constructor throws `invalid_argument` with a `machine_config_error`,
+  which names the field of its config and what it may be, `io_failure` for a board without
+  random numbers, `out_of_space`, and what the card throws. `connect` throws
   `connection_failure` (`network_unreachable`) when the machine has no way to there;
   `trouble()` says which it is, and `net::connect`, `tls::connect` and `web::client` throw
-  that: `no_cable`, `no_address`, `no_name_server`. `listen` and `bind` throw
+  that: `not_running`, `no_cable`, `no_address`, `no_name_server`. In the first 15 s, and
+  as long after the cable is back, a machine with one kind of address waits for the other
+  before it says that a server of both kinds refuses. `listen` and `bind` throw
   `invalid_argument` for a place that is not this machine. `start` throws `out_of_space`,
   and nothing is begun then. A connection that the machine ends throws
   `connection_aborted`.
@@ -146,19 +163,19 @@ knows, unless the program names another allocator. Nothing else is allocated.
   Of a DHCP server's list only the first, because `dhcp::lease_info` has one.
 - A host name has 63 characters at most.
 - `machine`, on `kvm-x86_64` with an e1000e card (`examples/fridge/tests/cost.hpp`; pages
-  are of 4 KiB): 38,704 bytes, and 203 pages at rest, of which the card's receive ring of
+  are of 4 KiB): 38,752 bytes, and 203 pages at rest, of which the card's receive ring of
   256 buffers takes 128. A `web.post` by name takes 28 more at its peak, and 24 of them
-  stay in the pools until the next. The same parts put together by hand take 37,552 bytes
+  stay in the pools until the next. The same parts put together by hand take 37,560 bytes
   and the same pages; `fridge_cost_qemu` and `fridge_cost_by_hand_qemu` hold both under
   240.
-- Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1440
-  (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1264.
+- Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1448
+  (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1272.
 - `machine_name` 1720 bytes and 2992 with one service, `service_browser` 464,
   `lone_service_browser` 704; on `qemu-cortex-m` 1536, 2760, 432 and 576.
-- `resolver` 3440 bytes over IPv4 and 3512 with an `any_address6` among its address
+- `resolver` 3448 bytes over IPv4 and 3520 with an `any_address6` among its address
   objects. It asks 3 servers at most, of the address objects in the order that they were
-  given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.5
-  kilobytes in four (GCC), 3.4 in one (Clang).
+  given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.6
+  kilobytes in four (GCC), 4.9 in three (Clang).
 - Up to 8 services with a `machine_name`, as `mdns::responder` has them. A browser knows
   32, or as many as the program says; `left_out()` counts the rest.
 
@@ -175,9 +192,10 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
 - **What was on its way when the cable went may still go out.** A `machine` looks at its
   cable four times a second. What it hands to the card before it has seen that the cable
   is out can lie there and go out when the cable is back, perhaps in another network.
-- **After the cable, a router is not asked.** The stack asks routers only at its start. A
-  `machine` whose cable was out for long keeps the IPv6 address that it made from the old
-  router's prefix, and hears of a new one when that router next speaks by itself.
+- **A quick move can keep a server's IPv6 address.** A `machine` that has only an address
+  from a DHCPv6 server, is carried to another network within `cable_patience`, and finds a
+  router there but no DHCPv6 server that answers, takes the network for the old one. The
+  address stays until its lease ends.
 - **An address is no proof of a cable.** Only `machine` sees the network card's link. With
   the parts alone, in another network the old address may stay until its lease ends, as
   that network's server can be silent about it: call `cable_in()` when the link comes
@@ -213,11 +231,12 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (15 cases; forged frames are one): `net::network`'s contract on
-`machine`, what a connect says without a cable, an address, a name server or an answer,
-each family alone and one after the other, every way that the cable and the address go, a
-tenth of the frames lost, and the end. In QEMU the contract is
-`fridge_network_contract_qemu` (`examples/fridge`).
+`net_machine_test` (27 cases): `net::network`'s contract on `machine`, forged frames, what
+a connect says without a cable, an address, a name server or an answer, each family alone
+and one after the other, every way that the cable and the address go, another network
+after each time without the cable and what goes out there, a tenth of the frames lost,
+each refused config, and the end, over 240 seeds with routers and servers that go on
+talking. In QEMU the contract is `fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

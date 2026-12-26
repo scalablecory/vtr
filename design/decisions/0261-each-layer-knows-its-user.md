@@ -258,10 +258,27 @@ ends, on a made-up network as on a real one.
     all at once was the alternative: a loose plug would then cost every connection.
   - *When no server answers that question* for ten seconds the machine starts over. RFC
     2131 (3.2) lets it keep the address until the lease ends; a device that was carried
-    into another network would then be unreachable for hours.
+    into another network would then be unreachable for hours. All ends then, IPv6 too.
+  - *With IPv6 alone the routers are asked* whether the network is the same one, at each
+    return of the cable. `netstack` got one call for it, `ask_routers_again(known_for)`:
+    what was told holds that long unless a router repeats it, and with zero it is
+    forgotten at once. Two calls, or RFC 6059's probing of the old routers, would have
+    been the alternatives; one call needs no state in the stack and leaves the forgetting
+    to the lifetimes that it has.
+  - *`run` returns within ten seconds of the program's end*, and waits for nobody who was
+    not spawned on its loop. A timer of a detached task cannot be told from the machine's
+    own, and one that sleeps for a day would hold the program for a day. Who wants to be
+    waited for is spawned on `loop()`. To count the machine's own timers was the
+    alternative: `run` would then still wait for a stranger's day.
+  - *After the end everything fails at once with `not_running`*, an error of its own.
+    `no_address` was the alternative, and would send people to look at their router.
+  - *A limit of 0 is the usual one*, so that naming one limit changes one. A config that
+    will not do is refused with the name of its field.
   - *One family is waited for while it is being asked for*, or for the first 15 s after a
     start, when one lost message says nothing. In a network that has one family alone the
-    error then comes at once.
+    error then comes at once. In those 15 s a server that refuses over one family is
+    reported late, since it may take the other. To report it at once was the alternative,
+    and would fail where a second later all is well.
   - *A call's limit counts from the call.* `{.within = 5_s}` on a machine that has just
     started ends before a DHCP server's address is there, which takes some seven. To count
     from the first address would make a promise to the user of the program depend on the
@@ -799,8 +816,8 @@ form that has to reach into `detail/`.
   (`fridge_qemu`, `fridge_cable_qemu`, `fridge_server_qemu`), and `net::machine` passes
   the networks' contract there (`fridge_network_contract_qemu`) and on simulated cables
   (`net_machine_test`). Against the same parts put together by hand
-  (`examples/fridge/tests/cost_by_hand.cpp`, `kvm-x86_64`) the object is 1,152 bytes
-  larger, the image's code 27,972 bytes, and the pages the same: 203 of 4 KiB at rest, 231
+  (`examples/fridge/tests/cost_by_hand.cpp`, `kvm-x86_64`) the object is 1,192 bytes
+  larger, the image's code 34,476 bytes, and the pages the same: 203 of 4 KiB at rest, 231
   at a report's peak, 227 between two. hello-web's images do not change by a byte.
   Partial: the board is made by hand (`platform::pc` is the Linux lead's), one kind of
   card was tried, and no real computer has booted it.

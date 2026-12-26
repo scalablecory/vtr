@@ -121,6 +121,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   another hardware address under a running stack; linked only by a call of them.
 - `src/stack_end_connections.cpp`: `end_connections`, for a machine that left its network;
   linked only by a call of it.
+- `src/stack_ask_routers.cpp`: `ask_routers_again`, for a machine whose cable is in again;
+  linked only by a call of it.
 - `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, UDP delivery,
   TCP segments and resets.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
@@ -449,6 +451,13 @@ that was taken off its network, where no peer can say that it is gone.
 - The same address set again, with another prefix or gateway, keeps them. The same address
   granted by a later lease does not: the client asks and probes for seconds first, and a
   connection that waited for it would stall without a word if it never came.
+
+The stack does not see the cable. Who does calls `ask_routers_again(known_for)` when it is
+in again: the stack sends router solicitations as at its start (RFC 4861 6.3.7). Addresses
+from a router's prefix, prefixes and routers hold for `known_for` more, unless a router
+repeats them; an address that goes ends its connections, as any whose lifetime ends. With
+zero, for another link, all that routers and neighbors told is forgotten at once, and each
+address that stays is checked again (RFC 4862 5.4) before the first solicitation.
 
 ### Path MTU
 

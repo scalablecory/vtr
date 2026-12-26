@@ -11,12 +11,14 @@
 // The program needs to know nothing of addresses. net::run starts asking for them, IPv4 from a
 // DHCP server and IPv6 from the routers or their server, and gives them back at the end. A
 // connect or a lookup before the first address waits for it, for `patience` at most. When it
-// cannot be, net::connect says why: no_cable, no_address, no_name_server.
+// cannot be, net::connect says why: no_cable, no_address, no_name_server. After the end of
+// net::run it says not_running, to a task that nobody waited for.
 //
 // A cable that is out for less than `cable_patience` ends nothing: what is open goes on when it is
-// back, as long as the server says that the address still holds. One that is out for longer ends
-// what is open, with connection_aborted, and connects fail at once until it is back; then the
-// machine asks for its address as at the start, since it may be in another network.
+// back, as long as the DHCP server, or with IPv6 alone a router, says that it is the same network.
+// Otherwise all ends as after a longer time. A cable that is out for longer ends what is open, with
+// connection_aborted, and connects fail at once until it is back; then the machine asks for its
+// addresses as at the start, since it may be in another network.
 #pragma once
 
 #include <concepts>
@@ -41,10 +43,10 @@
 #include <vtr/net/stack.hpp>
 #include <vtr/net/tcp_buffer_pools.hpp>
 #include <vtr/net_config/any_address6.hpp>
-#include <vtr/net_config/detail/dhcp_part.hpp>
 #include <vtr/net_config/detail/machine_stream.hpp>
 #include <vtr/net_config/detail/self_reach.hpp>
 #include <vtr/net_config/leased_address.hpp>
+#include <vtr/net_config/machine_config.hpp> // IWYU pragma: export
 #include <vtr/net_config/resolver.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -73,29 +75,6 @@ concept board = io::blocking_event_source<B> && machine_card<typename B::card_ty
                   { on.make_card(frames) } -> std::same_as<typename B::card_type>;
                 };
 
-// What a machine is made with. Every field has a value that will do.
-struct machine_config {
-  // What the DHCP server may list the machine as: letters, digits, hyphens and dots, 63 at most.
-  // Copied. Null: no name.
-  const char* hostname = nullptr;
-  // How long a connect or a lookup waits for an address or a name server.
-  time::duration patience = time::seconds(30);
-  // How long the cable may be out before what is open ends. A card needs some 3 s of it to
-  // agree with the other end once the cable is back.
-  time::duration cable_patience = time::seconds(10);
-  // The secret behind the machine's own IPv6 addresses. Who keeps one gets the same addresses
-  // after each start (RFC 7217 5); without, they are others each time.
-  std::optional<random::key> address_secret{};
-  // How many connections, listeners and sockets it may have at once.
-  stack_limits limits{.ipv6_addresses = 4};
-
-  // Refuses a host name that is not as above, and a negative time.
-  [[nodiscard]] constexpr bool valid() const noexcept {
-    return detail::valid_host_name(hostname) && patience >= time::duration::zero() &&
-           cable_patience >= time::duration::zero();
-  }
-};
-
 // What a machine's resolver is made of.
 using machine_names = resolver<leased_address, any_address6>;
 
@@ -112,9 +91,10 @@ public:
   // Nobody else is on this machine: a server that listens only for programs beside it has none.
   static constexpr bool has_loopback = false;
 
-  // Starts the card. `on` must outlive this.
-  // Throws: `invalid_argument` for a config that is not valid, `io_failure` when the board has
-  // no random numbers, `out_of_space` without memory for the tables, and what the card throws.
+  // Starts the card. `on` must outlive this. Throws: `invalid_argument` with the
+  // machine_config_error that names the field of a config that is not valid, `io_failure` when the
+  // board has no random numbers, `out_of_space` without memory for the tables, and what the card
+  // throws.
   template <board Board>
     requires std::same_as<Card, typename Board::card_type>
   explicit machine(Board& on, const machine_config& config = {});
@@ -142,8 +122,8 @@ public:
   bool poll() noexcept;
   void wait(time::instant deadline) noexcept;
 
-  // What is wrong with this machine, if something is, the first of: no_cable, no_address,
-  // no_name_server.
+  // What is wrong with this machine, if something is, the first of: not_running, no_cable,
+  // no_address, no_name_server.
   [[nodiscard]] std::optional<connect_error> trouble() const noexcept;
   // The address that others reach this machine at now, an IPv4 one mapped, if it has one.
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept;
@@ -185,6 +165,8 @@ private:
   task<void> watch();
   void cable_moved(bool in) noexcept;
   void look_at_confirmation() noexcept;
+  void look_at_routers() noexcept;
+  void forget_network() noexcept;
   [[nodiscard]] bool still_sending() const noexcept;
 
   // The cable has been out for so long that nobody waits for it.
@@ -193,9 +175,7 @@ private:
   }
   [[nodiscard]] bool is_own(const io::ipv6_address& at) const noexcept;
   [[nodiscard]] bool has_address_for(const io::ipv6_address& to) const noexcept;
-  [[nodiscard]] bool has_name_server() const noexcept {
-    return !four_.now().name_servers.empty() || !six_.now().name_servers.empty();
-  }
+  [[nodiscard]] bool has_name_server() const noexcept; // one that it has an address to ask from
   // What a call may have to wait for; `way_to` is for one address.
   enum class needed : std::uint8_t { name_server, ipv4, ipv6, way_to };
   [[nodiscard]] bool has(needed what, const io::ipv6_address& to = {}) const noexcept;
@@ -225,15 +205,24 @@ private:
   std::size_t under_way_ = 0; // of these four
   phase phase_ = phase::idle;
   std::optional<io::cancel_source> stop_receiving_, stop_asking_, nudge_; // made by each start()
-  bool cable_ = false;     // whether it is in, as of the last look
-  bool ended_all_ = false; // since it came out
+  bool cable_ = false;      // whether it is in, as of the last look
+  bool has_run_ = false;    // start() was called before
+  bool seen_cable_ = false; // it was in, since start()
+  bool ended_all_ = false;  // since it came out
   time::instant cable_moved_{};
-  time::instant asking_since_{};                // when it started, or the cable came back
-  std::optional<time::instant> missed_four_at_; // when a call last needed an IPv4 address in vain
-  // While a server is asked whether the address still holds: when to give that up, and how
-  // often one had said so before.
+  time::instant asking_since_{}; // when it started, or began to ask again
+  std::uint32_t network_ = 0;    // how often it has forgotten a network: a resolver does too
+  // When a lookup last ended with an IPv4 address and none here to use it from, and when a
+  // connect last went out. The former explains a failure unless the latter does.
+  std::optional<time::instant> missed_four_at_, tried_at_;
+  // After a short time without the cable, while the network is asked whether it is the same one:
+  // until when. The DHCP server is, how often it had said so before, or without an IPv4 address
+  // the routers, how many advertisements had come and until when what they told holds.
   std::optional<time::instant> confirm_until_;
+  bool had_four_ = false, had_six_ = false, router_spoke_ = false;
   std::uint32_t leases_before_ = 0;
+  std::uint64_t told_before_ = 0;
+  time::instant routers_until_{};
 };
 template <board Board>
 machine(Board&) -> machine<typename Board::card_type>;
@@ -251,16 +240,21 @@ public:
   explicit resolver_type(machine& on)
       : machine_names(on.stack_, *on.loop_, {.seed = random::make_key(on.chance_)}, on.four_,
                       on.six_),
-        machine_(&on) {}
+        machine_(&on), network_(on.network_) {}
 
 private:
   task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
+    const time::instant began = machine_->loop_->now();
     if (!this->known(host, type, {})) {
       const bool waited = co_await machine_->until(needed::name_server, stop);
       if (!waited)
         co_return dns::result{.code = dns::status::canceled};
-      if (machine_->given_up_on_cable())
+      if (machine_->given_up_on_cable() || machine_->phase_ != phase::working)
         co_return dns::result{.code = dns::status::no_servers};
+    }
+    if (network_ != machine_->network_) { // what the last one's servers said may be wrong here
+      network_ = machine_->network_;
+      this->flush();
     }
     const dns::result found = co_await machine_names::look_up(std::move(host), type, stop);
     // An address that cannot be used yet is not given yet: who gets it connects at once, with
@@ -270,11 +264,16 @@ private:
       const bool waited = co_await machine_->until(its_own, stop);
       if (!waited)
         co_return dns::result{.code = dns::status::canceled};
+      // No use without one, unless an IPv6 address of the same host was tried meanwhile.
+      if (its_own == needed::ipv4 && !machine_->has(its_own) &&
+          !(machine_->tried_at_ && *machine_->tried_at_ >= began))
+        machine_->missed_four_at_ = machine_->loop_->now();
     }
     co_return found;
   }
 
   machine* machine_;
+  std::uint32_t network_; // the machine's, at the last lookup
 };
 
 // A UDP socket, which also reaches the sockets of its own machine.

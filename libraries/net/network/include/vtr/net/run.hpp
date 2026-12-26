@@ -100,6 +100,11 @@ concept works_beside = requires(Network& net, const Network& looked_at) {
   { looked_at.has_left() } noexcept -> std::same_as<bool>;
 };
 
+// How long after its program such a network's `run` returns at the latest, if the network has
+// left by then: a coroutine that nobody counts (vtr::start_detached) and that still sleeps goes on
+// in the next run, if there is one. Whoever is waited for is spawned.
+inline constexpr time::duration network_leaves_within = time::seconds(10);
+
 // Whether something of the program's is under way, beside `own_timers` timers. In a network that
 // works too the loop is never still, and only what was spawned is seen.
 template <class Network>
@@ -159,9 +164,14 @@ auto run(Network& net, Launch&& launch) {
   }
   if constexpr (detail::works_beside<Network>) {
     exec::event_loop(loop, [&] { return !detail::program_busy<Network>(loop); }, net);
+    const time::instant until = loop.now() + detail::network_leaves_within;
     detail::leave(net);
+    io::cancel_source late;
+    const exec::executor::deadline limit(loop, late, until);
+    exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
+  } else {
+    exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
   }
-  exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
   if constexpr (!std::is_void_v<result>)
     return work->handle().promise().take();
 }

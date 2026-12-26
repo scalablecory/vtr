@@ -124,7 +124,9 @@ for a PC with an Intel card, in 50 lines to copy, and an image that boots on it.
   that address. `.within` counts from the call, so give a call that may be the first one
   15 seconds.
 - **`net::run` starts the network, runs your program and ends the network:** open
-  connections get a second for their last bytes, and the server gets its address back.
+  connections get a second for their last bytes, and the server gets its address back. It
+  waits for what you start with `on.loop().spawn`, and not for a coroutine that you let go
+  with `vtr::start_detached`: that one is told `not_running` afterwards.
 - **Where is it allocating?** The memory comes in pages, as they are needed. On the PC of
   that example the network rests in 812 KiB, of which the card's receive buffers are 512.
   A report takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and
@@ -578,17 +580,17 @@ checked, another machine has it (the next one comes by itself), and the last thr
 ```text
 leased_address:  1072 bytes
 any_address:     1352 bytes
-any_address6:    1440 bytes
+any_address6:    1448 bytes
 machine_name:    1720 bytes, with a service 2992
 service_browser: 464 bytes
 lone_service_browser: 704 bytes
-resolver:        3440 bytes, with IPv6 3512
+resolver:        3448 bytes, with IPv6 3520
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
 ```
 
 - **A machine is large**, for it holds the stack's tables: make it a `static` in `main`.
-  Against the same parts put together by hand it adds 1,152 bytes and no page of memory.
+  Against the same parts put together by hand it adds 1,192 bytes and no page of memory.
 - **The other objects are large for a local variable of a coroutine**, whose frame then
   holds them. On a small chip make them where your other long-lived objects are.
 - **Where is it allocating?** For coroutine frames, from the default pool, and one buffer

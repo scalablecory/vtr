@@ -11,27 +11,11 @@
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/ipv6.hpp>
-#include <vtr/net/connect.hpp>
-#include <vtr/net/run.hpp>
 #include <vtr/net/testing/network_contract.hpp>
-#include <vtr/net_config/machine.hpp>
-#include <vtr/net_config/testing/office.hpp>
-#include <vtr/net_config/testing/office_board.hpp>
-#include <vtr/testing/testing.hpp>
 
-using namespace vtr;
-using namespace vtr::literals;
-using net::testing::manner;
+#include "machine_lab.hpp"
 
 namespace {
-
-struct office_machine {
-  net::testing::office office;
-  net::testing::office_board board{office};
-  net::machine<net::testing::pluggable_card> net;
-  explicit office_machine(const net::machine_config& config = {}, std::uint64_t seed = 1)
-      : office(seed), net(board, config) {}
-};
 
 // The contract's fixture: the machine has its address before each case.
 struct contract : office_machine {
@@ -60,98 +44,6 @@ TEST_CASE("machine: keeps the contract of a network") {
     CHECK(report.ok());
   }
 }
-
-namespace {
-
-constexpr std::uint16_t lab_port = 7001;
-const io::ipv6_endpoint lab(io::ipv4_endpoint(net::testing::addr(77), lab_port));
-
-// A lease of the first `size` bytes of `room`, as they are.
-lease got_again(std::span<std::byte> room, std::size_t size) {
-  lease made = lease::borrow(room);
-  made.commit(size);
-  return made;
-}
-
-// Answers each byte with the same one, until the guest goes, or is gone without a word.
-task<void> echo_to(net::tcp6_stream guest, io::cancel_token stop) {
-  std::array<std::byte, 64> room;
-  try {
-    while (true) {
-      const auto got = co_await guest.read(lease::borrow(room), stop);
-      if (!got.status || *got.status == 0)
-        co_return;
-      const auto sent =
-          co_await guest.write(got_again(room, *got.status), stop, io::write_option::flush);
-      if (!sent.status)
-        co_return;
-    }
-  } catch (const failure&) {
-  }
-}
-// Takes connections, as many at once as come.
-task<void> echo(net::stack& at, exec::executor& loop, io::cancel_token stop) {
-  auto door = at.tcp6_listen(lab_port);
-  while (true) {
-    auto guest = co_await door.accept(stop);
-    if (!guest)
-      co_return;
-    loop.spawn(echo_to(std::move(*guest), stop));
-  }
-}
-
-// An office with that server in it, called lab.example.
-struct office_with_lab : office_machine {
-  io::cancel_source close;
-  net::stack* lab_machine = nullptr;
-  explicit office_with_lab(const net::machine_config& config = {}, std::uint64_t seed = 1)
-      : office_machine(config, seed) {
-    office.name_server.hosts[1] = {.name = "lab.example", .address = net::testing::addr(77)};
-    lab_machine = &office.add_machine(77);
-    office.loop.spawn(echo(*lab_machine, office.loop, close.token()));
-  }
-  ~office_with_lab() { office.finish(close); }
-};
-
-using machine_type = net::machine<net::testing::pluggable_card>;
-
-// One byte there and back.
-task<bool> asks(net::machine_stream& lab_at, char what) {
-  std::array<std::byte, 1> room{std::byte(what)};
-  const auto sent = co_await lab_at.write(got_again(room, 1), {}, io::write_option::flush);
-  if (!sent.status)
-    co_return false;
-  room[0] = {};
-  const auto got = co_await lab_at.read(lease::borrow(room));
-  co_return got.status && *got.status == 1 && room[0] == std::byte(what);
-}
-
-// How a connect to `name` ends, and when.
-struct ending {
-  std::optional<net::connect_error> error;
-  double seconds = 0;
-};
-task<ending> try_name(machine_type& net, const char* name, std::uint16_t port = lab_port) {
-  const time::instant before = net.loop().now();
-  ending made;
-  try {
-    auto names = net.resolver();
-    auto stream = co_await net::connect(net, names, name, port);
-    CHECK(stream.valid());
-  } catch (const failure& failed) {
-    using enum net::connect_error;
-    for (const net::connect_error each :
-         {no_memory, no_such_name, local_name, names_silent, names_failed, nobody_answers, no_cable,
-          no_address, no_name_server})
-      if (failed.is(each))
-        made.error = each;
-    CHECK(made.error.has_value());
-  }
-  made.seconds = static_cast<double>((net.loop().now() - before).ns) / 1e9;
-  co_return made;
-}
-
-} // namespace
 
 TEST_CASE("machine: a connect before the first address waits for it") {
   office_with_lab in;
@@ -560,11 +452,7 @@ TEST_CASE("machine: with IPv4 alone, IPv6 machines are refused at once") {
 TEST_CASE("machine: with IPv6 alone it reaches IPv6 machines, and says what others need") {
   office_with_lab in;
   in.office.dhcp.now = manner::silent;
-  in.office.router6 = net::testing::office::router::prefix;
-  in.office.router_name_servers = 1;
-  const auto lab6 = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 0, 0, 0, 0x77);
-  in.office.name_server.hosts[1].address6 = lab6;
-  (void)in.lab_machine->add_ipv6_address(lab6);
+  in.with_router();
   const six_only told = net::run(in.net, [](auto& on) { return on_ipv6_alone(on); });
   CHECK(told.four.error == net::connect_error::no_address);
   CHECK(told.four.seconds > 9 && told.four.seconds < 15); // the first question may be lost

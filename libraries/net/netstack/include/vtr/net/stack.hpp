@@ -543,9 +543,8 @@ public:
   // The neighbor to send to for `dst` (itself on the link, a route's router, the gateway),
   // or any() with no route, or no address to send from.
   [[nodiscard]] io::ipv4_address next_hop(io::ipv4_address dst) const noexcept;
-  // The interface MTU (DHCP option 26): at most the device's, at least 68 (RFC 791, RFC 2132
-  // 5.1: a link may be that small; larger datagrams are fragmented to it); 0 restores the
-  // device's. Connections take the new size at once.
+  // The interface MTU (DHCP option 26): at most the device's, at least 68 (RFC 791; larger
+  // datagrams are fragmented to it); 0 restores the device's. Connections take it at once.
   void set_interface_mtu(std::uint16_t mtu) noexcept;
   [[nodiscard]] std::uint16_t interface_mtu() const noexcept { return caps_.mtu; }
   [[nodiscard]] io::mac_address mac() const noexcept { return cfg_.mac; }
@@ -555,6 +554,9 @@ public:
   void announce_ipv6() noexcept;
   // Ends all connections (`connection_aborted`), IPv6 too: for a machine that left its network.
   void end_connections() noexcept;
+  // The cable was out: asks the routers again, and forgets after `known_for` what none of them
+  // repeats, addresses too. With zero at once, and checks its own addresses again (RFC 4862 5.4).
+  void ask_routers_again(time::duration known_for) noexcept;
   // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
   [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
   [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
@@ -566,9 +568,8 @@ public:
   bool join_group(io::ipv4_address g) noexcept;
   // The path MTU to `dst` (RFC 1191): the current estimate, or the interface MTU.
   [[nodiscard]] std::uint16_t path_mtu(io::ipv4_address dst) const noexcept;
-  // Leaves a group: stops accepting it at once and reports the leave (IGMPv3's
-  // State-Change Reports; IGMPv2's Leave Group to 224.0.0.2 if ours was the last report;
-  // nothing to an IGMPv1 querier).
+  // Leaves a group: stops accepting it at once and reports the leave, as the querier's version
+  // has it (IGMPv2: only if ours was the last report; IGMPv1: not at all).
   void leave_group(io::ipv4_address g) noexcept;
   // IGMP's own counters; zeros before the first join.
   [[nodiscard]] igmp::stats igmp_stats() const noexcept {
@@ -581,10 +582,9 @@ public:
   [[nodiscard]] bool probe_conflict() const noexcept { return probe_conflict_; }
   [[nodiscard]] io::ipv4_address probing() const noexcept { return probing_; }
   // RFC 5227 2.4 ongoing defense of the configured address: the first conflicting ARP is
-  // answered by one announcement (policy b); a second within 10 s means the address is
-  // lost. The stack then resets its TCP connections, stops using the address (it is
-  // unconfigured) and calls the hook, for the configuring agent (DHCP) to start again.
-  // address_lost() turns true and stays true until the next configure().
+  // answered by one announcement (policy b); a second within 10 s means the address is lost. The
+  // stack then resets its TCP connections, unconfigures the address and calls the hook, for the
+  // configuring agent (DHCP) to start again. address_lost() is true until the next configure().
   [[nodiscard]] bool address_lost() const noexcept { return address_lost_; }
   void set_address_lost_hook(void (*fn)(void* ctx) noexcept, void* ctx) noexcept {
     lost_hook_ = fn;
