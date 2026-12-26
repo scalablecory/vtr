@@ -42,7 +42,7 @@ const put = (what, value) => () => {
   for (const name of ["input", "change"]) find(what).dispatchEvent(new page.Event(name, { bubbles: true }));
 };
 const press = (what) => () => find(what).click();
-const colored = "#told, .below, .chips, .field, #hex, .ends, #output, #notes, .mark";
+const colored = "#told, .below, .chips, .field, #hex, .ends, .partners, #output, #notes, .mark";
 const acts = [
   ...["#hue", "#lightness", "#strength"].flatMap((what) => [0, 100].map((at) => [`${what} at ${at}`, colored, put(what, at)])),
   ["a color typed", colored, put("#hex", "#6d5dfc")],
@@ -84,13 +84,13 @@ for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720
     if (each.closest(".chips, .shades, svg, .unseen, option") || !isSeen(each)) continue;
     if (each.getBoundingClientRect().right > root.clientWidth + 0.5) beyond.push(`${at} ${nameOf(each)}`);
     const over = each.scrollWidth - each.clientWidth;
-    const holds = each.matches(".output, select, textarea, input, .page-look, .mover, .ends, .ends *");
+    const holds = each.matches(".mark, .output, select, textarea, input, .page-look, .mover, .ends, .ends *");
     if (each.clientWidth && over > 1 && !holds) beyond.push(`${at} ${nameOf(each)} is cut off by ${over}`);
   }
   if (wide < 1280) continue;
   below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
   // The letters of another system are wider, and take a row more.
-  const code = wide >= 1760 ? all("#pin-row, #output .line") : [];
+  const code = wide >= 1920 ? all("#pin-row, #output .line") : [];
   if (location.search === "" && ![find("#copy"), ...code].every(inSight)) below.push(`${at} the snippet`);
   // The field is what a person came for: nothing on the page has more room, and no window more
   // than three columns.

@@ -59,7 +59,7 @@ await drawn();
 say("first", `${title()}, does not compile: ${!find("#not-yet").hidden}`);
 say("in sight together", ["#field", "#strength", lightButton, darkButton].every(inSight));
 say("no wider than the window", page.document.documentElement.scrollWidth <= page.innerWidth);
-say("the first snippet", await has("theme::from(0x6d5dfc);\n"));
+say("the first snippet", await has("theme::from(0x6d5dfc)\n    .third();\n"));
 
 // A seed, typed, moved with the keys, and dragged.
 await type("#hex", "#6d28d9");
@@ -103,7 +103,40 @@ send(find("#strength"), "Event", "change");
 await drawn();
 say("the field while the strength moves, and at rest", `${moving}, ${find("#canvas").width}`);
 
-// A second color, and a remark that is mended.
+// A third color. A link without one has two, and each choice that finds two partners brings both,
+// the ones of its dots.
+const chipNames = () => [...page.document.querySelectorAll(".chip > button:not(.off)")].map((each) => each.textContent).join(", ");
+const partners = () => [...page.document.querySelectorAll(".chip > button:not(.off) i")].slice(1).map((each) => page.getComputedStyle(each).backgroundColor).join(" ");
+const thirdParts = () => [...page.document.querySelectorAll(".view:not([hidden]) [data-roles*=third]")].filter((each) => each.checkVisibility({ visibilityProperty: true })).length;
+const hasThird = async () => `${chipNames()}; in the code: ${await has(".third(")}, in the address: ${page.location.hash.includes("third=")}, its parts: ${thirdParts()}`;
+await go("#seed=6d28d9");
+say("a link without a third", await hasThird());
+for (const which of [0, 1, 2]) {
+  await go("#seed=6d28d9&harmony=opposite");
+  await choose(`#harmony [value="${which}"]`);
+  const dots = [...find(`#harmony [value="${which}"]`).closest("label").querySelectorAll(".partners i")].map((each) => page.getComputedStyle(each).backgroundColor).join(" ");
+  say(`choice ${which}`, `${await hasThird()}, the colors of its dots: ${dots === partners()}, both others: ${new Set(dots.split(") ")).size}`);
+}
+const offThird = '[aria-label^="Take back: Third"]';
+await choose(offThird);
+say("taken away", await hasThird());
+await choose("#harmony :checked");
+say("the choice pressed again", await hasThird());
+await choose(offThird);
+await choose(".offer button");
+say("added", await hasThird());
+await choose('#harmony [value="3"]');
+say("the opposite", `${await hasThird()}, its second dot: ${isSeen('#harmony [value="3"] + .partners i:nth-child(2)')}`);
+await choose('#harmony [value="1"]');
+await choose("#chips .chip:nth-child(3) button");
+await type("#hex", "#0ea5e9");
+await choose('#harmony [value="3"]');
+say("one of the person's own", `${await hasThird()}, ${await has(".third(0x0ea5e9)")}, ${partners().endsWith("rgb(14, 165, 233)")}`);
+[...page.document.querySelectorAll(".line")].find((each) => each.textContent.includes(".third(")).querySelector("button").click();
+await drawn();
+say("taken back at its line", await hasThird());
+
+// A remark that is mended.
 await go("#seed=6d28d9");
 await choose('#harmony [value="1"]');
 say("triad", await has(".partner(theme::harmony::triad)"));
@@ -289,7 +322,7 @@ page.document.execCommand = () => false;
 await until(() => find("#copy").textContent === "Copy", "the button's own word");
 find("#copy").click();
 await until(() => find("#told").textContent.startsWith("Not copied"), "the button's other answer");
-say("a browser that does not copy", `${find("#copy").textContent}, ${find("#told").textContent} Nothing moves: ${whenCopy === corners()}`);
+say("a browser that does not copy", `${find("#copy").textContent}, ${find("#told").textContent} Nothing moves: ${whenCopy === corners()}, and in words that are seen: ${isSeen("#notice") && find("#notice").textContent}`);
 page.navigator.clipboard.writeText = clipboard;
 const harmonies = new Set();
 for (let which = 0; which < 5; ++which) {

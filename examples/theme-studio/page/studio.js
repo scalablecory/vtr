@@ -4,7 +4,6 @@
 // answers is put on the page as text.
 import { Module } from "./module.js";
 import { drawCharts, make, makePreviews } from "./preview.js";
-import { standIn } from "./third-stand-in.js";
 
 const $ = (id) => document.getElementById(id);
 const rows = (text) => text.split("\n").filter(Boolean).map((line) => line.split("\t"));
@@ -24,9 +23,9 @@ const formNames = ["light", "dark", "both"];
 const gamutNames = ["sRGB", "P3"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
-  "A close neighbor on the color circle: calm.",
+  "The neighbors on the color circle: calm.",
   "Three colors, evenly around the circle.",
-  "Next to the opposite: strong, and does not fight.",
+  "The two beside the opposite: strong, but softer.",
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
 ];
@@ -1040,7 +1039,6 @@ addEventListener("error", (event) => stop(event.error ?? event.message));
 addEventListener("unhandledrejection", (event) => stop(event.reason));
 
 module = await Module.load("./theme_studio.wasm");
-standIn(module);
 const roleNames = rows(module.ask("role_names"));
 words = new Map(roleNames);
 briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));
