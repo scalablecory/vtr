@@ -12,9 +12,18 @@ The owner (2026-12-26): "i think the DNS API we have is really nice. while looki
 usage examples, find opportunities for us to add a compositional layer that takes
 fine-grained protocol work and exposes it with a refined mondern easy to consume API. the
 underlying layers also need to look beautiful, but they may then have a different target
-consumer. it's important for each library to understand its user." Everything else in this
-record is Claude's reading. No code was written for it: the target programs are designs
-that no compiler has seen.
+consumer. it's important for each library to understand its user."
+
+They were then shown short forms of three of the designs below (2026-12-26):
+`net::run([&](auto& net) {...})`; `web::client` with `get(..., {.within = 10_s})`;
+`web::serve<lamp_api>(net, home, web::https{}, ...)`; the way down by one argument; and,
+in words, that the client throws when there is no answer at all, while a 404 is a value
+that `ok()` checks. Asked "Does this look like what you had in mind?", they said: "this
+looks great." Claude's reading: that covers the look and the direction of A, B and C and
+the throwing. They have not seen the rest.
+
+Everything else in this record is Claude's reading. No code was written for it: the target
+programs are designs that no compiler has seen.
 
 ### What makes `dns` nice
 
@@ -87,10 +96,14 @@ Nearly all of it is the same everywhere: a ring, a clock, an executor, entropy, 
   which the finished one uses through its public headers only: if it needs `detail/`, the
   layer below lacks something.
 - **7. Errors** (decision 0096). What the caller's next line decides on is a value: a
-  status, "no such name" from a lookup, a stop. What makes the result impossible is
-  thrown, as one of the kinds in `<vtr/core/failure.hpp>`, with a `what()` that a person
-  can act on. One `catch (const vtr::failure&)` is enough for a program. A call to which
-  no token was given has no "canceled" to check.
+  status, "no such name" from a lookup. What makes the result impossible is thrown, as one
+  of the kinds in `<vtr/core/failure.hpp>`, and one `catch (const vtr::failure&)` is
+  enough for a program. `what()` says which step failed and why, from the component's own
+  list: "nobody answers", "its certificate has expired". It cannot say who: an exception
+  is at most 24 bytes beside its base and holds no text (decision 0257 item 18). The
+  program knows whom it asked and prints that beside it. Being stopped is a value: a call
+  that is given a token returns a `std::optional`, empty when it was stopped, and one
+  without a token has nothing of the kind to check.
 - **8. A time limit is an option of the call** (`{.within = 5_s}`), with a default that
   ends. It covers all that the call does, the lookup and the handshake too.
 - **9. What it costs stands in its guide**, from a tested example as
@@ -106,30 +119,43 @@ Nearly all of it is the same everywhere: a ring, a clock, an executor, entropy, 
   `hal/`, under one header path for each system, chosen in CMake as `x509-system` is
   (decision 0242). `platforms/` holds only what is about a board; a join found there moves
   down.
-- **11. No layer without a user.** A finished form is built when two programs would lose
-  their set-up to it. It adds nothing to a program that does not name it: it is a header
-  or a component that nobody else includes, and its options are types, so that HTTP/2 is
-  not linked by who does not say it.
+- **11. A finished form knows something.** `system_resolver` knows the hosts file, the
+  search list and which server is dead. One that knows no more than its parts is a
+  constructor, and goes into the part. And two programs must lose their set-up to it. It
+  adds nothing to a program that does not name it: it is a header or a component that
+  nobody else includes, and its options are types, so that HTTP/2 is not linked by who
+  does not say it.
 
 ### The order
 
 By what a person who tries vtr gains. A is first because it takes most of the set-up out
-of every program with a socket, and because the others stand on it. Building goes A, D, B,
-C, since B needs D's connection.
+of every program with a socket, and because the others stand on it.
 
-| | Opportunity | User | On the lead's list |
+| | Opportunity | User |
+|---|---|---|
+| A | `net::system_network`, `net::machine`, `net::run` | everybody with a socket, with or without an OS |
+| B | `web::client`: a page or an API by its URL | a program that asks a web service |
+| C | `web::serve`: a web server in your own program | a program that wants a page or an API of its own |
+| D | `tls::connect`: a secure stream from a name | who speaks a protocol of their own, or mail, or MQTT |
+| E | `net::testing::office` with web servers in it | who tests any of these programs |
+| F | `ntp::time_keeper`: the right time, by name | a device without a clock, a logger |
+| G | names and neighbors (`mdns`) on Linux and Windows | a program that wants to be found |
+
+It is built in slices, each with something to run at its end:
+
+| Slice | What | At its end a visitor runs | Files |
 |---|---|---|---|
-| A | `net::system_network`, `net::machine`, `net::run` | everybody with a socket, with or without an OS | in part: one object for all systems is new |
-| B | `web::client`: a page or an API by its URL | a program that asks a web service | yes |
-| C | `web::serve`: a web server in your own program | a program that wants a page or an API of its own | yes |
-| D | `tls::connect`: a secure stream from a name | who speaks a protocol of their own, or mail, or MQTT | yes |
-| E | `net::testing::office` with servers in it: the test network of B, C and D | who tests any of these programs | new |
-| F | `ntp::time_keeper`: the right time, by name | a device without a clock, a logger | yes |
-| G | `vtr::any_drive`: a card of either format | who writes files on a card | yes |
-| H | `mdns` names and services on Linux and Windows | a program that wants to be found | yes |
-| I | An update that only its maker can make, written so that a power cut leaves the old one | who ships a device | new |
-| J | A device's own certificate, kept | who serves HTTPS on a local network | new |
-| K | USB devices by what they are | a board with a keyboard or a stick | yes |
+| 1 | on Linux: the network, its concept, and `web::client` for `http` and `https`, with as much of D as that needs | `trains`, and `fetch https://...`, both below | new only: net-linux, tls-connect, web-client. `uring`, `http` and `tls-stream` are called as they are |
+| 2 | the same on Windows | the same two sources | new: net-windows; `iocp` is the PC's |
+| 3 | E | `trains` against an expired certificate and a server that hangs | the PC's |
+| 4 | C over plain HTTP; then `web::https{}` with a certificate of its own | the porch lamp in a browser | new: web-server |
+| 5 | `net::machine`, `platform::pc` | the fridge, booted in QEMU | `net-config` the PC's; `platform::pc` the Linux lead's |
+| 6 | F | the door's log; from here on, HTTPS on a board | a new component; the clock moves by 12i's A2, the Linux lead's |
+| 7 | G | `coffee.local`, found from a phone | `net-config` the PC's |
+
+The Linux lead has been asked in `plan/claims.md` whether the network object is planned
+already. Slices 1 to 3 need nothing of theirs changed. The headers that lie under each
+opportunity, what is missing there, and its directory stand in its item of phase 12m.
 
 ### A. The network
 
@@ -195,27 +221,20 @@ assert(lab.requests("/fridges/3") == 60);
   `connect(endpoint, stop)`, `listen(endpoint)`, `bind(endpoint)` and `entropy()`, and it
   *names* the types that go with it (`resolver_type`, `stream_type`). Who needs a resolver
   makes one from it, so a server pays for none. Where there is one, it also has
-  `authorities()` and a wall clock; what needs them does not compile with a network that
-  has none, unless the option gives them, and says which.
+  `authorities()` and a wall clock. With a network that has none, `tls::connect` does not
+  compile without the options that give them, and says which.
+- **What it knows:** why there are no sockets (an old kernel, or `io_uring` forbidden);
+  whether this machine has IPv6, and so which sockets reach whom; that Ctrl-C ends the
+  program in order; on a machine, that the cable was out and the address has to be asked
+  for again.
 - **What `net::machine` is.** The card, its frames, the stack, DHCP and IPv6
   configuration, and the watch on the cable, as `net-config` has them. `run` starts them,
   then the program, and gives the address back at the end. A `connect` before the first
   address waits for it, within the call's own limit.
-- **Under it:** `hal/linux/uring/`, `hal/windows/iocp/`, `libraries/net/netstack/`,
-  `libraries/net/net-config/`, and `exec::run(machine, launch)` of decision 0252 item 12,
-  which `net::run` calls. **Missing:** a ring that throws when it cannot start (in 12m's
-  `uring`); streams that throw, without `legacy`; `platform::pc` (the image's `main` makes
-  its six parts by hand); the concept and its contract test, which runs one suite over all
-  three.
-- **Where:** hal/linux/net-linux and hal/windows/net-windows, both with
-  `<vtr/net/system_network.hpp>`, chosen as net-system; `net::machine` in `net-config`.
 - **Memory:** the object lies where the program puts it. A ring's memory is the kernel's
   and mapped once; the stack's tables come from pages as connections come. One frame for
   `run`, the program's own, and on a machine those of DHCP, the receive loop and the cable
   watch, as today.
-- **Size:** four items. Linux with the concept and its suite; Windows; `net::machine`;
-  `platform::pc`. **Files:** `uring`, `netstack` and the platforms are the Linux lead's;
-  `net-config` and `iocp` the PC's.
 - **Not twice:** 12i's A1 has a *host type* with sockets, listeners, entropy and DNS
   servers. This object is that part of it, and A1 adds the ready line, start and stop.
   12m's `netstack` item asks for `net::machine<card_type>`: this is it.
@@ -258,54 +277,65 @@ int main(int argc, char** argv) try {
     return std::puts("usage: trains STATION"), 1;
   net::run([&](auto& net) { return show_trains(net, argv[1]); });
 } catch (const failure& e) { // no such name, nobody answers, a certificate for another name
-  std::println(stderr, "{}", e.what());
+  std::println(stderr, "trains.example: {}", e.what());
   return 1;
 }
 ```
 
-A file larger than memory, in pieces, and a part replaced:
+`fetch URL` is the same `main` around a body larger than memory, in pieces:
 
 ```cpp
-auto film = co_await web.get("https://films.example/night.mkv");
+auto film = co_await web.get(url);
 while (const auto piece = co_await film.read()) // borrowed until the next read
   co_await file.write(*piece);
-
-dns::resolver office_names(...);                       // your own servers
-web::client web(net, office_names, {.authorities = our_company});
 ```
 
-**Without an operating system** the function is the same, over `auto& net`. An image has
-no list of authorities, so
-`web::client web(net, {.authorities = trains_authority, .clock = time})` is what compiles
-there, with `time` from F. Without it only `http://` URLs do, and HTTPS code is not
-linked.
+A part replaced, and a request that somebody may stop:
 
-- **What it does without being told:** both address families at once (RFC 8305), the
-  certificate's chain, name and dates, the connection kept for the next request to the
-  same origin, up to ten redirects. A redirect never goes from `https` to `http`, and
-  `Authorization` and cookies do not go to another origin.
+```cpp
+dns::resolver office_names(...); // your own servers
+web::client web(net, office_names, {.authorities = our_company});
+if (auto answer = co_await web.get(page, {}, stop)) // empty when `stop` came first
+  ...
+```
+
+**Without an operating system** the function takes `auto& net`, and `http://` URLs need
+nothing more. HTTPS does: an image has no list of authorities, and no time until F has
+asked for it. There it is
+
+```cpp
+ntp::time_keeper time(net, {.servers = {"ntp.example"}});
+web::client web(net, {.authorities = trains_authority, .clock = time});
+```
+
+and a request waits for the first good time, within its limit. Without the two options an
+`https` URL throws and says which is missing, and no TLS code is linked.
+
+- **Why it throws where a lookup gives a value.** A lookup asks whether a name exists, and
+  "no" is an answer. A request asks for content; without it the next line has nothing to
+  work on.
+- **What it knows:** both address families, tried at once (RFC 8305); the certificate's
+  chain, name and dates, and that a clock from 1970 is the reason when all of them are
+  "not yet valid"; that a kept connection may have been closed by the server meanwhile,
+  and a GET may then be sent again but a POST may not; up to ten redirects, never from
+  `https` to `http`, and that `Authorization` does not go to another origin.
+- **What bounds it.** `.within` (30 s unless told) covers everything until the head is
+  there. After it, a server that is silent for 30 s ends the `read()`; the whole of a
+  streamed body has no limit, for it may be a film. `text()` has both a size and the
+  `.within` of the request again, for all of it.
 - **What an answer is:** `status()`, `ok()` for 200 to 299, `reason()`, `field(name)`,
   `text(limit)` (1 MiB unless told; more is thrown, not cut), `read()`. A `text()` on an
   answer that is about to go does not compile, since the view would outlive it. An answer
   that is not read to its end closes its connection.
-- **Under it:** `<vtr/http/client.hpp>`, `<vtr/dns/connect.hpp>`,
-  `<vtr/tls_stream/stream.hpp>`, `x509::system_anchors()` in
-  `<vtr/x509/system_anchors.hpp>`, `uri`. **Missing:** A and D; the pool of open
-  connections; redirects (their rules can be `uri`'s, with no I/O, and be fuzzed); later
-  HTTP/2 when both sides offer it, which asks `http2` for bodies in pieces (12m has that).
-- **Where:** libraries/net/web-client, `<vtr/web_client/client.hpp>`, namespace
-  `vtr::web`.
 - **Memory:** the client holds a resolver (3,120 bytes, or a little over 5 KB with the
   system's files) and, from the first `https` on, the authorities: the system's whole list
-  on Linux and Windows, the ones that the program names on a board. A kept connection
-  holds its TLS buffers, 70,415 bytes as `tls-stream` is today; that must fall to the
-  state alone while it is idle, and is `tls-stream`'s part of the work. Frames: a `get`
-  waits in one of its own above `connect`'s (5,184 to 5,632 bytes) and then the
-  handshake's; after the head has come, an answer holds none. No numbers of its own before
-  it is built.
-- **Size:** three items: plain and secure requests with limits; kept connections and
-  redirects; HTTP/2. **Files:** new ones; `http`, `tls-stream` and `web` are the Linux
-  lead's, `dns` and `uri` the PC's.
+  on Linux and Windows, the ones that the program names on a board. A TLS connection holds
+  70,415 bytes of buffers in `tls-stream` today, too much for one that is idle (item 9).
+  So the first version closes an HTTPS connection after its answer and keeps only plain
+  ones, and its guide says what a second handshake costs; it keeps both once an idle
+  `tls-stream` can give its buffers back. Frames: a `get` waits in one of its own above
+  `connect`'s (5,184 to 5,632 bytes) and then the handshake's; an answer between two reads
+  holds none. No numbers of its own before it is built.
 - **Not twice:** this is `web::client` of 12i's B2, which replaces the fetcher, and
   `http::fetch(url)` of 12m's `http` item, which `http` cannot have (it may know no TCP or
   TLS). B2 keeps the binding to a handler.
@@ -353,29 +383,338 @@ that run have had their answer. The next wishes are each a word:
 
 ```cpp
 web::serve<lamp_api>(net, home, web::port{80}, web::from_everywhere{});
+web::serve<lamp_api>(net, home, web::limits{.requests = 1000, .header_bytes = 16384});
 web::serve<lamp_api>(net, home, web::https{}, web::h2{}, web::h3{}); // its own certificate
-web::serve<lamp_api>(net, home, web::https{.credentials = shop}, stop);
+web::serve<lamp_api>(net, home, web::https{.credentials = web::kept_in("house.key")}, stop);
 exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
 ```
 
 **Without an operating system** the same call stands in `net::run(net, ...)`, with
 `net::machine`. There it listens for everybody, since nobody else is on the machine.
 
-- **The options are those of `web::run`**, the same types: what is not named is not
-  linked. `web::run` stays the short form for a whole program on a board of this tree.
-- **It listens on this machine only** until told otherwise, on port 8080, and says at
-  which address. A taken port is thrown.
-- **Under it:** `<vtr/web/router.hpp>`, `<vtr/http/server.hpp>`, `<vtr/http2/server.hpp>`,
-  `<vtr/http3/server.hpp>`, and in `platforms/web-host/` the HTTPS, HTTP/2 and HTTP/3
-  parts, the certificate made at start, `Alt-Svc`. **Missing:** those parts outside the
-  platform, over A's network; a default for every pool, limit and counter.
-- **Where:** libraries/net/web-server, `<vtr/web_server/serve.hpp>`, namespace `vtr::web`.
+- **The options are those of `web::run`**: what is not named is not linked. `web::run`
+  stays the short form for a whole program on a board of this tree.
+- **What it knows:** that only this machine should reach it until told otherwise (port
+  8080; a taken port is thrown); how to end, the listener first and the open requests with
+  their answers; that a process without a free descriptor waits instead of spinning; with
+  HTTPS, which names and addresses its own certificate must have, and that it has to be
+  new when they change, under the same key; that HTTP/3 has to be announced to a browser.
+- **Limits** are the owner's knobs (`INTENT.md`, "Limits"): the receive buffer, the size
+  of the headers, the number of connections and of concurrent requests, soft and hard. All
+  are set at run time. Connections and requests have none unless told, so the default of
+  32 connections in `platforms/web-host` does not come along. The header size keeps
+  `http`'s 8,192 bytes, which the guide names; whether that should be "none" is a question
+  to the `http` item. Waiting times (a silent client) are no limits of that kind, and have
+  `http`'s defaults.
+- **`kept_in`** keeps the key and the certificate in a file, or in flash through
+  `kept::value`. Today `web::https{}` makes a new key at each start, so a browser that was
+  told to trust a device asks again after every restart.
 - **Memory:** a buffer for a request and one for its answer while it runs, from pages; an
   idle connection holds what `http`'s server holds today. One frame for `serve` and one
   tree for each connection. Numbers with the first version.
-- **Size:** two items: `serve` with HTTP/1.1 and the port (new files only); then the
-  secure parts out of web-host, which is 12i's A1 and waits for M5 as it does. **Files:**
-  the Linux lead's.
+- **In three steps.** `serve` over plain HTTP. Then HTTPS with HTTP/1.1, over
+  `tls-stream` and `own_certificate`, as `examples/https` joins them: it needs nothing
+  from web-host, so it waits for nobody. Then HTTP/2, HTTP/3 and the certificate that
+  follows the addresses: these exist once, in web-host, and a second copy would have to be
+  tested twice, so they come out of it with 12i's A1, which waits for M5.
 - **Not twice:** 12m's `web` item asks for `web::serve<site>(state, at)` and `web-json`'s
   for `web::run` outside the tree. Both are this. `http::serve(listener, handler)` of the
   `http` item stays: it is the joined layer, for a handler that is no table of routes.
+
+### D. A secure stream from a name
+
+**User:** who speaks a protocol for which vtr has no library, to a server with a name.
+**Today:** `libraries/security/tls-stream/examples/tls_first.cpp`: 65 lines before the
+first byte, to an address, and three steps to end it.
+
+```cpp
+// What does the mail server say? IMAP over TLS.
+task<void> greet(net::system_network& net) {
+  auto mail = co_await tls::connect(net, "imap.example", 993, {.within = 10_s});
+  const auto hello = co_await io::read_line(mail);
+  std::println("{}", hello.value_or("it hung up"));
+
+  co_await io::write_text(mail, "a1 LOGOUT\r\n");
+  while (const auto line = co_await io::read_line(mail))
+    std::println("{}", *line);
+  co_await mail.finish();
+}
+
+int main() try {
+  net::run(greet);
+} catch (const failure& e) { // no such name, nobody answers, or it is somebody else
+  std::println(stderr, "imap.example: {}", e.what());
+  return 1;
+}
+```
+
+Without an operating system the options are B's: `{.authorities = ours, .clock = time}`.
+
+- **What it knows:** whom this system trusts; that the name must be in the certificate and
+  in the first message; that a connection cut without a goodbye is a cut-off answer and
+  not an end; how to say goodbye and hear the other's.
+- **The way down:** `tls::over(stream, "imap.example", options)` for a connection that is
+  open already (STARTTLS, a proxy), then `tls-stream` with every buffer the caller's.
+- **Memory:** one block from pages with today's 70,415 bytes. Frames only while a call
+  waits.
+
+### E. The test network with servers in it
+
+**User:** who has written one of these programs and wants to see it fail at their desk.
+**Today:** the examples of `dns`, `dhcp` and `ntp` bring an office each (23, 107 and 28
+lines). `net::testing::office` has addresses, names and neighbors, and nobody in it
+answers a web request.
+
+```cpp
+int main() {
+  net::testing::office office;
+  auto& trains = office.add_web_server("trains.example", net::testing::https);
+  trains.answer("/next?from=Utrecht", R"([{"to": "Leiden", "minutes": 4}])");
+  const auto ask = [](auto& net) { return show_trains(net, "Utrecht"); };
+
+  office.run(ask);              //   4 min  Leiden
+  trains.certificate_expired(); // a Sunday morning
+  office.expect_failure(ask, web::error::certificate_expired);
+  trains.hang_after(10);        // ten bytes of the answer, then nothing
+  office.expect_failure(ask, web::error::timed_out);
+}
+```
+
+- **What it knows:** the bad days that real servers have, and an authority that the
+  office's network trusts and nobody else.
+- **Memory:** a test's only. The web server is no part of `net-config-testing`, so that a
+  test of DHCP links no TLS.
+- **Not twice:** 12i's B2 tests a server's own routes; this is for a client.
+
+### F. The right time, by name
+
+**User:** a device without a clock, and a program whose times others compare.
+**Today:** `libraries/net/ntp/examples/ntp_first.cpp`, 63 lines and an address;
+`libraries/net/ntp/examples/ntp_keep.cpp` steers a clock with a class and a callback of
+its own. The join exists in `platforms/web-host/`, for its hosts alone.
+
+```cpp
+// The door of a laboratory, by a logger that knows when it does not know the time.
+template <net::network Network>
+task<void> log_door(Network& net, door& front) {
+  ntp::time_keeper time(net, {.servers = {"time.lab.example", "ntp.example"}});
+  co_await exec::when_any(time.run(), watch(front, time));
+}
+
+task<void> watch(door& front, const auto& time) {
+  while (co_await front.moved()) {
+    const ntp::reading now = time.now(); // costs no packet
+    if (now.known())
+      std::println("{} +/- {}  door", now.utc(), time::text(now.error()));
+    else
+      std::println("{} after the start  door", time::text(now.since_start()));
+  }
+}
+
+// And once, no more: how wrong is this computer's clock?
+std::println("{:+.3f} s", (co_await ntp::ask(net, "ntp.example")).offset.seconds_double());
+```
+
+- **What it knows:** which of its servers lies; that a pool's name gives other servers
+  when one goes; how the error grows while nobody answers; leap seconds.
+- **It names no server by default:** the operators of `pool.ntp.org` forbid their name as
+  an application's default. The guide says so.
+- **Memory:** the full client with up to eight sources, and a resolver; one frame and no
+  buffer between two polls.
+- **Not twice:** this object is A1's "one NTP part for both native hosts", and what 12m's
+  `ntp` item asks for by name and as `disciplined_clock`.
+
+### G. A name and the neighbors, on Linux and Windows too
+
+**User:** a program that wants to be found as `coffee.local`, or to find a printer.
+**Today:** an image has it finished
+(`libraries/net/net-config/examples/coffee_and_neighbors.cpp`). For Linux there is only
+`web::mdns`, with the whole web host around it.
+
+```cpp
+constexpr mdns::service page{.instance = "Coffee machine", .type = "_http._tcp", .port = 80};
+
+template <net::network Network>
+task<void> be_found(Network& net) {
+  net::machine_name name(net, {.hostname = "coffee"}, page);
+  net::service_browser printers(name, "_ipp._tcp");
+  co_await exec::when_any(name.run(), printers.run(), show(printers));
+}
+
+task<void> show(net::service_browser& printers) {
+  while (const auto news = co_await printers.next())
+    std::println("{}: {}, {}", describe(news->what), news->name, io::text(news->address));
+}
+```
+
+- **What it knows:** that the name may be taken, and which one it got instead; that it
+  must speak again when the cable or the wireless network comes back; that the system has
+  a responder of its own on the same port.
+- **Memory:** what the two objects have today.
+- **Not twice:** decision 0248 made both objects, and its calls stay. A1's mDNS part over
+  a host's sockets is the same work.
+
+### Found, and left where it is
+
+- **A card of either format** (`vtr::any_drive`) is one library's next step, not protocol
+  work. The `drive` item in 12m has its program; decision 0245 its design.
+- **USB devices by what they are:** `usb::keyboards`, `usb::stick` and `usb::sockets` are
+  finished forms since decision 0246. What is left is in 12m's `usb` and `raspberry-pi`.
+- **An update that only its maker can make**, and that a power cut cannot break. Two
+  examples have the halves (`libraries/security/crypto/examples/crypto_update.cpp`,
+  `libraries/storage/spi-nor/examples/spi_nor_update.cpp`). It would deserve a layer, and
+  is planned: phase 12b's signed images and A/B slots, and 13e's U4. They should be one
+  library.
+
+### The layers under A to D must be beautiful for their own users
+
+They are not yet, and a finished layer on top does not mend them. Each has its list in
+12m; this is what stands most in the way of its own user, and what would change it.
+
+| Layer | Its user | Still ugly for them | The change |
+|---|---|---|---|
+| `uring`, `iocp` | who writes a fast server or a backend | `ring.init()` gives a value that every program checks and words itself; the names that say `legacy` are the ones everybody uses | the constructor throws why; streams that throw, so that `legacy` goes (13j's E9) |
+| `netstack` | who gives a new card its stack | an empty pool turns `append` into a panic; what a lease holds is read through a cast; `table_bytes` wants the protocols again | `try_append`, `text()`, `table_bytes(limits)` |
+| `net-config` | who builds a machine | shippable today; the IPv4 address comes without an event, so it looks each second | the event in `netstack` |
+| `dns` | who brings the sockets | a stream source with its type written twice; a limit of three lines; a lookup that outlives its resolver is found by a pool's assertion | `connect(host, port, 10_s)`; the resolver's own assertion |
+| `http` client | who has a stream | a time-out that reads `canceled`; the caller makes the arena for the head | `timed_out`; a client that keeps the head |
+| `http` server | who writes a handler | ten arguments; a handler over types that have no names | `http::serve(listener, handler)`; `http::body_reader&`, `http::response_writer&` |
+| `tls-stream` | who counts the bytes of each connection | four arrays declared by hand, 70,415 bytes also when idle; an end in three steps, where forgetting one closes | `stream_buffers::storage<>` that lends its memory while a record is there; one `finish()` |
+| `tls` | who has a transport of their own | a key is 32 raw bytes, not the file that everybody has | `tls::read_key_pem` |
+| `web` | who writes the functions | a page's text is measured with `strlen` and written with `snprintf`; a change is found by looking ten times a second | `web::text(arena, "{}", ...)`; an event that wakes its listeners |
+
+### The grade of phase 12l
+
+- **12. A guide is graded for the user it names.** 12l's five points stay. "A newcomer"
+  in the first one is the newcomer of that layer: for a protocol core, somebody who has
+  read its RFC and brings I/O of their own.
+- **13. Naming an expert excuses the length of a program, and nothing else.** An expert's
+  program is shippable when
+  - every line in it is a decision of theirs: which transport, how much memory, which
+    limit. A line that is the same in two examples is the library's to write;
+  - sizes come from a name or a function of the limits, never from a number to copy;
+  - it has no cast, no `legacy`, no template argument that the compiler could find;
+  - every outcome has a text, and says which rule was broken;
+  - what is wrong does not compile, or panics with the name of the mistake, never with
+    that of somebody's pool;
+  - its loop, from bytes in to bytes out, fits on one page, and a public model tests it.
+- **14. No grade changes by this record.** Of the layers in the table above only
+  `net-config` is shippable, and the others stay "informed demo" until their lists are
+  done. A guide also has to say in its first paragraphs where most readers should go;
+  until there is such a place, a newcomer's long program stays a friction.
+
+### Where no layer is wanted
+
+- **Codecs and arithmetic:** `ip`, `udp`, `tcp`, `ethernet`, `qpack`, `field-coding`,
+  `phy`, `timebase`, `servo`, `estimation`. Their user is a stack, a tool or a test.
+- **`tls` and `quic` without I/O.** A finished QUIC client for a protocol of one's own
+  waits for a program that has one.
+- **`crypto`'s primitives.** A layer would hide what is signed, where such programs go
+  wrong. `seal_file` is wished for in its 12m item.
+- **`rio`, `ioring`, `sdio`, `partition`, `flash`, `spi-nor`, `pci`, `block`:** for who
+  writes the layer above.
+- **One loop object** in place of ring, clock and executor exists:
+  `exec::run(ring, launch)` (decision 0252 item 12). The examples have to take it.
+
+### Outside vtr
+
+From their documentation, read on 2026-12-26.
+
+| | They | Ours |
+|---|---|---|
+| B | [reqwest](https://docs.rs/reqwest/latest/reqwest/): `reqwest::get(url).await?.text().await?`, ten redirects, a client keeps connections | as short; also without an OS, and against bad servers in a test. At first without HTTP/2, proxies, cookies and compression |
+| C | [Deno.serve](https://docs.deno.com/api/deno/~/Deno.serve): one call with a function, on 0.0.0.0:8000 | routes that the compiler checks; nobody else reaches it until told. Theirs is shorter for one function |
+| D | [Go's `tls.Dial`](https://pkg.go.dev/crypto/tls): the system's authorities, one limit for connecting and the handshake; [asyncio](https://docs.python.org/3/library/asyncio-stream.html)'s `open_connection(host, 443, ssl=True)` | as short, with a limit without asking. TLS 1.3 only, no client certificates |
+| A | embassy-net's [example](https://github.com/embassy-rs/embassy/blob/main/examples/rp/src/bin/ethernet_w5500_tcp_server.rs): two tasks, storage, a seed and a wait, some forty lines of `main` before it listens | three lines, and the same function on Linux. Theirs runs on many more chips |
+| F | [beevik/ntp](https://pkg.go.dev/github.com/beevik/ntp): `ntp.Time(name)`; with an error it returns the uncorrected local time | a kept clock that says how good it is. For one question theirs is as short. The pool's [rule](https://www.ntppool.org/en/vendors.html) on defaults |
+
+### The libraries that were read
+
+*P* protocol without I/O, *J* joined to I/O, *F* finished. "Wrong user": the guide's first
+program is for somebody other than its reader. "Two": it serves two at once.
+
+| Library | Layer | Its user | Its guide |
+|---|---|---|---|
+| `dns` | P, J | who brings servers and sockets | wrong user: most readers want `system_resolver` |
+| `dns-linux`, `dns-windows` | F | who needs an address for a name | good |
+| `net-config`, `net-config-testing` | F | who builds, or tests, a machine without an OS | good |
+| `dhcp`, `dhcp6`, `linklocal` | J | who has a stack that is not `netstack` | good: sends others to `net-config` |
+| `mdns` | P, J | who brings the sockets | good, but has nothing for a program on Linux or Windows (G) |
+| `ethernet`, `ip`, `udp`, `tcp`, `phy` | P | who writes a stack, a tunnel, a driver | good |
+| `netstack` | J | who gives a card its stack | two: also who writes a board's program (A) |
+| `uri` | P | who takes a link from a stranger | good |
+| `field-coding`, `qpack` | P | who writes HTTP/2 or HTTP/3 | good |
+| `http` | P, J | who has a stream and bodies larger than memory | two: also who only wants a server or a page (B, C) |
+| `http2`, `http3` | P, J | who builds a server from its parts | wrong user: they speak to a page's author, who wants `web::h2{}` |
+| `quic` | P, J | who designs a protocol on QUIC | two: the state machine's user and the driver's |
+| `web`, `web-json` | P | who writes the functions behind URLs | wrong user in `main`: some thirty lines of server (C) |
+| `ntp` | P, J | who steers a clock or serves time | two: also who asks once (F) |
+| `tls` | P | who has a transport of their own | good |
+| `tls-stream` | J | who has a stream and counts bytes | wrong user: its first program wants D |
+| `x509`, `x509-crypto` | P | who checks or makes certificates | good |
+| `x509-linux`, `x509-windows`, `random-linux`, `random-windows` | F | who needs the system's authorities, or a secret | good |
+| `crypto` | P | who knows what has to be signed | good |
+| `async-io`, `executor`, `simulation` | J | who writes a protocol once, waits for many things, tests bad luck | good |
+| `uring`, `iocp` | J | who writes a fast server or a backend | two: also everybody who wants a socket (A) |
+| `rio`, `ioring`, `iphelper` | J | who needs that one thing of Windows | good |
+| `json` | P | who reads what others wrote | good |
+| `block`, `flash`, `partition`, `spi-nor`, `sdio` | P, J | who writes the storage layer above | good |
+| `sd`, `nvme`, `sdhci`, `xhci`, `dwc2` | J | who starts that device on a machine | good |
+| `fat`, `exfat` | J, F | who keeps files that a PC opens | two: the volume's user and the drive's |
+| `drive`, `kept` | F | who writes on whichever card comes; who keeps one value | good |
+| `usb` | J, F | a board with a keyboard or a stick | two: its first program enumerates by hand |
+| `raspberry-pi` | F | who starts a Pi 3 without Linux | good |
+| `virtio`, `e1000`, `cadence`, `lan95xx`, `hyperv` | J | who gives a stack its card | two in `virtio`: its network example is A's work |
+| `clocksim`, `robust`, `servo`, `stability` and their like | P | who builds or judges a clock | good |
+| `gpsdo`, `nmea` | F | who has a GPS receiver and needs the time | good |
+| `platforms/web-host` | F | an application of this tree | joins in the wrong place (C, F, G) |
+
+### Conflicts
+
+- **12i** comes after M5, and its hosts stay untouched until then. A is the network part
+  of A1's host type, B is B2's client, C's last item is A1's HTTPS part, F is A2 and A1's
+  NTP part. Proposed to the Linux lead: 12i keeps these items, and builds them as
+  components under `libraries/`, which the hosts then use.
+- **`web::fetcher`** gives no name, no connection and no answer in time as values, by 0096
+  item 4.2. B throws them, by 4.6: a request that gave up did not do what it promised. A
+  handler that answers 502 or 504 catches `connection_failure`.
+- **0096 item 12** wants one signature for an operation. A call with a token returns a
+  `std::optional` and the one without does not (item 7). Decision 0252 item 4 has the
+  empty `optional` for a "no"; that a call which cannot be stopped does not have it is
+  new, and to be added to 0096 with the first slice.
+- **0252, 0245, 0246, 0248** stand. `net::run` is 0252's `exec::run` with a network.
+- **Phase 11e** has pooled connections across versions, with shards for each core. It
+  replaces what is behind B's calls when it comes.
+
+## Alternatives
+
+- **Better examples, no new layer.** The set-up is the same in all of them, and a program
+  would still copy it.
+- **The finished forms inside the protocol libraries** (`http::fetch`). Then `http` needs
+  TLS and TCP, and an image that serves one page links a client.
+- **One framework for everything**, 12i's `vtr::app` alone. A tool of thirty lines that
+  asks one question has no settings, services or log.
+- **A network behind virtual calls**, so that nothing is a template. A call through a
+  pointer for each read; refused by pay-for-use.
+- **A network that nobody names** (`web::get(url)`). One line shorter, and hidden global
+  state that a test cannot replace and an image does not have.
+- **An exception that names the host**, in a fixed room or as a kind of its own with
+  fields. A host name has up to 253 bytes. It would not fit the slot that an image has for
+  an exception when no memory is left, and a ninth kind would be one more to catch.
+
+## Consequences
+
+The programs above lose most of their set-up, and one function runs on Linux, Windows, a
+board and in a test. Five or six small components are new, none in a protocol's way. The
+guides marked "wrong user" or "two" get another first program or another first paragraph.
+What would make us revisit: `net::network` needing more than a dozen names, or a finished
+form that has to reach into `detail/`.
+
+## Evidence
+
+- The guides and examples at `6d44ebfb7`, read on 2026-12-26. Lines were counted by a
+  script, without blank lines, comments and `#` lines, up to the call that starts the
+  program's own work.
+- Bytes come from the guides of `dns`, `dns-linux` and `tls-stream`. Nothing was measured
+  or compiled for this record.
+- The pages linked under "Outside vtr".
