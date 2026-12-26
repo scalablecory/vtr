@@ -128,6 +128,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1109,6 +1110,115 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
         state, label, ' started at %s' % start if start else '')
 
 
+# The boot's steps (host_log.hpp's log::cat::boot records, with the zoned display), in the
+# order they happen; each an aside, so on /log and the display and never on the console. The
+# clock's comes with the first NTP adjustment, after the others.
+BOOT_STEPS = (r'platform ready, \d+ MiB of memory in \d+ regions', r'NIC up, link up',
+              r'listening: HTTP on port 80(, HTTPS on 443)?', r'address %(addr)s')
+BOOT_CLOCK = r'clock synchronized by NTP, stratum \d+'
+BOOT_CLOCK_LABEL = re.compile(BOOT_CLOCK)
+BOOT_LINE = re.compile(r'^(\S+) I boot (.*)$')
+# How long BootWatch reads /log for the clock's step.
+BOOT_WATCH_S = 60
+
+
+def check_boot_screen(st, serial, ppm, addr):
+    """Right after the lease, the Web zone's BOOT rows are the boot's steps (BOOT_STEPS, and
+    the clock's when it came already) in order, each a one-shot event, their starts in order;
+    a zone too short for all shows the newest of them. Why not, or None."""
+    width, height, rgb = st.read_ppm(ppm)
+    shape = st.zoned_shape(serial)
+    zones = st.read_zones(rgb, width, height, shape[3], shape[4])
+    print('hello_qemu: the first screen\'s zones:\n%s'
+          % st.zones_text(zones, ['Web', 'Network', 'Time']))
+    rows = [row for row in zones[0] if row and row['category'] == 'BOOT']
+    wanted = [re.compile(step % {'addr': re.escape(addr)}) for step in BOOT_STEPS]
+    if rows and BOOT_CLOCK_LABEL.match(rows[-1]['label']):  # NTP was that quick
+        wanted.append(BOOT_CLOCK_LABEL)
+    if all(zones[0]) and 2 <= len(rows) < len(wanted):
+        # A zone with no empty row (800x600's Web zone holds 5) shows the newest steps.
+        wanted = wanted[len(wanted) - len(rows):]
+    if len(rows) != len(wanted) or any(row['state'] != 'event' or not want.match(row['label'])
+                                       for row, want in zip(rows, wanted)):
+        return 'the Web zone\'s BOOT rows are %r, not the boot\'s steps %r' % (
+            [(row['state'], row['label']) for row in rows], BOOT_STEPS)
+    starts = [start_key(row['start']) for row in rows]
+    if all(not row['start'] for row in rows):  # a display too narrow for the start column
+        return None
+    if None in starts or starts != sorted(starts):
+        return 'the BOOT rows\' starts %r are not in order' % [row['start'] for row in rows]
+    return None
+
+
+class BootWatch(threading.Thread):
+    """GET /log from the lease on, its boot lines (BOOT_LINE: (time, message)) kept, until the
+    clock's (BOOT_CLOCK) or BOOT_WATCH_S; `failure` says why the stream could not be read."""
+
+    def __init__(self, addr):
+        super().__init__(daemon=True)
+        self.addr, self.lines, self.failure = addr, [], None
+
+    def run(self):
+        c = http.client.HTTPConnection(self.addr, 80, timeout=20)
+        deadline = time.monotonic() + BOOT_WATCH_S
+        try:
+            c.request('GET', '/log', headers={'Host': 'vtr.local',
+                                              'Accept': 'text/event-stream'})
+            r = c.getresponse()
+            if r.status != 200:
+                self.failure = 'GET /log: %r' % r.status
+                return
+            while time.monotonic() < deadline:
+                line = r.readline()
+                if not line:
+                    self.failure = 'GET /log ended'
+                    return
+                text = hello_lab.SGR.sub('', line.decode('utf-8', 'replace')).rstrip('\r\n')
+                found = BOOT_LINE.match(text[5:]) if text.startswith('data:') else None
+                if found:
+                    self.lines.append(found.groups())
+                    if re.fullmatch(BOOT_CLOCK, found.group(2)):
+                        return
+        except (OSError, http.client.HTTPException) as e:
+            self.failure = 'GET /log: %s' % e
+        finally:
+            c.close()
+
+
+def check_boot_log(watch, addr, out):
+    """What BootWatch read: the boot's steps then the clock's, once each, in order, their
+    times in order; and none on the console. Why not, or None."""
+    watch.join(BOOT_WATCH_S + 30)
+    if watch.is_alive() or watch.failure:
+        return watch.failure or 'GET /log still read after %d s' % BOOT_WATCH_S
+    wanted = [step % {'addr': re.escape(addr)} for step in BOOT_STEPS] + [BOOT_CLOCK]
+    if len(watch.lines) != len(wanted) or any(
+            not re.fullmatch(want, message) for (_, message), want in zip(watch.lines, wanted)):
+        return '/log\'s boot lines are %r, not the steps %r' % (watch.lines, wanted)
+    keys = [start_key(at) for at, _ in watch.lines]
+    if None in keys or keys != sorted(keys):
+        return '/log\'s boot lines\' times %r are not in order' % [at for at, _ in watch.lines]
+    # The steps before the logger carry the instants the console printed for them: the
+    # platform's "boot:" total, the NIC's line (each in ms since power-on, the NIC's read
+    # just before its line was printed, the record's just after).
+    console = hello_lab.plain(out)
+    total = re.search(r'^boot: .*, total (\d+\.\d{3}) ms$', console, re.M)
+    nic = re.search(r'^virtio-net .* at (\d+) ms since power-on$', console, re.M)
+    if not total or not nic:
+        return 'the console has no boot timing or NIC line to compare /log\'s boot lines with'
+    for key, printed, slack, what in ((keys[0], float(total.group(1)) / 1000, 0.002, 'ready'),
+                                      (keys[1], int(nic.group(1)) / 1000, 0.01, 'NIC')):
+        if key[0] != 0 or not -0.001 <= key[1] - printed <= slack:  # each cut to ms
+            return 'the %s boot line at %r, the console\'s at %.3f s' % (
+                what, watch.lines[0 if what == 'ready' else 1][0], printed)
+    shown = re.search(r' I boot ', hello_lab.plain(out))
+    if shown:
+        return 'the console printed a boot step: %r' % hello_lab.plain(out)[
+            shown.start() - 20:shown.end() + 40]
+    say('/log carries the boot\'s steps: %r' % watch.lines)
+    return None
+
+
 # The tag a page adds to its requests (dashboard.html's `you`), as the display finds it.
 VISITOR = 'q3t0z7a'
 STREAM_LABEL = r' GET /log\?you=%s HTTP/1\.1$' % VISITOR
@@ -1119,9 +1229,12 @@ def check_visitor(st, serial, ppm):
     visitor's ("you"), and the GET /metrics from the same address without the tag is not.
     Why not, or None."""
     anything = re.compile(r'.*')
+    # Its version, or what is left of it where the label column is short (800x600 cuts the
+    # tagged label to "HTTP…").
+    version = r' (HTTP/1\.1|\S*\u2026)$'
     for label, yours in ((STREAM_LABEL, True),
-                         (r' GET /metrics\?you=%s HTTP/1\.1$' % VISITOR, True),
-                         (r' GET /metrics HTTP/1\.1$', False)):
+                         (r' GET /metrics\?you=%s' % VISITOR + version, True),
+                         (r' GET /metrics' + version, False)):
         state = 'live' if label == STREAM_LABEL else 'done'
         row = zoned_row(st, serial, ppm, anything, label, state)
         if isinstance(row, str):
@@ -1408,6 +1521,7 @@ class Run:
         self.ready = None
         self.addr = None
         self.schemes = [None]  # what get() takes: plain HTTP, then HTTPS's context
+        self.boot_watch = None  # with a zoned display, /log's boot lines from the lease on
 
     def console(self):
         return hello_lab.output(self.out)
@@ -1488,8 +1602,20 @@ class Run:
                                      tempfile.mkdtemp(dir=self.lab.tmp)))
 
     def check_routes(self):
-        """Step 1 without /fail: the image found, its names, its certificate, its routes."""
+        """Step 1 without /fail: the image found, its names, its certificate, its routes;
+        with a zoned display, first the boot's steps on its first screen and /log's watch."""
         self.find()
+        st = qemu_run.screen_text_module()
+        if self.args.display and st.zoned_shape(self.console()):
+            self.boot_watch = BootWatch(self.addr)
+            self.boot_watch.start()
+            ppm = os.path.join(self.lab.tmp, 'first.ppm')
+            serial = qemu_run.screendump_when_quiet(
+                lambda: hello_lab.output(self.out),
+                lambda: hello_lab.monitor(self.lab.tmp, 'screendump ' + ppm))
+            if serial is None:
+                raise RuntimeError('the console never went quiet for the first screendump')
+            must(check_boot_screen(st, serial, ppm, self.addr))
         if self.args.mdns:
             must(check_dns_sd(self.addr, self.args.mdns, self.args.https))
         if self.args.https:
@@ -1565,6 +1691,8 @@ def scenario_whole(run):
         must(check_time(run.addr, scheme, run.source, run.has_rtc()) or
              check_dashboard(run.addr, scheme))
     say('the clock set %.1f s after the routes' % (time.monotonic() - synced))
+    if run.boot_watch:
+        must(check_boot_log(run.boot_watch, run.addr, run.out))
     # Seconds after the routes' burst: the console has sent its warning by now if there was
     # one.
     must(check_ring_kept(run.out, 'the routes, /fail and the clock\'s requests'))

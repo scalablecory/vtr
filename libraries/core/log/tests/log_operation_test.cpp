@@ -454,6 +454,33 @@ TEST_CASE("log: an aside is a progress record the console prints only when asked
   CHECK(plain.prints(f.sink()[2]));
 }
 
+TEST_CASE("log: an aside event carries the instant it is given, in its ring's push order, "
+          "and the console prints it only when asked for asides") {
+  fixture f;
+  f.clock.at = time::instant{5'000'000'000};
+  f.lg.info<log::cat::app, "now">();
+  // A step taken at 1.205 s that the logger hears of at 5 s.
+  f.lg.aside_at<log::level::info, log::cat::boot, "memory {mib} MiB">(time::instant{1'205'000'000},
+                                                                      208);
+  f.lg.drain_some(10);
+  REQUIRE(f.sink().size() == 2);
+  CHECK_EQ(f.sink()[0].at.ns, 5'000'000'000);
+  const log::record& step = f.sink()[1];
+  CHECK_EQ(step.at.ns, 1'205'000'000);
+  CHECK(step.kind() == log::kind::event);
+  CHECK(step.where->aside);
+  CHECK(!step.where->quiet);
+  CHECK(!f.sink()[0].where->aside);
+  CHECK_EQ(step.cat().text(), "boot");
+  CHECK_EQ(message(step), "memory 208 MiB");
+  CHECK_EQ(console_line(step), "");
+  std::string fed;
+  int writes = 0;
+  log::console_sink<string_out> feed(string_out{&fed, &writes}, {.asides = true});
+  feed.write(step);
+  CHECK_EQ(fed, "+1.205 I boot memory 208 MiB\n");
+}
+
 TEST_CASE("log: the console colours an operation's mark by its kind") {
   fixture f;
   auto op = f.lg.start<log::cat::app, "x">();

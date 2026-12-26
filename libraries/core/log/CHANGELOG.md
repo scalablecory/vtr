@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `logger::aside_at`, an event that is an aside, stamped with the instant given
+  rather than now, for a step taken before the logger could record it; and the category
+  `cat::boot`, a host's steps from power-on to serving.
+  Usage guide unchanged: its examples log as they happen; a record stamped in the past is
+  for a host's boot timeline, which the web host's README shows.
+
 - Changed: `queued_sink::write` lets a record go without a slot when its sending sink
   says it prints nothing for it (`prints`, where the sink has one), so a status or an
   aside no longer fills a console's queue and makes it drop lines in a burst.

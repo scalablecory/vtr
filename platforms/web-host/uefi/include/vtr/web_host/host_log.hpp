@@ -19,6 +19,16 @@
 // display's entry) the console alone is used, with no error; the console says which:
 // `display: WxH, ...` or `display: none (why)`.
 //
+// With web::zoned_display the part also records the boot's steps (log::cat::boot), each at
+// the instant it happened, so the display's first screen is the boot's timeline, which the
+// first requests then push out of its zone: the platform ready, with its memory (at the
+// platform's own "boot:" total, before the logger existed: host_boot.hpp), the NIC (when its
+// bring-up returned), the first address (when the lease bound it), the listeners accepting
+// (when the drain starts, the services built), and with web::ntp the clock synchronized (at
+// its first adjustment). They are asides (log::logger::aside_at): the console, which printed
+// those steps already, shows none; /log (web::live_log) and the display show each, one line
+// a step, once per boot. Records only: nothing is kept for them past the logger's ring.
+//
 // The part is the set's address and link watcher (the lease and the carrier, logged); the
 // set points the other parts' reports (DNS, NTP, TLS, mDNS) at its events, and serves its
 // handler through web_host::logged_handler over them. Built once, on the boot core, before
@@ -42,6 +52,7 @@
 #include <vtr/web_host/console_queue.hpp>
 #include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
+#include <vtr/web_host/host_boot.hpp>
 #include <vtr/web_host/host_input.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/log_feed_sink.hpp>
@@ -110,6 +121,8 @@ public:
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
     events_.start_levels(context.template option<event_log_at<Min, Slots>>());
+    if constexpr (zoned)
+      record_early_boot();
 #ifdef VTR_WEB_HOST_EVENT_LOG
     // The acknowledgments, from the tap the receive loop calls in such an image (host_input.hpp).
     listen_host_input(events_.deliveries());
@@ -124,6 +137,15 @@ public:
   // The drain until `stop`; the console's task beside it, and with a display its paint
   // task.
   vtr::task<void> run(io::cancel_token stop) {
+    if constexpr (zoned) { // the boot's step: every listener made, the services' tasks next
+      auto& lg = events_.logger();
+      if constexpr (Context::secure)
+        lg.template aside_at<log::level::info, log::cat::boot,
+                             "listening: HTTP on port 80, HTTPS on 443">(running_->ex.now());
+      else
+        lg.template aside_at<log::level::info, log::cat::boot, "listening: HTTP on port 80">(
+            running_->ex.now());
+    }
     running_->ex.spawn(events_.logger().sinks().template get<0>().run(running_->ex, stop));
     if constexpr (zoned) {
       if (screen_.opened())
@@ -142,6 +164,10 @@ public:
       events_.address_lost(lease_);
     else
       events_.address(lease_, address, running_->host.dns_server());
+    if constexpr (zoned) // the boot's step: the first address bound
+      if (address != io::ipv4_address{} && !std::exchange(boot_.address, true))
+        events_.logger().template aside_at<log::level::info, log::cat::boot, "address {addr}">(
+            running_->ex.now(), address);
   }
   void link_changed(bool up) noexcept { events_.link(up); }
 
@@ -179,8 +205,17 @@ public:
       if (view_ != nullptr)
         v6 = view_->global();
     web_host::ntp_marks marks;
-    if constexpr (rtc)
+    if constexpr (rtc) {
       marks = events_.ntp_marks_at(now, holdover_);
+      // The boot's step: the clock synchronized, at its adjustment (this runs each second:
+      // the first status that is synchronized names the first adjustment's instant).
+      if (const web_host::ntp_sync sync = events_.ntp_status(now);
+          sync.synchronized && !std::exchange(boot_.clock, true))
+        events_.logger()
+            .template aside_at<log::level::info, log::cat::boot,
+                               "clock synchronized by NTP, stratum {stratum}">(
+                now - sync.ago, static_cast<std::uint64_t>(sync.stratum));
+    }
     const std::string_view line = web_host::format_status(
         text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
         events_.ntp_status(now), v6, marks, screen_.columns());
@@ -218,6 +253,20 @@ private:
                            io::ipv4_address address) noexcept {
     auto* self = static_cast<option_part*>(target);
     self->events_.dhcp_state(self->lease_, from, to, address);
+  }
+
+  // With web::zoned_display, the boot's steps taken before the part was built: the platform
+  // ready, with its memory, and the NIC, each at its own instant (host_boot.hpp).
+  void record_early_boot() noexcept {
+    auto& lg = events_.logger();
+    if (const auto ready = platform_ready())
+      lg.template aside_at<log::level::info, log::cat::boot,
+                           "platform ready, {mib} MiB of memory in {regions} regions">(
+          *ready, static_cast<std::uint64_t>(platform::memory().capacity() >> 20),
+          static_cast<std::uint64_t>(platform::memory().regions()));
+    if (const boot_nic& nic = noted_nic(); nic.known)
+      lg.template aside_at<log::level::info, log::cat::boot, "NIC up, link {link}">(
+          nic.at, std::string_view(nic.link_up ? "up" : "down"));
   }
 
   // The event-log option, for the console's queue (none when it is not valid(), which the
@@ -295,6 +344,13 @@ private:
   // With web::ipv6: the IPv6 part's view, set by use_ipv6.
   [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
                                            no_view> view_{};
+  // With web::zoned_display, which boot steps have been recorded since (the header comment):
+  // the first address, the clock; set once each, by address_changed and refresh.
+  struct boot_seen {
+    bool address = false, clock = false;
+  };
+  struct no_boot {};
+  [[no_unique_address]] std::conditional_t<zoned, boot_seen, no_boot> boot_{};
 };
 
 } // namespace vtr::web::uefi_host

@@ -283,8 +283,12 @@ operation a bar from its start to its end that grows while it waits (a short one
 mark), and zones (web, network, time) of lines that evolve: an anti-aliased ring while the
 operation is live, then a check, a cross or a dash, with its start, category, label, state
 and a duration that ticks. A line still live when newer ones would scroll it away stays
-pinned at its zone's foot until it ends. Each connection, HTTP/3's QUIC ones included, is
-an operation from its first packet to its close and the parent of its handshake and its
+pinned at its zone's foot until it ends. The first screen is the boot's timeline: in the
+Web zone a BOOT line for each step, at the instant it happened (the platform ready with
+its memory, the NIC up, the listeners, the first address, the clock synchronized by NTP),
+which the first requests then push out; `/log` carries the same lines, the console none of
+them, since it printed those steps already. Each connection, HTTP/3's QUIC ones included,
+is an operation from its first packet to its close and the parent of its handshake and its
 requests, a fetch the parent of its DNS lookup; a request on the native stack ends when
 its response's last byte went out (over TLS, the record holding it; over HTTP/3, the
 packet carrying its FIN), and a tick on its lane marks when the client acknowledged that

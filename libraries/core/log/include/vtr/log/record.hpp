@@ -58,6 +58,7 @@ inline constexpr category http{5, "http", 7};
 inline constexpr category tls{6, "tls", 5};
 inline constexpr category mdns{7, "mdns", 14};
 inline constexpr category net{8, "net", 3};
+inline constexpr category boot{9, "boot", 13}; // a host's steps from power-on to serving
 inline constexpr std::uint16_t app_first = 64;
 } // namespace cat
 

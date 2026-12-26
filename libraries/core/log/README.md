@@ -30,7 +30,9 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
   ended writes `cancelled` when it goes. Ids are per core, never 0. Its `status` is a
   progress record stating its state now (decision 0244 A2), which the console leaves out;
   its `aside` a progress record the console prints only with `console_options::asides`
-  (a feed's), for a step too frequent for the console's reader.
+  (a feed's), for a step too frequent for the console's reader. The logger's `aside_at`
+  makes an event that is an aside, stamped with the instant it is given: a step taken
+  before the logger could record it (a host's boot steps, category `boot`).
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
   a logger with no sink costs no code at the call site (a footprint gate proves it); an
   operation whose start is compiled out is an empty token that writes nothing.

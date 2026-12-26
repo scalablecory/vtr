@@ -44,7 +44,8 @@ EMPTY = {'/ntp': {'time': {}, 'system': {}, 'sources': []},
          '/metrics': {'uptime_s': 3.5}}
 # The operations panel's colours, the theme's property names (colors.cpp's css_sheet): each
 # lane's own, so a test can tell which lane a pixel is drawn in.
-LANE_INK = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff8000']
+LANE_INK = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff8000',
+            '#8000ff']
 # The log's own (log.js): the time, the levels' and the operations' marks.
 LOG_INK = {'text-faint': '#555555', 'info-text': '#0000aa', 'warning-text': '#aaaa00',
            'danger-text': '#aa0000', 'success-text': '#00aa00'}

@@ -115,7 +115,10 @@ lane per category that grows while its operations overlap, and the zones Web, th
 and Time side by side, where each operation is a line with an activity ring while it runs
 and a check or a cross when it ends, its start time (in Web), label, state and ticking
 duration, a live line pinned at its zone's foot until it ends, a connection's state its
-version and requests so far; in
+version and requests so far; the first screen's Web zone is the boot's timeline (a BOOT
+lane: the platform ready with its memory, the NIC up, the listeners, the address, the
+clock synchronized, each at the instant it happened), which the first requests push out;
+in
 the colours of one theme (`colors.cpp`, checked when it compiles for contrast and colour
 blindness), whose style sheet the dashboard takes from `/theme.css`, so the screen and the
 browser match. Above them a status bar (the address, the time, requests served, and "ntp

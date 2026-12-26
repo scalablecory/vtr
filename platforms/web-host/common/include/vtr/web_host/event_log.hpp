@@ -40,6 +40,14 @@
 //         mdns_state(state, hostname, wanted)    waiting for an address, a renamed probe
 //         mdns_addresses(change, hostname)       the addresses it advertises changed (the
 //                                                cause)
+//   boot  (the UEFI host's part with             the boot's steps, each at the instant it
+//         web::zoned_display, host_log.hpp)      happened (log::logger::aside_at): the
+//                                                platform ready, the NIC, the listeners,
+//                                                the first address, the clock synchronized.
+//                                                Asides: on /log and the display, no line on
+//                                                the console (which printed those steps
+//                                                itself); one record each per boot, none
+//                                                per request
 //
 // The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
 // their `Reports` (reports.hpp), which the host points at these events.

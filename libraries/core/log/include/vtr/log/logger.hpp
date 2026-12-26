@@ -194,6 +194,23 @@ public:
     at<level::error, C, S>(args...);
   }
 
+  // An event that is an aside (site::aside, as operation::aside's progress is) stamped `when`,
+  // not now: a step that happened before it could be recorded (one the platform took before
+  // the logger was built), or one stamped with the instant it happened. The console and
+  // text_grid's log sink leave it out; the sinks that keep every record (the web host's live
+  // log, canvas's zoned display) show it. A ring keeps the order of its pushes, so a record
+  // stamped earlier than the one pushed before it is written after that one.
+  template <level L, category C, message_text S, field_arg... A>
+  [[gnu::always_inline]] void aside_at(time::instant when, const A&... args) noexcept {
+    static_assert(site_of<L, C, S, kind::event, false, true>.field_count == sizeof...(A),
+                  "one argument per {placeholder} in the message");
+    if constexpr (active<L, C>) {
+      if (!on_now<L, C>())
+        return;
+      push(site_of<L, C, S, kind::event, false, true>, at_stamp{when}, args...);
+    }
+  }
+
   // An operation's token at level L (info by default) in category C, after its `start`
   // record, whose message S is its label (vtr/log/operation.hpp): with no parent, or
   // under `parent` (another operation's id()). At most max_fields - 1 placeholders.
@@ -328,6 +345,10 @@ private:
   using levels_type = level_table<Config::level_slots, (cores > 1), Config::min_level>;
   // What an event's push stamps: nothing (the record's instant is read after its slot).
   struct no_stamp {};
+  // What aside_at's push stamps: the instant it was given.
+  struct at_stamp {
+    time::instant at;
+  };
 
   static std::size_t calling_core() noexcept {
     if constexpr (cores > 1)
@@ -354,8 +375,8 @@ private:
   }
   // The next operation id on the calling core (decision 0244 item 3): never 0.
   std::uint32_t next_id() noexcept;
-  // Puts a record of `where` in the calling core's ring: an event (`no_stamp`) or an
-  // operation's record (`op_stamp`).
+  // Puts a record of `where` in the calling core's ring: an event (`no_stamp`, or `at_stamp`
+  // at its instant) or an operation's record (`op_stamp`).
   template <class Stamp, class... A>
   void push(const site& where, const Stamp& stamp, const A&... args) noexcept;
   // Builds the warning for `count` drops on `core` at `at` in warning_, for next().

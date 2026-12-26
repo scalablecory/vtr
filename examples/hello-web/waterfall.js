@@ -3,7 +3,7 @@
 // faint; a tick when acked), 3 sub-rows, "+N"; the zones' lines (zr, each operation's id and
 // parent's), which zones.js's wfZones draws. Bars keep their place when the times go from
 // uptime to UTC. Uses log.js's feed, zones.js's wfZones and $.
-const WL=['http','tls','dns','dhcp','mdns','net','ntp'],WZ=[0,0,1,1,1,1,2];
+const WL=['http','tls','dns','dhcp','mdns','net','ntp','boot'],WZ=[0,0,1,1,1,1,2,0];
 const ops={},bars=WL.map(()=>[]),zr=[[],[],[]];let tl=0,ta=0,dirty=1,tu;
 function wfAt(s){s=s.replace('~','');if(s[0]=='+')return+s.slice(1);
 const p=s.split(':');return p[0]*3600+p[1]*60+ +p[2]}
