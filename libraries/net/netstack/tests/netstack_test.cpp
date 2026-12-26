@@ -916,14 +916,34 @@ TEST_CASE("netstack: connecting to a closed port throws connection_refused") {
   CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
 }
 
-TEST_CASE("netstack: connecting to a silent host throws timed_out") {
+// RFC 9293 MUST-56: a soft error does not abort a connection, and RFC 4861 7.2.2 makes a
+// failed resolution one (the stack treats ARP's alike); SHLD-25: the connect then throws it.
+TEST_CASE("netstack: connecting to an address nobody has throws host_unreachable after its "
+          "retries") {
   sim_network n(6);
   n.add_host(1);
   n.add_host(2);
   io::error code{};
+  const auto began = n.ex.now();
   REQUIRE(n.run(failed_connect(n.hosts[0]->net, {addr(77), 80}, &code), seconds(600)));
-  CHECK(code == io::error::timed_out);
+  CHECK(code == io::error::host_unreachable);
+  CHECK(n.ex.now() - began > seconds(180)); // not aborted at the first failure (MUST-23)
   CHECK(n.hosts[0]->net.stats().arp_pending_dropped > 0u);
+  CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
+}
+
+TEST_CASE("netstack: connecting beyond the subnet with no route throws network_unreachable at "
+          "once") {
+  sim_network n(6);
+  n.add_host(1); // no gateway, no routes
+  io::error code{};
+  const auto began = n.ex.now();
+  REQUIRE(n.run(
+      failed_connect(n.hosts[0]->net, {io::ipv4_address::from_octets(192, 0, 2, 1), 80}, &code),
+      seconds(10)));
+  CHECK(code == io::error::network_unreachable);
+  CHECK(n.ex.now() == began); // refused before a SYN, not after its retries
+  CHECK_EQ(n.hosts[0]->net.stats().arp_requests, 0u);
   CHECK_EQ(n.hosts[0]->net.connections_in_use(), 0u);
 }
 

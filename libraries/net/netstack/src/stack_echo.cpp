@@ -1,6 +1,6 @@
-// The stack's echo requests (stack::ping; RFC 1122 3.2.2.6, RFC 4443 4.1): sending, the
-// waiters, and the replies handed to them. Only a composition that pings links this file's
-// code: the stack's input reaches deliver_echo through a pointer the first ping sets.
+// The stack's echo requests (stack::ping; RFC 1122 3.2.2.6, RFC 4443 4.1): sending, the waiters,
+// and the replies and errors handed to them. Only a composition that pings links this file's code:
+// the stack's input reaches deliver_echo through a pointer the first ping sets.
 #include <cstring>
 #include <vtr/net/detail/stack_internal.hpp>
 
@@ -89,26 +89,33 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
   return {};
 }
 
-void stack::deliver_echo(stack& s, const io::ipv6_address& from,
-                         std::span<const std::byte> msg) noexcept {
+bool stack::deliver_echo(stack& s, const io::ipv6_address& from, std::span<const std::byte> msg,
+                         io::error failed) noexcept {
   if (msg.size() < 8)
-    return;
+    return false;
   const std::uint16_t id = load_be16(msg.data() + 4), seq = load_be16(msg.data() + 6);
   const bool v4 = from.is_v4_mapped();
   ping_awaiter* match = nullptr;
   for (ping_awaiter* p = s.echo_waiters_; p && !match; p = p->next_) {
     if (p->id_ != id || p->seq_ != seq || p->to_.is_v4_mapped() != v4)
       continue;
-    // From the address asked; any address answers a request to a group.
+    // From the address asked; any address answers a request to a group. An error's `from`
+    // is the address its quote was sent to.
     const bool group =
         v4 ? p->to_.v4().is_broadcast() || p->to_.v4().is_multicast() : p->to_.is_multicast();
     if (group || p->to_ == from)
       match = p;
   }
   if (!match)
-    return;
+    return false;
   ping_awaiter& p = *match;
   p.unlist();
+  if (failed != io::error{}) { // no reply will come (RFC 1122 3.2.2.1: to the application)
+    p.failed_ = true;
+    p.error_ = failed;
+    s.wake(p.slot_);
+    return true;
+  }
   const auto body = msg.subspan(8);
   p.l_.clear(p.l_.offset());
   const std::size_t room = p.l_.tailroom();
@@ -122,6 +129,7 @@ void stack::deliver_echo(stack& s, const io::ipv6_address& from,
   p.reply_.rtt = s.clock_.now() - p.sent_;
   p.done_ = true;
   s.wake(p.slot_);
+  return true;
 }
 
 std::size_t stack::pings_waiting() const noexcept {

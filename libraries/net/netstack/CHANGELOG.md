@@ -4,6 +4,34 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `tcp_connect` to an address with no next hop (beyond the subnet, no gateway or
+  route) throws `connection_failure` (`network_unreachable`) at once, before a SYN, as a
+  UDP send and a ping are refused.
+- Fixed: a failed IPv4 address resolution is reported: each datagram that waited for it
+  draws a host unreachable of the stack's own, delivered as a received one would be (a
+  UDP socket's `take_error`, TCP's soft error, so a connect's or a write's timeout throws
+  `host_unreachable` rather than `timed_out`), as IPv6's address unreachable already was.
+  A ping ends with an ICMP or ICMPv6 error that quotes its request, or with the failed
+  resolution of its address: `host_unreachable` (or `network_unreachable`) after the
+  resolution's bound, 4 s by default, where it waited for its token. Frames parked while
+  the failure is reported are left for their own resolution, in both families.
+- Fixed: IPv4 reassembly keeps a discarded datagram's key (an overlap, or any other
+  inconsistency) until its reassembly timeout, so its later fragments are dropped rather
+  than starting a reassembly that could complete, as IPv6 does (RFC 5722; decision 0022).
+  The slot holds no buffer meanwhile, and its end sends no time exceeded.
+- Known hazards: "An IPv4 destination nobody can reach takes a connect's whole timeout"
+  and "An IPv4 overlap frees its reassembly slot" are removed; "A connect to an on-link
+  address nobody has waits its whole timeout, as RFC 9293 requires" states the standard's
+  rule (MUST-56 keeps a connect retrying through a soft error), for IPv4 and IPv6 alike.
+- Changed: an IPv4 connect whose address resolution failed ends at its timeout with the
+  soft error it heard, `host_unreachable`, not `timed_out`, as an IPv6 connect does.
+- Fixed: a destination unreachable received about a ping ends it (`host_unreachable`, or
+  `network_unreachable` for a net unreachable or IPv6's no route).
+- The example `netstack_trouble`'s lines change: "nobody has the address" and "cut, the
+  laptop sending" show `host unreachable`, "an address beyond the cable" `network
+  unreachable` after 0 s, and the ping, with a deadline of ten seconds, `host unreachable`
+  after 4 s.
+
 - Added: the usage guide, `USAGE.md`, and its examples `netstack_first` (a page served to
   a laptop on a simulated cable), `netstack_sensor` (two machines put together by hand,
   UDP only, over a lossy cable) and `netstack_trouble` (each failure a program meets,

@@ -56,27 +56,34 @@ void stack::v6_flush_pending(const io::ipv6_address& ip, const io::mac_address* 
   for (auto& p : v6v().pending) {
     if (p.frame.empty() || p.next_hop != ip)
       continue;
-    vtr::lease f = std::move(p.frame);
     if (!mac) {
-      // RFC 4861 7.2.2: each packet that waited draws Destination Unreachable code 3; the
-      // packets are ours, so the error goes to their upper layer as a received one would.
-      ++v6v().s->st.pending_dropped;
-      ++v6v().s->st.address_unreachable;
-      const auto pkt = f.bytes().subspan(ethernet::header_size);
-      std::array<std::byte, icmp6::header_size + 128> msg{};
-      msg[0] = std::byte{icmp6::type::dest_unreachable};
-      msg[1] = std::byte{icmp6::unreachable::address};
-      const std::size_t quote = std::min(pkt.size(), msg.size() - icmp6::header_size);
-      std::memcpy(msg.data() + icmp6::header_size, pkt.data(), quote);
-      const auto m = std::span<const std::byte>(msg).first(icmp6::header_size + quote);
-      if (auto e = icmp6::parse_error(m, ip::v6::read_address(pkt.data() + 8)))
-        on_icmp6_error(*e);
+      p.next_hop = {}; // failed: marked, so a frame parked while they are reported is not
       continue;
     }
-    auto b = f.bytes();
+    auto b = p.frame.bytes();
     for (int i = 0; i < 6; ++i)
       b[i] = std::byte{mac->bytes[i]};
-    (void)send_frame(std::move(f));
+    (void)send_frame(std::move(p.frame));
+  }
+  if (mac)
+    return;
+  // RFC 4861 7.2.2: each packet that waited draws Destination Unreachable code 3; the
+  // packets are ours, so the error goes to their upper layer as a received one would.
+  for (auto& p : v6v().pending) {
+    if (p.frame.empty() || !p.next_hop.is_any())
+      continue;
+    const vtr::lease f = std::move(p.frame);
+    ++v6v().s->st.pending_dropped;
+    ++v6v().s->st.address_unreachable;
+    const auto pkt = f.bytes().subspan(ethernet::header_size);
+    std::array<std::byte, icmp6::header_size + 128> msg{};
+    msg[0] = std::byte{icmp6::type::dest_unreachable};
+    msg[1] = std::byte{icmp6::unreachable::address};
+    const std::size_t quote = std::min(pkt.size(), msg.size() - icmp6::header_size);
+    std::memcpy(msg.data() + icmp6::header_size, pkt.data(), quote);
+    const auto m = std::span<const std::byte>(msg).first(icmp6::header_size + quote);
+    if (auto e = icmp6::parse_error(m, ip::v6::read_address(pkt.data() + 8)))
+      on_icmp6_error(*e);
   }
 }
 

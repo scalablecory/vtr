@@ -2981,36 +2981,75 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               tool (it prints addresses and the image line); the aarch64-kernel
               image's `.img` has no append step for it.
 - From the netstack guide (12l usage9, 2026-12-25):
-  - [ ] `tcp_connect` to an address beyond the subnet, on a stack with no gateway and no
-        route for it, is not refused: the SYN is retried and the connect throws
-        `connection_failure` (`timed_out`) after 183 s. Expected: `connection_failure`
-        (`network_unreachable`) at once, as the README's Errors promises and as a UDP send
-        does (`src/stack_udp.cpp`, `send_as`); `connect_awaiter::await_ready`
-        (`src/stack_streams.cpp`) checks only for a stack without an address. Probe:
-        `libraries/net/netstack/examples/netstack_trouble.cpp`, the line "an address beyond
-        the cable" (`tools/check.py test netstack_trouble_runs`).
-  - [ ] An IPv4 address resolution that fails tells nobody: a `tcp_connect` to an on-link
-        address that no host has waits for its SYN retries and throws `timed_out` after
-        183 s; a UDP datagram or a ping parked for the address is dropped without a word.
-        Expected: the failure reported as `host_unreachable` to what was parked, within the
-        resolution's bound (`stack_config::neighbors`: its request interval times its
-        requests), as IPv6 neighbor discovery reports address unreachable (README, IPv6).
-        Probe: the same example, the line "nobody has the address".
-  - [ ] IPv4 reassembly frees its slot on an overlap (`src/stack_input.cpp`, `on_fragment`:
-        `slot->buf.reset()` for `result::overlap`), so a later fragment of the same
-        datagram starts a new reassembly, which may complete from pieces of a datagram
-        already found to be forged. Expected: as the IPv6 half does (RFC 5722 for IPv6;
-        IPv4 by the same policy, decision 0022): the key kept as discarded until the
-        reassembly timeout, its later fragments dropped. Probe: `netstack_ipv4_test`
-        "overlapping fragments discard the datagram" sends no fragment after the overlap; a
-        case that sends the rest of the datagram after it shows the new reassembly.
-  - [ ] An IPv6 connect to an on-link address nobody has waits the connect's whole timeout
+  - [x] `tcp_connect` to an address with no next hop (beyond the subnet, on a stack with
+        no gateway and no route for it) throws `connection_failure`
+        (`network_unreachable`) at once, before a SYN, as a UDP send is refused
+        (`connect_awaiter::await_ready`, `src/stack_streams.cpp`). `netstack_test`
+        "connecting beyond the subnet with no route throws network_unreachable at once";
+        the example's line "an address beyond the cable" reads
+        `network unreachable after 0 s`.
+  - [x] A failed IPv4 address resolution is reported to what was parked on it: each
+        datagram draws a host unreachable of the stack's own (`flush_pending`,
+        `src/stack_frames.cpp`), delivered as a received one would be: a ping ends with
+        `host_unreachable` within the resolution's bound (`stack_config::neighbors`: its
+        retry interval times `max_retries` + 1 requests, 4 s by default), a UDP socket's
+        `take_error()` gives it, and a connect's SYN gets TCP's soft error, so the connect
+        throws `host_unreachable` at its timeout (item 4's reading: no abort). A ping also
+        ends on an ICMP or ICMPv6 error quoting its request (it waited for its token
+        before), and frames parked while a failure is reported are left for their own
+        resolution, in both families. `netstack_ipv4_test` "a failed address resolution
+        ends a waiting ping with host_unreachable within the resolution's bound", "a
+        failed address resolution is a UDP socket's error, host unreachable", "a host
+        unreachable received ends only the ping it quotes"; `netstack_test` "connecting to
+        an address nobody has throws host_unreachable after its retries";
+        `netstack_ipv6_test` "a ping to an on-link address nobody has ends with
+        host_unreachable once neighbor discovery gives up", "a destination unreachable
+        quoting a ping ends it: no route as network_unreachable, any other code as
+        host_unreachable". The example's lines: "nobody has the address"
+        `host unreachable after 183 s`, the ping `host unreachable after 4 s`, "cut, the
+        laptop sending" `host unreachable after 342 s` (the board's address is asked for
+        again and nobody answers).
+    - [ ] The three netstack items cost every image, pinging or not
+          (`footprint.py diff --symbols` against 4905e8748): hello_minimal and
+          web_app_uefi on kvm-x86_64 .text +448 (symbols +430: `flush_pending` +321,
+          `on_icmp_error` +87, `expire_reassembly` +26, `on_icmp` +14, `on_fragment` -18);
+          on qemu-aarch64 symbols +408 (`flush_pending` +256, `on_icmp_error` +72,
+          `on_fragment` +60, `on_icmp` +20; hello_minimal's .text +2048 by its section's
+          rounding, web_app_uefi's +0). hello_web adds IPv6's `v6_flush_pending` +141
+          and `on_icmp6_error` +98 (kvm-x86_64). A failed resolution's report and the
+          discarded reassembly key are the RFC's behaviour for every stack, so no option
+          leaves them out; the ping branches in `on_icmp_error` and `on_icmp6_error` are
+          in every image though only a pinging one has an echo waiter (not measured
+          apart), a cost a hook through `echo_waiters_`'s function pointer would move.
+  - [x] IPv4 reassembly keeps a discarded datagram's key (an overlap, or any other
+        inconsistency, as the IPv6 half does) until the reassembly timeout, without its
+        buffer, and drops its later fragments; the key ends silently (RFC 5722 for IPv6;
+        IPv4 by the same policy, decision 0022). `netstack_ipv4_test` "the rest of an
+        overlapped datagram is dropped until the reassembly timeout".
+  - [x] An IPv6 connect to an on-link address nobody has waits the connect's whole timeout
         too: ND's failure reaches TCP as a soft error, and only the timeout throws
         `host_unreachable` (the guide's reader against the code; the README's hazard).
-        Expected: the connect ends with `host_unreachable` once ND gives up, as Linux does
-        (which RFC text allows it, RFC 1122 4.2.3.9 or RFC 5461's SYN-SENT case, is
-        checked before the change). Probe: `netstack_trouble`'s IPv6 variant of "nobody
-        has the address". (Filed by the lead.)
+        Closed without the change (the lead, 2026-12-25), for IPv4 and IPv6 alike: an
+        abort is forbidden, so a connect whose next hop's resolution failed stays on its
+        retries and, at its timeout, throws the soft error it last recorded
+        (`host_unreachable`), as Linux reports EHOSTUNREACH there; IPv4 now matches IPv6
+        (`netstack_test` "connecting to an address nobody has throws host_unreachable
+        after its retries"). RFC 4861 7.2.2: "If no Neighbor Advertisement is received
+        after MAX_MULTICAST_SOLICIT solicitations, address resolution has failed. The
+        sender MUST return ICMP destination unreachable indications with code 3 (Address
+        Unreachable) for each packet queued awaiting address resolution." RFC 9293
+        3.9.2.2: "For ICMPv6, these include: Destination Unreachable -- codes 0, 3; ...
+        Since these Unreachable messages indicate soft error conditions, a TCP
+        implementation MUST NOT abort the connection (MUST-56), and it SHOULD make the
+        information available to the application (SHLD-25)." RFC 5461 4.1: treating soft
+        errors as hard in SYN-SENT "has been implemented in the Linux kernel since version
+        2.0.0 ... However, it should be noted that this change violates section 4.2.3.9 of
+        [RFC1122]"; its section 1: "this document unambiguously does not change the
+        standard reaction". RFC 4861 7.3.3 asks only that the failed entry be deleted.
+        Claude's reading: IPv4's ARP failure is the same event with no RFC naming its
+        message, so it takes the same soft error (one mechanism for both families). The
+        alternative was Linux's abort at the first failure, a deviation from MUST-56. A
+        program bounds a connect with a deadline of its own, as the guide says.
 
 ## M5 validation
 

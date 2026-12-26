@@ -689,12 +689,12 @@ TEST_CASE("netstack-ipv6: a ping without an answer ends with its token; a large 
       [&] { return !a.net.ipv6_link_local().is_any() && !b.net.ipv6_link_local().is_any(); },
       seconds(10)));
   fixed_buffer_pool<4096, 4> pool;
-  // Nobody there: no reply, until the token.
+  // Nobody there: no reply, until the token (here before neighbor discovery gives up).
   const auto nobody = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x77);
   io::cancel_source stop;
   pinged p;
   n.ex.spawn(ping_into(a.net, nobody, 1, 1, filled(pool, 8, 0), stop.token(), &p));
-  advance(n, seconds(5));
+  advance(n, seconds(2));
   CHECK(!p.done);
   stop.request_cancel();
   REQUIRE(n.run_until([&] { return p.done; }, seconds(1)));
@@ -727,6 +727,57 @@ TEST_CASE("netstack-ipv6: a ping without an answer ends with its token; a large 
   CHECK(fragments >= 4u);
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv6: a ping to an on-link address nobody has ends with host_unreachable "
+          "once neighbor discovery gives up") {
+  network n(54);
+  auto& a = n.add_host(1);
+  REQUIRE(n.run_until([&] { return !a.net.ipv6_link_local().is_any(); }, seconds(10)));
+  fixed_buffer_pool<2048, 2> pool;
+  const auto nobody = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x77);
+  // RFC 4861 7.2.2: MAX_MULTICAST_SOLICIT solicitations, RetransTimer apart.
+  const duration bound = milliseconds(1000) * 3;
+  pinged p;
+  const auto began = n.ex.now();
+  n.ex.spawn(ping_into(a.net, nobody, 1, 1, filled(pool, 8, 0), {}, &p));
+  advance(n, bound - milliseconds(100));
+  CHECK(!p.done);
+  REQUIRE(n.run_until([&] { return p.done; }, bound));
+  CHECK(n.ex.now() - began <= bound + milliseconds(100));
+  REQUIRE(!p.c.status.has_value());
+  CHECK(p.c.status.error() == io::error::host_unreachable);
+  CHECK(!p.c.buffer.empty());
+  CHECK_EQ(a.net.pings_waiting(), 0u);
+  CHECK(a.net.ipv6_stats()->address_unreachable >= 1u);
+}
+
+TEST_CASE("netstack-ipv6: a destination unreachable quoting a ping ends it: no route as "
+          "network_unreachable, any other code as host_unreachable") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 2> pool;
+  pinged far, near;
+  const std::size_t mark = t.peer.captured.size();
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 4, 1, filled(pool, 8, 0), {}, &far));
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 4, 2, filled(pool, 8, 0), {}, &near));
+  advance(t.n, milliseconds(2));
+  const auto requests = packets(t.peer, v6::next::icmp6, mark);
+  REQUIRE(requests.size() == 2u);
+  t.peer.send(icmp6_frame(
+      t.mac(), peer_ll, t.ll(),
+      error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::no_route, 0, requests[0])));
+  t.peer.send(icmp6_frame(
+      t.mac(), peer_ll, t.ll(),
+      error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::address, 0, requests[1])));
+  REQUIRE(t.n.run_until([&] { return far.done && near.done; }, seconds(1)));
+  REQUIRE(!far.c.status.has_value());
+  CHECK(far.c.status.error() == io::error::network_unreachable);
+  REQUIRE(!near.c.status.has_value());
+  CHECK(near.c.status.error() == io::error::host_unreachable);
+  CHECK_EQ(t.h.net.pings_waiting(), 0u);
+  CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, 0u);
 }
 
 TEST_CASE("netstack-ipv6: ping fails early without IPv6 or a source; a canceled token sends "
