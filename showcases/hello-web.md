@@ -30,18 +30,19 @@ the Web zone, saying "streaming". Each connection is an operation with its hands
 requests under it, an HTTP/3 connection over QUIC too, whose requests end when their FIN
 went; a request on the native stack says "acked at" once the client acknowledged its last
 byte, and a strip at the left edge marks the newest request's chain: the connection it
-runs under and what runs under it. The dashboard is open in a browser through it all, so
-its requests are among the rows, each marked "you" at its label's end (the display's
-visitor: the page that opened the newest `/log` stream). At the end a few requests come
-over new connections, one of each kind: HTTP/1.1 in plain text and over TLS, HTTP/2 and
-HTTP/3. The last frame has their three handshakes, each with the protocol that ALPN chose,
-their requests, and a live-log stream that is still open. The Network zone keeps a live
-line for each open connection, its protocol and the requests it has carried so far, and
-the Time zone shows ten whole lines of NTP's queries, their offsets and the clock's moves.
-The status bar counts the operations in flight, the core's busy share and the requests
-served. The user-mode network carries no multicast, so vtr.local is advertised with nobody
-to answer, and its IPv6 is QEMU's own, not the LAN's. Each frame is a QMP screendump,
-exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the build is in
+runs under and what runs under it. The dashboard is open in a browser through the traffic,
+so its requests and its live-log stream are among the rows, each marked "you" at its
+label's end (the display's visitor: the page that opened the newest `/log` stream). At the
+end a few requests come over new connections, one of each kind: HTTP/1.1 in plain text and
+over TLS, HTTP/2 and HTTP/3. The last frame has their three handshakes, each with the
+protocol that ALPN chose, their requests, and a live-log stream that is still open. The
+Network zone keeps a live line for each open connection, its protocol and the requests it
+has carried so far, and the Time zone shows ten whole lines of NTP's queries, their
+offsets and the clock's moves. The status bar counts the operations in flight, the core's
+busy share and the requests served. The user-mode network carries no multicast, so
+vtr.local is advertised with nobody to answer, and its IPv6 is QEMU's own, not the LAN's.
+Each frame is a QMP screendump, exact to the pixel
+([still](../examples/hello-web/docs/event-log.png); the build is in
 [docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ## The whole application
