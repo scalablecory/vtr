@@ -58,7 +58,8 @@ double smoothed_part(screen on, double hue) noexcept {
 // and the lightness of #0000ff the edge of sRGB bends in: from a chroma of 0.266 to 0.313 the
 // colors are outside, but by 0.001 at most, and a limit at 0.266 would leave out pure blue.
 // Clipped in the light of the screen, which is the same as in its numbers and takes no curve:
-// a field asks this some 100,000 times, and it is most of what a field takes.
+// a field asks this some 100,000 times, and it is most of what a field takes. A theme crosses
+// the same bend by the same limit, in vtr/theme/detail/cut.hpp: change both.
 constexpr double unseen = 0.0025;
 template <class Space>
 double beyond(const color::color<color::oklab, double>& wanted) noexcept {

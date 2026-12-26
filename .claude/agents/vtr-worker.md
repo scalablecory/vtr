@@ -398,7 +398,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   `MEASURE: ...`, and carry on; never queue on the lock with a long `--wait`. On `PAUSE`,
   stop your builds and ctest runs, let a mutation run, gate or QEMU test past half
   finish, reply `paused` and end your turn; start nothing until `RESUME`. Where the
-  harness then wants a report, `paused` and what is left in two lines is one.
+  harness then wants a report, `paused` and what is left in two lines is one; when a report
+  of yours has already been delivered, send them with `SendMessage`. A change to a hot
+  function is timed, old against new, at its first build. A report's numbers are taken
+  after the last change of a constant.
 - Other workers: the brief names the components and files they are changing; don't
   touch them, and ask the lead when you need their state or the brief names none and you
   are unsure. Git refuses your commands outside your own worktree: another worktree is

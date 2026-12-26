@@ -42,7 +42,8 @@ struct shown_tone {
 
 // `cut` is `wanted` with the chroma of the first exit. When a gap begins there, this is the tone
 // in the gap or behind it with the most chroma that a screen shows without a difference to the
-// eye, up to what is wanted, and as the screen shows it; else `cut`.
+// eye, up to what is wanted, and as the screen shows it; else `cut`. The studio's color field
+// has the same limit `unseen` (examples/theme-studio/studio/field.cpp): change both.
 template <class Gamut>
 constexpr color::color<color::oklch, double>
 over_the_gap(const color::color<color::oklch, double>& wanted,

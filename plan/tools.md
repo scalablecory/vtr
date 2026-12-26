@@ -2772,6 +2772,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands in
+  both modes: how many changed, in which roles and by how much, and any new finding of
+  `check`; and `tools/probe.py --base-rev REV`, a probe against the headers of a revision, as
+  `insn.py` has it. (From the self-review of the blue gap, 2026-12-25.)
 - [ ] **N89.** `tools/browser/look.py` types text into a field (a word `type=SELECTOR=TEXT`);
   the page tests' runner shows what differs from an expected text and writes the new one
   when asked (`--accept`); the hook on shell edits lets a relative path under a checkout's
