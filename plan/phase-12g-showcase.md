@@ -3021,6 +3021,8 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
           leaves them out; the ping branches in `on_icmp_error` and `on_icmp6_error` are
           in every image though only a pinging one has an echo waiter (not measured
           apart), a cost a hook through `echo_waiters_`'s function pointer would move.
+          With the batch's quic and http2 changes, `hello_web.efi` grew from 1,817,088 to
+          1,818,624 bytes (`tools/readme_image.py measure`, after merging main).
   - [x] IPv4 reassembly keeps a discarded datagram's key (an overlap, or any other
         inconsistency, as the IPv6 half does) until the reassembly timeout, without its
         buffer, and drops its later fragments; the key ends silently (RFC 5722 for IPv6;
