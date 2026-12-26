@@ -24,13 +24,19 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
   return false;
 }
 
-void server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept {
+std::size_t server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept {
   if (q.empty())
-    return;
+    return 0;
   const auto w = quic_->write(
       id, q.bytes(), fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
-  if (w)
-    q.consume(*w);
+  if (!w)
+    return 0;
+  q.consume(*w);
+  return *w;
+}
+
+void server_connection::flush_out(stream_record& s) noexcept {
+  s.out_taken += flush(s.id, s.out, s.out_fin);
 }
 
 void server_connection::flush_all() noexcept {
@@ -42,7 +48,7 @@ void server_connection::flush_all() noexcept {
   for (stream_record* s = streams_; s != nullptr;) {
     stream_record* next = s->next;
     if (!s->out.empty()) {
-      flush(s->id, s->out, s->out_fin);
+      flush_out(*s);
       maybe_retire(*s);
     }
     s = next;
@@ -66,6 +72,8 @@ void server_connection::maybe_retire(stream_record& s) noexcept {
 void server_connection::write_decoder_stream(std::span<const std::byte> bytes) noexcept {
   if (!started_ || !queue(decoder_stream_, decoder_out_, bytes, false))
     fail(error_code::internal_error);
+  else if (decoder_out_.size() > cfg_.decoder_backlog)
+    fail(error_code::excessive_load); // config::decoder_backlog
 }
 
 void server_connection::stream_error(stream_record& s, error_code e) noexcept {
@@ -143,11 +151,23 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
   };
   const std::string_view status_text(digits, 3), length_text(length, length_size);
   std::size_t room = trailer ? 0 : qpack::encoder::max_line_size(":status", status_text);
+  // 4.2.2: the section's size as the peer counts it (each line's name and value and 32),
+  // never past its SETTINGS_MAX_FIELD_SECTION_SIZE.
+  constexpr std::uint64_t line_overhead = 32; // RFC 9204 3.2.1's entry size
+  std::uint64_t list_size = trailer ? 0 : 7 + 3 + line_overhead;
   for (const http::field& f : fields)
-    if (sent(f))
+    if (sent(f)) {
       room += qpack::encoder::max_line_size(f.name, f.value);
-  if (with_length)
+      list_size += f.name.size() + f.value.size() + line_overhead;
+    }
+  if (with_length) {
     room += qpack::encoder::max_line_size("content-length", length_text);
+    list_size += 14 + length_size + line_overhead;
+  }
+  if (list_size > peer_.max_field_section_size) {
+    ++stats_.oversized_sections;
+    return false;
+  }
   // Every buffer the response needs, before the encoder's table changes: a refusal leaves
   // QPACK's state as it was, and only this response fails.
   detail::byte_queue lines(*memory_), instructions(*memory_);
@@ -159,10 +179,15 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
     return false;
   }
   encoder_.begin_section(s.id);
+  // RFC 9204 2.1.1.1, 7.3: while the encoder stream holds instructions QUIC has no credit
+  // for, nothing more is inserted (the queue stays as long as it is), and the section
+  // refers to what the table holds or is literal; inserts resume once it drains.
+  const qpack::indexing mode =
+      encoder_out_.empty() ? qpack::indexing::incremental : qpack::indexing::without;
   auto line = [&](std::string_view name, std::string_view value) {
     const std::size_t most = qpack::encoder::max_line_size(name, value);
     const qpack::written w =
-        encoder_.encode(lines.reserve(most), instructions.reserve(most), name, value);
+        encoder_.encode(lines.reserve(most), instructions.reserve(most), name, value, mode);
     lines.commit(w.section);
     instructions.commit(w.stream);
   };
@@ -209,7 +234,7 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
     (void)s.out.append(body);
   s.out_fin = true;
   s.at = stream_record::phase::answered;
-  flush(s.id, s.out, true);
+  flush_out(s);
   return true;
 }
 
@@ -245,7 +270,7 @@ bool server_connection::respond_head(quic::stream_id stream, std::uint16_t statu
   } else {
     s->at = stream_record::phase::responding;
   }
-  flush(s->id, s->out, s->out_fin);
+  flush_out(*s);
   return true;
 }
 
@@ -271,7 +296,7 @@ bool server_connection::respond_data(quic::stream_id stream, std::span<const std
     s->at = stream_record::phase::answered;
   }
   if (!s->out.empty())
-    flush(s->id, s->out, s->out_fin);
+    flush_out(*s);
   else if (end)
     (void)quic_->write(s->id, {}, io::write_option::flush_and_shutdown_write);
   return true;
@@ -288,13 +313,47 @@ bool server_connection::respond_trailers(quic::stream_id stream,
     return false;
   s->out_fin = true;
   s->at = stream_record::phase::answered;
-  flush(s->id, s->out, true);
+  flush_out(*s);
   return true;
 }
 
 std::size_t server_connection::pending_output(quic::stream_id stream) const noexcept {
   const stream_record* s = find(stream);
   return s != nullptr ? s->out.size() : 0;
+}
+
+stall_sweep server_connection::expire_stalled(time::instant now, time::duration limit) noexcept {
+  stall_sweep sweep;
+  if (closed_)
+    return sweep;
+  for (stream_record* s = streams_; s != nullptr;) {
+    stream_record* const next = s->next;
+    if (s->kind != stream_record::role::request || s->out.empty() || s->gone) {
+      s->stall_until = {}; // nothing waits on QUIC: no deadline
+    } else if (s->stall_until == time::instant{} || s->out_taken != s->stall_mark) {
+      s->stall_mark = s->out_taken; // started, or restarted by progress
+      s->stall_until = now + limit;
+    } else if (now >= s->stall_until) {
+      ++sweep.expired;
+      if (!s->fin_read && !s->stopped) {
+        (void)quic_->stop_sending(s->id, code(error_code::request_cancelled));
+        s->stopped = true;
+      }
+      if (s->claimed) { // the caller's still: reset, kept until release()
+        s->stalled = true;
+        drop_claimed(*s);
+      } else {
+        (void)quic_->reset_stream(s->id, code(error_code::request_cancelled));
+        remove(s);
+      }
+      s = next;
+      continue;
+    }
+    if (s->stall_until != time::instant{} && s->stall_until < sweep.next)
+      sweep.next = s->stall_until;
+    s = next;
+  }
+  return sweep;
 }
 
 bool server_connection::response_ended(quic::stream_id stream) const noexcept {

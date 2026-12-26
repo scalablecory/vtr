@@ -500,12 +500,17 @@ Done:
   merge of main (origin/main when local main is behind it), or warn: after a merge,
   `--since main` against a stale local main chose all 508 hello-web entries (3.5 to 16.9
   h) and `--only branch` took main's own new entries. (12g display, 2026-12-24.)
-- [ ] **A75.** `mutate.py --list --why` prints each selected entry's reason (entry,
+- [ ] **A48.** `mutate.py --list --why` prints each selected entry's reason (entry,
   function, file scope, case, helper), and `--reasons own` runs only the entries whose own
   code changed; the helper rule (A46) ignores a defaulted parameter added to a fixture:
   `--since origin/main` chose all 246 http2 entries (21 to 59 min), 164 by helper, after
   `raw_peer` gained `config base = {}`, and `--skip-proven` skipped none because later
   commits touched code proven earlier. (11 h2 fixes, 2026-12-25.)
+- [ ] **A49.** `mutate.py --changed-lines`: only the entries whose quoted lines the branch
+  changed, and `--skip-proven` reading the proofs of `--append-to` runs: `--since
+  origin/main --skip-proven` chose all 200 http3 entries (13 to 85 min), 54 for a changed
+  fixture, and skipped none; a scratch script found the 13 whose lines changed (63 s).
+  (11 http3 batch, 2026-12-25.)
 
 ## B. check.py test, build and list
 
@@ -1259,6 +1264,10 @@ Done:
   and `mv` onto a source file, by which a patch script's result got in, and refuses a
   redirect to a scratch folder that starts with a shell variable. (From the blue-edge
   self-review, 2026-12-24.)
+- [ ] **E29.** `check.py gate quic` runs the 44 `quic_runner_*` interop cases serially on
+  linux-gcc: 677 s of the gate's 22 min 40 s (rebind cases 35 to 42 s each). Run them in
+  parallel (ctest `-j`, each case its own ports), or leave them to outer and the last
+  line unless the packet path changed. (11 http3 batch, 2026-12-25.)
 - [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
   with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
   time ("Unable to find build dependency", then "Failed test dependencies"), and the same

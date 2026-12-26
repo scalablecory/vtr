@@ -27,7 +27,7 @@ using signer = vtr::crypto::ecdsa_p256_sha256::signer;
 using client_tls = quic::tls_client_session<provider>;
 using server_tls = quic::tls_server_session<provider, signer>;
 // A connection's memory, fixed when it is made: 4 streams of 4 KiB each way here (the
-// default, 16 of 16 KiB, takes 623 KiB a connection).
+// default, 16 of 16 KiB, takes 626 KiB a connection).
 using storage = quic::connection_storage<4, 4096>;
 using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;
 
