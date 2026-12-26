@@ -209,11 +209,19 @@ A batch lists directories; a `hal/` directory holding several components (`hal/l
 more than about twelve components once expanded are split by the batch's worker into
 parts of the same area, each closed as a batch.
 
-- [ ] First programs that meet something real. The owner, 2026-12-25, on tcp's guide: "using
-      the `<vtr/tcp/testing/line.hpp>` instead of a more real source makes me wonder how
-      realistic the example is". tcp's now serves `curl` over a TUN device; `ip`, `ethernet`
-      and `udp` follow (the PC, claimed). Where a PC has a real source, the first program uses
-      it, and the simulated run goes under "Testing your program":
+- [ ] First programs that meet something real. The owner, 2026-12-25, on tcp's guide:
+      "using the `<vtr/tcp/testing/line.hpp>` instead of a more real source makes me
+      wonder how realistic the example is". tcp's now serves `curl` over a TUN device.
+      Where a PC has a real source, the first program uses it, and the simulated run goes
+      under "Testing your program":
+  - [x] `ip`, `ethernet` and `udp`: Linux's `ping`, its ARP and its sockets, over a TUN or
+        TAP device (`tools/netns/example_net.py`, which the next ones use). Linux found
+        nobody at first: it asks with 42 bytes on a TAP device, and the example wrote its
+        answer of 60 into the part that was read. `ethernet_ping` joins both halves, a
+        machine that Linux finds and pings.
+    - [ ] `ip_ping` answers no ping of more than 1472 bytes of data, which comes in
+          pieces; the guide says so. With a `reassembler` it would, and the answer has to
+          be cut, for which `ip` has no whole-packet function.
   - [ ] `topology`: this machine, as `topology-linux`'s `discover.cpp` does.
   - [ ] `audio-meter`, `signal-resample` and `signal-filter`: a WAV file named on the command
         line, read with `wav`; needs a recording that may be committed.

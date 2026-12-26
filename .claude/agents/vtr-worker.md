@@ -50,7 +50,8 @@ the lead's messages are lost with it. This file stays.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
   mutant. A hook and `commit_checks.py` refuse it.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
-  harness allows shell edits, and `cp` over a source is one.
+  harness allows shell edits, and `cp` over a source is one. So is a Python script that
+  writes them, which no hook sees: several small edits go in one call as several Edits.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program

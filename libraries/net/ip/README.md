@@ -153,6 +153,8 @@ router messages beyond the query parser's, IPv6 jumbograms.
   `tests/mutations.json`.
 - `tests/ipv6_test.cpp` (11 cases): the IPv6 header, the extension chain, ICMPv6, ND and
   MLD.
+- `ip_ping_runs`: Linux's `ping` asks the guide's first program through a TUN device, and
+  what must get no answer gets none.
 - The stack-level behavior is in `netstack_ipv4_test`; hostile packets through
   `netstack_input_fuzz`.
 

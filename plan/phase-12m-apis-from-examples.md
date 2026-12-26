@@ -1181,8 +1181,9 @@ and is not changed, so nothing that is new here is used by an image yet.
       - [x] `ip::offload` in every writer.
       - [x] IPv6 by the same names.
 - [ ] `tcp` ([guide](../libraries/net/tcp/USAGE.md)): graded shippable (2026-12-24): the
-      network around a connection comes with it. Target example: `examples/tcp_page.cpp`.
-      Open is only what the release check holds.
+      network around a connection comes with it. Target example: `examples/tcp_page.cpp`
+      with the server that it runs, `examples/page_server.hpp`. Open is only what the
+      release check holds.
       - [x] `tcp::testing::line`, which the tests' `harness` is made of (2026-12-24).
       - [x] `open_active(secret, me, peer, now)` and `open_passive` with the same, by
         `make_first_numbers` (2026-12-24).

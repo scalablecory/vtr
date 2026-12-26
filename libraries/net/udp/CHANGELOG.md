@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program sends to Linux's own sockets, through a TUN device, over
+  IPv4 and IPv6 (`udp_report`; its test `udp_report_runs` is skipped where Linux gives no
+  such device).
 - `packet.hpp` (decision 0240): whole packets between endpoints, over IPv4 and IPv6.
   `write_packet`, `write_headers`, `parse` (a `received`, or an `ip::error` that says why
   not, with `checked`), and `finish` and `write_header` with endpoints and `ip::offload`.

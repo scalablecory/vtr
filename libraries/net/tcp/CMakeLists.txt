@@ -75,7 +75,7 @@ vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp examples/page_server.hpp
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TUN device
   vtr_example(NAME tcp_web SOURCES examples/tcp_web.cpp examples/page_server.hpp
     DEPS tcp ip random OUTPUT examples/tcp_web.out DRIVER examples/tcp_web.py)
-  if(TEST tcp_web_runs) # its driver skips where there is no namespace, TUN device or curl
+  if(TEST tcp_web_runs) # tools/netns/example_net.py skips it where Linux gives no such network
     set_tests_properties(tcp_web_runs PROPERTIES SKIP_RETURN_CODE 77)
   endif()
 endif()
