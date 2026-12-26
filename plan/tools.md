@@ -2811,10 +2811,12 @@ Done:
 - [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
   exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
   self-review of the root README, 2026-12-26.)
-- [ ] **N102.** `check.py gate --changed`: the components that a branch changed, documents
-  included, in place of a list typed by hand; and `mutate.py --check-spec` says when it took
-  a CMake condition for false because it does not know the variable. (From the self-review of
-  net-windows, 2026-12-26.)
+- [x] **N102.** `check.py gate --changed` takes the components that a branch changed,
+  documents included, in place of a list typed by hand (it did already); and
+  `mutate.py --check-spec`, for a test name that it does not find, names the variables of
+  CMake's that its reader does not know, with the condition that it took for empty. The
+  reader knows the compiler's id now, the one that was missing. (From the self-review of
+  net-windows, 2026-12-26; tools batch 15.)
 - [ ] **N101.** `tools/build_diff.py PRESET --base REV PATTERN` (not there yet): which programs
   link or compile something in one tree and not in the other. Three programs lost a guard in
   a change of `cmake/vtr.cmake`, and a list before and after shows it in a line. (The same.)
@@ -2825,8 +2827,8 @@ Done:
   at once, and `check.py test` offers the nearest names (`_runs` first) for one that it
   does not know. (From the self-review of `web::client`, 2026-12-26; tools batch 15.)
 - [ ] **N98.** `ci/cost.py estimate` refuses a name that is no preset (it said 0 s for six
-  component names), and `check.py test --changed` runs the changed components' tests on
-  both compilers. (From the self-review of the everyday libraries, 2026-12-26.)
+  component names). (From the self-review of the everyday libraries, 2026-12-26; its other
+  half, `check.py test --changed`, landed with tools batch 15.)
 - [ ] **N97.** (`commit_checks.py` compiles the mutants of new and changed entries, or
   names them, since tools batch 15: two that did not build had been committed.)
   `no_shell_edits.py` refuses inline Python that writes outside a checkout, or under
