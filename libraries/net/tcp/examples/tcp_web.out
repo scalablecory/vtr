@@ -1,0 +1,12 @@
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip link set tun0 up
+# ./tcp_web &
+http://192.0.2.2/ is open
+# curl -si http://192.0.2.2/
+HTTP/1.0 200 OK
+
+Hello from a TCP of our own.
+# curl -sS http://192.0.2.2:81/
+curl: (7) Failed to connect to 192.0.2.2 port 81 ...

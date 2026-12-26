@@ -18,84 +18,133 @@ something like that, or who want to look inside.
 
 ## A first program
 
-What does a line that loses packets do to a download?
+A web server with a TCP of its own, which any browser or `curl` on the machine can visit.
+Linux has a device for this, called TUN: a network interface on one side, and on the other
+a file from which a program reads the packets sent there, one at a time, and into which it
+writes its own.
 
-<!-- example: examples/tcp_loss.cpp -->
+<!-- example: examples/tcp_web.cpp -->
 ```cpp
-// What does a line that loses packets do to a download? A megabyte, twenty times over each.
+// A web server that brings its own TCP. Linux hands it whole packets, through a TUN device.
+#include "page_server.hpp"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
-#include <span>
-#include <vector>
-#include <vtr/tcp/testing/line.hpp>
+#include <fcntl.h>
+#include <linux/if.h>
+#include <linux/if_tun.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <sys/random.h>
+#include <unistd.h>
 
-using vtr::tcp::testing::line;
+instant now() { return {std::chrono::steady_clock::now().time_since_epoch().count()}; }
 
-// Downloads `file` from the server and returns how long it took, or max() if it failed.
-vtr::time::duration download(line& wire, std::span<const std::byte> file) {
-  std::span<const std::byte> rest = file;
-  std::vector<std::byte> room(64 * 1024);
-  std::size_t arrived = 0;
-  do {
-    rest = rest.subspan(wire.server.write(rest)); // takes what it has room for
-    while (const std::size_t n = wire.client.read(room))
-      arrived += n;
-    if (arrived == file.size())
-      return wire.now.since_epoch();
-  } while (wire.step());
-  return vtr::time::duration::max();
+int failed(const char* what) {
+  std::perror(what);
+  return 1;
 }
 
 int main() {
-  const std::vector<std::byte> file(1'000'000);
-  std::puts("lost  fastest   middle  slowest");
-  for (const int percent : {0, 1, 3, 10}) {
-    std::vector<vtr::time::duration> took;
-    for (unsigned seed = 1; seed <= 20; ++seed) {
-      line wire({.loss = percent / 100.0, .seed = seed}); // 20 ms each way
-      took.push_back(download(wire, file));
+  // A wire: one end is the network interface tun0 of Linux, the other is this file.
+  const int wire = open("/dev/net/tun", O_RDWR);
+  ifreq device{{"tun0"}, {}};
+  device.ifr_flags = IFF_TUN | IFF_NO_PI; // whole IP packets, and nothing around them
+  if (wire < 0 || ioctl(wire, TUNSETIFF, &device) < 0)
+    return failed("tun0");
+
+  vtr::random::key secret{0, 0};
+  if (getrandom(&secret, sizeof secret, 0) != sizeof secret)
+    return failed("random numbers");
+
+  const auto address = vtr::io::ipv4_address::from_octets(192, 0, 2, 2);
+  page_server server({.address = address, .prefix_length = 24}, 80,
+                     "HTTP/1.0 200 OK\r\n\r\nHello from a TCP of our own.\n", secret);
+  const auto send = [wire](const ip::written& packet) {
+    if (packet && write(wire, packet->data(), packet->size()) < 0)
+      std::perror("a packet is lost"); // the connection will send it again
+  };
+  std::puts("http://192.0.2.2/ is open");
+  std::fflush(stdout);
+
+  for (;;) {
+    const auto wait = (server.next_deadline() - now()).count_ms() + 1;
+    pollfd incoming{wire, POLLIN, 0};
+    if (poll(&incoming, 1, static_cast<int>(std::clamp<long>(wait, 0, 60'000))) > 0) {
+      std::array<std::byte, 1500> packet;
+      const auto size = read(wire, packet.data(), packet.size());
+      if (size < 0)
+        return failed("tun0");
+      server.on_packet(std::span(packet).first(static_cast<std::size_t>(size)), now(), send);
     }
-    std::ranges::sort(took);
-    std::printf("%2d %%", percent);
-    for (const auto time : {took.front(), took[10], took.back()})
-      std::printf("  %5.1f s", static_cast<double>(time.count_ms()) / 1000);
-    std::puts("");
+    server.on_timer(now(), send);
   }
 }
 ```
 
-<!-- output: examples/tcp_loss.out -->
+Linux's own TCP is the other end of the wire. In a network that `unshare -rn` makes for
+one shell, you can try it without being root:
+
+<!-- output: examples/tcp_web.out -->
 ```text
-lost  fastest   middle  slowest
- 0 %    0.5 s    0.5 s    0.5 s
- 1 %    0.6 s    2.7 s    4.1 s
- 3 %    4.3 s    5.8 s    8.1 s
-10 %   13.0 s   39.6 s   79.7 s
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip link set tun0 up
+# ./tcp_web &
+http://192.0.2.2/ is open
+# curl -si http://192.0.2.2/
+HTTP/1.0 200 OK
+
+Hello from a TCP of our own.
+# curl -sS http://192.0.2.2:81/
+curl: (7) Failed to connect to 192.0.2.2 port 81 ...
 ```
 
-One segment lost in a hundred, and the usual download takes five times as long. The line is
-not slower: the sender takes a loss for a sign that it is full, and halves what it has
-under way. That rule is called Reno, and there is another, CUBIC, which you choose when
-you configure the build: `-DVTR_TCP_CUBIC=1`.
+Four commands give Linux its end of the wire, the address 192.0.2.1, and start the
+program, which has 192.0.2.2. Port 80 answers. Nobody is at port 81, and `curl` hears so
+at once.
 
-`write` takes what there is room for and returns how much that was, `read` gives what has
-arrived. Between the two is `line`: two connections, `client` and `server`, and a simulated
-network, which comes with the library for programs like this and for tests. In a program for
-a real network, your own code takes its place.
+For your browser, the wire has to be in the network where the browser is. In an ordinary
+shell, type the three `ip` commands with `sudo`, the first with `user $USER` at its end,
+and start the program as yourself. The addresses are among those kept for examples, so
+they are in nobody's way, and `sudo ip link delete tun0` takes everything back.
+
+The program itself is a loop. It waits for a packet, but no longer than the server allows,
+hands over what came, and sends what the server gives to `send`. All that is TCP is in
+`page_server`, the next listing, which knows nothing of Linux: on a board, the same loop
+reads from the network driver.
 
 Include `<vtr/tcp/tcp.hpp>` and link `vtr::tcp`. In all listings here `tcp` is short for
 `vtr::tcp`, `ip` for `vtr::ip`, and `instant` for `vtr::time::instant`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## A web server that is the whole computer
+## The server inside
 
-On a real network a segment travels in an IP packet. This server gets such packets and
-gives back others, for one visitor at a time. It uses `<vtr/tcp/packet.hpp>` and
-`<vtr/tcp/limited_connection.hpp>`:
+This is `page_server.hpp`, which both programs with this server include. It gets whole
+packets and gives back others, for one visitor at a time:
 
-<!-- example: examples/tcp_page.cpp#server -->
+<!-- example: examples/page_server.hpp -->
 ```cpp
+// A web server that is a whole computer: IPv4 packets in, IPv4 packets out, one visitor at
+// a time. tcp_web.cpp puts it on a real network, tcp_page.cpp on a simulated one.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vtr/tcp/limited_connection.hpp>
+#include <vtr/tcp/packet.hpp>
+
+namespace ip = vtr::ip;
+namespace tcp = vtr::tcp;
+using vtr::io::ipv4_endpoint;
+using vtr::time::instant;
+using vtr::time::seconds;
+
 class page_server {
 public:
   // `secret` comes from the machine's random numbers: who guesses the first number of a
@@ -114,7 +163,9 @@ public:
       return;
     if (in->to == me_ && in->from == who_ && !visitor_.finished()) {
       visitor_.on_segment(in->segment, now);
-    } else if (in->to == me_ && visitor_.reusable() && in->segment.opens()) {
+    } else if (in->to == me_ && in->segment.opens()) {
+      if (!visitor_.reusable())
+        return; // the place is taken: no answer, and the visitor's TCP soon asks again
       who_ = in->from;
       ended_ = 0;
       visitor_.reset(received_, sending_, {}, &few_objections_);
@@ -162,17 +213,6 @@ private:
 };
 ```
 
-<!-- output: examples/tcp_page.out -->
-```text
-HTTP/1.0 200 OK
-
-The door is closed.
-the browser is CLOSED
-a silent visitor: ESTABLISHED
-the next one: refused
-the place is free after 21 s
-```
-
 Whatever carries the segments, a connection wants the same four things from you:
 
 - **Open:** `open_active` calls, `open_passive` answers a segment that `opens()` one.
@@ -185,6 +225,9 @@ Whatever carries the segments, a connection wants the same four things from you:
   a loss at the end of what you send is never made good.
 
 `now` counts nanoseconds from any starting point, on a clock that never goes back.
+
+What you want to say goes in with `write`, which takes what there is room for and returns
+how much that was. `read` gives what has arrived.
 
 Four things in this server are not TCP, and one without them works until it meets the
 wrong visitor:
@@ -207,10 +250,14 @@ wrong visitor:
 `give_up_at` and `close` belong to `limited_connection`. A `connection` has all the rest,
 and is for those who watch the time themselves.
 
-Two things are missing. Visitors who never finish connecting soon take the only place, and
-[netstack](../netstack/README.md) has an answer to that. And a router that finds a packet
-too large says so by ICMP, which this server does not read. The connection finds out by
-itself after a second or so; `set_path_mtu` would tell it at once.
+Whoever comes while the place is taken gets no answer. A visitor's TCP then asks again,
+after a second at first and then less and less often, and is let in when the place is
+free.
+
+Two things are missing. Visitors who never finish connecting can keep the only place
+taken, and [netstack](../netstack/README.md) has an answer to that. And a router that
+finds a packet too large says so by ICMP, which this server does not read. The connection
+finds out by itself after a second or so; `set_path_mtu` would tell it at once.
 
 For IPv6 only the types change: `ip::v6::parse` instead of `ip::parse`, and
 `ipv6_endpoint`. `tcp::parse`, `write_packet` and the opening calls have the same names.
@@ -289,25 +336,103 @@ says what each of them is for.
 
 ## Testing your program
 
-`<vtr/tcp/testing/line.hpp>` is what the examples test with, and this library's own tests
-too. `step()` goes on to the next thing that happens, and is false when nothing ever will.
-What the line does is in `trouble`, and you can change it at any time: `trouble.cut = true`
-cuts it, `loss` and `reorder` are parts from 0 to 1, `latency` is the time for each way. The
-clock is a number, `now`, so nothing waits, and the random numbers have a fixed start, so a
-failure comes again.
+Time is a number that you pass, and packets are bytes, so a test needs no network and does
+not wait. Here the same `page_server` has two simulated visitors. The first connects and
+says nothing, which holds the place for 20 seconds:
 
-It can be long and lose packets, but not narrow: any amount arrives after the same delay.
+<!-- output: examples/tcp_page.out -->
+```text
+ 0 s  the silent one: ESTABLISHED
+ 0 s  the next one: SYN-SENT
+31 s  the next one: ESTABLISHED
+HTTP/1.0 200 OK
 
-To try your packets against another TCP, a TUN device gives them to Linux's. A program in
-`unshare -rn` can make one without being root, in a network of its own.
+The door is closed.
+31 s  the next one: CLOSED
+```
+
+The second one's TCP asked after 1, 3, 7 and 15 seconds, and got in when it asked
+after 31. The program is `examples/tcp_page.cpp`, and it is done in a moment.
+
+### A line that loses packets
+
+To test a protocol of your own above TCP, or to see what a bad line does to it, take
+`<vtr/tcp/testing/line.hpp>`: two connections, `client` and `server`, with a simulated
+line between them. Its random numbers have a fixed start, so each run is the same, and a
+failure comes again. What does such a line do to a download?
+
+<!-- example: examples/tcp_loss.cpp -->
+```cpp
+// What does a line that loses packets do to a download? A megabyte, twenty times over each.
+#include <algorithm>
+#include <cstdio>
+#include <span>
+#include <vector>
+#include <vtr/tcp/testing/line.hpp>
+
+using vtr::tcp::testing::line;
+
+// Downloads `file` from the server and returns how long it took, or max() if it failed.
+vtr::time::duration download(line& wire, std::span<const std::byte> file) {
+  std::span<const std::byte> rest = file;
+  std::vector<std::byte> room(64 * 1024);
+  std::size_t arrived = 0;
+  do {
+    rest = rest.subspan(wire.server.write(rest)); // takes what it has room for
+    while (const std::size_t n = wire.client.read(room))
+      arrived += n;
+    if (arrived == file.size())
+      return wire.now.since_epoch();
+  } while (wire.step());
+  return vtr::time::duration::max();
+}
+
+int main() {
+  const std::vector<std::byte> file(1'000'000);
+  std::puts("lost  fastest   middle  slowest");
+  for (const int percent : {0, 1, 3, 10}) {
+    std::vector<vtr::time::duration> took;
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+      line wire({.loss = percent / 100.0, .seed = seed}); // 20 ms each way
+      took.push_back(download(wire, file));
+    }
+    std::ranges::sort(took);
+    std::printf("%2d %%", percent);
+    for (const auto time : {took.front(), took[10], took.back()})
+      std::printf("  %5.1f s", static_cast<double>(time.count_ms()) / 1000);
+    std::puts("");
+  }
+}
+```
+
+<!-- output: examples/tcp_loss.out -->
+```text
+lost  fastest   middle  slowest
+ 0 %    0.5 s    0.5 s    0.5 s
+ 1 %    0.6 s    2.7 s    4.1 s
+ 3 %    4.3 s    5.8 s    8.1 s
+10 %   13.0 s   39.6 s   79.7 s
+```
+
+One segment lost in a hundred, and the usual download takes five times as long. The line
+is not slower: the sender takes a loss for a sign that it is full, and halves what it has
+under way. That rule is called Reno, and there is another, CUBIC, which you choose when
+you configure the build: `-DVTR_TCP_CUBIC=1`.
+
+`step()` goes on to the next thing that happens, and is false when nothing ever will. The
+clock is `now`. What the line does is in `trouble`, and you can change it at any time:
+`trouble.cut = true` cuts it, `loss` and `reorder` are parts from 0 to 1, `latency` is the
+time for each way. The line can be long and lose packets, but not narrow: any amount
+arrives after the same delay.
 
 ## Where it stands
 
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 This repository's web servers run on the `connection`, by way of netstack. A small server
-of your own, or a test of a protocol above TCP, is ready to be written as above; what is
-new on this page, the whole packets and `limited_connection`, has its own tests, and no
-image uses it yet. For many visitors at a time, take netstack.
+of your own, or a test of a protocol above TCP, is ready to be written as above. A test
+visits the server on this page with `curl`, so its other end is Linux's TCP, on a wire
+that loses nothing. The whole packets and `limited_connection` have tests of their own,
+and no image uses them yet. For many visitors at a time, take netstack.
 
 - Held by the release check: `vtr/tcp/tcp.hpp config`.

@@ -660,6 +660,14 @@ parts of the same area, each closed as a batch.
         hazards in the README and open in 12m. Cut: advice to end with `orphan`, "without
         a timer nothing is sent again", and an example of an end that never reads which
         did not show one.
+    - [x] Its first program is a web server that Linux's TCP visits, through a TUN device
+          in a network of its own (the owner, 2026-12-25: the simulated line "makes me
+          wonder how realistic the example is"). `curl`'s answer is its tested output,
+          skipped where there is no TUN device or namespace; the simulated line is under
+          "Testing your program". `curl` at two visits a moment apart was refused, so the
+          example's server now leaves an opening segment unanswered while it is busy.
+      - [ ] `tcp_web` with a real browser: only `curl` has visited it. It needs root on a
+            Linux machine with a browser.
   - [x] `phy`: an informed demo. A port brought up, a bus of one's own, a link followed. A
         fresh agent's four ports compiled at once and ran. A sceptic found that the
         follower reported a perfect link when the PHY lost its power at the wrong moment,

@@ -1,7 +1,7 @@
+ 0 s  the silent one: ESTABLISHED
+ 0 s  the next one: SYN-SENT
+31 s  the next one: ESTABLISHED
 HTTP/1.0 200 OK
 
 The door is closed.
-the browser is CLOSED
-a silent visitor: ESTABLISHED
-the next one: refused
-the place is free after 21 s
+31 s  the next one: CLOSED
