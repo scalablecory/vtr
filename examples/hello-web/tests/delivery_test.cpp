@@ -1,8 +1,8 @@
-// The event log's request ends over TLS (web_host/delivery.hpp, common, so it runs hosted):
-// a response written to a TLS stream ends at the TCP written mark of the pump write that took
-// its last byte, never at the mark when its server told it written. A scripted stack, TCP
-// stream and TLS state stand in for netstack's and tls-stream's: the test moves their marks
-// and calls the pump's hook as tls::stream_state does.
+// The event log's request ends over TLS (web_host/delivery.hpp, common, so it runs hosted): a
+// response written to a TLS stream ends when TCP has sent the end of the records that seal its last
+// byte, never at the mark when its server told it written. A scripted stack, TCP stream and TLS
+// state stand in for netstack's and tls-stream's: the test moves their marks and calls the pump's
+// hook as tls::stream_state does.
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -194,6 +194,22 @@ TEST_CASE("hello-web delivery: a TLS pump write that takes part of a response's 
   CHECK(f.seen.delivered.empty());
   f.send_to(1000 + 122);
   CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+}
+
+TEST_CASE("hello-web delivery: a TLS response ends at the frame TCP sends inside the pump "
+          "write, before the write returns") {
+  fixture f;
+  f.tls.write(100);
+  f.answered(200);
+  f.ends.written(f.conn);
+  f.tls.seal(122);
+  // TCP takes the records and sends them before the pump's write returns to the stream.
+  f.tls.tcp.now.written += 122;
+  f.send_to(1000 + 122);
+  CHECK(f.seen.delivered == std::vector<std::uint16_t>{200});
+  f.tls.queued -= 122;
+  f.tls.marks.written(122);
+  CHECK_EQ(f.seen.delivered.size(), 1u);
 }
 
 TEST_CASE("hello-web delivery: a TLS seal of part of what is held does not place a response "

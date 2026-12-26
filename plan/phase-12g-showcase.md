@@ -2248,28 +2248,29 @@ line), each part's absence still proven by a footprint gate.
                 and each transport write (`written(taken)`), after it returns, and the
                 event log's `tls_pump_marks` (delivery.hpp; an HTTPS host's slot takes it
                 only with the event log) places the seal holding the response's last byte
-                in the transport's byte stream; once the transport has taken it, the end's
-                target is that place's TCP sequence number (the written mark less what was
-                taken past it: TCP carries the TLS stream's bytes alone). The lead's
-                decision was the pump-write completion hook as a template knob, with the
-                end at the TCP mark of the pump write that carried the last record; the
-                seal's place is finer, the same hook. What can still delay an end: a seal
-                takes all the plaintext held, so a response sealed into one record with
-                the next's first bytes (pipelined, or HTTP/2's other streams) ends with
-                that record, by at most `plain` (4 KiB) late, never early; the client
-                cannot open the record sooner (delivery.hpp's header comment, the web-host
-                README). The wire is unchanged. hello_minimal and web_app_uefi +0 on
-                kvm-x86_64 and qemu-aarch64; hello_web +1,200 symbol bytes on kvm-x86_64
+                in the transport's byte stream: at that seal the end's target is that
+                place's TCP sequence number (the written mark plus what the transport has
+                still to take: TCP carries the TLS stream's bytes alone), so a frame TCP
+                sends inside the pump's write ends it too. The lead's decision was the
+                pump-write completion hook as a template knob, with the end at the TCP
+                mark of the pump write that carried the last record; the seal's place is
+                finer, the same hook. What can still delay an end: a seal takes all the
+                plaintext held, so a response sealed into one record with the next's first
+                bytes (pipelined, or HTTP/2's other streams) ends with that record, by at
+                most `plain` (4 KiB) late, never early; the client cannot open the record
+                sooner (delivery.hpp's header comment, the web-host README). The wire is
+                unchanged. hello_minimal and web_app_uefi +0 on kvm-x86_64 and
+                qemu-aarch64; hello_web +1,200 symbol bytes on kvm-x86_64
                 (`deliveries::pump_wrote` 360, the TLS branch of `arm_if` 346,
                 `fill_queue` +82; +808 on qemu-aarch64), hello_web_events +1,141 (+760).
                 Tests: tls_stream_test's "the pump's hook is told each seal ..." and "...
                 counts a transport write that takes part of `out`"; hello_web_delivery's
-                six cases (two pipelined responses sealed together end no earlier than
+                seven cases (two pipelined responses sealed together end no earlier than
                 their seal's TCP place, one sealed apart at its own inside the write
-                carrying both, a part write, a part seal, a close);
-                hello_web_events_h2_twin's interleaved case (`/` ends with the record it
-                shares with `/big`'s first frames, a round trip later than the TCP mark
-                when told).
+                carrying both, a part write, a frame sent inside the pump's write, a part
+                seal, a close); hello_web_events_h2_twin's interleaved case (`/` ends with
+                the record it shares with `/big`'s first frames, a round trip later than
+                the TCP mark when told).
           - [ ] The tap serves one stack at a time: a connection on a second stack while
                 the tap is on the first ends its request at the answer.
         - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
