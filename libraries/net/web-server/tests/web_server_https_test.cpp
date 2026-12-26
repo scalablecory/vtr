@@ -126,6 +126,7 @@ namespace {
 // A machine on which another server has the file's lock, and writes the file: when this one asks
 // for the lock, or, where locks keep nobody out, right behind its write.
 struct rival : made_up_network {
+  rival() : made_up_network({.seed = 2}) {} // else this one would make the same key as they
   std::vector<std::byte> theirs;
   int refusals = 0; // of the lock, at the first of which they write
   bool gives_lock_then = true;
@@ -177,7 +178,22 @@ TEST_CASE("web server https: whoever writes the file last, what is in it is serv
   scene_on<rival> other;
   other.net.theirs = file_of(first.net);
   other.net.writes_last = true;
-  play(other, ends_at_once, kept, web::called{"porch.example"});
+  play(
+      other,
+      [](scene_on<rival>& on) -> task<void> {
+        const std::string line = on.net.told().at(0);
+        web::client web(on.net, {.exactly = line.substr(line.find("SHA-256"))});
+        try {
+          auto page = co_await web.get(address);
+          on.got.emplace_back(co_await page.text());
+        } catch (const vtr::failure& e) {
+          on.got.emplace_back(e.what());
+        }
+        on.stop();
+      },
+      kept, web::called{"porch.example"});
+  REQUIRE(other.got.size() == 1u);
+  CHECK_EQ(other.got[0], "off"); // its certificate goes with its key
   CHECK(other.net.told()[0] != first.net.told()[0]);
   CHECK(file_of(other.net) == file_of(first.net));
 }
