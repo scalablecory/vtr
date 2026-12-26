@@ -112,6 +112,7 @@ struct ecm_fixture {
   // for a VLAN tag.
   using device_type = ecm;
   static constexpr bool refuses_vlan_tag = true;
+  static constexpr bool refuses_abandoned_receive = true;
   ecm& device() { return e; }
   std::size_t buffers_free() const noexcept { return b.pool.available(); }
   // The function is unplugged: its transfers fail with not_connected from now on.

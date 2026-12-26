@@ -19,6 +19,7 @@ then says it cannot list tests without a configure, rather than print a wrong li
 target_sources), and `case_names()` the TEST_CASE names in a file: `mutate.py
 --check-spec` checks an entry's test and filter with them.
 """
+import functools
 import json
 import os
 import platform
@@ -52,8 +53,10 @@ class Arg:
 _BRACKET_OPEN = re.compile(r'\[(=*)\[')
 
 
+@functools.cache
 def parse(text, path='<string>'):
-    """[(command lower-cased, [Arg], line)] of a CMake file."""
+    """[(command lower-cased, [Arg], line)] of a CMake file: one list for every preset that reads
+    it, which nobody changes."""
     out, i, n, line = [], 0, len(text), 1
     while i < n:
         c = text[i]
@@ -228,6 +231,12 @@ def split_list(value, keep_empty=False):
 
 
 _VAR_REF = re.compile(r'\$(ENV|CACHE)?\{([^${}]*)\}')
+# Variables that a configure sets. A condition on one that the reader does not know is read as if
+# it were empty, which says nothing about the real one.
+OF_CMAKE = re.compile(r'CMAKE_\w+|PROJECT_\w+|\w+_FOUND|WIN32|MSVC\w*|UNIX|LINUX|APPLE|MINGW')
+# These are empty in a configure too, unless the preset or the toolchain sets them.
+OFTEN_UNSET = {'CMAKE_CROSSCOMPILING', 'CMAKE_CROSSCOMPILING_EMULATOR', 'CMAKE_CXX_FLAGS',
+               'CMAKE_SCRIPT_MODE_FILE', 'WIN32'}
 
 
 class Interp:
@@ -255,6 +264,7 @@ class Interp:
         # guard, without which a dependency cycle through tests (simulation needs netstack,
         # whose tests need simulation) reads a component's CMakeLists twice.
         self.global_properties = {}
+        self.unknown = {}  # variable of CMake's that no condition should have asked: that one
         self.dir = root
 
     @property
@@ -407,6 +417,11 @@ class Interp:
 
     # -- conditions
     def condition(self, raw):
+        for a in raw:
+            if a.kind == 'u':
+                self._known(a.text, raw)
+            for m in _VAR_REF.finditer(a.text) if a.kind != 'b' else ():
+                self._known(m.group(2), raw)
         items = []
         for a in raw:
             if a.kind == 'u' and a.text in ('(', ')'):
@@ -416,6 +431,12 @@ class Interp:
             else:
                 items.append((self.expand(a.text) if a.kind == 'q' else a.text, False))
         return self._cond(items)
+
+    def _known(self, name, raw):
+        """Notes in `unknown` a variable that CMake itself sets and this reader does not."""
+        if OF_CMAKE.fullmatch(name) and name not in OFTEN_UNSET and self.lookup(name) is None:
+            self.unknown.setdefault(name, 'if(%s)' % ' '.join(
+                '"%s"' % a.text if a.kind == 'q' else a.text for a in raw))
 
     UNARY = {'EXISTS', 'COMMAND', 'DEFINED', 'TARGET', 'IS_DIRECTORY', 'IS_ABSOLUTE', 'POLICY',
              'TEST', 'IS_SYMLINK', 'IS_READABLE'}
@@ -978,6 +999,9 @@ def interpret(preset='linux-gcc', root=ROOT):
         it.scope['CMAKE_SYSTEM_NAME'] = 'Linux'
     if it.lookup('CMAKE_SYSTEM_NAME') == 'Windows':
         it.scope['WIN32'] = '1'  # project() sets it
+    compiler = os.path.basename(it.lookup('CMAKE_CXX_COMPILER', ''))
+    if compiler:
+        it.scope['CMAKE_CXX_COMPILER_ID'] = 'Clang' if 'clang' in compiler else 'GNU'
     it.run_file(os.path.join(root, 'CMakeLists.txt'), new_scope=True)
     return it
 

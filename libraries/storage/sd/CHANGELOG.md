@@ -9,6 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `medium_sign()` and `timers()` of `card` and `high_speed_card`, by which a drive's
   `changed()` tells a card that is put in, over a controller with `card_sign()`: the new
   concept `detecting_host`. `testing::sim_host` has one (`inserted`; decision 0262).
+- Fixed: a coroutine destroyed while its request ran left the controller with the address
+  of freed memory, which the completion then resumed. It panics now, and so does a card
+  destroyed while a request of it runs.
+  Usage guide unchanged: no call of it changes.
 - New: `find_medium()` of `card` and of `high_speed_card`, another name for `init()`, by
   which a `fat::drive` looks for the card (decision 0245). Without it a drive says that no
   card is there: a run on QEMU found that `high_speed_card` had none.

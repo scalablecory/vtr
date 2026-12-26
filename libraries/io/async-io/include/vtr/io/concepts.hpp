@@ -8,7 +8,8 @@
 // - Operations are awaiters (returned by value and awaited at once). The awaiter must not
 //   be awaited twice.
 // - Destroying a suspended awaiter abandons the operation: the backend cancels it and
-//   keeps the buffer until terminal completion.
+//   keeps the buffer until terminal completion. The USB network devices (usb::cdc::ecm_device,
+//   lan95xx::device) panic instead: cancel their receive, then await it.
 // - The optional cancel_token requests early termination with error::canceled. Data
 //   already transferred is not lost: a read canceled after receiving bytes reports them.
 // - Completions are delivered from the backend's poll(), never from inside the call that

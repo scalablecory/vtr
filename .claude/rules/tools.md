@@ -48,7 +48,12 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   its caller's conversion, including success, failure and unfinished work. Metadata
   selection and early-return fixtures do not prove the reporting adapter.
 - **A change to `check.py` or the gate** meets a real gate of a small component before its
-  first commit: a fixture tree has no tests whose names surprise it.
+  first commit: a fixture tree has no tests whose names surprise it. One that makes a gate
+  stricter runs what is new on every preset of that gate before it is reported.
+- **A check of "the change"** has a test for a merge that is not committed yet: what the
+  merge brings is not its author's.
+- **That a message is absent** proves something only beside a control in which the same
+  command prints it.
 - **Import a tool by path** in a `tools/tests/` test
   (`importlib.util.spec_from_file_location`) when its module name could clash with
   another tool's (`tools/run.py` and `tools/ci/run.py` both import as `run`).

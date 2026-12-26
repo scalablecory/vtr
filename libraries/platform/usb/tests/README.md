@@ -13,7 +13,9 @@ transfers, a controller's queue that passes over a transfer that has to wait and
 failed one's pipe until its completion ran, a failed OUT taken in part or not, root port
 and hub enumeration, the Clear_TT_Buffer request, CDC-ECM (the shared packet contract,
 zero-length packets, over-long and endless frames, halted endpoints, send deadlines, link
-notifications), and recovery.
+notifications), recovery, and a coroutine destroyed before, during and after its transfer
+or ECM receive, which panics during it alone. An ECM device, a hub, a stick, a disk and a
+keyboard are each destroyed during a request, which panics.
 
 The recovery cases run a composition's view (the supervisor, the notification reader, a
 receive loop that stops on `closed`, a link watcher every 250 ms) in virtual time with a
@@ -44,7 +46,7 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 54 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 55 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super

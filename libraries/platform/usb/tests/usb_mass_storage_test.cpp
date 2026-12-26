@@ -3,13 +3,16 @@
 // stage, a status that is not one, a device that stops answering or is pulled out, and the
 // reset recovery after them.
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string_view>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/mass_storage_legacy.hpp>
 #include <vtr/usb/testing/storage_rig.hpp>
@@ -988,6 +991,20 @@ TEST_CASE("mass storage: a second request while one runs is refused as a value")
   CHECK(!second.done.buffer.empty());
   CHECK_EQ(f.drive.stats().refused_busy, 2u);
   CHECK(f.reads_as(2, 0));
+}
+
+TEST_CASE("mass storage: destroying a disk panics while a request of it runs") {
+  rig f;
+  REQUIRE(f.start().has_value());
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    usb::testing::storage_outcome out;
+    auto reading = rig::read_task(f, 1, 1, {}, out);
+    reading.handle().resume();
+    std::destroy_at(&f.drive);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("usb: a disk was destroyed while a request ran"));
 }
 
 TEST_CASE("mass storage: a disk says whether its device answers, unless a request runs") {

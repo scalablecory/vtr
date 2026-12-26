@@ -65,10 +65,11 @@ class Plan(unittest.TestCase):
         for f in ('a.c', 'b.c'):
             shutil.move(os.path.join(self.build, f), build)
         args = argparse.Namespace(preset='linux-gcc', test='t2', filter=None, plan=True,
-                                  like=None, component_set=None, skip_missing=False)
+                                  like=None, component_set=None)
         tests = {'t2': ([os.path.join(build, 't2')], {})}
         with patch.object(check, 'ROOT', root), \
                 patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', side_effect=lambda _preset, n: tests[n]), \
                 patch.object(check, 'build', side_effect=AssertionError('built')), \
                 patch.object(check, 'run_one_test', side_effect=AssertionError('ran')), \

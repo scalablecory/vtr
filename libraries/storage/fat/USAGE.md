@@ -377,7 +377,7 @@ in this repository's debug build:
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     240       0      0       0
-format a card of 8 MiB     3040       2     12       2
+format a card of 8 MiB     3264       2     12       3
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
 make a directory           4256       2      7       3
@@ -396,7 +396,7 @@ the volume: 528 bytes, and 4096 for its sectors
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
 - **How large are the frames?** Up to 5.0 KB, and with an optimizing Clang 20
-  [up to 3.9 KB](examples/fat_cost.clang.out). A repair takes 6 and 9 KB.
+  [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 6 and 9 KB.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
   one more write for each of the card's two tables, and a flush. The first line of a new

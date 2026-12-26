@@ -272,7 +272,7 @@ on a directory of a few thousand slots.
   each eight of them. A copy finds its clusters among the free ones only: lost clusters
   are given back after it, so it can fail with `no_space` on a volume that has those.
 - An operation's frames take up to 5.0 KB at once with GCC 14 in a debug build, and up to
-  3.9 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
+  3.7 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
   No frame of a lookup holds a long name but the scan's, which has it in UTF-16; `stat`
   and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not. Clang
   would make one frame of a call and what it calls, so the coroutines that ask the device

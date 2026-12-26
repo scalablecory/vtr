@@ -11,6 +11,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   stick has `storage_options::removable`, true as before.
 - `usb::stick::medium_sign()` and `timers()`, by which a drive's `changed()` tells a stick
   that is plugged in (decision 0262). A card that is exchanged in a reader is not told.
+- Fixed: a coroutine destroyed while its transfer ran left the controller with the address
+  of freed memory, which the completion then resumed. It panics now, for `usb::submit`
+  and an ECM receive. `usb::transfer_waiter` is the part for a class driver's own awaiter.
+- An ECM device, a stick, a disk, a keyboard or a hub destroyed while a request of it runs
+  panics too.
+- A hub that is watched holds one frame less: that of the start, which had ended, stayed
+  until the watch did.
+  Usage guide unchanged: no call of it changes.
 - `usb::sockets` (`vtr/usb/sockets.hpp`): every device in every socket of a controller,
   directly or behind hubs in a row, offered to the program's takers. Hubs are served by
   the library. `usb::stick` (`vtr/usb/stick.hpp`) is a taker and a block device, whichever

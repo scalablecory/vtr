@@ -48,6 +48,20 @@ struct script {
 };
 script* now_playing = nullptr;
 
+// The authority that is shown for `sent`, or nothing.
+octets shown(const windows_trust& windows, std::span<const x509::bytes> sent,
+             x509::der::seconds at) {
+  octets got;
+  const auto take = [&](x509::bytes authority) {
+    CHECK(got.empty()); // once
+    if (now_playing != nullptr)
+      CHECK_EQ(now_playing->freed, 0); // the bytes are still Windows'
+    got.assign(authority.begin(), authority.end());
+  };
+  windows.authority_for(sent, at, take);
+  return got;
+}
+
 BOOL WINAPI stand_in(::HCERTCHAINENGINE engine, ::PCCERT_CONTEXT cert, ::LPFILETIME time,
                      ::HCERTSTORE beside, ::PCERT_CHAIN_PARA wanted, ::DWORD flags, ::LPVOID,
                      ::PCCERT_CHAIN_CONTEXT* out) {
@@ -99,13 +113,16 @@ struct fixture {
     plays.end = root.cert;
     now_playing = &plays;
   }
+  ~fixture() { now_playing = nullptr; }
+  fixture(const fixture&) = delete;
+  fixture& operator=(const fixture&) = delete;
   octets ask(x509::der::seconds at = in_2027, octets list = {}) {
     const windows_trust windows(distrusted(nobody.get(), std::move(list)),
                                 {HCCE_LOCAL_MACHINE, &stand_in, &stand_in_free});
-    return windows.authority_for(sent, at);
+    plays.freed = 0;
+    return shown(windows, sent, at);
   }
   bool finds_the_root(octets list = {}) {
-    plays.freed = 0;
     const octets got = ask(in_2027, std::move(list));
     CHECK_EQ(plays.freed, plays.answers ? 1 : 0);
     CHECK(got.empty() || got == octets(root.der().begin(), root.der().end()));
@@ -189,14 +206,14 @@ TEST_CASE("x509-windows asks: a root that is distrusted, or not for servers, is 
 TEST_CASE("x509-windows asks: nothing sent, or nothing that Windows can read") {
   fixture f;
   const windows_trust windows(distrusted(f.nobody.get(), {}), {nullptr, &stand_in, &stand_in_free});
-  CHECK(windows.authority_for({}, in_2027).empty());
+  CHECK(shown(windows, {}, in_2027).empty());
   const octets broken(7);
   const x509::bytes only_broken[] = {broken};
-  CHECK(windows.authority_for(only_broken, in_2027).empty());
+  CHECK(shown(windows, only_broken, in_2027).empty());
   CHECK_EQ(f.plays.asked, 0);
   // Beside a good one it is left out.
   const x509::bytes with_broken[] = {f.server.der(), broken, f.middle.der()};
-  CHECK(!windows.authority_for(with_broken, in_2027).empty());
+  CHECK(!shown(windows, with_broken, in_2027).empty());
   CHECK_EQ(f.plays.beside, 1);
 }
 
@@ -228,7 +245,7 @@ TEST_CASE("x509-windows asks: the real function finds the root that its engine h
   const auto finds = [&](const own_engine& engine, std::span<const x509::bytes> sent,
                          x509::der::seconds at) {
     const windows_trust windows(distrusted(none.get(), {}), {.engine = engine.handle});
-    const octets got = windows.authority_for(sent, at);
+    const octets got = shown(windows, sent, at);
     CHECK(got.empty() || got == octets(root.der().begin(), root.der().end()));
     return !got.empty();
   };

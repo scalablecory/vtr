@@ -40,8 +40,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/intrusive.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
 
@@ -268,24 +270,37 @@ public:
 };
 
 // Awaits one request the caller owns (it must stay where it is until the await ends).
+// Destroying the coroutine before that panics: the controller has the request's address, and
+// may still write to its buffer.
 template <host_controller H>
 class request_awaiter {
 public:
   request_awaiter(H& h, request& r) noexcept : h_(&h), r_(&r) {}
+  request_awaiter(const request_awaiter&) = delete;
+  request_awaiter& operator=(const request_awaiter&) = delete;
+  ~request_awaiter() {
+    if (waiter_) [[unlikely]]
+      abandoned();
+  }
   bool await_ready() const noexcept { return false; }
   void await_suspend(std::coroutine_handle<> c) noexcept {
+    waiter_ = c;
     r_->on_complete = &done;
-    r_->context = c.address();
+    r_->context = this;
     h_->submit(*r_);
   }
   void await_resume() const noexcept {}
 
 private:
   static void done(request& r) noexcept {
-    std::coroutine_handle<>::from_address(r.context).resume();
+    std::exchange(static_cast<request_awaiter*>(r.context)->waiter_, {}).resume();
+  }
+  [[noreturn, gnu::cold, gnu::noinline]] static void abandoned() noexcept {
+    vtr::panic("sd: a coroutine was destroyed while its request ran (cancel it, then await it)");
   }
   H* h_;
   request* r_;
+  std::coroutine_handle<> waiter_{}; // from the await until the request has completed
 };
 
 template <host_controller H>

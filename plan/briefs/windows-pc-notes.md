@@ -20,6 +20,35 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`co_await` takes its task** (2026-12-26, 12m, `coro`): destroying a coroutine that waits
+  for a task destroys that task too; before, its frame could go on over freed memory.
+  hello_web +1,136 bytes of code on x86-64, 0 on AArch64. An await after `&&`, `||` or in
+  `?:` is refused by a lint check, since GCC 14 always runs it. An SD card, a USB stick, a
+  keyboard or a hub that is destroyed during its own request panics and says which it was.
+  **For you**, the same shape in your files, no caller known that meets it: `web`'s
+  `awaited_response` (`web/handler_task.hpp`) and `http`'s `finished` (`http/server.hpp`)
+  wait by a handle that outlives its waiter; in `tls-stream` a read lends the receive buffer
+  to the transport, and `~stream_state` asserts that no write runs, but not that no read does.
+  `hal/linux/uring`'s `tap_test` lists the packet contract's cases by name, so it does not run
+  the new one, `abandoned_receive`.
+- **main did not build for a board between 738c51eff and this commit** (2026-12-26, the PC's
+  fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` failed, and
+  so would an image that includes `pem.hpp`, `x509-crypto`'s `chain.hpp` or `tls-connect`
+  (hello-web's does not, and built). Repaired. No check had built that probe:
+  `check.py gate` and `precheck` now build it beside `freestanding_link_probe` (about 45 s
+  more on each image preset when cold, nothing when warm). **For you**: no tier builds it
+  either. The last line would, with "build-target:vtr_freestanding_probe" as one more label
+  of the test `freestanding_link_probe_qemu` in the root `CMakeLists.txt`; `ci.sh outer` has
+  no stage for an image preset at all.
+- **Gates run every test of a component, or say which they left out** (2026-12-26, tools C72,
+  C71, C73, N86, N97 to N107). 268 tests of 38 components were in no gate; all pass on
+  linux-gcc and linux-clang. A gate can take longer for it, and says by how much. A test name
+  that only another preset has is skipped and named, an unknown one fails, and an empty list
+  fails; the option `--skip-missing` is gone, since that is the default.
+  `commit_checks.py --message FILE` reads a commit's message before the commit, and compiles
+  the mutants that you changed for up to 30 s. `tools/build_diff.py` says which programs'
+  sources or guards a CMake change took away. **For you**, in `tools/ci/`: `ci/cost.py
+  estimate tcp,uri` answers "total 0 s" for a preset that does not exist; it should refuse.
 - **A network for tests** (2026-12-26, decision 0261's slice 3,
   `libraries/net/network-testing`). `net::testing::made_up_network` is a `net::network` with
   names, a clock, servers with bad days and a cable to pull out; `trains` is tested on it in

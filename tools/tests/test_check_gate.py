@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,13 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check-release'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
 import gate_checks  # noqa: E402
 import gate_fakes  # noqa: E402
+import probe_checks  # noqa: E402  what the release check reads as evidence
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 
@@ -253,11 +256,14 @@ class Presets(unittest.TestCase):
              'qemu-aarch64': {'y': 'examples/demo', 'z': 'platforms/twin2'},
              'qemu-aarch64-kernel': {'z': 'platforms/twin/tests'},
              'windows-clang': {'w': 'hal/windows/w'},
-             'wasm': {'p': 'hal/wasm', 'q': 'examples/page'}}
+             'linux-clang': {'y': 'libraries/a/b', 'u': 'hal/wasm', 's': 'examples/site'},
+             'wasm': {'p': 'hal/wasm', 'q': 'examples/page', 'r': 'examples/site',
+                      'y': 'libraries/a/b'}}
 
     def presets(self, cdir, asked=None, tests=None):
-        gate.testing_presets.cache_clear()
-        self.addCleanup(gate.testing_presets.cache_clear)
+        for cached in (gate.testing_presets, gate.registered):
+            cached.cache_clear()
+            self.addCleanup(cached.cache_clear)
         out = io.StringIO()
         with patch.object(gate.cmake_tests, 'test_dirs', side_effect=tests or (
                 lambda p, root: self.TESTS.get(p, {}))), contextlib.redirect_stdout(out):
@@ -272,12 +278,14 @@ class Presets(unittest.TestCase):
         self.assertEqual(self.said, '')
 
     def test_what_runs_in_a_browser_is_tested_in_one(self):
+        # A page's tests are on another preset than those of its scripts: a gate runs both.
         self.assertEqual(self.presets('hal/wasm'), 'linux-gcc,linux-clang,linux-asan,wasm')
+        self.assertEqual(self.presets('examples/site'), 'linux-gcc,linux-clang,linux-asan,wasm')
         self.assertEqual(self.presets('examples/page'), 'wasm')
 
     def test_else_those_that_have_one_and_a_line_says_so(self):
-        # On the images' presets alone: a platform's host tests are not its gate's.
-        self.assertEqual(self.presets('platforms/twin'), 'qemu-aarch64-kernel')
+        # With the script of the image, which runs on the host.
+        self.assertEqual(self.presets('platforms/twin'), 'qemu-aarch64-kernel,linux-gcc')
         self.assertEqual(self.said, 'gate: platforms/twin has no test on kvm-x86_64: its '
                                     'presets are qemu-aarch64-kernel\n')
         self.assertEqual(self.presets('examples/demo'), 'kvm-x86_64,qemu-aarch64')
@@ -590,6 +598,7 @@ class InteropAndSlowest(unittest.TestCase):
                 patch.object(gate, 'changed_since_main', return_value=changed), \
                 patch.object(check.subprocess, 'run', return_value=subprocess.CompletedProcess(
                     [], 0, listing, '')), \
+                patch.object(check.cmake_tests, 'test_dirs', return_value={}), \
                 patch.object(check, 'run', return_value=(0, self.RUN, 0.0)) as run, \
                 patch.object(check, 'build', return_value=True), \
                 contextlib.redirect_stdout(out):
@@ -635,6 +644,7 @@ class Precheck(unittest.TestCase):
             return label not in failing
 
         def build(preset, targets):
+            self.assertEqual(targets, ['vtr_freestanding_probe', 'freestanding_link_probe'])
             ran.append(preset)
             return preset not in failing
 
@@ -671,6 +681,11 @@ class Precheck(unittest.TestCase):
                                                   'libraries/net/ip/src/a.cpp', 'a.md'])
         self.assertEqual((status, ran), (0, self.ALL))
         self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`)', out)
+
+    def test_every_probe_that_the_release_check_takes_as_evidence_is_built(self):
+        cited = re.findall(r'(\w+_probe)\b', probe_checks.PROBES.pattern)
+        self.assertEqual(len(cited), 2)
+        self.assertEqual(sorted(gate_checks.PROBES), sorted(cited))
 
     def test_each_failure_fails_it_and_the_rest_still_runs(self):
         for one, label in (('precheck docs', 'docs'), ('lint', 'lint'),

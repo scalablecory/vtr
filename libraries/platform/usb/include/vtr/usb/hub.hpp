@@ -35,6 +35,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
@@ -180,13 +181,14 @@ public:
   hub_device(H& h, T& timers, Pool& pool) noexcept : h_(&h), timers_(&timers), pool_(&pool) {}
   hub_device(const hub_device&) = delete;
   hub_device& operator=(const hub_device&) = delete;
-  ~hub_device() = default;
-  ~hub_device()
-    requires shares_bus<H>
-  {
-    forget_ports();
-    if (dev_ != nullptr)
-      h_->hub_leaves(&dev_->ep0);
+  ~hub_device() {
+    if (in_flight_ != 0) [[unlikely]]
+      vtr::panic("usb: a hub was destroyed while a request ran (await the request first)");
+    if constexpr (shares_bus<H>) {
+      forget_ports();
+      if (dev_ != nullptr)
+        h_->hub_leaves(&dev_->ep0);
+    }
   }
 
   // Brings up hub `d` (enumerated; it stays where it is while the hub is used). Errors:

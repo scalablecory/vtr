@@ -572,7 +572,7 @@ GCC 14 in this repository's debug build:
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     240       0      0       0
-format a card of 8 MiB     3456       2     46       2
+format a card of 8 MiB     3616       2     46       3
 mount                      4176      28      1       1
 unmount                    1440       0      1       1
 make a directory           5872       2      2       0

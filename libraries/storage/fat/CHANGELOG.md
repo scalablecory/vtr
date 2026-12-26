@@ -10,7 +10,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   largest.
 - Changed: `mkdir` takes a write and a flush less.
 - Changed: during `format` the first sector is a FAT boot sector without its signature, by
-  which a format that was cut short is known. It takes a write and a flush more.
+  which a format that was cut short is known. It takes a flush more, and a write at most.
 - New: `volume<D, sectors, all_letters>` finds a name in capitals or small letters of any
   alphabet, as other systems do: `Été.txt` is `éTÉ.txt`. The default knows A to Z.
 - New: `volume::free_bytes()`, the free space, counted.

@@ -191,6 +191,12 @@ TEST_CASE("a volume beside a damaged one is taken only with the program's file o
       CHECK(nameless.append(ours, "1\n").is(drive_error::which_partition));
       CHECK(run(nameless.in, nameless.on.erase_and_format()).is(drive_error::which_partition));
       CHECK(one.bytes() == theirs);
+      // The next card has a volume alone, and no file of the program's yet: nothing is beside it.
+      card next(empty_card());
+      rig before(next);
+      REQUIRE(run(before.in, before.on.remove(ours)).ok());
+      r.in.put(next);
+      CHECK(r.append(ours, "1\n").ok());
     }
     card one(divided(type, is_first, "/log.csv"));
     rig r(one);

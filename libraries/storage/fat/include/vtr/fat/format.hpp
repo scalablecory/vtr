@@ -224,6 +224,23 @@ task<result<void>> retire(D& dev, std::span<std::byte> block) {
   }
   co_return result<void>{};
 }
+
+// What format() writes first: no volume, by retire(), and then a first sector that says that a
+// FAT volume begins here and is not finished. It has no signature, and no size, so that also torn
+// over an old sector it is no volume. `made` and `options` live until it returns. A coroutine of
+// its own, since format()'s frame holds room for each of its awaits.
+template <io::block_device D>
+[[gnu::noinline]] task<result<void>> begin(D& dev, std::span<std::byte> block, const layout& made,
+                                           const format_options& options) {
+  if (auto done = co_await retire(dev, block); !done)
+    co_return done;
+  std::byte* s = block.data();
+  boot_sector(s, made, options);
+  store_le16(s + 19, 0);
+  store_le32(s + 32, 0);
+  s[510] = s[511] = std::byte{0};
+  co_return co_await write_flushed(dev, 0, block);
+}
 } // namespace detail
 
 // Formats `dev` (all of it: pass a block::slice for a partition). `scratch`: memory of at
@@ -250,16 +267,8 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const layout& l = p.l;
   if (l.type != fat_type::fat32 && l.root_entries == 0) // FAT12/16 need a root directory
     co_return std::unexpected(error::invalid_argument);
-  if (auto done = co_await detail::retire(dev, scratch.first(bps)); !done)
-    co_return std::unexpected(done.error());
-  // From now on the first sector says that a FAT volume begins here and is not finished: without
-  // its signature, and with no size, so that also torn over an old sector it is no volume.
   std::byte* s = scratch.data();
-  detail::boot_sector(s, l, o);
-  store_le16(s + 19, 0);
-  store_le32(s + 32, 0);
-  s[510] = s[511] = std::byte{0};
-  if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+  if (auto done = co_await detail::begin(dev, scratch.first(bps), l, o); !done)
     co_return std::unexpected(done.error());
   // Zero the rest of the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =

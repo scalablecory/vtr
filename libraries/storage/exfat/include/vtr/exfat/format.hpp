@@ -133,7 +133,7 @@ template <class D>
 }
 
 template <class D>
-[[gnu::noinline]] task<result<void>> flush(D& dev) {
+task<result<void>> flush(D& dev) {
   if (auto r = co_await dev.flush(); !r)
     co_return std::unexpected(error::io);
   co_return result<void>{};
@@ -162,6 +162,21 @@ task<result<void>> retire(D& dev, std::span<std::byte> one) {
       co_return r;
   }
   co_return result<void>{};
+}
+
+// What format() writes first: no volume, by retire(), and then a first sector that says that an
+// exFAT volume begins here and is not finished. It has the name, and else zeros, with which a torn
+// write of the new one, which has the signature, may mix; with another file system's bytes it
+// must not. `one`: a sector. A coroutine of its own for format()'s frame.
+template <class D>
+[[gnu::noinline]] task<result<void>> begin(D& dev, std::span<std::byte> one) {
+  if (auto r = co_await retire(dev, one); !r)
+    co_return r;
+  std::memset(one.data(), 0, one.size());
+  std::memcpy(one.data(), boot_name, sizeof boot_name);
+  if (auto r = co_await put(dev, 0, one); !r)
+    co_return r;
+  co_return co_await flush(dev);
 }
 
 // Writes `count` zero sectors from `lba`, as many a request as the scratch and the
@@ -213,16 +228,7 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const std::uint32_t root = up_first + up_clusters;
   if (root + 1 > l.cluster_count + 1)
     co_return std::unexpected(error::invalid_argument);
-  if (auto r = co_await detail::retire(dev, one); !r)
-    co_return std::unexpected(r.error());
-  // From now on the first sector says that an exFAT volume begins here and is not finished: it
-  // has the name, and else zeros, with which a torn write of the new one, which has the signature,
-  // may mix; with another file system's bytes it must not.
-  std::memset(s, 0, bps);
-  std::memcpy(s, detail::boot_name, sizeof detail::boot_name);
-  if (auto r = co_await detail::put(dev, 0, one); !r)
-    co_return std::unexpected(r.error());
-  if (auto r = co_await detail::flush(dev); !r)
+  if (auto r = co_await detail::begin(dev, one); !r)
     co_return std::unexpected(r.error());
   // The FAT: zeroed, then its first sectors with the media entries and the three chains.
   if (auto r = co_await detail::zero(dev, scratch, l.fat_offset, l.fat_length, bps); !r)
