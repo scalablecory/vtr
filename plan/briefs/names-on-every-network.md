@@ -127,6 +127,15 @@ specialization that it has today, to the byte, so that an image pays nothing for
 that it cannot have. One `mdns::responder` for each link, and one label for all: a
 conflict on any link renames on all (14 leaves both open).
 
+So that the two bodies do not drift apart:
+
+- what belongs to the protocol is in `mdns`' responder and in neither body: the rescue
+  after a goodbye, asking again after the cable, the rules of a conflict;
+- one test suite runs over both, and names their differences: a taken port is thrown or
+  is a state, and only a program on a system can be a guest;
+- an image that has a name today grows by 0 bytes, or the report says by how much and for
+  which repair.
+
 ## 3. The five tables
 
 **Strangers.** What may each cause, at the most?
@@ -215,13 +224,16 @@ system's own service. The price, chosen on purpose:
 
 **The computer's own name (tried).** The computer is called coffee, avahi answers for it,
 and the program wants coffee too. avahi leaves out the link-local address; 6.2 wants all
-of them. In three runs of 60 s a neighbor asked for A and for AAAA every second:
+of them. A neighbor asked for A and for AAAA every second, 60 times each. One run of 60 s
+for each row, with a Python stand-in for the program:
 
-| The program | The computer |
-|---|---|
-| answers for the name too, and only keeps silent to avahi's probes | **loses its name**, becomes coffee-2 |
-| is a guest: a service on that name, no address | keeps it, 0 messages with coffee-2 |
-| was there first, and hands over when avahi probes | keeps it, 0 messages with coffee-2 |
+| The program | A answered | AAAA answered | The computer |
+|---|---|---|---|
+| answers for the name too, and only keeps silent to avahi's probes | 51 | 48 | **loses its name**, becomes coffee-2 |
+| is a guest: a service on that name, no address | 60 | 59 | keeps it |
+| was there first, and hands over when avahi probes (once) | 60 | 59 | keeps it |
+
+To do before the report: the same with the real program.
 
 So the rule: *who answers for this computer's name is one, or they say the same.*
 
