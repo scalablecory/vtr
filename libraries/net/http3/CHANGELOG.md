@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: a handler with `stream_started(const quic::connection&, stream)` is told each
+  call's connection before the call, and a `serve` watch with `sent(connection)` is told
+  after each turn's packets went; a handler or watch without them compiles to the same
+  code.
+- Usage guide unchanged: the guide's tasks do not log a connection's requests.
 - Changed: `server::drain` closes a connection at its drain deadline without first moving
   its clock (`on_timeout`): quic's close now starts its closing period at the next send.
   http2's copy of the field checks now has the `:scheme` and `:authority` syntax too.

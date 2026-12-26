@@ -357,7 +357,10 @@ path (`request_line.hpp`); on the native stack a request ends when its response'
 byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`), with
 a "sending" step when it waits for the window, and each server connection is an operation,
 the parent of its handshake and requests (`delivery.hpp`, decision 0244 A1; a Linux
-socket's request ends at its write); each DNS answer of the NTP service's and the
+socket's request ends at its write); each HTTP/3 connection is one too ("QUIC client
+{peer}", to its closing or draining), the parent of its QUIC handshake and requests, and
+an HTTP/3 request ends when the packet carrying its response's FIN went to the socket, on
+every host (`h3_handshakes.hpp`); each DNS answer of the NTP service's and the
 fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its
 failure (an HTTP/3 connection's too, from its first Initial to its confirmation or close,
 `h3_handshakes.hpp`), the NTP pool's sources added and replaced, each source's state
@@ -374,9 +377,13 @@ conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the conso
 stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
 server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
 noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
-costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: the
-drain writes what the UART's FIFO takes and suspends while it is full, so a line never
-holds the only core for its transmit time), and the GOP display when the firmware gives
+costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: it
+writes what the UART's FIFO takes and suspends while it is full, so a line never holds the
+only core for its transmit time) behind a queue of its own (`log::queued_sink`, 64
+records from the page heap, sent by its task beside the drain): the drain gives the
+display and the live feed every record at once, and only the console, at 115,200 baud,
+falls behind a burst, dropping its own lines and saying how many ("dropped N records:
+this sink fell behind"); and the GOP display when the firmware gives
 one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
 clock's offset after the last NTP adjustment and the server it was made from, and a recent
 kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
@@ -396,19 +403,25 @@ not depend on `log`: each part that reports takes a `Reports` parameter (`report
 without the option has no log code and no report calls. The exception is the fetcher,
 whose type handlers name: its resolver holds a `dns_hook` (a function and its context),
 null in a program without the log, so a program that fetches without the log pays one null
-check per lookup, and its fetcher a `web::fetch_hook`, unset without the log, one test per
-get. `vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
-display's entry.
+check per lookup. Its fetcher carries a `web::fetch_hook` on the Linux and simulated
+hosts, unset without the log (one test per get); a UEFI image chooses the type as it is
+built, the hook with `EVENT_LOG` (which defines `VTR_WEB_HOST_EVENT_LOG`), else none, no
+field and no test (`uefi_routes.hpp`'s size assertions hold the hookless fetcher and the
+connectors to their references, settings and counters). `vtr_app(... EVENT_LOG [DISPLAY])`
+links `log` (and `log-linux`, `text-grid`) and the display's entry.
 
 What takes time is a `log::operation` (decision 0244): a request (its start when its head
 has come, its end with the status), the fetcher's get (under the request whose handler
-took a `web::cause`, a step when it connects), each DNS lookup, TLS handshake, NTP query,
+took a `web::cause`, a step when it connects; its lookups under it), each DNS lookup, TLS
+handshake (under its connection, as the connection's requests are), NTP query,
 mDNS claim (probes and announcing as its steps; failed when the address goes, cancelled
 when it probes again) and the DHCP exchange (from `dhcp::client`'s `state_changed`). The
 start line shows `>` and the operation's number, its steps `~`, its end `<` (`x` failed)
 with the time since the start; a child says `(in #N)`. A request's line leaves the
-console `operation_columns` for the mark, the number and the time. Parents are passed,
-never ambient: a handler's `web::cause`, the get's `parent`. With
+console `operation_columns` for the mark, the number and the time. Parents are passed: a
+handler's `web::cause`, the get's `parent`; a fetch's lookups take the fetch that started
+last, since `dns::connector` carries nothing to its resolver and asks every lookup before
+the get first suspends (`host_events::lookup_parts`). With
 `web::event_log_levels{}.with(category, level)` each category's level is a run-time byte
 too (`log::logger::set_level`; the twin's `environment::set_level`), starting where
 `with` puts it; above the option's compile-time minimum, nothing is in the program.
@@ -470,8 +483,9 @@ an image on this host for a file that calls `run_services` itself.
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
 - `common/include/vtr/web_host/h3_handshakes.hpp`: `h3_handshakes`, each HTTP/3
-  connection's handshake as an event log operation, read after each turn of the HTTP/3
-  server; `quic_peer`.
+  connection and its handshake as event log operations, read after each turn of the HTTP/3
+  server and after its packets went, its requests' ends armed as their FINs go; `h3_told`
+  (the logged handler, told each call's connection); `quic_peer`.
 - `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
   `announced_handler` (a handler with them as its `always_fields`), `h3_announced_handler`
   (one that also names HTTP/3 for HTTP/2's ALTSVC frame), `h2_alt_svc` and
@@ -710,8 +724,10 @@ the image's life.
   agent's series (decision 0112 item 7).
 - The UEFI images' serial console (COM1's 16550, the PL011 on AArch64) is a UART: at
   115,200 baud a byte takes about 87 µs, so a 100-byte line takes about 9 ms to send. The
-  event log's console is paced (`log::paced_console`): it never holds the core for that,
-  but `platform::print` (start-up lines, the NIC's and DHCP's console lines, a panic)
+  event log's console is paced (`log::paced_console`) behind its own queue
+  (`log::queued_sink`): it never holds the core for that, and under a burst it drops its
+  own lines (announced on it) while the display and the feed keep every record. But
+  `platform::print` (start-up lines, the NIC's and DHCP's console lines, a panic)
   still waits for the transmitter byte by byte, bounded per byte. A print while a log line
   is half out ends that line with a newline and the line's rest is cut (counted, and
   noted before the next log line). The pacing assumes 115,200 baud, the rate COM1 is set

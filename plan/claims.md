@@ -250,8 +250,12 @@ Claude's reading, the protocol both leads follow:
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
   the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour for corrections and the owner's later measurements. What
-  else 13d holds stays free.
+  and the website's page of Contour for corrections and the owner's later measurements. Also
+  section 5's items on texture (2026-12-26, the owner: "find ways to innovate --- how to
+  make an even cooller bass boost? the analog ZO2 had a certain noise to it that added
+  texture to things and it'd be interesting to try to add that in as another knob."): a
+  study with prototypes in `research/projects/smartvektor/` first. What else 13d holds stays
+  free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;

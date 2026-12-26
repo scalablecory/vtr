@@ -62,3 +62,8 @@ of it. Checked: the gates are ctest tests, and `check_release.py` checks that a 
 A change that renames, replaces or stops linking a function greps the CMake files for it
 first (`grep -rn NAME --include=CMakeLists.txt --include='*.cmake'`): a `--require`
 naming it fails only on the image presets, which a library's gate does not build.
+
+A ring-drop warning in an image's console ("dropped N records on core") is a fault to
+explain, not a timing condition, even when main's console shows it too: it means every
+sink lost records. A test fix that waits for a log line to arrive goes to the lead as a
+design question before it is committed.

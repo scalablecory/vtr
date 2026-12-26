@@ -112,6 +112,13 @@ struct server<Socket, Timers, Handler, Frames>::watched_turn {
     self->on_turn(c);
     watch->turned(static_cast<const quic::connection&>(c));
   }
+  // After the turn's packets went to the socket (quic::driver::serve's `sent`), for a watch
+  // that reads what they carried (quic::connection::send_ended).
+  void sent(quic::connection& c) noexcept
+    requires requires(Watch& w, const quic::connection& conn) { w.sent(conn); }
+  {
+    watch->sent(static_cast<const quic::connection&>(c));
+  }
 };
 
 // The awaiter a handler's task ends in: the request is released, the task's frame (this
@@ -526,6 +533,8 @@ void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id 
   }
   const std::span<const std::byte> body = s.h3.request_body(id);
   ++stats_->requests;
+  if constexpr (requires(const quic::connection& c) { h_->stream_started(c, id); })
+    h_->stream_started(static_cast<const quic::connection&>(*s.quic), id);
   if constexpr (!tasked) {
     call_buffered(s, id, *head, body, *arena);
   } else {

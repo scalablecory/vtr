@@ -79,7 +79,7 @@ constexpr const char* fail_layout =
     R"(<div class="app"><b>fail\(\.\.\.\)</b>, which begins at <b>hello\.cpp:\d+</b></div>\n)";
 constexpr const char* fail_outer =
     R"(^  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n)"
-    R"(  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\) \(awaited\)\n)"
+    R"(  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body&lt;\.\.\.&gt;\(\.\.\.\) \(awaited\)\n)"
     R"((?:  #\d+ 0x[0-9a-f]+ .* \(awaited\)\n)*)"
     R"(  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n)"
     R"(\nthrown while handling this, the root cause:\nexception: vtr::state_conflict\n)"

@@ -295,9 +295,10 @@ Components:
   `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
   `fake_cdp_browser.py`), `test_screenshots_dashboard.py` (the real page and scripts in
   headless Chromium against a local stand-in for the image, the operations panel's lanes
-  and zones drawn from console lines; about 30 s), `test_screenshots_live_ntp.py`,
+  and zones drawn from console lines, a live bar's sub-row and the bars across uptime's
+  change to UTC; about 30 s), `test_screenshots_live_ntp.py`,
   `test_screenshots_live_net.py` and `test_screenshots_recording.py` (fixtures, no QEMU),
-  mutations `tools/tests/screenshots_mutations.json`, 248 entries, four expected
+  mutations `tools/tests/screenshots_mutations.json`, 253 entries, four expected
   survivors, each with its reason in its `why` (among them the run's traffic start,
   recorded only under QEMU, and the dashboard's wait on its log lines: the fixture's lines
   always come before the server panel's refresh, which is waited on too). `error_pages.py`

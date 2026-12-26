@@ -44,6 +44,13 @@
 // awaited response is sent when its handler ends: its head, then its body as DATA frames,
 // one per response buffer (http::response_more's included) or the forwarded body.
 //
+// Told: a handler with `stream_started(const quic::connection&, quic::stream_id) noexcept` is
+// told the connection and request stream each call (or task) serves, just before it starts.
+// With serve's `watch`, a watch with `sent(const quic::connection&) noexcept` is told after
+// each turn's packets went to the socket (quic::driver::serve), so it reads which streams'
+// FIN went out (quic::connection::send_ended): an event log ends a request then
+// (web_host's h3_handshakes.hpp). A handler or watch without them pays nothing.
+//
 // A handler may throw anything (decision 0096 item 19: the per-request boundary): caught
 // where it is called or awaited, counted (handler_failures), the handler's
 // `on_failure(head, what) noexcept` called if it has one, then its `failure_response(head,

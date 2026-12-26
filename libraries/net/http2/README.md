@@ -316,7 +316,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the
   window deadline and control frames before DATA (9 cases of `http2_window_test`); dry
   pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
-  `http2_altsvc_test`) and the written-stream hook (1 case of `http2_told_test`).
+  `http2_altsvc_test`) and the written-stream hook (3 cases of `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

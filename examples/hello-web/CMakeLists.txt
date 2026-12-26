@@ -317,6 +317,19 @@ if(TARGET hello_web_events_h2_sim)
     target_link_libraries(hello_web_events_h2_twin PRIVATE hello_web_events_h2_sim)
   endif()
 endif()
+# The same program with web::h3 and no web::ipv6 (HELLO_EVENTS_H3), on the simulated host
+# alone: HTTP/3 on an IPv4-only UDP socket, its peers' addresses IPv4 in the event log
+# (hello_web_events_h3_twin).
+vtr_app(NAME hello_web_events_h3 SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509
+  random telemetry http3 quic HOSTS sim EVENT_LOG)
+if(TARGET hello_web_events_h3_sim)
+  target_compile_definitions(hello_web_events_h3_sim PRIVATE HELLO_EVENTS_H3=1)
+  vtr_test(NAME hello_web_events_h3_twin SOURCES sim/events_h3_twin_test.cpp LABELS "sim"
+    DEPS web netstack simulation executor pools tls tls-stream crypto x509 random http3 quic)
+  if(TARGET hello_web_events_h3_twin)
+    target_link_libraries(hello_web_events_h3_twin PRIVATE hello_web_events_h3_sim)
+  endif()
+endif()
 # The same program with web::mdns("uncovered") (HELLO_EVENTS_UNCOVERED), on the Linux host
 # alone: the given leaf covers vtr.local only, so the host panics at start, as the other
 # hosts do (web_host::require_leaf_covers; their check is hello_web_twin's).
