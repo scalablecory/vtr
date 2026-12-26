@@ -2177,7 +2177,11 @@ line), each part's absence still proven by a footprint gate.
                 handshake and of its requests (`h3_handshakes.hpp`'s record holds a
                 `connection_watch`; `h3_told` derives from the logged handler and gives
                 each call its connection from http3's new `stream_started(conn, stream)`
-                hook). A slot another client takes ends the first's connection. Test:
+                hook). A slot another client takes ends the first's connection. With the
+                rest of the 2026-12-25 batch (items j2, j3 and j4 of it): hello_minimal
+                and web_app_uefi +0 on kvm-x86_64 and qemu-aarch64, hello_web +3,574
+                symbol bytes on kvm-x86_64 (+3,535 on qemu-aarch64), hello_web_events +75
+                (+12); `hello_web.efi` 1,817,088 to 1,822,720 bytes. Test:
                 hello_web_h3_twin's "an HTTP/3 connection is an operation, the parent of
                 its handshake and of its requests ...".
           - [x] HTTP/2 requests on the native stack end when their own response's last
