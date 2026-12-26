@@ -11,6 +11,11 @@
 //   events.request(op, head, peer, status)     the response's status, at the end of the
 //                                              handler (the response not yet sent)
 //   events.request_failed(op, head, peer)      the handler threw (the server answers 500)
+//   events.request_step(op, step)              optional: what the request does now, once
+//                                              per step (request_step): reading its body
+//                                              (a pulling handler's request with one, as
+//                                              its handler is called) or streaming its
+//                                              response (a streamed request, at its start)
 //
 // `peer` is the connection's remote end, which the servers give a handler that asks for it
 // (vtr/http/peer.hpp; an IPv4 peer mapped); over a stream that does not know it, the
@@ -49,6 +54,12 @@ concept request_events =
         { e.request_failed(op, head, peer) } noexcept;
       };
     };
+
+// A step of a request the events may be told (request_step, the header comment).
+enum class request_step : std::uint8_t {
+  reading_body, // a pulling handler is called for a request with a body: it reads it first
+  streaming,    // a streamed request's handler is called: it writes its response as it goes
+};
 
 // The token request_started returns.
 template <class E>
@@ -119,6 +130,11 @@ public:
       threw(*events_, op_, *seen_);
   }
   void finish() noexcept { finished_ = true; }
+  // Tells the events `step`, when they take steps (nothing is compiled otherwise).
+  void step(request_step step) noexcept {
+    if constexpr (requires { events_->request_step(op_, step); })
+      events_->request_step(op_, step);
+  }
   // The request's operation, as a handler's web::cause names it (id 0: none).
   [[nodiscard]] web::cause cause() const noexcept {
     if constexpr (requires { op_.id().value; })
@@ -217,6 +233,9 @@ public:
     using answer = decltype((*handler_)(rq, rs));
     // A plain route's throw comes from the call, a coroutine route's from the await.
     detail::request_report<Events> report(*events_, seen, rs, detail::started(*events_, seen));
+    if constexpr (pulls_body)
+      if (rq.head.body != http::framing::none)
+        report.step(request_step::reading_body);
     // The cause for this call alone (a handler's parameter copies it), reset after it,
     // a throw included.
     const detail::caused_call call(causes_, report.cause());
@@ -256,6 +275,7 @@ public:
     const detail::request_seen seen{&head, peer, conn_, stream_};
     detail::request_report<Events, Out> report(*events_, seen, out,
                                                detail::started(*events_, seen));
+    report.step(request_step::streaming);
     co_await handler_->stream(head, body, out);
     report.finish();
   }

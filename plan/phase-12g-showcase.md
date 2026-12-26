@@ -2181,11 +2181,26 @@ line), each part's absence still proven by a footprint gate.
                 loop calls its hook once ...", `canvas_zoned_test`'s "a progress after an
                 operation's end ...", `test_screenshots_dashboard`'s "an ended request's
                 acknowledgment is a tick ...".
-          - [ ] A request's other steps (reading its body, its handler waiting, streaming
-                its response) are not records: no hook in the logged handler sees them. A
-                held stream's line shows "…" for its whole life. Its connection's line
-                states its version and requests so far after each request ends (decision
-                0244 A2); a request's own steps are still none.
+          - [x] A request's steps are quiet statuses (decision 0244 A2), its line's state
+                on the display, which the console and /log leave out (2026-12-26): a
+                streamed request says "streaming" from its start (a held stream's line no
+                longer shows "…" for its life), and a pulling handler's request with a
+                body "reading body" as its handler is called. `logged_handler` tells the
+                events' optional `request_step(op, step)` (`request_step` in
+                `request_log.hpp`; `request_counter` passes it on); events without it
+                compile none of it. Tests: hello_web_events_twin's "a streamed request
+                says it is streaming ...", hello_web_twin's "a posted item's request says
+                it is reading its body ..." (hello.cpp's POST /items, through
+                `web::metrics`' counter). An HTTP/3 request's head names no body framing,
+                so its POST shows no step.
+            - [x] Closed without the change (the lead, 2026-12-26): a buffered handler's
+                  "reading body". Its body is read before the request's operation exists;
+                  the alternative, starting the operation at the head, would change every
+                  server's order to serve the log.
+            - [x] Closed without the change (the lead, 2026-12-26): the handler "waiting".
+                  A waiting record would cost one more record on every awaited request, in
+                  the burst that already filled the ring once; telling a real suspension
+                  apart would need a resume from inside `await_suspend`.
           - [x] HTTP/3's QUIC connections are operations, as the TCP server's are: "QUIC
                 client {peer}" (category net) from the turn after its first Initial to its
                 closing or draining ("closed after {n} requests"), the parent of its QUIC

@@ -307,6 +307,30 @@ TEST_CASE("hello-web events twin: an events route streams through the logged han
   CHECK(t.lines("E http ").empty()); // not also as a throw
 }
 
+TEST_CASE("hello-web events twin: a streamed request says it is streaming, a quiet status "
+          "between its start and its end; a buffered one has none") {
+  twin t;
+  CHECK_EQ(t.request("/").code, 200);
+  CHECK_EQ(t.request("/ticks").code, 200);
+  std::vector<std::vector<hello_twin::logged_op>> requests;
+  for (const hello_twin::logged_op& op : hello_twin::logged_ops(t.env.log)) {
+    if (op.what == log::kind::start && op.line.find(" GET /") != std::string::npos)
+      requests.push_back({op});
+    else if (!requests.empty() && op.id == requests.back().front().id)
+      requests.back().push_back(op);
+  }
+  CHECK_EQ(requests.size(), 2u);
+  REQUIRE(requests.size() == 2);
+  CHECK_EQ(requests[0].size(), 2u); // the greeting: its start and its end
+  CHECK(requests[0].back().what == log::kind::done);
+  CHECK_EQ(requests[1].size(), 3u);
+  REQUIRE(requests[1].size() == 3);
+  CHECK(requests[1][1].what == log::kind::progress);
+  CHECK(requests[1][1].quiet);
+  CHECK(requests[1][1].line.ends_with(" streaming"));
+  CHECK(requests[1][2].what == log::kind::done);
+}
+
 TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the address it found") {
   twin t;
   CHECK_EQ(t.request("/fetch").code, 200);

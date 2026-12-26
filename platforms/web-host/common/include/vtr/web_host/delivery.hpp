@@ -542,7 +542,7 @@ private:
       held_request& record = **link;
       if (record.armed && mark_reached(now.sent, record.target)) {
         *link = record.next;
-        finish(record, conn, true);
+        finish(record, conn);
         continue;
       }
       if (record.armed)
@@ -571,18 +571,20 @@ private:
       events_->request_sending(record);
     }
   }
+  // Its connection closed: every held end ends, none waiting for an acknowledgment.
   void end_all(connection_watch& conn) noexcept {
     while (conn.held_ != nullptr) {
       held_request& record = *conn.held_;
       conn.held_ = record.next;
-      finish(record, conn, false);
+      events_->request_delivered(record, conn);
+      give_back(record);
     }
   }
-  // `record` ends (its response `sent`, else its connection closed). Sent on a stack's
-  // connection with an input tap, it waits for its acknowledgment in `conn.acking_`.
-  void finish(held_request& record, connection_watch& conn, bool sent) noexcept {
+  // `record`'s response is sent: it ends. On a stack's connection with an input tap, it
+  // waits for its acknowledgment in `conn.acking_`.
+  void finish(held_request& record, connection_watch& conn) noexcept {
     events_->request_delivered(record, conn);
-    if (sent && input_ != nullptr && conn.stack_ != nullptr) {
+    if (input_ != nullptr && conn.stack_ != nullptr) {
       record.next = conn.acking_;
       conn.acking_ = &record;
       if (acking_++ == 0) {
@@ -591,14 +593,16 @@ private:
       }
       return;
     }
-    pool_ptr<held_request> slot = std::move(record.self);
-    slot.reset();
+    give_back(record);
   }
   // Gives an acknowledged (or abandoned) end's record back, and the input tap its rest when
   // no other end waits.
   void release(held_request& record) noexcept {
     if (--acking_ == 0)
       input_->fn = nullptr;
+    give_back(record);
+  }
+  static void give_back(held_request& record) noexcept {
     pool_ptr<held_request> slot = std::move(record.self);
     slot.reset();
   }

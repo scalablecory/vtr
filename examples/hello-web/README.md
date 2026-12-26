@@ -413,19 +413,19 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
   back after the wait; the event log's line for each change (bound, given up for a lease,
   bound again; a warning for one lost to a conflict); an address another host takes
-  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (8 cases): an item
-  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; `/items`
-  listed by GET before and after a POST and with every slot full, 405 with `Allow` for
-  DELETE; 415 for no, another and a non-UTF-8 media type; 400 problems for a missing
-  member, a wrong type, a number out of range, a name too long and a cut-off body; 413
-  past the body limit; a body several times the connection buffer read whole; 507 once the
-  eight slots are full; nothing kept after a refusal; three seeds of link faults.
-  `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin, three plain
-  connections held at once (a quarter kept for HTTPS), a fourth answered 503 with
-  Retry-After and closed, the held ones then served and the next one too, `/metrics`
-  filing the refusal in its `unknown` row; with the connection pool dry, a connection
-  answered 503 at once (decision 0124: nothing waits for a buffer), counted in
-  `no_buffer`, and served again once one ends; the default without a limit;
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (9 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back, its
+  request's quiet "reading body" status; `/items` listed by GET before and after a POST
+  and with every slot full, 405 with `Allow` for DELETE; 415 for no, another and a
+  non-UTF-8 media type; 400 problems for a missing member, a wrong type, a number out of
+  range, a name too long and a cut-off body; 413 past the body limit; a body several times
+  the connection buffer read whole; 507 once the eight slots are full; nothing kept after
+  a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6 cases): under a limit of
+  4 passed by the twin, three plain connections held at once (a quarter kept for HTTPS), a
+  fourth answered 503 with Retry-After and closed, the held ones then served and the next
+  one too, `/metrics` filing the refusal in its `unknown` row; with the connection pool
+  dry, a connection answered 503 at once (decision 0124: nothing waits for a buffer),
+  counted in `no_buffer`, and served again once one ends; the default without a limit;
   `web::connection_limit` among the options or the default, 0 panicking, each port's
   reserve; the stack's limits for a limit and the options; the memory the boot line
   reports, and its flag past the RAM present.
@@ -451,7 +451,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 37 cases include
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 38 cases include
   HTTP/1.1 on the HTTPS port named "HTTP/1.1 TLS", in a throw's line too, a request's end
   when its response's last byte is sent (at once for the greeting, after round trips with
   a "sending" step for `/big`, twice on one host), its "acked at" record when the receive
@@ -463,14 +463,15 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
   address left), the application's fetcher type selected only when a route binds it; an
   awaited answer and an awaited throw each logged once, an events route (`/ticks`)
-  streamed through the host's logged handler, its events in order and the request logged
-  once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
-  record in order as the console colours it with its sequence number as its id, a
-  reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest lines,
-  past what it holds as `dropped N`, and an id it never wrote, out of range or not a
-  number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
-  the logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
-  stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
+  streamed through the host's logged handler, its quiet "streaming" status between its
+  start and its end, its events in order and the request logged once when its stream ends,
+  the live log (`/log`, with `web::live_log`) streaming each record in order as the
+  console colours it with its sequence number as its id, a reconnecting client's
+  Last-Event-ID resumed after (at the ring's last and oldest lines, past what it holds as
+  `dropped N`, and an id it never wrote, out of range or not a number, as
+  `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while the logger
+  runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that stops
+  acknowledging altogether (held until the 30 s write timeout) each while 300 other
   requests and a pipelined pair are served with no 503, a gone client's slot freed (its
   request logged from its address), the fetcher's lookup and its resolver following the
   lease's DNS server (given up, bound again), a TLS handshake and a refused one in the

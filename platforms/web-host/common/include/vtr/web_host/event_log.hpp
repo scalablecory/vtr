@@ -485,6 +485,16 @@ public:
       request_end(op, held.peer, held.method(), held.target_text(), held.version(), held.status);
     connection_status(&conn, held.version());
   }
+  // A step of a live request (logged_handler): a quiet status (decision 0244 A2), its line's
+  // state on the display, which the console and /log leave out. `Step` is request_log.hpp's
+  // request_step (a template here, so this header does not include the handler's).
+  template <class Step>
+  void request_step(request_op& op, Step step) noexcept {
+    if (step == Step::reading_body)
+      op.template status<"reading body">();
+    else
+      op.template status<"streaming">();
+  }
   // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
   // end, "acked at" the time since the request's start. Its parts stay ended.
   void request_acked(const held_request& held) noexcept {
