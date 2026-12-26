@@ -234,8 +234,8 @@ class Routes(unittest.TestCase):
         self.assertEqual(page['route_count'], '3')
         self.assertIn('<b>now</b> <small><i>a&gt;,b</i></small>', page['lengths'])
         self.assertIn('<b>find</b> <small>d&lt;</small>', page['lengths'])
-        self.assertIn('<li><b>a&gt;,b</b> is answered by <code>now</code>, <b>c</b> by '
-                      '<code>page</code></li>', page['steps'])
+        self.assertIn('<li>the whole path matches: <b>a&gt;,b</b> is answered by '
+                      '<code>now</code>, <b>c</b> by <code>page</code></li>', page['steps'])
 
     def test_a_table_that_the_section_cannot_show(self):
         ntp, find = 'web::get<"/ntp", now>, web::post<"/ntp", set>', 'web::get<"/i/{id}", find>'

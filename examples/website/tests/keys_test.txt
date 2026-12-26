@@ -49,6 +49,6 @@ without a ring that is seen: none
 Enter on a line: pressed: true, the focus stays: true, statuses, its own and the routes': 2
 Escape: pressed: false
 Space: pressed: true
-a path typed: /log: found: answered by web::log_stream, the row: /log
+a path typed: /log: the whole path matches: answered by web::log_stream, the row: /log
 an arrow on the hue: moved: true, another color: true, says: 40 degrees
 back: the color: true, the focus is on: hue

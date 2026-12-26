@@ -67,14 +67,14 @@ say("the example", `${steps()}, by ${answered()}, the same without a script: ${s
 const wrongWay = [];
 for (const row of all("#lengths tr[data-path]")) {
   go(row.dataset.path);
-  if (answered() !== row.dataset.path || !/(found[:,]|\| [\w/]+ is) answered by [^|]+$/.test(steps())) wrongWay.push(row.dataset.path);
+  if (answered() !== row.dataset.path || !/ matches(: | \| )([\w/]+ is )?answered by [^|]+$/.test(steps())) wrongWay.push(row.dataset.path);
 }
 say("every fixed route's own path", `more than ten: ${all("#lengths tr[data-path]").length > 10}, not found: ${wrongWay.join(" ")}`);
 say("the examples", all(".examples button").map((each) => {
   each.click();
   return `${find("#path").value} by ${answered() || "nothing"}`;
 }).join(", "));
-for (const path of ["asdf", "z", "/something", "/something/else", "/nope", "/log.js", "/items", "/itemsx", "/itemz", "/metrics", "/items/", "/items/42", "/items/x", "/items/4/a", "/nix", "/%6eow?a=1", "/é", "/a/../now", "//ntp", "now", ""]) {
+for (const path of ["asdf", "z", "/something", "/something/else", "/nope", "/log.js", "/items", "/itemsx", "/itemz", "/metrics", "/items/", "/items/42", "/items/x", "/items/4/a", "/nix", "/xyp", "/%6eow?a=1", "/é", "/a/../now", "//ntp", "now", ""]) {
   go(path);
   say(`the way of "${path}"`, `${steps()}, by ${answered() || "nothing"}`);
 }

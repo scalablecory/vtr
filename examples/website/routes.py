@@ -112,7 +112,7 @@ def rows(program, routes):
         out.append('</tbody>')
     varied = [path for path in ends if '{' in path]
     out.append('<tbody><tr class="cut"><th scope="rowgroup" rowspan="%d">else</th><td colspan="2">'
-               'a path with a part that varies</td></tr>' % (len(varied) + 1))
+               'a path with a number that varies</td></tr>' % (len(varied) + 1))
     for path in varied:
         before, part, after = tree.one(r'^([^{]*)(\{\w+\})([^{]*)$', path,
                                        'one capture in the route ' + path)
@@ -139,7 +139,7 @@ def example(routes, fixed):
             for i, (word, handler) in enumerate(deciders(routes, EXAMPLE))]
     if not told:
         raise tree.Stale('%s has one route, and its steps are those of two' % EXAMPLE)
-    steps.append(', '.join(told))
+    steps.append('the whole path matches: ' + ', '.join(told))
     return ''.join('<li>%s</li>' % step for step in steps)
 
 

@@ -19,12 +19,11 @@ const listed = (names) => names.flatMap((name, i) =>
 const paths = (some) => listed(some.map((row) => row.dataset.path));
 const texts = (row, kind) => [...row.querySelectorAll(`span ${kind}`)].map((each) => each.textContent);
 const deciders = (row) => texts(row, "i"); // the marked methods or types of a path with two routes
-// What answers the path of the row, for the step that `before` begins; with two routes, they
-// are a step of their own.
+// Says what answers the path of the row, in the step that `before` begins.
 const answer = (row, say, ...before) => {
   const words = deciders(row), [first, ...others] = texts(row, "b");
   if (!words.length) say(...before, "answered by ", mark("code", first));
-  else say(mark("b", words[0]), " is answered by ", mark("code", first),
+  else say(...before, mark("b", words[0]), " is answered by ", mark("code", first),
     ...others.flatMap((other, i) => [", ", mark("b", words[i + 1]), " by ", mark("code", other)]));
 };
 const missing = "404 Not Found";
@@ -45,9 +44,11 @@ function walk(path, say) {
   const kind = path.length < shortest ? "" : "fixed "; // the routes with a number can have the others' lengths
   if (left.length === 1) {
     const [only] = left, same = only.dataset.path === path;
-    const alone = [mark("code", path), ` is the only ${kind}path with ${long}`];
-    if (same && deciders(only).length) say(...alone);
-    if (same) answer(only, say, ...alone, ": found, ");
+    const alone = [mark("code", path), ` is the only ${kind}path with ${long}, and it matches`];
+    if (same && deciders(only).length) {
+      say(...alone);
+      answer(only, say);
+    } else if (same) answer(only, say, ...alone, ": ");
     else say(`the only ${kind}path with ${long} is `, mark("code", only.dataset.path), `: ${missing}`);
     return same ? only : undefined;
   }
@@ -59,7 +60,7 @@ function walk(path, say) {
     say(`character ${place + 1} is `, mark("b", path[place]), ": ", ...(left.length ? paths(left) : [none]));
   }
   if (left[0]?.dataset.path === path) {
-    answer(left[0], say, "found: ");
+    answer(left[0], say, "the whole path matches: ");
     return left[0];
   }
   say(...(left.length ? [mark("code", path), " is not ", ...paths(left), ": "] : []), missing);
@@ -90,7 +91,7 @@ function show() {
   for (const row of rows) row.classList.toggle("on", row === found);
 }
 
-// Paths to try: a fixed one, one with a route for each method, and one with a part that varies.
+// Paths to try: a fixed one, one with a route for each method, and one with a number that varies.
 const examples = document.createElement("p");
 examples.className = "examples";
 examples.append("For example ");
