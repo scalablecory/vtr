@@ -217,7 +217,8 @@ parts of the same area, each closed as a batch.
   - [x] `ip`, `ethernet` and `udp`: Linux's `ping`, its ARP and its sockets, over a TUN or
         TAP device (`tools/netns/example_net.py`, which the next ones use). Linux found
         nobody at first: it asks with 42 bytes on a TAP device, and the example wrote its
-        answer of 60 into the part that was read.
+        answer of 60 into the part that was read. `ethernet_ping` joins both halves, a
+        machine that Linux finds and pings.
     - [ ] `ip_ping` answers no ping of more than 1472 bytes of data, which comes in
           pieces; the guide says so. With a `reassembler` it would, and the answer has to
           be cut, for which `ip` has no whole-packet function.
