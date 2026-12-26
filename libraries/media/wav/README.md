@@ -29,7 +29,8 @@ changes the sound between reading and writing. [USAGE.md](USAGE.md) shows it in 
 API, from the highest level to the lowest:
 
 - `vtr/wav/file.hpp`: `load`, at another rate too (`load_options`), `save`, `open` (an
-  `input_file`), `create` (an `output_file`). It needs an operating system.
+  `input_file`), `create` (an `output_file`), and `replaces`, whether a file that is saved
+  takes the place of one that was read. It needs an operating system.
 - `vtr/wav/bytes.hpp`: `from_bytes`, `to_bytes`.
 - `vtr/wav/input.hpp`: `input` over a `source` of the program's, `bytes_source`.
 - `vtr/wav/output.hpp`: `output` over a `sink` of the program's, `save_options`, `saved`,

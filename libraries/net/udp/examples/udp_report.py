@@ -29,4 +29,4 @@ net.show('echo "door open" | ./udp_report')
 for server in servers:
     net.wait_until(lambda: select.select([server.stdout], [], [], 0)[0], 'a line has not come')
     print(server.stdout.readline().decode(), end='', flush=True)
-net.show('seq -s , 500 | ./udp_report')
+net.show('seq -s , 500 | ./udp_report || echo "it says so in its exit status"')

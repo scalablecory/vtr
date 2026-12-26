@@ -359,5 +359,6 @@
   "to": "      true || requires { Kind::usual; }, \"this kind",
   "test": "core_failure_refused_3",
   "why": "a kind without a usual code is thrown with none, and no word on what to do"
- }
+ },
+ {"file": "libraries/core/core/examples/core_example.cpp", "from": "      vtr::load_be32(file, 12) != 0x49484452)", "to": "      false)", "test": "core_example_runs", "why": "a size is made up for a file that only begins like a PNG"}
 ]

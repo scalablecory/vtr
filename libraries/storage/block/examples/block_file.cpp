@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <exception>
 #include <fstream>
-#include <iterator>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vtr/block/slice.hpp>
@@ -39,7 +39,12 @@ int main(int argc, char** argv) try {
     return 2;
   }
   std::ifstream from(argv[3], std::ios::binary);
-  const std::string text{std::istreambuf_iterator<char>(from), {}};
+  std::ostringstream all;
+  if (!from || !(all << from.rdbuf())) {
+    std::printf("%s: cannot be read, or is empty\n", argv[3]);
+    return 1;
+  }
+  const std::string text = all.str();
   std::vector<std::byte> image(text.size());
   std::ranges::copy(std::as_bytes(std::span(text)), image.begin());
 

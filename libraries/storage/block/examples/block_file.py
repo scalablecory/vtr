@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory() as folder:
     install('disk.img', '2045', 'system.img')
     install('disk.img', '100', 'odd.img')
     install('nowhere.img', '100', 'system.img')
+    install('disk.img', '100', 'sytsem.img')
     print('changed by that:', (where / 'disk.img').read_bytes() != old)
     install('disk.img', '100', 'system.img')
     new = (where / 'disk.img').read_bytes()

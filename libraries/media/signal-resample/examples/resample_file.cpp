@@ -1,7 +1,6 @@
-// Writes a sound file at another sample rate: resample_file song.wav new.wav 48000
+// Writes a sound file at another sample rate, in 16 bits: resample_file song.wav new.wav 48000
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <span>
 #include <vtr/signal_resample/resampler.hpp>
 #include <vtr/wav/file.hpp>
@@ -16,12 +15,15 @@ int failed(const char* what, const char* why) {
 int main(int argc, char** argv) {
   if (argc != 4)
     return failed("usage", "resample_file FROM.wav TO.wav 48000");
-  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none))
+  char* rest = nullptr;
+  const double rate = std::strtod(argv[3], &rest);
+  if (*rest != '\0') // "48kHz"
+    return failed(argv[3], "not a number");
+  if (wav::replaces(argv[2], argv[1]))
     return failed(argv[2], describe(wav::file_error::same_file));
   const auto song = wav::load(argv[1]);
   if (!song)
     return failed(argv[1], describe(song.error()));
-  const double rate = std::atof(argv[3]);
   if (const auto no = vtr::signal_resample::refused(song->rate, rate))
     return failed(argv[3], describe(*no));
   if (song->channels > 2)

@@ -30,3 +30,8 @@ with tempfile.TemporaryDirectory() as d:
         song.write_bytes(content)
         p = subprocess.run([*sys.argv[1:], str(song)], capture_output=True, text=True)
         print('%-17s %d  %s' % (name + ':', p.returncode, p.stdout.splitlines()[-1]))
+    if pathlib.Path('/dev/full').exists() and not sys.argv[1].endswith('.exe'):
+        with open('/dev/full', 'wb') as full:  # numbers that nobody got are a failure
+            p = subprocess.run([*sys.argv[1:], str(song)], stdout=full, stderr=subprocess.PIPE)
+        if p.returncode != 1 or not p.stderr:
+            sys.exit('output to a full disk: status %d' % p.returncode)

@@ -36,7 +36,7 @@ public:
 
   // Finds the newest entry, and goes on in the erase unit after its own: behind that entry
   // there may be one that the power broke off, and only an erase makes its place usable.
-  // The log takes the whole chip, so it throws when there is something else and no entry.
+  // The log takes the whole chip, so it throws when there is no entry: something else may be.
   vtr::task<void> start() {
     number_ = 0;
     next_ = 0;
@@ -48,16 +48,23 @@ public:
         newest_at = at;
       }
     }
-    if (number_ == 0) {
-      const bool unused = co_await blank();
-      if (!unused)
-        throw std::runtime_error("no log is here, and something else is");
-      co_return;
-    }
+    if (number_ == 0)
+      throw std::runtime_error("no log is here");
     next_ = wrapped((newest_at / size_.erase_unit + 1) * size_.erase_unit);
     // Flash may show the broken entry now and hide it later, so its number is not used again.
     // The gap in the numbers says that the log was started anew there.
     ++number_;
+  }
+
+  // Makes the chip a log's, whatever is on it: once, where the device is made. When it returns,
+  // the first entry is there, and from then on there is always one. If the power goes before,
+  // start() finds no log, and somebody calls this again.
+  vtr::task<void> create() {
+    const auto erased = co_await flash_->erase(0, size_.bytes);
+    erased.value();
+    number_ = 0;
+    next_ = 0;
+    co_await add(0);
   }
 
   // When it returns, the entry is written. After a throw, call start() again.
@@ -95,18 +102,6 @@ public:
   }
 
 private:
-  // Whether the chip reads as a new one does.
-  vtr::task<bool> blank() {
-    std::vector<std::byte> memory(size_.erase_unit);
-    for (std::uint64_t at = 0; at < size_.bytes; at += size_.erase_unit) {
-      const auto got = co_await flash_->read(at, size_.erase_unit, vtr::lease::borrow(memory));
-      got.status.value();
-      if (std::ranges::any_of(memory, [](std::byte b) { return b != std::byte{0xff}; }))
-        co_return false;
-    }
-    co_return true;
-  }
-
   // An entry takes whole program units, since each is programmed once between two erases.
   [[nodiscard]] std::uint32_t step() const {
     return (std::uint32_t{sizeof(entry)} + size_.program_unit - 1) / size_.program_unit *
@@ -129,8 +124,30 @@ vtr::task<void> prepare(memory_device& flash) {
     std::printf("%s; units erased: %llu\n", e.what(),
                 static_cast<unsigned long long>(flash.stats().units_erased));
   }
-  const auto erased = co_await flash.erase(0, flash.geometry().bytes);
-  erased.value();
+  co_await black_box(flash).create();
+}
+
+// The power goes at a step of the first two rides, and again at one of the first ride after it.
+vtr::task<void> first_rides(memory_device& flash, std::uint32_t cut, bool& starts_again) {
+  black_box box(flash);
+  co_await box.create();
+  for (const std::uint32_t rides : {2u, 1u}) {
+    flash.cut_at(cut);
+    try {
+      co_await box.start();
+      for (std::uint32_t i = 0; i < rides; ++i)
+        co_await box.add(i);
+    } catch (const vtr::io_failure&) { // the power is off
+    }
+    flash.power_on();
+  }
+  try {
+    co_await box.start();
+    co_await box.add(3);
+    starts_again = true;
+  } catch (const std::exception&) {
+    starts_again = false;
+  }
 }
 
 vtr::task<void> a_day(memory_device& flash, std::uint32_t rides) {
@@ -184,6 +201,16 @@ int main() {
   static std::array<std::byte, 16384> cells{}; // 4 erase units
   static std::array<vtr::flash::unit_state, cells.size() / 16> states{};
   memory_device flash(loop, cells, states, {.program_unit = 16});
+  vtr::exec::run(loop, prepare(flash), world);
+  int times = 0;
+  int started = 0;
+  for (std::uint32_t cut = 0; cut < 10; ++cut, ++times) {
+    bool again = false;
+    vtr::exec::run(loop, first_rides(flash, cut, again), world);
+    started += again;
+  }
+  std::printf("the power gone in the first rides, twice: started again %d times of %d\n", started,
+              times);
   vtr::exec::run(loop, prepare(flash), world);
   // Each ride takes two steps, and an erase two more.
   for (const auto& [rides, cut] :

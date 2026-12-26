@@ -26,16 +26,22 @@ time::instant now() { return {std::chrono::steady_clock::now().time_since_epoch(
 
 int main() {
   nmea::receiver gps({.released = {2026, 1, 1}}); // no date that it sends can be older
+  bool heard = false;
   char line[128];
   while (std::fgets(line, sizeof line, stdin)) {
     if (!gps.feed(line, now()))
       continue; // nothing new yet
+    heard = true;
     if (const auto at = gps.position(now()))
       std::printf("%.6f, %.6f, give or take %.0f m\n", at->latitude, at->longitude,
                   at->within_metres);
     else
       std::puts(describe(at.error()));
   }
+  if (!heard) // not a receiver, or at another speed
+    return std::puts(describe(gps.position(now()).error())), 1;
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the positions"), 1;
 }
 ```
 
@@ -83,6 +89,8 @@ while (std::fgets(line, sizeof line, stdin)) {
   if (const auto time = gps.time(now())) {
     std::printf("%s UTC, good to %.0f s\n", timebase::format(time->utc).c_str(),
                 time->good_to.seconds());
+    if (std::fflush(stdout) != 0) // into a file, on a full disk
+      return std::perror("the time"), 1;
     return 0;
   }
 }
@@ -99,7 +107,9 @@ old_receiver.nmea:
 ```
 
 There is no time before the receiver has a fix: until then it sends the time of its own
-small clock. The correction is good for 1024 weeks after the date you put in `released`.
+small clock. The correction is good for 1024 weeks after the date you put in `released`. A
+recording from before that date gets a day twenty years ahead: for one, set `released` to
+a day before it was made.
 
 Four seconds are not much of a promise, and here is where they come from. A sentence names
 a second that has already begun, and comes up to a second after it. The other three are
@@ -155,11 +165,14 @@ signal, a ring is a satellite that should be there and is not heard.
 
 This is below the `receiver`: a `framer` finds the sentences and drops the damaged ones,
 and `decode` reads one as the kind that you name, or says that it is another. GSV has the
-satellites, four in each, and a few for each system; draw them as they come.
+satellites, four in each, and a few for each system. A receiver sends them again and
+again, so the newest word on each satellite takes the place of the one before.
 
 <!-- example: examples/nmea_sky.cpp#draw -->
 ```cpp
-void draw_satellites(const nmea::sentence& s) {
+using sky_map = std::map<std::string, std::string>; // each satellite as it was reported last
+
+void draw_satellites(const nmea::sentence& s, sky_map& sky) {
   const auto view = nmea::decode<nmea::gsv>(s);
   if (!view)
     return;
@@ -172,13 +185,16 @@ void draw_satellites(const nmea::sentence& s) {
     const double angle = *sat.azimuth_deg * std::numbers::pi / 180;
     const double x = 200 + from_middle * std::sin(angle);
     const double y = 200 - from_middle * std::cos(angle);
+    std::string& drawn = sky[std::format("{} {}", view->talker, unsigned{sat.id})];
     if (sat.snr_dbhz) // heard: the larger the disc, the stronger
-      std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.1f\" fill=\"%s\"/>\n", x, y,
-                  *sat.snr_dbhz / 4.0, color);
+      drawn = std::format("<circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"{:.1f}\" fill=\"{}\"/>\n", x, y,
+                          *sat.snr_dbhz / 4.0, color);
     else
-      std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"5\" fill=\"none\" stroke=\"%s\"/>\n", x, y,
-                  color);
-    std::printf("<text x=\"%.1f\" y=\"%.1f\">%c%u</text>\n", x, y + 24, letter, unsigned{sat.id});
+      drawn = std::format("<circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"5\" fill=\"none\" "
+                          "stroke=\"{}\"/>\n",
+                          x, y, color);
+    drawn += std::format("<text x=\"{:.1f}\" y=\"{:.1f}\">{}{}</text>\n", x, y + 24, letter,
+                         unsigned{sat.id});
   }
 }
 ```
@@ -187,8 +203,9 @@ A field that the receiver left empty is an empty `std::optional`, so "not heard"
 signal of 0" stay apart. A receiver that hears a satellite on two frequencies sends it
 twice, at the same place, with another `signal_id`.
 
-The main loop is `framer.feed_all(bytes, draw_satellites)`. It takes as many bytes as you
-have; keep the end of each line in them, because that is what ends a sentence.
+The main loop gives `framer.feed_all` the bytes and a lambda that calls this. It takes as
+many bytes as you have; keep the end of each line in them, because that is what ends a
+sentence.
 
 The other kinds are `rmc` (place, speed and time), `gga` and `gns` (place, height and
 satellites), `gll` (place), `vtg` (speed), `zda` (the date), `gsa` (which satellites the
@@ -227,14 +244,15 @@ With a function `from` like this one, it is used as the built-in ones are:
 
 <!-- example: examples/nmea_speed.cpp#use -->
 ```cpp
-void show(const nmea::sentence& s) {
+bool show(const nmea::sentence& s) { // whether it was one of the two
   if (const auto errors = nmea::decode<garmin_errors>(s); errors && errors->on_the_ground) {
     if (const auto decimetres = errors->on_the_ground->at_scale(1))
-      std::printf("within %.1f m\n", double(*decimetres) / 10);
+      return std::printf("within %.1f m\n", double(*decimetres) / 10) > 0;
   } else if (const auto motion = nmea::decode<nmea::vtg>(s); motion && motion->speed_kmh) {
     if (const auto tenths = motion->speed_kmh->at_scale(1)) // whole tenths of a km/h
-      std::printf("%.1f km/h\n", double(*tenths) / 10);
+      return std::printf("%.1f km/h\n", double(*tenths) / 10) > 0;
   }
+  return false;
 }
 ```
 

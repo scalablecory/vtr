@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- The guide's log is made once, by `create`, and then always has an entry. It took any
+  blank chip before, and a power cut in its very first entry left a chip that it refused
+  for ever.
 - New: `memory_config::unspecified`. With `unspecified_reads::settle_at_start` a half
   written unit keeps its value until the next `power_on()`, as a real cell may, and takes
   another one then. A program that reads twice to see whether its data are sound passes

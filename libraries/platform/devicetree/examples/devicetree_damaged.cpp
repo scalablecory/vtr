@@ -1,6 +1,7 @@
 // Damages a tree: cuts it short at every length, and inverts every byte of it in turn. Reads
 // what `parse` still accepts. Takes a .dtb file.
 #include <cstddef>
+#include <cstdio>
 #include <fstream>
 #include <map>
 #include <print>
@@ -72,4 +73,6 @@ int main(int argc, char** argv) {
   }
   print("one byte wrong", wrong);
   // guide: end
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
 }

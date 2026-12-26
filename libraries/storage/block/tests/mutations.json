@@ -97,5 +97,6 @@
  {"file": "libraries/storage/block/examples/write_image.hpp", "from": "  co_await make_safe(disk, how);\n  co_await put(disk, 0, image.first(size));", "to": "  co_await put(disk, 0, image.first(size));", "test": "block_image_test", "filter": "no half one starts", "why": "the new first block comes when the others are safe"},
  {"file": "libraries/storage/block/examples/write_image.hpp", "from": "  co_await put(disk, 0, image.first(size));\n  co_await make_safe(disk, how);", "to": "  co_await put(disk, 0, image.first(size));", "test": "block_image_test", "filter": "no half one starts", "why": "the image is safe when the writer returns"},
  {"file": "libraries/storage/block/examples/write_image.hpp", "from": "image.size() % size != 0 || ", "to": "", "test": "block_image_test", "filter": "has a part of a block", "why": "an image is whole blocks"},
- {"file": "libraries/storage/block/examples/block_file.cpp", "from": "count > blocks - first || ", "to": "", "test": "block_file_runs", "why": "an image that does not fit is told, not a panic"}
+ {"file": "libraries/storage/block/examples/block_file.cpp", "from": "count > blocks - first || ", "to": "", "test": "block_file_runs", "why": "an image that does not fit is told, not a panic"},
+ {"file": "libraries/storage/block/examples/block_file.cpp", "from": "  if (!from || !(all << from.rdbuf())) {", "to": "  if (!(all << from.rdbuf()) && !from && first > 5000) {", "test": "block_file_runs", "why": "an image that is not there is said not to fit"}
 ]
