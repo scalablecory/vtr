@@ -28,6 +28,12 @@ public:
   router_servers& operator=(const router_servers&) = delete;
   ~router_servers() { loop_->disarm(*this); }
 
+  // From when on it tells of the end of a server's time: a timer, which an event loop that waits
+  // for all that is due would wait for, for days. clear() ends that.
+  void watch() noexcept {
+    watching_ = true;
+    expire();
+  }
   // A router told of `servers` for `seconds` from now: 0 takes them back, 0xffffffff is for
   // ever. With no place left, the one whose time is over first makes room (6.2). A router names
   // the best first, so what is too many in one message is left out at its end.
@@ -49,7 +55,12 @@ public:
     }
     expire();
   }
+  void forget() noexcept {
+    places_ = {};
+    expire();
+  }
   void clear() noexcept {
+    watching_ = false;
     places_ = {};
     expire();
   }
@@ -74,7 +85,7 @@ private:
         next = std::min(next, each.until);
     }
     loop_->disarm(*this);
-    if (next != time::instant::max())
+    if (watching_ && next != time::instant::max())
       loop_->arm(*this, next);
     wake_all(*changed_);
   }
@@ -82,6 +93,7 @@ private:
   exec::executor* loop_;
   sync::event* changed_;
   std::array<entry, name_server_list<io::ipv6_address>::most> places_{};
+  bool watching_ = false; // between watch() and clear()
 };
 
 } // namespace vtr::net::detail

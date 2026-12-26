@@ -36,8 +36,11 @@ the lead's messages are lost with it. This file stays.
   fails beside its change, not in the closing gate. So does the gate: one call that names
   all components, since each call repeats the deps step (100 s and more). With more than
   four, gate each group as it is finished with `--only lint,tests,release`, and in the
-  closing call whatever changed since. A component in which only `testing/` changed:
-  `--only lint,release`, and its tests on one compiler.
+  closing call whatever changed since. A component in which only tests changed that nothing
+  else includes: `--only lint,release`, and its tests on one compiler. A header under
+  `include/.../testing/` is included by others: run the tests that
+  `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
+  preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
   `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
   its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
@@ -156,6 +159,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   at run time, or the promise needs a reading of all code there is, send that page to the
   lead for a reader first: a type that closes the set is usually the answer. In a mixed
   batch such an item comes after the small ones.
+- A repair of something shared (a file, a port, a clock) asks again who else has it at that
+  moment, and is tested with two at once before it is reported.
+- A library that gets an option runs its `*_cost_runs` with the option's first build.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -198,8 +204,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack and quic each alone, and price every gate first with
-  `tools/ci/cost.py estimate`: netstack took 21 minutes (a cold linux-asan build 6 of
-  them; keep linux-asan built in the background while developing), quic 23 (its interop
+  `tools/ci/cost.py estimate`: netstack took 11.5 minutes (21 with a cold linux-asan: keep
+  it built in the background while developing; after the last merge of main build the
+  gate's presets side by side again before the gate), quic 23 (its interop
   cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
   writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
   gate. A retake of screenshots or a GIF that you will commit comes after trial frames
@@ -427,8 +434,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   that is not a background job of yours, run `tools/wait.py --pid PID --cap 0` as one (in
   the foreground a call waits at most 100 s, then prints the command that resumes). When a
   turn ends while a job runs, say which job and that the report is still to come.
-- Never filter a check's output to its last lines; read the log it names, or its
-  summary, whole.
+- Never filter a check's output to its last lines or to those that match `FAIL`: a test
+  that is not in a preset is neither. Read the log it names, or its summary, whole. A
+  commit message names a preset only from the log's line for that test.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.

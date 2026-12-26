@@ -16,7 +16,8 @@ no cookies and unpacks nothing. It runs on Linux and Windows.
 - The answer: status, fields, its body as one text with a limit or in pieces.
 - Up to ten redirects, never from https to http; passwords and cookies stay with the
   origin that they are for.
-- https is checked against the system's authorities, or the program's.
+- https is checked against the system's authorities, or the program's, or one certificate
+  that a device made for itself.
 - A plain connection is kept for the next request.
 
 API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `fields`),
@@ -95,12 +96,13 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
   the time limit at each step, connections that are kept.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
   another origin.
-- `web_client_https_test` (4 cases): certificates that are refused, a network without
-  authorities.
+- `web_client_https_test` (6 cases): certificates that are refused, a network without
+  authorities, one certificate that is trusted alone, and never over http.
 - `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
   heads or bits of a chunk without end, and connections that are too old.
-- `web_client_made_up_test` (12 cases): the client on `network-testing`'s network, against
-  its web server: certificates, silence, cut answers, dates.
+- `web_client_made_up_test` (13 cases): the client on `network-testing`'s network, against
+  its web server: certificates, silence, cut answers, dates, and a machine whose cable is
+  out.
 - `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and

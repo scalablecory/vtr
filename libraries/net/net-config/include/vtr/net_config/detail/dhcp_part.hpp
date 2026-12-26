@@ -105,6 +105,8 @@ public:
     client_.start_over();
     wake_all(*changed_);
   }
+  // The machine is most likely in the same network: asks whether the address still holds.
+  void confirm() noexcept { client_.link_changed(true); }
   // Another machine has taken the address.
   void address_lost() noexcept {
     client_.address_lost();

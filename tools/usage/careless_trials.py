@@ -37,6 +37,7 @@ STRANGER = b'somebody else made this\n'
 
 # In a mount namespace: all that can be written becomes read-only, but for one directory.
 CAGE = '''keep=$1 where=$2; shift 2
+ip link set lo up 2>&-  # an example that is server and client in one
 mount --bind "$keep" "$keep" || exit 125
 while read -r _ at type how _; do
   case $type in proc|sysfs|cgroup*|dev*|binfmt_misc|configfs) continue;; esac
@@ -526,8 +527,8 @@ def verdict(trial, result, good, line):
         return 'look' if result.changed else 'ok'
     if result.changed and not (by_design and (status == 0 or kind == 'lost')):
         return 'bad'
-    if kind == 'limit' and left(trial, result, good):
-        return 'bad'
+    if kind == 'limit' and (half := left(trial, result, good)):  # `take.wav.part` says what it is
+        return 'look' if said and all(n.endswith('.part') for n in half) else 'bad'
     if status != 0:  # with an exception's own text, `std::bad_alloc`, nobody finds the file
         if not said or said.startswith('std::') or kind in ('path', 'pieces', 'after'):
             return 'bad'

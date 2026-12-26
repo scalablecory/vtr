@@ -4,6 +4,7 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,6 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / 'usage'))
 import careless  # noqa: E402
+import careless_examples  # noqa: E402
+from careless_examples import Example  # noqa: E402
 import careless_trials  # noqa: E402
 
 USAGE = '[ $# = 2 ] || { echo "usage: copy FROM TO"; exit 1; }\n'
@@ -43,7 +46,7 @@ class Careless(unittest.TestCase):
         command = ['sh', str(test), str(program), '--status', str(status or 0)]
         with mock.patch.object(careless_trials, 'LIMIT', 1), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            self.bad = careless.example('copy', command, str(self.root), prefix)
+            self.bad, self.untried = careless.example('copy', command, str(self.root), prefix)
         self.lines = out.getvalue().splitlines()
         return {s[8:36].strip(): (s[2:6].strip(), s[37:]) for s in self.lines
                 if s.startswith('  ')}
@@ -127,6 +130,17 @@ class Careless(unittest.TestCase):
         self.tries('exit 3', FILES + '"$1" from.txt')
         self.assertIsNone(self.bad)
         self.assertEqual(self.lines, ['copy: its test fails with the stand-in in its place'])
+        self.assertEqual(self.untried, [('copy', 'its test fails with the stand-in in its place')])
+
+    def test_a_file_of_its_own_alone(self):
+        got = self.tries('echo 12345678 > made.txt; echo done', '"$1"')
+        self.assertEqual(got['a full disk'][0], 'bad')
+        self.assertEqual(self.lines[0], 'copy')
+
+    def test_a_test_that_shows_no_good_command_line(self):
+        self.tries('exit 3', FILES + '"$1" from.txt || true')
+        self.assertEqual((self.bad, self.untried),
+                         (None, [('copy', 'its test shows no command line that succeeds')]))
 
     def test_a_file_that_the_test_shows_refused_is_left_out(self):
         every = 'for f; do [ "$f" != README ] || { echo "$f is none"; exit 3; }; done\n'
@@ -141,6 +155,8 @@ class Careless(unittest.TestCase):
                    FILES + 'SERVER=up "$1" from.txt')
         self.assertIsNone(self.bad)
         self.assertEqual(self.lines[1:], ['  untested: here it ends with status 1: no server'])
+        self.assertEqual(self.untried,
+                         [('copy from.txt', 'here it ends with status 1: no server')])
 
     def test_an_example_that_its_driver_kills_does_not_live_on(self):
         self.tries('echo $$ > "%s/pid"\nexec sleep 60' % self.root,
@@ -239,6 +255,15 @@ class Careless(unittest.TestCase):
                          '{ echo full; exit 1; }\n'
                          'mv "$2.tmp" "$2"')
         self.assertEqual(got['a full disk'], ('bad', 'status 1  to.txt.tmp left full'))
+
+    def test_a_full_disk_that_leaves_a_part_by_its_name(self):
+        def half(says):
+            return (USAGE + READ + SAME + 'cat "$1" 2> /dev/null > "$2.part" ||\n'
+                    '{ %s exit 1; }\nmv "$2.part" "$2"' % says)
+        got = self.tries(half('echo full;'))
+        self.assertEqual(got['a full disk'], ('look', 'status 1  to.txt.part left full'))
+        shutil.rmtree(self.root / 'work')
+        self.assertEqual(self.tries(half(''))['a full disk'][0], 'bad')
 
     def test_a_full_disk_where_an_old_output_lies(self):
         got = self.tries(USAGE + READ + SAME + 'cat "$1" > "$2" 2> /dev/null\necho done',
@@ -468,6 +493,8 @@ class Careless(unittest.TestCase):
     def test_a_test_that_fails_with_the_stand_in_is_named(self):
         self.tries('cat "$1"', FILES + '"$1" from.txt; exit 3')
         self.assertEqual(self.lines[0], 'copy: its test fails with the stand-in in its place')
+        self.assertEqual(self.bad, 0)
+        self.assertIn('perhaps not all of it was seen', self.untried[0][1])
 
     # What a run may touch, and what it leaves.
 
@@ -490,6 +517,14 @@ class Careless(unittest.TestCase):
         self.assertEqual(result.status, -signal.SIGABRT)
         self.assertIn('Read-only', result.said)
         self.assertNotIn('Aborted', result.said)
+
+    def test_a_server_and_its_client_in_one_program(self):
+        prefix = careless_trials.alone()
+        if not prefix:
+            self.skipTest('no namespaces here')
+        asks = ('import socket; s = socket.create_server(("127.0.0.1", 0)); '
+                'socket.create_connection(s.getsockname()); print("connected")')
+        self.assertIn('connected', self.runs([sys.executable, '-c', asks], prefix).said)
 
     def test_the_test_itself_leaves_nothing_behind(self):
         prefix = careless_trials.alone()
@@ -519,21 +554,84 @@ class Careless(unittest.TestCase):
         program.write_text('#!/bin/sh\ncat "$1"\n')
         program.chmod(0o755)
         (self.root / 'from.txt').write_text('a\n')
-        known = {'copy': ([str(program), 'from.txt'], str(self.root)),
-                 'none': (['sh', '-c', 'exit 1', 'none'], str(self.root))}
-        with mock.patch.object(careless, 'tests', return_value=known), \
-                contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(careless.main(['copy']), 0)
-            self.assertEqual(careless.main(['copy', 'unknown']), 1)
-            with mock.patch.object(careless, 'left_running', return_value=['sleep']):
-                self.assertEqual(careless.main(['copy']), 1)
-        self.assertIn('still running at the end, and ended now: sleep', out.getvalue())
-        self.assertIn('no test unknown_runs', out.getvalue())
-        self.assertIn('  look  half of from.txt', out.getvalue())
+        silent = self.root / 'silent'
+        silent.write_text('#!/bin/sh\necho a story\n')
+        silent.chmod(0o755)
+        self.known = {'copy': Example([str(program), 'from.txt'], str(self.root), ('copy_it',),
+                                      ('makes',), frozenset(['a/examples/copy.cpp']), 'a'),
+                      'none': Example(['sh', '-c', 'exit 1', 'none'], str(self.root), ('none',),
+                                      (), frozenset(['b/examples/none.cpp']), 'x/b'),
+                      'silent': Example([str(silent)], str(self.root), ('silent',), (),
+                                        frozenset(['b/examples/silent.cpp']), 'x/b')}
+        status, said = self.whole(['copy'])
+        self.assertEqual(status, 0)
+        self.assertIn('  look  half of from.txt', said)
+        self.assertNotIn('not tried', said)
+        self.assertRegex(said, r'\ncareless: 0 bad; 1 of 1 example\(s\) tried, in \d+ s\n$')
+        self.build.assert_called_once_with('linux-gcc', {'copy_it', 'its_maker'})
+        self.inputs.assert_called_once_with('linux-gcc', ['makes'])
+        status, said = self.whole(['silent', 'unknown'])
+        self.assertEqual(status, 1)
+        self.assertIn('not tried:\n  unknown: no test unknown_runs in linux-gcc\n', said)
+        with mock.patch.object(careless, 'left_running', return_value=['sleep']):
+            status, said = self.whole(['copy'], failed=['makes'])
+        self.assertEqual(status, 1)
+        self.assertIn('  copy: makes fails, which makes its input\n', said)
+        self.assertIn('still running at the end, and ended now: sleep', said)
 
-    def test_kinds_that_are_not_tried_are_counted(self):
+        # What cannot be tried fails a run that names it, and no run of a component.
+        failing = '  none: its test runs no program of that name\n'
+        for words, expected in ((['none'], 1), (['--component', 'b'], 0)):
+            status, said = self.whole(words)
+            self.assertEqual(status, expected)
+            self.assertIn(failing, said)
+        self.assertTrue(said.startswith('not tried:\n'))
+        self.assertIn('  1 command line(s), each one that takes no word and no input, and writes '
+                      'no file\ncareless: 0 bad; 1 of 2 example(s) tried', said)
+        self.build.assert_called_once_with('linux-gcc', {'none', 'silent'})
+        status, said = self.whole(['--component', 'b', '--since', 'then'])
+        self.assertEqual(status, 0)
+        self.assertIn('0 of 0 example(s) tried', said)
+        self.changed.assert_called_once_with('then')
+        status, said = self.whole(['--all'])
+        self.assertIn('  board other: no test runs these 2 in linux-gcc\n', said)
+        self.assertIn('2 of 3 example(s) tried', said)
+        self.assertEqual(self.whole(['silent'])[0], 0)
+        self.build.side_effect = careless_examples.Unready('a mutation run')
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(careless.main(['copy']), 2)
+        self.assertEqual(out.getvalue(), 'careless: nothing was tried: a mutation run\n')
+
+    def whole(self, words, failed=()):
+        """A run over self.known, nothing of which is built: (its status, what it said)."""
+        there = frozenset(['a/examples/copy.cpp', 'b/examples/none.cpp', 'c/examples/board.cpp',
+                           'c/examples/other.cpp'])
+        targets = {'makes': ('its_maker',)}
+        for name, stands_for in (
+                ('of_preset', mock.Mock(return_value=(self.known, targets))),
+                ('sources', mock.Mock(return_value=there)), ('build', mock.Mock()),
+                ('make_inputs', mock.Mock(return_value=list(failed))),
+                ('changed_since', mock.Mock(return_value=frozenset(['b/README.md'])))):
+            patched = mock.patch.object(careless_examples, name, stands_for)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.build, self.inputs = careless_examples.build, careless_examples.make_inputs
+        self.changed = careless_examples.changed_since
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            return careless.main(words), out.getvalue()
+
+    def test_one_way_to_say_which(self):
+        for words in ([], ['copy', '--all'], ['--component', 'a', '--all'],
+                      ['copy', '--since', 'x']):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as end, \
+                    mock.patch.object(careless_examples, 'of_preset', side_effect=AssertionError):
+                careless.main(words)
+            self.assertEqual(end.exception.code, 2)
+
+    def test_kinds_that_are_not_tried_are_named(self):
         self.tries('cat "$2"', FILES + 'for a in a b c d e f; do "$1" $a from.txt; done')
-        self.assertEqual(self.lines[0], 'copy: 2 more kinds of command line are not tried')
+        self.assertEqual(self.untried, [
+            ('copy %s from.txt' % a, 'after 4 other kinds of command line') for a in 'ef'])
 
     def test_a_refusal_says_why(self):
         trial = careless.Trial('', 'missing', [])
@@ -545,10 +643,9 @@ class Careless(unittest.TestCase):
             self.assertEqual(careless.verdict(trial, result, good, {'changes': [], 'outputs': []}),
                              expected, said)
 
-    def test_a_program_that_is_not_built_is_no_pass(self):
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(careless.example('x', ['sh', '/nowhere/x'], '.', []), 1)
-        self.assertIn('not built', out.getvalue())
+    def test_a_test_that_runs_no_such_program(self):
+        self.assertEqual(careless.example('x', ['sh', '/nowhere/x'], '.', []),
+                         (None, [('x', 'its test runs no program of that name')]))
 
 
 if __name__ == '__main__':

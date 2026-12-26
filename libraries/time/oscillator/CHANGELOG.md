@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `oscillator_first` and `oscillator_alone` refuse a line that is not three numbers, and
+  too few lines; `oscillator_first` used a time that it had never read. Output that a full
+  disk does not take is a failure.
 - The example `oscillator_choose` refuses a line that is neither two numbers nor `-`; it
   took a third column's neighbors for the oscillators, and `1,5 2,5` for no pulse.
 - `crystal`: a crystal's rate over the temperature, learned from the offsets, with how
