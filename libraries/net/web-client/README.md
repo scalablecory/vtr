@@ -99,8 +99,9 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
   authorities.
 - `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
   heads or bits of a chunk without end, and connections that are too old.
-- `web_client_made_up_test` (12 cases): the client on `network-testing`'s network, against
-  its web server: certificates, silence, cut answers, dates.
+- `web_client_made_up_test` (13 cases): the client on `network-testing`'s network, against
+  its web server: certificates, silence, cut answers, dates, and a machine whose cable is
+  out.
 - `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and

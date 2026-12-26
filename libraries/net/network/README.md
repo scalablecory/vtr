@@ -56,6 +56,18 @@ but for coroutine frames, which come from the default pool.
   (one under `.local`, which this network asks nobody for), `names_silent`,
   `names_failed` or `nobody_answers`, and `out_of_space` with `no_memory`. Nothing is left
   open.
+- A network that knows its machine's own trouble says so by a member
+  `std::optional<connect_error> trouble() const noexcept`: `no_cable`, `no_address` or
+  `no_name_server`. `connect` throws that where it explains the failure, and `trouble_of`
+  gives it to whoever else gives up on a peer (`tls::connect`, `web::client`). Systems'
+  networks have no such member, and pay nothing.
+
+### A network that works too
+
+A network may do something of its own beside the program, as asking for its address
+(`net::machine` of `net-config`). It has `start()`, which `run` calls before the program,
+`leave() noexcept`, called when the program and all that it spawned have ended, and
+`has_left() const noexcept`, which `run` waits for.
 
 ## Limits and frames
 
@@ -73,10 +85,11 @@ but for coroutine frames, which come from the default pool.
 
 ## Verification
 
-- `network_test` (12 cases), on `net-linux`'s and `net-windows`' networks: what `run`
-  gives and throws, that it waits for what was left, and its panic; coroutines that nobody
-  counts when a network goes; which types need the network; `connect` to an address of
-  either family, each error, and a stop during the lookup.
+- `network_test` (15 cases), on `net-linux`'s and `net-windows`' networks: what `run`
+  gives and throws, that it waits for what was left, and its panic; a network that works
+  too; coroutines that nobody counts when a network goes; which types need the network;
+  `connect` to an address of either family, each error, the machine's own trouble in place
+  of one, and a stop during the lookup.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`
   made does not compile.
 - `network_first_runs`: the example, whose server starts late.

@@ -24,4 +24,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and one for a read whose stop came before it.
 - `connect_error::local_name`: a name under `.local`, which this network does not ask
   anybody for, is told apart from one that does not exist.
+- `connect_error::no_cable`, `no_address` and `no_name_server`, from a network that knows
+  them (`trouble()`, `trouble_of`); and `run` starts and ends what a network does beside
+  its program (`start`, `leave`, `has_left`). The concept `network` is as it was.
 - Known hazard (README): A service that never ends keeps `run` from returning.

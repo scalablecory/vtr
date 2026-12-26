@@ -257,6 +257,8 @@ you asked. To act on one, ask for it:
 - `web::error::no_such_name`, `nobody_answers`: the name is wrong, or the server is down.
 - `web::error::local_name`: a name such as `grinder.local` belongs to a device on your own
   network, and [mdns](../mdns/USAGE.md) finds it.
+- `web::error::no_cable`, `no_address`, `no_name_server`: the trouble is on this side. A
+  device without an operating system tells you these; Linux and Windows do not say.
 - `web::error::cut_off`: the connection broke. What came of a body until then is only a
   part.
 - `web::error::too_long`: `text()` would have been longer than its limit.

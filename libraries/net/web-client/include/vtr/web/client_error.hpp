@@ -20,6 +20,10 @@ enum class error : std::uint8_t {
   names_silent,
   names_failed,
   nobody_answers,
+  // The same way, where the network knows that it is this machine's own trouble.
+  no_cable,
+  no_address,
+  no_name_server,
   // Who answers there, over https.
   certificate_expired,
   certificate_not_yet_valid,
@@ -49,7 +53,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 32> errors_of(error) noexcept {
+constexpr error_list<error, 35> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -64,6 +68,9 @@ constexpr error_list<error, 32> errors_of(error) noexcept {
            {names_silent, "no name server answered"},
            {names_failed, "the name servers could not say, or none is set"},
            {nobody_answers, "nobody answers there"},
+           {no_cable, "this machine has no link: no cable is plugged in, or its other end is off"},
+           {no_address, "this machine has no address: nobody on its network gave it one"},
+           {no_name_server, "this machine was not told of any name server"},
            {certificate_expired, "its certificate has expired"},
            {certificate_not_yet_valid, "its certificate is not valid yet"},
            {certificate_for_another_name, "its certificate is for another name"},
@@ -111,6 +118,10 @@ constexpr errc to_errc(error code) noexcept {
   case names_failed:
   case nobody_answers:
     return errc::host_unreachable;
+  case no_cable:
+  case no_address:
+  case no_name_server:
+    return errc::network_unreachable;
   case certificate_expired:
   case certificate_not_yet_valid:
   case certificate_for_another_name:

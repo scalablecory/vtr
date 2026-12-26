@@ -89,9 +89,40 @@ left_running(const std::exception_ptr& failure) noexcept {
   vtr::panic(text);
 }
 
+// A network that does something of its own beside the program, as asking for its address: `run`
+// calls start() before the program, and leave() when the program and all that it spawned have
+// ended; has_left() is then soon true, whatever the other end of the cable does. What the
+// network does is no task that executor::spawn started, so those that are left are the program's.
+template <class Network>
+concept works_beside = requires(Network& net, const Network& looked_at) {
+  net.start();
+  { net.leave() } noexcept -> std::same_as<void>;
+  { looked_at.has_left() } noexcept -> std::same_as<bool>;
+};
+
+// Whether something of the program's is under way, beside `own_timers` timers. In a network that
+// works too the loop is never still, and only what was spawned is seen.
+template <class Network>
+bool program_busy(const exec::executor& loop, std::size_t own_timers = 0) noexcept {
+  if constexpr (works_beside<Network>)
+    return loop.stats().live_tasks != 0;
+  else
+    return still_busy(loop, own_timers);
+}
+
+// The network ends what it does itself.
+template <class Network>
+void leave(Network& net) noexcept {
+  if constexpr (works_beside<Network>) {
+    net.leave();
+    exec::event_loop(net.loop(), [&] { return net.has_left(); }, net);
+  }
+}
+
 } // namespace detail
 
-// Throws: what `launch` and its task throw.
+// Throws: what `launch` and its task throw, and what the network's own start throws, before
+// `launch` is called.
 template <network Network, std::invocable<Network&> Launch>
 auto run(Network& net, Launch&& launch) {
   using given = std::invoke_result_t<Launch&, Network&>;
@@ -100,6 +131,8 @@ auto run(Network& net, Launch&& launch) {
       "net::run: launch(net) returns a vtr::task");
   using result = typename detail::task_result<given>::type;
   exec::executor& loop = net.loop();
+  if constexpr (detail::works_beside<Network>)
+    net.start();
   std::optional<given> work;
   std::exception_ptr failure;
   try {
@@ -116,11 +149,17 @@ auto run(Network& net, Launch&& launch) {
     {
       io::cancel_source late;
       const exec::executor::deadline limit(loop, late, loop.now() + detail::leave_within);
-      exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
+      exec::event_loop(
+          loop, [&] { return late.requested() || !detail::program_busy<Network>(loop, 1); }, net);
     }
-    if (detail::still_busy(loop))
+    if (detail::program_busy<Network>(loop))
       detail::left_running(failure);
+    detail::leave(net);
     std::rethrow_exception(std::move(failure)); // NOLINT(performance-move-const-arg)
+  }
+  if constexpr (detail::works_beside<Network>) {
+    exec::event_loop(loop, [&] { return !detail::program_busy<Network>(loop); }, net);
+    detail::leave(net);
   }
   exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
   if constexpr (!std::is_void_v<result>)

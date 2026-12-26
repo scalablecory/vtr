@@ -74,6 +74,39 @@ std::string connecting(const made_up_names::entry& known, bool listens = true, b
   }
 }
 
+// A network that knows what is wrong with its machine.
+struct troubled_network : net::system_network {
+  std::optional<net::connect_error> told;
+  [[nodiscard]] std::optional<net::connect_error> trouble() const noexcept { return told; }
+};
+task<void> connect_troubled(troubled_network& net, made_up_names& names, std::uint16_t port) {
+  auto stream = co_await net::connect(net, names, "lab.example", port);
+  stream.close();
+}
+// What connecting to lab.example throws there, when its lookup ends as `known` says.
+net::connect_error blamed(std::optional<net::connect_error> told,
+                          const made_up_names::entry& known) {
+  troubled_network net;
+  net.told = told;
+  made_up_names names(net.loop(), {known});
+  net::testing::connection<net::system_network> held; // the port of `from` has no listener
+  net::run(static_cast<net::system_network&>(net),
+           [&](auto& on) { return net::testing::connect_to_itself(on, loopback6, &held); });
+  const std::uint16_t port = held.from.local_endpoint().port();
+  net::connect_error thrown{};
+  io::testing::thrown how{};
+  try {
+    net::run(net, [&](auto& on) { return connect_troubled(on, names, port); });
+  } catch (const vtr::failure& e) {
+    how = io::testing::kind_of(e);
+    for (int code = 0; code < 9; ++code)
+      if (e.is(static_cast<net::connect_error>(code)))
+        thrown = static_cast<net::connect_error>(code);
+  }
+  CHECK(how == io::testing::thrown::connection_failure);
+  return thrown;
+}
+
 task<int> three(net::system_network& /*net*/) { co_return 3; }
 task<void> refuses(net::system_network& /*net*/) {
   raise<state_conflict>(errc::exists);
@@ -150,6 +183,73 @@ TEST_CASE("network: run gives what the program returned") {
   CHECK(net::run(net, three) == 3);
   CHECK(net::run(net, [](auto& on) { return three(on); }) == 3); // the same network again
   CHECK(net::run(three) == 3);
+}
+
+namespace {
+// A network that works beside the program, on a timer that never ends by itself.
+struct busy_network : net::system_network {
+  std::string what_happened;
+  bool refuses = false;
+  io::cancel_source stop;
+  bool working = false;
+
+  void start() {
+    if (refuses)
+      raise<state_conflict>(errc::address_in_use);
+    what_happened += "start ";
+    working = true;
+    start_detached(work());
+  }
+  void leave() noexcept {
+    what_happened += "leave ";
+    stop.request_cancel();
+  }
+  [[nodiscard]] bool has_left() const noexcept { return !working; }
+  task<void> work() {
+    while (co_await loop().sleep_for(time::seconds(100), stop.token())) {
+    }
+    (void)co_await loop().sleep_for(time::milliseconds(5)); // its goodbye
+    what_happened += "gone";
+    working = false;
+  }
+};
+task<void> leaves_a_task(busy_network& net, bool throws) {
+  net.loop().spawn([](busy_network& on) -> task<void> {
+    (void)co_await on.loop().sleep_for(time::milliseconds(5));
+    on.what_happened += "task ";
+  }(net));
+  net.what_happened += "program ";
+  if (throws)
+    raise<io_failure>();
+  co_return;
+}
+} // namespace
+
+TEST_CASE("network: a network that works too starts before the program and leaves after all") {
+  busy_network net;
+  net::run(net, [](auto& on) { return leaves_a_task(on, false); });
+  CHECK_EQ(net.what_happened, "start program task leave gone");
+
+  busy_network other;
+  bool thrown = false;
+  try {
+    net::run(other, [](auto& on) { return leaves_a_task(on, true); });
+  } catch (const io_failure&) {
+    thrown = true;
+  }
+  CHECK(thrown);
+  CHECK_EQ(other.what_happened, "start program task leave gone");
+
+  busy_network broken; // the program is not even asked for
+  broken.refuses = true;
+  thrown = false;
+  try {
+    net::run(broken, [](auto& on) { return leaves_a_task(on, false); });
+  } catch (const state_conflict&) {
+    thrown = true;
+  }
+  CHECK(thrown);
+  CHECK_EQ(broken.what_happened, "");
 }
 
 TEST_CASE("network: what needs its network is told from what may leave the program") {
@@ -295,6 +395,42 @@ TEST_CASE("network: connect says which step failed") {
            "out_of_space: this machine has no socket or memory left for a connection");
   CHECK_EQ(connecting({"lab.example", loopback6}, false),
            "connection_failure: nobody answers there");
+}
+
+TEST_CASE("network: connect blames the machine's own trouble where that explains the failure") {
+  using enum net::connect_error;
+  using dns::status;
+  const made_up_names::entry silent{"lab.example", {}, status::timed_out};
+  const made_up_names::entry failing{"lab.example", {}, status::server_failure};
+  const made_up_names::entry absent{"lab.example", loopback6};
+  const made_up_names::entry unknown{"other.example", loopback6};
+  for (const auto own : {no_cable, no_address}) {
+    CHECK(blamed(own, silent) == own);
+    CHECK(blamed(own, failing) == own);
+    CHECK(blamed(own, absent) == own);
+    CHECK(blamed(own, unknown) == no_such_name);
+  }
+  CHECK(blamed(no_name_server, silent) == no_name_server);
+  CHECK(blamed(no_name_server, failing) == no_name_server);
+  CHECK(blamed(no_name_server, absent) == nobody_answers);
+  CHECK(blamed(std::nullopt, silent) == names_silent);
+  CHECK(blamed(std::nullopt, absent) == nobody_answers);
+}
+
+TEST_CASE("network: a machine's own trouble has a text and a code of its own") {
+  using enum net::connect_error;
+  for (const auto [own, text] :
+       {std::pair{no_cable, "no cable is plugged in"}, std::pair{no_address, "has no address"},
+        std::pair{no_name_server, "not told of any name server"}}) {
+    CHECK(net::to_errc(own) == errc::network_unreachable);
+    std::string said;
+    try {
+      raise<connection_failure>(own);
+    } catch (const connection_failure& e) {
+      said = e.what();
+    }
+    CHECK(said.contains(text));
+  }
 }
 
 TEST_CASE("network: a connect that is stopped in its lookup gives nothing") {
