@@ -1036,19 +1036,21 @@ def start_key(start):
 
 
 def check_chain(zones):
-    """The zoned display's chain (zoned_config::chain): of the Web zone's HTTP rows, the one
-    started last is marked and no other (hello_web makes no request under a request), and
-    beside it at most its connection (a NET row, TCP's or QUIC's: its TLS handshake is the
-    connection's, a sibling). Why not, or None."""
+    """The zoned display's chain (zoned_config::chain): of the Web zone's HTTP rows, one started
+    last (of those that started in the same millisecond, any) is marked and no other (hello_web
+    makes no request under a request), and beside it at most its connection (a NET row, TCP's or
+    QUIC's: its TLS handshake is the connection's, a sibling). Why not, or None."""
     requests = [row for row in zones[0] if row and row['category'] == 'HTTP' and
                 start_key(row['start']) is not None]
     if not requests:
         return None
-    newest = max(requests, key=lambda row: start_key(row['start']))
+    # Starts in the same millisecond are a tie the screen cannot order: one of them.
+    latest = max(start_key(row['start']) for row in requests)
+    newest = [row for row in requests if start_key(row['start']) == latest]
     marked = [row for row in requests if row['chain']]
-    if marked != [newest]:
-        return 'the chain marks %r, not the newest request %r alone' % (
-            [row['label'] for row in marked], newest['label'])
+    if len(marked) != 1 or marked[0] not in newest:
+        return 'the chain marks %r, not one newest request of %r alone' % (
+            [row['label'] for row in marked], [row['label'] for row in newest])
     others = [row for zone in zones[:2] for row in zone
               if row and row['chain'] and row['category'] != 'HTTP']
     if len(others) > 1 or any(row['category'] != 'NET' for row in others):
