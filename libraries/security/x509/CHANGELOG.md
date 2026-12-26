@@ -14,6 +14,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   its verifier has `distrusts`.
 - Fix: `system_trust.hpp` builds for a board again, which has no `<vector>`: `authority_for`
   shows its caller the authority (`authority_taker`) and allocates nothing.
+  Usage guide unchanged: it does not call `authority_for`, which `tls::connect` does.
 - New: an authority in a `certificate_list` can have a date, `add(der, issued_until)`, and
   then counts only for servers' certificates that were issued until then. `certificates()`
   and `encoded()` show those without one, `size()` counts all, and `trusted()` is the
