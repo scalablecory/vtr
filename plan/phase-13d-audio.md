@@ -193,6 +193,17 @@ The order is the close-out's ("Limitations and recommended order of further work
         a knob over the measured range, the peak sliding as measured, fitted
         to the curves within a stated error, and the web page's text and charts with it. If
         the owner still misses the texture, that is the item above on nonlinear texture.
+  - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices and
+        could attach them on a local loopback (line out -> zo -> line in) on the PC for
+        comparison. not immediately, but down the road." It waits for them to connect one.
+        To have ready by then (Claude's list): one WAV of test signals and a program that
+        reads the recording of it, both tried on a simulated device first. The signals:
+        sweeps at several levels for magnitude and phase; steady tones at 30, 60 and 1000 Hz
+        at several levels, for harmonics and for a gain that depends on the level; two tones
+        at once; bursts of bass; silence, for noise; a passage of music. The order: the
+        loopback without a device first, then the ZO2 2.3 at steps 1, 4, 8, 16 and 32, then
+        the ZO3 at like settings, each with headphones on a splitter as the load and without.
+        The owner starts each playback, or allows it for that session.
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.
