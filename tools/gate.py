@@ -32,7 +32,7 @@ from mutate import unproven  # noqa: E402  the branch's mutation entries that ne
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'probe')
-# The presets the freestanding link probe is built on.
+# The presets that the two freestanding probes (gate_checks.PROBES) are built on.
 PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
                  'qemu-riscv32')
 # The time for the whole end of a batch (`CLAUDE.md`, "Three tiers").
@@ -452,7 +452,7 @@ def cmd_gate(args):
         if preset in done:
             continue
         progress.start('link probe ' + preset)
-        if not check.build(preset, ['freestanding_link_probe']):
+        if not check.build(preset, list(gate_checks.PROBES)):
             probe_ok = False
             progress.stop('its first failed build (the link probe on %s)' % preset)
     ok = lint_ok and deps_ok and probe_ok and all(v for _, v in verdicts)

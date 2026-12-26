@@ -59,8 +59,8 @@ the lead's messages are lost with it. This file stays.
   outside that the record names. Without either, the few lines go into the guide.
 - **Early checks:** `check.py precheck NAME` and `check.py gate NAME --only standalone`
   after a component's first code commit and after its last. In the commit that changes a
-  public template: its `_frames` test, and `freestanding_link_probe` on a 32-bit and a
-  64-bit preset.
+  public template: its `_frames` test, and
+  `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit preset.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
   find it, not in the report.
 - **When you wait for the lead** and nothing of yours runs, do what is left that needs no

@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,13 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check-release'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
 import gate_checks  # noqa: E402
 import gate_fakes  # noqa: E402
+import probe_checks  # noqa: E402  what the release check reads as evidence
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 
@@ -641,6 +644,7 @@ class Precheck(unittest.TestCase):
             return label not in failing
 
         def build(preset, targets):
+            self.assertEqual(targets, ['vtr_freestanding_probe', 'freestanding_link_probe'])
             ran.append(preset)
             return preset not in failing
 
@@ -677,6 +681,11 @@ class Precheck(unittest.TestCase):
                                                   'libraries/net/ip/src/a.cpp', 'a.md'])
         self.assertEqual((status, ran), (0, self.ALL))
         self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`)', out)
+
+    def test_every_probe_that_the_release_check_takes_as_evidence_is_built(self):
+        cited = re.findall(r'(\w+_probe)\b', probe_checks.PROBES.pattern)
+        self.assertEqual(len(cited), 2)
+        self.assertEqual(sorted(gate_checks.PROBES), sorted(cited))
 
     def test_each_failure_fails_it_and_the_rest_still_runs(self):
         for one, label in (('precheck docs', 'docs'), ('lint', 'lint'),

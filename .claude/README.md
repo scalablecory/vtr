@@ -75,7 +75,7 @@ second as a pointer.
 | Strict pay-for-use | enforced where a footprint gate exists, else advice | `footprint.py` gates; `check_release.py` (the named gate exists) |
 | Ownership and lifetime (buffers, cancellation, generations, nothing held across `co_await`, named coroutines) | advice | |
 | Errors: exceptions and RTTI per decision 0096 (on in every build; failures throw `vtr/core/failure.hpp`'s kinds; home `rules/errors.md`) | advice, with E9's lints | `freestanding_link_probe` (throws and catches through the in-tree runtime); `unwind_frames_qemu` |
-| Freestanding: no hosted allocator, OS threads or hosted static init; the page heap and pools, or the general heap where decision 0205 item 6 puts it | enforced for portable and driver kinds | `freestanding_link_probe` |
+| Freestanding: no hosted allocator, OS threads or hosted static init; the page heap and pools, or the general heap where decision 0205 item 6 puts it | enforced for portable and driver kinds | `vtr_freestanding_probe`, `freestanding_link_probe` (`check.py gate` builds both) |
 | Single core first | enforced for what the profile builds | `kvm-x86_64-1core` preset (`VTR_MAX_CORES=1`) |
 | No hardware dependency outside the cloud-host and physical-hardware phases | advice | |
 | From scratch; third-party dev tools need a decision record | advice | |
@@ -147,7 +147,7 @@ second as a pointer.
 | Pay-for-use contract and tests | enforced where a gate is named | `check_release.py` (`Footprint gate:`) |
 | ASan and UBSan, TSan where threaded | enforced when run | `check.py gate` (ASan); the last line (TSan, ASan) |
 | Parsers fuzzed | enforced when declared | `check_release.py` |
-| Freestanding-capable libraries build freestanding | enforced | `freestanding_link_probe` |
+| Freestanding-capable libraries build freestanding | enforced | `vtr_freestanding_probe` (templates), `freestanding_link_probe` (compiled code) |
 | Three implementations per abstraction | advice | |
 | A second implementation revises the concept's header and contract suite | advice | |
 | No compatibility layer before 1.0 without a named outside consumer | advice | phase 13h's B12 and D13 report and remove today's |
