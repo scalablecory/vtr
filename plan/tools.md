@@ -2470,6 +2470,10 @@ Done:
   sink-drop lines counted apart; and `tools/qemu/bisect.py TEST GOOD BAD` over a
   registered QEMU test (a bisect of `hello_web_qemu` was run by hand). (12g j display,
   2026-12-26.)
+- [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
+  show a given record kind, and how many console lines a request makes; with a
+  display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
+  console filter. (12g j observe, 2026-12-26.)
 
 ## K. README image and screenshots
 
@@ -2794,6 +2798,14 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N105.** `check.py test -p windows-clang A,B`: a test that the preset does not have is
+  skipped and named when others of the list exist, instead of refusing the list. (From the
+  same self-review as N104.)
+- [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
+  names with none, a directory, an empty file, half a file, a missing one, and one file
+  under both names; a line for each with status, signal, and whether the input changed. When
+  the next batch of such examples comes. (From the self-review of 12l's first programs,
+  2026-12-26.)
 - [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
   exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
   self-review of the root README, 2026-12-26.)

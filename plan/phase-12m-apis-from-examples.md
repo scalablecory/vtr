@@ -2784,7 +2784,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-dynamics` ([guide](../libraries/media/audio-dynamics/USAGE.md)): a band that
-      works as soon as it is made, on blocks. Target example: `examples/band_first.cpp`: a
+      works as soon as it is made, on blocks. Target example: `examples/band_steady.cpp`: a
       booming note held with one object and one call for each block.
       - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
             `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`

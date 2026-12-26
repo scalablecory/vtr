@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **More guides begin with a program that meets something real** (2026-12-26, 12l): `mdns`
+  with Avahi, `linklocal` and `ip` with Linux over a TAP or TUN device, the sound libraries
+  with a WAV file. `tools/netns/example_net.py` shows a session under `sudo` too. New in `ip`:
+  `pieces_of(packet, mtu, id)` cuts a packet of one's own in place; `netstack` cuts with its
+  own code and stays as it is. For you: row 13 of
+  `research/protocols/compliance/rfc791.md` ("Fragmentation: not done") contradicts row 6.
 - **The root README is new** (2026-12-26, the owner: "update the readme.md to be less of a
   showcase (that is more the github pages app now)"). hello-web's code, recording and size
   are gone from it, so a change of `hello.cpp` reaches the showcase and the site, and no

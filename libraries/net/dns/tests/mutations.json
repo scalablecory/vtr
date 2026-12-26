@@ -583,8 +583,8 @@
   "test": "dns_happy_eyeballs_test", "filter": "default precedences",
   "why": "::1 has link-local scope (RFC 4291 2.5.3)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
-  "from": "  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa));\n  detail::race_start(r, lookup(r, host, happy_eyeballs::a));",
-  "to": "  detail::race_start(r, lookup(r, host, happy_eyeballs::a));\n  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa));",
+  "from": "  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa, context...));\n  detail::race_start(r, lookup(r, host, happy_eyeballs::a, context...));",
+  "to": "  detail::race_start(r, lookup(r, host, happy_eyeballs::a, context...));\n  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa, context...));",
   "test": "dns_connect_dual_test", "filter": "both lookups are asked before",
   "why": "the AAAA query goes first, the A query at once after it (RFC 8305 3)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
@@ -653,8 +653,8 @@
   "test": "dns_connect_dual_test", "filter": "drops SYNs",
   "why": "an attempt is canceled when the race ends"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
-  "from": "      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, r.end.token());",
-  "to": "      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, {});",
+  "from": "      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, r.end.token(), context...);",
+  "to": "      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, {}, context...);",
   "test": "dns_connect_dual_test", "filter": "AAAA after the Resolution Delay",
   "why": "a lookup still asked is canceled when the race ends (RFC 8305 5's MAY)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
@@ -796,5 +796,9 @@
  {"file": "libraries/net/dns/include/vtr/dns/search_list.hpp", "from": "host.size() > suffix.size() && detail::is_under(host, suffix))", "to": "host.size() > suffix.size() && detail::same_letters(host.substr(host.size() - suffix.size()), suffix))", "test": "dns_search_test", "filter": "by whole labels", "why": "db.evilcluster.local is not under cluster.local"},
  {"file": "libraries/net/dns/include/vtr/dns/search_list.hpp", "from": "host.size() > suffix.size() && detail::is_under(host, suffix))", "to": "host.size() > suffix.size() && host.ends_with(suffix) && detail::is_under(host, suffix))", "test": "dns_search_test", "filter": "by whole labels", "why": "RFC 4343: capitals do not matter"},
  {"file": "libraries/net/dns/include/vtr/dns/search_list.hpp", "from": "    host = detail::without_root(host);\n    for (std::size_t i = 0; i < count_; ++i)\n      if (const std::string_view suffix", "to": "    for (std::size_t i = 0; i < count_; ++i)\n      if (const std::string_view suffix", "test": "dns_search_test", "filter": "by whole labels", "why": "with a dot at its end cluster.local is still the suffix itself"},
- {"file": "libraries/net/dns/include/vtr/dns/search_list.hpp", "from": "    host = detail::without_root(host);\n    for (std::size_t i = 0; i < count_; ++i)\n      if (const std::string_view suffix", "to": "    host = detail::without_root(host);\n    for (std::size_t i = 0; i + 1 < count_; ++i)\n      if (const std::string_view suffix", "test": "dns_search_test", "filter": "by whole labels", "why": "the last suffix counts too"}
+ {"file": "libraries/net/dns/include/vtr/dns/search_list.hpp", "from": "    host = detail::without_root(host);\n    for (std::size_t i = 0; i < count_; ++i)\n      if (const std::string_view suffix", "to": "    host = detail::without_root(host);\n    for (std::size_t i = 0; i + 1 < count_; ++i)\n      if (const std::string_view suffix", "test": "dns_search_test", "filter": "by whole labels", "why": "the last suffix counts too"},
+ {"file": "libraries/net/dns/include/vtr/dns/connect.hpp", "from": "      return resolver_->resolve(host, type, stop, context...);", "to": "      return ((void)context, ..., resolver_->resolve(host, type, stop));", "test": "dns_connect_test", "filter": "a context given to the connect goes to its lookup", "why": "a resolver that takes a context is asked without the one the connect was given"},
+ {"file": "libraries/net/dns/include/vtr/dns/connect.hpp", "from": "    const auto found = co_await resolve_in(host, type_a, stop, context...);", "to": "    const auto found = co_await ((void)context, ..., resolve_in(host, type_a, stop));", "test": "dns_connect_test", "filter": "a context given to the connect goes to its lookup", "why": "a single-family connect's lookup is asked without the connect's context"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa, context...));", "to": "  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa));", "test": "dns_connect_dual_test", "filter": "a context given to the connect goes to both its lookups", "why": "a dual-stack connect's AAAA lookup is asked without the connect's context"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "  const result answer = co_await resolve_in(\n      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, r.end.token(), context...);", "to": "  const result answer = co_await ((void)context, ..., resolve_in(\n      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, r.end.token()));", "test": "dns_connect_dual_test", "filter": "a context given to the connect goes to both its lookups", "why": "a lookup given a context asks without it"}
 ]

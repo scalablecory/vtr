@@ -46,7 +46,6 @@
     "sdio": ["only headers, and no freestanding probe or board example includes one"],
     "sifive": ["only headers, and no freestanding probe or board example includes one"],
     "spi-nor": ["only headers, and no freestanding probe or board example includes one"],
-    "tls-stream": ["only headers, and no freestanding probe or board example includes one"],
     "topology": ["only headers, and no freestanding probe or board example includes one"]
   }},
   "headings": {"held": {

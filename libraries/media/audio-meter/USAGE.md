@@ -1,4 +1,4 @@
-# audio-meter: is this sound any good?
+# audio-meter: how loud a recording is, and what is wrong with it
 
 A recording plays, and something is off: too quiet, distorted, a channel that is dead. Or
 two songs follow each other, and the second one makes everybody reach for the volume. This
@@ -18,57 +18,106 @@ without an operating system; and sample rates from 8 kHz on that read the same a
 
 ## A first program
 
-Two channels, each with a fault.
+Give it a recording, and it says how loud broadcasters would call it, and what each
+channel is like.
 
-<!-- example: examples/meter_first.cpp -->
+<!-- example: examples/meter_file.cpp -->
 ```cpp
-// Is this recording any good? Measures both channels of one that is not.
-#include <cmath>
+// How loud is this recording, and what is wrong with it? meter_file talk.wav
 #include <cstdio>
-#include <vector>
+#include <span>
+#include <vtr/audio_meter/loudness.hpp>
 #include <vtr/audio_meter/meter.hpp>
+#include <vtr/audio_meter/true_peak.hpp>
+#include <vtr/wav/file.hpp>
 
 namespace meters = vtr::audio_meter;
 
-// Two seconds of stereo: the left microphone was too close, the right one's cable is bad.
-std::vector<float> recording() {
-  std::vector<float> sound; // left, right, left, right
-  for (int i = 0; i < 96000; ++i) {
-    const double voice = std::sin(0.03 * i) * std::sin(0.0002 * i);
-    sound.push_back(float(1.4 * voice));
-    sound.push_back(float(0.05 * voice + 0.12));
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    std::puts("usage: meter_file FILE.wav");
+    return 1;
   }
-  return sound;
-}
+  auto file = vtr::wav::open(argv[1]);
+  if (!file) {
+    std::printf("%s: %s\n", argv[1], describe(file.error()));
+    return 1;
+  }
+  if (const auto no = meters::loudness_refused(file->form())) { // a film's six channels, say
+    std::printf("%s: %s\n", argv[1], describe(*no));
+    return 1;
+  }
 
-int main() {
-  meters::meter level(meters::stereo(48000));
-  level.process(recording());
+  const meters::layout<2> like{file->rate(), file->channels()}; // room for two, or one
+  meters::loudness loudness(like);
+  meters::true_peak peak(like);
+  meters::meter level(like);
+  const auto end = file->each_block([&](std::span<const float> block) {
+    loudness.process(block);
+    peak.process(block);
+    level.process(block);
+  });
+  peak.finish();
+  if (!end)
+    std::printf("only the beginning could be read: %s\n", describe(end.error()));
 
-  for (const int channel : {0, 1}) {
+  std::printf("%s: %.1f seconds\n", argv[1], double(file->frames_read()) / file->rate());
+  if (const auto all = loudness.integrated())
+    std::printf("%.1f LUFS: change it by %+.1f dB for a podcast, %+.1f dB for European TV\n",
+                all->value, -16 - all->value, -23 - all->value);
+  else
+    std::puts("too quiet or too short to have a loudness");
+  for (unsigned channel = 0; channel < file->channels(); ++channel) {
     const auto r = level.read(channel);
-    std::printf("%-5s  peak %5.1f dB  RMS %5.1f dB  offset %+.2f  above full scale %4.1f %%\n",
-                channel ? "right" : "left", r.peak_db(), r.rms_db(), r.dc,
-                100.0 * double(r.over_unity) / double(r.count));
+    std::printf("channel %u: peak %6.1f dB, average %6.1f dB, offset %+.2f\n", channel + 1,
+                peak.read(channel).value, r.rms_db(), r.dc);
   }
+  return end ? 0 : 1;
 }
 ```
 
-<!-- output: examples/meter_first.out -->
+Our `talk.wav` is a quiet voice made by a formula, with a fault in the second channel;
+after it come sounds whose numbers are known, and what cannot be measured:
+
+<!-- output: examples/meter_file.out -->
 ```text
-left   peak   2.9 dB  RMS  -3.2 dB  offset +0.00  above full scale 19.3 %
-right  peak -15.4 dB  RMS -18.2 dB  offset +0.12  above full scale  0.0 %
+$ ./meter_file talk.wav
+talk.wav: 4.0 seconds
+-27.0 LUFS: change it by +11.0 dB for a podcast, +4.0 dB for European TV
+channel 1: peak  -20.0 dB, average  -27.3 dB, offset +0.00
+channel 2: peak  -16.8 dB, average  -18.4 dB, offset +0.12
+$ ./meter_file sine.wav
+sine.wav: 2.0 seconds
+-3.0 LUFS: change it by -13.0 dB for a podcast, -20.0 dB for European TV
+channel 1: peak    0.0 dB, average   -3.0 dB, offset +0.00
+$ ./meter_file click.wav
+click.wav: 0.1 seconds
+too quiet or too short to have a loudness
+channel 1: peak   -5.7 dB, average   -9.0 dB, offset +0.02
+$ ./meter_file film.wav
+film.wav: with more than two channels, it has to be said which loudspeaker each is for
+$ ./meter_file half.wav
+only the beginning could be read: the file ends too early
+half.wav: 1.0 seconds
+-3.0 LUFS: change it by -13.0 dB for a podcast, -20.0 dB for European TV
+channel 1: peak    0.0 dB, average   -3.0 dB, offset +0.00
 ```
 
-The left one is too loud: a fifth of it is above full scale, which a file of 16 bits has
-no room for. The right one is quiet, and rides 0.12 above the middle, as a bad cable makes
-it.
+The talk is 11 dB softer than a podcast should be. Its second channel is hardly heard and
+rides 0.12 above the middle, as a bad cable makes it: that is the offset, 0 in a good
+recording. LUFS counts as an ear does, and leaves the pauses out. A decibel is measured
+from full scale, a sample of 1. The average is the RMS level, the root of the mean of the
+squares. The peak is looked for between the samples too, where a loudspeaker's curve goes.
 
-A decibel here is measured from full scale, a sample of 1. RMS is the average level: the
-root of the mean of the squares. `stereo(48000)` says how the samples lie: 48000 a second,
-left and right side by side. `process` takes blocks of any length, as they come, and
-`read(0)` is the first channel. The meter holds what it needs, so nothing is allocated.
-Link `vtr::audio-meter`.
+Look at the peak before you turn a recording up: 11 dB more is fine here, but a peak of -3
+dB would end up far above full scale, and be cut off. The next section heeds both. And a
+file with one channel, played by two loudspeakers, is 3 dB louder than what is counted
+here: `sine.wav` would be 0 LUFS there.
+
+A `layout` says how the samples lie: so many a second, left and right side by side. The
+`2` is how many channels there is room for; in a program that knows them, `stereo(48000)`
+says it all. `process` takes blocks of any length, as they come. The meters hold what they
+need, so they allocate nothing. Link `vtr::audio-meter`, and `vtr::wav` for the file.
 
 (`examples/meter_picture.cpp` draws the picture: a reading for each column.)
 
@@ -76,10 +125,10 @@ Link `vtr::audio-meter`.
 
 ## Make two songs equally loud
 
-RMS counts a deep bass as much as a voice, and an ear does not. LUFS counts as an ear does,
-and leaves the pauses out: -16 is usual for music and podcasts on the web, -23 on European
-television. With [`audio`](../audio/USAGE.md), a sound in memory is measured in one call,
-and the difference of two loudnesses is what to turn it by.
+RMS counts a deep bass as much as a voice, and an ear does not, so songs are compared in
+LUFS: -16 is usual for music and podcasts on the web, -23 on European television. With
+[`audio`](../audio/USAGE.md), a sound in memory is measured in one call, and the
+difference of two loudnesses is what to turn it by.
 
 <!-- example: examples/meter_match.cpp#match -->
 ```cpp
@@ -241,6 +290,52 @@ of yours, and it refuses a broken frame and names the channel.
 Give it sounds whose numbers you know. A sine of 1000 Hz that touches full scale in both
 channels has a peak of 0 dB, an RMS level of -3 dB and a loudness of 0 LUFS; in one channel
 alone the loudness is -3. The numbers do not depend on how the sound was cut into blocks.
+
+Sounds need no file. Here are two channels, each with a fault, that a warning light in
+your program would have to see:
+
+<!-- example: examples/meter_faults.cpp -->
+```cpp
+// Is this recording any good? Measures both channels of one that is not.
+#include <cmath>
+#include <cstdio>
+#include <vector>
+#include <vtr/audio_meter/meter.hpp>
+
+namespace meters = vtr::audio_meter;
+
+// Two seconds of stereo: the left microphone was too close, the right one's cable is bad.
+std::vector<float> recording() {
+  std::vector<float> sound; // left, right, left, right
+  for (int i = 0; i < 96000; ++i) {
+    const double voice = std::sin(0.03 * i) * std::sin(0.0002 * i);
+    sound.push_back(float(1.4 * voice));
+    sound.push_back(float(0.05 * voice + 0.12));
+  }
+  return sound;
+}
+
+int main() {
+  meters::meter level(meters::stereo(48000));
+  level.process(recording());
+
+  for (const int channel : {0, 1}) {
+    const auto r = level.read(channel);
+    std::printf("%-5s  peak %5.1f dB  RMS %5.1f dB  offset %+.2f  above full scale %4.1f %%\n",
+                channel ? "right" : "left", r.peak_db(), r.rms_db(), r.dc,
+                100.0 * double(r.over_unity) / double(r.count));
+  }
+}
+```
+
+<!-- output: examples/meter_faults.out -->
+```text
+left   peak   2.9 dB  RMS  -3.2 dB  offset +0.00  above full scale 19.3 %
+right  peak -15.4 dB  RMS -18.2 dB  offset +0.12  above full scale  0.0 %
+```
+
+The left one is too loud: a fifth of it is above full scale, which a file of 16 bits has
+no room for. The right one is quiet, and has the offset of a bad cable.
 
 ## Where it stands
 

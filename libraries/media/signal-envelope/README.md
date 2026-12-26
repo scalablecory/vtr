@@ -24,7 +24,7 @@ API: `vtr/signal_envelope/follower.hpp` (`follower`, `times`),
 `vtr/signal_envelope/envelope.hpp` (`smoothing`, `power_state`, `evaluate`, `smooth`,
 `error`).
 
-Examples: `examples/envelope_first.cpp` (a level meter's needle),
+Examples: `examples/envelope_first.cpp` (a level meter for a WAV file),
 `examples/envelope_needle.cpp` (stereo in blocks, and the beats in it),
 `examples/envelope_beats.cpp` (beats and tempo of a drum loop),
 `examples/envelope_knob.cpp` (a volume that glides), `examples/envelope_ahead.cpp` (a drum

@@ -16,13 +16,16 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    started at the firmware's RTC); GET / for a browser is the dashboard (dashboard.html,
    text/html), GET /stability its JSON record, GET /metrics the host's counters, GET
    /log.js the log panel's script, and GET /log the live log's first events (each named
-   for its level, its data a console line);
+   for its level, its data a console line); the console shows no ring drop and a
+   request's "acked at" record (the peer's acknowledgment of its response's last byte);
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --memory (hello_web_qemu), after step 3 and 3 s idle GET /metrics' memory gauges
 (decision 0116 amendment A3): the page heap's pages held, the default pool's chunks, every
 host and service pool listed in order with its buffers held, and the request arenas back
-to their spare, are checked and printed.
+to their spare, are checked and printed; with a zoned display the same document's display
+object (its paint task's frames, longest and mean frame) too, printed once with the frame
+rate, and without one no such object.
 
 With --https (hello_web_qemu: hello.cpp passes web::https{} without credentials and web::h2{}), step
 1 first checks the certificate the image made (self_signed_check.py): the one whose fingerprint the
@@ -595,6 +598,18 @@ def check_ring_kept(out, what):
     return None
 
 
+# A sent response's acknowledgment (event_log.hpp's request_acked), which the image's
+# receive loop gives its event log through its input tap (host_input.hpp).
+ACKED_LINE = re.compile(r' I http ~ #\d+ acked at \d+(\.\d{3})? [num]?s$', re.M)
+
+
+def check_acked(out):
+    """Why the console shows no request's acknowledgment after the routes, or None."""
+    if ACKED_LINE.search(hello_lab.plain(out)):
+        return None
+    return 'no "acked at" record of a request on the console'
+
+
 def check_fail(addr, error_page):
     """For /fail and /fail/plain: GET it then GET /items/0 on one connection, then GET / on
     a new one: why it is wrong, or None. With `error_page` (hello.cpp passes
@@ -1141,15 +1156,38 @@ MEMORY_POOLS = ['conn', 'resp', 'rx', 'tx', 'reasm', 'dhcp', 'tcp rx', 'tcp tx',
                 'h3 datagrams', 'ntp dns', 'ntp', 'mdns', 'dhcp6']
 
 
-def check_memory(addr):
+def check_display(doc, zoned):
+    """/metrics' display object (the zoned display's paint task) in `doc`: with a zoned
+    display (`zoned`), frames drawn, the longest frame no shorter than the mean and the mean
+    above 0, printed once with the rate over the uptime; without one, no object. A problem,
+    or None."""
+    display = doc.get('display')
+    if not zoned:
+        return None if display is None else '/metrics: a display object %r without a zoned ' \
+            'display' % display
+    if display is None:
+        return '/metrics: no display object with a zoned display'
+    if display['frames'] < 1 or display['frame_ns_mean'] <= 0 or \
+            display['frame_ns_max'] < display['frame_ns_mean']:
+        return '/metrics: display %r' % display
+    print('hello_qemu: display: %d frames in %.1f s (%.1f a second), longest %.2f ms, mean '
+          '%.2f ms; %d paints found nothing' % (
+              display['frames'], doc['uptime_s'], display['frames'] / doc['uptime_s'],
+              display['frame_ns_max'] / 1e6, display['frame_ns_mean'] / 1e6, display['still']))
+    return None
+
+
+def check_memory(addr, zoned=None):
     """After the run's requests and 3 s idle, /metrics' memory gauges (amendment A3): the
     page heap's pages held, the executor core's chunks, each listed pool in order with
     its buffers' size and strides, none unlisted and the request arenas back to at most
-    their spare; each pool is printed. A problem, or None."""
+    their spare; each pool is printed. With `zoned` not None, the same document's display
+    object (check_display). A problem, or None."""
     time.sleep(3)  # the connections' slots and buffers go back (the orphan drain is 2 s)
     got = _get(addr, '/metrics', None, {'Accept': 'application/json'})
     try:
-        memory = json.loads(got[1])['memory'] if got[0] == 200 else None
+        doc = json.loads(got[1]) if got[0] == 200 else {}
+        memory = doc['memory'] if got[0] == 200 else None
     except (ValueError, KeyError):
         memory = None
     if memory is None:
@@ -1177,7 +1215,7 @@ def check_memory(addr):
         print('hello_qemu: memory at idle: pool %s: %d B buffers, %d held (%d B), %d leased, '
               '%d refused' % (p['name'], p['buffer_bytes'], p['buffers'], p['bytes'],
                               p['leased'], p['failures']))
-    return None
+    return None if zoned is None else check_display(doc, zoned)
 
 
 def parse_args(argv=None):
@@ -1403,6 +1441,7 @@ def scenario_whole(run):
     # Seconds after the routes' burst: the console has sent its warning by now if there was
     # one.
     must(check_ring_kept(run.out, 'the routes, /fail and the clock\'s requests'))
+    must(check_acked(run.out))
     # After /now's 503: these take seconds, in which the clock would be set.
     if args.ipv6:
         must(check_ipv6(run.out, args.mdns, run.addr, args.https, run.lab.tmp))
@@ -1424,7 +1463,8 @@ def scenario_whole(run):
                           wanted_lines(run), run.has_rtc()))
         if qemu_run.screen_text_module().zoned_shape(run.console()):
             must(check_live_then_done(run.addr, None, run.out, run.lab.tmp))
-    return check_memory(run.addr) if args.memory else None
+    zoned = qemu_run.screen_text_module().zoned_shape(run.console()) is not None
+    return check_memory(run.addr, zoned) if args.memory else None
 
 
 def wanted_lines(run):

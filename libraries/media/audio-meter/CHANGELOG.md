@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The usage guide begins with a WAV file that the reader names
+  (`examples/meter_file.cpp`); the sound made by a formula is under "Testing your
+  program".
 - `loudness`: ITU-R BS.1770-6 in LUFS while a sound plays, at 8 to 192 kHz, with
   `surround_5_1` and `surround_7_1` for more channels than two. Its low-pass above 48 kHz
   works on several samples at once and leaves out the taps that are 0.

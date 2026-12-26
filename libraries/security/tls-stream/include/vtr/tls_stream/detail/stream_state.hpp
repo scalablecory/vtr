@@ -5,31 +5,32 @@
 
 namespace vtr::tls {
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::raise_failure(io::error code) const -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::raise_failure(io::error code) const -> void {
   if (alert_ && code == to_errc(*alert_))
     raise_alert(*alert_);
   io::raise_failure(code);
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::handshake(io::cancel_token token) -> handshake_type {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::handshake(io::cancel_token token) -> handshake_type {
   return handshake_type(*this, run_handshake(token), token);
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::read(vtr::lease buffer, io::cancel_token token) -> op_type {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::read(vtr::lease buffer, io::cancel_token token)
+    -> op_type {
   return op_type(*this, run_read(std::move(buffer), token), token);
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::write(vtr::lease buffer, io::cancel_token token,
-                                              io::write_option option) -> op_type {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::write(vtr::lease buffer, io::cancel_token token,
+                                                    io::write_option option) -> op_type {
   return op_type(*this, run_write(std::move(buffer), token, option), token);
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::run_handshake(io::cancel_token token)
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::run_handshake(io::cancel_token token)
     -> vtr::task<io::outcome<void>> {
   if (handshake_done_ || started_)
     co_return std::unexpected(io::error::invalid_argument);
@@ -74,16 +75,16 @@ auto stream_state<Conn, Inner, Frames>::run_handshake(io::cancel_token token)
   co_return io::outcome<void>{};
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::quiesce() -> vtr::task<void> {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::quiesce() -> vtr::task<void> {
   while (pump_running_) {
     detail::slot_wait w{&drain_wait_};
     co_await w;
   }
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::run_read(vtr::lease buffer, io::cancel_token token)
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::run_read(vtr::lease buffer, io::cancel_token token)
     -> vtr::task<io::completion<std::size_t>> {
   using done = io::completion<std::size_t>;
   if (closed_)
@@ -130,9 +131,9 @@ auto stream_state<Conn, Inner, Frames>::run_read(vtr::lease buffer, io::cancel_t
   }
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::run_write(vtr::lease buffer, io::cancel_token token,
-                                                  io::write_option option)
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::run_write(vtr::lease buffer, io::cancel_token token,
+                                                        io::write_option option)
     -> vtr::task<io::completion<std::size_t>> {
   using done_type = io::completion<std::size_t>;
   if (closed_ || write_shut_)
@@ -179,8 +180,8 @@ auto stream_state<Conn, Inner, Frames>::run_write(vtr::lease buffer, io::cancel_
   co_return done_type{done, std::move(buffer)};
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::shutdown_write() -> void {
   if (closed_)
     raise_failure(io::error::closed);
   if (!handshake_done_)
@@ -191,16 +192,16 @@ auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {
   ensure_pump();
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::close() noexcept -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::close() noexcept -> void {
   if (closed_)
     return;
   closed_ = true;
   inner_.close();
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-void stream_state<Conn, Inner, Frames>::abort() noexcept
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+void stream_state<Conn, Inner, Frames, Hook>::abort() noexcept
   requires io::abortable_stream<Inner>
 {
   if (closed_)
@@ -209,8 +210,8 @@ void stream_state<Conn, Inner, Frames>::abort() noexcept
   inner_.abort();
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-bool stream_state<Conn, Inner, Frames>::update_key(bool ask_peer)
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+bool stream_state<Conn, Inner, Frames, Hook>::update_key(bool ask_peer)
   requires requires(Conn& c, std::span<std::byte> o) { c.update_key(true, o); }
 {
   if (closed_ || write_shut_)
@@ -233,9 +234,9 @@ bool stream_state<Conn, Inner, Frames>::update_key(bool ask_peer)
 // cancels the pump's transport write (the callback may not resume anything: the transport
 // completes the write from its poll, and the pump then wakes us). A token canceled already
 // cancels it at once.
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::wait_for_pump(io::cancel_token token,
-                                                      std::coroutine_handle<>& slot)
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::wait_for_pump(io::cancel_token token,
+                                                            std::coroutine_handle<>& slot)
     -> vtr::task<void> {
   cancel_link link;
   link.state = this;
@@ -250,8 +251,8 @@ auto stream_state<Conn, Inner, Frames>::wait_for_pump(io::cancel_token token,
 }
 
 // Processes what `in` holds: at most one record.
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::advance() noexcept -> next {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
   // During the handshake a flight must fit `out` whole: wait for it to empty first.
   // After it, keep room for what a record may make us answer.
   if ((!handshake_done_ && q_len_ != 0) || q_.size() - q_len_ < reserve) {
@@ -304,8 +305,8 @@ auto stream_state<Conn, Inner, Frames>::advance() noexcept -> next {
 }
 
 // Reads more of the transport into `in`. A transport EOF here is a truncation.
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::fill_input(io::cancel_token token)
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token)
     -> vtr::task<io::outcome<void>> {
   if (in_len_ == in_.size()) { // cannot happen: a record fits; the connection refuses more
     in_error_ = io::error::message_too_long;
@@ -328,24 +329,24 @@ auto stream_state<Conn, Inner, Frames>::fill_input(io::cancel_token token)
   co_return io::outcome<void>{};
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::drop_input(std::size_t count) noexcept -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::drop_input(std::size_t count) noexcept -> void {
   if (count == 0)
     return;
   std::memmove(in_.data(), in_.data() + count, in_len_ - count);
   in_len_ -= count;
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::transport_shutdown() noexcept -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::transport_shutdown() noexcept -> void {
   try {
     inner_.shutdown_write();
   } catch (const vtr::failure&) { // NOLINT(bugprone-empty-catch): the file comment says why
   }
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::ensure_pump() noexcept -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::ensure_pump() noexcept -> void {
   if (pump_running_ || closed_)
     return;
   if (out_error_ && !alert_pending_)
@@ -358,8 +359,8 @@ auto stream_state<Conn, Inner, Frames>::ensure_pump() noexcept -> void {
 
 // Seals held plaintext into `out` (leaving `reserve`), then close_notify when asked
 // and everything before it is sealed.
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::fill_queue() noexcept -> void {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::fill_queue() noexcept -> void {
   if (alert_pending_)
     return; // failed: only the alert already queued goes out
   if (plain_len_ != 0 && q_.size() - q_len_ > reserve) {
@@ -372,6 +373,8 @@ auto stream_state<Conn, Inner, Frames>::fill_queue() noexcept -> void {
     q_len_ += w->written;
     std::memmove(plain_.data(), plain_.data() + w->consumed, plain_len_ - w->consumed);
     plain_len_ -= w->consumed;
+    if constexpr (hooked)
+      hook_.sealed(w->consumed, q_len_);
   }
   if (plain_len_ == 0 && shutdown_wanted_ && !close_queued_) {
     close_queued_ = true;
@@ -380,8 +383,8 @@ auto stream_state<Conn, Inner, Frames>::fill_queue() noexcept -> void {
   }
 }
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
-auto stream_state<Conn, Inner, Frames>::pump() -> vtr::task<void> {
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::pump() -> vtr::task<void> {
   for (;;) {
     if (pump_cancel_.requested() && !out_error_)
       out_error_ = io::error::canceled;
@@ -413,6 +416,8 @@ auto stream_state<Conn, Inner, Frames>::pump() -> vtr::task<void> {
     const std::size_t n = *c.status;
     std::memmove(q_.data(), q_.data() + n, q_len_ - n);
     q_len_ -= n;
+    if constexpr (hooked)
+      hook_.written(n);
     if (q_len_ == 0 && o == io::write_option::flush_and_shutdown_write)
       transport_shut_ = true;
     if (q_len_ == 0 && o == io::write_option::flush)

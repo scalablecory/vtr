@@ -22,33 +22,45 @@ built with it (`vtr::net::stack_protocols::ipv6`, off unless you turn it on).
 
 ## A first program
 
-The machine and the laptop exist only in the program, in
-[`workshop.hpp`](examples/workshop.hpp): you can run this now, and it takes no time.
+The machine is this program, and what is at the other end of its cable is Linux. The cable
+is a TAP device: a network interface of Linux on one side, and on the other a file through
+which the program sends and gets whole frames, as a network card would. The card, the
+clock and the machine's network stack are in
+[`tap_machine.hpp`](examples/tap_machine.hpp).
 
 <!-- example: examples/linklocal_first.cpp -->
 ```cpp
-// A machine and a laptop on one cable, with no router and no server: the machine gives itself
-// an address, and the laptop reaches it. The network exists only in this program.
-#include "workshop.hpp"
+// A machine that nobody gives an address takes one that is free, and has it until Ctrl-C. The
+// others on its cable are Linux, at the other end of the TAP device tap0.
+#include "tap_machine.hpp"
 
 #include <cstdio>
-#include <vtr/exec/when_all.hpp>
 #include <vtr/linklocal/agent.hpp>
 #include <vtr/linklocal/arp.hpp>
-#include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 
 namespace io = vtr::io;
 namespace linklocal = vtr::linklocal;
 
-namespace {
+void tell(const char* what, io::ipv4_address address) {
+  std::printf("%s %s\n", what, io::text(address).c_str());
+  std::fflush(stdout);
+}
 
-using agent = linklocal::agent<vtr::exec::executor, vtr::net::link_local_host_adapter>;
+// Gives each address to the stack, and tells of it.
+struct telling_host : vtr::net::link_local_host_adapter {
+  using link_local_host_adapter::link_local_host_adapter;
+  void bind(io::ipv4_address address) noexcept {
+    link_local_host_adapter::bind(address);
+    tell("this machine is", address);
+  }
+};
+using agent = linklocal::agent<vtr::exec::executor, telling_host>;
 
 template <class Card>
-vtr::task<void> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
-                             vtr::random::key secret, io::cancel_token stop) {
-  vtr::net::link_local_host_adapter host(machine);
+vtr::task<int> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
+  telling_host host(machine);
   agent own_address(loop, host, {.seed = secret, .mac = machine.mac()});
 
   // When another machine takes the address, choose another one.
@@ -59,52 +71,61 @@ vtr::task<void> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::ex
 
   co_await own_address.run(stop); // and your program beside it, in a vtr::exec::when_all
   machine.set_address_lost_hook(nullptr, nullptr);
+  co_return 0;
 }
-
-vtr::task<void> somebody(workshop& w, io::cancel_source& stop) {
-  while (w.machine.interface().address.is_any())
-    co_await w.loop.sleep_for(vtr::time::milliseconds(100));
-  char text[16] = {};
-  io::format(w.machine.interface().address, text);
-  std::printf("%4.1f s: the machine is %s\n", w.seconds(), text);
-  const bool reached = co_await w.laptop_reaches_machine();
-  std::printf("%4.1f s: the laptop %s it\n", w.seconds(), reached ? "reaches" : "does not reach");
-  stop.request_cancel();
-}
-
-vtr::task<void> both(workshop& w) {
-  io::cancel_source stop;
-  co_await vtr::exec::when_all(
-      stop, machine_life(w.machine, w.card, w.loop, vtr::random::key{1, 2}, stop.token()),
-      somebody(w, stop));
-}
-
-} // namespace
 
 int main() {
-  workshop w;
-  return w.run(both(w)) ? 0 : 1;
+  constexpr io::mac_address mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}};
+  tap_machine machine("tap0", mac);
+  tell("this machine asks for", linklocal::first_candidate(mac));
+  io::cancel_source stop;
+  return machine.run(
+      machine_life(machine.net, machine.card, machine.loop, tap_machine::secret(), stop.token()),
+      stop);
 }
 ```
 
 <!-- output: examples/linklocal_first.out -->
 ```text
- 6.1 s: the machine is 169.254.195.236
- 6.1 s: the laptop reaches it
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add 169.254.195.236/16 dev tap0
+# ip link set tap0 up
+# ./linklocal_first &
+this machine asks for 169.254.195.236
+this machine is 169.254...
+# ping -c 1 169.254...
+PING 169.254... 56(84) bytes of data.
+64 bytes from 169.254...: icmp_seq=1 ttl=64 time=... ms
+
+--- 169.254... ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = ... ms
 ```
 
-It takes six seconds, because the machine first asks three times whether anybody has the
-address already.
+Linux has the address that the machine asks for first, so the machine has to take another
+one, and Linux finds it there: give `ping` the address that the program prints. This takes
+seven to nine seconds: Linux objects to the first address at once, and for the second the
+machine asks three times whether anybody has it, a second or two apart, and waits two
+more.
+
+In a network that `unshare -rn` makes for one shell, you can try it without being root, if
+your system has `/dev/net/tun` and allows such networks and `io_uring`. In this repository
+`tools/check.py build -p linux-gcc linklocal_first` builds the program, in
+`build/linux-gcc/vtr/linklocal`.
 
 - **The address** follows from the number of the network card, so it is the same after
   each start, unless a neighbor has it. A machine that had to take another one keeps that
   as long as the agent lives, and tries the first again after a restart.
-- **`host`** gives the address to the network stack.
+- **`telling_host`** gives the address to the network stack, and tells of it. `unbind()`
+  is called in the same way when the address is gone. Both come from inside the agent, so
+  do little there: set an event, and let a task do the drawing.
 - **The hook** lets the stack tell the agent when another machine has taken the address.
   It keeps a pointer to the agent: take it back, as here, when the stack lives longer.
-- **`attach_device`** connects the card to the stack a second time, with a small change:
-  the answers to "who has this address?" go to everybody. The standard wants that for
-  these addresses, so that two machines with the same one notice it.
+- **`attach_device`** connects the card to the stack anew, in place of what
+  `tap_machine.hpp` did, with a small change: the answers to "who has this address?" go to
+  everybody. The standard wants that for these addresses, so that two machines with the
+  same one notice it.
 - **`run` works until you cancel its token**, and then takes the address from the stack.
   Let it end before you destroy the agent. You may call it again.
 - **`exec::when_all`** runs tasks side by side until all have ended. If one ends by an
@@ -112,45 +133,33 @@ address already.
 - **The seed** is for the next address when the first is taken. Take it from the
   machine's entropy, so that nobody can tell in advance which one that is.
 
-Link `vtr::linklocal` and `vtr::netstack`, and for the workshop of this page
-`vtr::simulation`.
+No person can guess 169.254.195.236. (A program can: it follows from the number of the
+network card.) So show the address, or let the machine have a name:
+[`mdns`](../mdns/USAGE.md) works with such an address too.
+
+Link `vtr::linklocal`, `vtr::netstack` and `vtr::executor`, and for the TAP device
+`vtr::uring` and `vtr::random-linux`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Show the address
+## When a neighbor takes the address
 
-No person can guess 169.254.195.236. (A program can: it follows from the number of the
-network card.) Show it, or let the machine have a name: [`mdns`](../mdns/USAGE.md) works
-with such an address too. The agent tells its host of each address, so derive from the
-adapter:
+The hook is where the machine hears of it. It must call `lost()`, and may do more, like
+telling of it:
 
-<!-- example: examples/linklocal_neighbors.cpp#tell -->
+<!-- example: examples/linklocal_neighbors.cpp#lost -->
 ```cpp
-// Gives each address to the stack, and tells of it.
-struct telling_host : vtr::net::link_local_host_adapter {
-  explicit telling_host(workshop& w) : link_local_host_adapter(w.machine), shop(&w) {}
-  void bind(io::ipv4_address address) noexcept {
-    link_local_host_adapter::bind(address);
-    char text[16] = {};
-    io::format(address, text);
-    std::printf("%6.1f s: %s\n", shop->seconds(), text);
-  }
-  workshop* shop;
-};
+w.machine.set_address_lost_hook(
+    [](void* self) noexcept {
+      auto* m = static_cast<machine*>(self);
+      std::printf("%6.1f s: the address is lost\n", m->shop.seconds());
+      m->own_address.lost();
+    },
+    this);
 ```
 
-`unbind()` is called in the same way when the address is gone. It comes from inside the
-agent, so do little there: set an event, and let a task do the drawing.
-
-## When it goes wrong
-
-Nothing that the network does ends `run` or makes it throw. The constructor throws
-`vtr::invalid_argument` if you changed the waiting times to something that cannot work;
-leave them alone, for the standard fixes them. Memory that runs out for its one coroutine
-frame shows when you call `run`, as `vtr::out_of_space`.
-
 [`linklocal_neighbors.cpp`](examples/linklocal_neighbors.cpp) puts one of three neighbors
-on the cable:
+on a cable that exists only in the program, where an hour takes no time:
 
 <!-- output: examples/linklocal_neighbors.out -->
 ```text
@@ -178,6 +187,13 @@ seconds, `claiming` just before the end, `bound` when it has the address.
 A neighbor that had the same address before you joined the two networks says nothing, and
 both may keep it for long. Then a laptop reaches one or the other. Start one of them anew.
 
+## When it goes wrong
+
+Nothing that the network does ends `run` or makes it throw. The constructor throws
+`vtr::invalid_argument` if you changed the waiting times to something that cannot work;
+leave them alone, for the standard fixes them. Memory that runs out for its one coroutine
+frame shows when you call `run`, as `vtr::out_of_space`.
+
 If the address is there and nobody reaches the machine, look at the other side: a laptop
 that still waits for a server, which can take a minute, or one that has a server's address
 from another network card. The cable the agent cannot see: it "has" an address without
@@ -202,7 +218,37 @@ frames sent: 5 in the first minute
 
 ## Testing your program
 
-Copy [`workshop.hpp`](examples/workshop.hpp) into your tests.
+[`workshop.hpp`](examples/workshop.hpp) has a machine without an address and a laptop, on
+a cable that exists only in the program:
+
+<!-- example: examples/linklocal_workshop.cpp#look -->
+```cpp
+vtr::task<void> somebody(workshop& w, io::cancel_source& stop) {
+  while (w.machine.interface().address.is_any())
+    co_await w.loop.sleep_for(vtr::time::milliseconds(100));
+  char text[16] = {};
+  io::format(w.machine.interface().address, text);
+  std::printf("%4.1f s: the machine is %s\n", w.seconds(), text);
+  const bool reached = co_await w.laptop_reaches_machine();
+  std::printf("%4.1f s: the laptop %s it\n", w.seconds(), reached ? "reaches" : "does not reach");
+  stop.request_cancel();
+}
+
+vtr::task<void> both(workshop& w) {
+  io::cancel_source stop;
+  co_await vtr::exec::when_all(
+      stop, machine_life(w.machine, w.card, w.loop, vtr::random::key{1, 2}, stop.token()),
+      somebody(w, stop));
+}
+```
+
+<!-- output: examples/linklocal_workshop.out -->
+```text
+ 6.1 s: the machine is 169.254.195.236
+ 6.1 s: the laptop reaches it
+```
+
+Copy it into your tests, and link `vtr::simulation`.
 `w.net.add_host(30, {address, 0, {}})` adds a neighbor that has had an address for long
 and does not speak of it; `w.net.add_host(30, false).net.configure({address, 0, {}})` adds
 one that takes it now and says so.

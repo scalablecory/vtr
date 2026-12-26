@@ -47,6 +47,7 @@
 #include <vtr/web/errors.hpp>
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/arena_pages.hpp>
+#include <vtr/web_host/delivery.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/listed_resolver.hpp>
@@ -138,7 +139,11 @@ namespace sim_host {
 
 // What a twin test gives `run`, and what `run` gives back. Neither copied nor moved.
 struct environment {
-  net::stack* stack = nullptr;   // the simulated host's; outlives the environment
+  net::stack* stack = nullptr; // the simulated host's; outlives the environment
+  // What the host's receive loop calls after each frame (the network's input_hook, a twin's
+  // basic_sim_network<P, web_host::input_tap>), which the event log listens to for the
+  // acknowledgments (delivery.hpp); null: none, and no acknowledgment is shown.
+  web_host::input_tap* input = nullptr;
   exec::executor* ex = nullptr;  // the network's; likewise
   io::ipv4_address dns_server{}; // the resolver's server; unspecified: none
   random::key seed;              // the resolver's, the TLS DRBG's, mDNS's

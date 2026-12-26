@@ -7,7 +7,7 @@ would type, so that what the driver prints is what the reader sees. In a line, `
 example. A machine without what is needed ends the driver as a skipped test: the example's
 test needs `SKIP_RETURN_CODE 77`.
 
-Users: libraries/net/{ethernet,ip,tcp,udp}/examples."""
+Users: libraries/net/{ethernet,ip,linklocal,mdns,tcp,udp}/examples."""
 import atexit
 import fcntl
 import os
@@ -27,6 +27,7 @@ TUNSETIFF, SIOCGIFFLAGS = 0x400454ca, 0x8913
 KINDS = {'tun': 0x1001, 'tap': 0x1002}  # with IFF_NO_PI
 IFF_RUNNING = 0x40
 _devices = []  # add_device's names
+_sudo = False  # enter's
 
 
 def skip(why):
@@ -35,17 +36,29 @@ def skip(why):
     sys.exit(SKIPPED)
 
 
-def enter(*programs):
+def enter(*programs, sudo=False):
     """Starts this script again in a network of its own. Skips where that, or one of `programs`,
-    is missing."""
+    is missing. With `sudo`, what is shown is typed on the reader's own network, since it needs
+    a service that runs there (Avahi): `sudo` stands before what needs root. The script then
+    also has mounts of its own, in which it starts that service (netns.Avahi)."""
+    global _sudo
+    _sudo = sudo
     if os.environ.get('VTR_IN_NETNS') != '1':
         for program in ('unshare', 'ip') + programs:
             if not shutil.which(program):
                 skip('no ' + program)
         if subprocess.run(['unshare', '-Urn', 'true'], stderr=subprocess.DEVNULL).returncode != 0:
             skip('this system gives no network namespace')
-    netns.reexec_in_netns()
-    print('$ unshare -rn', flush=True)  # as reexec_in_netns did
+    netns.reexec_in_netns(mount=sudo)
+    if not sudo:
+        print('$ unshare -rn', flush=True)  # as reexec_in_netns did
+
+
+def prompt(line):
+    """The line behind the prompt at which a reader types it."""
+    if not _sudo:
+        return '# ' + line
+    return '$ ' + ('sudo ' if line.startswith(('ip ', './')) else '') + line
 
 
 def add_device(name, kind, *addresses):
@@ -75,7 +88,7 @@ def command_of(line):
 def show(line):
     """Shows a command line, runs it, shows what it says, without the blanks that some versions
     of `ip` put at the end of a line, and returns its exit status."""
-    print('#', line, flush=True)
+    print(prompt(line), flush=True)
     p = subprocess.run(command_of(line), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        timeout=30)
     for said in p.stdout.decode('utf-8', 'replace').splitlines():
@@ -86,7 +99,7 @@ def show(line):
 def start(line, ready=True):
     """Shows a command line and leaves it running, until the driver ends. `ready`: it says
     something when it is ready, and that is shown, once Linux sends to the devices."""
-    print('#', line, '&', flush=True)
+    print(prompt(line), '&', flush=True)
     program = subprocess.Popen(command_of('exec ' + line), stdout=subprocess.PIPE)
     atexit.register(_stop, program)
     if ready:

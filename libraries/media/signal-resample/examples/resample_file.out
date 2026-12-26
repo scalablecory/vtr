@@ -1,0 +1,18 @@
+$ ./resample_file song.wav card.wav 48000
+card.wav: 96000 frames for 88200, and still 2.00 seconds
+$ ./resample_file song.wav speech.wav 16000
+speech.wav: 32000 frames for 88200, and still 2.00 seconds
+           song.wav   card.wav   speech.wav
+  440 Hz   -10.5 dB   -10.5 dB   -10.5 dB
+ 5000 Hz   -14.0 dB   -14.0 dB   -14.0 dB
+13000 Hz   -20.0 dB   -20.0 dB  no room for it
+ 3000 Hz  below -80  below -80  below -80
+$ ./resample_file song.wav ./song.wav 48000
+./song.wav: this is the file that is being read: write to another one, and rename it then
+$ ./resample_file song.wav new.wav 48
+48: one sample rate is more than 256 times the other
+$ ./resample_file sogn.wav new.wav 48000
+sogn.wav: there is no such file
+$ ./resample_file loud.wav new.wav 48000
+new.wav: 4800 frames for 4410, and still 0.10 seconds
+2218 samples were too loud for the file, and are cut

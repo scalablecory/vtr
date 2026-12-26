@@ -272,6 +272,17 @@ private:
     }
   };
 
+  // The connector's connect for a get: a reported get's operation is its context, when the
+  // connector takes one (dns::connector passes it to its lookups); else none is given.
+  template <class Trace>
+  auto connect_for(const char* host, std::uint16_t port, io::cancel_token stop,
+                   const Trace& trace) {
+    if constexpr (requires { connector_->connect(host, port, stop, cause{trace.trace.id}); })
+      return connector_->connect(host, port, stop, cause{trace.trace.id});
+    else
+      return connector_->connect(host, port, stop);
+  }
+
   vtr::task<fetched> exchange(const char* host, std::uint16_t port, std::string_view target,
                               alloc::arena& into, io::cancel_token stop, trace_type& trace) {
     fetched out;
@@ -279,7 +290,9 @@ private:
       out.status = fetch_status::invalid_request;
       co_return out;
     }
-    auto conn = co_await connector_->connect(host, port, stop);
+    // A reported get gives its connect the get's operation, which the connector passes to
+    // its lookups (dns::connector's context): the lookups' parent.
+    auto conn = co_await connect_for(host, port, stop, trace);
     if (conn.status != dns::connect_status::connected) {
       out.status = from_connect(conn.status);
       co_return out;

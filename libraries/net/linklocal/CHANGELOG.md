@@ -7,6 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: a usage guide, `USAGE.md`, and its examples: an address on a cable without a
   server, neighbors that take the address, the costs. For the agent beside a DHCP client it
   sends the reader to `net-config`'s `any_address` (decision 0248).
+- The guide's first program meets Linux, which has the address that it asks for first,
+  through a TAP device (`linklocal_first`). The simulated one is `linklocal_workshop`.
 - Fixed: the conflicts that lead to the rate limit are counted anew after an address that
   was held for RATE_LIMIT_INTERVAL. They were counted over the engine's life, so that ten
   in years made each later loss cost a minute.

@@ -85,6 +85,13 @@ public:
   {
     inner_->response_written(conn, stream);
   }
+  // A live request's step (request_log.hpp's request_step), passed on: counted nowhere.
+  template <class Step>
+  void request_step(op_type& op, Step step) noexcept
+    requires requires(Events& e) { e.request_step(op, step); }
+  {
+    inner_->request_step(op, step);
+  }
   void request_failed(op_type& op, const http::request_head& head, const io::ipv6_address& peer,
                       const connection_watch* conn = nullptr) noexcept {
     counts_.count(head.version_major, 500);

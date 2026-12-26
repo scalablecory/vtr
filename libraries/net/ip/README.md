@@ -11,7 +11,8 @@ caches, timers and routing that use them are the netstack's (decision 0043).
 
 - Whole packets in one call each way, by the same names for both families, with a reason
   for each refusal; pings, and the answer to a neighbor solicitation;
-- cut packets put together, several at a time, in the object's memory or the caller's;
+- cut packets put together, several at a time, in the object's memory or the caller's, and
+  IPv4 packets cut, in place;
 - IPv4 headers, options and ICMP;
 - IGMPv3 queries of all three versions and reports, with IGMPv1 and IGMPv2 messages;
 - the Internet checksum, incremental and eight bytes at a time, also while copying;
@@ -22,11 +23,12 @@ caches, timers and routing that use them are the netstack's (decision 0043).
 API: `vtr/ip/packet.hpp` (`write_packet`, `carried_by`, `carriage`), `vtr/ip/echo.hpp`
 (`parse_echo`, `write_echo`, `quoted_echo`, `icmp6::nd::write_reply`), `vtr/ip/error.hpp`
 (`error`, `describe`, `verify`, `offload`), `vtr/ip/reassembler.hpp` (`reassembler`,
-`reassembler_in`), `vtr/ip/fragment_table.hpp` (`fragment_table`), `vtr/ip/ipv4.hpp`
-(`parse`, `write`, `checksum`, `check_options`, `icmp::parse_error`, `interface_config`),
-`vtr/ip/reassembly.hpp` (`fragment_tracker`), `vtr/ip/igmp.hpp` (`igmp::parse_query`),
-`vtr/ip/ipv6.hpp` (`v6::parse`, `v6::write`, `v6::walk`), `vtr/ip/icmp6.hpp`
-(`icmp6::verify`, `icmp6::seal`, `icmp6::nd`, `icmp6::mld`).
+`reassembler_in`), `vtr/ip/pieces.hpp` (`pieces_of`), `vtr/ip/fragment_table.hpp`
+(`fragment_table`), `vtr/ip/ipv4.hpp` (`parse`, `write`, `checksum`, `check_options`,
+`icmp::parse_error`, `interface_config`), `vtr/ip/reassembly.hpp` (`fragment_tracker`),
+`vtr/ip/igmp.hpp` (`igmp::parse_query`), `vtr/ip/ipv6.hpp` (`v6::parse`, `v6::write`,
+`v6::walk`), `vtr/ip/icmp6.hpp` (`icmp6::verify`, `icmp6::seal`, `icmp6::nd`,
+`icmp6::mld`).
 
 Untrusted input: packets from the network, fuzzed by `netstack_input_fuzz` (headers, options, ICMP and IGMP, fragments through reassembly), `ip_pieces_fuzz` (packets of both families through the reassemblers, `carried_by` and `parse_echo`), `igmp_query_fuzz` (IGMP queries and the Router Alert walk) and `ipv6_packet_fuzz` (IPv6 headers, the extension chain, ICMPv6, ND and MLD).
 Footprint gate: `ip_footprint`.
@@ -46,6 +48,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc791.md`, `rfc792.md`
   waited for and who goes when all places are taken, over places and memory of the caller.
 - `include/vtr/ip/reassembler.hpp`: `reassembler` and `v6::reassembler`, whole packets from
   that table, with the header of the first piece and the ECN marks of all (RFC 3168 5.3).
+- `include/vtr/ip/pieces.hpp`: `pieces_of`, the pieces of an IPv4 packet that is larger
+  than a link takes, one after the other in the packet's own memory.
 - `include/vtr/ip/ipv4.hpp`: header codec with validation; the Internet checksum
   (incremental: every piece but the last of a chained sum must have an even length; eight
   bytes at a time, `detail/checksum.hpp`; pseudo-header sums for TCP and UDP); option
@@ -80,22 +84,25 @@ Compliance matrices (`research/protocols/compliance/`): `rfc791.md`, `rfc792.md`
 
 ## Ownership, cancellation, allocation
 
-Codecs take and return spans into caller buffers (`parsed::payload` and `options` view
-the input). The data of a whole-packet writer may lie in the buffer that it writes,
-anywhere; views into it are then no longer valid. A `reassembler` holds its packets'
-memory by value, and what `add` returned is valid until the next `add`. A `reassembler_in`
-takes each packet's buffer from its `Store` and gives it back once. A `fragment_tracker`
-writes into a buffer the caller owns and keeps at most 8 piece descriptors by value; its
-timeout is the caller's. Nothing allocates, blocks or is cancellable.
+Codecs take and return spans into caller buffers (`parsed::payload` and `options` view the
+input). The data of a whole-packet writer may lie in the buffer that it writes, anywhere;
+views into it are then no longer valid. A `reassembler` holds its packets' memory by
+value, and what `add` returned is valid until the next `add`. A `reassembler_in` takes
+each packet's buffer from its `Store` and gives it back once. `pieces_of` writes into the
+packet that it cuts, which must outlive it; a piece is valid until the next is asked for.
+A `fragment_tracker` writes into a buffer the caller owns and keeps at most 8 piece
+descriptors by value; its timeout is the caller's. Nothing allocates, blocks or is
+cancellable.
 
 ### Errors
-Every refusal is a value, because a peer chooses how often it happens, and a full buffer is
-exhaustion. Reading or writing a whole packet returns a `std::expected` with an `error`
+Every refusal is a value, because a peer chooses how often it happens, and a full buffer
+is exhaustion. Reading or writing a whole packet returns a `std::expected` with an `error`
 (`describe` is its text); a writer that refuses leaves its buffer as it was. `v6::walk`
-sets a `chain_error` with what an ICMPv6 parameter problem would say; the parsers of single
-messages return nothing, without a reason. A reassembler counts what it drops in `stats()`.
-The writers of single headers cannot fail (their preconditions are under "Known hazards").
-Every function is `noexcept`.
+sets a `chain_error` with what an ICMPv6 parameter problem would say; the parsers of
+single messages return nothing, without a reason. A reassembler counts what it drops in
+`stats()`. The writers of single headers cannot fail (their preconditions are under "Known
+hazards"). `pieces_of` panics on what is not one whole packet without options, which only
+a mistake of the program gives it. Every function is `noexcept`.
 
 ## Limits and frames
 - `reassembler<P, B>`: P packets at a time with at most B bytes of data each, and beside
@@ -119,6 +126,12 @@ Every function is `noexcept`.
 - **The writers of single headers check no length.** `write`, `v6::write` and the builders
   of messages need a buffer that holds what they write, and `total_length` and
   `payload_length` are written as given. The writers of whole packets refuse.
+- **A piece from `pieces_of` is overwritten by the next.** A send that is still under way
+  when the loop goes on, as on a card's ring, sends the wrong bytes: copy the piece first.
+- **The number of the pieces can be guessed.** Who does can slip in a piece of their own.
+  `pieces_of` takes the number from its caller. One count that begins at random hides it
+  only from who never gets a cut packet; a count for each destination, each from a random
+  start, hides it from all but the receiver.
 - **A flood of fragments can push out a real datagram.** A peer that sends first fragments
   and never the rest holds a place for each until its time is over. When all are taken the
   oldest gives way, and one that writes many source addresses can take them all.
@@ -126,11 +139,12 @@ Every function is `noexcept`.
 
 ## Not supported
 
-Forwarding (and so option processing beyond validation), cutting a packet into fragments,
-writing IPv4 options or IPv6 extension headers other than the fragment and Router Alert
-headers, reporting a packet whose pieces did not all come (RFC 792's and RFC 4443's "time
-exceeded"), multiple interfaces or a routing table (one interface with a gateway), IGMP's
-router messages beyond the query parser's, IPv6 jumbograms.
+Forwarding (and so option processing beyond validation, and cutting packets of others or
+with options), cutting an IPv6 packet into fragments, writing IPv4 options or IPv6
+extension headers other than the fragment and Router Alert headers, reporting a packet
+whose pieces did not all come (RFC 792's and RFC 4443's "time exceeded"), multiple
+interfaces or a routing table (one interface with a gateway), IGMP's router messages
+beyond the query parser's, IPv6 jumbograms.
 
 ## Verification
 
@@ -144,6 +158,8 @@ router messages beyond the query parser's, IPv6 jumbograms.
   extension headers, and pings.
 - `tests/ip_reassembler_test.cpp` (13 cases): pieces in every order, overlaps, time, who
   gives way, ECN marks, and the buffers of a store.
+- `tests/ip_pieces_test.cpp` (6 cases): what `pieces_of` cuts where, what it leaves alone
+  and refuses, and the reassembler's packet from the pieces, up to 65,535 bytes.
 - `fuzz/checksum_fuzz.cpp` (`ip_checksum_fuzz`): the same differential comparison on
   fuzzed data, offsets and chained piece lengths, and copying while summing.
 - `fuzz/pieces_fuzz.cpp` (`ip_pieces_fuzz`): a list of packets and times through both
@@ -153,8 +169,9 @@ router messages beyond the query parser's, IPv6 jumbograms.
   `tests/mutations.json`.
 - `tests/ipv6_test.cpp` (11 cases): the IPv6 header, the extension chain, ICMPv6, ND and
   MLD.
-- `ip_ping_runs`: Linux's `ping` asks the guide's first program through a TUN device, and
-  what must get no answer gets none.
+- `ip_ping_runs` and `ip_ping_large_runs`: Linux's `ping` asks the guide's first two
+  programs through a TUN device, with up to 65,507 bytes and with pieces in every order,
+  and what must get no answer gets none.
 - The stack-level behavior is in `netstack_ipv4_test`; hostile packets through
   `netstack_input_fuzz`.
 
