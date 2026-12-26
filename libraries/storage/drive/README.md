@@ -156,10 +156,10 @@ What a program links, in bytes, over the same program with the device alone (Cla
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 173,200 | 16,932 |
-| the same with `fat::ascii_letters` | 172,768 | 16,204 |
+| calls `append()`, for names in every alphabet | 173,200 | 17,080 |
+| the same with `fat::ascii_letters` | 172,768 | 16,352 |
 | and calls `list()` | +5,488 | +160 |
-| or calls `keep()` | +6,736 | +176 |
+| or calls `keep()` | +6,736 | +192 |
 
 Of the first line 74,848 are the volume's, as [fat](../fat/README.md#size) counts them.
 The turns are in each line: a program with one coroutine has them too, as its calls go
