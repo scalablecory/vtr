@@ -155,6 +155,7 @@ The order is the close-out's ("Limitations and recommended order of further work
         to come.
   - [ ] Find a visitor's level as fast as before: a 60 s file takes 0.43 s, against 0.22 s
         without the movement. Not tried: the song cut into pieces for more workers.
+  - [ ] Measure `moving` in `contour_bench` in a quiet window, for the README's Benchmarks.
   - [ ] The owner hears the library's own version on the website's page.
   - [ ] In `contour-windows`, with a round in the test machine.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
