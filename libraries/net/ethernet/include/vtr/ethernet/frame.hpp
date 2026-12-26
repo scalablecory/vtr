@@ -99,6 +99,8 @@ inline ip::written write_arp_frame(std::span<std::byte> room, const io::mac_addr
   return room.first(min_frame);
 }
 // The frame that answers the question `asked`, which was for an address of ours: it is at `mine`.
+// To write it over the question, give the whole buffer as `room`: a TAP device or a driver may
+// give out a question of 42 bytes, and the answer has min_frame.
 inline ip::written write_arp_reply(std::span<std::byte> room, const arp_packet& asked,
                                    const io::mac_address& mine) noexcept {
   return write_arp_frame(room, asked.sender_mac,

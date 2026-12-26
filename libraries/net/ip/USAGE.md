@@ -13,18 +13,25 @@ same functions, there is [netstack](../netstack/README.md).
 
 ## A first program
 
-The answer to a ping is the ping itself, with the ends swapped:
+The answer to a ping is the ping itself, with the ends swapped. This program gives it, and
+the one who asks is Linux. A TUN device is a network interface on one side, and on the
+other a file from which a program reads the packets sent there, one at a time, and into
+which it writes its own:
 
 <!-- example: examples/ip_ping.cpp -->
 ```cpp
-// Answers a ping: a packet comes in, and its answer is written over it.
+// Answers pings. Linux hands it whole packets, through a TUN device, and gets the answers back.
 #include <array>
 #include <cstdio>
+#include <fcntl.h>
+#include <linux/if.h>
+#include <linux/if_tun.h>
 #include <span>
+#include <sys/ioctl.h>
+#include <unistd.h>
 #include <vtr/ip/echo.hpp>
 
 namespace ip = vtr::ip;
-using vtr::io::ipv4_address;
 
 // Writes the answer to a ping of our address over the ping. Empty: it is something else.
 std::span<std::byte> answer_ping(std::span<std::byte> packet, const ip::interface_config& net) {
@@ -38,56 +45,52 @@ std::span<std::byte> answer_ping(std::span<std::byte> packet, const ip::interfac
   return answer ? *answer : std::span<std::byte>{}; // it always fits: it is no longer than the ping
 }
 
-void show(const char* what, std::span<const std::byte> packet) {
-  const auto got = ip::parse(packet, ip::verify::yes);
-  const auto echo = got ? ip::parse_echo(*got, ip::verify::yes) : std::unexpected(got.error());
-  if (!echo) {
-    std::printf("%s: %s\n", what, ip::describe(echo.error()));
-    return;
-  }
-  char from[16]{}, to[16]{};
-  vtr::io::format(got->h.source, from);
-  vtr::io::format(got->h.destination, to);
-  std::printf("%s: %s > %s, %s %u, %zu bytes\n", what, from, to, echo->request ? "ping" : "answer",
-              echo->sequence, echo->data.size());
-}
-
 int main() {
-  constexpr ip::interface_config net{.address = ipv4_address::from_octets(192, 168, 1, 20),
+  // A wire: one end is the network interface tun0 of Linux, the other is this file.
+  const int wire = open("/dev/net/tun", O_RDWR);
+  ifreq device{{"tun0"}, {}};
+  device.ifr_flags = IFF_TUN | IFF_NO_PI; // whole IP packets, and nothing around them
+  if (wire < 0 || ioctl(wire, TUNSETIFF, &device) < 0) {
+    std::perror("tun0");
+    return 1;
+  }
+  constexpr ip::interface_config net{.address = vtr::io::ipv4_address::from_octets(192, 0, 2, 2),
                                      .prefix_length = 24};
-  constexpr auto phone = ipv4_address::from_octets(192, 168, 1, 7);
-  std::array<std::byte, 84> room;
-  const std::array<std::byte, 56> data{};
+  std::puts("192.0.2.2 answers pings");
+  std::fflush(stdout);
 
-  // The bench: what a phone sends, and what comes back.
-  const auto try_it = [&](const char* what, ipv4_address from, const ip::echo& message) {
-    const auto packet = ip::write_echo(room, message, from, net.address);
-    if (!packet) {
-      std::printf("%s: %s\n", what, ip::describe(packet.error()));
-      return;
-    }
-    show(what, *packet);
-    const auto answer = answer_ping(*packet, net);
-    if (answer.empty())
-      std::puts("  no answer");
-    else
-      show("  and back", answer);
-  };
-  try_it("a ping", phone, {.request = true, .id = 7, .sequence = 1, .data = data});
-  try_it("an answer", phone, {.request = false, .id = 7, .sequence = 1, .data = data});
-  try_it("from 192.168.1.255", net.subnet_broadcast(),
-         {.request = true, .id = 7, .sequence = 1, .data = data});
+  std::array<std::byte, 1500> room;
+  for (ssize_t size; (size = read(wire, room.data(), room.size())) > 0;) {
+    const auto answer = answer_ping(std::span(room).first(static_cast<std::size_t>(size)), net);
+    if (!answer.empty() && write(wire, answer.data(), answer.size()) < 0)
+      std::perror("an answer is lost");
+  }
+  std::perror("tun0");
+  return 1;
 }
 ```
 
+In a network that `unshare -rn` makes for one shell, you can try it without being root, if
+your system has `/dev/net/tun` and allows such networks. In this repository the program is
+the target `ip_ping`; go to where it was built:
+
 <!-- output: examples/ip_ping.out -->
 ```text
-a ping: 192.168.1.7 > 192.168.1.20, ping 1, 56 bytes
-  and back: 192.168.1.20 > 192.168.1.7, answer 1, 56 bytes
-an answer: 192.168.1.7 > 192.168.1.20, answer 1, 56 bytes
-  no answer
-from 192.168.1.255: 192.168.1.255 > 192.168.1.20, ping 1, 56 bytes
-  no answer
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip link set tun0 up
+# ./ip_ping &
+192.0.2.2 answers pings
+# ping -c 3 -i 0.2 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 56(84) bytes of data.
+64 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=... ms
+64 bytes from 192.0.2.2: icmp_seq=2 ttl=64 time=... ms
+64 bytes from 192.0.2.2: icmp_seq=3 ttl=64 time=... ms
+
+--- 192.0.2.2 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms
 ```
 
 `parse` checks the version, the lengths and the header's checksum, and cuts off what the
@@ -97,16 +100,20 @@ outlive them. Both return a `std::expected`, and `describe` is the text of its e
 
 The checks in the middle are yours, because only you know your address. Anyone can write
 any source address, so `can_answer` matters: it refuses those that no other machine can
-have, and an answer to 192.168.1.255 would go to all. So does `request`: two machines that
-answer answers never stop.
+have, and an answer to 192.0.2.255 would go to all. `request` matters too: two machines
+that answer each other's answers never stop.
 
 `write_echo` may write over the ping, because it moves the data first. It gets a buffer as
 its limit and returns the part that it filled. All writers here do so, and refuse a buffer
 that is too small.
 
-With this function behind a virtual network device, Linux's own `ping` gets its answers;
-we tried that by hand. What a frame on a wire needs besides is in
-[ethernet](../ethernet/USAGE.md). Link `vtr::ip`.
+A ping with more than 1472 bytes of data (`ping -s 2000`) gets no answer: it comes in
+pieces, which `parse_echo` refuses. You can [put them together](#put-the-pieces-together),
+but the answer would have to be cut as well, and this library does not cut packets.
+
+On a board, the packets come from a network driver in place of the file. An Ethernet port
+gives frames, with a packet in each: [ethernet](../ethernet/USAGE.md#answer-a-ping) has
+this program for one. Link `vtr::ip`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -251,8 +258,10 @@ over IPv6: 60000 bytes, as sent
 ```
 
 What comes back is a packet like one that was never cut, for `udp::parse`, `tcp::parse` or
-`parse_echo`. It is good until the next `add`. There is no timer to call: a packet that is
-not whole after a minute is given up at the next `add`.
+`parse_echo`. It is good until the next `add`. `now` is the time, a `vtr::time::instant`
+from a clock that never goes back. There is no timer to call: a packet that is not whole
+after a minute is given up at the next `add`. The counts are of packets that came in
+pieces, so the one that was never cut is not among them.
 
 What costs something here is not the pieces but the waiting. The reassembler has all its
 memory inside itself, here four times 4096 bytes and about 180 more for each, and
@@ -300,8 +309,7 @@ messages: "who has this address?", and the ping:
 
 <!-- example: examples/ip_six.cpp#answer -->
 ```cpp
-// Writes the answer to `packet` into `room`, or says why there is none. It is empty if the
-// question is not for us.
+// Writes the answer to `packet` into `room`. An error, or nothing in it: do not answer.
 ip::written answer(std::span<const std::byte> packet, std::span<std::byte> room) {
   const auto outer = v6::parse(packet);
   if (!outer)
@@ -390,10 +398,12 @@ need them.
 
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Answer pings, trace a way, or read what a tunnel brings. The network stack of this
-repository uses the parsers and writers of single headers underneath, in images that serve
-web pages; the functions for whole packets and the `reassembler` have their own tests, and
-no image uses them yet. It does not cut packets into pieces for you, and it does not route.
+Answer pings, trace a way, or read what a tunnel brings. A test has Linux's own `ping` ask
+the first program on this page; the other examples meet only packets that this library
+wrote. The network stack of this repository uses the parsers and writers of single headers
+underneath, in images that serve web pages; the functions for whole packets and the
+`reassembler` have their own tests, and no image uses them yet. It does not cut packets
+into pieces for you, and it does not route.
 
 - Held by the release check: `vtr/ip/ipv4.hpp interface_config`.
 - Held by the release check: `tests/ipv6_test.cpp`.

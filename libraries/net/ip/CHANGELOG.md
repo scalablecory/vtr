@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program answers Linux's own `ping`, through a TUN device
+  (`ip_ping`; its test `ip_ping_runs` is skipped where Linux gives no such device).
 - Whole packets by the same names for IPv4 and IPv6 (decision 0240): `packet.hpp`
   (`write_packet`, `carried_by`, `carriage`), `echo.hpp` (`parse_echo`, `write_echo`,
   `reply_to`, `quoted_echo`, `icmp6::nd::write_reply`) and `error.hpp`: one `error` for

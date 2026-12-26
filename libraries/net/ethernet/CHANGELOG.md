@@ -4,15 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program is found by Linux, through a TAP device
+  (`ethernet_who_has`; its test `ethernet_who_has_runs` is skipped where Linux gives no
+  such device). Fixed there: the example gave no answer to a question of 42 bytes, as
+  Linux asks on a TAP device, because it wrote its answer of 60 into the part that was
+  read. The second, `ethernet_ping`, answers Linux's `ping` as well.
 - `resolver<N>` (`resolver.hpp`, decision 0240): the way from an IPv4 address to a MAC
   address, with its questions and failures pulled by `next_output`. It is made of
   `neighbor_cache`, which has `begin` and `next_due` for it.
 - `frame.hpp`: `write_frame`, with a `vlan_tag` too, `write_arp_frame`, `write_arp_reply`,
   `payload_of`, `parse_tag`. Fuzz target `ethernet_frame_fuzz`.
 - `ethernet` depends on `ip`, which is header-only.
-- A usage guide, `USAGE.md`, with four tested examples (`ethernet_who_has`,
-  `ethernet_send`, `ethernet_watch`, `ethernet_report`) in place of `ethernet_example`,
-  written to these calls. The README has the common shape.
+- A usage guide, `USAGE.md`, with five tested examples (`ethernet_who_has`,
+  `ethernet_ping`, `ethernet_send`, `ethernet_watch`, `ethernet_report`) in place of
+  `ethernet_example`, written to these calls. The README has the common shape.
 - Fixed: an expired neighbour was given out once and then not until it had answered again,
   so a constant sender stalled once a minute. `lookup` now gives its address for as long
   as the requests take.

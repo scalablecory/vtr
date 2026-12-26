@@ -14,8 +14,13 @@ vtr_fuzz(NAME ipv6_packet_fuzz SOURCES fuzz/ipv6_fuzz.cpp DEPS ip
 vtr_fuzz(NAME ip_pieces_fuzz SOURCES fuzz/pieces_fuzz.cpp DEPS ip
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/pieces_corpus)
 # The usage guide's programs (USAGE.md), their output checked.
-vtr_example(NAME ip_ping SOURCES examples/ip_ping.cpp DEPS ip FOOTPRINT ip
-  OUTPUT examples/ip_ping.out)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TUN device
+  vtr_example(NAME ip_ping SOURCES examples/ip_ping.cpp DEPS ip FOOTPRINT ip
+    OUTPUT examples/ip_ping.out DRIVER examples/ip_ping.py)
+  if(TEST ip_ping_runs) # tools/netns/example_net.py skips it where Linux gives no such network
+    set_tests_properties(ip_ping_runs PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endif()
 foreach(example ip_way ip_six ip_pieces)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp DEPS ip
     OUTPUT examples/${example}.out)
