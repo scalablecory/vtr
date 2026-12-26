@@ -66,6 +66,58 @@ TEST_CASE("a color that is fitted keeps its lightness and hue and gives up chrom
   CHECK(chroma(shown) < 0.25);
 }
 
+TEST_CASE("the tone of a color of 24 bits gives that color back") {
+  static_assert(theme::fitted(theme::tone_of(0x0000ff)) == hex(0x0000ff));
+  int changed = 0;
+  const auto look_at = [&](std::uint32_t red, std::uint32_t green, std::uint32_t blue) {
+    const hex value{red << 16 | green << 8 | blue};
+    changed += theme::fitted(theme::tone_of(value)) == value ? 0 : 1;
+  };
+  // The twelve edges of the cube, with its corners.
+  for (std::uint32_t at = 0; at < 256; ++at)
+    for (const std::uint32_t one : {0u, 255u})
+      for (const std::uint32_t other : {0u, 255u}) {
+        look_at(at, one, other);
+        look_at(one, at, other);
+        look_at(one, other, at);
+      }
+  CHECK_EQ(changed, 0);
+  for (std::uint32_t red = 0; red < 256; red += 15)
+    for (std::uint32_t green = 0; green < 256; green += 15)
+      for (std::uint32_t blue = 0; blue < 256; blue += 15)
+        look_at(red, green, blue);
+  CHECK_EQ(changed, 0);
+  // Beside pure blue, where the way out from grey leaves the gamut and comes back.
+  for (std::uint32_t red = 0; red < 4; ++red)
+    for (std::uint32_t green = 0; green < 40; green += 2)
+      for (std::uint32_t blue = 1; blue < 256; blue += 2)
+        look_at(red, green, blue);
+  CHECK_EQ(changed, 0);
+}
+
+TEST_CASE("a blue with the digits of a style sheet, or stronger than any, is still that blue") {
+  CHECK_EQ(theme::fitted({0.452, 0.313, 264.05}).css().view(), "#0000ff");
+  CHECK_EQ(theme::fitted({0.452, 0.4, 264.05}).css().view(), "#0000ff");
+  // In the gap itself: as near as an eye can tell, and not the end before the gap.
+  const theme::tone between{0.452, 0.29, 264.05};
+  const auto shown = theme::fitted(between).as<vtr::color::oklab>();
+  CHECK(vtr::color::delta_e_ok(shown, vtr::color::convert<vtr::color::oklab>(between)) < 0.004);
+  // Half a degree on there is no way behind the gap, and the chroma is cut before it.
+  CHECK(near(chroma(theme::fitted({0.452, 0.313, 263.5})), 0.241, 0.004));
+}
+
+TEST_CASE("more chroma asked for beside blue gives no less") {
+  for (const double hue : {263.4, 263.8, 264.0, 264.05, 264.2, 265.0})
+    for (const double light : {0.3, 0.4, 0.452, 0.5}) {
+      double last = 0;
+      for (int i = 20; i <= 50; ++i) {
+        const double now = theme::detail::cut_to_srgb({light, i * 0.01, hue})[1];
+        CHECK(now > last - 0.002);
+        last = now;
+      }
+    }
+}
+
 TEST_CASE("a color given with numbers that are none, or endless, is still a color") {
   for (const double bad : {no_number, infinity, -infinity, 1e300})
     for (int at = 0; at < 3; ++at) {

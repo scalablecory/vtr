@@ -121,6 +121,31 @@ TEST_CASE("a color is of the first gamut that has it, and keeps its digits") {
   CHECK_EQ(fine.css().view(), "oklch(0.6 0.1 40)");
 }
 
+template <class Gamut>
+int changed_by_fitting() {
+  using shade = theme::basic_shade<Gamut>;
+  int changed = 0;
+  const auto look_at = [&](std::uint32_t code) {
+    const auto of_bytes = color::decode<color::b8g8r8x8, Gamut, double>(code);
+    const shade value{color::convert<color::oklch>(of_bytes)};
+    changed += shade::fitted(value.exact()) == value ? 0 : 1;
+  };
+  for (std::uint32_t r = 0; r < 256; r += 15)
+    for (std::uint32_t g = 0; g < 256; g += 15)
+      for (std::uint32_t b = 0; b < 256; b += 15)
+        look_at(r << 16 | g << 8 | b);
+  for (std::uint32_t g = 0; g < 40; g += 2) // beside pure blue
+    for (std::uint32_t b = 1; b < 256; b += 2)
+      look_at(g << 8 | b);
+  return changed;
+}
+
+TEST_CASE("a color that a screen has is fitted to it unchanged, in all its decimals") {
+  CHECK_EQ(changed_by_fitting<color::srgb>(), 0);
+  CHECK_EQ(changed_by_fitting<color::display_p3>(), 0);
+  CHECK_EQ(changed_by_fitting<color::rec2020>(), 0);
+}
+
 TEST_CASE("a color that a screen does not have is its nearest there") {
   const theme::tone wanted = strong.exact.exact();
   const auto on_p3 = strong.in<p3_shade>();

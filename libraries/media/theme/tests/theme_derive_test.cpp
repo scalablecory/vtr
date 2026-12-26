@@ -161,6 +161,19 @@ TEST_CASE("under the pointer and pressed a button goes the same way, and stays a
     }
 }
 
+TEST_CASE("a button of pure blue stays pure blue under the pointer and pressed") {
+  for (const std::uint32_t blue : {0x0000ffu, 0x0010f8u}) {
+    const auto day = theme::derive(theme::from(blue), light);
+    CHECK_EQ(color(day, accent).code, blue);
+    for (const auto& who : {accent_hover, accent_active}) {
+      CHECK(hue_off(color(day, who), blue) < 0.5);
+      CHECK(color(day, who).code >> 16 < 4); // hardly any red, and no more green than the brand
+      CHECK((color(day, who).code >> 8 & 0xff) <= 0x10);
+    }
+    CHECK(theme::check(theme::from(blue), day).ok());
+  }
+}
+
 TEST_CASE("the surfaces that were not given follow the one that was") {
   const auto with = [&](theme::mode now, const theme::role& who, unsigned value) {
     return theme::derive(look.with(now, who, value), now);

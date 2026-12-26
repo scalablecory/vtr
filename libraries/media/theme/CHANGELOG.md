@@ -19,6 +19,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   up to six chart colors from four statuses. Such a set has other colors than before, and
   its members are a little closer to each other (eight: at least 0.020, before 0.024). A
   `stagger` of 0.05 written out keeps the old colors.
+- **Other colors, for pure blues:** `fitted` gave `#0031e5` for the tone of `#0000ff`, and a
+  duller color for the blues beside it. A color that the gamut has now comes back as it is,
+  and a tone stronger than any blue gives the strongest one. In a theme from a nearly pure
+  blue (hue 264 in Oklch) a button stays pure blue under the pointer and pressed: `#0000df`
+  and `#0000bf` for `#0000ff`, where they were `#0029c7` and `#0021aa`. From the blue of a
+  P3 screen, `brand` and `accent` are `#0000ff` on an sRGB screen, not `#0031e5`. For such
+  brands `recipe::expect` asks for a new number. Of 6,000 themes from 3,000 brands 92
+  changed, all of that hue, and none has a finding.
+  Usage guide unchanged: no call is written another way, and no example has such a blue.
 - `palette`, `finding` and `report` are now names for `basic_palette<hex>`,
   `basic_finding<hex>` and `basic_report<hex>`: the rules and the checks are written for
   any type of color (decision 0239). Every theme, sheet and fingerprint is as before; a

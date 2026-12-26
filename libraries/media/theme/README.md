@@ -152,6 +152,8 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/detail/category_search.hpp`: how the hues of a set are chosen.
 - `include/vtr/theme/detail/css_writer.hpp`: the text of a sheet, counted or written.
 - `include/vtr/theme/detail/wide_checked.hpp`: the wider themes of a checked one.
+- `include/vtr/theme/detail/cut.hpp`: how a tone is brought into a gamut, also behind the
+  gap beside pure blue.
 - `include/vtr/theme/detail/demands.hpp`: the nearest shade that has all that is asked of
   one color.
 - `include/vtr/theme/detail/derivation.hpp`: `derive`, in parts that each fit the
@@ -236,8 +238,9 @@ only); gradients and shadows; a third seed (add it as a role); a focus ring in t
 (give the ring a gap); reading a recipe from text.
 
 ## Verification
-`theme_pieces_test` (26 cases) checks the parts that need no theme: harmonies, ramps, the
-nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (36 cases) checks
+`theme_pieces_test` (29 cases) checks the parts that need no theme: that a color which
+sRGB has comes back from its tone, harmonies, ramps, the nearest readable shade, inks,
+sets, terminal colors. `theme_derive_test` (37 cases) checks
 derivation: overrides, additions, harmonies, levels, that a member of a set keeps its hue
 between modes, the exact colors of one brand, and 1600 themes across the cube of brand
 colors without a finding. `theme_check_test` (54 cases) checks each kind of finding and
@@ -248,7 +251,7 @@ cases) checks that run time gives the colors of compile time, for a usual theme 
 one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
 included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
 each color rounds to the plain one, and that every contrast holds for the decimals in the
-sheet. `theme_wide_test` (29 cases) checks themes beyond sRGB: that the theme for sRGB is
+sheet. `theme_wide_test` (30 cases) checks themes beyond sRGB: that the theme for sRGB is
 the one of the nearest color, that a fill keeps its color, that every contrast holds cut
 to each narrower gamut and in the bytes of sRGB, that the status colors stay apart there,
 and `repair` on every kind of screen.
