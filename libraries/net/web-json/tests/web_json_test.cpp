@@ -95,6 +95,16 @@ struct measure {
 };
 measure not_finite() { return {std::numeric_limits<double>::quiet_NaN()}; }
 
+enum class lamp { off, dim, bright };
+constexpr auto json_names(lamp) {
+  return json::names("off", lamp::off, "dim", lamp::dim, "bright", lamp::bright);
+}
+struct room {
+  lamp light = lamp::off;
+  static constexpr auto json = json::fields("light", &room::light);
+};
+room darker(room now) { return {now.light == lamp::bright ? lamp::dim : lamp::off}; }
+
 // Created results: one too large for the response buffer, one with no location.
 web::created_with<huge> make_huge(const item& posted) {
   (void)posted;
@@ -120,7 +130,8 @@ using api =
     web::routes<web::get<"/items/{id}", find>, web::get<"/items", list>, web::post<"/items", add>,
                 web::put<"/items/{id}", replace>, web::post<"/orders", take_order>,
                 web::get<"/huge", too_big>, web::get<"/nan", not_finite>,
-                web::post<"/huge", make_huge>, web::post<"/echo", echo>, web::get<"/many", many>>;
+                web::post<"/huge", make_huge>, web::post<"/echo", echo>, web::get<"/many", many>,
+                web::post<"/darker", darker>>;
 
 struct answer {
   std::uint16_t status = 0;
@@ -306,6 +317,22 @@ TEST_CASE("web json: each kind of bad body names its member") {
     CHECK_EQ(a.body, R"({"title":"Bad Request","status":400,"detail":")" + std::string(c.detail) +
                          R"(","pointer":")" + std::string(c.pointer) + R"("})");
   }
+}
+
+TEST_CASE("web json: a text that is none of an enumeration's names is told which there are") {
+  fixture f;
+  const answer good = f.send("POST", "/darker", R"({"light":"bright"})");
+  CHECK_EQ(good.status, 200);
+  CHECK_EQ(good.body, R"({"light":"dim"})");
+  const answer a = f.send("POST", "/darker", R"({"light":"blue"})");
+  CHECK_EQ(a.status, 400);
+  CHECK_EQ(a.content_type, problem_type);
+  CHECK_EQ(a.body, R"({"title":"Bad Request","status":400,"detail":"none of the names",)"
+                   R"("pointer":"/light","names":"off, dim, bright"})");
+  // Another refusal of the same type has no names to tell.
+  CHECK_EQ(f.send("POST", "/darker", R"({"light":1})").body,
+           R"({"title":"Bad Request","status":400,"detail":"value of the wrong type",)"
+           R"("pointer":"/light"})");
 }
 
 TEST_CASE("web json: decoded strings past the arena are 413, the arena rewound") {

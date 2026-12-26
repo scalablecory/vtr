@@ -58,11 +58,12 @@ TEST_CASE("json fuzz check: a value cut off by an error or the end has no end in
 TEST_CASE("json fuzz check: every way to read a text agrees, and is seen to") {
   using namespace vtr::json::fuzz;
   constexpr std::string_view good =
-      R"({"parts":[{"name":"a\n","counts":[1,2,3],"ratio":0.5},{"name":""}],)"
+      R"({"parts":[{"name":"a\n","counts":[1,2,3],"ratio":0.5},{"name":"","kind":"plain"}],)"
       R"("weights":{"b":0.1,"a":2},"flags":[true]})";
   CHECK(vtr::json::read<kept>(good).has_value()); // so that the checks see values
   for (const std::string_view text :
-       {good, std::string_view(R"({"parts":[{"name":1}]})"), std::string_view("{\"parts\":[")}) {
+       {good, std::string_view(R"({"parts":[{"name":1}]})"), std::string_view("{\"parts\":["),
+        std::string_view(R"({"parts":[{"name":"","kind":"round"}],"flags":[true]})")}) {
     const char* const wrong = check_struct(text);
     CHECK_EQ(std::string_view(wrong == nullptr ? "" : wrong), std::string_view());
   }
@@ -97,5 +98,8 @@ TEST_CASE("json fuzz check: a text that a terminal obeys is not harmless") {
   CHECK(!vtr::json::fuzz::same(here, there));
   there = here;
   there.pointer = "/a";
+  CHECK(!vtr::json::fuzz::same(here, there));
+  there = here;
+  there.names = "a, b";
   CHECK(!vtr::json::fuzz::same(here, there));
 }

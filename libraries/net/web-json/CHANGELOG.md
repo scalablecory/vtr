@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An enumeration with names (`json::names`) in a body and in a result. A 400 for a text that
+  is none of them has them in its problem, as the extension member `names`.
 - A body may have `std::string`, `std::vector`, `std::map` and `std::span<const T>`
   members, and `json::members` (decision 0255). A full heap is a 503. A type's
   `std::optional<web::problem> check() const` is asked before the handler; what it finds

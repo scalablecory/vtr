@@ -32,11 +32,14 @@ enum class error : std::uint8_t {
   duplicate_member, // a member named twice in one object
   unknown_member,   // a member the type does not describe, which it refuses
   too_long,         // an array or string with more elements than a json::bounded holds
+  // An enumeration (names.hpp):
+  unknown_name,  // a text that is none of the enumeration's names
+  unnamed_value, // the writer was given a value of it that has no name
 };
 
-// A static English description of `code` ("unknown" outside the enum): the `detail` of an
-// RFC 9457 problem body, or a log line.
-constexpr const char* describe(error code) noexcept {
+// As `describe` below, but "unknown" for an enumeration's two codes: for a library that knows
+// it has no enumeration, whose programs then do not hold these texts.
+constexpr const char* describe_without_names(error code) noexcept {
   switch (code) {
   case error::unexpected_character:
     return "unexpected character";
@@ -74,8 +77,21 @@ constexpr const char* describe(error code) noexcept {
     return "unknown member";
   case error::too_long:
     return "array or string too long";
+  case error::unknown_name:
+  case error::unnamed_value:
+    break;
   }
   return "unknown";
+}
+
+// A static English description of `code` ("unknown" outside the enum): the `detail` of an
+// RFC 9457 problem body, or a log line.
+constexpr const char* describe(error code) noexcept {
+  if (code == error::unknown_name)
+    return "none of the names";
+  if (code == error::unnamed_value)
+    return "value without a name";
+  return describe_without_names(code);
 }
 
 inline constexpr vtr::error_domain json_error_domain{
@@ -83,8 +99,8 @@ inline constexpr vtr::error_domain json_error_domain{
 constexpr const vtr::error_domain& domain_of(error) noexcept { return json_error_domain; }
 
 // Text errors, and a text that does not match its type, are `malformed`; a number outside its type
-// is `out_of_range`; a full buffer is `no_buffer_space`; a non-finite number given to the writer is
-// `invalid_argument`.
+// is `out_of_range`; a full buffer is `no_buffer_space`; a non-finite number or a value without a
+// name given to the writer is `invalid_argument`.
 constexpr vtr::errc to_errc(error code) noexcept {
   switch (code) {
   case error::not_integer:
@@ -93,6 +109,7 @@ constexpr vtr::errc to_errc(error code) noexcept {
   case error::overflow:
     return vtr::errc::no_buffer_space;
   case error::not_finite:
+  case error::unnamed_value:
     return vtr::errc::invalid_argument;
   default:
     return vtr::errc::malformed;
