@@ -1,0 +1,12 @@
+[
+ {"file": "tools/usage/example_wav.py", "from": "            os.chdir(before)", "to": "            pass", "why": "the driver stays in a directory that is gone", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "max(-1.0, min(1.0, x))", "to": "x", "why": "a loud sample does not fit in 16 bits", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "samples[::f.getnchannels()]", "to": "samples", "why": "the channels are measured mixed", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "        if f.getsampwidth() != 2:", "to": "        if False:", "why": "24 bits are read as 16", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "    start = rate // 2", "to": "    start = 0", "why": "a filter that settles counts as one that leaves the hum", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "samples[start + n] * (1 - math.cos(2 * math.pi * n / count))", "to": "samples[start + n]", "why": "a loud pitch hides a soft one beside it", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": ".removesuffix('.exe')", "to": "", "why": "a Windows program is not found", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "    return p.returncode", "to": "    return 0", "why": "a command that failed counts as done", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "    if show(line) == 0:", "to": "    if show(line) == 99:", "why": "a program that did not refuse passes", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "        if f.read() != before:", "to": "        if False:", "why": "a recording that was destroyed passes", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"}
+]

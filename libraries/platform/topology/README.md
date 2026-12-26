@@ -29,9 +29,10 @@ API: `vtr/topology/topology.hpp`.
 - `single_node(m, cpus)`; `parse_cpu_list`, `parse_size`, `parse_uint`,
   `parse_cache_type`.
 
-Examples: `examples/topology_workers.cpp` (one worker to a core, grouped by cache, also in
-a container), `examples/topology_nodes.cpp` (a core for one thread on each node),
-`examples/topology_pairs.cpp` (a partner that shares the cache),
+Examples: `examples/topology_here.cpp` (one worker to a core, grouped by cache, on this
+machine; Linux), `examples/topology_workers.cpp` (the same on machines that are written
+down, and in a container), `examples/topology_nodes.cpp` (a core for one thread on each
+node), `examples/topology_pairs.cpp` (a partner that shares the cache),
 `examples/topology_lists.cpp` (lists refused, a machine too large).
 
 Untrusted input: CPU lists, sizes and type names read from files (`topology_parse_fuzz`).

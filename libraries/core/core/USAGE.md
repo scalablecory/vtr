@@ -14,15 +14,17 @@ read one or two numbers, throw no codes of your own, and may allocate.
 
 ## A first program
 
-A picture's size, without decoding the picture: a PNG file has it in bytes 16 to 23, the
+The size of your pictures, without decoding them: a PNG file has it in bytes 16 to 23, the
 highest byte of each number first.
 
 <!-- example: examples/core_example.cpp -->
 ```cpp
-// How large is this picture? Reads the width and the height from the start of a PNG file.
+// How large are these pictures? core_example cat.png dog.png
+// Reads the width and the height from the start of each PNG file.
+#include <array>
 #include <cstdio>
+#include <fstream>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
@@ -33,27 +35,41 @@ std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
   return {vtr::load_be32(file, 16), vtr::load_be32(file, 20)};
 }
 
-int main() {
-  using namespace std::string_view_literals;
-  for (const auto& [name, file] :
-       {std::pair("cat.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x0f\xc0\0\0\x0b\xd0\x08\2\0\0\0"sv),
-        std::pair("notes.txt", "Milk, eggs, and a birthday present for Ada."sv),
-        std::pair("half.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0"sv)})
+int main(int argc, char** argv) {
+  int failed = 0;
+  for (const char* name : std::span(argv, argc).subspan(1)) {
+    std::ifstream file(name, std::ios::binary);
+    std::array<char, 24> start;
+    file.read(start.data(), start.size());
+    if (file.gcount() == 0) {
+      std::printf("%s: nothing to read\n", name);
+      failed = 1;
+      continue;
+    }
     try {
-      const auto [width, height] = png_size(std::as_bytes(std::span(file)));
+      const auto [width, height] =
+          png_size(std::as_bytes(std::span(start)).first(std::size_t(file.gcount())));
       std::printf("%s: %u x %u\n", name, width, height);
     } catch (const vtr::malformed_data& e) {
       std::printf("%s: %s\n", name, e.what());
+      failed = 1;
     }
+  }
+  return failed;
 }
 ```
 
 <!-- output: examples/core_example.out -->
 ```text
+$ ./core_example cat.png notes.txt half.png cta.png
 cat.png: 4032 x 3024
 notes.txt: malformed data
 half.png: malformed data
+cta.png: nothing to read
 ```
+
+`half.png` is a picture of which only the first 20 bytes arrived, and there is no
+`cta.png`.
 
 `load_be32(file, 16)` reads four bytes from place 16, highest first, and place 16 need not
 be aligned; `load_le32` reads them lowest first, and `store_be32(bytes, place, number)`

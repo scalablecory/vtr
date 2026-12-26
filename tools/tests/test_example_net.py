@@ -1,5 +1,5 @@
 """tools/netns/example_net.py: what a driver shows, and when it skips. The network itself is
-tested by its users, the examples of ethernet, ip, tcp and udp.
+tested by its users, the examples of ethernet, ip, linklocal, mdns, tcp and udp.
 Mutations: tools/tests/example_net_mutations.json."""
 import contextlib
 import io
@@ -22,19 +22,20 @@ class ExampleNet(unittest.TestCase):
         self.addCleanup(redirect.__exit__, None, None, None)
         for patch in (mock.patch.object(sys, 'argv', ['driver.py', '/a b/first']),
                       mock.patch.object(net, '_devices', []),
+                      mock.patch.object(net, '_sudo', False),
                       mock.patch.dict(net.os.environ)):
             patch.start()
             self.addCleanup(patch.stop)
         net.os.environ.pop('VTR_IN_NETNS', None)
 
-    def enter(self, missing=(), unshare=0):
+    def enter(self, missing=(), unshare=0, sudo=False):
         """What enter('ping') says, and whether it then goes into the namespace."""
         with mock.patch.object(net.shutil, 'which', lambda name: name not in missing), \
              mock.patch.object(net.subprocess, 'run',
                                return_value=subprocess.CompletedProcess([], unshare)), \
              mock.patch.object(net.netns, 'reexec_in_netns') as reexec:
-            net.enter('ping')
-        reexec.assert_called_once_with()
+            net.enter('ping', sudo=sudo)
+        reexec.assert_called_once_with(mount=sudo)
 
     def assert_skips(self, why, call):
         with self.assertRaises(SystemExit) as end:
@@ -45,6 +46,14 @@ class ExampleNet(unittest.TestCase):
     def test_enter_shows_the_command_that_makes_the_network(self):
         self.enter()
         self.assertEqual(self.said.getvalue(), '$ unshare -rn\n')
+
+    def test_on_the_readers_own_network_sudo_stands_before_what_needs_root(self):
+        self.enter(sudo=True)
+        self.assertEqual(self.said.getvalue(), '')
+        self.assertEqual([net.prompt(line) for line in ('ip link', './first', 'dig x')],
+                         ['$ sudo ip link', '$ sudo ./first', '$ dig x'])
+        net.show('echo hello')
+        self.assertEqual(self.said.getvalue(), '$ echo hello\nhello\n')
 
     def test_a_machine_without_a_program_skips(self):
         for name in ('unshare', 'ip', 'ping'):

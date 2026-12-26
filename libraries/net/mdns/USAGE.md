@@ -35,33 +35,33 @@ machine should stay unseen.
 
 ## A first program
 
-A coffee machine takes the name `coffee`, and a laptop looks for it before, while and
-after the machine is on. Their network exists only in the program, in
-[`small_house.hpp`](examples/small_house.hpp): you can run this now, and it takes no time.
+A coffee machine takes the name `coffee`, and Linux finds it. The machine is this program.
+Between the two is a TAP device: a network interface of Linux on one side, and on the
+other a file through which the program sends and gets whole frames, as a network card
+would. The card, the clock and the machine's network stack are in
+[`tap_machine.hpp`](examples/tap_machine.hpp).
 
 <!-- example: examples/mdns_first.cpp -->
 ```cpp
-// A coffee machine takes the name coffee.local and offers its web page, and a laptop finds both.
-// The network exists only in this program, where time is a number.
-#include "small_house.hpp"
+// A coffee machine at 192.0.2.2 takes the name coffee.local and offers its web page, until Ctrl-C.
+// The others on its network are Linux, at the other end of the TAP device tap0.
+#include "tap_machine.hpp"
 
 #include <cstdio>
-#include <vtr/exec/when_all.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace io = vtr::io;
 namespace mdns = vtr::mdns;
 
-namespace {
-
 // Tells of the name. It becomes ours at `announcing`, and may be another than we asked for.
 struct telling {
   void state_changed(mdns::state now, const char* name) noexcept {
-    if (now == mdns::state::announcing)
-      std::printf("        this machine is %s.local\n", name);
+    if (now == mdns::state::announcing) {
+      std::printf("this machine is %s.local\n", name);
+      std::fflush(stdout);
+    }
   }
 };
 
@@ -69,12 +69,12 @@ struct telling {
 using responder = mdns::responder<vtr::net::legacy::udp_socket, vtr::exec::executor, telling,
                                   vtr::alloc::default_pool, 1>;
 
-vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
-                             vtr::random::key secret, io::cancel_token stop) {
+vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, mdns::port);
   if (!socket || !machine.join_group(mdns::group)) {
     std::puts("this stack has a responder already, or is full");
-    co_return;
+    co_return 1;
   }
   vtr::paged_buffer_pool<> buffers{2048};
   const mdns::service web_page[] = {
@@ -83,49 +83,50 @@ vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop
                   {.seed = secret, .hostname = "coffee", .on_link = &vtr::net::interface_on_link});
   if (!names.set_services(web_page)) {
     std::puts("a text in web_page is not allowed, or too long");
-    co_return;
+    co_return 1;
   }
   co_await names.run(stop); // and your program beside it, in a vtr::exec::when_all
+  co_return 0;
 }
-
-// The laptop: looks before the machine is on, while it is on, and after.
-vtr::task<void> somebody(small_house& house, io::cancel_source& start, io::cancel_source& stop) {
-  co_await house.type_in("coffee.local");
-  start.request_cancel();
-  co_await house.loop.sleep_for(vtr::time::seconds(2));
-  co_await house.type_in("coffee.local");
-  co_await house.list("_http._tcp");
-  stop.request_cancel();
-  co_await house.type_in("coffee.local");
-}
-
-vtr::task<void> switched_on(small_house& house, io::cancel_token start, io::cancel_source& stop) {
-  (void)co_await house.loop.sleep_for(vtr::time::seconds(3600), start);
-  co_await machine_life(house.machine, house.loop, vtr::random::key{1, 2}, stop.token());
-}
-
-vtr::task<void> both(small_house& house) {
-  io::cancel_source start, stop;
-  co_await vtr::exec::when_all(stop, switched_on(house, start.token(), stop),
-                               somebody(house, start, stop));
-}
-
-} // namespace
 
 int main() {
-  small_house house;
-  return house.run(both(house)) ? 0 : 1;
+  tap_machine machine(
+      "tap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}},
+      {.address = io::ipv4_address::from_octets(192, 0, 2, 2), .prefix_length = 24});
+  io::cancel_source stop;
+  return machine.run(machine_life(machine.net, machine.loop, tap_machine::secret(), stop.token()),
+                     stop);
 }
 ```
 
 <!-- output: examples/mdns_first.out -->
 ```text
-   3.0 s: coffee.local is not found
-        this machine is coffee.local
-   5.0 s: coffee.local is 10.0.0.2
-   8.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
-  11.0 s: coffee.local is not found
+$ sudo ip tuntap add dev tap0 mode tap
+$ sudo ip address add 192.0.2.1/24 dev tap0
+$ sudo ip link set tap0 up
+$ sudo ./mdns_first &
+this machine is coffee.local
+$ avahi-resolve -4 -n coffee.local
+coffee.local	192.0.2.2
+$ avahi-browse -rt _http._tcp
++   tap0 IPv4 Coffee machine                                Web Site             local
+=   tap0 IPv4 Coffee machine                                Web Site             local
+   hostname = [coffee.local]
+   address = [192.0.2.2]
+   port = [80]
+   txt = []
 ```
+
+You need root for the device, and a running Avahi, which most Linux desktops have, with
+its tools (`avahi-utils`). `ping coffee.local` works too where Linux asks Avahi for names
+(`libnss-mdns`). A firewall has to let UDP port 5353 in on `tap0`, and the kernel has to
+allow `io_uring`. In this repository `tools/check.py build -p linux-gcc mdns_first` builds
+the program, in `build/linux-gcc/vtr/mdns`. Bring it back with `fg` to end it with Ctrl-C;
+`sudo ip link delete tap0` then takes the device away again.
+
+`dig -p 5353 @224.0.0.251 coffee.local`, which you will find on the web, got no answer
+with the `dig` that we tried (9.18): it asks the group, and hears only what the group's
+own address sends. With the machine's address, `@192.0.2.2`, it works.
 
 - **The name** needs a second at the start. The machine asks three times whether another
   one has it, and answers for it after that.
@@ -150,7 +151,9 @@ int main() {
 - All texts must live as long as the responder, which keeps pointers to them.
 
 In an image, the stack stands on your network card's driver, and `machine_life` stays as
-it is. Link `vtr::mdns` and `vtr::netstack`; for the house of this page also
+it is. Link `vtr::mdns`, `vtr::netstack` and `vtr::executor`; for the TAP device also
+`vtr::uring` and `vtr::random-linux`. The other programs of this page run in a small house
+that exists only in the program ([Testing your program](#testing-your-program)), with
 `vtr::simulation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
@@ -737,6 +740,31 @@ it sends noise, a thousand times a second
 | sends noise | it is thrown away |
 
 ## Testing your program
+
+[`small_house.hpp`](examples/small_house.hpp) is a network that exists only in the
+program, with a machine, at 10.0.0.2, and a laptop that looks for it. Its time is a
+number, so the eleven seconds of this take none:
+
+<!-- example: examples/mdns_house.cpp#house -->
+```cpp
+vtr::task<void> somebody(small_house& house, name_tag& tag, io::cancel_source& stop) {
+  co_await house.type_in("coffee.local");
+  house.loop.spawn(tag.run(stop.token())); // somebody switches the machine on
+  co_await house.loop.sleep_for(vtr::time::seconds(2));
+  co_await house.type_in("coffee.local");
+  co_await house.list("_http._tcp");
+  stop.request_cancel(); // and off
+  co_await house.type_in("coffee.local");
+}
+```
+
+<!-- output: examples/mdns_house.out -->
+```text
+   3.0 s: coffee.local is not found
+   5.0 s: coffee.local is 10.0.0.2
+   8.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
+  11.0 s: coffee.local is not found
+```
 
 What does your program show when its name is taken, or when its address comes late? This
 is the coffee machine's display:

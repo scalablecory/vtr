@@ -219,16 +219,46 @@ parts of the same area, each closed as a batch.
         nobody at first: it asks with 42 bytes on a TAP device, and the example wrote its
         answer of 60 into the part that was read. `ethernet_ping` joins both halves, a
         machine that Linux finds and pings.
-    - [ ] `ip_ping` answers no ping of more than 1472 bytes of data, which comes in
-          pieces; the guide says so. With a `reassembler` it would, and the answer has to
-          be cut, for which `ip` has no whole-packet function.
-  - [ ] `topology`: this machine, as `topology-linux`'s `discover.cpp` does.
-  - [ ] `audio-meter`, `signal-resample` and `signal-filter`: a WAV file named on the command
-        line, read with `wav`; needs a recording that may be committed.
+    - [x] Pings of more than 1472 bytes of data, which come in pieces: `ip_ping_large`,
+          the guide's second program, answers up to 65,507 with a `reassembler` and the
+          new `ip::pieces_of`, which cuts an IPv4 packet in place. The first stays short.
+      - [ ] IPv6 packets are not cut: the first piece needs 8 bytes more in front than the
+            packet has, for the fragment header, so it cannot be done in place alone.
+  - [x] `topology`: this machine, as `topology-linux`'s `discover.cpp` does; the machines that
+        are written down moved to "Testing your program".
+    - [ ] On Windows nothing fills a `machine`: it needs a `topology-windows`
+          (`GetLogicalProcessorInformationEx`), which nobody has asked for yet.
+  - [x] `audio-meter`, `signal-resample` and `signal-filter`: a WAV file named on the command
+        line, read with `wav`: how loud it is and what each channel is like, the same at
+        another rate, the same without its hum. No recording is committed: the tests make
+        theirs by a formula and measure the results with code of their own
+        (`tools/usage/example_wav.py`).
   - [ ] `netstack` (the Linux lead's): `curl` over a TAP device.
-  - [ ] `mdns` (`avahi-resolve` or `dig` asks) and `linklocal` (Linux as the other machine),
-        over a TAP device.
+  - [x] `mdns` and `linklocal`, over a TAP device: Avahi finds the name and the web page, and
+        Linux has the address that the machine asks for first, and pings the one that it takes
+        instead. `dig @224.0.0.251` got no answer (9.18): it hears the group's address alone.
   - [ ] `dhcp` and `dhcp6`: dnsmasq in a namespace; their simulated network moves to testing.
+  - [x] `core`, `json`, `signal-envelope` and `audio-dynamics`: the pictures, the file of
+        settings and the recordings that the reader names, in place of bytes written in
+        the program. The steady tone of `audio-dynamics` moved to "Testing your program".
+  - Left of the other guides (those of `libraries/storage`, `contour` and the Linux lead's
+    claims were not looked at):
+    - [ ] `uri`: its links are in the program; it could take them from the command line,
+          or from the lines of a saved page.
+    - [ ] `parse`: a mail in three pieces that are written down; standard input gives real
+          ones, and the two awkward cuts belong under testing.
+    - [ ] `charconv`: what people typed into a form is in the program; the words of the
+          command line are typed by somebody.
+    - [ ] `field-coding`: 17 bytes from RFC 7541; `curl --http2-prior-knowledge` sends
+          such a block to a port, but the program would need HTTP/2's frames around it.
+    - [ ] `audio-transition` and `audio-effect`: a sine made in the program; a WAV file,
+          as in `audio-dynamics`.
+    - [ ] `estimation` and `linalg`: readings in an array; `robust`, `oscillator` and
+          `stability` read theirs from standard input.
+    - [ ] `net-config`: a coffee machine in three simulated networks; it needs `dnsmasq`
+          in a namespace, as `dhcp` does.
+    - [ ] `iocp` and `rio`: the clients are in the program, so that it runs alone;
+          `net-linux` is asked with `nc`.
 - [x] Batch 0, the machinery: `tools/usage/usage.py` (`status`, `sync`, `index`,
       `check`), the template (`.claude/skills/new-library/usage-template.md`) and the
       `usage-guide` skill, as "How the work runs" step 0 says. Its first `status` run

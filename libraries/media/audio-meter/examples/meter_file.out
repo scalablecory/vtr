@@ -1,0 +1,20 @@
+$ ./meter_file talk.wav
+talk.wav: 4.0 seconds
+-27.0 LUFS: change it by +11.0 dB for a podcast, +4.0 dB for European TV
+channel 1: peak  -20.0 dB, average  -27.3 dB, offset +0.00
+channel 2: peak  -16.8 dB, average  -18.4 dB, offset +0.12
+$ ./meter_file sine.wav
+sine.wav: 2.0 seconds
+-3.0 LUFS: change it by -13.0 dB for a podcast, -20.0 dB for European TV
+channel 1: peak    0.0 dB, average   -3.0 dB, offset +0.00
+$ ./meter_file click.wav
+click.wav: 0.1 seconds
+too quiet or too short to have a loudness
+channel 1: peak   -5.7 dB, average   -9.0 dB, offset +0.02
+$ ./meter_file film.wav
+film.wav: with more than two channels, it has to be said which loudspeaker each is for
+$ ./meter_file half.wav
+only the beginning could be read: the file ends too early
+half.wav: 1.0 seconds
+-3.0 LUFS: change it by -13.0 dB for a podcast, -20.0 dB for European TV
+channel 1: peak    0.0 dB, average   -3.0 dB, offset +0.00

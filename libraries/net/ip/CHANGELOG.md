@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `pieces.hpp`: `pieces_of` cuts an IPv4 packet of one's own for a link, in place. The
+  guide's second program, `ip_ping_large`, answers pings of any size with it. New hazards:
+  - A piece from `pieces_of` is overwritten by the next.
+  - The number of the pieces can be guessed.
 - The usage guide's first program answers Linux's own `ping`, through a TUN device
   (`ip_ping`; its test `ip_ping_runs` is skipped where Linux gives no such device).
 - Whole packets by the same names for IPv4 and IPv6 (decision 0240): `packet.hpp`
