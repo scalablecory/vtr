@@ -281,6 +281,10 @@ Claude's reading:
   - [ ] What it knows is the addresses of the machine's own interfaces and the IPv6 ones
     that the guest took. Behind a NAT the public address is on neither, and nothing on the
     screen can carry it in the user-mode network; another network mode would need a look.
+  - [ ] `hello_web_qemu` asks once for `/fail` and once for the POST over TLS, and the
+    console may drop a line in a burst: it should not depend on either line. And the web
+    host's `connection_status` cuts " TLS" off a text again: it should be given the plain
+    version. (From the recording's self-review.)
 - [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
   the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
   a handler throws, and not only its picture here; the text version for `curl` stays.

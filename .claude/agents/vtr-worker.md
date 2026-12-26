@@ -173,7 +173,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   files, READMEs, `USAGE.md` guides and their examples, which the same commit keeps the
   component's best showcase, `research/` matrices and every `mutations.json` included:
   `check_release` and docs-check refuse a removed name, and an entry quoting the old line
-  goes stale), before the first gate and again after each merge of main. After each merge
+  goes stale), before the first gate and again after each merge of main. A changed line
+  that a program prints is looked for in the Python drivers and QEMU tests as they write it,
+  as a regular expression too (`HTTP/1\.1`), and an image test that reads it boots once
+  before the commit. After each merge
   of main, run `check.py gate A,B,C --only release,lint` once, every component in one call
   (its tidy takes about 4 minutes, and a loop of calls repeats it), before any long gate:
   main brings new guide and page rules. After each commit that changes a library, run

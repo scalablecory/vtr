@@ -2784,6 +2784,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N94.** `hello_qemu_test.py`, when a line is missing on the console, prints the nearest
+  lines and every "dropped N records"; and `screenshots.py` prints the room left under the
+  recording's size limit, with a warning under 10 %. (From the self-review of the
+  recording, 2026-12-26.)
 - [ ] **N93.** `check.py gate website` runs two of the website's four host tests and none of
   its browser tests, and says "its steps passed": a gate runs the tests of its component or
   names those it left out. `mutate.py`, stopped by a signal, names `--skip-proven` for the
