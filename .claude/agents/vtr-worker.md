@@ -28,12 +28,16 @@ the lead's messages are lost with it. This file stays.
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
-  commit does not say that a case is covered); reruns of older entries,
-  footprints and repeats run once, at the end. So does the gate: one call that names all
-  components, since each call repeats the deps step (100 s and more). With more than four,
-  gate each group as it is finished with `--only lint,tests,release`, and in the closing
-  call whatever changed since. A component in which only tests changed that nothing else
-  includes: `--only lint,release`, and its tests on one compiler. A header under
+  commit does not say that a case is covered); reruns of older entries, footprints and
+  repeats run once, at the end. A new entry's run that takes minutes, not seconds, waits
+  for the end too. The cheap checks of each image an item changes run with the item: its
+  kvm-x86_64 test list (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a
+  minute: the footprint and name-size budgets, the QEMU cases), so a budget an item breaks
+  fails beside its change, not in the closing gate. So does the gate: one call that names
+  all components, since each call repeats the deps step (100 s and more). With more than
+  four, gate each group as it is finished with `--only lint,tests,release`, and in the
+  closing call whatever changed since. A component in which only tests changed that nothing
+  else includes: `--only lint,release`, and its tests on one compiler. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
