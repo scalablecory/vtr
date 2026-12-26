@@ -1,4 +1,4 @@
-/* The page of Contour: a song, a player with a switch, two knobs, a picture of what they do, and a
+/* The page of Contour: a song, a player with a switch, three knobs, a picture of what they do, and a
    button that saves. */
 .top p { text-wrap: pretty; }
 .contour { padding-block: 2rem 1rem; }
@@ -47,11 +47,14 @@
 .place output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .silent { max-width: 48rem; }
 
+/* The two of the bass above each other, and the treble beside them. */
 .knobs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem 3.5rem; }
-.knob { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; align-content: start; }
+.knobs .treble { grid-area: 1 / 2 / span 2; }
+.knob { container-type: inline-size; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; align-content: start; }
 .knob label { font-weight: 600; font-size: 1.1875rem; }
 .knob output { text-align: right; font-size: 1.1875rem; font-variant-numeric: tabular-nums; }
-.knob :is(input, .lamps, small) { grid-column: 1 / -1; }
+/* A narrow one has a line for what it says, so that longer words need no second one. */
+@container (max-width: 23rem) { .knob output { grid-column: 1 / -1; text-align: left; font-size: 1.0625rem; } }.knob :is(input, .lamps, .ends, small) { grid-column: 1 / -1; }
 .knob small { font-size: 0.9375rem; color: var(--text-soft); }
 .tool button:not(.play, .go) { background: none; border: 0; padding: 0.25rem 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
 /* Each under the place of the knob that it stands for. */
@@ -61,7 +64,11 @@
 #orange { --at: 0.8; --lamp: #ff8a00; }
 #red { --at: 1; --lamp: #f2281c; }
 .lamps button::before { content: ""; display: block; width: 1rem; height: 1rem; margin: 0 auto 0.15rem; border-radius: 50%; background: var(--lamp); border: 2px solid var(--text); }
-.lamps button[aria-pressed="true"] { font-weight: 700; color: var(--text); text-decoration: none; }
+.ends { display: grid; grid-template-columns: 1fr auto 1fr; gap: 1rem; align-items: start; }
+.ends button { font-size: 0.9375rem; text-align: left; justify-self: start; }
+.ends :last-child { text-align: right; justify-self: end; }
+/* Bold by a stroke: bold letters are wider, and could take a second line. */
+:is(.lamps, .ends) button[aria-pressed="true"] { -webkit-text-stroke: 0.045em; color: var(--text); text-decoration: none; }
 
 .curve h2 { font: 600 1.1875rem/1.5 var(--plain); margin: 0; }
 .plot { position: relative; }
@@ -76,6 +83,7 @@
 #way { stroke: var(--accent-text); stroke-width: 12; stroke-linecap: round; opacity: 0.3; }
 /* What is heard has the thick line. */
 #line { stroke: var(--accent-text); stroke-width: 2; }
+#chart #deep { stroke: var(--accent-text); stroke-width: 2; stroke-dasharray: 7 5; }
 #boost, #flat { stroke: var(--text); stroke-width: 2; }
 #flat { stroke: var(--text-soft); opacity: 0; }
 #chart[data-voice="contour"] #line, #chart[data-voice="boost"] #boost, #chart[data-voice="original"] #flat { stroke-width: 5; opacity: 1; }
@@ -95,7 +103,10 @@
 .key .others::before { border-top-width: 1px; border-color: var(--accent-text); }
 .key .goes::before { border-top-width: 12px; vertical-align: -0.05em; border-color: var(--accent-text); opacity: 0.3; }
 .key .off::before { border-color: var(--text-soft); }
-.curve:has([data-voice="contour"], [data-voice="boost"]) .off { display: none; }
+.key .deep::before { border-top: 2px dashed var(--accent-text); }
+/* These two come and go, last in the row, and keep their room: nothing below them moves. */
+.curve:has(#deep[d=""]) .deep, .curve:not(:has(#deep[d])) .deep { visibility: hidden; }
+.curve:has([data-voice="contour"], [data-voice="boost"]) .off { visibility: hidden; }
 .curve details { max-width: none; }
 .curve summary { color: var(--accent-text); cursor: pointer; font-size: 0.9375rem; }
 .wide { overflow-x: auto; }
@@ -130,6 +141,7 @@ figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
 }
 @media (max-width: 48rem) {
   .knobs { grid-template-columns: minmax(0, 1fr); }
+  .knobs .treble { grid-area: auto; }
   .picture { height: 15rem; }
   .player { gap: 0.75rem 1rem; }
   .tool .play { min-width: 7rem; padding-inline: 1rem; }

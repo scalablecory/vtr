@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The example `resample_file` refuses to write over its input by way of its `.part` too,
+  and a rate with something behind it (`48000x`).
 - The usage guide begins with a WAV file that the reader names, written at another rate
   (`examples/resample_file.cpp`).
 - `resampler` takes a row of its table as it is where a frame's place is that row's own, as

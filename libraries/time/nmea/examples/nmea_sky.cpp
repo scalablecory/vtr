@@ -2,8 +2,11 @@
 // standard output, from what the receiver sends to standard input.
 #include <cmath>
 #include <cstdio>
+#include <format>
+#include <map>
 #include <numbers>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vtr/nmea/nmea.hpp>
 
@@ -14,14 +17,18 @@ struct system_style {
   const char* color;
 };
 system_style style_of(std::string_view talker) {
-  return talker == "GP"   ? system_style{'G', "#257de0"}  // GPS
-         : talker == "GL" ? system_style{'R', "#f47230"}  // GLONASS
-         : talker == "GA" ? system_style{'E', "#00b894"}  // Galileo
-                          : system_style{'?', "#666666"}; // another
+  return talker == "GP"                     ? system_style{'G', "#257de0"} // GPS
+         : talker == "GL"                   ? system_style{'R', "#f47230"} // GLONASS
+         : talker == "GA"                   ? system_style{'E', "#00b894"} // Galileo
+         : talker == "GB" || talker == "BD" ? system_style{'C', "#666666"} // BeiDou
+         : talker == "GQ"                   ? system_style{'J', "#666666"} // QZSS
+                                            : system_style{'?', "#666666"};                  // another
 }
 
 // guide: draw
-void draw_satellites(const nmea::sentence& s) {
+using sky_map = std::map<std::string, std::string>; // each satellite as it was reported last
+
+void draw_satellites(const nmea::sentence& s, sky_map& sky) {
   const auto view = nmea::decode<nmea::gsv>(s);
   if (!view)
     return;
@@ -34,13 +41,16 @@ void draw_satellites(const nmea::sentence& s) {
     const double angle = *sat.azimuth_deg * std::numbers::pi / 180;
     const double x = 200 + from_middle * std::sin(angle);
     const double y = 200 - from_middle * std::cos(angle);
+    std::string& drawn = sky[std::format("{} {}", view->talker, unsigned{sat.id})];
     if (sat.snr_dbhz) // heard: the larger the disc, the stronger
-      std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"%.1f\" fill=\"%s\"/>\n", x, y,
-                  *sat.snr_dbhz / 4.0, color);
+      drawn = std::format("<circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"{:.1f}\" fill=\"{}\"/>\n", x, y,
+                          *sat.snr_dbhz / 4.0, color);
     else
-      std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"5\" fill=\"none\" stroke=\"%s\"/>\n", x, y,
-                  color);
-    std::printf("<text x=\"%.1f\" y=\"%.1f\">%c%u</text>\n", x, y + 24, letter, unsigned{sat.id});
+      drawn = std::format("<circle cx=\"{:.1f}\" cy=\"{:.1f}\" r=\"5\" fill=\"none\" "
+                          "stroke=\"{}\"/>\n",
+                          x, y, color);
+    drawn += std::format("<text x=\"{:.1f}\" y=\"{:.1f}\">{}{}</text>\n", x, y + 24, letter,
+                         unsigned{sat.id});
   }
 }
 // guide: end
@@ -60,9 +70,12 @@ int main() {
             "y=\"204\">E</text><text x=\"200\" y=\"380\">S</text><text x=\"26\" "
             "y=\"204\">W</text></g>");
   nmea::framer framer;
+  sky_map sky;
   char line[128];
   while (std::fgets(line, sizeof line, stdin))
-    framer.feed_all(line, draw_satellites);
+    framer.feed_all(line, [&sky](const nmea::sentence& s) { draw_satellites(s, sky); });
+  for (const auto& [satellite, drawn] : sky)
+    std::fputs(drawn.c_str(), stdout);
   std::puts("<g text-anchor=\"start\"><circle cx=\"90\" cy=\"416\" r=\"6\" fill=\"#257de0\"/>"
             "<text x=\"101\" y=\"420\">GPS</text>\n"
             "<circle cx=\"160\" cy=\"416\" r=\"6\" fill=\"#f47230\"/>"
@@ -70,4 +83,8 @@ int main() {
             "<circle cx=\"260\" cy=\"416\" r=\"6\" fill=\"#00b894\"/>"
             "<text x=\"271\" y=\"420\">Galileo</text></g>\n"
             "</svg>");
+  if (sky.empty()) // the picture goes to standard output, so this does not
+    return std::fputs("no satellite was reported\n", stderr), 1;
+  if (std::fflush(stdout) != 0)
+    return std::perror("the picture"), 1;
 }

@@ -28,11 +28,15 @@ the lead's messages are lost with it. This file stays.
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
-  commit does not say that a case is covered); reruns of older entries,
-  footprints and repeats run once, at the end. So does the gate: one call that names all
-  components, since each call repeats the deps step (100 s and more). With more than four,
-  gate each group as it is finished with `--only lint,tests,release`, and in the closing
-  call whatever changed since. A component in which only `testing/` changed:
+  commit does not say that a case is covered); reruns of older entries, footprints and
+  repeats run once, at the end. A new entry's run that takes minutes, not seconds, waits
+  for the end too. The cheap checks of each image an item changes run with the item: its
+  kvm-x86_64 test list (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a
+  minute: the footprint and name-size budgets, the QEMU cases), so a budget an item breaks
+  fails beside its change, not in the closing gate. So does the gate: one call that names
+  all components, since each call repeats the deps step (100 s and more). With more than
+  four, gate each group as it is finished with `--only lint,tests,release`, and in the
+  closing call whatever changed since. A component in which only `testing/` changed:
   `--only lint,release`, and its tests on one compiler.
 - **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
   `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
@@ -292,7 +296,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Work that the owner looks at while it is built: first the tests of what will not change;
   the page's own mutations come after their last remark, its test of looks (contrast, words
   cut off or on each other, narrow widths) with its first version, and a fresh reader
-  before each time they see it. A page that waits for remarks is merged meanwhile. A request of
+  before each time they see it, who uses it: presses every control and says what moved or
+  changed that should not. The report names that reader, or says that there was none. A page
+  that waits for remarks is merged meanwhile. A request of
   theirs that changes the files under test ends the running check. Looks go to them as a
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
@@ -525,7 +531,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   Write, a `plan.py resolve` or a merge goes in a call of its own before the commit, and
   you read its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
-  run. Commit before a gate: `check_release` resolves a README's names from `git
+  run. In a sweep over components each component is a unit: commit it when its tests are
+  green. A script that commits several stops at the first refusal and never merges.
+  Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
   FILE`, a file written with Write (a heredoc is a shell edit the hook does not see).
   Every commit, merges included, ends with the attribution lines your session

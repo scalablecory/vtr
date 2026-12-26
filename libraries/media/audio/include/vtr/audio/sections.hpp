@@ -66,6 +66,8 @@ public:
       wish_ = how;
     }
   }
+  // True until the last filters that were asked for are heard alone.
+  [[nodiscard]] bool changing() const noexcept { return left_ > 0; }
 
   // Whole frames, finite, changed in place.
   void process(std::span<double> frames) noexcept {

@@ -1,6 +1,7 @@
 // Reads a server's settings from a file, or says where the file has a mistake:
 // json_first server.json
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <print>
 #include <sstream>
@@ -12,7 +13,7 @@ namespace json = vtr::json;
 struct settings {
   std::string host;
   std::uint16_t port = 0;
-  int workers = 4;
+  unsigned workers = 4;
 
   static constexpr auto json =
       json::members(json::or_default(&settings::workers), json::refuse_unknown);
@@ -34,4 +35,6 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the settings"), 1;
 }

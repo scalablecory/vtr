@@ -14,3 +14,7 @@ for t in range(8000):
     second += r.gauss(0, 60)
     lines.append('-' if t == 6000 else '%d %d' % (first, second))
 subprocess.run([sys.argv[1]], input='\n'.join(lines).encode(), check=True)
+for line in '1,5 2,5', '7 1 2', 'none':  # without a word unless one of these is taken
+    refused = subprocess.run([sys.argv[1]], input=line.encode(), stdout=subprocess.DEVNULL)
+    if refused.returncode != 1:
+        sys.exit('it takes ' + line)

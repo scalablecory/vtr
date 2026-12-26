@@ -12,10 +12,9 @@
 #include <vtr/testing/testing.hpp>
 
 namespace {
-using vtr::contour::orange;
-using vtr::contour::red;
 using wav_app::curve;
 using wav_app::knobs;
+constexpr knobs orange{.bass = 0.8}, red{.bass = 1};
 using wav_app::live;
 using wav_app::voice;
 constexpr std::size_t block = live::block;
@@ -329,6 +328,41 @@ TEST_CASE("live: nothing is cut off, whatever is turned while it plays") {
   }
 }
 
+TEST_CASE("live: the bass knob moves by itself, and the curve goes with it") {
+  constexpr double rate = 48000;
+  const auto shape = [](const knobs& how) { return *curve::of(rate, how); };
+  // A held tone, for which the knob goes to one place and stays.
+  const auto sound = tone(rate, 1500, 30, 0.02);
+  for (const double movement : {-1.0, 0.0, 0.5, 1.0}) {
+    const knobs how{.bass = 0.6, .movement = movement};
+    auto player = player_of(rate, 1, how);
+    REQUIRE(player);
+    double farthest = 0;
+    const auto heard =
+        play(*player, sound, [&](std::size_t) { farthest = std::max(farthest, player->place()); });
+    CHECK_EQ(farthest > 0.61, movement != 0);
+    CHECK_EQ(player->place() > 0.61, movement > 0); // as it hits, it is long over
+    auto moved = shape(how);
+    const double still = moved.db(30);
+    moved.move(player->place());
+    CHECK(std::fabs(db(height(heard, rate, 30, 400) / 0.02) - moved.db(30)) < 0.02);
+    CHECK_EQ(moved.db(30) > still + 1, movement > 0);
+    CHECK(std::fabs(moved.db(1000)) < 1e-6);
+  }
+  // Deeper is a lower and higher top. The ordinary boost stays, and so does what is at rest.
+  auto deep = shape(orange);
+  const auto top = deep.top_hz();
+  const double plain = deep.plain().db(30);
+  deep.move(1.4);
+  REQUIRE(top && deep.top_hz());
+  CHECK(*deep.top_hz() < *top * 0.75 && deep.db(*deep.top_hz()) > 17);
+  CHECK_EQ(deep.plain().db(30), plain);
+  for (const double to : {0.8, 0.3, std::numeric_limits<double>::quiet_NaN()}) {
+    deep.move(to);
+    CHECK_EQ(deep.db(30), shape(orange).db(30));
+  }
+}
+
 TEST_CASE("live: the switch does not change how far the sound is turned down") {
   const auto sound = song(44100, 1, 1500, 1.36);
   auto stays = player_of(44100, 1, orange), turns = player_of(44100, 1, orange),
@@ -398,10 +432,15 @@ TEST_CASE("live: the room that the whole song needs is all it takes, for each kn
     REQUIRE(file->measure_loudest(treble));
     const double room = file->turned_db();
     CHECK(room < -5);
-    for (const double bass : {0.0, 0.3, 0.6, 0.8, 1.0})
-      CHECK(std::fabs(ends(room, set_to(bass, treble)) - room) < 0.001);
+    double least = 0;
+    for (const double movement : {-1.0, 0.0, 0.6, 1.0}) {
+      for (const double bass : {0.0, 0.3, 0.6, 0.8, 1.0})
+        CHECK(std::fabs(ends(room, {bass, treble, movement}) - room) < 0.001);
+      for (const double bass : {0.8, 1.0})
+        least = std::min(least, ends(room + 0.11, {bass, treble, movement}));
+    }
     // And no more than that is needed: just over a tenth less is too little.
-    CHECK(ends(room + 0.11, set_to(1, treble)) < room + 0.105);
+    CHECK(least < room + 0.105);
   }
 }
 
@@ -589,6 +628,9 @@ TEST_CASE("live: what is heard is what is saved, as loud") {
   for (const double high : {0.1, 0.9})
     for (const auto& [how, which] : {std::pair{orange, voice::contour},
                                      {set_to(0.2, 1), voice::contour},
+                                     {knobs{0.8, 0.3, 1}, voice::contour},
+                                     {knobs{0.6, 0, -0.7}, voice::contour},
+                                     {knobs{0.8, 0, 1}, voice::boost}, // which never moves
                                      {orange, voice::boost},
                                      {set_to(0.2, 1), voice::boost}}) {
       const auto sound = song(44100, 1, 1200, high);
@@ -634,7 +676,9 @@ TEST_CASE("live: the browser's audio thread gives the same samples") {
                           made{96000, 1, set_to(0.35, 1), 0.5, 0x20643440},
                           made{48000, 2, set_to(1, 0.4), 1.36, 0x007f4fde},
                           made{48000, 2, set_to(0.8, 0.5), 0.25, 0xe118feee, voice::boost},
-                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0x473eaf81, voice::original}}) {
+                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0x473eaf81, voice::original},
+                          made{44100, 2, {0.8, 0, 1}, 0.1, 0x5a53a98b},
+                          made{192000, 1, {0.6, 0.2, -0.5}, 0.5, 0x6f7da22c}}) {
     auto player = player_of(one.rate, one.count, one.how);
     REQUIRE(player);
     player->hear(one.which);

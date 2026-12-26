@@ -7,6 +7,7 @@ enum class error {
   truncated,
   malformed_wav,
   unsupported_rate,
+  movement_channels, // a movement, for more channels than `most_moving_channels`
   storage,
   design,
   process,

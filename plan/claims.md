@@ -267,7 +267,8 @@ Claude's reading, the protocol both leads follow:
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
+  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260),
+  and its knob for a bass that moves (0263); **now** that knob in `examples/contour-windows`;
   the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
   and the website's page of Contour for corrections and the owner's later measurements. What
   else 13d holds stays free.
@@ -298,11 +299,15 @@ Claude's reading, the protocol both leads follow:
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
-  of `coro` and `sync` and later corrections. **Now** in `coro` and `executor`'s callers: a
-  task that starts in one of several states and is given up when the state changes
-  (`start_in`, 12m), for waits on `vtr::callback` only. One forced addition in yours,
+  of `coro` and `sync` and later corrections. **Now** in `coro`: freed frames
+  that the address sanitizer sees, and repairs of `task`; `start_in` will not land, two
+  readers broke it. One forced addition in yours,
   `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
   `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
+- **PC lead, tools batch 16** (2026-12-26): N107, N108 and N109 of `plan/tools.md`:
+  `tools/mutate.py` and `tools/mutate/`, `tools/gate.py`, `tools/check.py`,
+  `tools/mutants_build.py`, and the two probes of `tests/freestanding/` that are split.
+  Not `tools/ci/`.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

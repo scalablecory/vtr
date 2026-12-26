@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The example `json_first` refuses fewer than no workers.
 - The guide's first program reads its settings from a file, and names the file in what it
   says about a mistake.
 - Enumerations by their names: `json::names("debug", level::debug, ...)` in a function
