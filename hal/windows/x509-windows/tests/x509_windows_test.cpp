@@ -1,6 +1,6 @@
 // anchors_of on stores in memory that the test fills, and system_anchors on this Windows' own.
-#include "../src/stores.hpp"
 #include "hashed.hpp"
+#include "stores_in_memory.hpp"
 #include <cstdio>
 #include <memory>
 #include <span>
@@ -17,50 +17,9 @@ using x509::testing::made_list;
 using x509::windows::anchors_of;
 using x509::windows::distrusted;
 using x509::windows::store;
-using octets = made_list::octets;
+using x509::windows::windows_trust;
 
 namespace {
-
-store in_memory() {
-  return store(::CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr));
-}
-
-// The certificate of `pem` in the store, to put a property on. Windows reads the PEM here, so
-// one that x509 refuses goes in, too.
-struct added {
-  ::PCCERT_CONTEXT cert = nullptr;
-  added(const store& in, std::string_view pem) {
-    BYTE der[2048];
-    ::DWORD size = sizeof der;
-    REQUIRE(::CryptStringToBinaryA(pem.data(), static_cast<::DWORD>(pem.size()),
-                                   CRYPT_STRING_BASE64HEADER, der, &size, nullptr, nullptr) != 0);
-    REQUIRE(::CertAddEncodedCertificateToStore(in.get(), X509_ASN_ENCODING, der, size,
-                                               CERT_STORE_ADD_ALWAYS, &cert) != 0);
-  }
-  added(const added&) = delete;
-  added& operator=(const added&) = delete;
-  ~added() { ::CertFreeCertificateContext(cert); }
-
-  // Windows' own mark beside the certificate: only for this purpose.
-  void only_for(const char* purpose) const {
-    char oid[64] = {};
-    std::string_view(purpose).copy(oid, sizeof oid - 1);
-    char* list[] = {oid};
-    ::CERT_ENHKEY_USAGE uses{1, list};
-    REQUIRE(::CertSetEnhancedKeyUsage(cert, &uses) != 0);
-  }
-  // Its trust ends `days` from now.
-  void ends_in(int days) const {
-    ::FILETIME now;
-    ::GetSystemTimeAsFileTime(&now);
-    ::ULARGE_INTEGER at{{now.dwLowDateTime, now.dwHighDateTime}};
-    at.QuadPart += static_cast<::ULONGLONG>(days * 864'000'000'000LL);
-    ::FILETIME end{at.LowPart, at.HighPart};
-    ::CRYPT_DATA_BLOB blob{sizeof end, reinterpret_cast<BYTE*>(&end)};
-    REQUIRE(::CertSetCertificateContextProperty(cert, CERT_DISALLOWED_FILETIME_PROP_ID, 0, &blob) !=
-            0);
-  }
-};
 
 octets of_hex(std::string_view hex) {
   const auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
@@ -69,9 +28,7 @@ octets of_hex(std::string_view hex) {
     out[i] = static_cast<std::byte>(digit(hex[2 * i]) * 16 + digit(hex[2 * i + 1]));
   return out;
 }
-x509::bytes der_of(const added& one) {
-  return std::as_bytes(std::span(one.cert->pbCertEncoded, one.cert->cbCertEncoded));
-}
+x509::bytes der_of(const added& one) { return one.der(); }
 
 // Puts a list into the store, as an administrator does with certutil.
 void put(const store& in, const made_list& list) {
@@ -242,8 +199,8 @@ TEST_CASE("x509-windows: the list keeps what was distrusted when it was read, an
   const store trusted = in_memory(), untrusted = in_memory();
   const added good(trusted, good_root), strange(untrusted, strange_root);
   x509::certificate_list list = anchors_of(trusted.get(), distrusted(untrusted.get(), {}));
-  list.keep(std::make_unique<distrusted>(
-      untrusted.get(), made_list{.entries = {of_hex(some_hashed[1].key)}}.bytes()));
+  list.keep(std::make_unique<windows_trust>(
+      distrusted(untrusted.get(), made_list{.entries = {of_hex(some_hashed[1].key)}}.bytes())));
   const x509::certificate_list moved = std::move(list);
   const added other(trusted, p384_root);
   const auto by_list = x509::parse_trust_anchor(der_of(other));

@@ -257,7 +257,24 @@ TEST_CASE("tls connect: a certificate from nobody that is trusted") {
     has_list = false;
   }
   options.authorities = {};
-  const std::string by_system = one.greeting(options);
+  // But the system is not asked for more than its list: Windows could add to it.
+  struct listed : net::system_network {
+    static x509::certificate_list authorities() {
+      const auto whole = net::system_network::authorities();
+      x509::certificate_list copy;
+      for (const x509::bytes each : whole.encoded())
+        (void)copy.add(each);
+      return copy;
+    }
+  };
+  const meeting::act client = [&](auto& net, auto& names, std::uint16_t port) {
+    return [](listed& on, made_up_names& resolver, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      co_return co_await greet(co_await tls::connect(on, resolver, "server.test", at, with));
+    }(static_cast<listed&>(net), names, port, options);
+  };
+  const std::string by_system =
+      net::run_on<listed>([&](listed& net) { return meeting::both(net, one, client); });
   if (has_list)
     CHECK_EQ(by_system, nobody);
   else
@@ -312,6 +329,62 @@ TEST_CASE(
     });
     CHECK_EQ(end, refuses ? refused : "hello\n");
   }
+}
+
+TEST_CASE("tls connect: an authority that only the system knows is asked for, once and only then") {
+  using octets = std::vector<std::byte>;
+  struct system : x509::system_trust {
+    octets answer;
+    bool refuses;
+    mutable int asked = 0;
+    mutable std::size_t sent = 0;
+    system(octets with, bool r) : answer(std::move(with)), refuses(r) {}
+    [[nodiscard]] bool distrusts(const x509::certificate&) const noexcept override {
+      return refuses;
+    }
+    [[nodiscard]] octets authority_for(std::span<const x509::bytes> chain,
+                                       x509::der::seconds now) const noexcept override {
+      ++asked;
+      sent = chain.size();
+      CHECK(now >= 1'735'689'600);
+      return answer;
+    }
+  };
+  random::system_source chance;
+  const x509_crypto::own_certificate stranger(
+      "other.test", x509_crypto::own_certificate::key::generate(chance), chance);
+  const octets strange(stranger.der().begin(), stranger.der().end());
+  meeting one;
+  const x509::bytes theirs = one.theirs.authorities()[0].der;
+  const octets right(theirs.begin(), theirs.end());
+
+  const auto greeted = [&](octets answer, bool knows, bool refuses, std::string_view host) {
+    x509::certificate_list list;
+    REQUIRE(list.add(knows ? theirs : x509::bytes(strange)).has_value());
+    auto made = std::make_unique<system>(std::move(answer), refuses);
+    const system& it = *made;
+    list.keep(std::move(made));
+    auto options = one.theirs.options();
+    options.authorities = list;
+    one.host = host;
+    const std::string end = one.greeting(options);
+    CHECK_EQ(it.sent > 0, it.asked > 0);
+    return std::pair(end, it.asked);
+  };
+  constexpr std::string_view nobody =
+      "authentication_failure: its certificate is from nobody that is trusted here";
+  using told_and_asked = std::pair<std::string, int>;
+  CHECK(greeted(right, false, false, "server.test") == told_and_asked("hello\n", 1));
+  CHECK(greeted(right, true, false, "server.test") == told_and_asked("hello\n", 0));
+  CHECK(greeted({}, false, false, "server.test") == told_and_asked(nobody, 1));
+  CHECK(greeted(octets(7), false, false, "server.test") == told_and_asked(nobody, 1));
+  CHECK(greeted(strange, false, false, "server.test") == told_and_asked(nobody, 1));
+  // Nobody is asked about a certificate that is refused for another reason.
+  CHECK(greeted(right, false, false, "lab.example") ==
+        told_and_asked("authentication_failure: its certificate is for another name", 0));
+  const auto [refused, asked] = greeted(right, false, true, "server.test");
+  CHECK(refused.contains("list of those not to trust"));
+  CHECK_EQ(asked, 0);
 }
 
 TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {

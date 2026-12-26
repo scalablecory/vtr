@@ -26,6 +26,8 @@ void without_ipv6(bool now) noexcept;
 // Whether the guard there lets a UDP socket be bound to `address`, a sockaddr of `size` bytes,
 // in a program that `asks` name servers (ASKS_NAMES in its CMake line).
 bool may_bind_datagrams(const void* address, int size, bool asks) noexcept;
+// Whether it lets CertGetCertificateChain ask `engine`: none of the machine's own.
+bool may_ask_for_a_chain(void* engine) noexcept;
 
 inline void print(const io::testing::report& r) {
   if (!r.ok())

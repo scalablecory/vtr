@@ -62,8 +62,8 @@ namespace vtr::tls::detail {
 inline constexpr std::int64_t before_vtr = 1'735'689'600;
 
 // x509's check of the server's certificate, as x509_authenticator does it, but that it heeds
-// what the system distrusts, and keeps why it said no: the alert that a client gets of it is
-// one word for many reasons.
+// what the system distrusts, asks it for an authority that nobody here knows, and keeps why it
+// said no: the alert that a client gets of it is one word for many reasons.
 class remembering_authenticator {
 public:
   static constexpr std::size_t max_chain = 8;
@@ -81,8 +81,17 @@ public:
       return refuse(name.error());
     x509_signature_verifier<default_provider::schemes> signatures;
     x509::heeding_verifier heeds(signatures, trusted_);
-    const auto path =
-        x509::verify_chain<max_chain>(chain, trusted_.certificates(), now, *name, heeds);
+    const auto check = [&](std::span<const x509::certificate> authorities) {
+      return x509::verify_chain<max_chain>(chain, authorities, now, *name, heeds);
+    };
+    auto path = check(trusted_.certificates());
+    if (!path && path.error() == x509::error::unknown_issuer && trusted_.system() != nullptr) {
+      // The system may have an authority that its list did not show. Only for this check: what
+      // is returned looks into the server's own certificate.
+      const auto found = trusted_.system()->authority_for(chain, now);
+      if (const auto root = x509::parse_trust_anchor(found))
+        path = check(std::span(&*root, 1));
+    }
     if (!path)
       return refuse(path.error());
     const auto own = x509::parse(chain[0]);

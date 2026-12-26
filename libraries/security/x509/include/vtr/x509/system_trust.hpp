@@ -4,8 +4,10 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <span>
 #include <utility>
+#include <vector>
 #include <vtr/x509/certificate.hpp>
 
 namespace vtr::x509 {
@@ -21,6 +23,17 @@ public:
   // Whether the system refuses this certificate whoever has signed it: a server's own as well
   // as one above it. True also when it cannot tell.
   [[nodiscard]] virtual bool distrusts(const certificate& cert) const noexcept = 0;
+
+  // An authority, in DER, that the system trusts at `now` for these certificates of a server
+  // and that was not in its list; empty when it has none, or no memory. For one who found
+  // `unknown_issuer`, and who then checks the chain against it as against any other. It asks
+  // only the system itself, nobody on a network, may take some 60 ms of the calling thread, and
+  // the system may add what it finds to its list.
+  [[nodiscard]] virtual std::vector<std::byte> authority_for(std::span<const bytes> sent,
+                                                             der::seconds now) const noexcept {
+    (void)sent, (void)now;
+    return {};
+  }
 };
 
 // Owns one that `new` made, or none. (std::unique_ptr would bring <memory> to every includer.)

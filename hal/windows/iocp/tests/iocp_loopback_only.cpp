@@ -6,11 +6,12 @@
 // An outgoing TCP socket may be bound to any address: it accepts nothing. A bind to an address
 // that no machine has goes to Windows, which refuses it. Only in a program whose CMake line says
 // ASKS_NAMES may a UDP socket be bound to port 0 of any address, as one that asks a name server
-// is.
+// is. It also ends a program that asks one of the machine's own engines for a certificate chain.
 //
 // Winsock's functions are called through import pointers, which the linker takes from here
 // instead of ws2_32's import library; so this sees every call in the program, the library's
 // own too. It does not see a call made inside another DLL.
+#include <cstdint>
 #include <utility>
 #include <vtr/core/panic.hpp>
 
@@ -18,6 +19,8 @@
 #include <ws2tcpip.h>
 
 #include <Windows.h>
+
+#include <wincrypt.h>
 
 namespace {
 bool is_loopback(const ::sockaddr* at, int size) {
@@ -78,6 +81,11 @@ constexpr bool asks_names = false;
 bool may_bind_datagrams(const void* address, int size, bool asks) noexcept {
   const auto* at = static_cast<const ::sockaddr*>(address);
   return is_loopback(at, size) || is_nobodys(at, size) || (asks && is_a_clients(at, size));
+}
+// Declared in fixtures.hpp.
+bool may_ask_for_a_chain(void* engine) noexcept {
+  // Windows' names for its own engines are small numbers, and null is the first.
+  return reinterpret_cast<std::uintptr_t>(engine) > 0xffff;
 }
 } // namespace vtr::iocp::testing
 
@@ -140,6 +148,18 @@ int WSAAPI checked_send_to(SOCKET socket, ::WSABUF* buffers, DWORD count, DWORD*
   static const auto real = winsock<decltype(&::WSASendTo)>("WSASendTo");
   return real(socket, buffers, count, sent, flags, to, size, overlapped, done);
 }
+
+// The machine's own engines may add an authority to the machine's list, so no test asks one.
+BOOL WINAPI checked_chain(::HCERTCHAINENGINE engine, ::PCCERT_CONTEXT cert, ::LPFILETIME at,
+                          ::HCERTSTORE beside, ::PCERT_CHAIN_PARA wanted, ::DWORD flags,
+                          ::LPVOID reserved, ::PCCERT_CHAIN_CONTEXT* out) {
+  if (!vtr::iocp::testing::may_ask_for_a_chain(engine))
+    vtr::panic("a test asked this machine's own engine for a certificate chain");
+  static const auto real =
+      reinterpret_cast<decltype(&::CertGetCertificateChain)>(reinterpret_cast<void*>(
+          ::GetProcAddress(::GetModuleHandleW(L"crypt32.dll"), "CertGetCertificateChain")));
+  return real(engine, cert, at, beside, wanted, flags, reserved, out);
+}
 } // namespace
 
 namespace vtr::iocp::testing {
@@ -166,4 +186,8 @@ decltype(&::bind) const vtr_import_bind = &checked_bind;
 decltype(&::listen) const vtr_import_listen = &checked_listen;
 extern decltype(&::WSASendTo) const vtr_import_send_to __asm__("__imp_WSASendTo");
 decltype(&::WSASendTo) const vtr_import_send_to = &checked_send_to;
+// Weak: web-client's tests/web_client_small_web_windows.cpp has an answer of its own.
+extern decltype(&::CertGetCertificateChain)
+    const vtr_import_chain __asm__("__imp_CertGetCertificateChain");
+[[gnu::weak]] decltype(&::CertGetCertificateChain) const vtr_import_chain = &checked_chain;
 }

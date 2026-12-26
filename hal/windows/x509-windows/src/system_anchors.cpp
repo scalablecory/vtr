@@ -2,8 +2,10 @@
 // vtr/x509/system_anchors.hpp and stores.hpp.
 #include "stores.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <new>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -102,7 +104,84 @@ bool has_no_hash(::DWORD why) noexcept {
          why == static_cast<::DWORD>(CRYPT_E_UNKNOWN_ALGO);
 }
 
+bytes der_of(::PCCERT_CONTEXT cert) noexcept {
+  return std::as_bytes(std::span(cert->pbCertEncoded, cert->cbCertEncoded));
+}
+
+// Whether a root of Windows' is an authority for servers here.
+bool is_anchor(::PCCERT_CONTEXT root, const distrusted& untrusted) {
+  return for_servers(root) && !trust_has_ended(root) && !untrusted.names(der_of(root));
+}
+
+::PCCERT_CONTEXT context_of(bytes der) noexcept {
+  return ::CertCreateCertificateContext(X509_ASN_ENCODING,
+                                        reinterpret_cast<const ::BYTE*>(der.data()),
+                                        static_cast<::DWORD>(der.size()));
+}
+
+// Seconds since 1970 as Windows counts. The years are those that a certificate can name.
+::FILETIME filetime_of(der::seconds now) noexcept {
+  constexpr der::seconds year_10000 = 253'402'300'800, from_1601_to_1970 = 11'644'473'600;
+  const auto at =
+      static_cast<std::uint64_t>(std::clamp<der::seconds>(now, 0, year_10000) + from_1601_to_1970) *
+      10'000'000;
+  return {static_cast<::DWORD>(at), static_cast<::DWORD>(at >> 32)};
+}
+
+// The certificate at the end of `found` when Windows has nothing at all against it.
+::PCCERT_CONTEXT faultless_end(const ::CERT_CHAIN_CONTEXT& found) noexcept {
+  if (found.TrustStatus.dwErrorStatus != CERT_TRUST_NO_ERROR || found.cChain != 1)
+    return nullptr;
+  const ::CERT_SIMPLE_CHAIN& chain = *found.rgpChain[0];
+  if (chain.TrustStatus.dwErrorStatus != CERT_TRUST_NO_ERROR || chain.cElement == 0)
+    return nullptr;
+  const ::CERT_CHAIN_ELEMENT& end = *chain.rgpElement[chain.cElement - 1];
+  if (end.TrustStatus.dwErrorStatus != CERT_TRUST_NO_ERROR ||
+      (end.TrustStatus.dwInfoStatus & CERT_TRUST_IS_SELF_SIGNED) == 0)
+    return nullptr;
+  return end.pCertContext;
+}
+
 } // namespace
+
+std::vector<std::byte> windows_trust::authority_for(std::span<const bytes> sent,
+                                                    der::seconds now) const noexcept {
+  if (sent.empty())
+    return {};
+  // What the server sent lies in a store of its own, in memory and for this call only.
+  const store beside(
+      ::CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr));
+  const ::PCCERT_CONTEXT own = context_of(sent[0]);
+  std::vector<std::byte> authority;
+  if (beside.get() != nullptr && own != nullptr) {
+    for (const bytes der : sent.subspan(1)) // one that Windows does not read is not there
+      (void)::CertAddEncodedCertificateToStore(
+          beside.get(), X509_ASN_ENCODING, reinterpret_cast<const ::BYTE*>(der.data()),
+          static_cast<::DWORD>(der.size()), CERT_STORE_ADD_ALWAYS, nullptr);
+    char for_servers_only[] = szOID_PKIX_KP_SERVER_AUTH;
+    char* uses[] = {for_servers_only};
+    ::CERT_CHAIN_PARA wanted{};
+    wanted.cbSize = sizeof wanted;
+    wanted.RequestedUsage = {USAGE_MATCH_TYPE_AND, {1, uses}};
+    ::FILETIME at = filetime_of(now);
+    // Both keep Windows from the network: this is on the thread of whoever connects.
+    constexpr ::DWORD only_here = CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL | CERT_CHAIN_DISABLE_AIA;
+    ::PCCERT_CHAIN_CONTEXT found = nullptr;
+    if (ask_.get(ask_.engine, own, &at, beside.get(), &wanted, only_here, nullptr, &found) != 0) {
+      const ::PCCERT_CONTEXT end = faultless_end(*found);
+      try {
+        if (end != nullptr && is_anchor(end, untrusted_))
+          authority.assign(der_of(end).begin(), der_of(end).end());
+      } catch (const std::bad_alloc&) {
+        authority.clear(); // no memory, no authority
+      }
+      ask_.free(found);
+    }
+  }
+  if (own != nullptr)
+    ::CertFreeCertificateContext(own);
+  return authority;
+}
 
 std::vector<std::byte> read_registry(::HKEY root, const wchar_t* key, const wchar_t* value) {
   std::vector<std::byte> bytes;
@@ -170,8 +249,8 @@ bool distrusted::names(bytes der) const noexcept {
 certificate_list anchors_of(::HCERTSTORE trusted, const distrusted& untrusted) {
   certificate_list found;
   for (walk each(trusted); each.next();) {
-    const auto der = std::as_bytes(std::span(each.at->pbCertEncoded, each.at->cbCertEncoded));
-    if (!for_servers(each.at) || trust_has_ended(each.at) || untrusted.names(der))
+    const bytes der = der_of(each.at);
+    if (!is_anchor(each.at, untrusted))
       continue;
     if (found.certificates().size() == max_pem_certificates)
       raise<out_of_space>(anchors_error::too_large);
@@ -193,12 +272,12 @@ certificate_list system_anchors() {
   if (untrusted.get() == nullptr)
     raise<io_failure>(anchors_error::distrusted_unreadable);
   // Where Windows keeps the list that it fetches from Microsoft (wincrypt.h).
-  auto refused = std::make_unique<const windows::distrusted>(
+  auto system = std::make_unique<const windows::windows_trust>(windows::distrusted(
       untrusted.get(),
       windows::read_registry(HKEY_LOCAL_MACHINE, CERT_AUTO_UPDATE_LOCAL_MACHINE_REGPATH,
-                             CERT_DISALLOWED_CERT_AUTO_UPDATE_ENCODED_CTL_VALUE_NAME));
-  certificate_list found = windows::anchors_of(trusted.get(), *refused);
-  found.keep(std::move(refused));
+                             CERT_DISALLOWED_CERT_AUTO_UPDATE_ENCODED_CTL_VALUE_NAME)));
+  certificate_list found = windows::anchors_of(trusted.get(), system->untrusted());
+  found.keep(std::move(system));
   return found;
 }
 

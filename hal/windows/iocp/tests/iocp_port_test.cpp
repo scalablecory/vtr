@@ -158,6 +158,19 @@ TEST_CASE("iocp tests: a datagram from a socket that nobody bound ends the test 
   CHECK_EQ(send_to_loopback(bound.socket()), 0);
 }
 
+TEST_CASE("iocp tests: asking the machine's own engine for a certificate chain ends the program") {
+  CHECK(!may_ask_for_a_chain(nullptr));
+  CHECK(!may_ask_for_a_chain(HCCE_LOCAL_MACHINE));
+  CHECK(!may_ask_for_a_chain(HCCE_SERIAL_LOCAL_MACHINE));
+  int own = 0;
+  CHECK(may_ask_for_a_chain(&own));
+  // Without a certificate, so that Windows would refuse the call should it get that far.
+  CHECK(vtr::testing::panics([] {
+    (void)::CertGetCertificateChain(nullptr, nullptr, nullptr, nullptr, nullptr, 0, nullptr,
+                                    nullptr);
+  }));
+}
+
 TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test program") {
   CHECK(vtr::testing::panics([] {
     port p;
