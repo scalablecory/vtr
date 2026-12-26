@@ -9,7 +9,8 @@ unlicensed (decision 0001).
 - The example `crypto_backup` says that it cannot read a directory; it said
   `std::bad_alloc`. It reads a file to its end, whatever size the system gives for it, and
   takes back the file that a full disk did not let it finish. A box opens in another
-  folder, too, and `backup.key` is not locked.
+  folder, too, and `backup.key` is not locked. On Linux the key's file is its user's alone
+  from the moment that it is there.
 - New, for programs (decision 0242): `box` locks content under a key and a name, with a
   nonce that it draws itself. `box::key`, `ed25519::key`, `ecdsa_p256_sha256::key` and
   `ecdsa_p384_sha384::key` are private keys that are never empty, and signers are made of

@@ -236,8 +236,9 @@ The headers are `<vtr/crypto/box.hpp>` and `<vtr/random/system.hpp>`; link
 Whoever reads `backup.key` can open everything, and without it nobody can.
 
 - Not beside the boxes, and not in the program: a file that only its user can read, or
-  what the system has for passwords. `save` above makes such a file on Linux, and refuses
-  where a disk knows no rights; on Windows, take a folder that is yours alone.
+  what the system has for passwords. On Linux `save` above gives the file these rights as
+  it makes it, not after, and refuses where a disk knows no rights. On Windows the file
+  has the rights of its folder: take one that is yours alone.
 - A second copy where a fire does not reach the first, on paper for example.
   `crypto::hex(key.view())` writes the key as text, and `crypto::from_hex<32>` reads it.
 - `from_bytes` throws for a file that was cut or never filled in. It cannot see that a key

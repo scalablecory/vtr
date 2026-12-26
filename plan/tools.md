@@ -2838,6 +2838,12 @@ Done:
   directory is `untested`, not `ok`.
   - [ ] Files that an example finds without being told their names (`crypto_backup`'s key
         and its box) and what a driver writes into a pipe (`parse_first`) are not tried.
+  - [ ] Next for it, by what its first batch's readers found by hand: output that cannot be
+        written (`/dev/full`, a limit on a file's size); the same command twice, and after a
+        failure; the program's own and derived files (`.part`, the key) emptied, cut or a
+        directory; a pipe that is empty, cut, without its last line end, or with one line of
+        5,000 characters; words too many, `1,5`, `10x`; `./x` and another folder. (From the
+        self-review of 12l's first programs, part 2, 2026-12-26.)
   - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`), `x509_first`,
         `x509_crypto_document` end with an uncaught exception for a directory, and
         `uring_disk` returns 0 after `failed: I/O failure`.

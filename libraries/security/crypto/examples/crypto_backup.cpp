@@ -2,6 +2,7 @@
 // letter.txt` makes letter.txt of it again. The first run makes the key, in backup.key.
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <print>
@@ -12,6 +13,10 @@
 #include <vector>
 #include <vtr/crypto/box.hpp>
 #include <vtr/random/system.hpp>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
 
 namespace crypto = vtr::crypto;
 using vtr::random::system_source;
@@ -33,18 +38,36 @@ std::vector<std::byte> load(const std::string& name) {
   return bytes;
 }
 
-// A new file, which only its user may read. (Windows has other rights: use a folder there.)
+// A file that was not there. On Linux it is its user's alone from the moment that it is there: with
+// rights that are taken away later, somebody could open it in between. On Windows it has the
+// rights of its folder.
+std::FILE* make(const std::string& name) {
+#ifdef _WIN32
+  return std::fopen(name.c_str(), "wbx");
+#else
+  const int made = ::open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  return made < 0 ? nullptr : ::fdopen(made, "wb");
+#endif
+}
+
+// A stick from a shop may know no rights, and then everybody has them all.
+bool others_can_read([[maybe_unused]] std::FILE* file) {
+#ifdef _WIN32
+  return false; // not looked at: see the folder
+#else
+  struct ::stat about{};
+  return ::fstat(::fileno(file), &about) != 0 || (about.st_mode & 0077) != 0;
+#endif
+}
+
 void save(const std::string& name, std::span<const std::byte> bytes) {
-  using std::filesystem::perms;
-  std::ofstream file(name, std::ios::binary | std::ios::noreplace);
-  if (!file)
+  std::FILE* const file = make(name);
+  if (file == nullptr)
     throw std::runtime_error("cannot make " + name + ": is it there already?");
-  std::error_code open_to_all; // a stick from a shop may know no rights
-  std::filesystem::permissions(name, perms::owner_read | perms::owner_write, open_to_all);
-  if (!open_to_all)
-    file.write(reinterpret_cast<const char*>(bytes.data()), std::ssize(bytes));
-  file.close();
-  if (!file || open_to_all) { // half a file would pass for a whole one, and be in the way
+  const bool open_to_all = others_can_read(file);
+  const bool written =
+      !open_to_all && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
+  if (std::fclose(file) != 0 || !written) { // half a file would pass for a whole one
     std::filesystem::remove(name);
     throw std::runtime_error("cannot write " + name +
                              (open_to_all ? ": others could read it here" : ": is the disk full?"));
