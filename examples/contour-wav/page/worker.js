@@ -2,9 +2,10 @@
 // starts this worker for each task, posts one message, and ends the worker to stop it:
 //
 //   in   { file }                                 a File or Blob, to find `rooms` for
-//        { file, save: { bass, treble, voice }, room }   to be saved: the knobs, from 0 to 1, and
-//                                                 "contour" or "boost", the ordinary one; and
-//                                                 `levelAt` that treble, if it is known
+//        { file, save: { bass, treble, movement, voice }, room }   to be saved: the knobs, two
+//                                                 from 0 to 1 and the last from -1; "contour"
+//                                                 or "boost", the ordinary one; and `levelAt`
+//                                                 that treble, if it is known
 //   out  { form: { rate, channels, seconds, bits } }   it is a file that can be read
 //        { done: 0 to 1 }                         now and then
 //        { rooms }                                unless it is to be saved: for `levelAt`
@@ -114,7 +115,7 @@ onmessage = async ({ data: { file, save, room } }) => {
     // Chromium keeps 500 MB of Blobs at most until it has looked at how much memory and disk there
     // is, which it may put off for long. It does so for a Blob made of a stream, and waits.
     await new Response(new Blob(["-"]).stream()).blob();
-    if (!step("save", save.bass, save.treble, VOICES[save.voice])) return;
+    if (!step("save", save.bass, save.treble, save.movement, VOICES[save.voice])) return;
     if (!keep()) {
       postMessage({ refused: module.ask("no_room") });
       return;

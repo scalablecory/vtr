@@ -1,5 +1,5 @@
 // How far a song is turned down to leave room for its boosts, by the place of the treble knob.
-// worker.js finds it at each of TREBLES, with the bass knob at its end; `levelAt` has it between
+// worker.js finds it at each of TREBLES, for all settings of the bass; `levelAt` has it between
 // them. The highest sample grows faster the higher the treble already is, so a straight line
 // between two places turns down enough. Where it does not, the player and the worker see it
 // (live.hpp, visitor.hpp).

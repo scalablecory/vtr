@@ -210,20 +210,51 @@ TEST_CASE("moving: 1000 Hz stays as loud as it was wherever the knob is") {
     for (const double bass : {0.1, 0.6, 1.0})
       for (const double place : {0.2, 0.9, 1.5}) {
         const auto [rest, reach] = circuit::travel_of({.bass = bass, .movement = 1});
-        const auto made = circuit::from_to(circuit::under_at(rest), circuit::under_at(place), rate);
+        const auto made = circuit::from_to(circuit::under_at(rest), circuit::under_at(place),
+                                           circuit::timing_of(rate));
         CHECK(std::fabs(vtr::filter_design::response_db({&made, 1}, rate, 1000)) < 1e-6);
         CHECK(reach <= circuit::most_movement && rest + reach <= circuit::deepest);
       }
   // The deepest place gives what the header says.
   const auto more = [](double bass, double hz) {
     const auto [rest, reach] = circuit::travel_of({.bass = bass, .movement = 1});
-    const auto made =
-        circuit::from_to(circuit::under_at(rest), circuit::under_at(rest + reach), 48000);
+    const auto made = circuit::from_to(circuit::under_at(rest), circuit::under_at(rest + reach),
+                                       circuit::timing_of(48000));
     return vtr::filter_design::response_db({&made, 1}, 48000, hz);
   };
   const auto near = [](double one, double two) { return std::fabs(one - two) < 0.06; };
   CHECK(near(more(0.6, 30), 8.2) && near(more(0.8, 30), 5.2) && near(more(1, 30), 2.5));
   CHECK(near(more(0.6, 50), 5.7) && near(more(0.8, 50), 3.1) && near(more(1, 50), 1.3));
+}
+TEST_CASE("moving: a program can draw the curve of the place where the knob is") {
+  constexpr double rate = 48000;
+  for (const double bass : {0.1, 0.6, 1.0})
+    for (const double hz : {25.0, 60.0}) {
+      // A held note, for which the knob stands at its deepest.
+      std::vector<float> note;
+      for (int i = 0; i < 2 * 48000; ++i)
+        note.push_back(static_cast<float>(0.05 * wave(hz, i / rate)));
+      const contour::moving how{.bass = bass, .treble = 0.4, .movement = 0.7};
+      audio::chain runs{audio::mono(rate), how};
+      runs.process(note);
+      const double place = runs.running<contour::moving>().place();
+      CHECK(place > std::max(bass, 0.2) + 0.1);
+      const auto still = contour::prepare(rate, {bass, 0.4});
+      const auto moved = contour::moved_to(place, bass, rate);
+      REQUIRE(still && moved);
+      const double drawn = vtr::filter_design::response_db(*still, rate, hz) +
+                           vtr::filter_design::response_db({&*moved, 1}, rate, hz);
+      CHECK(std::fabs(db(highest(std::span(note).last(9600)) / 0.05) - drawn) < 0.01);
+    }
+  // At rest, and for a place that the knob never gets to.
+  using vtr::filter_design::response_db;
+  CHECK_EQ(response_db(*contour::moved_to(0.8, 0.8, rate), rate, 30), 0.0);
+  CHECK(*contour::moved_to(0.1, 0.8, rate) == *contour::moved_to(0.8, 0.8, rate));
+  CHECK(*contour::moved_to(9, 0.8, rate) == *contour::moved_to(1.5, 0.8, rate));
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK(contour::moved_to(nan, 0.8, rate) == std::unexpected(contour::error::invalid_control));
+  CHECK(contour::moved_to(1, nan, rate) == std::unexpected(contour::error::invalid_control));
+  CHECK(contour::moved_to(1, 0.8, 8000) == std::unexpected(contour::error::invalid_rate));
 }
 TEST_CASE("moving: however the knob moves, the filter never grows: one measure always shrinks") {
   // The measure of what the filter remembers, y and its change v = (y - y before) * rate:
@@ -245,11 +276,12 @@ TEST_CASE("moving: however the knob moves, the filter never grows: one measure a
     };
     double worst = 0, bent = 0;
     const auto rest = circuit::under_at(0.2);
-    const auto first = circuit::from_to(rest, circuit::under_at(0.2), rate);
-    const auto last = circuit::from_to(rest, circuit::under_at(1.5), rate);
+    const auto at = circuit::timing_of(rate);
+    const auto first = circuit::from_to(rest, circuit::under_at(0.2), at);
+    const auto last = circuit::from_to(rest, circuit::under_at(1.5), at);
     const double along = std::hypot(last.a1 - first.a1, last.a2 - first.a2);
     for (int i = 0; i <= 2000; ++i) {
-      const auto made = circuit::from_to(rest, circuit::under_at(0.2 + 1.3 * i / 2000), rate);
+      const auto made = circuit::from_to(rest, circuit::under_at(0.2 + 1.3 * i / 2000), at);
       worst = std::max(worst, left(made.a1, made.a2));
       bent = std::max(bent, std::fabs((made.a1 - first.a1) * (last.a2 - first.a2) -
                                       (made.a2 - first.a2) * (last.a1 - first.a1)) /

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `chain::turned`: how far a band that is held back is down now, for a display.
+- `chain::running`: what runs for an effect, to read more of it than that.
 - `changing_sections::changing`: whether filters that were asked for are still on their way,
   for an effect that is made of more than sections. Usage guide unchanged: only the author
   of such an effect asks.

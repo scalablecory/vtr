@@ -52,9 +52,10 @@ VTR_WASM_EXPORT(rounds) double rounds() { return file_visitor::rounds; }
 // Instead of `measure_loudest`, with what it found.
 VTR_WASM_EXPORT(set_turned) void set_turned(double db) { visitor().set_turned(db); }
 // In two rounds. `with` is a `wav_app::voice`: 1 Contour, 2 the ordinary boost.
-VTR_WASM_EXPORT(save) int save(double bass, double treble, int with) {
+VTR_WASM_EXPORT(save) int save(double bass, double treble, double movement, int with) {
   result_file out;
-  return visitor().save({.bass = bass, .treble = treble}, out, static_cast<wav_app::voice>(with));
+  return visitor().save({.bass = bass, .treble = treble, .movement = movement}, out,
+                        static_cast<wav_app::voice>(with));
 }
 VTR_WASM_EXPORT(said) unsigned said(unsigned) { return shared.answer(visitor().said()); }
 // The sentence for a browser that takes no more of the result.

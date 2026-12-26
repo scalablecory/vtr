@@ -12,7 +12,7 @@ const line = (name, value) => lines.push(`${name}: ${value}`);
 const hash = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
   .map((byte) => byte.toString(16).padStart(2, "0")).join("");
 // What the worker says of a file, its messages in one object.
-const ask = (file, more = { save: { bass: 0.8, treble: 0, voice: "contour" } }) => new Promise((done, failed) => {
+const ask = (file, more = { save: { bass: 0.8, treble: 0, movement: 0, voice: "contour" } }) => new Promise((done, failed) => {
   const worker = new Worker("/worker.js", { type: "module" }), all = { dones: [] };
   worker.onerror = ({ message }) => failed(new Error(message));
   worker.onmessage = ({ data }) => {
@@ -26,7 +26,7 @@ const ask = (file, more = { save: { bass: 0.8, treble: 0, voice: "contour" } }) 
 });
 
 await part("same as the command", async () => {
-  for (const [format, rate, channels, frames, tidy, bass, treble] of [
+  for (const [format, rate, channels, frames, tidy, bass, treble, movement = 0] of [
     ["u8", 11025, 1, 5001, true, 0.8, 0],
     ["s16", 44100, 2, 44100, true, 0.8, 0],
     ["s16", 44100, 2, 44100, true, 1, 0],
@@ -39,11 +39,14 @@ await part("same as the command", async () => {
     ["f32", 44100, 2, 44100, true, 1, 0.5],
     ["f64", 10000, 6, 12000, false, 0.2, 1],
     ["s16", 32000, 32, 9000, true, 0.8, 0],
+    ["s16", 44100, 2, 44100, true, 0.8, 0, 1],
+    ["s24", 48000, 1, 30000, true, 0.8, 0, -1],
+    ["f32", 32000, 32, 9000, true, 0.5, 0.7, 0.4],
   ]) {
-    const file = new Blob([wav({ format, rate, channels, frames, tidy })]), knobs = { bass, treble };
+    const file = new Blob([wav({ format, rate, channels, frames, tidy })]), knobs = { bass, treble, movement };
     const same = async (one, other) => await hash(await one.arrayBuffer()) === await hash(await other.arrayBuffer());
     const { result, turned, form, refused, failed } = await ask(file, { save: { ...knobs, voice: "contour" } });
-    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, bass ${bass}, treble ${treble}`,
+    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, bass ${bass}, treble ${treble}, movement ${movement}`,
          result ? `input ${await hash(await file.arrayBuffer())}, bits ${form.bits}, turned ${turned}, result ${await hash(await result.arrayBuffer())}` : `${refused} ${failed}`);
     // As the page does it: first only the room, and to save it with the room that is known.
     const { rooms, result: nothing } = await ask(file, {});
@@ -68,8 +71,8 @@ await part("the level between the places", async () => {
   const { rooms: found } = await ask(file, {});
   let more = 0;
   for (const treble of [0.05, 0.12, 0.2, 0.3, 0.38, 0.45, 0.6, 0.7, 0.85, 0.95])
-    for (const voice of ["contour", "boost"]) {
-      const room = levelAt(found, treble), { turned } = await ask(file, { save: { bass: 1, treble, voice }, room });
+    for (const [voice, bass, movement] of [["contour", 0.8, -1], ["contour", 1, 1], ["boost", 1, 0]]) {
+      const room = levelAt(found, treble), { turned } = await ask(file, { save: { bass, treble, movement, voice }, room });
       more += turned !== room;
     }
   line("a treble between them that needs more", more);
@@ -80,7 +83,7 @@ await part("how far it is", async () => {
   const file = new Blob([wav({ format: "s16", rate: 44100, channels: 2, frames: 180 * 44100 })]);
   for (const [name, more] of Object.entries({
     "to find the room": {},
-    "to save": { save: { bass: 0.8, treble: 0, voice: "contour" }, room: -12 },
+    "to save": { save: { bass: 0.8, treble: 0, movement: 0, voice: "contour" }, room: -12 },
   })) {
     const { dones } = await ask(file, more);
     const grows = dones.every((done, i) => done <= 1 && (i === 0 || done >= dones[i - 1]));

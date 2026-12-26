@@ -30,7 +30,7 @@
 #include <vtr/contour/model.hpp>
 #include <vtr/filter_design/named.hpp>
 #include <vtr/fmath/fmath.hpp>
-#include <vtr/signal_envelope/follower.hpp>
+#include <vtr/signal_envelope/envelope.hpp>
 #include <vtr/signal_filter/section.hpp>
 
 namespace vtr::contour {
@@ -80,10 +80,18 @@ inline polynomial under_at(double place) noexcept {
   const double second = r7 * c5 * c1 * (rb + r1) + rb * c5 * r1 * c1;
   return {1 / second, (r7 * c5 + c1 * (rb + r1) + rb * c5) / second, 1};
 }
+// What `from_to` needs of a sample rate: half the time of a sample, and where 1000 Hz is, squared.
+struct timing {
+  double half, middle2;
+};
+inline timing timing_of(double rate) noexcept {
+  const double middle = radians(middle_hz, rate);
+  return {0.5 / rate, middle * middle};
+}
 // The filter that makes of the sound at one place that at another. 1000 Hz stays as loud.
 inline signal_filter::section_coefficients from_to(const polynomial& rest, const polynomial& now,
-                                                   double rate) noexcept {
-  const double half = 0.5 / rate, middle = radians(middle_hz, rate), middle2 = middle * middle;
+                                                   const timing& at) noexcept {
+  const auto [half, middle2] = at;
   const double rest0 = half * half * rest[0], now0 = half * half * now[0];
   const double under = 1 / (1 + half * now[1] + now0);
   if (rest == now) // to the last bit, so that no rounding adds up in it
@@ -140,6 +148,22 @@ inline audio::decibels room_for_any_movement(moving how) noexcept {
   return room(how);
 }
 
+// The curve while the knob is at `place` (`movement_filter::place`), for a program that draws it:
+// this filter comes to the three of `prepare` with the same bass. A place that the knob does not
+// get to is taken for the nearest one. Errors: as `prepare`.
+inline std::expected<signal_filter::section_coefficients, error> moved_to(double place, double bass,
+                                                                          double rate) noexcept {
+  if (!fmath::isfinite(rate) || rate < 10000 || rate > 192000)
+    return std::unexpected(error::invalid_rate);
+  if (place != place || bass != bass)
+    return std::unexpected(error::invalid_control);
+  namespace circuit = detail::circuit;
+  const double rest = circuit::travel_of(circuit::at_the_stops(moving{.bass = bass})).rest;
+  return circuit::from_to(circuit::under_at(rest),
+                          circuit::under_at(std::clamp(place, rest, circuit::deepest)),
+                          circuit::timing_of(rate));
+}
+
 // The filter that moves, alone: for a sound that then goes through the filters of `prepare` with
 // the same bass, as in a cascade of `audio-process`. `moving` has it inside. No call allocates,
 // throws or takes a lock, and the pieces that a sound comes in make no difference.
@@ -159,10 +183,22 @@ public:
     const auto deep = filter_design::low_pass(rate, {.hz = ear_below_hz});
     const double half = fmath::pi * (ear_middle_hz / rate);
     const double turn = fmath::sin(half) / fmath::cos(half);
-    if (!deep)
+    const auto up = signal_envelope::smoothing::prepare(rate, needle_rises),
+               down = signal_envelope::smoothing::prepare(rate, needle_falls);
+    if (!deep || !up || !down)
       return std::unexpected(error::unrepresentable);
     ear_ = *deep;
+    up_ = up->step();
+    down_ = down->step();
     turn_ = (turn - 1) / (turn + 1);
+    timing_ = detail::circuit::timing_of(rate);
+    const auto part = [&](double seconds) {
+      return -fmath::expm1(-static_cast<double>(step_frames_) / (rate * seconds));
+    };
+    parts_ = {.glide = part(glide),
+              .loudest = part(loudest_fades),
+              .before = part(before_fades),
+              .presence = part(presence)};
     set(how);
     wake();
     return {};
@@ -191,6 +227,8 @@ public:
   // slow with the smallest numbers. A filter that has come to rest stops.
   void settle() noexcept {
     double off = 0;
+    if (level_ < 1e-60)
+      level_ = 0;
     for (unsigned channel = 0; channel < channels_; ++channel) {
       auto& was = heard_[channel];
       for (double* each : {&was.deep.z1, &was.deep.z2, &was.turned.z1, &was.kept.y1, &was.kept.y2})
@@ -211,13 +249,19 @@ private:
   static constexpr double ear_below_hz = 120, ear_middle_hz = 45;
   // How often the knob is moved. From one time to the next the filter glides in each frame.
   static constexpr double steps_a_second = 8000;
-  // What the movement is made of, in seconds: how long the knob needs for a turn, and how fast
-  // the memory for the loudest and for the level just before fade.
-  static constexpr double glide = 0.005, loudest_fades = 2.5, before_fades = 0.05, presence = 0.025;
+  // What the movement is made of, in seconds: how fast the level of the bass goes up and down, how
+  // long the knob needs for a turn, and how fast the memory for the loudest and for the level just
+  // before fade.
+  static constexpr double needle_rises = 0.006, needle_falls = 0.04, glide = 0.005,
+                          loudest_fades = 2.5, before_fades = 0.05, presence = 0.025;
 
   struct memory {
     signal_filter::section_state deep, turned;
     signal_filter::section_history kept;
+  };
+  // The part of the way that each of them goes from one move to the next.
+  struct parts {
+    double glide = 1, loudest = 1, before = 1, presence = 1;
   };
 
   void set(const moving& how) noexcept {
@@ -232,12 +276,11 @@ private:
     deeper_ = {0, 0};
     from_ = rest_;
     under_ = detail::circuit::under_at(rest_);
-    filter_ = next_ = detail::circuit::from_to(under_, under_, rate_);
+    filter_ = next_ = detail::circuit::from_to(under_, under_, timing_);
     step_ = {0, 0, 0, 0, 0};
-    needle_ = signal_envelope::follower(rate_, needle_times);
     for (auto& each : heard_)
       each.deep = each.turned = {};
-    loudest_ = there_ = 0;
+    level_ = loudest_ = there_ = 0;
     before_db_ = -80;
     since_ = 1;
     left_ = step_frames_;
@@ -258,7 +301,7 @@ private:
     double most = 0;
     for (unsigned channel = 0; channel < channels_; ++channel)
       most = std::max(most, size(heard_[channel], frame[channel]));
-    needle_.follow(most);
+    level_ += (most >= level_ ? up_ : down_) * (most - level_);
     if (--left_ == 0) {
       left_ = step_frames_;
       move();
@@ -279,9 +322,6 @@ private:
       frame[channel] = out;
     }
   }
-  static double part(double frames, double rate, double seconds) noexcept {
-    return -fmath::expm1(-frames / (rate * seconds));
-  }
   static double decibels(double size) noexcept { return 8.685889638065036553 * fmath::log(size); }
   // From 0 to 1 while `seconds` go from `begin` on, without a corner at either end.
   static double course(double seconds, double begin, double lasts) noexcept {
@@ -290,29 +330,26 @@ private:
   }
   // Moves the knob to where it should be now, and lets the filter follow until the next time.
   void move() noexcept {
-    const double frames = step_frames_, level = needle_.level();
-    loudest_ = level > loudest_
-                   ? level
-                   : loudest_ + part(frames, rate_, loudest_fades) * (level - loudest_);
+    const double frames = step_frames_;
+    loudest_ = level_ > loudest_ ? level_ : loudest_ + parts_.loudest * (level_ - loudest_);
     // Bass below -62 dB moves the knob less, and from -74 dB down it is the noise of a quiet
     // place.
-    const double now_db = decibels(level + 1e-4), below = now_db - decibels(loudest_ + 0.003);
+    const double now_db = decibels(level_ + 1e-4), below = now_db - decibels(loudest_ + 0.003);
     since_ = std::min(1.0, since_ + frames / rate_);
     // A blow: 2 dB louder than just before, near the loudest of late, and not the same one.
     if (now_db - before_db_ > 2 && below > -14 && since_ > 0.15)
       since_ = 0;
-    before_db_ += part(frames, rate_, before_fades) * (now_db - before_db_);
-    there_ += part(frames, rate_, presence) * (std::clamp((below + 24) / 10, 0.0, 1.0) - there_);
+    before_db_ += parts_.before * (now_db - before_db_);
+    there_ += parts_.presence * (std::clamp((below + 24) / 10, 0.0, 1.0) - there_);
     const double how_far = rings_ ? course(since_, 0.03, 0.3) : 1 - course(since_, 0.05, 0.2);
-    const double turn = part(frames, rate_, glide), wanted = reach_ * there_ * how_far;
-    approach(deeper_[0], wanted, turn);
-    approach(deeper_[1], deeper_[0], turn);
+    approach(deeper_[0], reach_ * there_ * how_far, parts_.glide);
+    approach(deeper_[1], deeper_[0], parts_.glide);
     if (from_ != rest_) { // the bass knob itself was turned
-      approach(from_, rest_, turn);
+      approach(from_, rest_, parts_.glide);
       under_ = detail::circuit::under_at(from_);
     }
     filter_ = next_;
-    next_ = detail::circuit::from_to(under_, detail::circuit::under_at(place()), rate_);
+    next_ = detail::circuit::from_to(under_, detail::circuit::under_at(place()), timing_);
     const double each = 1 / frames;
     step_ = {(next_.b0 - filter_.b0) * each, (next_.b1 - filter_.b1) * each,
              (next_.b2 - filter_.b2) * each, (next_.a1 - filter_.a1) * each,
@@ -323,22 +360,23 @@ private:
     now = fmath::fabs(wanted - now) < 1e-9 ? wanted : now + part * (wanted - now);
   }
 
-  static constexpr signal_envelope::times needle_times{.rise_seconds = 0.006, .fall_seconds = 0.04};
-
   double rate_ = 48000;
   unsigned channels_ = 1;
   bool runs_ = false, rings_ = true;
   unsigned step_frames_ = 6, left_ = 6; // frames between two moves, and until the next one
   double rest_ = 0.2, reach_ = 0;
   double turn_ = 0; // of the filter that turns by a quarter
+  detail::circuit::timing timing_{};
+  parts parts_;
   signal_filter::section_coefficients ear_;
-  signal_envelope::follower needle_{48000, needle_times}; // how loud the bass is
-  double loudest_ = 0, before_db_ = -80;                  // of late, and just before
-  double since_ = 1;                                      // seconds since the last blow
-  double there_ = 0;                                      // 1 while there is bass
-  std::array<double, 2> deeper_{};                        // than `from_`; the second is heard
-  double from_ = 0.2;                                     // where it rests, on the way to `rest_`
-  detail::circuit::polynomial under_{};                   // of `from_`
+  double up_ = 1, down_ = 1;             // the part of the way for each sample, of
+  double level_ = 0;                     // how loud the bass is just now,
+  double loudest_ = 0, before_db_ = -80; // of late, and just before
+  double since_ = 1;                     // seconds since the last blow
+  double there_ = 0;                     // 1 while there is bass
+  std::array<double, 2> deeper_{};       // than `from_`; the second is heard
+  double from_ = 0.2;                    // where it rests, on the way to `rest_`
+  detail::circuit::polynomial under_{};  // of `from_`
   signal_filter::section_coefficients filter_, next_, step_{0, 0, 0, 0, 0};
   std::array<memory, Room> heard_{};
 };
@@ -380,6 +418,8 @@ public:
       (void)moves_.change(asked_);
     }
   }
+  // As that of `movement_filter`; from a chain, `sound.running<contour::moving>().place()`.
+  [[nodiscard]] double place() const noexcept { return moves_.place(); }
 
 private:
   moving asked_{};     // the last setting that was taken

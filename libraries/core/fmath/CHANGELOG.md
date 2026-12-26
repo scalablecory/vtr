@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `sqrt` is WebAssembly's instruction, too, with the same bits as before.
+  Usage guide unchanged: a program calls it as before.
 - `<vtr/fmath/statistics.hpp>` (decision 0253): `chi2_test`, `share_interval` and
   `compare_shares` give an answer or none, in place of formulas in the caller's program.
 - `<vtr/fmath/single.hpp>`: C's fifteen functions for `float`, in whole-number arithmetic,

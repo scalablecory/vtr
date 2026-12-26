@@ -2,18 +2,19 @@
 // looks at the file, `measure_loudest` finds how far it is turned down, and `save` writes the
 // result. They use app.hpp's `render`, so the result is that of the command with
 //
-//   bass = B, treble = T, gain_db = turned_db(), output = bits()
+//   bass = B, treble = T, movement = M, gain_db = turned_db(), output = bits()
 //
 // `save` takes the ordinary boost (ordinary.hpp) in place of Contour, too, as the player has it;
 // the command has no such thing.
 //
 // The level: a boost adds, and what then passes full scale would be cut off in a file of whole
 // numbers. So the sound is turned down by the fewest tenths of a decibel that make it fit with each
-// boost, with the bass knob at its end. That is one level for all settings of the bass, and what
-// the player plays at. It is found for each place of the treble by itself (level.js has the places,
-// and what is between them), so that nobody has a quieter song for a treble that is not turned up.
-// Should a setting need more, it gets more. Nothing is limited. A peak between two samples is not
-// looked for: it costs thirty times as much, and a file that has one is still whole.
+// boost, at the loudest settings of the bass knob and the movement. That is one level for all
+// settings of these two, and what the player plays at. It is found for each place of the treble
+// by itself (level.js has the places, and what is between them), so that nobody has a quieter song
+// for a treble that is not turned up. Should a setting need more, it gets more. Nothing is limited.
+// A peak between two samples is not looked for: it costs thirty times as much, and a file that has
+// one is still whole.
 //
 // `File` is how the bytes are had: `read(at, into)` fills all of `into` from the place `at` on
 // and says whether it could. No allocation; the memory is in the object, some 200 KB of it.
@@ -112,12 +113,21 @@ public:
   }
 
   // How often `measure_loudest` goes through the whole file.
-  static constexpr int rounds = 2;
+  static constexpr int rounds = 3;
   // Finds `turned_db` for all settings of this file with that treble. False as for `open`.
   bool measure_loudest(double treble = 0) noexcept {
     double peak = 0;
-    for (const voice with : {voice::contour, voice::boost}) {
-      const auto here = highest_with({.bass = 1, .treble = treble}, with);
+    // As it hits, the loudest is not the bass knob's end but the last place that still has the
+    // whole movement before it: there the blow is as deep, and what comes after it closes up
+    // further.
+    const struct {
+      voice with;
+      double bass, movement;
+    } loudest[rounds]{{voice::contour, vtr::contour::orange.bass, -1},
+                      {voice::contour, 1, 1},
+                      {voice::boost, 1, 0}};
+    for (const auto& [with, bass, movement] : loudest) {
+      const auto here = highest_with({.bass = bass, .treble = treble, .movement = movement}, with);
       if (!here)
         return false;
       peak = std::max(peak, *here);
@@ -231,7 +241,9 @@ private:
     auto made = prepare(form(), cfg, sections_);
     if (!made)
       return failed(made.error().code);
-    if (with == voice::boost) {
+    if (with == voice::contour) {
+      cfg.movement = how.movement;
+    } else {
       const auto shape = curve::of(form().sample_rate, how);
       VTR_ASSERT(shape); // `prepare` took them
       const ordinary boost = shape->plain();

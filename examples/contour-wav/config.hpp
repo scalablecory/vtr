@@ -69,6 +69,10 @@ inline std::expected<settings, error> parse(std::string_view text, std::span<ban
         return std::unexpected(error::config);
       flag = 1u << 25;
       cfg.room = value == "on";
+    } else if (key == "movement") {
+      if (!number(value, cfg.movement) || cfg.movement < -1 || cfg.movement > 1)
+        return std::unexpected(error::config);
+      flag = 1u << 26;
     } else if (key == "strength" || key == "bass" || key == "treble" || key == "gain_db") {
       double x = 0;
       if (!number(value, x))
