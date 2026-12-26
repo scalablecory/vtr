@@ -25,8 +25,8 @@ public:
   class read_awaiter {
   public:
     read_awaiter(machine_stream& on, lease into, io::cancel_token stop) noexcept
-        : stopped_(stop.requested()), kept_(stopped_ ? std::move(into) : lease{}),
-          wait_(on.tcp6_stream::read(std::move(into), stop)) {}
+        : stopped_(stop.requested()), kept_(std::move(into)),
+          wait_(on.tcp6_stream::read(stopped_ ? lease{} : std::move(kept_), stop)) {}
     bool await_ready() noexcept { return stopped_ || wait_.await_ready(); }
     bool await_suspend(std::coroutine_handle<> caller) noexcept {
       return wait_.await_suspend(caller);
