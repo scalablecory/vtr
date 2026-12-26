@@ -20,6 +20,7 @@ the runs below are what a test measured in the files.
 // band_first song.wav better.wav 73
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
 #include <vtr/wav/file.hpp>
@@ -31,6 +32,10 @@ using namespace vtr::audio::literals;
 int main(int argc, char** argv) {
   if (argc != 4) {
     std::puts("usage: band_first FROM.wav TO.wav 73 (the note, in Hz: 73 is a bass's low D)");
+    return 1;
+  }
+  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none)) {
+    std::printf("%s: %s\n", argv[2], describe(wav::file_error::same_file));
     return 1;
   }
   auto song = wav::load(argv[1]);
@@ -73,6 +78,8 @@ better.wav: 3.0 seconds
   73 Hz  -26.0 dB    -26.1 dB   bass
  330 Hz  -20.0 dB    -20.0 dB   guitar
  880 Hz  -20.0 dB    -20.0 dB   voice
+$ ./band_first song.wav ./song.wav 73
+./song.wav: this is the file that is being read: write to another one, and rename it then
 $ ./band_first song.wav better.wav D
 D Hz: the held band has a setting that is out of its range
 ```

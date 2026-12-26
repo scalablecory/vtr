@@ -81,6 +81,17 @@ def level(name, hz):
     return 20 * math.log10(2 * math.hypot(a, b) / count + 1e-9)
 
 
+def show_refused(line, kept):
+    """Shows a command line that has to fail and to leave the file `kept` as it was."""
+    with open(kept, 'rb') as f:
+        before = f.read()
+    if show(line) == 0:
+        sys.exit('it did not refuse: ' + line)
+    with open(kept, 'rb') as f:
+        if f.read() != before:
+            sys.exit('it changed %s: %s' % (kept, line))
+
+
 def show(line):
     """Shows a command line, runs it, shows what it says, and returns its exit status."""
     print('$', line, flush=True)

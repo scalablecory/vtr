@@ -73,6 +73,19 @@ class ExampleWav(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][2],
                              ew.shlex.join([command, 'x y']) + ' hello')
 
+    def test_a_refusal_fails_and_leaves_the_file(self):
+        for status, after, good in ((1, 'song', True), (0, 'song', False), (1, '', False)):
+            Path('a.wav').write_text('song', encoding='utf-8')
+
+            def program(_line, now=after, returns=status):
+                Path('a.wav').write_text(now, encoding='utf-8')
+                return returns
+            with mock.patch.object(ew, 'show', program):
+                if good:
+                    ew.show_refused('./x a.wav a.wav', 'a.wav')
+                else:
+                    self.assertRaises(SystemExit, ew.show_refused, './x a.wav a.wav', 'a.wav')
+
 
 if __name__ == '__main__':
     unittest.main()

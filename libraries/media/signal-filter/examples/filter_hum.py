@@ -5,7 +5,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
-from example_wav import folder, level, show, tone, write  # noqa: E402
+from example_wav import folder, level, show, show_refused, tone, write  # noqa: E402
 
 
 def talk(t):
@@ -26,7 +26,7 @@ with folder():
         before, after = level('talk.wav', hz), level('clean.wav', hz)
         after = '%6.1f dB' % after if after > -70 else 'below -70'
         print('%5d Hz %6.1f dB   %s  %s' % (hz, before, after, what))
-    show('./filter_hum talk.wav talk.wav 50')
+    show_refused('./filter_hum talk.wav ./talk.wav 50', 'talk.wav')
     show('./filter_hum talk.wav clean.wav fifty')
     show('./filter_hum tlak.wav clean.wav 50')
     pathlib.Path('half.wav').write_bytes(pathlib.Path('talk.wav').read_bytes()[:96044])

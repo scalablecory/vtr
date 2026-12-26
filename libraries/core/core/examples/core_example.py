@@ -3,11 +3,12 @@
 none."""
 import pathlib
 import struct
+import subprocess
 import sys
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
-from example_wav import folder, show  # noqa: E402
+from example_wav import COMMAND, folder, show  # noqa: E402
 
 
 def png(width, height):
@@ -26,3 +27,8 @@ with folder():
     pathlib.Path('half.png').write_bytes(png(4032, 3024)[:20])
     pathlib.Path('notes.txt').write_text('Milk, eggs, and a birthday present for Ada.\n')
     show('./core_example cat.png notes.txt half.png cta.png')
+    # For a script: 0 when each picture has its size, and not when one has none.
+    for name in ('cat.png', 'notes.txt', 'cta.png'):
+        status = subprocess.run(COMMAND + [name], stdout=subprocess.DEVNULL).returncode
+        if (status == 0) != (name == 'cat.png'):
+            sys.exit('%s: exit status %d' % (name, status))

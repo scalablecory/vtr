@@ -24,12 +24,12 @@ struct telling {
 using responder = mdns::responder<vtr::net::legacy::udp_socket, vtr::exec::executor, telling,
                                   vtr::alloc::default_pool, 1>;
 
-vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
-                             vtr::random::key secret, io::cancel_token stop) {
+vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, mdns::port);
   if (!socket || !machine.join_group(mdns::group)) {
     std::puts("this stack has a responder already, or is full");
-    co_return;
+    co_return 1;
   }
   vtr::paged_buffer_pool<> buffers{2048};
   const mdns::service web_page[] = {
@@ -38,9 +38,10 @@ vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop
                   {.seed = secret, .hostname = "coffee", .on_link = &vtr::net::interface_on_link});
   if (!names.set_services(web_page)) {
     std::puts("a text in web_page is not allowed, or too long");
-    co_return;
+    co_return 1;
   }
   co_await names.run(stop); // and your program beside it, in a vtr::exec::when_all
+  co_return 0;
 }
 
 int main() {
@@ -48,5 +49,6 @@ int main() {
       "tap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}},
       {.address = io::ipv4_address::from_octets(192, 0, 2, 2), .prefix_length = 24});
   io::cancel_source stop;
-  machine.run(machine_life(machine.net, machine.loop, tap_machine::secret(), stop.token()), stop);
+  return machine.run(machine_life(machine.net, machine.loop, tap_machine::secret(), stop.token()),
+                     stop);
 }

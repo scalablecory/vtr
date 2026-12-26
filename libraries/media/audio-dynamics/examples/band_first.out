@@ -10,5 +10,7 @@ better.wav: 3.0 seconds
   73 Hz  -26.0 dB    -26.1 dB   bass
  330 Hz  -20.0 dB    -20.0 dB   guitar
  880 Hz  -20.0 dB    -20.0 dB   voice
+$ ./band_first song.wav ./song.wav 73
+./song.wav: this is the file that is being read: write to another one, and rename it then
 $ ./band_first song.wav better.wav D
 D Hz: the held band has a setting that is out of its range

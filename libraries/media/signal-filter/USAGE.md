@@ -90,8 +90,8 @@ clean.wav: 3.0 seconds without the hum
   230 Hz  -20.0 dB    -20.0 dB  voice
   460 Hz  -22.5 dB    -22.5 dB  voice
  1840 Hz  -32.0 dB    -32.0 dB  voice
-$ ./filter_hum talk.wav talk.wav 50
-talk.wav: this is the file that is being read: write to another one, and rename it then
+$ ./filter_hum talk.wav ./talk.wav 50
+./talk.wav: this is the file that is being read: write to another one, and rename it then
 $ ./filter_hum talk.wav clean.wav fifty
 0 Hz: a setting of the filter is out of its range: is its frequency below half the sample rate?
 $ ./filter_hum tlak.wav clean.wav 50

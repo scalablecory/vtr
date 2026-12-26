@@ -26,8 +26,8 @@ struct telling_host : vtr::net::link_local_host_adapter {
 using agent = linklocal::agent<vtr::exec::executor, telling_host>;
 
 template <class Card>
-vtr::task<void> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
-                             vtr::random::key secret, io::cancel_token stop) {
+vtr::task<int> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
   telling_host host(machine);
   agent own_address(loop, host, {.seed = secret, .mac = machine.mac()});
 
@@ -39,6 +39,7 @@ vtr::task<void> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::ex
 
   co_await own_address.run(stop); // and your program beside it, in a vtr::exec::when_all
   machine.set_address_lost_hook(nullptr, nullptr);
+  co_return 0;
 }
 
 int main() {
@@ -46,7 +47,7 @@ int main() {
   tap_machine machine("tap0", mac);
   tell("this machine asks for", linklocal::first_candidate(mac));
   io::cancel_source stop;
-  machine.run(
+  return machine.run(
       machine_life(machine.net, machine.card, machine.loop, tap_machine::secret(), stop.token()),
       stop);
 }

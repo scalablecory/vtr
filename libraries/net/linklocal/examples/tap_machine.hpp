@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
-#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -39,16 +39,18 @@ public:
     return vtr::random::make_key(vtr::random::getrandom_source{});
   }
 
-  // Runs `program` to its end. Ctrl-C and `kill` cancel `stop`, on which it should end.
-  void run(vtr::task<void> program, vtr::io::cancel_source& stop) {
+  // Runs `program` to its end, and returns what it does: the exit status. Ctrl-C and `kill` cancel
+  // `stop`, on which it should end.
+  int run(vtr::task<int> program, vtr::io::cancel_source& stop) {
     for (const int signal : {SIGINT, SIGTERM})
       std::signal(signal, [](int) { pressed_ = 1; });
     vtr::io::cancel_source over;
     loop.spawn(vtr::net::receive_loop(net, card, buffers_, over.token()));
     loop.spawn(watch_keyboard(stop, over.token()));
-    vtr::exec::run(loop, std::move(program), ring_, net);
+    const int status = vtr::exec::run(loop, std::move(program), ring_, net);
     over.request_cancel();
     vtr::exec::drain(loop, ring_, net);
+    return status;
   }
 
 private:

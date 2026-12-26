@@ -1,6 +1,7 @@
 // Writes a sound file at another sample rate: resample_file song.wav new.wav 48000
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <span>
 #include <vtr/signal_resample/resampler.hpp>
 #include <vtr/wav/file.hpp>
@@ -15,6 +16,8 @@ int failed(const char* what, const char* why) {
 int main(int argc, char** argv) {
   if (argc != 4)
     return failed("usage", "resample_file FROM.wav TO.wav 48000");
+  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none))
+    return failed(argv[2], describe(wav::file_error::same_file));
   const auto song = wav::load(argv[1]);
   if (!song)
     return failed(argv[1], describe(song.error()));

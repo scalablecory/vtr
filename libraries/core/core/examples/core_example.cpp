@@ -15,12 +15,14 @@ std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
 }
 
 int main(int argc, char** argv) {
+  int failed = 0;
   for (const char* name : std::span(argv, argc).subspan(1)) {
     std::ifstream file(name, std::ios::binary);
     std::array<char, 24> start;
     file.read(start.data(), start.size());
     if (file.gcount() == 0) {
       std::printf("%s: nothing to read\n", name);
+      failed = 1;
       continue;
     }
     try {
@@ -29,6 +31,8 @@ int main(int argc, char** argv) {
       std::printf("%s: %u x %u\n", name, width, height);
     } catch (const vtr::malformed_data& e) {
       std::printf("%s: %s\n", name, e.what());
+      failed = 1;
     }
   }
+  return failed;
 }

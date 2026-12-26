@@ -23,6 +23,7 @@ recognizer.
 // Writes a sound file at another sample rate: resample_file song.wav new.wav 48000
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <span>
 #include <vtr/signal_resample/resampler.hpp>
 #include <vtr/wav/file.hpp>
@@ -37,6 +38,8 @@ int failed(const char* what, const char* why) {
 int main(int argc, char** argv) {
   if (argc != 4)
     return failed("usage", "resample_file FROM.wav TO.wav 48000");
+  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none))
+    return failed(argv[2], describe(wav::file_error::same_file));
   const auto song = wav::load(argv[1]);
   if (!song)
     return failed(argv[1], describe(song.error()));
@@ -79,6 +82,8 @@ speech.wav: 32000 frames for 88200, and still 2.00 seconds
  5000 Hz   -14.0 dB   -14.0 dB   -14.0 dB
 13000 Hz   -20.0 dB   -20.0 dB  no room for it
  3000 Hz  below -80  below -80  below -80
+$ ./resample_file song.wav ./song.wav 48000
+./song.wav: this is the file that is being read: write to another one, and rename it then
 $ ./resample_file song.wav new.wav 48
 48: one sample rate is more than 256 times the other
 $ ./resample_file sogn.wav new.wav 48000

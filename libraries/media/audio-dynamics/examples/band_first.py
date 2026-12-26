@@ -5,7 +5,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
-from example_wav import folder, level, show, tone, write  # noqa: E402
+from example_wav import folder, level, show, show_refused, tone, write  # noqa: E402
 
 
 def song(bass):
@@ -25,4 +25,5 @@ with folder():
         for hz, what in ((73, 'bass'), (330, 'guitar'), (880, 'voice')):
             print('%4d Hz %6.1f dB   %6.1f dB   %s' % (hz, level(name, hz),
                                                        level('better.wav', hz), what))
+    show_refused('./band_first song.wav ./song.wav 73', 'song.wav')
     show('./band_first song.wav better.wav D')

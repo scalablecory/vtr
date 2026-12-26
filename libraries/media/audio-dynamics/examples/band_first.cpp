@@ -2,6 +2,7 @@
 // band_first song.wav better.wav 73
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
 #include <vtr/wav/file.hpp>
@@ -13,6 +14,10 @@ using namespace vtr::audio::literals;
 int main(int argc, char** argv) {
   if (argc != 4) {
     std::puts("usage: band_first FROM.wav TO.wav 73 (the note, in Hz: 73 is a bass's low D)");
+    return 1;
+  }
+  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none)) {
+    std::printf("%s: %s\n", argv[2], describe(wav::file_error::same_file));
     return 1;
   }
   auto song = wav::load(argv[1]);

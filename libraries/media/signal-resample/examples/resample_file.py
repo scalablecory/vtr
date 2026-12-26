@@ -5,7 +5,7 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
-from example_wav import folder, level, show, tone, write  # noqa: E402
+from example_wav import folder, level, show, show_refused, tone, write  # noqa: E402
 
 
 def song(t):
@@ -32,6 +32,7 @@ with folder():
     # Where 13000 Hz would come out, if samples were left out and nothing else done.
     print(' 3000 Hz  %s  %s  %s' % tuple(shown(name, 3000) for name in (
         'song.wav', 'card.wav', 'speech.wav')))
+    show_refused('./resample_file song.wav ./song.wav 48000', 'song.wav')
     show('./resample_file song.wav new.wav 48')
     show('./resample_file sogn.wav new.wav 48000')
     write('loud.wav', 44100, 0.1, lambda t: (9 * tone(t, 440),))  # distorted: up to full scale

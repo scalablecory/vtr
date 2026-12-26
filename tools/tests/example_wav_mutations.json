@@ -6,5 +6,7 @@
  {"file": "tools/usage/example_wav.py", "from": "    start = rate // 2", "to": "    start = 0", "why": "a filter that settles counts as one that leaves the hum", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
  {"file": "tools/usage/example_wav.py", "from": "samples[start + n] * (1 - math.cos(2 * math.pi * n / count))", "to": "samples[start + n]", "why": "a loud pitch hides a soft one beside it", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
  {"file": "tools/usage/example_wav.py", "from": ".removesuffix('.exe')", "to": "", "why": "a Windows program is not found", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
- {"file": "tools/usage/example_wav.py", "from": "    return p.returncode", "to": "    return 0", "why": "a command that failed counts as done", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"}
+ {"file": "tools/usage/example_wav.py", "from": "    return p.returncode", "to": "    return 0", "why": "a command that failed counts as done", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "    if show(line) == 0:", "to": "    if show(line) == 99:", "why": "a program that did not refuse passes", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"},
+ {"file": "tools/usage/example_wav.py", "from": "        if f.read() != before:", "to": "        if False:", "why": "a recording that was destroyed passes", "cmd": "python3 -m unittest -q -f tools/tests/test_example_wav.py"}
 ]
