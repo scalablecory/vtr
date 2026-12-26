@@ -286,7 +286,14 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
-  spec at once: a moved line makes its entry stale.
+  spec right after the edit, before its commit: a moved line makes its entry stale.
+- Run an end-to-end test the brief names (`hello_web_qemu`, a twin) at the first build of
+  the code it covers, not only after the gates: a boot takes 25 s, and a defect it finds
+  after an hour of gates costs the hour.
+- A function name a trace or error page prints is program output: renaming one (a
+  function made a template) greps the tests and scripts that match it first.
+- A per-slot or per-connection count gets a case where a slot is reused by a later
+  connection.
 - After the first fix commit, and again after each commit that changes what a component
   accepts or sends, run every changed component's full test list on both compilers, not
   only the cases you touched: budgets (frames, footprint) and other cases fail on the

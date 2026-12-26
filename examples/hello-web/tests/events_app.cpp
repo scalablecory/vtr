@@ -20,7 +20,9 @@
 // AAAA and A and connects over IPv6, or over IPv4 when IPv6 refuses
 // (hello_web_events6_linux, hello_web_events6_qemu). Built with HELLO_EVENTS_H2
 // (hello_web_events_h2) it passes web::h2 and no web::h3: port 80 announces HTTP/2 by
-// Alt-Svc and the HTTPS port nothing (hello_web_events_h2_twin). Built with
+// Alt-Svc and the HTTPS port nothing (hello_web_events_h2_twin). Built with HELLO_EVENTS_H3
+// (hello_web_events_h3, simulated host only) it passes web::h3 and no web::ipv6: HTTP/3 on
+// an IPv4-only UDP socket, whose peers' addresses are IPv4 (hello_web_events_h3_twin). Built with
 // HELLO_EVENTS_UNCOVERED (hello_web_events_uncovered, Linux only) it passes
 // web::mdns("uncovered"), a name the credentials' leaf does not cover, and the host panics
 // at start (hello_web_uncovered_linux). It passes web::connection_limit, which the HTTPS
@@ -41,6 +43,9 @@
 #endif
 #ifdef HELLO_EVENTS_H2
 #include <vtr/web/h2.hpp>
+#endif
+#ifdef HELLO_EVENTS_H3
+#include <vtr/web/h3.hpp>
 #endif
 #ifdef HELLO_EVENTS_UNCOVERED
 #include <vtr/web/mdns.hpp>
@@ -122,6 +127,9 @@ int vtr::platform::app_main() noexcept {
                        web::event_log{}, live, web::ipv6{}, limit);
 #elif defined(HELLO_EVENTS_H2)
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h2{},
+                       web::event_log{}, live, limit);
+#elif defined(HELLO_EVENTS_H3)
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h3{},
                        web::event_log{}, live, limit);
 #elif defined(HELLO_EVENTS_UNCOVERED)
   // A name the leaf (vtr.local alone) does not cover: the host panics at start.

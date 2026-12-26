@@ -205,6 +205,10 @@ class router {
   // or, in a table with a json_limit, that route's limit (detail::no_body_limit for a route
   // without one; 0 when none was chosen).
   using wanted_body = std::conditional_t<table::body_limits, std::size_t, bool>;
+  // Whether a state object is the host's cause_source (cause.hpp): the call then gives
+  // pull_body, which runs when awaited, after the host's setting has ended, the cause the
+  // source held at the call.
+  static constexpr bool keeps_cause = (std::same_as<State, cause_source> || ...);
 
   // The statuses the router answers with a prepared head (detail/heads.hpp): its own
   // refusals (413 and 415 with a body route), its predicates' failure statuses, and those
@@ -268,7 +272,10 @@ public:
           return pulled_response{};
         }
       }
-      return pulled_response(pull_body(rq, rs));
+      if constexpr (keeps_cause)
+        return pulled_response(pull_body(rq, rs, std::get<cause_source&>(states_).current));
+      else
+        return pulled_response(pull_body(rq, rs));
     } else if constexpr (table::coroutines || event_routes) {
       // (An events table is awaited, as http's mixed kind needs; ready when not coroutine.)
       awaited_response out;
@@ -413,10 +420,15 @@ private:
   // (the same route: matching reads only the head), else answered by that first dispatch.
   // A body that fails is the server's to answer (408, 413, 400; nothing for a peer gone),
   // one the arena cannot hold, or one over the route's json_limit, the router's 413.
-  vtr::task<void> pull_body(const http::request& rq, http::response& rs) {
+  // With the host's cause_source (keeps_cause) the call passes `why`, the cause the source
+  // held then (the pack is empty otherwise, so the frame holds none), and each dispatch here
+  // binds it.
+  template <std::same_as<cause>... Why>
+  vtr::task<void> pull_body(const http::request& rq, http::response& rs, Why... why) {
+    static_assert(sizeof...(Why) == (keeps_cause ? 1 : 0));
     pending out;
     wanted_body wanted{};
-    dispatch(rq, rs, out, &wanted);
+    dispatch_caused(rq, rs, out, &wanted, why...);
     http::request whole = rq; // the same head, arena and stop, with the body pulled
     if (wanted) {
       pulled got; // one await per instantiation: a table without a limit passes none
@@ -425,12 +437,29 @@ private:
       else
         got = co_await read_whole(rq, whole.body);
       if (got == pulled::whole)
-        dispatch(whole, rs, out, nullptr);
+        dispatch_caused(whole, rs, out, nullptr, why...);
       else if (got == pulled::too_large)
         refuse(rq, rs, 413);
     }
     if constexpr (table::coroutines)
       co_await out;
+  }
+  // pull_body's dispatch: with `why`, the cause_source holds it for the call that binds the
+  // handler's parameters, and none after it, a throw included.
+  template <class Out, std::same_as<cause>... Why>
+  void dispatch_caused(const http::request& rq, http::response& rs, Out& out, wanted_body* wanted,
+                       Why... why) {
+    if constexpr (sizeof...(Why) != 0) {
+      struct held_cause {
+        cause_source& source;
+        ~held_cause() { source.current = {}; }
+      };
+      held_cause held{std::get<cause_source&>(states_)};
+      ((held.source.current = why), ...);
+      dispatch(rq, rs, out, wanted);
+    } else {
+      dispatch(rq, rs, out, wanted);
+    }
   }
 
   // How read_whole ended: the body in the arena, too large for it, or failed (the server

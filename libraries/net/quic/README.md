@@ -70,7 +70,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   connection ID, Version Negotiation, Retry, stateless resets, and the records
   (`closed_connection`) that answer for closed connections whose slots went to others.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
-  endpoint over an `io::datagram_socket` and an `io::timer_service`.
+  endpoint over an `io::datagram_socket` and an `io::timer_service`; a server handler with
+  `sent(connection&)` is told after each turn's packets went to the socket.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
   handshake double with the same message flow and levels that can misbehave on request,
   and two scripted sessions.

@@ -6,6 +6,12 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Changed: `zoned_sink::paint` copies a frame's parts to the screen after drawing them
+  all, rows that follow one another joined into one rectangle (`zoned_stats::copies`),
+  where each part was copied as it was drawn: a screen read during a frame saw the new
+  status bar's count over the last frame's zone rows.
+- Usage guide unchanged: `paint`'s use and the guide's examples are the same; only when the
+  screen receives a frame's parts changed.
 - The first version: a surface of 0x00RRGGBB pixels with a clip, fills, anti-aliased
   rounded rectangles, rings, arcs and strokes (a check, a cross), blending in linear
   light, text in text-grid's vtr-8x16 font, and presenting a rectangle to any GOP pixel

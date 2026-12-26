@@ -15,6 +15,8 @@ server_connection<Stream, Timers, Handler, Storage>::server_connection(
     : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
       cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), ctx_(memory) {
   pcfg_.side = role::server;
+  if constexpr (tells_streams)
+    written_.memory = &memory;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -62,15 +64,36 @@ void server_connection<Stream, Timers, Handler, Storage>::stream_done(std::uint3
     return;
   }
   written_streams& held = written_;
-  if (held.count == held.ids.size())
-    told_written(); // no room: these are told a flush early
+  if (!held.make_room()) { // the memory refused: this one is told a flush early
+    h_->response_written(id);
+    return;
+  }
   held.ids[held.count++] = id;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::written_streams::make_room() noexcept {
+  if (count < room)
+    return true;
+  const std::uint32_t grown = room == 0 ? 8 : room * 2;
+  constexpr std::size_t align = alignof(std::uint32_t);
+  void* at = memory->take(memory->ctx, grown * sizeof(std::uint32_t), align);
+  if (at == nullptr)
+    return false;
+  auto* table = static_cast<std::uint32_t*>(at);
+  for (std::uint32_t i = 0; i < count; ++i)
+    table[i] = ids[i];
+  if (ids != nullptr)
+    memory->give(memory->ctx, ids, room * sizeof(std::uint32_t), align);
+  ids = table;
+  room = grown;
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::told_written() noexcept {
   written_streams& held = written_;
-  for (std::uint8_t i = 0; i < held.count; ++i)
+  for (std::uint32_t i = 0; i < held.count; ++i)
     h_->response_written(held.ids[i]);
   held.count = 0;
 }

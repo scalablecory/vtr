@@ -71,6 +71,16 @@ bool connection::stream_sendable(const detail::stream_slot& s) const noexcept {
   return ready && s.tx.end > s.tx.next && s.tx.next < s.tx_limit && credit > 0;
 }
 
+bool connection::send_ended(stream_id id) const noexcept {
+  const auto* s = find_stream(id);
+  if (!s)
+    return true;
+  using detail::send_state;
+  const send_state st = s->tx_state;
+  return st == send_state::data_sent || st == send_state::data_recvd ||
+         st == send_state::reset_sent || st == send_state::reset_recvd;
+}
+
 bool connection::has_eliciting(level l) const noexcept {
   const auto& s = spaces_[lvl(l)];
   if (s.probe || s.ctx.has_lost() || s.ctx.next < s.ctx.end)

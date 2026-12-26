@@ -128,7 +128,10 @@ public:
   // sees its closed event: a closed slot is not run again, and without that run a silent
   // peer's state would outlive its connection. A datagram never closes a server's
   // connection at once (a stateless reset drains it). The connections accepted advertise
-  // the pool's buffer size as their receive limit (endpoint::limit_receive).
+  // the pool's buffer size as their receive limit (endpoint::limit_receive). A handler with
+  // `sent(connection&) noexcept` is told after each turn's send loop, once what that turn
+  // packed has been handed to the socket (what connection::send_ended then says of a
+  // stream was sent); one without it pays nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop) {
     ep.limit_receive(pool_->buffer_size());
@@ -154,6 +157,8 @@ public:
             }
           }
           co_await send_all(*c, backoff, stop);
+          if constexpr (requires { handler.sent(*c); })
+            handler.sent(*c);
         }
         const time::instant t = c->next_timeout();
         at = t < at ? t : at;

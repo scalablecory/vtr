@@ -187,7 +187,24 @@ void zoned_sink::select_rows(std::size_t zone, std::array<std::int16_t, zone_lin
 }
 
 void zoned_sink::present(const rect& area) noexcept {
-  stats_.pixels_presented += canvas::present(canvas_, area, screen_);
+  if (pending_used_ != 0) {
+    rect& last = pending_[pending_used_ - 1u];
+    if (last.left == area.left && last.width == area.width && last.bottom() == area.top) {
+      last.height += area.height;
+      return;
+    }
+  }
+  if (pending_used_ == pending_.size())
+    flush_presents();
+  pending_[pending_used_++] = area;
+}
+
+void zoned_sink::flush_presents() noexcept {
+  for (std::uint8_t i = 0; i < pending_used_; ++i) {
+    stats_.pixels_presented += canvas::present(canvas_, pending_[i], screen_);
+    ++stats_.copies;
+  }
+  pending_used_ = 0;
 }
 
 void zoned_sink::draw_frame() noexcept {
@@ -618,6 +635,7 @@ bool zoned_sink::paint(time::instant now) noexcept {
     bars_shown_ = draw_waterfall(now);
   for (std::size_t z = 0; z < config_.zones.size(); ++z)
     draw_zone(z, now);
+  flush_presents(); // the frame drawn whole: its parts reach the screen together
   changed_ = false;
   const bool drew = stats_.pixels_presented != pixels_before || stats_.rows_drawn != rows_before;
   ++(drew ? stats_.frames : stats_.still);

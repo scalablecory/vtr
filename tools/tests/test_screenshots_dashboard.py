@@ -294,6 +294,46 @@ class DashboardTest(unittest.TestCase):
         self.assertTrue(80 <= ended[1] <= 120 and ended[0] < 40 and ended[2] < 40, ended)
         self.assertEqual(quiet, [32, 32, 32, 255])
 
+    def operations(self, lines, until, expression):
+        """EXPRESSION evaluated on the dashboard once /log has sent LINES and the zones' text
+        holds UNTIL."""
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({operations: [0, 1, 2].map(z => document.getElementById("
+                                "'z' + z).textContent).join().includes('%s')})" % until, 10)
+                return page.evaluate(expression)
+
+    def test_a_live_bar_takes_a_sub_row_no_bar_holds_at_its_start_ended_ones_included(self):
+        # A lookup of 1 ms, drawn 6 px wide (about 50 ms), then one 9 ms after its end: on
+        # the ended one's row they would overlap. A third, a second later, finds both rows
+        # free again and takes the first.
+        rows = self.operations(('info +3.000 I dns  > #1 lookup a.test',
+                                'info +3.001 I dns  < #1 (1 ms) 192.168.100.1',
+                                'info +3.010 I dns  > #2 lookup b.test',
+                                'info +4.010 I dns  > #3 lookup c.test'),
+                               'c.test', 'bars[2].map(b => b.row)')
+        self.assertEqual(rows, [0, 1, 0])
+
+    def test_bars_keep_their_place_when_the_times_go_from_uptime_to_utc(self):
+        # A lookup started at uptime 3 s ends at 10:20:30.50 UTC (NTP synchronized between):
+        # its bar is as long as the time the page saw pass, not ten hours, and a lookup
+        # started at UTC after it lies after its start; one live across the change counts
+        # its time in its zone row from where it began, not from midnight.
+        span, later, live = self.operations(
+            ('info +3.000 I dns  > #1 lookup a.test',
+             'info +3.100 I dns  > #3 lookup c.test',
+             'info 10:20:30.50 I dns  < #1 (40 ms) 192.168.100.1',
+             'info 10:20:30.60 I dns  > #2 lookup b.test'),
+            'b.test', '[bars[2][0].e - bars[2][0].s, bars[2][2].s - bars[2][0].s, '
+            'wfNow() - ops[3].s]')
+        self.assertTrue(0 <= span < 5, span)
+        self.assertTrue(0 < later < 5, later)
+        self.assertTrue(0 < live < 5, live)
+
     def shoot(self, image, timeout, at_rest=None):
         """What shoot_dashboard makes of IMAGE. AT_REST, (log lines, log class): the page
         never fills, and its time runs out once it is at rest so."""

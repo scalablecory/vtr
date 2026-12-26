@@ -54,8 +54,9 @@
 // then). With `stream_started(std::uint32_t stream) noexcept` it is told the id of the
 // stream each call (or task) serves, just before it starts. An event log ends a request
 // when its response is written (web_host's delivery.hpp); a handler without them pays
-// nothing. Up to eight streams are held for one flush; past that they are told a flush
-// early.
+// nothing. The streams held for one flush are a table from the connection's memory, as many
+// as end before it; only a stream that finds the table full and the memory refusing to grow
+// it is told a flush early.
 //
 // A handler may throw anything (decision 0096 item 19: the per-stream boundary). The
 // throw is caught where the handler is called or awaited, counted (handler_failures), and
@@ -672,11 +673,23 @@ private:
   void wake() noexcept;
 
   // The streams whose slot ended while out_ held unflushed bytes, told after the flush
-  // (tells_streams; stream_done, told_written). Past `ids`' room those held are told at
-  // once, a flush early.
+  // (tells_streams; stream_done, told_written). `ids` is taken from the connection's memory
+  // when the first is held and doubled as more are (no limit but memory); kept for the next
+  // flush and given back with the connection. When the memory refuses a larger table, a
+  // stream that finds no room is told at once, a flush early; those held wait for the flush.
   struct written_streams {
-    std::array<std::uint32_t, 8> ids{};
-    std::uint8_t count = 0;
+    alloc::arena_memory* memory = nullptr; // the connection's
+    std::uint32_t* ids = nullptr;          // `room` ids, `count` of them held
+    std::uint32_t count = 0, room = 0;
+    written_streams() noexcept = default;
+    written_streams(const written_streams&) = delete;
+    written_streams& operator=(const written_streams&) = delete;
+    ~written_streams() {
+      if (ids != nullptr)
+        memory->give(memory->ctx, ids, room * sizeof(std::uint32_t), alignof(std::uint32_t));
+    }
+    // Room for one more id: false when the memory refused a larger table.
+    [[nodiscard]] bool make_room() noexcept;
   };
   struct not_telling {};
   [[no_unique_address]] std::conditional_t<tells_streams, written_streams, not_telling> written_{};

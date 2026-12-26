@@ -321,9 +321,15 @@ public:
       op.template failed<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     }
   }
-  // The same through a seam that holds the token's parts (dns_hook: reports.hpp).
+  // The same through a seam that holds the token's parts (dns_hook: reports.hpp, a fetcher's
+  // resolver), the child of the fetch that started last (fetch_started). Only a get asks the
+  // fetcher's resolver, and its connector asks every lookup before the get first suspends
+  // (dns::connector, both families; the host's resolvers report before they await), so that
+  // fetch is the one asking.
   [[nodiscard]] operation_parts lookup_parts(const char* name, std::uint16_t type) noexcept {
-    return parts_of(lookup_started(name, type));
+    const log::op_id parent{last_fetch_};
+    return parts_of(
+        lg_.template start<log::cat::dns, "{type} {name}">(parent, type_text(type), name));
   }
   void answered_parts(const operation_parts& parts, const char* name, std::uint16_t type,
                       const dns::result& answer) noexcept {
@@ -361,6 +367,7 @@ public:
       parts =
           lg_.template start<log::cat::http, "GET {host}:{port}{target}">(cause, name, port, target)
               .release();
+    last_fetch_ = parts.id; // 0 when the fetch is not logged: its lookups are then no child
     return Trace{.id = parts.id, .parent = parts.parent, .started_ns = parts.started.ns};
   }
   template <class Trace>
@@ -500,11 +507,15 @@ public:
       return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer.v4());
     return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer);
   }
-  // An HTTP/3 connection's handshake (h3_handshakes.hpp), ended as a TLS one is.
-  [[nodiscard]] handshake_op quic_handshake_started(const io::ipv6_address& peer) noexcept {
+  // An HTTP/3 connection's handshake (h3_handshakes.hpp), under its connection's operation
+  // when it has one, ended as a TLS one is.
+  [[nodiscard]] handshake_op
+  quic_handshake_started(const io::ipv6_address& peer,
+                         const connection_watch* conn = nullptr) noexcept {
+    const log::op_id parent{conn != nullptr ? conn->op.id : 0};
     if (peer.is_v4_mapped())
-      return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer.v4());
-    return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer);
+      return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(parent, peer.v4());
+    return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(parent, peer);
   }
 
   // A server connection is an operation in category net (delivery.hpp; its requests, its
@@ -521,6 +532,18 @@ public:
       op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer);
     conn.op = parts_of(std::move(op));
     conn.secure = secure;
+  }
+  // An HTTP/3 connection (h3_handshakes.hpp), from its first Initial to its close: as a TCP
+  // one, "QUIC client 10.0.0.4", ended by connection_ended. `conn` is its slot's, which
+  // follows the slot's connections in turn: its count starts again.
+  void quic_connection_started(connection_watch& conn, const io::ipv6_address& peer) noexcept {
+    conn.requests = 0;
+    log::operation<logger_type, log::level::info, log::cat::net> op;
+    if (peer.is_v4_mapped())
+      op = lg_.template start<log::cat::net, "QUIC client {peer}">(peer.v4());
+    else
+      op = lg_.template start<log::cat::net, "QUIC client {peer}">(peer);
+    conn.op = parts_of(std::move(op));
   }
   void connection_ended(connection_watch& conn) noexcept {
     deliveries_.closed(conn);
@@ -910,6 +933,9 @@ private:
   time::instant synced_at_{};         // when it was made; likewise
   std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
   web_host::deliveries<host_events> deliveries_{*this}; // request ends held for delivery
+  // The operation of the fetch that started last, the parent of the fetcher's lookups
+  // (lookup_parts); set by fetch_started.
+  std::uint32_t last_fetch_ = 0;
 };
 
 } // namespace vtr::web_host

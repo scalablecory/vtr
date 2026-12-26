@@ -34,7 +34,7 @@ PAGES = {
               'exception: order_failed\nwhat: the order could not ship\n'
               'thrown from: fail(...) at hello.cpp:4\n' + IMAGE +
               '  #3 * 0x4 fail(...), which begins at hello.cpp:3 (awaited)\n'
-              '  #4 0x5 vtr::web::router&lt;...&gt;::pull_body(...) (awaited)\n'
+              '  #4 0x5 vtr::web::router&lt;...&gt;::pull_body&lt;...&gt;(...) (awaited)\n'
               '  #5 0x6 vtr::detail::run_detached(...) (awaited)\n'
               '\nthrown while handling this, the root cause:\nexception: vtr::state_conflict\n'
               'what: out of range\ncode: out of range\nthrown from: take(...) at hello.cpp:1\n' +

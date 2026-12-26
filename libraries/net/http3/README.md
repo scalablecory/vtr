@@ -61,7 +61,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   `settings`, `apply_setting`, the frame writers, `frame_piece` and `frame_reader`.
 - `include/vtr/http3/connection.hpp`: `config`, `event`, `stats`, `server_connection`.
 - `include/vtr/http3/server.hpp`: `server_config`, `server_stats`, `server` (the handler
-  kinds over `quic::driver`; `serve` with a watch called after each connection's turn).
+  kinds over `quic::driver`; `serve` with a watch called after each connection's turn,
+  and after its packets went when the watch has `sent`; a handler with
+  `stream_started(connection, stream)` is told each call's connection).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
   awaited and pulling kinds, and the response head.
 - `include/vtr/http3/detail/server_stream.hpp`: the pulled kinds' body reader and the
