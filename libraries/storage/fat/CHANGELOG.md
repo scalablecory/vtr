@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a new file with a long name read its directory once more for each file there
+  whose name begins alike. The thousandth `recording 0001.wav` took 97,683 reads, and
+  takes 1,349. A name gets the first free number up to `~16`, and then the one behind the
+  largest.
+- Changed: `mkdir` takes a write and a flush less.
 - New: `volume<D, sectors, all_letters>` finds a name in capitals or small letters of any
   alphabet, as other systems do: `Été.txt` is `éTÉ.txt`. The default knows A to Z.
 - New: `volume::free_bytes()`, the free space, counted.

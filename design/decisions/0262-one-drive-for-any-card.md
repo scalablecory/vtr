@@ -47,7 +47,8 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
    gone.
 5. **A drive that is held open stays open over an exchange** that `changed()` has told:
    the next call lets go of the old mount without a write, and mounts the new card.
-   Without `changed()` the first call after the exchange fails, as before.
+   Without `changed()` the first call after the exchange fails with `was_away`, and has
+   closed the drive (item 14).
 6. **The drive makes no mark of its own.** `.ours` stays, and names a file that the
    program writes anyway. A mark of the library's, such as `/vtr-drive.txt`, would be on
    every card of every program with this library, and each would repair the others' cards
@@ -79,14 +80,36 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
 13. **A coroutine's answer is written in the caller's object** where a name is in it, and
     the coroutines that are awaited in several places are not inlined, so an operation's
     frames are one name and not five.
+14. **Nothing that was read or marked before the medium was away is used afterwards.** The
+    same card may have been at a PC, and an old sector written over the PC's costs its
+    files. So an open drive compares the number of its medium at each call, and before
+    each new try of a call. The number is `medium_sign()`, or, where the wire is missing,
+    `medium_finds()`: how often the device has identified a card. When it is another one,
+    the call throws `was_away` and the drive is closed. After a failed request, nothing
+    more reaches the device until the drive has looked. No call returns with a sector
+    unwritten. The price is a read of one block for each call on an open drive in a slot
+    without the wire, and a flush more in a `keep()` over FAT. The alternatives: to go on
+    by itself after the event, which adds a line twice when the first try had reached the
+    card; and `changed`, which stays for a file that is shorter than it was on a card that
+    never left.
+15. **A volume beside one that cannot be read is not taken for the program's**, unless it
+    has the `.ours` file or the name in `.partition`: else a damaged volume makes the
+    program write to somebody else's, and `erase_and_format()` erase it. What could be
+    meant is a partition of a type that FAT, exFAT or NTFS uses. Linux's own type is not
+    counted, or a disk with a Linux system beside its data would always ask.
+16. **A file that is marked read-only is not changed or removed**: cameras protect a
+    picture so. The alternative, to clear the mark first, is what a person does who means
+    it, through `volume()`.
 
 ## Consequences
 
 - A call of `any_drive` on a closed drive reads two blocks more than one of `fat::drive`.
 - A program that never calls `changed()` pays 12 bytes in a drive over a device that can
-  tell, and 4 in an `sdhci` host and in a `usb::stick`.
+  tell, and 4 in an `sdhci` host, in an `sd::card` and in a `usb::stick`.
 - A card that is exchanged in a USB reader is not told: the reader would have to be asked
-  with a command. A slot on a Raspberry Pi does not tell either, for its wire is not read.
+  with a command. A drive that is held open finds it by the first request that fails, and
+  what it reads from its memory until then is the old card's. A slot on a Raspberry Pi
+  does not tell either, for its wire is not read.
 - `basic_drive` has two members that only `any_drive` calls, and says so. The alternative
   was a common part below both, which would have moved every line of the search.
 
@@ -94,8 +117,10 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
 
 `any_drive_test`, and `drive_tree_test`, `drive_changed_test` over FAT and exFAT: each
 call that writes with 720 to 1,760 power cuts, in two shapes of a torn sector, with no
-older line, name or file lost. `drive_step_test` breaks each call off at each frame. The
-fuzz targets `any_drive_fuzz`, `drive_fuzz` and `drive_exfat_fuzz` ran for 60 s each; the
-last one found a file whose damaged length made a read endless.
+older line, name or file lost. `any_drive_away_test` takes the simulated SD card to a PC
+between two calls and at each command of one: the PC's files stay. `drive_step_test`
+breaks each call off at each frame. The fuzz targets `any_drive_fuzz`, `drive_fuzz` and
+`drive_exfat_fuzz` ran for 60 s each; the last one found a file whose damaged length made
+a read endless.
 
 Not shown: a real card, slot or stick.

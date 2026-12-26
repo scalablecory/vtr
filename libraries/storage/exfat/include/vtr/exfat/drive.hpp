@@ -72,6 +72,10 @@ struct drive_system {
   static task<result<layout>> format(D& device, std::span<std::byte> memory, format_options how) {
     return exfat::format(device, memory, how);
   }
+  // Whether somebody has marked the file as one that stays as it is.
+  static constexpr bool is_protected(const file& one) noexcept {
+    return (one.attributes & attr::read_only) != 0;
+  }
   // When a file was last written, year - 1980 << 25 and so on (drive/clock.hpp).
   static constexpr std::uint32_t time_of(const entry_info& entry) noexcept {
     return entry.modify_time;

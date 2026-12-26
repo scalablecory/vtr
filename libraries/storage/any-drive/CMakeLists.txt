@@ -6,6 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME any-drive KIND portable HEADER_ONLY DEPS core coro async-io drive fat exfat)
 vtr_test(NAME any_drive_test SOURCES tests/any_drive_test.cpp
   DEPS any-drive partition executor simulation)
+vtr_test(NAME any_drive_away_test SOURCES tests/any_drive_away_test.cpp
+  DEPS any-drive block sd executor simulation)
 vtr_example(NAME drive_guests SOURCES examples/drive_guests.cpp
   DEPS any-drive block executor OUTPUT examples/drive_guests.out FOOTPRINT any-drive)
 vtr_example(NAME drive_any SOURCES examples/drive_any.cpp

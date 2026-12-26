@@ -144,7 +144,7 @@ TEST_CASE("keep() replaces a file whole and leaves nothing beside it") {
   CHECK(loaded(one, "/other.txt") == "other");
 }
 
-TEST_CASE("a keep() takes 12 flushes with FAT and 7 with exFAT, and a few to open and close") {
+TEST_CASE("a keep() takes 13 flushes with FAT and 7 with exFAT, and a few to open and close") {
   card one(prepared());
   rig r(one);
   REQUIRE(run(r.in, r.on.keep(settings, "21")).ok());
@@ -154,7 +154,7 @@ TEST_CASE("a keep() takes 12 flushes with FAT and 7 with exFAT, and a few to ope
   const unsigned before = r.in.flushes;
   REQUIRE(run(r.in, r.on.keep(settings, "22")).ok());
   const unsigned open = r.in.flushes - before;
-  CHECK_EQ(open, kit::is_exfat ? 7u : 12u);
+  CHECK_EQ(open, kit::is_exfat ? 7u : 13u);
   CHECK_EQ(with_open, kit::is_exfat ? 9u : 15u);
 }
 

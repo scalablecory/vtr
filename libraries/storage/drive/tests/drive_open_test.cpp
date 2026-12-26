@@ -551,6 +551,23 @@ TEST_CASE("forget() while a call runs panics") {
   }));
 }
 
+TEST_CASE("a drive that is destroyed while a call runs or waits says so") {
+  card one = made();
+  for (const int calls : {0, 1, 2}) {
+    const auto [died, text] = vtr::testing::panics_with([&] {
+      slot in;
+      in.put(&one);
+      outcome<nothing> out[2];
+      bool done[2]{};
+      kit::drive<slot> on(in, {.ours = ours});
+      for (int i = 0; i < calls; ++i)
+        (void)start_detached(watch(on.append(ours, "1\n"), out[i], done[i]));
+    });
+    CHECK_EQ(died, calls != 0);
+    CHECK_EQ(text.contains("a drive was destroyed while a call on it runs or waits"), calls != 0);
+  }
+}
+
 TEST_CASE("a device that wants buffers at more than a page is refused") {
   card one(made().bytes(), {.buffer_alignment = 8192});
   rig r(&one);

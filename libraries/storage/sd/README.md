@@ -30,6 +30,7 @@ Entry points: `sd::card(host, timers)`, `init(cancel)` (also as `find_medium(can
 name under which a `fat::drive` looks for a card), `geometry()`, `read_blocks`,
 `write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`, and `medium_sign()` over a
 controller that has `card_sign()` (`sd::detecting_host`), for a drive's `changed()`;
+`medium_finds()`, how often a card was found, by which a drive knows that it was away;
 `sd::high_speed_card`, the
 same with `high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller`
 and `sd::high_speed_host` concepts, `sd::request` and `sd::submit`.

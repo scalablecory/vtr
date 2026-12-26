@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -62,6 +63,19 @@ enum class contents : std::uint8_t {
   return "unknown contents";
 }
 
+// The volume that seems to begin with this block, by its boot sector: fat, exfat or ntfs. Nothing
+// for any other block, which can also be the damaged first block of one.
+constexpr std::optional<contents> volume_in(std::span<const std::byte> block) noexcept {
+  if (!is_volume_boot_record(block))
+    return std::nullopt;
+  // is_volume_boot_record() has compared the whole of these names.
+  if (block[3] == std::byte{'E'} && block[4] == std::byte{'X'} && block[5] == std::byte{'F'})
+    return contents::exfat;
+  return block[3] == std::byte{'N'} && block[4] == std::byte{'T'} && block[5] == std::byte{'F'}
+             ? contents::ntfs
+             : contents::fat;
+}
+
 namespace detail {
 
 // What block 0 says, or nothing when it leaves the question to the other blocks. The order is
@@ -72,14 +86,8 @@ constexpr std::expected<contents, error> contents_of_block_0(std::span<const std
   const std::expected<mbr, error> found = parse_mbr(s, disk_blocks);
   if (found && (found->protective() || !found->empty()))
     return contents::table;
-  if (is_volume_boot_record(s)) {
-    // is_volume_boot_record() has compared the whole of these names.
-    if (s[3] == std::byte{'E'} && s[4] == std::byte{'X'} && s[5] == std::byte{'F'})
-      return contents::exfat;
-    return s[3] == std::byte{'N'} && s[4] == std::byte{'T'} && s[5] == std::byte{'F'}
-               ? contents::ntfs
-               : contents::fat;
-  }
+  if (const auto volume = volume_in(s))
+    return *volume;
   if (!found && found.error() != error::no_signature)
     return contents::table; // damaged, as read_table() says
   return std::unexpected(error::no_signature);

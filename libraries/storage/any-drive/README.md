@@ -49,15 +49,16 @@ each kind, of which at most one is open and has memory
 the memory of an open FAT drive and gives it back. A call cannot be canceled; its path,
 bytes and memory stay as they are until it returns. A call waits for those before it, in
 their order; `turn(stop)` waits for that and can be canceled. `forget()` during a call
-panics. The default pool gives the coroutine frames.
+panics, and so does the destructor while a call runs or waits, `changed()` included. The
+default pool gives the coroutine frames.
 
 ### Errors
 
 Those of [drive](../drive/README.md#errors), with the same guarantees. The look at the
 disk throws the device's failures, `no_medium` and `no_buffer_space`; it writes nothing.
-`which_partition` also says that one volume of each kind is there and the program's file
-is on neither or on both. A disk with neither kind throws what `fat::drive` says of it.
-`holds()` is false for it.
+`which_partition` also says that one volume of each kind is there, or one beside a
+partition that cannot be read, and the program's file is on neither or on both. A disk
+with neither kind throws what `fat::drive` says of it. `holds()` is false for it.
 
 ## Limits and frames
 
@@ -78,7 +79,7 @@ is on neither or on both. A disk with neither kind throws what `fat::drive` says
   for a full exFAT card: compare `e.code()`, or catch the kind.
 - **The next card on a drive that is held open** is taken without a failure only when
   `changed()` has told it. Without that, the first call after the exchange throws
-  `no_medium`.
+  `was_away`.
 - The hazards of [drive](../drive/README.md#known-hazards) hold for the volume that is
   taken: a power cut during an `append()` can cost FAT lines that were safe, and leave
   exFAT with bytes that are not the file's.
@@ -93,7 +94,10 @@ told.
 
 ## Verification
 
-- `any_drive_test` (19 cases): every call on both kinds, open and closed, on the whole
+- `any_drive_away_test` (5 cases): the simulated SD card, in a slot with and without the
+  wire, goes to a PC between two calls and at each command of a call, and comes back with
+  the PC's files: they stay, and each line that a call said was safe is there.
+- `any_drive_test` (24 cases): every call on both kinds, open and closed, on the whole
   disk and in a partition; one volume of each kind, and two of one; a disk with neither;
   the next card of the other kind, told and not told; a device that fails at each request;
   repair; the kind of a new volume at its borders; dates; turns; the reads counted.

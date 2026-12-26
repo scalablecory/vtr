@@ -22,6 +22,9 @@ class turns {
 public:
   // Whether a call runs.
   [[nodiscard]] bool taken() const noexcept { return taken_; }
+  // Whether nobody is here: no call runs or waits, and none is being resumed by the one before it.
+  // A drive may be destroyed only then.
+  [[nodiscard]] bool idle() const noexcept { return !taken_ && !leaving_ && waiting_.empty(); }
 
   // What wait() gives, to be awaited where it is.
   class [[nodiscard]] awaiter {

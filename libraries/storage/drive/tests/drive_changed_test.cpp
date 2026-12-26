@@ -2,10 +2,13 @@
 // wire, and what a drive that is held open does after another card was put in.
 #include "kit.hpp"
 
+#include <cstdio>
 #include <functional>
+#include <memory>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 
 using namespace drive_tests;
 using drive_error = vtr::drive::error;
@@ -185,6 +188,27 @@ TEST_CASE("changed() ends at once when it is asked to stop, before and while it 
   r.go(0);
   CHECK(late.stopped);
   CHECK_EQ(late.told, 0u);
+}
+
+TEST_CASE("a drive that is destroyed while changed() waits says so, and not after its end") {
+  for (const bool waits : {false, true}) {
+    const auto [died, text] = vtr::testing::panics_with([&] {
+      io::cancel_source stop;
+      outcome<bool> out;
+      bool done = false;
+      auto r = std::make_unique<rig>();
+      (void)start_detached(watch(r->on.changed(stop.token()), out, done));
+      r->go(1000);
+      if (!waits)
+        stop.request_cancel();
+      r->go(1000);
+      std::fprintf(stderr, "ended: %d\n", done);
+      r.reset();
+    });
+    CHECK(text.contains(waits ? "ended: 0" : "ended: 1"));
+    CHECK_EQ(died, waits);
+    CHECK_EQ(text.contains("a drive was destroyed while changed() waits"), waits);
+  }
 }
 
 TEST_CASE("changed() in a slot without the wire throws no_card_detect") {

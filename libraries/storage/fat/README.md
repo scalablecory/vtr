@@ -112,8 +112,8 @@ lost, torn or reordered):
    the bytes of a cluster's number. An entry of size 0 claims no
    cluster, whatever it names, and a number is only ever written into an entry that claims
    none: a file's first cluster reaches the device before its size does, a file made empty
-   loses its size before its cluster, a new directory's cluster stands in its slot before
-   the name does, and a deleted entry's old one is cleared before its slot is used again.
+   loses its size before its cluster, a new directory's entry is saved whole before it
+   counts, and a deleted entry's old cluster is cleared before its slot is used again.
    Each is a write and a flush of its own. What stands behind a directory's end never
    comes back when the end moves. The volume's dirty flag is set while mounted for writing
    and cleared by `unmount()`, so a volume that was not unmounted says so (`was_dirty()`;
@@ -245,6 +245,9 @@ on a directory of a few thousand slots.
   length. A new handle, or a write before the position, walks from the first cluster.
 - Creating a file takes a write and a flush at its `sync()` when its slot in the directory
   is clean. A slot whose deleted entry still names a cluster costs one more of each, once.
+- A new file with a long name reads its directory two or three times, however many of the
+  names there begin alike: with 100, 300, 1000 and 5000 recordings in a directory, an
+  `append` that makes one more reads 141, 417, 1349 and 6717 sectors of 512 bytes.
 - A file's first bytes, a new directory and a truncation to 0 cost a write and a flush
   more at their `sync()` than the order of guarantee 1 alone would. Up to eight new files
   synced together share it, and a ninth makes a `sync()` by itself. An append costs
@@ -334,8 +337,9 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   the order of writes, and interop both ways with `mkfs.fat`, mtools and `fsck.fat -n` (a
   skip without them). `fat_cache_test`: a cache full of dirty sectors.
 - `fat_directory_test` (2 cases): a directory's limit, met by a loop and by a full one.
-- `fat_names_test` (4 cases): which spellings are one name, by both rules, a rename
-  between them, and names of every length and size of character read back.
+- `fat_names_test` (6 cases): which spellings are one name, by both rules, a rename
+  between them, names of every length and size of character read back, and the number that
+  a short name gets, with the reads that it takes in a directory of a thousand files.
 - `fat_space_test` (4 cases): `free_bytes()` against the checker's count on each FAT type,
   while files come and go, after another system's change, and after a failed request.
 - `fat_crash_test`: a power cut at every write of a workload (every second on FAT32), with

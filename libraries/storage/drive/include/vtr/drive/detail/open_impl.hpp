@@ -23,6 +23,23 @@ constexpr bool starts_a_pc(const partition::partition_info& part) noexcept {
   return part.mbr_type == 0xef || part.type == partition::type_guid::efi_system;
 }
 
+// Whether the table gives it a type under which PCs and cameras keep files. Linux's own is not
+// among them: a board's card has such a partition beside the one with the files.
+constexpr bool is_for_files(const partition::partition_info& part) noexcept {
+  switch (part.mbr_type) {
+  case 0x01: // FAT12
+  case 0x04: // FAT16
+  case 0x06:
+  case 0x07: // exFAT and NTFS
+  case 0x0b: // FAT32
+  case 0x0c:
+  case 0x0e: // FAT16
+    return true;
+  default:
+    return part.type == partition::type_guid::basic_data;
+  }
+}
+
 constexpr bool has_name(const partition::partition_info& part, std::u16string_view name) noexcept {
   const std::u16string_view all(part.name.data(), part.name.size());
   return all.substr(0, all.find(u'\0')) == name;
@@ -59,8 +76,11 @@ task<void> basic_drive<D, System, Clock>::open(open_options how) {
   co_await turns_.wait();
   call now(*this);
   cause failed;
-  if (open_ && (seen_.replaced || (volume_.read_only() && !how.read_only)))
-    drop(); // the medium is gone, or nothing was written
+  if (open_ && !seen_.replaced)
+    failed = co_await same_medium();
+  if (open_ && (seen_.replaced || failed || (volume_.read_only() && !how.read_only)))
+    drop(); // the medium was away, or nothing was written
+  failed = cause{};
   if (!open_) {
     now.opened = true;
     failed = co_await open_volume(how.read_only, repairs::ours);
@@ -79,7 +99,9 @@ task<void> basic_drive<D, System, Clock>::close() {
   if (!open_)
     co_return;
   now.opened = true; // closed also when a frame is refused
-  cause failed = co_await settle();
+  cause failed = co_await same_medium();
+  if (!failed)
+    failed = co_await settle();
   if (!failed) {
     const auto closed = co_await volume_.unmount();
     if (!closed)
@@ -97,8 +119,15 @@ task<void> basic_drive<D, System, Clock>::repair() {
   cause failed;
   bool repaired = false;
   const bool stays = open_;
-  if (seen_.replaced)
-    drop();
+  if (open_ && volume_.read_only()) {
+    failed = volume_error::read_only; // on the next medium too
+  } else if (open_) {
+    if (!seen_.replaced)
+      failed = co_await same_medium();
+    if (seen_.replaced || failed)
+      drop();
+    failed = cause{};
+  }
   if (!open_) {
     now.opened = true;
     report_.reset(); // of an earlier call
@@ -131,6 +160,7 @@ task<bool> basic_drive<D, System, Clock>::changed(io::cancel_token stop) {
   static_assert(detail::tells_of_medium<D>,
                 "this device cannot tell that a card was put in: a drive finds the card that is "
                 "there at each call, so call it when a card is wanted");
+  const typename detail::medium_seen<D>::waiter waits(seen_);
   const bool is_new = co_await detail::next_medium(window_.device(), seen_.told, stop);
   if (is_new)
     seen_.told_of(seen_.told);
@@ -147,7 +177,34 @@ auto basic_drive<D, System, Clock>::begin(call& now, bool read_only) -> task<cau
   }
   if (seen_.replaced)
     co_return co_await open_next();
+  if (const cause failed = co_await same_medium())
+    co_return failed;
   co_return co_await settle();
+}
+
+// Whether the medium is still the one that the volume was mounted from, and was not away since:
+// else nothing that was read before is true any more. It costs a request only on a device that
+// has_to_be_asked().
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::same_medium() -> task<cause> {
+  if constexpr (detail::tells_of_medium<D> || detail::counts_medium<D>) {
+    if (detail::has_to_be_asked(window_.device())) {
+      const std::uint32_t size = window_.geometry().block_size;
+      for (int left = tries;;) {
+        window_.forget_failure();
+        const auto got = co_await window_.read_blocks(0, 1, vtr::lease::borrow(work().first(size)));
+        if (got.status)
+          break;
+        if (detail::medium_is_gone(got.status.error()) || --left == 0)
+          co_return device_failure(got.status.error());
+      }
+    }
+    const std::uint32_t number = detail::medium_number(window_.device());
+    if (number != seen_.opened_on)
+      co_return number == 0 ? error::no_medium : error::was_away;
+  }
+  window_.forget_failure();
+  co_return cause{};
 }
 
 // Another medium is there than the one that the drive is held open on.
@@ -217,7 +274,7 @@ auto basic_drive<D, System, Clock>::device_failure(errc code) const noexcept -> 
 template <io::block_device D, class System, class Clock>
 bool basic_drive<D, System, Clock>::ends_mount(cause c) noexcept {
   return c.from == cause::origin::device || c == cause(error::no_medium) ||
-         c == cause(error::changed) || may_try_again(c);
+         c == cause(error::was_away) || c == cause(error::changed) || may_try_again(c);
 }
 
 template <io::block_device D, class System, class Clock>
@@ -230,7 +287,8 @@ template <io::block_device D, class System, class Clock>
 bool basic_drive<D, System, Clock>::says_other_contents(cause c) noexcept {
   switch (c.from) {
   case cause::origin::drive:
-    return c != cause(error::no_medium) && c != cause(error::unsuitable_alignment);
+    return c != cause(error::no_medium) && c != cause(error::was_away) &&
+           c != cause(error::unsuitable_alignment);
   case cause::origin::table:
     return true; // table_failure() has made a device's failure of the table's `io`
   case cause::origin::volume:
@@ -261,6 +319,8 @@ bool basic_drive<D, System, Clock>::take_memory(std::uint32_t block_size) {
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::open_volume(bool read_only, repairs which) -> task<cause> {
   cause failed = co_await find_volume();
+  if (!failed && beside_damaged_)
+    failed = co_await is_shown_ours();
   if (!failed)
     failed = co_await mount(read_only);
   if (!failed && volume_.needs_repair()) {
@@ -283,25 +343,27 @@ auto basic_drive<D, System, Clock>::open_volume(bool read_only, repairs which) -
 
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::mount(bool read_only) -> task<cause> {
+  // First, so that a medium that goes away meanwhile is another one.
+  seen_.opened(window_.device());
   auto mounting = System::mount(volume_, window_, sectors(), read_only);
   const auto mounted = co_await std::move(mounting);
   open_ = mounted.has_value();
-  if (open_) {
-    seen_.opened(window_.device());
+  if (open_)
     co_return cause{};
-  }
   if (mounted.error() == System::no_volume && window_.has_all())
     co_return co_await what_is_there();
   co_return why(mounted.error());
 }
 
-// The same volume, which this program has written to, so its repair is not another's.
+// The same volume, which this program has written to, so its repair is not another's. After the
+// medium was away it may be anybody's, and nothing is written.
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::mount_again() -> task<cause> {
   volume_.abandon();
   open_ = false;
-  window_.forget_failure();
-  cause failed = co_await mount(false);
+  cause failed = co_await same_medium();
+  if (!failed)
+    failed = co_await mount(false);
   if (!failed && volume_.needs_repair())
     failed = co_await repair_volume();
   co_return failed;
@@ -342,12 +404,15 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     if (const cause failed = co_await find_medium())
       co_return failed;
   }
+  if constexpr (!std::is_void_v<Other>) // also without a table: a new volume takes the disk then
+    out_there->bytes = window_.geometry().block_count * window_.geometry().block_size;
   if (!found)
     co_return found.error();
   if constexpr (!std::is_void_v<Other>) {
     auto counting = count_volumes<Other>(*found, *out_there);
     co_return co_await std::move(counting);
   }
+  beside_damaged_ = false;
   if (found->k == partition::kind::none)
     co_return partition_.empty() ? cause{} : cause(error::no_such_partition);
 
@@ -358,8 +423,12 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     if (partition_.empty()) {
       if (const cause failed = co_await read_first_block(part.first))
         co_return failed;
-      if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count))
+      if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count)) {
+        const auto other = partition::volume_in(first_block());
+        beside_damaged_ = beside_damaged_ ||
+                          (detail::is_for_files(part) && (!other || *other == System::on_disk));
         continue;
+      }
     }
     if (chosen != nullptr)
       co_return error::which_partition;
@@ -374,6 +443,25 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
     co_return partition_.empty() ? error::other_partitions : error::no_such_partition;
   window_.take(chosen->first, chosen->count);
   co_return cause{};
+}
+
+// For a volume that find_volume() took beside a damaged one: which_partition, unless the program's
+// file is on it. Writes nothing.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::is_shown_ours() -> task<cause> {
+  if (ours_.empty())
+    co_return error::which_partition;
+  cause failed = co_await mount(true);
+  if (!failed) {
+    const auto ours = co_await is_there(ours_);
+    if (!ours)
+      failed = ours.error();
+    else if (!*ours)
+      failed = error::which_partition;
+  }
+  volume_.abandon();
+  open_ = false;
+  co_return says_other_contents(failed) ? cause(error::which_partition) : failed;
 }
 
 template <io::block_device D, class System, class Clock>
@@ -401,10 +489,13 @@ template <class Other>
 auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& found,
                                                   volumes_there& out_there) -> task<cause> {
   const io::block_geometry shape = window_.geometry();
-  out_there.bytes = shape.block_count * shape.block_size;
+  // Whether it is one of the two.
   const auto count = [&](std::uint64_t blocks) {
-    out_there.own += System::begins_volume(first_block(), shape.block_size, blocks);
-    out_there.other += Other::begins_volume(first_block(), shape.block_size, blocks);
+    const bool own = System::begins_volume(first_block(), shape.block_size, blocks);
+    const bool other = Other::begins_volume(first_block(), shape.block_size, blocks);
+    out_there.own += own;
+    out_there.other += other;
+    return own || other;
   };
   if (found.k == partition::kind::none) {
     if (!partition_.empty())
@@ -419,7 +510,9 @@ auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& foun
       continue;
     if (const cause failed = co_await read_first_block(part.first))
       co_return failed;
-    count(part.count);
+    if (!count(part.count) && detail::is_for_files(part) &&
+        partition::volume_in(first_block()) != partition::contents::ntfs)
+      ++out_there.damaged;
     if (!partition_.empty()) // it is formatted alone
       out_there.bytes = part.count * shape.block_size;
   }
@@ -481,6 +574,9 @@ auto basic_drive<D, System, Clock>::format_volume(typename System::format_option
     if (!none_there)
       co_return failed;
     window_.take_all();
+  } else if (beside_damaged_) {
+    if (const cause not_shown = co_await is_shown_ours())
+      co_return not_shown;
   }
   {
     // One write of a block after another takes minutes on a large card.

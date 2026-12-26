@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `medium_finds()` of `card` and `high_speed_card`, how often a card was identified:
+  by it a drive knows, in a slot without the wire, that the card was away (decision 0262).
 - New: `medium_sign()` and `timers()` of `card` and `high_speed_card`, by which a drive's
   `changed()` tells a card that is put in, over a controller with `card_sign()`: the new
   concept `detecting_host`. `testing::sim_host` has one (`inserted`; decision 0262).

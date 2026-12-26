@@ -6,6 +6,23 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed: on a drive held open, a card that was at a PC meanwhile could lose what the PC
+  had written. An `append` that was tried again cut its file back to the length before,
+  and a call after a `keep()` wrote an old sector of the directory over the PC's. Nothing
+  that was read before the card was away is used now: the call throws the new
+  `error::was_away`, and the next one opens the card anew. In a slot without the wire that
+  tells of cards this costs a read of one block for each call on an open drive; elsewhere
+  nothing. `keep()` on an open FAT drive takes 13 flushes, where it took 12. Hazards
+  named: "A card that goes away in the middle of an `append()`", "A card that is exchanged
+  in a USB reader".
+- Fixed: `list()` leaves out an entry whose name cannot be in a path, and `is_whole()` is
+  false. With a `/` in it, `remove("/" + name)` removed another file.
+- Fixed: beside a partition that cannot be read, another one was taken, and erased. It is
+  taken only when it has the file named by `options::ours`; else `which_partition`.
+- Changed: `keep()` and `remove()` refuse a file marked read-only, with the volume's
+  `read_only`. Cameras protect a picture so.
+- Changed: a drive that is destroyed while a call runs or waits, `changed()` included,
+  ends the program and says so.
 - New (decision 0262): `list`, `read`, `make_directory`, `remove` and `free_bytes`; dates
   of files from a clock, `basic_drive(device, clock, options)`; `changed(stop)`, which
   waits until a card is put in, over a device with `medium_sign()` and `timers()`.

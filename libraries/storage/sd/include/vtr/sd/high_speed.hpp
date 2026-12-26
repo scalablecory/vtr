@@ -114,6 +114,7 @@ public:
   {
     return card_.medium_sign();
   }
+  [[nodiscard]] std::uint32_t medium_finds() const noexcept { return card_.medium_finds(); }
   [[nodiscard]] T& timers() const noexcept { return card_.timers(); }
   using transfer = task_awaiter<io::completion<std::size_t>>;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,

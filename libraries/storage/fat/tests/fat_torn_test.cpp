@@ -173,7 +173,7 @@ TEST_CASE("fat: a file's first bytes and a directory cost a write and a flush mo
       made = made && f.put(numbered("/B", i), bytes);
     return made;
   });
-  expect_cost("a directory, which has its whole name or none", 6, 5,
+  expect_cost("a directory, which has its whole name or none", 5, 4,
               [&] { return f.mkdir("/D").has_value(); });
   expect_cost("a file written anew", 6, 5, [&] { return f.put("/B0", bytes).has_value(); });
 }

@@ -257,6 +257,21 @@ constexpr short_name with_tail(const short_name& basis, std::uint32_t k) noexcep
   return s;
 }
 
+// The number k for which `name` is with_tail(basis, k), up to 999999; 0 when it is none of them.
+constexpr std::uint32_t tail_of(const short_name& basis, const short_name& name) noexcept {
+  std::uint32_t k = 0;
+  std::size_t at = 8;
+  while (at > 0 && name[at - 1] == ' ')
+    --at;
+  for (std::uint32_t place = 1; at > 0 && place <= 100'000; place *= 10) {
+    const std::uint8_t digit = name[--at];
+    if (digit < '0' || digit > '9')
+      break;
+    k += (digit - std::uint32_t{'0'}) * place;
+  }
+  return k != 0 && with_tail(basis, k) == name ? k : 0;
+}
+
 // The checksum a long name's entries carry of their short name (7.2).
 constexpr std::uint8_t short_name_checksum(const short_name& s) noexcept {
   std::uint8_t sum = 0;

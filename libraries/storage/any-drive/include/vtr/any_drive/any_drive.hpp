@@ -61,6 +61,11 @@ public:
       : device_(&device), fat_(device, clock, how), exfat_(device, clock, how), ours_(how.ours) {}
   any_drive(const any_drive&) = delete;
   any_drive& operator=(const any_drive&) = delete;
+  // As forget(). No call may run or wait, changed() included (it panics).
+  ~any_drive() {
+    if (!turns_.idle())
+      vtr::panic("an any_drive was destroyed while a call on it runs or waits");
+  }
 
   // --- the medium ---
 
@@ -68,7 +73,8 @@ public:
   task<void> close();
   // No call may be running (it panics).
   void forget() noexcept {
-    VTR_ASSERT(!turns_.taken());
+    if (turns_.taken())
+      vtr::panic("any_drive::forget() while a call runs");
     fat_.forget();
     exfat_.forget();
   }
@@ -140,7 +146,13 @@ private:
   [[nodiscard]] std::optional<kind> held() const noexcept;
   // Which of the two the medium is for. The drives are closed.
   [[gnu::noinline]] task<kind> look();
-  // One of each is there: the one with the program's file.
+  // Whether another one could be meant than the volume that would be taken: there is one of each
+  // kind, or a damaged one.
+  static bool is_unsure(const drive::volumes_there& there) noexcept {
+    return (there.own != 0 && (there.other != 0 || there.damaged != 0)) ||
+           (there.other != 0 && there.damaged != 0);
+  }
+  // Then: the one with the program's file.
   [[gnu::noinline]] task<kind> choose_ours();
   // For a call: a drive that was held open on another medium is open again, on this one.
   [[gnu::noinline]] task<kind> pick();

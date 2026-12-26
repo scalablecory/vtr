@@ -619,11 +619,10 @@ private:
   // The name of the entry in `s`, which is `out` itself.
   static void put_name(const scan_state& s, entry_info& out) noexcept;
 
-  // What a search is for: a name (the long one, or the short one as text, in any spelling), with
-  // `sname` that short name, or with neither any entry at all.
+  // What a search is for: a name (the long one, or the short one as text, in any spelling), or
+  // without one any entry at all.
   struct wanted {
     std::string_view name{};
-    const short_name* sname = nullptr;
     entry_info* named = nullptr; // the object for the entry, when its name is asked for too
     bool exact = false;          // the answer: it has `name` in this spelling
   };
@@ -639,16 +638,14 @@ private:
 
   task<result<bool>> dir_is_empty(const file& dir);
 
-  // Puts `cluster` and size 0 into the last of the free slots, 0 and 0 into the others, and
-  // makes that durable (a sync, only when it changes one): a power cut that tears the entry
-  // written there next must not leave its name on a deleted entry's cluster or, for a new
-  // directory's `cluster`, on a number mixed from two. `end` (lba 0: none) is a slot that the
-  // directory now ends at, though something stands there: it becomes the end mark, as does each
-  // of the slots that holds an entry from behind the old end. `whole`: the slots before the last
-  // one also get the attribute of a long name's part, so that a torn one is never read as a file
-  // with a senseless name; and there is a sync also when the last one had such a part.
-  task<result<void>> set_claims(std::span<const slot_pos> slots, std::uint32_t cluster,
-                                slot_pos end, bool whole);
+  // Puts cluster 0 and size 0 into the free slots, and makes that durable (a sync, only when it
+  // changes one): a power cut that tears the entry written there next must not leave its name on a
+  // deleted entry's cluster. `end` (lba 0: none) is a slot that the directory now ends at, though
+  // something stands there: it becomes the end mark, as does each of the slots that holds an entry
+  // from behind the old end. `whole`: the slots before the last one also get the attribute of a
+  // long name's part, so that a torn one is never read as a file with a senseless name; and there
+  // is a sync also when the last one had such a part.
+  task<result<void>> set_claims(std::span<const slot_pos> slots, slot_pos end, bool whole);
 
   // The first cluster in a short entry.
   std::uint32_t first_cluster(const std::byte* entry) const noexcept {
@@ -667,6 +664,12 @@ private:
   bool hide_new_sizes() noexcept;
   void show_new_sizes() noexcept;
 
+  // The number of a tail that no short name in `dir` has with `basis` (6.2: a long name's short one
+  // always has a tail): the first free one of the first sixteen, else the one behind the largest.
+  // One look through the directory, and four more when somebody took the last number. `scratch` is
+  // for the entries it reads.
+  [[gnu::noinline]] task<result<std::uint32_t>> free_tail(const file& dir, const short_name& basis,
+                                                          entry_record& scratch);
   // Makes the entries for `name` in `dir` (long-name slots and the short one), and says in `out`
   // where. `whole`: for a caller who then keeps the short one from counting until a sync has
   // saved the others; no cut leaves another name then.

@@ -19,7 +19,7 @@ enum class error : std::uint8_t {
   other_exfat,          // the same with exFAT
   other_ntfs,           // the same with NTFS
   other_contents,       // bytes that nobody here knows
-  which_partition,      // two or more fit: say which, by its name
+  which_partition,      // two or more may be meant: say which, by its name
   no_such_partition,    // none has the name that was asked for
   first_copy_damaged,   // the table was read from its second copy, which may be old
   needs_repair,         // the volume needs one, and nothing shows that it is this program's
@@ -28,6 +28,7 @@ enum class error : std::uint8_t {
   closed,               // volume() of a drive that is not open
   unsuitable_alignment, // the device wants buffers at multiples of more than 4096 bytes
   no_card_detect,       // changed() in a slot without the wire that tells of a card
+  was_away,             // the medium was taken out, or changed, since the drive was opened
 };
 
 // What happened, for the person who runs the program.
@@ -76,6 +77,9 @@ enum class error : std::uint8_t {
     return "this device wants its memory in larger pieces than a drive has";
   case error::no_card_detect:
     return "this slot has no wire that tells when a card is put in";
+  case error::was_away:
+    return "the card was taken out meanwhile, and what this call had to do may be missing: "
+           "try it again";
   }
   return "unknown error";
 }
@@ -88,6 +92,7 @@ constexpr const error_domain& domain_of(error) noexcept { return drive_error_dom
 constexpr errc to_errc(error why) noexcept {
   switch (why) {
   case error::no_medium:
+  case error::was_away:
     return errc::not_connected;
   case error::nothing_known:
   case error::no_such_partition:

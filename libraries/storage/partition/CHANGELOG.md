@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `volume_in(block)`, which of FAT, exFAT and NTFS a volume's first block says it is.
 - `read_table` takes 5.1 KB of coroutine frames with an optimizing Clang, where it took
   7.9; a whole read of an MBR 6.2 KB and of a GPT 7.5 KB, where both took 10.3.
 - New: `vtr/partition/identify.hpp`, what a disk seems to hold when `read_table` finds no

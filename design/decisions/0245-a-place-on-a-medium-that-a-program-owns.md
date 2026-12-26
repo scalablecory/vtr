@@ -467,7 +467,7 @@ then for `exfat`. The batch can end after any of them.
 Costs accepted: on blocks two writes and two flushes for each save, against one of each,
 and 16 KiB for a place; in flash two small programs more at the first save after a start,
 and nine pages of each erase unit for marks; on both, at that first save, a whole copy
-even for an equal value; for a `keep` 12 flushes of the device on FAT and 7 on exFAT,
+even for an equal value; for a `keep` 13 flushes of the device on FAT and 7 on exFAT,
 against 2 for an `append`, 3 and 2 more for opening and closing, and the file's room twice
 (counted by `drive_files_test`). `keep` is for settings and not for films.
 

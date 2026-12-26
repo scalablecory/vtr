@@ -11,10 +11,15 @@
 // writes often. After a failure of the device the drive is closed, whoever opened it, and the
 // next call looks for the medium again.
 //
+// A medium that was away from an open drive, though it is the same one, may have been at a PC. So
+// nothing that was read or written before is used after that: the first call then throws was_away,
+// or no_medium while the place is empty, and has closed the drive. A program that tries once more
+// has the card as it is now. An append() that throws it may have added its bytes before.
+//
 // Every failure is thrown. The kinds go with the codes (drive::error, the volume's error, and
 // partition::error, each with a text for a person in what()):
 //  - io_failure: the device failed (io::raise_block_failure), the volume's `io` and
-//    `writes_lost`, and no_medium;
+//    `writes_lost`, no_medium and was_away;
 //  - state_conflict: nothing_known, no_such_partition, needs_repair, closed; the volume's
 //    not_found, exists, read_only;
 //  - malformed_data: lost_table, first_copy_damaged, changed; a damaged table or volume;
@@ -92,6 +97,7 @@ struct list_options {
 // What look() found, for any_drive.
 struct volumes_there {
   unsigned own = 0, other = 0; // volumes that could be meant, by their first block
+  unsigned damaged = 0;        // partitions for files whose first block is no volume's
   std::uint64_t bytes = 0;     // the size of what a new volume would take
 };
 
@@ -126,9 +132,14 @@ public:
         time_{&clock, how.minutes_east} {}
   basic_drive(const basic_drive&) = delete;
   basic_drive& operator=(const basic_drive&) = delete;
-  // As forget().
+  // As forget(). No call may run or wait, changed() included (it panics): the device outlives the
+  // drive, and the drive its calls.
   ~basic_drive() {
-    forget();
+    if (!turns_.idle())
+      vtr::panic("a drive was destroyed while a call on it runs or waits");
+    if constexpr (detail::tells_of_medium<D>)
+      seen_.must_not_wait();
+    drop();
     if (window_.may_hold_memory())
       memory_.leak();
   }
@@ -141,13 +152,16 @@ public:
   // It asks the device's find_medium() only when the device has no medium, or fails at the
   // first look: a medium that is there costs no request. Then it takes the volume on the whole
   // device, or the only partition that holds one; the start-up partition of a PC is not counted.
+  // Beside a partition that is meant for files and cannot be read, it takes one only with the
+  // options::ours file on it, or by options::partition; else it throws which_partition.
   // A volume on which a write was broken off is repaired if it is this program's
   // (options::ours); else it throws needs_repair, and nothing was written. A card on which the
   // first use of all was broken off can be left so: marked, and without the file.
   task<void> open(open_options how = {});
 
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
-  // user wrote since the last sync() may be lost. Does nothing on a closed drive.
+  // user wrote since the last sync() may be lost: was_away says that it is. Does nothing on a
+  // closed drive.
   task<void> close();
 
   // Ends the mount without a write, as when the card was pulled out; what was not synced is
@@ -216,7 +230,9 @@ public:
   task<std::uint64_t> free_bytes();
 
   // --- files ---
-  // A path is as the volume takes it: "/logs/today.txt". Only make_directory() makes one.
+  // A path is as the volume takes it: "/logs/today.txt". Only make_directory() makes one. A file
+  // that is marked read-only, as cameras protect a picture, is not changed and not removed: the
+  // calls throw the volume's read_only.
 
   // Adds `bytes` at the end of a file, which it makes if there is none. They are safe when it
   // returns. When it throws, the file has what it had, and perhaps some or all of `bytes`, or is
@@ -264,7 +280,9 @@ public:
 
   // The files and directories in a directory ("/" is the first one), in any order; none when it is
   // not there. The list is in memory of its own (listing.hpp). A file that a cut in a keep() left
-  // beside its name is in it under the name that it has. Writes nothing on a closed drive.
+  // beside its name is in it under the name that it has. An entry whose name cannot be a part of a
+  // path (a "/" in it, a damaged one) is left out, and is_whole() is false. Writes nothing on a
+  // closed drive.
   task<listing> list(std::string_view path, list_options how = {});
 
   // Makes a directory, and those above it that are missing; does nothing when it is there. It is
@@ -351,6 +369,7 @@ private:
   // calls keep during their work.
   [[gnu::noinline]] task<cause> begin(call& now, bool read_only);
   [[gnu::noinline]] task<cause> open_next();
+  [[gnu::noinline]] task<cause> same_medium();
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
   [[gnu::noinline]] task<cause> open_volume(bool read_only, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
@@ -358,6 +377,7 @@ private:
   [[gnu::noinline]] task<cause> settle();
   template <class Other = void>
   [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr);
+  [[gnu::noinline]] task<cause> is_shown_ours();
   [[gnu::noinline]] task<cause> find_medium();
   bool may_be_meant(const partition::partition_info& part) const noexcept;
   [[gnu::noinline]] task<cause> read_first_block(std::uint64_t at);
@@ -407,7 +427,8 @@ private:
   [[gnu::noinline]] task<step_result<std::optional<typename System::file>>>
   open_directory(std::string_view path);
   [[gnu::noinline]] task<step_result<std::uint64_t>> count_free();
-  [[gnu::noinline]] task<step_result<std::optional<std::uint64_t>>> size_of(std::string_view path);
+  [[gnu::noinline]] task<step_result<std::optional<std::uint64_t>>>
+  size_of(std::string_view path, bool* out_protected = nullptr);
   [[gnu::noinline]] task<step_result<bool>> is_there(std::string_view path);
   [[gnu::noinline]] task<step_result<std::optional<std::uint32_t>>>
   find_beside(std::string_view path, unsigned number);
@@ -424,6 +445,8 @@ private:
   detail::page_memory memory_; // while open, or while the device may write to it
   std::optional<report_type> report_;
   bool open_ = false;
+  // find_volume() took a volume, and another partition may hold one whose first block is damaged.
+  bool beside_damaged_ = false;
   // A call that changes files did not come to its end, for a refused frame: on a drive that
   // stays open, clusters may be lost, or a file have two names, until settle() has run.
   bool broken_off_ = false;

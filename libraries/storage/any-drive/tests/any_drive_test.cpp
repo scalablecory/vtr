@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vector>
+#include <vtr/testing/panics.hpp>
 
 using namespace any_drive_tests;
 using drive_error = vtr::drive::error;
@@ -228,7 +229,7 @@ TEST_CASE("a held drive that nobody told of the next card fails once, and then t
   rig r(fat);
   REQUIRE(r.run(r.on.open()).ok());
   r.in.put(exfat);
-  CHECK(r.append("a\n").is(drive_error::no_medium));
+  CHECK(r.append("a\n").is(drive_error::was_away));
   CHECK(!r.on.is_open());
   CHECK(r.append("b\n").ok());
   CHECK(on_exfat(exfat, ours) == "old\nb\n");
@@ -247,6 +248,46 @@ TEST_CASE("a held drive that only reads stays one on the next card") {
   CHECK(exfat == before);
   CHECK(r.run(r.on.open()).ok());
   CHECK(r.append("x").ok());
+}
+
+TEST_CASE("a held drive that only reads does not repair, on the next card either") {
+  for (const bool next_is_exfat : {false, true}) {
+    disk first = fat_disk(ours);
+    disk next = next_is_exfat ? broken_off<vtr::exfat::drive<bay>>(exfat_disk(ours))
+                              : broken_off<vtr::fat::drive<bay>>(fat_disk(ours));
+    const disk before = next;
+    rig r(first);
+    r.told();
+    REQUIRE(r.run(r.on.open({.read_only = true})).ok());
+    CHECK(r.run(r.on.repair()).is(vtr::fat::error::read_only));
+    r.in.put(next);
+    r.told();
+    CHECK(r.run(r.on.repair()).is(vtr::fat::error::read_only));
+    CHECK(next == before);
+    CHECK(r.run(r.on.close()).ok());
+    CHECK(r.run(r.on.repair()).ok());
+    CHECK(next != before);
+  }
+}
+
+TEST_CASE("a held drive whose look at the next card fails is closed, and each call goes on") {
+  disk fat = fat_disk(ours), exfat = exfat_disk(ours);
+  unsigned failed = 0;
+  for (unsigned at = 2;; ++at) { // the first request on another card always finds that it is new
+    rig r(fat);
+    r.told();
+    REQUIRE(r.run(r.on.open()).ok());
+    r.in.put(exfat);
+    r.told();
+    r.in.fail_at = at;
+    const std::string got = r.load();
+    if (r.in.fail_at != 0)
+      break;
+    CHECK(got == "old\n" || !r.on.is_open());
+    failed += got != "old\n";
+    CHECK(r.load() == "old\n"); // whether it is open or not
+  }
+  CHECK(failed != 0);
 }
 
 TEST_CASE("after the next card was told, close(), repair(), holds() and a new volume are for it") {
@@ -323,9 +364,12 @@ TEST_CASE("a new volume is of the old one's kind, and on an empty disk of the ki
   struct {
     disk one;
     bool gets_exfat;
-  } cases[] = {{fat_disk("/x"), false},          {exfat_disk("/x"), true},
-               {{.blocks = 4096}, false},        {{.blocks = 32 * gib}, false},
-               {{.blocks = 32 * gib + 1}, true}, {{.blocks = 128 * gib}, true},
+  } cases[] = {{fat_disk("/x"), false},
+               {exfat_disk("/x"), true},
+               {{.blocks = 4096}, false},
+               {{.blocks = 32 * gib}, false},
+               {{.blocks = 32 * gib + 1}, true},
+               {{.blocks = 128 * gib}, true},
                {large_fat, false}};
   for (auto& [one, gets_exfat] : cases) {
     rig r(one);
@@ -335,6 +379,56 @@ TEST_CASE("a new volume is of the old one's kind, and on an empty disk of the ki
     CHECK((gets_exfat ? on_exfat(one, "/x") : on_fat(one, "/x")) == "(none)");
     CHECK(r.append("a\n").ok());
   }
+}
+
+TEST_CASE("a large disk whose table is damaged gets exFAT, and a small one FAT") {
+  constexpr std::uint64_t gib = 1u << 21; // blocks
+  for (const std::uint64_t size : {8, 32, 33, 128}) {
+    disk one{.blocks = size * gib};
+    // The entry that stands before a GPT, and no GPT behind it.
+    const std::array<partition::mbr_entry, 1> entry{
+        {{.type = 0xee, .first = 1, .count = 0xffffffff}}};
+    partition::build_mbr(std::span(one.written[0]), entry, 1);
+    rig r(one);
+    CHECK(r.append("x").kind == thrown::malformed_data);
+    REQUIRE(r.run(r.on.erase_and_format()).ok());
+    CHECK((size > 32 ? on_exfat(one, ours) : on_fat(one, ours)) == "");
+  }
+}
+
+TEST_CASE("beside a damaged partition the other one is taken only with the program's file") {
+  for (const bool damaged_is_fat : {false, true})
+    for (const bool other_is_fat : {false, true})
+      for (const bool is_first : {false, true})
+        for (const bool only_bent : {false, true}) {
+          disk damaged = damaged_is_fat ? fat_disk(ours) : exfat_disk(ours);
+          auto& block = damaged.written[0];
+          if (!only_bent)
+            damaged.written.erase(0);
+          else if (damaged_is_fat) // it still looks like FAT, and has no length
+            std::memset(&block[19], 0, 2), std::memset(&block[32], 0, 4);
+          else
+            block[10] = std::byte{'x'}; // the end of its name
+          const disk theirs = other_is_fat ? fat_disk("/theirs") : exfat_disk("/theirs");
+          const disk with_ours = other_is_fat ? fat_disk(ours) : exfat_disk(ours);
+          const auto beside = [&](const disk& other) {
+            const part first{damaged_is_fat ? fat_type : exfat_type, &damaged};
+            const part second{other_is_fat ? fat_type : exfat_type, &other};
+            return divided(is_first ? std::array{first, second} : std::array{second, first});
+          };
+          disk one = beside(theirs);
+          const disk before = one;
+          rig r(one);
+          CHECK(r.append("x").is(drive_error::which_partition));
+          CHECK(r.run(r.on.erase_and_format()).is(drive_error::which_partition));
+          CHECK(one == before);
+          disk known = beside(with_ours);
+          rig k(known);
+          CHECK(k.append("x\n").ok());
+          CHECK(k.load() == "old\nx\n");
+          CHECK(k.run(k.on.erase_and_format()).ok());
+          CHECK(k.load() == "");
+        }
 }
 
 TEST_CASE("a volume in a partition is made anew there, and the rest of the disk stays") {
@@ -414,6 +508,30 @@ TEST_CASE("dates come from the clock, or from set_time()") {
               .year = 2026, .month = 12, .day = 26, .hour = 9, .minute = 30, .second = 10}));
     CHECK((*files.value)[1].changed ==
           (drive::date_time{.year = 2031, .month = 5, .day = 4, .hour = 3}));
+  }
+}
+
+TEST_CASE("one that is destroyed while a call runs or waits, or changed(), says so") {
+  disk one = fat_disk(ours);
+  for (int calls = 0; calls < 4; ++calls) {
+    const auto [died, text] = vtr::testing::panics_with([&] {
+      place p;
+      p.in.put(one);
+      p.in.slow = true;
+      outcome_of<void> out[2];
+      outcome_of<bool> told;
+      any_drive<bay> on(p.in, {.ours = ours});
+      for (int i = 0; i < calls && calls < 3; ++i)
+        (void)start_detached(watch(on.append(ours, "1\n"), out[i]));
+      if (calls == 3) {
+        (void)start_detached(watch(on.changed({}), told));
+        p.go(100);
+      }
+    });
+    CHECK_EQ(died, calls != 0);
+    CHECK_EQ(text.contains("an any_drive was destroyed while a call on it runs or waits"),
+             calls == 1 || calls == 2);
+    CHECK_EQ(text.contains("a drive was destroyed while changed() waits"), calls == 3);
   }
 }
 

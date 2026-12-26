@@ -72,7 +72,8 @@ The drive refers to the device, to the clock and to the texts in its options, wh
 outlive it. It is not movable, and making it asks nothing of the device. A call waits for
 those before it, in their order, without memory; `turn(stop)` waits for that and can be
 canceled. `forget()` during a call panics. A call cannot be canceled; its path, bytes and
-memory stay as they are until it returns. A drive that is destroyed has no call waiting.
+memory stay as they are until it returns. A drive that is destroyed while a call runs or
+waits, `changed()` included, panics and says so.
 
 `changed(stop)` takes no turn, and one coroutine at a time may be in it. It needs two
 members of the device: `medium_sign()`, 0 without a medium and another number for each
@@ -80,6 +81,11 @@ that was put in, and `timers()`. `sd::card`, `sd::high_speed_card` (over a contr
 has `card_sign()`) and `usb::stick` have them. A device whose medium can be taken out
 needs `find_medium()`; one that nobody can change says `medium_stays`. Neither: it does
 not compile.
+
+A drive that is held open has to learn that its medium was away. `medium_sign()` tells it;
+where that is missing, `medium_finds()` does, how often the device has found a medium. A
+device with neither fails each request on a medium that was away, with `not_connected`,
+`not_found` or `closed`, until `find_medium()`.
 
 A `listing` has pages of its own from `alloc::pages`, and is good when the drive has gone.
 
@@ -92,7 +98,8 @@ frames.
 
 ### Errors
 
-- `io_failure`: `no_medium`; the device's failures; the volume's `io` and `writes_lost`.
+- `io_failure`: `no_medium`, `was_away`; the device's failures; the volume's `io` and
+  `writes_lost`.
 - `state_conflict`: `nothing_known`, `no_such_partition`, `needs_repair`, `closed`; the
   volume's `not_found`, `exists` and `read_only`.
 - `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`; a damaged table or
@@ -104,7 +111,8 @@ frames.
 - Values: `load()` and `read()` give nothing for no such file, `list()` is empty for no
   such directory, `remove()` is false when there was nothing, `holds()` for a disk without
   the file, whatever is on it. `changed()` is false after a stop.
-- A listing without the damaged entries, or cut at `at_most`, says so: `is_whole()`.
+- A listing without the damaged entries and those whose name cannot be in a path, or cut
+  at `at_most`, says so: `is_whole()`.
 - After a throw of `make_directory()` some of the directories may be there, whole and
   empty; of `remove()`, the file with all its bytes, or none.
 - After a throw of `append()` the file has what it had, and perhaps some or all of the new
@@ -124,9 +132,12 @@ frames.
   `keep()` or `append()` that says so has removed eight.
 - A table with more partitions than `partition::table<>` holds is `which_partition`.
 - On an open drive an `append()` is two writes and two flushes, if the file does not grow
-  into a new cluster, and a `keep()` 12 flushes over FAT and 7 over exFAT. FAT takes one
+  into a new cluster, and a `keep()` 13 flushes over FAT and 7 over exFAT. FAT takes one
   more for each new name in a part of the directory where no long name was. Opening and
   closing takes two or three more. A medium that is there gets no request to look for it.
+- Whether the medium was away since the call before costs a read of one block for each
+  call on an open drive in a slot without the wire that tells of cards, and nothing
+  elsewhere.
 - The largest frames with an optimizing Clang: 5.1 KB while `partition::read_table` runs,
   2.4 KB for the search around it, 1.3 KB for a look at the files beside a name. The
   repair of a FAT volume has one of 5.7 KB. `tests/frames.json` has the limit of each
@@ -146,8 +157,13 @@ frames.
   has the file from the start. For any other, `append(ours, "")` when the card is put in
   makes the time short.
 - **A card that is exchanged on an open drive, without `changed()`.** The first call after
-  it throws `no_medium`, and the next one takes the new card. When `changed()` has told
-  the card, the next call takes it, and what `volume()`'s user had not synced is lost.
+  it throws `was_away`, also when it is the same card again, and the next one takes the
+  card that is there. When `changed()` has told the card, the next call takes it. What
+  `volume()`'s user had not synced is lost.
+- **A card that goes away in the middle of an `append()`** makes it throw `was_away`,
+  though the line may be on the card. A program that adds it again can have it twice.
+- **A card that is exchanged in a USB reader** is found only by a request that fails,
+  since only the reader is told. `close()` the drive before the card goes to a PC.
 - **A line between a `load()` and a `keep()`.** Each call has its turn, but two calls do
   not belong together: another coroutine's can come between.
 - **`erase_and_format()` on a damaged table** erases the whole disk, partitions too, when
@@ -179,7 +195,7 @@ frames.
 
 Renaming, and writing in the middle of a file: `volume()` does those. `changed()` over a
 device without `medium_sign()` (it does not compile): `raspberry-pi`'s `card_slot` is one.
-A card that is exchanged in a USB reader (only the reader is told). Removing a directory
+Telling a card that is put into a USB reader. Removing a directory
 that has files. Writing a partition table, or repairing one. A disk with two
 volumes that both fit, unless `.partition` names one. A device whose buffers have to start
 at multiples of more than 4096 bytes (`unsuitable_alignment`). `keep_tails` in the repair
@@ -198,7 +214,10 @@ tests are the same cases over exFAT.
   above.)
 - `drive_tree_test` (19 cases): `list`, `read`, directories, `remove`, dates, turns, 720
   to 1,760 power cuts for each call that writes.
-- `drive_changed_test` (11 cases): cards put in and out, on a drive open and closed.
+- `drive_guests_test` (5 cases): what others left on the card: a file marked read-only,
+  names that are none, a damaged partition beside the good one.
+- `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
+  card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
 - `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (4
   cases): no pages, and none kept.
 - `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,

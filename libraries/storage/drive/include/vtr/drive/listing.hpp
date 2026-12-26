@@ -60,8 +60,8 @@ public:
     return all()[index];
   }
 
-  // Whether everything is in it. False when there was more than list_options::at_most, or an
-  // entry that a cut has damaged and that a repair may bring back.
+  // Whether everything is in it. False when there was more than list_options::at_most, an entry
+  // that a cut has damaged and that a repair may bring back, or one with a name that is none.
   [[nodiscard]] bool is_whole() const noexcept { return whole_; }
 
   // For basic_drive only. `one.name` is copied. False without memory for it.

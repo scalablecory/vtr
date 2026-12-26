@@ -40,7 +40,7 @@ TEST_CASE("a path is split at its last slash") {
 }
 
 TEST_CASE("each code has a text, a kind and an errc") {
-  for (int code = 0; code <= static_cast<int>(drive::error::unsuitable_alignment); ++code) {
+  for (int code = 0; code <= static_cast<int>(drive::error::was_away); ++code) {
     const auto why = static_cast<drive::error>(code);
     CHECK(std::string_view(describe(why)) != "unknown error");
     bool thrown = false;

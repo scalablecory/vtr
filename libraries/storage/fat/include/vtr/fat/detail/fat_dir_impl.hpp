@@ -360,8 +360,6 @@ void volume<D, CacheSectors, Letters>::put_name(const scan_state& s, entry_info&
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
 bool volume<D, CacheSectors, Letters>::matches(const scan_state& s, wanted& what) noexcept {
-  if (what.sname != nullptr)
-    return s.e.sname == *what.sname;
   if (is_dot(s.e.sname))
     return false;
   if (what.name.empty() ||
@@ -421,11 +419,9 @@ task<result<bool>> volume<D, CacheSectors, Letters>::dir_is_empty(const file& di
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<void>> volume<D, CacheSectors, Letters>::set_claims(std::span<const slot_pos> slots,
-                                                                std::uint32_t cluster, slot_pos end,
-                                                                bool whole) {
+                                                                slot_pos end, bool whole) {
   for (std::size_t i = 0; i < slots.size() + (end.lba != 0); ++i) {
     const slot_pos at = i < slots.size() ? slots[i] : end;
-    const std::uint32_t want = i + 1 == slots.size() ? cluster : 0;
     std::byte* s = fast(at.lba, kind::dir, access::read);
     if (s == nullptr) {
       auto r = co_await sector(at.lba, kind::dir, access::read);
@@ -442,15 +438,15 @@ task<result<void>> volume<D, CacheSectors, Letters>::set_claims(std::span<const 
     if (whole && i + 1 == slots.size() && p[0] == std::byte{0xe5} &&
         p[11] == std::byte{attr::long_name})
       claims_set_ = true;
-    if (!behind && first_cluster(p) == want && (!name_part || p[11] == std::byte{attr::long_name}))
+    if (!behind && first_cluster(p) == 0 && (!name_part || p[11] == std::byte{attr::long_name}))
       continue;
     (void)fast(at.lba, kind::dir, access::write); // marks it dirty: it is there
     if (behind)
       p[0] = std::byte{0};
     if (name_part)
       p[11] = std::byte{attr::long_name};
-    store_le16(p + 20, static_cast<std::uint16_t>(want >> 16));
-    store_le16(p + 26, static_cast<std::uint16_t>(want));
+    store_le16(p + 20, 0);
+    store_le16(p + 26, 0);
     store_le32(p + 28, 0);
     claims_set_ = true;
   }
@@ -518,6 +514,55 @@ task<result<void>> volume<D, CacheSectors, Letters>::free_slots(const file& dir,
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<std::uint32_t>> volume<D, CacheSectors, Letters>::free_tail(const file& dir,
+                                                                        const short_name& basis,
+                                                                        entry_record& scratch) {
+  constexpr std::uint32_t last = 999'999;
+  std::uint32_t from = 1, width = 1, largest = 0;
+  for (bool first = true;; first = false) {
+    // How many names have a number in each of sixteen ranges, of `width` numbers from `from` on. A
+    // range with fewer names than numbers has a free one, which the next look finds.
+    std::array<std::uint16_t, 16> names{};
+    dir_cursor c = list(dir);
+    scan_state s(scratch);
+    for (;;) {
+      std::uint64_t m = 0;
+      kind mk = kind::dir;
+      const step st = scan_step(c, s, m, mk);
+      if (st == step::miss) {
+        if (auto r = co_await load(m, mk); !r)
+          co_return std::unexpected(r.error());
+        continue;
+      }
+      if (st == step::corrupt)
+        co_return std::unexpected(error::corrupt);
+      if (st != step::ok)
+        break;
+      const std::uint32_t k = tail_of(basis, scratch.sname);
+      if (k > largest)
+        largest = k;
+      if (k >= from && (k - from) / width < names.size())
+        ++names[(k - from) / width];
+    }
+    std::uint32_t range = 0;
+    while (range < names.size() && names[range] >= width)
+      ++range;
+    if (range < names.size()) {
+      from += range * width;
+      if (width == 1)
+        co_return from;
+      width /= 16;
+    } else if (!first) {
+      co_return std::unexpected(error::no_space); // more names than a directory holds
+    } else if (largest < last) {
+      co_return largest + 1;
+    } else {
+      width = max_dir_entries / 16; // so many numbers that some are free
+    }
+  }
+}
+
+template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<void>>
 volume<D, CacheSectors, Letters>::create_entry(const file& dir, std::string_view name,
                                                std::uint8_t attributes, std::uint32_t cluster,
@@ -528,25 +573,17 @@ volume<D, CacheSectors, Letters>::create_entry(const file& dir, std::string_view
   const std::uint32_t lfn_slots = (plan.long_units + 12u) / 13;
   short_name sn = plan.basis;
   if (lfn_slots != 0) {
-    // The first ~k not taken (6.2: a numeric tail always, since the long name is kept).
-    bool found = false;
-    for (std::uint32_t k = 1; k < 1000000 && !found; ++k) {
-      sn = with_tail(plan.basis, k);
-      wanted what{.sname = &sn};
-      auto taken = co_await search(dir, what, out);
-      if (!taken && taken.error() != error::not_found)
-        co_return std::unexpected(taken.error());
-      found = !taken;
-    }
-    if (!found)
-      co_return std::unexpected(error::no_space);
+    const auto number = co_await free_tail(dir, plan.basis, out);
+    if (!number)
+      co_return std::unexpected(number.error());
+    sn = with_tail(plan.basis, *number);
   }
   const std::uint32_t total = lfn_slots + 1;
   out = {};
   slot_pos end;
   if (auto r = co_await free_slots(dir, total, out, end); !r)
     co_return r;
-  if (auto r = co_await set_claims({out.slots.data(), total}, cluster, end, whole); !r)
+  if (auto r = co_await set_claims({out.slots.data(), total}, end, whole); !r)
     co_return r;
   const std::uint8_t sum = short_name_checksum(sn);
   for (std::uint32_t k = 0; k <= lfn_slots; ++k) {

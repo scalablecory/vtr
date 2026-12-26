@@ -28,7 +28,7 @@ template <io::block_device D, class Clock>
 auto any_drive<D, Clock>::look() -> task<kind> {
   auto looking = fat_.template look<exfat::drive_system>();
   const drive::volumes_there there = co_await std::move(looking);
-  if (there.own != 0 && there.other != 0) {
+  if (is_unsure(there)) {
     auto choosing = choose_ours();
     co_return co_await std::move(choosing);
   }
@@ -109,6 +109,8 @@ task<void> any_drive<D, Clock>::repair() {
   co_await turns_.wait();
   const call now(turns_);
   std::optional<kind> on = held();
+  if (is_open() && (fat_.is_open() ? fat_.volume().read_only() : exfat_.volume().read_only()))
+    on = fat_.is_open() ? kind::fat : kind::exfat; // which refuses, also for the next medium
   const bool reopens = !on && is_open();
   if (!on) {
     fat_.forget();
@@ -149,7 +151,7 @@ template <io::block_device D, class Clock>
 auto any_drive<D, Clock>::pick_for_format() -> task<kind> {
   auto looking = fat_.template look<exfat::drive_system>();
   const drive::volumes_there there = co_await std::move(looking);
-  if (there.own != 0 && there.other != 0) {
+  if (is_unsure(there)) {
     auto choosing = choose_ours();
     co_return co_await std::move(choosing);
   }

@@ -48,6 +48,13 @@ constexpr bool same_text(std::string_view a, std::string_view b, auto capital) n
   }
 }
 
+// Whether a path can end with it and mean that entry. On a stranger's card a name may be anything,
+// and one with a slash in it would be the path of another file.
+constexpr bool is_a_name(std::string_view text) noexcept {
+  return !text.empty() && text != "." && text != ".." &&
+         text.find_first_of(std::string_view("/\0", 2)) == std::string_view::npos;
+}
+
 // The directory of a path, and the name in it.
 struct split_path {
   std::string_view directory, name;
@@ -267,6 +274,8 @@ auto basic_drive<D, System, Clock>::sync_first() -> task<cause> {
     const cause failed = why(synced.error());
     if (failed != cause(volume_error::io) || --left == 0)
       co_return failed;
+    if (const cause gone = co_await same_medium())
+      co_return gone;
   }
 }
 
@@ -294,6 +303,13 @@ template <class Once>
 auto basic_drive<D, System, Clock>::change(Once once) -> task<cause> {
   if (volume_.read_only())
     co_return volume_error::read_only; // and settle(), which mounts for writing, has no reason
+  struct stopping {
+    window_type* of;
+    explicit stopping(window_type& window) noexcept : of(&window) { of->stop_at_failure(true); }
+    stopping(const stopping&) = delete;
+    stopping& operator=(const stopping&) = delete;
+    ~stopping() { of->stop_at_failure(false); }
+  } const at_failure(window_);
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
@@ -301,8 +317,12 @@ auto basic_drive<D, System, Clock>::change(Once once) -> task<cause> {
   for (int left = tries;;) {
     auto trying = once();
     failed = co_await std::move(trying);
-    if (!may_try_again(failed) || --left == 0)
+    if (!may_try_again(failed) || --left == 0) {
+      // Of a try that the volume refused, too, nothing may wait in memory.
+      if (failed && !ends_mount(failed))
+        (void)co_await volume_.sync();
       co_return failed;
+    }
     failed = co_await mount_again();
     if (failed)
       co_return failed;
@@ -421,7 +441,11 @@ auto basic_drive<D, System, Clock>::replace(std::string_view path, std::span<con
     failed = co_await remove_file(path);
   if (!failed)
     failed = co_await rename_file(beside, path);
-  co_return failed;
+  if (failed)
+    co_return failed;
+  // The removed names' last marks: nothing may wait in memory when a call has returned.
+  const auto synced = co_await volume_.sync();
+  co_return synced ? cause{} : why(synced.error());
 }
 
 // Ends what a cut left of an earlier keep(): with bytes at the path a file beside it is of no
@@ -429,9 +453,12 @@ auto basic_drive<D, System, Clock>::replace(std::string_view path, std::span<con
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::tidy(std::string_view path, bool& there) -> task<cause> {
   for (unsigned number = 0;; ++number) {
-    const auto size = co_await size_of(path);
+    bool is_protected = false;
+    const auto size = co_await size_of(path, &is_protected);
     if (!size)
       co_return size.error();
+    if (is_protected) // a camera's lock on a picture: the volume itself refuses only a write
+      co_return volume_error::read_only;
     there = size->has_value();
     const auto found = co_await find_beside(path, 0);
     if (!found)
@@ -647,6 +674,10 @@ auto basic_drive<D, System, Clock>::list_into(std::string_view path, std::size_t
       out.is_a_part();
       co_return cause{};
     }
+    if (!detail::is_a_name(one.name_view())) {
+      out.is_a_part();
+      continue;
+    }
     if (!out.add({.name = one.name_view(),
                   .size = one.is_dir() ? 0 : one.size,
                   .changed = detail::date_of(System::time_of(one)),
@@ -682,9 +713,10 @@ auto basic_drive<D, System, Clock>::count_free() -> task<step_result<std::uint64
   co_return *free;
 }
 
-// The length of the file at `path`, or nothing when there is none.
+// The length of the file at `path`, or nothing when there is none. `out_protected`: whether it is
+// marked as one that stays as it is.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::size_of(std::string_view path)
+auto basic_drive<D, System, Clock>::size_of(std::string_view path, bool* out_protected)
     -> task<step_result<std::optional<std::uint64_t>>> {
   const auto found = co_await open_file(path, {.write = false});
   if (!found) {
@@ -694,6 +726,8 @@ auto basic_drive<D, System, Clock>::size_of(std::string_view path)
   }
   if (found->is_dir())
     co_return std::unexpected(cause(volume_error::is_dir));
+  if (out_protected != nullptr)
+    *out_protected = System::is_protected(*found);
   co_return std::optional<std::uint64_t>(found->size);
 }
 
