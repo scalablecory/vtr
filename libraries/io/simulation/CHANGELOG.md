@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `stream_config::capacity`: a write to a peer that does not read waits, as a socket's
+  does. `stream_config::through` and `sim::cable`: a cable that a test pulls out, and
+  while it is out nothing arrives. Without either a stream is as it was, its trace too.
+  Usage guide unchanged: a test of a program with sockets takes both from the network that
+  it runs on.
 - `virtual_clock::move_at_each_reading(step)`: each reading is `step` later than the time that
   passed, as a real clock is, for a test of code that reads the time twice; `readings()`
   counts them, so a loop that spins shows. Off unless called.

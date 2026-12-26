@@ -5,6 +5,8 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <span>
 #include <utility>
 #include <vtr/io/concepts.hpp>
@@ -14,11 +16,42 @@
 
 namespace vtr::sim {
 
+// A cable that streams run through (stream_config::through), for a test to pull out. While it
+// is out nothing arrives at either end, and neither end is told: writes go on until the pipe
+// is full, reads wait. Plugged in again, everything that was sent arrives, in its order. It
+// does not model how long a real sender waits before it sends again, or gives up. It must
+// outlive the streams and every event of the world.
+class cable {
+public:
+  explicit cable(world& owner) noexcept : w_(&owner) {}
+  cable(const cable&) = delete;
+  cable& operator=(const cable&) = delete;
+
+  void unplug() noexcept { wanted_out_ = out_ = true; }
+  // What was held arrives in an event at the current time.
+  void plug_in();
+  // Whether something sent now arrives.
+  [[nodiscard]] bool plugged_in() const noexcept { return !out_; }
+
+  // For the simulated devices: a delivery that is due runs now, or is held.
+  void carry(std::function<void()> delivery);
+
+private:
+  world* w_;
+  bool out_ = false;        // deliveries are held
+  bool wanted_out_ = false; // what the test asked for last: plug_in()'s event may be to come
+  std::deque<std::function<void()>> held_; // the deliveries that were due while it was out
+};
+
 // Both ends of a stream pair share it.
 struct stream_config {
   vtr::time::duration latency = vtr::time::microseconds(50); // from a write to the peer's read
   std::uint32_t max_chunk = 0; // split writes into chunks of at most this size (0: no)
   double partial_write = 0.0;  // probability that a write accepts only part
+  // Bytes written in one direction that the other end has not read yet; at the limit a write
+  // takes a part or waits until the other end reads. 0: no limit.
+  std::uint32_t capacity = 0;
+  cable* through = nullptr; // what both directions run through; null: nothing to pull out
 };
 
 // The options of the writes an end accepted so far, for tests to assert on.
@@ -51,7 +84,7 @@ struct stream_write_ops : stream_read_ops {
     io::write_option option;
   };
   static io::result<bool> submit(io_backend& b, table_type::slot& s, const params_type& p);
-  static void cancel(io_backend&, table_type::slot&) {} // writes complete inline
+  static void cancel(io_backend& b, table_type::slot& s); // of one that waits for room
   static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
                                bool allow_partial);
   static io::result<bool> send(io_backend& b, table_type::slot& s, const params_type& p,
@@ -78,7 +111,8 @@ stream_option_counts stream_options(const stream_end* e, bool peer) noexcept;
 
 // One end of a simulated byte stream: io::owned_write_stream, io::gather_write_stream and
 // io::abortable_stream. Writes complete at once (copied to the peer, arriving after the
-// latency); reads wait for data, EOF or close.
+// latency), or with a stream_config::capacity when the peer has read enough for them; reads
+// wait for data, EOF or close.
 // Values and throws are concepts.hpp's byte_stream's: a read of a reset end and a write to
 // a closed peer throw connection_failure (connection_reset); an operation pending at
 // close() or started after it, and a write after the shutdown, throw state_conflict
