@@ -55,9 +55,14 @@ which identifies the application number.
 
 Also located the related international publication
 [WO2010138515A2](https://patents.google.com/patent/WO2010138515A2/en), published
-2010-12-02 under PCT/US2010/036083. Its description concerns the same circuit
-architecture; this is a related international filing, not evidence of a second
-distinct SmartVektor invention. Its complete PDF was not part of this reading.
+2010-12-02 under PCT/US2010/036083. Its text is the application's (compared word by word,
+2026-12-25: headings, hyphenation and scan errors differ, and the reference to the
+provisional is gone), so it is no second SmartVektor invention.
+
+**The two US texts describe the one invention very differently.** Between the application
+and the grant the abstract, summary, Figures 3 to 6, detailed description and all claims
+were replaced: the first draws a circuit, the second names nine function blocks. The
+provisional and the USPTO's file history, which would say why, have not been read.
 
 ## Application: concrete analog implementation
 
@@ -90,17 +95,39 @@ adjustment, integration/gain, low-frequency feedback, low-frequency phase offset
 band-pass feedback, output low-frequency damping, high-frequency adjustment,
 high-frequency damping and high-frequency phase offset subsystems.
 
-The description says frequency-dependent feedback offsets can span several
-milliseconds relative to other frequencies (Figure 4), "creating a perception of added
-loudness, spaciousness, and image broadening"; the application does not say this. It
-describes damping as "a controlled decay of the output signal magnitude after the signal
-reaches a threshold gain determined in conjunction with a setting", against "excess
-speaker diaphragm displacement and speaker resonance", while Figure 5 illustrates
-frequency-domain roll-off at the bass and treble extremes. The text does not say whether
-the threshold is on the level of the music or on the gain at a frequency, and neither
-document draws a circuit that measures a level; so `contour`'s `hold`, which follows how
-loud the bass is, is this project's own (decision 0085). Figure 6 shows adjustable peak
-frequency and gain at both ends of the audio band.
+The description says frequency-dependent feedback offsets can span several milliseconds
+relative to other frequencies (Figure 4), "creating a perception of added loudness,
+spaciousness, and image broadening"; the application does not say this. It describes
+damping as "a controlled decay of the output signal magnitude after the signal reaches a
+threshold gain determined in conjunction with a setting", against "excess speaker
+diaphragm displacement and speaker resonance", while Figure 5 illustrates frequency-domain
+roll-off at the bass and treble extremes. The text does not say whether the threshold is
+on the level of the music or on the gain at a frequency. For the second reading speak
+Figure 5, which has frequency on its axis; claim 3, which ties the "non-linear" gain to
+the signal's frequency composition; and that neither document draws a detector, an attack
+or a release. Figure 6 shows adjustable peak frequency and gain at both ends of the audio
+band.
+
+What each block of the grant's Figure 3 is in the application's circuit (our reading; the
+grant does not say it):
+
+| Block of the grant | Circuit part |
+|---|---|
+| Low adjustment | R7, C5, A1, R10 |
+| Integration and gain | X2, R1, C1 |
+| Band-pass feedback | R4 |
+| Low feedback control, low phase offset | C3 with R3 |
+| High adjustment | C4, A2, R11, X1 |
+| High damping | C6 |
+| High phase offset | the phase of the same network |
+| Low damping, after the loop | C2 with the load |
+
+They differ in two more places. The circuit has two feedback paths, with the bass and the
+treble shaping in series in one of them, and the grant draws three in parallel. And the
+application bends the lowest bass down before the amplifier (section A, Figure 9), the
+grant behind it. The phase offsets need no stage of their own: the circuit fitted to the
+ZO2 2.3 shifts deep notes by milliseconds, and the treble by microseconds, so "several
+milliseconds" of treble cannot come from it.
 
 Independent granted claim 1 enumerates the system's subsystems, including both
 bass and treble processing. Claims 2-7 add frequency-dependent/non-linear gain,
@@ -122,11 +149,16 @@ of "dynamic" and "non-linear" gain versus frequency therefore does not by itself
 establish an amplitude-dependent compressor, automatic loudness tracking or
 harmonic-generation mechanism. Such behavior would require additional evidence.
 
-The drawings label components but do not give their numerical values. They do
-not suffice to reproduce an exact product response or validate the claims about
-all small speakers, distortion, perceived spaciousness or replacement of a physical
-subwoofer. Those statements are assertions in the disclosure, not measurements
-reproduced here. No implementation changes or tests were necessary for this reading.
+The drawings label components but do not give their numerical values. The response plots
+do fix the ratios that shape the sound: one set of parts gives the five bass curves of
+Figure 8 within 0.14 dB, only the bass resistance moving, and then predicts Figure 9
+within 0.4 dB. Figure 8 peaks from 4.3 dB at about 72 Hz to 12.8 dB at about 35 Hz against
+1 kHz, Figure 15 from 1.4 dB at about 7 kHz to 4.4 dB at about 17 kHz, falling above that.
+The same circuit gives the measured curves of a ZO2 2.3
+([hardware](smartvektor-hardware.md)).
+
+The claims about all small speakers, distortion, perceived spaciousness or replacement of
+a physical subwoofer are assertions in the disclosure, not measurements reproduced here.
 
 ## Downloaded primary sources
 
