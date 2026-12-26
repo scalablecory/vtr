@@ -175,9 +175,12 @@ Claude's reading:
 
 ## Part 3: what the owner asked for next (2026-12-25)
 
-- [ ] The routes: "the github pages site --- lets show the routes in another section, noting
-  how they decompose into an efficient trie at compile time". A section of the first page:
-  hello-web's routes and the compiler's own trie of them.
+- [ ] The routes: "the github pages site --- lets show the routes in another section,
+  noting how they decompose into an efficient trie at compile time". A section of the
+  first page: hello-web's routes and how the compiler tells their paths apart, by length,
+  then one byte, then one comparison (decision 0259, whose "For the website" has a text
+  and a drawing). It is no trie any more: the owner asked for ways that are not one, and
+  this one won.
 - [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
   .wav file and it outputs a .wav with contour applied. all client-side with wasm."
   Claude's reading: the file never leaves the browser; the result is what
@@ -202,12 +205,18 @@ Claude's reading:
     nor the code that shows it is in the program. Run time: a plain value in the page's
     state object, set at start or while the program runs, and one of the same kind for the
     page as a whole.
-  - [ ] A handler that the compiler inlines is not named: its throw shows the router's
-    frame. Keeping every handler out of line was measured and not built: +728 bytes in
-    hello_web (kvm-x86_64, `size` text 1694739 to 1695467), and in web_bench's generated
-    router +0.2 % of the instructions per request with GCC (1750.7 to 1753.6), +0.4 % with
-    Clang (877.3 to 880.9). The other way, naming inlined functions from the debug
-    information, was built and taken out for its size. Until then `[[gnu::noinline]]` on a
-    handler keeps its frame.
+  - [x] A handler that the compiler inlines has its name, place and source line too, and
+    so has a helper inlined into it, as a call of its own. In a program whose page has
+    symbols the router calls each handler from a function that is the handler's alone:
+    Clang makes one block of two inlined handlers' throws, even of different types, and
+    that block is neither's. +3,584 bytes in hello_web.efi (kvm-x86_64; its sections' code
+    +1,536, its functions +1,377; qemu-aarch64's functions +1,520), the table of calls 658
+    to 927 bytes; none without the page (`hello_minimal`, `hello_web_events`, and the same
+    code of `web_bench`). In web_bench's generated router with such a page, at -O2, 1038.7
+    to 1039.4 instructions per request with GCC, 778.7 to 780.5 with Clang. Not built:
+    `-mllvm -enable-tail-merge=false`, +21 KB in hello_web.
+    - [ ] GCC at -O2 folds two functions with the same code into one (`-fipa-icf`): of two
+      handlers whose bodies are the same word for word, the page can name the other. No
+      preset builds a web application so (linux-gcc is not at -O2). Clang folds none.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

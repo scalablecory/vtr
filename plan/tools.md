@@ -500,12 +500,17 @@ Done:
   merge of main (origin/main when local main is behind it), or warn: after a merge,
   `--since main` against a stale local main chose all 508 hello-web entries (3.5 to 16.9
   h) and `--only branch` took main's own new entries. (12g display, 2026-12-24.)
-- [ ] **A75.** `mutate.py --list --why` prints each selected entry's reason (entry,
+- [ ] **A48.** `mutate.py --list --why` prints each selected entry's reason (entry,
   function, file scope, case, helper), and `--reasons own` runs only the entries whose own
   code changed; the helper rule (A46) ignores a defaulted parameter added to a fixture:
   `--since origin/main` chose all 246 http2 entries (21 to 59 min), 164 by helper, after
   `raw_peer` gained `config base = {}`, and `--skip-proven` skipped none because later
   commits touched code proven earlier. (11 h2 fixes, 2026-12-25.)
+- [ ] **A49.** `mutate.py --changed-lines`: only the entries whose quoted lines the branch
+  changed, and `--skip-proven` reading the proofs of `--append-to` runs: `--since
+  origin/main --skip-proven` chose all 200 http3 entries (13 to 85 min), 54 for a changed
+  fixture, and skipped none; a scratch script found the 13 whose lines changed (63 s).
+  (11 http3 batch, 2026-12-25.)
 
 ## B. check.py test, build and list
 
@@ -1259,6 +1264,10 @@ Done:
   and `mv` onto a source file, by which a patch script's result got in, and refuses a
   redirect to a scratch folder that starts with a shell variable. (From the blue-edge
   self-review, 2026-12-24.)
+- [ ] **E29.** `check.py gate quic` runs the 44 `quic_runner_*` interop cases serially on
+  linux-gcc: 677 s of the gate's 22 min 40 s (rebind cases 35 to 42 s each). Run them in
+  parallel (ctest `-j`, each case its own ports), or leave them to outer and the last
+  line unless the packet path changed. (11 http3 batch, 2026-12-25.)
 - [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
   with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
   time ("Unable to find build dependency", then "Failed test dependencies"), and the same
@@ -2762,6 +2771,19 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
+  kvm-x86_64: 64) keeps only the tests of its own directory (`tests_of`), and an image's
+  test is registered in the root `CMakeLists.txt`: `web_match_qemu` is "no test on
+  kvm-x86_64", and the run ends with 0 in 2 seconds. It keeps those that begin with the
+  component's name, and says that a run without any test is no pass. (The PC's lead, the
+  router's merge, 2026-12-25.)
+- [ ] **N85.** `winvm.py run` says its parts with their minutes before it begins and does
+  the doubtful ones first; `vtr_example` can say that an example is only compiled, and why.
+  (From the self-review of Contour's installer, 2026-12-25.)
+- [ ] **N84.** `trace_names.py --dump IMAGE` prints the line table (function, file, line,
+  source, level), and `check.py test --skip-missing` serves one list of names that some
+  presets do not register (`*_linux`, `*_qemu`). (From the self-review of the error page,
+  2026-12-25.)
 - [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
   `footprint.py diff` says when the target links none of the changed files; `insn.py
   --by-function` with a base prints both sides; `check.py build --at` accepts a directory

@@ -7,6 +7,7 @@
 // has its answer, when `close_when_done`.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -61,6 +62,11 @@ class client {
 public:
   std::deque<exchange> requests; // append before or while it runs; read once done
   bool close_when_done = true;
+  // Response octets (frames included) it still reads, each read taking from it: a slow or
+  // stalled client, whose QUIC credit then closes. The caller raises it to read on.
+  std::size_t read_budget = ~std::size_t{0};
+  // The stream identifiers of the server's GOAWAY frames, in the order received.
+  std::vector<std::uint64_t> goaways;
 
   [[nodiscard]] bool all_done() const {
     for (const exchange& x : requests)
@@ -227,12 +233,13 @@ private:
       if (x->done)
         continue;
       auto& in = input_[id];
-      for (;;) {
+      while (read_budget != 0) {
         std::byte buf[4096];
         bool fin = false;
-        const auto r = c.read(id, buf, fin);
+        const auto r = c.read(id, std::span(buf).first(std::min(sizeof buf, read_budget)), fin);
         if (!r)
           break;
+        read_budget -= *r;
         in.insert(in.end(), buf, buf + *r);
         x->received += *r;
         if (fin) {
@@ -244,15 +251,57 @@ private:
           break;
       }
     }
-    // The server's unidirectional streams are read and dropped (its SETTINGS included).
-    for (quic::stream_id id = 3; id < 3 + 4 * 8; id += 4)
+    // The server's unidirectional streams are read; its control stream's GOAWAYs are kept,
+    // the rest dropped (its SETTINGS included).
+    for (quic::stream_id id = 3; id < 3 + 4 * 8; id += 4) {
+      bool more = false;
       for (;;) {
         std::byte buf[512];
         bool fin = false;
         const auto r = c.read(id, buf, fin);
         if (!r || *r == 0)
           break;
+        auto& in = uni_in_[id];
+        if (in.size() < 64 * 1024) // a control stream's frames; the QPACK streams' capped
+          in.insert(in.end(), buf, buf + *r);
+        more = true;
       }
+      if (more)
+        read_control(uni_in_[id]);
+    }
+  }
+
+  // Re-reads a server stream's octets: when it is the control stream (type 0x00, RFC 9114
+  // 6.2.1), `goaways` becomes the identifiers of its GOAWAY frames in order.
+  void read_control(const std::vector<std::byte>& in) {
+    quic::reader head(in);
+    std::uint64_t kind = 0;
+    if (!head.varint(kind) || kind != 0)
+      return;
+    std::span<const std::byte> rest = head.rest();
+    std::vector<std::uint64_t> seen;
+    frame_reader reader;
+    std::vector<std::byte> payload;
+    std::uint64_t type = 0;
+    while (!rest.empty()) {
+      const frame_piece p = reader.next(rest);
+      rest = rest.subspan(p.used);
+      if (p.what == frame_piece::kind::more)
+        break;
+      if (p.what == frame_piece::kind::header) {
+        type = p.type;
+        payload.clear();
+      } else {
+        payload.insert(payload.end(), p.bytes.begin(), p.bytes.end());
+      }
+      if (!p.last || type != frame_type::goaway)
+        continue;
+      quic::reader body(payload);
+      std::uint64_t id = 0;
+      if (body.varint(id))
+        seen.push_back(id);
+    }
+    goaways = std::move(seen);
   }
 
   void parse(const std::vector<std::byte>& in, exchange& x) {
@@ -305,7 +354,8 @@ private:
   qpack::decoder decoder_{dec_table_, {}};
   std::vector<outgoing> queue_;
   std::vector<std::pair<quic::stream_id, exchange*>> open_;
-  std::map<quic::stream_id, std::vector<std::byte>> input_; // each response, until its end
+  std::map<quic::stream_id, std::vector<std::byte>> input_;  // each response, until its end
+  std::map<quic::stream_id, std::vector<std::byte>> uni_in_; // each server stream's octets
   bool started_ = false;
   bool closed_ = false;
 };

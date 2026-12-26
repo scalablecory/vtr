@@ -173,6 +173,9 @@ public:
       cfg.server_name = http.server_name;
       cfg.protocol.max_body = http.limits.max_body;
       cfg.read_timeout = http.body_timeout;
+      // A response the client stops taking, as HTTP/1.1's write_timeout bounds a send it
+      // does not take (and HTTP/2's window_timeout a closed window).
+      cfg.stall_timeout = http.write_timeout;
       http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
                                                     memory, cfg, stats_, driver_stats_);
       endpoint_ = &ep;
@@ -205,6 +208,7 @@ public:
                                     {"refused_requests", stats_.refused_requests},
                                     {"no_response_buffer", stats_.no_response_buffer},
                                     {"write_timeouts", stats_.write_timeouts},
+                                    {"stall_timeouts", stats_.stall_timeouts},
                                     telemetry::peak("running_peak", stats_.running_peak),
                                     {"quic_accepted", ep.accepted},
                                     {"quic_refused", ep.refused},

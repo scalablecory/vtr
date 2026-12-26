@@ -75,8 +75,13 @@ std::size_t walk_all(const trace::line_table& table) {
   std::size_t answers = 0;
   char out[64];
   for (std::uint32_t at = 0; at <= 0x10 * (calls + 1); ++at) {
-    (void)table.place_at(at, out);
-    (void)touched(table.source_at(at));
+    std::uint32_t level = 0;
+    while (!table.inlined_at(at, level, out).empty())
+      ++level; // each is an inlined call of the table, so it ends
+    for (std::uint32_t past = 0; past <= level + 1; ++past) {
+      (void)table.place_at(at, past, out);
+      (void)touched(table.source_at(at, past));
+    }
     auto p = table.call_returning_to(at);
     while (p) {
       ++answers;
@@ -116,6 +121,7 @@ TEST_CASE("throw-trace lines: an inlined call says where it stands, outward to t
     CHECK_EQ(call->at.line, 1000 + n);
     CHECK_EQ(call->at.file, n % 3);
     CHECK_EQ(call->function, n % 21);
+    CHECK_EQ(call->application, n % 3 != 0);
   }
   CHECK_EQ(function(*t.table, 0), "ns::f00(...)");
   CHECK_EQ(function(*t.table, 19), "ns::f19(...)");
@@ -133,30 +139,69 @@ TEST_CASE("throw-trace lines: an address that no call returns to has no line") {
   CHECK_EQ(file(*t.table, 0xffffffff), "");
 }
 
-TEST_CASE("throw-trace lines: a call's place is the file and line in the function that holds it, "
-          "however deep it is inlined there") {
+TEST_CASE("throw-trace lines: a call has a name and a place in each of the application's functions "
+          "inlined there, innermost first, then a place in the function that holds it") {
   const opened t(fixture());
   REQUIRE(t.table.has_value());
   char out[32];
-  CHECK_EQ(t.table->place_at(0x10, out), "a.cpp:100");
-  CHECK_EQ(t.table->place_at(0x50, out), "ab.hpp:128");
-  CHECK_EQ(t.table->place_at(0x20, out), "b.cpp:1002");   // in inlined call 2
-  CHECK_EQ(t.table->place_at(0x2e0, out), "ab.hpp:1004"); // in 5, which stands in 4
-  CHECK_EQ(t.table->place_at(0x11, out), "");
-  // All of it or nothing: a line cut short would be another line.
-  CHECK_EQ(t.table->place_at(0x10, {out, 9}), "a.cpp:100");
+  struct level {
+    std::string name, place;
+  };
+  const auto levels = [&](std::uint32_t offset) {
+    std::vector<level> found;
+    for (std::uint32_t i = 0; i < 4; ++i) {
+      std::string name(t.table->inlined_at(offset, i, out));
+      std::string place(t.table->place_at(offset, i, out));
+      if (name.empty() && place.empty())
+        break;
+      found.push_back({std::move(name), std::move(place)});
+    }
+    return found;
+  };
+  const auto check = [&](std::uint32_t offset, std::vector<level> expected) {
+    const std::vector<level> found = levels(offset);
+    REQUIRE(found.size() == expected.size());
+    for (std::size_t i = 0; i < found.size(); ++i) {
+      CHECK_EQ(found[i].name, expected[i].name);
+      CHECK_EQ(found[i].place, expected[i].place);
+    }
+  };
+  check(0x10, {{"", "a.cpp:100"}}); // nothing inlined
+  check(0x50, {{"", "ab.hpp:128"}});
+  // In inlined call 2, the application's.
+  check(0x20, {{"ns::f02(...)", "ab.hpp:107"}, {"", "b.cpp:1002"}});
+  // In 5, which stands in 4, both the application's.
+  check(0x570,
+        {{"ns::f05(...)", "b.cpp:102"}, {"ns::f04(...)", "b.cpp:1005"}, {"", "ab.hpp:1004"}});
+  // In 3, the platform's: passed over.
+  check(0x30, {{"", "a.cpp:1003"}});
+  // In 10, the application's, which stands in 9, the platform's.
+  check(0x5c0, {{"ns::f10(...)", "ab.hpp:137"}, {"", "a.cpp:1009"}});
+  check(0x11, {}); // no call's
+  CHECK_EQ(t.table->place_at(0x10, 0xffffffff, out), "");
+  CHECK_EQ(t.table->inlined_at(0x20, 0xffffffff, out), "");
+}
+
+TEST_CASE("throw-trace lines: a place is written whole or not at all") {
+  const opened t(fixture());
+  REQUIRE(t.table.has_value());
+  char out[32];
+  // A line cut short would be another line.
+  CHECK_EQ(t.table->place_at(0x10, 0, {out, 9}), "a.cpp:100");
   for (std::size_t room = 0; room < 9; ++room)
-    CHECK_EQ(t.table->place_at(0x10, {out, room}), "");
+    CHECK_EQ(t.table->place_at(0x10, 0, {out, room}), "");
 }
 
 TEST_CASE("throw-trace lines: a line's text is that of its file and number, where the table has "
           "it") {
   const opened t(fixture());
   REQUIRE(t.table.has_value());
-  CHECK_EQ(t.table->source_at(0x10), "throw oops{};");
-  CHECK_EQ(t.table->source_at(0x50), "take(db, 9);"); // the last of them
-  CHECK_EQ(t.table->source_at(0x20), "");
-  CHECK_EQ(t.table->source_at(0x11), "");
+  CHECK_EQ(t.table->source_at(0x10, 0), "throw oops{};");
+  CHECK_EQ(t.table->source_at(0x10, 1), "");
+  CHECK_EQ(t.table->source_at(0x50, 0), "take(db, 9);"); // the last of them
+  CHECK_EQ(t.table->source_at(0x20, 0), "");
+  CHECK_EQ(t.table->source_at(0x20, 1), "");
+  CHECK_EQ(t.table->source_at(0x11, 0), "");
 }
 
 TEST_CASE("throw-trace lines: a name is cut to its buffer") {

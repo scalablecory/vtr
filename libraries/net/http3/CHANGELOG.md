@@ -19,6 +19,63 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazard named: a slow client can hold its slot, and one address every slot; open
   in phase 11.
 - Known hazard named: a stop sends no GOAWAY; open in phase 11.
+- Fixed: a refused 503 that cannot be sent no longer holds its request. A request refused
+  at its start (no run record, response buffer or task frame) whose 503 the heap refuses
+  too is released with its stream's reset, its record and arena with it
+  (`http3_server_bounds_test`); the known hazard is removed. The server tests' bench moved
+  to `tests/http3_server_scenario.hpp`, shared by both server test files.
+- Fixed: a streaming handler's status outside 200 to 599 is answered with a bare 500 and
+  counted in `invalid_status`, whether the handler writes first (the write then fails)
+  or writes nothing, as `http` and `http2` answer it; before, it went out as set (0 as a
+  head without `:status`, 100 as the final head) or reset the stream. The known hazard is
+  removed (`http3_server_test`, "a streaming handler's status outside 200 to 599 is
+  answered 500").
+- Added: `server_config::stall_timeout`, a response whose queued octets QUIC takes none of
+  for that long is reset (H3_REQUEST_CANCELLED), counted in `stall_timeouts`, each octet
+  taken restarting it (`server_connection::expire_stalled`, event_kind::stalled for a
+  claimed request; one server timer); and `server_config::max_connections_per_address`,
+  a connection one past it from one address closed at its handshake's end
+  (H3_EXCESSIVE_LOAD), counted in `address_refusals`, only handshakes done counted. Both
+  off by default. The test client's `read_budget` makes a slow or stalled client. Known
+  hazard narrowed: a slow client can hold its slot, and one address every slot, is now
+  that many addresses that each keep taking can hold every slot.
+  Usage guide: its frictions and the table of what a client gets say what is now.
+- Fixed: `serve`'s stop now drains (RFC 9114 5.2): each connection is sent a GOAWAY
+  naming the first request stream not taken, so a later request is refused and those
+  taken go on with their handlers (whose stop now comes at the drain's end, not at
+  serve's stop); a connection whose handshake ends after the stop is closed
+  (H3_NO_ERROR); a connection its client leaves open is closed at the new
+  `server_config::drain_timeout` (5 s; H3_NO_ERROR), counted in `drain_closes`; `serve`
+  returns once every QUIC slot has ended. The known hazard "A stop sends no GOAWAY" is
+  removed (`http3_server_stop_test`). The test client keeps the server's GOAWAY
+  identifiers (`goaways`).
+- Fixed: a request head's :scheme and :authority are checked against RFC 3986's syntax,
+  an http or https :authority with userinfo and a :path that is neither path-absolute nor
+  "*" are malformed, and "*" is OPTIONS' alone (RFC 9114 4.3.1; RFC 9110 7.1); TE's
+  trailers is compared without case, in a head and in trailers (RFC 9110 10.1.4). Before,
+  these were checked only as visible ASCII, and "Trailers" was refused.
+- Fixed: a stream the peer resets is freed, so its credit goes back to the peer (RFC 9000
+  4.6): the reset is read, and an unclaimed request's sending side is reset in turn
+  (H3_REQUEST_CANCELLED). Before, a reset untyped unidirectional stream or request stream
+  was held until the connection's end, and a peer that reset as many as the stream limit
+  could open no more (`http3_streams_test`).
+- Added: `http3_streams_test`, the survey's rows other implementations' suites send. The
+  connection test's `echo_path` and `closed_with` moved to `tests/http3_fixture.hpp`, with
+  a `trickle` that sends a stream an octet at a time.
+- Fixed: a response section past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not sent
+  (RFC 9114 4.2.2): the call fails as a refused heap's does, counted in the new
+  `stats::oversized_sections`. Before, it was sent whatever its size.
+- Fixed: the encoder inserts nothing while its stream holds instructions QUIC has no
+  credit for (RFC 9204 2.1.1.1): a peer that reads none no longer grows the queue. Before,
+  each response could insert, and the encoder stream's queue grew without bound.
+- Added: `config::decoder_backlog` (default 4096 octets): the decoder stream's
+  instructions held while QUIC has no credit for them; past it the connection closes
+  with H3_EXCESSIVE_LOAD (RFC 9204 7.3). Before, the queue grew without bound.
+- Fixed: a request with a 100-continue expectation and its content still to come is sent
+  100 (Continue) at its head (RFC 9110 10.1.1). Before, a client that waits for it before
+  sending the body waited its own timeout.
+- Usage guide unchanged: the new limit and count are in the README's Limits; the guide's
+  programs use the defaults and do not read the stats.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

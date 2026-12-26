@@ -62,18 +62,26 @@ struct image_symbols {
                ? web::frame_origin::application
                : web::frame_origin::platform;
   }
-  // The file and line of the call that returns to `pc` ("hello.cpp:104"), into `out`, from the
-  // line table behind the names, which has the calls of the application's functions; empty for
-  // another.
-  static std::string_view place_at(std::uintptr_t pc, std::span<char> out) noexcept {
+  // From the line table behind the names, which has the calls of the application's functions:
+  // the name of the application's function inlined at the call that returns to `pc`, the
+  // innermost at `level` 0; empty past the last.
+  static std::string_view inlined_at(std::uintptr_t pc, std::uint32_t level,
+                                     std::span<char> out) noexcept {
     const auto lines = lines_for(pc);
-    return lines ? lines->place_at(offset_of(pc), out) : std::string_view();
+    return lines ? lines->inlined_at(offset_of(pc), level, out) : std::string_view();
+  }
+  // The file and line of the call in the function at `level` ("hello.cpp:104"), into `out`, the
+  // one that holds the call being behind the inlined ones; empty for a call the table lacks.
+  static std::string_view place_at(std::uintptr_t pc, std::uint32_t level,
+                                   std::span<char> out) noexcept {
+    const auto lines = lines_for(pc);
+    return lines ? lines->place_at(offset_of(pc), level, out) : std::string_view();
   }
   // The text of that line, in the image. trace_names.py writes the lines into the table when
   // the image has this function, which it knows by its name: change both.
-  static std::string_view source_at(std::uintptr_t pc) noexcept {
+  static std::string_view source_at(std::uintptr_t pc, std::uint32_t level) noexcept {
     const auto lines = lines_for(pc);
-    return lines ? lines->source_at(offset_of(pc)) : std::string_view();
+    return lines ? lines->source_at(offset_of(pc), level) : std::string_view();
   }
   // The readable name of the type whose name string is `mangled` (std::type_info::name,
   // which points into the image), or `mangled` as is when the table has none.

@@ -8,9 +8,26 @@ What each test covers, the evidence behind the README's Verification.
   escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
   catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
   and `Allow` (a leaf's constant with a full arena, a union of leaves, which tables build
-  one), HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise,
-  target forms, the Date source (an optional one too), `unavailable`'s 503 and
-  Retry-After rounded up to a power of two (39 cases).
+  one), HEAD, method case, 501 (before a malformed target's 400) and a routed custom
+  method, `OPTIONS *` and "*" otherwise, target forms and the empty path, the Date source
+  (an optional one too), `unavailable`'s 503 and Retry-After rounded up to a power of two
+  (40 cases).
+- `web_match_test`: the matcher without a router (`vtr/web/testing/match_cases.hpp`): each
+  path's route and captures, escaped and not, each path an allocation of its own size and
+  again inside a longer text that would complete it; texts below a catch-all; refusals'
+  methods; more lengths and bytes than one switch has cases; many captures; a segment's
+  end and '%' against a loop over the bytes on 20,000 random texts, every octet's escape,
+  where the decoded copy is cut; the overlaps of 5,000 random tables against all pairs; a
+  text behind an earlier capture, sent escaped, before a later capture or catch-all that
+  takes it as it stands: the route, the refusal's status and `Allow` (16 cases).
+  `web_match_qemu` (`tests/freestanding/web_match.cpp`) runs the paths in an image.
+- `web_match_tables_test`: 40 tables that `match_tables.py` draws at build time, two of
+  three without a route of texts alone, 3,000 requests each, most with escapes, against a
+  reference that holds each pattern to the path segment by segment: route, captures,
+  `Allow` and the refusal's status (1 case). For more tables or others, run the script
+  with another first number.
+- `web_large_table_test`: 200 routes compile at Clang's default limit of
+  constant-evaluation steps, and each takes its path (1 case).
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);
@@ -89,7 +106,10 @@ What each test covers, the evidence behind the README's Verification.
   written without it, `web::created`'s Location after the 201 head and its refusals, a
   body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
   client sent it all, an events route's stream as DATA beside a plain route (7 cases).
-- `web_error_test` (36 cases): error handlers through `http`'s boundary.
+- `web_error_test` (38 cases): error handlers through `http`'s boundary.
+  - Functions of the application's inlined into one of the platform's and into one of its
+    own. That a compiler's own inlining is named so: `hello_inlined_linux` and
+    `hello_inlined_qemu` (tests/hello-minimal).
   - What is said: the kind, code, domain and escaped what() as HTML, plain text by Accept;
     a std::exception, one never thrown (no calls), a non-std throw; a line cut at its
     room, a trace cut at the record's size; the image line; an application's own handler,

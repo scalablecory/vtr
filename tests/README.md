@@ -45,7 +45,10 @@ the test that proves it.
   display, traces, the test services, a fetcher) links none of their code.
   `sourceless.cpp` (`hello_sourceless`) has the error page compiled without source lines:
   `hello_sourceless_footprint` and `hello_sourceless_no_source` find neither what shows
-  them nor their text in it. Mutations: hello-web's list.
+  them nor their text in it. `inlined.cpp` (`hello_inlined`) has short handlers that
+  throw, two of them the same type and one through a helper; `hello_inlined_linux` and
+  `hello_inlined_qemu` find each on the error page by its name, place and source line.
+  Mutations: hello-web's list.
 - `integration/`: `netns_probe.py`, the check that a machine can build the M1 test
   network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
   image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are

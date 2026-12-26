@@ -27,12 +27,23 @@ Contour gives what you hear more bass and more treble: music, films, games. You 
 Windows 11, and it is for one output at a time, such as your loudspeakers: one of a sound
 card or a USB device, not of Bluetooth.
 
-1. **Install it.** Type `contour install` where `contour.exe` is. It tells you what it
+1. **Ask whether your outputs can have it.** Type `contour status` where `contour.exe` is.
+   Before an installation it says for each output that is connected whether Contour can be
+   added, and if not, why. It changes nothing and needs no permission:
+
+   ```text
+   > contour status
+   Contour is not installed on this computer. The sound of these outputs is as Windows makes it:
+     Speakers (the default output)
+       Contour can be added here.
+   ```
+
+2. **Install it.** Type `contour install` in the same place. It tells you what it
    will do, asks, and then Windows asks for an administrator's permission. It takes about
    ten seconds. All sound stops for some of them, and a program that plays then may stay
    silent until you close it and open it again. `contour install --output headphones` is
    for another output than the default one: a part of its name will do.
-2. **See what is set.** The program is now in `C:\Program Files\Contour`. Type there:
+3. **See what is set.** The program is now in `C:\Program Files\Contour`. Type there:
 
    ```text
    > contour status
@@ -41,7 +52,7 @@ card or a USB device, not of Bluetooth.
      bass 5 dB, treble 4 dB, loud bass is not held back
    ```
 
-3. **Turn it while music plays:**
+4. **Turn it while music plays:**
 
    | you type | it does |
    |---|---|
@@ -51,7 +62,7 @@ card or a USB device, not of Bluetooth.
    | `contour hold on` | holds back the bass where it is loud; `contour hold off` ends that |
    | `contour off` | the sound as it was, to compare; `contour on` brings Contour back |
 
-4. **Remove it.** Type `contour remove`, or choose Contour under "Installed apps" in
+5. **Remove it.** Type `contour remove`, or choose Contour under "Installed apps" in
    Windows' settings. Everything of it goes. The program itself goes when the computer
    starts next.
 
@@ -62,6 +73,12 @@ What is different while it is there:
   it again as the default output.
 - Windows' own sound effects for this output are off. Those of the sound card's maker play
   on, or Contour says that it cannot be beside them, and changes nothing.
+- A second sound card of the same model gets Contour too, and there Windows chooses the
+  volume anew.
+- A certificate made on your computer was trusted for some seconds of the installation, as
+  the maker of any program or driver. Its key was deleted before that, so nobody can sign
+  anything else with it. If the power went in just those seconds, it stays trusted until
+  you install or remove Contour the next time, or until it ends after a day.
 - A program that takes the sound card for itself, as some music players do, passes it by.
 - Copy-protected films were not tried.
 
@@ -97,7 +114,7 @@ There is no window with knobs. A window is a later item.
   rubbish from a broken program: the output is below full scale again within a tenth of a
   second, and as it would have been, to 1 % of full scale, within 0.6 s, or 1.5 s with
   `hold`.
-- `contour_command_test.cpp` (18 cases): each command on outputs of the test, whose
+- `contour_command_test.cpp` (19 cases): each command on outputs of the test, whose
   settings are the DLL's in the engine for tests; words that are not understood; no
   output, no Contour, its sound card taken out, and a Windows that fails; what `install`
   and `remove` say, ask and refuse, with rights and without. `contour_help.out` is what
@@ -108,7 +125,8 @@ There is no window with knobs. A window is a later item.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not
-understand. It opens an output's settings only when Contour is installed.
+understand. It opens an output's settings only when Contour is installed; before that,
+`status` reads what the sound card's driver names as its effects, as `install` does.
 
 ```sh
 tools/check.py test -p windows-clang \

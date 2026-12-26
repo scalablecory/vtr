@@ -78,6 +78,7 @@
 #include <vtr/qpack/encoder.hpp>
 #include <vtr/quic/connection.hpp>
 #include <vtr/quic/varint.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::http3 {
 
@@ -95,6 +96,10 @@ struct config {
   // Our encoder's unacknowledged sections; past them it writes static references and
   // literals only.
   std::size_t encoder_sections = 32;
+  // Our decoder stream's instructions (acknowledgments, cancellations) held while QUIC has
+  // no flow credit for them, in octets: past it the peer, which gives the stream no credit
+  // while it makes more of them, is H3_EXCESSIVE_LOAD (RFC 9204 7.3; RFC 9114 10.5).
+  std::size_t decoder_backlog = 4096;
   // A request body gathered for the handler, in octets: past it the answer is 413.
   std::uint64_t max_body = 1u << 20;
   // Offers each request once its head is decoded instead of at its stream's end: its body
@@ -103,15 +108,17 @@ struct config {
   bool offer_heads = false;
 
   // False for a value no SETTINGS frame can carry (past QUIC's 62-bit integers), a field
-  // section limit of 0 or one whose four-fold gathering bound overflows, or a table whose
-  // heap block's size overflows std::size_t. server_connection's constructor requires it.
+  // section limit of 0 or one whose four-fold gathering bound overflows, a table whose
+  // heap block's size overflows std::size_t, or a decoder backlog shorter than one
+  // instruction. server_connection's constructor requires it.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const std::uint64_t table_limit =
         std::min<std::uint64_t>(quic::max_varint, ~std::size_t{0} / 8);
     return max_field_section_size != 0 && max_field_section_size <= quic::max_varint / 4 &&
            qpack_max_table_capacity <= table_limit && encoder_table_capacity <= table_limit &&
            qpack_blocked_streams <= quic::max_varint &&
-           encoder_sections <= ~std::size_t{0} / sizeof(qpack::section_record) / 8;
+           encoder_sections <= ~std::size_t{0} / sizeof(qpack::section_record) / 8 &&
+           decoder_backlog >= qpack::decoder::max_instruction_size;
   }
 };
 
@@ -125,6 +132,9 @@ enum class event_kind : std::uint8_t {
   reset,
   // A pulled body's stream has input (or its end) for read_body, after a read found none.
   body,
+  // expire_stalled reset `stream` while its request was offered and not yet released: its
+  // response can no longer go; release() it.
+  stalled,
 };
 
 // One event.
@@ -143,6 +153,13 @@ struct body_piece {
   bool failed = false;
 };
 
+// What one expire_stalled call did: the responses it reset, and the earliest deadline
+// still running (time::instant::max(): none).
+struct stall_sweep {
+  std::size_t expired = 0;
+  time::instant next = time::instant::max();
+};
+
 // What the connection did; written only by its own calls.
 struct stats {
   std::uint64_t requests = 0;        // requests offered to the caller
@@ -153,6 +170,9 @@ struct stats {
   std::uint64_t skipped_frames = 0;  // frames of unknown types
   std::uint64_t refused_streams = 0; // unknown unidirectional streams refused
   std::uint64_t memory_refusals = 0; // heap or arena refusals
+  // Response sections past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE, not sent (RFC 9114
+  // 4.2.2): the call that made one fails as a refused heap's does.
+  std::uint64_t oversized_sections = 0;
 };
 
 // The server side of HTTP/3 on one QUIC connection: streams, frames and QPACK as the
@@ -250,6 +270,17 @@ public:
   // steps are refused. A request not claimed is abandoned.
   void reset(quic::stream_id stream, error_code code) noexcept;
 
+  // The stall deadline (sans-I/O: the caller passes the time and calls again by the
+  // deadline returned). A request's response with octets queued here that QUIC has not
+  // taken (the peer's credit closed, or its acknowledgments stopped) gets `limit` from the
+  // call that first sees it so; each octet QUIC takes restarts it, so a response of any
+  // length that keeps moving is never cut. Past it the stream is reset
+  // (H3_REQUEST_CANCELLED, and STOP_SENDING if its input is not all read) and its queue
+  // dropped: an unclaimed request goes at once, a claimed one is kept until release()
+  // (poll reports event_kind::stalled). What QUIC's own stream holds is QUIC's, not timed
+  // here.
+  stall_sweep expire_stalled(time::instant now, time::duration limit) noexcept;
+
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
   // (H3_REQUEST_REJECTED); those already open are served.
   void shutdown() noexcept;
@@ -287,7 +318,10 @@ private:
   // Output: our three streams and the request streams (src/response.cpp).
   bool queue(quic::stream_id id, detail::byte_queue& q, std::span<const std::byte> bytes,
              bool fin) noexcept;
-  void flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept;
+  // Returns the octets QUIC took.
+  std::size_t flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept;
+  // flush() of a request's response queue, counting what QUIC took (the stall deadline).
+  void flush_out(stream_record& s) noexcept;
   void flush_all() noexcept;
   void maybe_retire(stream_record& s) noexcept;
   void write_decoder_stream(std::span<const std::byte> bytes) noexcept;

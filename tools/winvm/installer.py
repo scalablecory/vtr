@@ -275,15 +275,19 @@ def makers(its):
         silent = named in ('efx', 'postmix')
         its._from_base(False)
         its._install(f'maker-{word}', infs.VENDOR, 'card', named=named)
-        out = its.start(f'maker-{word}-install', play('soft-bass'), REMAINS, contour(INSTALL),
-                        REMAINS)
+        out = its.start(f'maker-{word}-install', play('soft-bass'), REMAINS,
+                        contour(STATUS, INSTALL), REMAINS)
         vendor = bass(its, out)
         before, found_now = remains(out)
         theirs = before['keys']  # of the certificate that the maker's files are signed with
         found_now['keys'] -= theirs
         wrong += [f'{named}: {one}' for one in
-                  refused(out, int(silent)) + (left if silent else is_whole)(found_now)]
-        found[named] = {'maker': round(plain - vendor, 2), 'said': answers(out)[0][2].strip()}
+                  refused(out, 0, int(silent)) + (left if silent else is_whole)(found_now)]
+        status, install = (said for _, _, said in answers(out))
+        # Before the installation, `status` tells what `install` would do.
+        if ('Contour can be added here' in status) == silent:
+            wrong.append(f'{named}: status and install differ: {status}')
+        found[named] = {'maker': round(plain - vendor, 2), 'said': install.strip()}
         if silent:
             continue
         both = bass(its, its.start(f'maker-{word}-both', play('soft-bass')))

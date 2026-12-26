@@ -137,8 +137,9 @@ private:
 // then the stream is reset and the write fails). Without a declared length the response
 // carries no content-length; one finished before anything was written declares 0. A
 // write returning false means the response failed (the stream reset, the heap refused, the
-// connection ended): stop writing. finish() is called for the handler if it returns
-// without. Trailers (add_trailer) go after the body, ending the stream.
+// connection ended, or a status outside 200 to 599, answered with a bare 500 instead and
+// counted in invalid_status): stop writing. finish() is called for the handler if it
+// returns without. Trailers (add_trailer) go after the body, ending the stream.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 class server<Socket, Timers, Handler, Frames>::response_stream : public http::response_fields {
 public:
@@ -246,12 +247,23 @@ private:
     failed_ = true;
     return false;
   }
+  // A status outside 200 to 599 before the head: a bare 500 instead (invalid_status), as
+  // http's and http2's servers answer it; the response is over, its writes refused.
+  bool refuse_status() noexcept {
+    ++self_->stats_->invalid_status;
+    finished_ = true;
+    failed_ = true;
+    self_->refuse(*r_->owner, r_->stream, 500);
+    return false;
+  }
   // The head, the first time (false once the response failed).
   bool head() noexcept {
     if (head_sent_)
       return true;
-    if (failed_ || r_->gone || !valid_status())
+    if (failed_ || r_->gone)
       return fail();
+    if (!valid_status())
+      return refuse_status();
     head_sent_ = true;
     if (!self_->send_head(*r_->owner, r_->stream, *this, prepared_, content_length, false))
       return fail();
@@ -268,6 +280,8 @@ private:
       finished_ = true;
       return true;
     }
+    if (!head_sent_ && !valid_status())
+      return refuse_status();
     if (content_length != unknown_length && written_ != content_length) {
       if (head_sent_) {
         abort();

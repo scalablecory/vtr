@@ -12,13 +12,12 @@
  "files": {
   "hal/virtio/tests/virtio_test.cpp": 1713,
   "hal/xhci/include/vtr/xhci/testing/detail/sim_xhci_impl.hpp": 1372,
-  "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
+  "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1047,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
-  "libraries/net/http/tests/http_test.cpp": 1644,
-  "libraries/net/netstack/include/vtr/net/stack.hpp": 1463,
-  "libraries/net/quic/src/connection.cpp": 1737,
-  "libraries/net/quic/src/send.cpp": 1007,
-  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1095,
+  "libraries/net/http/tests/http_test.cpp": 1637,
+  "libraries/net/netstack/include/vtr/net/stack.hpp": 1438,
+  "libraries/net/quic/src/connection.cpp": 1617,
+  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1091,
   "libraries/security/tls/tests/peer_test.cpp": 2296
  },
  "functions": {

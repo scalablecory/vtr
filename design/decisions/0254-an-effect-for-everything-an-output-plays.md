@@ -503,6 +503,10 @@ sentences, the questions and the rights.
   - The output cannot be opened, because a program has it for itself: "installed, but not
     heard yet". `contour status` says later whether a sound went through.
 
+  **Before that, `contour status`** says for each connected output whether `install` would
+  take it, and if not, for the same reason that `install` gives. It reads what the card's
+  driver names, changes nothing and needs no rights.
+
 - **18. `contour remove`** takes back what the table has, from whatever is there, also
   after an installation that was cut off, and in this order: first the trust, then the
   card's keys, then the packages. Every part is tried, whatever fails before it, and the
@@ -747,7 +751,8 @@ before.
 | by a user without rights | permission refused: nothing changed. Given: installed, and removed by the entry under "Installed apps" |
 | planted: 3,434 DLLs with the names of Windows' own, a profiler, modules, a profile | none was used. A control program and a PowerShell without our care did load them, with an administrator's rights |
 | installed, off, on and removed while a tone plays | -12, -7, -12, -7, -12 dB, by a new player after the installation and the removal |
-| one hour | the recording has 60 minutes at -7.0 dB without a gap. The engine's process held 7.4 MB after 4 minutes and after 58. Then Windows, whose trial had ended, switched itself off, before the last look at what is there |
+| one hour, twice | 60 minutes at -7.0 dB without a gap. Then Windows, whose trial had ended, switched itself off, before the last look at what is there. So once more for 55 minutes: the same level, the engine's process held as much at the end as after a quarter of the time (7.5 MB), and Contour was there as after the installation |
+| `contour status` before an installation, by a user without rights | it says that the output can have Contour, and the registry of cards and outputs is the same as before |
 
 **Three faults that only this could find:**
 
