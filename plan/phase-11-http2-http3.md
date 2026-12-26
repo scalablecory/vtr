@@ -374,8 +374,27 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             slots links it but never runs it: hello_web's .text grew 2368 bytes on
             kvm-x86_64 and 2048 on qemu-aarch64 for the batch, `endpoint::refusal`
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
-  - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
-        until then `partial: adversarial review not run`.
+  - [x] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`,
+        2026-12-26: `plan/reviews/2026-12-26-field-coding-qpack-http3.md`, repro cases in
+        its `.patch`. http3's buffered and awaited handler kinds and qpack stay `partial`
+        until FQ3-1 to FQ3-4 are fixed; RFC 9204 rows #1 and #9 change with them.
+    - [ ] FQ3-1: a HEAD, or a 204 or 304, whose buffered or awaited handler writes a body
+          is reset with H3_INTERNAL_ERROR: `server::answer` ends at the head only for a
+          zero length (http2 also for no-content statuses and HEAD).
+    - [ ] FQ3-2: no QPACK Stream Cancellation is sent when a request is retired,
+          released, swept or reset with a field section unread (RFC 9204 2.2.2.2), so the
+          peer's encoder pins its entries for the connection's life.
+    - [ ] FQ3-3: the peer's STOP_SENDING on a request whose trailers wait on QPACK is
+          undone when they decode, and the request is offered after its response stopped.
+    - [ ] FQ3-4: the QPACK encoder evicts an entry whose insertion is not yet
+          acknowledged (RFC 9204 2.1.1 MUST).
+    - [ ] FQ3-5: a blocked stream refused its decode scratch keeps `blocked`, so a later
+          retry decodes an empty section and closes the connection.
+    - [ ] FQ3-6: `respond` with a 1xx status ends the stream (no 103 possible), and a
+          status past 999 is accepted and written truncated.
+    - [ ] FQ3-7: the QPACK decoder drops the never-indexed bit (RFC 9204 4.5.4).
+    - [ ] FQ3-8: each read of the encoder stream retries every blocked stream with a fresh
+          heap block of about twice its section; the report's wrong comments go with it.
   - [x] `http3::server`'s 503 for a request refused at its start releases the request's
         record and arena when that 503 cannot be sent (found by the usage guide's reader,
         2026-12-25; the README hazard is removed). `server::refuse_unserved`
