@@ -165,8 +165,15 @@ The order is the close-out's ("Limitations and recommended order of further work
         outside the repository: grain (noise that the bass lets through), warm (overtones
         of the bass alone), pushed (all of the music through a soft limit) and punch
         (harder beginnings, shorter ends). Measured only.
-  - [ ] The owner listens and picks, or says what is missing. Nothing below is built
-        before that, and only what the pick needs.
+  - [x] The first round heard. The owner (2026-12-26): "i liked the 'warm' option a
+        little. grain was interesting but too much". They said nothing of pushed, punch or
+        together, nor at which knob.
+  - [x] A second round, mixed live with a continuous knob for each (the study's section 8,
+        `research/projects/smartvektor/texture_render2.py`): warm with a breath of noise,
+        two flavours of warm (even overtones close to the bass, odd ones that reach
+        higher), and two far quieter grains. Measured only.
+  - [ ] The owner listens to the second round and picks, or says what is missing. Nothing
+        below is built before that, and only what the pick needs.
   - [ ] If a bent curve wins (warm, pushed): a shippable component for such curves. Warm
         needs no higher rate; pushed folds back at -25 dB without one, and needs a cheap
         way to 8 times the rate first.

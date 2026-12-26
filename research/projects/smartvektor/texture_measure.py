@@ -1,4 +1,4 @@
-"""What the four trial effects of texture.py do to tones, bursts and silence:
+"""What the trial effects of texture.py do to tones, bursts and silence:
 `python3 research/projects/smartvektor/texture_measure.py`. Needs numpy and scipy; half a
 minute. The tables of texture-study.md are from it. Levels are at the effect's input, behind
 Contour; 0 dB is a sine that touches full scale, and `orange` gives a loud song +11.
@@ -41,11 +41,16 @@ def knob_at_zero():
         for name in (*NAMES, "together")
     )
     print(f"Knob at 0 gives Contour's own bits: {same}")
+    apart = [
+        np.abs(part(noise, RATE, 0.3) - 0.3 * part(noise, RATE, 1)).max()
+        for part in texture.SECOND.values()
+    ]
+    print(f"Second round, a knob of 0.3 against 0.3 of the part at 1: {max(apart):.0e} apart")
 
 
 def harmonics():
     print("\nHarmonics of a 50 Hz tone against it, dB (2nd to 6th, 10th), and the tone's change")
-    for name in ("warm", "pushed"):
+    for name in ("warm", "pushed", "round", "edge"):
         for knob in (0.5, 1):
             for level in (-30, -20, -10, 0, 10):
                 got = lines(run(name, tone(50, level), knob))
@@ -66,13 +71,13 @@ def between():
 
 
 def folded():
-    print("\nWhat folds back, against the highest peak, dB: the curve at 1 and at 8 times the rate")
+    print("\nWhat folds back, against the highest peak, dB: curves at 1 and at 8 times the rate")
     inputs = {
         "50 Hz at +10": tone(50, 10),
         "50 Hz at +10, 9001 Hz at 0": tone(50, 10) + tone(9001, 0),
         "15013 Hz at 0": tone(15013, 0),
     }
-    for name in ("warm", "grain", "pushed"):
+    for name in ("warm", "grain", "pushed", *texture.SECOND):
         for what, x in inputs.items():
             made = {}
             for over in (1, 8, 64):
@@ -84,12 +89,20 @@ def folded():
 
 
 def noise():
-    print("\nGrain at 1: its noise against the bass that makes it, dB; and without bass")
-    for level in (-60, -40, -20, 0, 10):
-        x = tone(50, level)
-        print(f"  50 Hz at {level:+3}: {db(rms(run('grain', x, 1)[:, 0] - x) / rms(x)):6.1f}")
-    x = tone(1000, 0)
-    print(f"  1000 Hz at 0, no bass: {db(rms(run('grain', x, 1)[:, 0] - x)):6.1f} dB full scale")
+    print("\nNoise at 1 against the bass that makes it, dB, at -60 to +10 dB; with 1000 Hz at 0")
+    print("and no bass, dB full scale; and how its power moves, 15 to 200 Hz against slower")
+    for name in ("grain", "fine", "breath"):
+        parts = []
+        for level in (-60, -40, -20, 0, 10):
+            x = tone(50, level)
+            parts.append(f"{db(rms(run(name, x, 1)[:, 0] - x) / rms(x)):6.1f}")
+        x = tone(1000, 0)
+        none = db(rms(run(name, x, 1)[:, 0] - x))
+        power = (run(name, tone(50, 0), 1)[:, 0] - tone(50, 0)) ** 2
+        swing = np.abs(np.fft.rfft(power[-RATE:] / power[-RATE:].mean())) / (RATE / 2)
+        slow, fast = (np.sqrt((swing[a:b] ** 2).sum() / 2) for a, b in ((1, 15), (15, 201)))
+        moves = f"moves {fast:.2f} against {slow:.2f}"
+        print(f"  {name:6} {' '.join(parts)}  none {none:6.1f}  {moves}")
     print("  silence in:", {n: float(np.abs(run(n, 0 * x, 1)).max()) for n in NAMES})
 
 
