@@ -6,8 +6,12 @@
 //  - A task is awaited at most once, as an rvalue (`co_await std::move(t)` or
 //    `co_await f()`), while it holds a frame that has not finished (asserted).
 //  - The task object owns the frame until the await takes it: `t` holds none after
-//    `co_await std::move(t)`. The frame is freed at the end of the full-expression with the
-//    `co_await`, once its result is read, and so are the task's own parameters.
+//    `co_await std::move(t)`.
+//  - What a task holds is released in this order: the locals of its body when the body ends,
+//    before the awaiting coroutine goes on; then its parameters (a lease or a lock passed by
+//    value) and its frame, at the end of the full-expression with the `co_await`, after the
+//    result is used there and before the next statement. Those of a task never awaited go
+//    with the task.
 //  - Destroying a task frees its frame whatever its state, and with it every task that it is
 //    waiting for, wherever that one was made: nothing goes on in a frame that is gone.
 //    Destroying one suspended inside an operation abandons that operation; the operation,
@@ -59,6 +63,19 @@ template <class T = void>
 class task;
 
 namespace detail {
+
+// Whether a class passed by value lives to the end of the full-expression with the call, as
+// in the Itanium C++ ABI, or is destroyed when the call returns, as in Microsoft's. No macro
+// says it (Clang defines __GXX_ABI_VERSION for a UEFI target, whose ABI is Microsoft's), and
+// Clang's constant evaluation answers as Microsoft's ABI on every target. The layout tells
+// the two apart: only Microsoft's gives a second empty base a byte. `coro_lifetime_test`
+// checks it against a call, and `coro_exceptions` in the no-OS images.
+struct empty_base {};
+struct other_empty_base {};
+struct with_two_empty_bases : empty_base, other_empty_base {
+  int value;
+};
+inline constexpr bool parameter_outlives_call = sizeof(with_two_empty_bases) == sizeof(int);
 
 // Rethrows what `slot` holds, leaving it null. Not `noexcept`: an exception leaves through
 // it (on Arm a `noreturn noexcept` function would not save its callee-saved registers).
@@ -180,27 +197,22 @@ public:
   // `co_await` takes the task: `t`, which holds an unfinished frame (asserted), lies in the
   // frame that waits, so the two are destroyed together. For `co_await f()` it is the very
   // object that `f` returned, and only `co_await std::move(other)` moves one.
-#ifdef _MSC_VER
-  // Microsoft's ABI destroys a parameter when the function returns, so there the awaiter owns
-  // the frame. (Elsewhere it does not, since Clang loses sight of a frame that an awaiter
-  // owns, and elides fewer.)
+  // Where a parameter ends with its call instead, the awaiter owns the frame (it does not
+  // elsewhere, since Clang loses sight of a frame that an awaiter owns, and elides fewer).
   struct owning_awaiter : awaiter {
     explicit owning_awaiter(handle_type taken) noexcept : awaiter{taken} {}
     owning_awaiter(const owning_awaiter&) = delete;
     owning_awaiter& operator=(const owning_awaiter&) = delete;
     ~owning_awaiter() { this->h.destroy(); }
   };
-  friend owning_awaiter operator co_await(task t) noexcept {
+  friend std::conditional_t<detail::parameter_outlives_call, awaiter, owning_awaiter>
+  operator co_await(task t) noexcept {
     VTR_ASSERT(t.h_ && !t.h_.done());
-    return owning_awaiter{t.release()};
+    if constexpr (detail::parameter_outlives_call)
+      return awaiter{t.h_};
+    else
+      return owning_awaiter{t.release()};
   }
-#else
-  // The Itanium C++ ABI destroys a parameter at the end of the full-expression with the call.
-  friend awaiter operator co_await(task t) noexcept {
-    VTR_ASSERT(t.h_ && !t.h_.done());
-    return awaiter{t.h_};
-  }
-#endif
   // For a class that keeps the task and awaits it through an awaiter of its own, by the name
   // `std::move(t).operator co_await()`: the task keeps the frame and must outlive the wait. A
   // template, so that `co_await` takes the function above.

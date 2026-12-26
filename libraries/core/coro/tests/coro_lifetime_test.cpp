@@ -1,11 +1,14 @@
-// A task destroyed while it waits for one that was made outside of it: nothing goes on in its
-// frame. The frames whose end is watched lie in memory of the test's own, which stays, with
-// something in it that says when a coroutine is resumed there.
+// When what an await takes goes: the order in which a task's locals, parameters and frame are
+// released, what it needs of the ABI, and a task destroyed while it waits for one that was
+// made outside of it, in whose frame nothing goes on. The frames whose end is watched lie in
+// memory of the test's own, which stays, with something in it that says when a coroutine is
+// resumed there.
 #include <array>
 #include <coroutine>
 #include <cstddef>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vtr/coro/callback.hpp>
 #include <vtr/coro/task.hpp>
@@ -107,7 +110,96 @@ struct fresh_counts {
   fresh_counts() { resumed_after_free = live_frames = 0; }
 };
 
+// Writes its letter to the log when it goes, but for one that was moved from.
+class noted {
+public:
+  noted(std::string& log, char letter) : log_(&log), letter_(letter) {}
+  noted(noted&& other) noexcept
+      : log_(std::exchange(other.log_, nullptr)), letter_(other.letter_) {}
+  noted& operator=(noted&&) = delete;
+  ~noted() {
+    if (log_ != nullptr)
+      *log_ += letter_;
+  }
+
+private:
+  std::string* log_;
+  char letter_;
+};
+
+// What a task holds: its parameter `p` and a local of its body `l`.
+vtr::task<int> holds(std::string& log, noted /*parameter*/, bool fails) {
+  const noted local(log, 'l');
+  if (fails)
+    throw 1;
+  co_return 1;
+}
+void note(std::string& log, int /*result*/) { log += 'u'; } // the result is used
+vtr::task<void> awaits_a_call(std::string& log) {
+  note(log, co_await holds(log, noted(log, 'p'), false));
+  log += 'n'; // the next statement
+}
+vtr::task<void> awaits_a_variable(std::string& log) {
+  vtr::task<int> work = holds(log, noted(log, 'p'), false);
+  note(log, co_await std::move(work));
+  log += 'n';
+}
+vtr::task<void> awaits_a_failure(std::string& log) {
+  try {
+    note(log, co_await holds(log, noted(log, 'p'), true));
+  } catch (int) {
+    log += 'c'; // the handler
+  }
+}
+vtr::task<void> awaits_none(std::string& log) {
+  {
+    const vtr::task<int> work = holds(log, noted(log, 'p'), false);
+    log += 'm'; // made
+  }
+  log += 'n';
+  co_return;
+}
+std::string log_of(vtr::task<void> (*body)(std::string&)) {
+  std::string log;
+  const vtr::task<void> work = body(log);
+  work.handle().resume();
+  return log;
+}
+
+// Whether a parameter still lives when its call has returned and the full-expression has not
+// ended.
+struct sets_while_alive {
+  bool* alive;
+  explicit sets_while_alive(bool& at) : alive(&at) { at = true; }
+  sets_while_alive(const sets_while_alive&) = delete;
+  sets_while_alive& operator=(const sets_while_alive&) = delete;
+  ~sets_while_alive() { *alive = false; }
+};
+int takes_it(sets_while_alive given) { return *given.alive ? 1 : 0; }
+
 } // namespace
+
+TEST_CASE("coro: a parameter lives as long after its call as the await relies on") {
+  int (*const volatile call)(sets_while_alive) = &takes_it;
+  bool alive = false;
+  const bool outlives = call(sets_while_alive(alive)) == 1 && alive;
+  CHECK(!alive);
+  CHECK_EQ(outlives, vtr::detail::parameter_outlives_call);
+}
+
+TEST_CASE("coro: a task's locals go before its result is used, its parameters after, and both "
+          "before the next statement") {
+  CHECK_EQ(log_of(&awaits_a_call), std::string("lupn"));
+  CHECK_EQ(log_of(&awaits_a_variable), std::string("lupn"));
+}
+
+TEST_CASE("coro: what a task that throws holds is gone before the handler of who awaits it") {
+  CHECK_EQ(log_of(&awaits_a_failure), std::string("lpc"));
+}
+
+TEST_CASE("coro: the parameters of a task that is never awaited go with the task") {
+  CHECK_EQ(log_of(&awaits_none), std::string("mpn"));
+}
 
 TEST_CASE("coro: a task destroyed while it waits for one made outside is not gone on with") {
   const fresh_counts fresh;
