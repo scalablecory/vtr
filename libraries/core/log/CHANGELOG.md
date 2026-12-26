@@ -22,6 +22,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `site_of` takes the mark as a fifth parameter (default false).
 - Usage guide updated: the watering example's valve states "flowing" with `status`.
 
+- `queued_sink` (`vtr/log/queued.hpp`): a sending sink behind a queue of its own, which
+  the drain fills at once, so that a slow one (the paced console) falls behind alone. It
+  drops what its queue cannot hold, counts it and announces it through itself ("dropped N
+  records: this sink fell behind") where the gap is; the other sinks and the logger's ring
+  lose nothing to it. The README's hazard on a slow writing sink names it.
+  Usage guide unchanged: its examples have no sink slower than their records.
+
 - A call with an integer of more than 64 bits does not compile. With the compiler's
   extensions on (`-std=gnu++23`, CMake's default) `__int128` was taken as an integer and
   its low 64 bits were logged.

@@ -559,6 +559,12 @@ def read_log(addr, tls, count):
         c.close()
 
 
+# The logger's warning that its ring dropped records (log::drop_site): those records are
+# lost to every sink, the display and the live feed as well as the console. The console's
+# own drops, behind its queue (log::queued_drop_site), are another line.
+RING_DROP_LINE = re.compile(r' W log  dropped \d+ records on core \d+$', re.M)
+
+
 # The console is settled once it writes nothing new for SETTLED_S; it is waited for at most
 # SETTLE_WAIT_S (a console that never settles goes on; the line checks then judge).
 SETTLED_S = 0.5
@@ -567,7 +573,7 @@ SETTLE_WAIT_S = 10
 
 def wait_settled(out, quiet_s, wait_s):
     """Waits until the plain console has grown by nothing for QUIET_S, at most WAIT_S: the
-    image's log ring has written its backlog. Whether it settled."""
+    console has sent its queue. Whether it settled."""
     deadline = time.monotonic() + wait_s
     size, since = len(hello_lab.plain(out)), time.monotonic()
     while time.monotonic() < deadline:
@@ -578,6 +584,15 @@ def wait_settled(out, quiet_s, wait_s):
         elif time.monotonic() - since >= quiet_s:
             return True
     return False
+
+
+def check_ring_kept(out, what):
+    """Why the console shows the logger's ring dropping records by now, or None. WHAT
+    names the requests made so far."""
+    found = RING_DROP_LINE.search(hello_lab.plain(out))
+    if found:
+        return 'the log ring dropped records during %s: %r' % (what, found.group(0).strip())
+    return None
 
 
 def check_fail(addr, error_page):
@@ -1375,8 +1390,9 @@ def scenario_whole(run):
     """Every step of the docstring, with what the other options add to them."""
     args = run.args
     run.check_routes()
-    # The routes' burst leaves the image's log ring a backlog the serial console drains
-    # slowly; /fail's lines, which LOG_LINES needs, would be dropped behind it.
+    # The 115,200-baud console falls behind the routes' burst and drops lines behind its own
+    # queue (the display and the feed do not: check_ring_kept below); /fail's lines, which
+    # LOG_LINES needs on it, go out once it has caught up.
     wait_settled(run.out, SETTLED_S, SETTLE_WAIT_S)
     must(check_fail(run.addr, args.error_page))
     synced = time.monotonic()
@@ -1384,6 +1400,9 @@ def scenario_whole(run):
         must(check_time(run.addr, scheme, run.source, run.has_rtc()) or
              check_dashboard(run.addr, scheme))
     say('the clock set %.1f s after the routes' % (time.monotonic() - synced))
+    # Seconds after the routes' burst: the console has sent its warning by now if there was
+    # one.
+    must(check_ring_kept(run.out, 'the routes, /fail and the clock\'s requests'))
     # After /now's 503: these take seconds, in which the clock would be set.
     if args.ipv6:
         must(check_ipv6(run.out, args.mdns, run.addr, args.https, run.lab.tmp))

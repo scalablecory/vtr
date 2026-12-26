@@ -377,9 +377,13 @@ conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the conso
 stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
 server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
 noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
-costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: the
-drain writes what the UART's FIFO takes and suspends while it is full, so a line never
-holds the only core for its transmit time), and the GOP display when the firmware gives
+costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: it
+writes what the UART's FIFO takes and suspends while it is full, so a line never holds the
+only core for its transmit time) behind a queue of its own (`log::queued_sink`, 64
+records from the page heap, sent by its task beside the drain): the drain gives the
+display and the live feed every record at once, and only the console, at 115,200 baud,
+falls behind a burst, dropping its own lines and saying how many ("dropped N records:
+this sink fell behind"); and the GOP display when the firmware gives
 one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
 clock's offset after the last NTP adjustment and the server it was made from, and a recent
 kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
@@ -720,8 +724,10 @@ the image's life.
   agent's series (decision 0112 item 7).
 - The UEFI images' serial console (COM1's 16550, the PL011 on AArch64) is a UART: at
   115,200 baud a byte takes about 87 µs, so a 100-byte line takes about 9 ms to send. The
-  event log's console is paced (`log::paced_console`): it never holds the core for that,
-  but `platform::print` (start-up lines, the NIC's and DHCP's console lines, a panic)
+  event log's console is paced (`log::paced_console`) behind its own queue
+  (`log::queued_sink`): it never holds the core for that, and under a burst it drops its
+  own lines (announced on it) while the display and the feed keep every record. But
+  `platform::print` (start-up lines, the NIC's and DHCP's console lines, a panic)
   still waits for the transmitter byte by byte, bounded per byte. A print while a log line
   is half out ends that line with a newline and the line's rest is cut (counted, and
   noted before the next log line). The pacing assumes 115,200 baud, the rate COM1 is set

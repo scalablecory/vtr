@@ -2184,10 +2184,24 @@ line), each part's absence still proven by a footprint gate.
                 (+12); `hello_web.efi` 1,817,088 to 1,822,720 bytes. Tests:
                 hello_web_h3_twin's "an HTTP/3 connection is an operation, the parent of
                 its handshake and of its requests ..." and "each QUIC connection counts
-                its own requests ...". hello_web_qemu waits for the console to settle
-                before `/fail` (`wait_settled`): the routes' burst, with these
-                connections' lines, left the image's log ring a backlog behind which
-                `/fail`'s line was dropped.
+                its own requests ...".
+          - [x] A slow console no longer costs the display and the live feed their
+                records. The routes' burst, with the QUIC connections' lines in it,
+                filled the image's log ring behind the paced console, the drain's one
+                sending sink, so every sink lost records and the zoned display marked
+                its lines unknown. main's image dropped too: 14 ring-drop warnings in one
+                run, 20 at the HTTP/3 commit. The console now sits behind a queue of its
+                own (`log::queued_sink`, 64 records from the page heap, sent by its task
+                beside the drain); it drops and announces only its own lines ("dropped N
+                records: this sink fell behind"). hello_web +1,771 symbol bytes on
+                kvm-x86_64 (`hello_web.efi` 1,822,720 to 1,824,768 bytes), hello_minimal
+                and web_app_uefi +0. Tests: log_queued_test's
+                four cases (a slow sink awaited by the drain makes the ring drop for the
+                sink beside it, behind its queue only it drops, its notice where the gap
+                is, a failing send); hello_web_qemu's `check_ring_kept` (no ring-drop
+                warning on the console through the routes, `/fail` and the clock's
+                requests), after a wait for the console to send its queue before `/fail`
+                (`wait_settled`), whose lines it must show.
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its
