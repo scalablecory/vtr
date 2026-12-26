@@ -61,7 +61,7 @@ the tree.
 
 The same requests in time, in an order that the processor cannot predict: nanoseconds for
 a request, and mispredicted branches by the processor's own counter. These are the
-prototypes; the code in the tree was not timed.
+prototypes; the times of the code in the tree are under "Consequences".
 
 | | hello Clang | GCC | web_bench Clang | GCC | shop Clang | GCC | github Clang | GCC |
 |---|---|---|---|---|---|---|---|---|
@@ -181,11 +181,26 @@ length of the path
 - **No kind of path needs more instructions than before**, on any table or compiler: early
   and late hits, 404 at the first or last byte, 405, long and escaped paths, hosted and as
   in an image. The closest are escaped paths of the larger tables, on github 1,105 instead
-  of 1,263 with Clang and 1,065 instead of 1,299 with GCC. In time (the prototype) escaped
-  paths are the closest too: with Clang 24 ns instead of 42 on hello, 54 instead of 67 on
-  shop and 94 instead of 95 on github; with GCC 22, 45 and 88 instead of 58, 80 and 106.
-  The other kinds were not timed one by one: hits of fixed routes and of routes with
-  captures, one path repeated, and a mix of hits and refusals all took less.
+  of 1,263 with Clang and 1,065 instead of 1,299 with GCC.
+- **The times of the code in the tree**, the matcher alone, before and after, ns a request
+  less the empty loop:
+
+  | Requests | hello | web_bench | shop | github |
+  |---|---|---|---|---|
+  | hits, random order, Clang | 18.9, 9.4 | 20.5, 11.2 | 43.2, 14.5 | 61.3, 32.0 |
+  | hits, random order, GCC | 22.9, 9.6 | 26.4, 11.3 | 45.0, 15.2 | 56.6, 33.7 |
+  | one path repeated, Clang | 10.8, 2.5 | 21.2, 4.4 | 28.9, 5.5 | 15.3, 7.5 |
+  | one path repeated, GCC | 15.0, 2.8 | 24.7, 5.1 | 30.4, 6.1 | 19.7, 7.5 |
+  | hits and refusals, Clang | 20.7, 10.7 | 21.4, 12.0 | 42.2, 15.9 | 61.3, 33.2 |
+  | hits and refusals, GCC | 24.0, 10.8 | 27.6, 12.2 | 45.4, 17.0 | 56.3, 34.5 |
+  | escaped paths, Clang | 41.2, 23.1 | 32.6, 32.4 | 65.0, 54.8 | 93.2, 96.1 |
+  | escaped paths, GCC | 56.0, 22.5 | 40.5, 27.1 | 79.4, 44.5 | 103.0, 81.9 |
+
+  Only escaped paths with Clang come close to the time before: level on web_bench, and 3%
+  above it on github, where the fewer instructions go with more mispredicted branches (4.7
+  instead of 3.9 a request). 3% is about what two runs of unchanged code differ by, and the
+  prototype was 1% below: it is not shown to be slower, nor faster. Through the whole
+  router `web_bench` takes 41.3 ns a request instead of 49.7 (Clang).
 - **Images**, `.text` and `.rodata` together: hello_web -448 bytes on x86-64 and -160 on
   AArch64. hello_minimal, with two routes, one of them with a capture, grows by 976 and
   1,740 bytes (by symbols 832 and 1,010), 0.3% and 0.7% of its `.text`. **That misses the
@@ -258,6 +273,11 @@ rule is now the simpler one in the table above, and costs those four tables noth
 tables drawn at random with a reference; with the fault put back it fails on 3 of them.
 Another 480 tables, from nine other seeds, agreed, as did 160 drawn by the reader's
 generator, 40,000 requests each.
+
+**The times of the code in the tree** are of 2026-12-25, both matchers built from the
+tree's headers (before: commit 97e2093e9) into one harness: median of 5 rounds, each the
+median of 31 passes over 65,536 requests, on one core of an AMD Ryzen 9 5950X under WSL2,
+under the measurement lock at a load of 0.94 to 0.96.
 
 **The comparison of the candidates** used prototypes kept out of the tree. Instructions:
 callgrind over random orders of requests; "as in an image" is the same file with

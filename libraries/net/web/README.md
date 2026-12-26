@@ -451,14 +451,20 @@ and 254 on 200 routes (Clang; decision 0259). Code size of the dispatchers on th
 routes (`benchmarks/dispatch_size.py`): Clang 9,275 B in 41 functions against the bare
 twin's 3,957 B in 4 (2.34), GCC 10,590 B in 20 against 5,082 B in 7 (2.08).
 
-Wall time was last measured before the matcher of decision 0259, and not since: Clang 20
-(linux-clang, optimized), 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads,
-not pinned), under the measurement lock on a quiet machine (1-minute load 0.97 to 1.00, no
-other work), `tools/bench/collect.py --runs 5 web_bench`, fastest median of five:
+Wall time: Clang 20 (linux-clang, optimized), 2026-12-25, AMD Ryzen 9 5950X (32 hardware
+threads, under WSL2, not pinned), under the measurement lock (1-minute load 0.90 to 0.94),
+`tools/bench/collect.py --runs 5 --ab-rev 97e2093e9 web_bench`, fastest median of five;
+"before" is the same benchmark with the matcher before decision 0259:
 
-| Generated (ns/request) | Hand-written with duties | Ratio | Bare | Ratio |
-|---|---|---|---|---|
-| 107.8 | 98.9 | 1.09 | 84.6 | 1.27 |
+| | Generated (ns/request) | Hand-written with duties | Ratio | Bare | Ratio |
+|---|---|---|---|---|---|
+| Now | 41.3 | 48.0 | 0.86 | 38.6 | 1.07 |
+| Before | 49.7 | 49.6 | 1.00 | 40.0 | 1.24 |
+
+The hand-written twins did not change, so their 3 to 4% is what two runs differ by.
+Finding a route alone takes 9.4 ns on hello-web's 18 routes (18.9 before) and 32.0 on 200
+(61.3 before), hits in unpredictable order; the other tables, GCC and other kinds of path
+are in decision 0259.
 
 GCC's wall time is not measured: linux-gcc is a debug preset.
 
