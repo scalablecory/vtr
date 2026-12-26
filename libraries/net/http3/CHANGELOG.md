@@ -62,6 +62,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `http3_streams_test`, the survey's rows other implementations' suites send. The
   connection test's `echo_path` and `closed_with` moved to `tests/http3_fixture.hpp`, with
   a `trickle` that sends a stream an octet at a time.
+- Fixed: a response section past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not sent
+  (RFC 9114 4.2.2): the call fails as a refused heap's does, counted in the new
+  `stats::oversized_sections`. Before, it was sent whatever its size.
+- Fixed: the encoder inserts nothing while its stream holds instructions QUIC has no
+  credit for (RFC 9204 2.1.1.1): a peer that reads none no longer grows the queue. Before,
+  each response could insert, and the encoder stream's queue grew without bound.
+- Added: `config::decoder_backlog` (default 4096 octets): the decoder stream's
+  instructions held while QUIC has no credit for them; past it the connection closes
+  with H3_EXCESSIVE_LOAD (RFC 9204 7.3). Before, the queue grew without bound.
+- Fixed: a request with a 100-continue expectation and its content still to come is sent
+  100 (Continue) at its head (RFC 9110 10.1.1). Before, a client that waits for it before
+  sending the body waited its own timeout.
+- Usage guide unchanged: the new limit and count are in the README's Limits; the guide's
+  programs use the defaults and do not read the stats.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

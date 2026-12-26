@@ -1066,6 +1066,9 @@ TEST_CASE("http3 config: valid refuses what SETTINGS cannot carry, and the const
   CHECK(h3::config{.qpack_blocked_streams = vtr::quic::max_varint}.valid());
   CHECK(!h3::config{.encoder_table_capacity = past}.valid());
   CHECK(!h3::config{.encoder_sections = ~std::size_t{0}}.valid());
+  // A decoder backlog holds one instruction at least.
+  CHECK(h3::config{.decoder_backlog = vtr::qpack::decoder::max_instruction_size}.valid());
+  CHECK(!h3::config{.decoder_backlog = vtr::qpack::decoder::max_instruction_size - 1}.valid());
   qt::harness net;
   vtr::alloc::arena_memory memory;
   CHECK(vtr::testing::panics([&] {

@@ -502,21 +502,22 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             reads the reset and resets an unclaimed request's sending side
             (H3_REQUEST_CANCELLED). Row 80: `parse_length` refuses 10^19 to 2^64 - 1
             too (19 digits at most), past any body a server takes.
-    - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
-          makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
-          with a method other than OPTIONS is not refused), 109 (`:authority` with
-          userinfo is not refused), 68 (a zero-window peer holding a response has no
-          deadline: the README's Known hazards); `rfc9114.md` 59 (TE compared with case),
-          72, 73 (`:path` "*", `:scheme` and `:authority` checks), 76 (plain CONNECT is
-          offered to the handler, while the RFC 9114 matrix's row 15 says it is refused),
-          97 (the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not applied to responses),
-          32 (stream credit for refused or empty unidirectional streams), 140, 149
-          (decoder-stream output and held encoder inserts without flow credit);
-          `rfc9000.md` 162 (skipped packet numbers against optimistic ACKs), 184
-          (spurious-loss undo, a MAY), 210 (keep-alive PING: neither offered nor listed
-          in the README's Not supported); `rfc9114.md` 14 (sending grease, a MAY), 24
-          (counting abusive frames, a 10.5 MAY), 96 (1xx interim responses, neither
-          offered nor listed): each built or listed in its README's Not supported.
+    - [x] Built or listed in Not supported, each with its test (the sub-items):
+          `rfc9113.md` 142 (resets the peer makes us send, CVE-2025-8671, do not spend
+          `reset_budget`), 107 (`:path` "*" with a method other than OPTIONS is not
+          refused), 109 (`:authority` with userinfo is not refused), 68 (a zero-window
+          peer holding a response has no deadline: the README's Known hazards);
+          `rfc9114.md` 59 (TE compared with case), 72, 73 (`:path` "*", `:scheme` and
+          `:authority` checks), 76 (plain CONNECT is offered to the handler, while the RFC
+          9114 matrix's row 15 says it is refused), 97 (the peer's
+          SETTINGS_MAX_FIELD_SECTION_SIZE is not applied to responses), 32 (stream credit
+          for refused or empty unidirectional streams), 140, 149 (decoder-stream output
+          and held encoder inserts without flow credit); `rfc9000.md` 162 (skipped packet
+          numbers against optimistic ACKs), 184 (spurious-loss undo, a MAY), 210
+          (keep-alive PING: neither offered nor listed in the README's Not supported);
+          `rfc9114.md` 14 (sending grease, a MAY), 24 (counting abusive frames, a 10.5
+          MAY), 96 (1xx interim responses, neither offered nor listed): each built or
+          listed in its README's Not supported.
       - [x] `rfc9113.md` 142: a server's stream error on a stream the peer opened whose
             response has not ended spends `reset_budget` as the peer's reset does
             (`stream_fail`); one on an answered or refused stream, and a client's, spend
@@ -530,6 +531,17 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             by the application's timer ("quic idle: a keep-alive PING keeps a quiet
             connection open (10.1.2)"). The alternative, a config keep-alive interval,
             would put a timer and its field in every connection.
+      - [x] `rfc9114.md` 59, 72, 73, 76 and 32 (the test rows' commit: TE compared
+            without case; `:path` "*", `:scheme` and `:authority` syntax; plain CONNECT
+            refused as the matrix's row 15 says; reset and refused streams' credit given
+            back). 97: a response section past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE
+            is not sent, the call failing as a refused heap's (`oversized_sections`). 140:
+            `config::decoder_backlog` (4096 octets) bounds the decoder stream's queue,
+            past it H3_EXCESSIVE_LOAD. 149: the encoder inserts nothing while its stream
+            holds instructions QUIC has no credit for. 96: the 100 (Continue) a
+            100-continue expectation asks for is sent; a caller's own 1xx, 14 (grease) and
+            24 (abuse counting) are in the README's Not supported. Each covered row cites
+            its `http3_streams_test` case; matrix rows 48 and 49.
       - [x] `rfc9114.md` 59, 72, 73, 76 and 32: TE's trailers is compared without case, in
             a head and in trailers; `:scheme` and `:authority` follow RFC 3986's syntax
             (`detail::scheme_syntax`, `detail::authority_syntax`), userinfo in an http or

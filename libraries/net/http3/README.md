@@ -140,15 +140,18 @@ counted in `handler_failures`. Nothing else in the server throws.
 
 ## Limits and frames
 
-No compile-time limit (decision 0124); `config` holds the run-time ones: the field
-section size we advertise (a larger decoded section is 431; one longer than four times
-it is not gathered), our QPACK table and blocked streams, our encoder's table and
-section records, and `max_body` (past it, 413). A frame header is at most
+No compile-time limit (decision 0124); `config` holds the run-time ones: the field section
+size we advertise (a larger decoded section is 431; one longer than four times it is not
+gathered), our QPACK table and blocked streams, our encoder's table and section records,
+`decoder_backlog` (the decoder stream's instructions held while QUIC has no credit for
+them: past it, H3_EXCESSIVE_LOAD), and `max_body` (past it, 413). While the encoder stream
+holds instructions QUIC has no credit for, the encoder inserts nothing; a response section
+past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is not sent (the call fails as a refused
+heap's does, counted in `oversized_sections`). A frame header is at most
 `max_frame_header_size` octets; a control-stream frame other than SETTINGS is at most an
 integer's 8 octets. Reads go through a 512-octet stack buffer. `server_connection` has no
-coroutines; `server` has one frame per running awaited or streaming request (the
-handler's own frames beside it) and a session record per QUIC connection, both on the
-heap.
+coroutines; `server` has one frame per running awaited or streaming request (the handler's
+own frames beside it) and a session record per QUIC connection, both on the heap.
 
 `server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout` 30
 s, `drain_timeout` 5 s; `stall_timeout` and `max_connections_per_address` none (the web
@@ -182,17 +185,26 @@ answered, and nothing waits on memory.
   any version); a streaming response carries them.
 - Extended CONNECT, WebTransport, datagrams, priorities (RFC 9218) and ORIGIN frames.
 - Prepared QPACK sections (decision 0028): prepared heads are re-encoded per response.
+- Sending reserved ("grease") settings, frame types and stream types (RFC 9114 7.2.4.1,
+  7.2.8, 6.2.3: MAYs); the peer's are read and skipped.
+- Counting a peer's repeated GOAWAY, MAX_PUSH_ID or unknown frames as abuse (RFC 9114
+  10.5, a MAY): unknown frames are counted (`skipped_frames`) and skipped; what bounds the
+  cost is QUIC's flow control.
+- Interim responses from the caller: the server sends the 100 (Continue) a 100-continue
+  expectation asks for (RFC 9110 10.1.1) itself, but a 1xx through `respond_head` ends the
+  stream, and `http`'s handlers have no 103 (Early Hints).
 
 ## Verification
 
 What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
-- `http3_connection_test` (34 cases), `http3_streams_test` (21 cases), `http3_steps_test`
+- `http3_connection_test` (34 cases), `http3_streams_test` (25 cases), `http3_steps_test`
   (12 cases) and `http3_pulled_test` (11 cases), over quic's in-memory harness: streams,
   frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
   suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
-  before their type and their credit given back), QPACK both ways, responses whole and in
+  before their type and their credit given back, QPACK streams given no credit, the
+  peer's section limit, 100-continue), QPACK both ways, responses whole and in
   steps, pulled bodies, the heap refusing each take, a lossy link.
 - `http3_server_test` (30 cases, over the simulator's datagrams): each handler kind, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,

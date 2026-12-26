@@ -72,6 +72,8 @@ void server_connection::maybe_retire(stream_record& s) noexcept {
 void server_connection::write_decoder_stream(std::span<const std::byte> bytes) noexcept {
   if (!started_ || !queue(decoder_stream_, decoder_out_, bytes, false))
     fail(error_code::internal_error);
+  else if (decoder_out_.size() > cfg_.decoder_backlog)
+    fail(error_code::excessive_load); // config::decoder_backlog
 }
 
 void server_connection::stream_error(stream_record& s, error_code e) noexcept {
@@ -149,11 +151,23 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
   };
   const std::string_view status_text(digits, 3), length_text(length, length_size);
   std::size_t room = trailer ? 0 : qpack::encoder::max_line_size(":status", status_text);
+  // 4.2.2: the section's size as the peer counts it (each line's name and value and 32),
+  // never past its SETTINGS_MAX_FIELD_SECTION_SIZE.
+  constexpr std::uint64_t line_overhead = 32; // RFC 9204 3.2.1's entry size
+  std::uint64_t list_size = trailer ? 0 : 7 + 3 + line_overhead;
   for (const http::field& f : fields)
-    if (sent(f))
+    if (sent(f)) {
       room += qpack::encoder::max_line_size(f.name, f.value);
-  if (with_length)
+      list_size += f.name.size() + f.value.size() + line_overhead;
+    }
+  if (with_length) {
     room += qpack::encoder::max_line_size("content-length", length_text);
+    list_size += 14 + length_size + line_overhead;
+  }
+  if (list_size > peer_.max_field_section_size) {
+    ++stats_.oversized_sections;
+    return false;
+  }
   // Every buffer the response needs, before the encoder's table changes: a refusal leaves
   // QPACK's state as it was, and only this response fails.
   detail::byte_queue lines(*memory_), instructions(*memory_);
@@ -165,10 +179,15 @@ bool server_connection::encode_head(stream_record& s, std::uint16_t status,
     return false;
   }
   encoder_.begin_section(s.id);
+  // RFC 9204 2.1.1.1, 7.3: while the encoder stream holds instructions QUIC has no credit
+  // for, nothing more is inserted (the queue stays as long as it is), and the section
+  // refers to what the table holds or is literal; inserts resume once it drains.
+  const qpack::indexing mode =
+      encoder_out_.empty() ? qpack::indexing::incremental : qpack::indexing::without;
   auto line = [&](std::string_view name, std::string_view value) {
     const std::size_t most = qpack::encoder::max_line_size(name, value);
     const qpack::written w =
-        encoder_.encode(lines.reserve(most), instructions.reserve(most), name, value);
+        encoder_.encode(lines.reserve(most), instructions.reserve(most), name, value, mode);
     lines.commit(w.section);
     instructions.commit(w.stream);
   };

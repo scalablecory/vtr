@@ -32,7 +32,11 @@ What each test checks; the README's Verification is the summary.
   trailers; a Content-Length in the trailers; two Content-Lengths with one value, and two
   values with a body matching either; a blocked head with DATA and the stream's end behind
   it; one insert unblocking three streams; no Section Acknowledgment for a cancelled
-  section; a second shutdown.
+  section; a second shutdown; a response section at and one past the peer's
+  SETTINGS_MAX_FIELD_SECTION_SIZE; a decoder stream given no credit, Stream Cancellations
+  piling up until H3_EXCESSIVE_LOAD (and its twin read, never closed); no insert while the
+  encoder stream lacks credit, one again once it is read; a 100-continue expectation
+  answered 100 before the body (none without one, none when the body is already there).
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused

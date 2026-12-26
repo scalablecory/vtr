@@ -96,6 +96,10 @@ struct config {
   // Our encoder's unacknowledged sections; past them it writes static references and
   // literals only.
   std::size_t encoder_sections = 32;
+  // Our decoder stream's instructions (acknowledgments, cancellations) held while QUIC has
+  // no flow credit for them, in octets: past it the peer, which gives the stream no credit
+  // while it makes more of them, is H3_EXCESSIVE_LOAD (RFC 9204 7.3; RFC 9114 10.5).
+  std::size_t decoder_backlog = 4096;
   // A request body gathered for the handler, in octets: past it the answer is 413.
   std::uint64_t max_body = 1u << 20;
   // Offers each request once its head is decoded instead of at its stream's end: its body
@@ -104,15 +108,17 @@ struct config {
   bool offer_heads = false;
 
   // False for a value no SETTINGS frame can carry (past QUIC's 62-bit integers), a field
-  // section limit of 0 or one whose four-fold gathering bound overflows, or a table whose
-  // heap block's size overflows std::size_t. server_connection's constructor requires it.
+  // section limit of 0 or one whose four-fold gathering bound overflows, a table whose
+  // heap block's size overflows std::size_t, or a decoder backlog shorter than one
+  // instruction. server_connection's constructor requires it.
   [[nodiscard]] constexpr bool valid() const noexcept {
     const std::uint64_t table_limit =
         std::min<std::uint64_t>(quic::max_varint, ~std::size_t{0} / 8);
     return max_field_section_size != 0 && max_field_section_size <= quic::max_varint / 4 &&
            qpack_max_table_capacity <= table_limit && encoder_table_capacity <= table_limit &&
            qpack_blocked_streams <= quic::max_varint &&
-           encoder_sections <= ~std::size_t{0} / sizeof(qpack::section_record) / 8;
+           encoder_sections <= ~std::size_t{0} / sizeof(qpack::section_record) / 8 &&
+           decoder_backlog >= qpack::decoder::max_instruction_size;
   }
 };
 
@@ -164,6 +170,9 @@ struct stats {
   std::uint64_t skipped_frames = 0;  // frames of unknown types
   std::uint64_t refused_streams = 0; // unknown unidirectional streams refused
   std::uint64_t memory_refusals = 0; // heap or arena refusals
+  // Response sections past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE, not sent (RFC 9114
+  // 4.2.2): the call that made one fails as a refused heap's does.
+  std::uint64_t oversized_sections = 0;
 };
 
 // The server side of HTTP/3 on one QUIC connection: streams, frames and QPACK as the

@@ -14,7 +14,8 @@ namespace {
 using fields = std::initializer_list<std::pair<std::string_view, std::string_view>>;
 
 // The server's decoder stream after its type octet.
-std::vector<std::byte> decoder_instructions(fixture& fx) {
+template <class F>
+std::vector<std::byte> decoder_instructions(F& fx) {
   const auto d = fx.server_stream(h3::stream_type::qpack_decoder);
   if (!d)
     return {};
@@ -535,6 +536,187 @@ TEST_CASE("http3 server: a cancelled section gets no Section Acknowledgment once
         std::vector<std::byte>(cancel, cancel + len));
   CHECK_EQ(static_cast<unsigned>(d[len]) & 0xc0u, 0x00u);
   CHECK(!fx.server->closed());
+}
+
+TEST_CASE("http3 server: a response section past the peer's SETTINGS_MAX_FIELD_SECTION_SIZE is "
+          "not sent") {
+  // The section's size as RFC 9114 4.2.2 counts it: :status 200 (42), content-length 0
+  // (47) and x with `n` octets (33 + n), 122 + n against the client's 200.
+  for (const std::size_t n : {std::size_t{78}, std::size_t{79}}) {
+    fixture fx;
+    REQUIRE(fx.start(false));
+    const stream_id control = fx.open(vtr::quic::stream_kind::uni);
+    fx.send(control, cat({varint(h3::stream_type::control),
+                          frame(h3::frame_type::settings, cat({varint(0x06), varint(200)}))}));
+    REQUIRE(fx.run([&] { return fx.server->peer_settings_received(); }));
+    const std::string value(n, 'v');
+    bool responded = false;
+    fx.handler = [&](stream_id id) {
+      const vtr::http::field extra[] = {{"x", value}};
+      responded = fx.server->respond(id, 200, extra, {});
+    };
+    const stream_id id = fx.get("/");
+    REQUIRE(fx.run([&] { return fx.fin[id] || fx.reset_code.count(id) != 0; }));
+    CHECK(!fx.server->closed());
+    if (n == 78) {
+      CHECK(responded);
+      CHECK_EQ(fx.read_response(id).fields["x"], value);
+      CHECK_EQ(fx.server->statistics().oversized_sections, 0u);
+      continue;
+    }
+    CHECK(!responded);
+    CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::internal_error));
+    CHECK_EQ(fx.server->statistics().oversized_sections, 1u);
+  }
+}
+
+namespace {
+
+// QUIC connections whose streams take 256 octets of credit and queue: a client that stops
+// reading one of the server's streams holds the server's output on it at once.
+using small_windows = vtr::quic::connection_storage<32, 256, 4096, 64>;
+
+// The client's unread octets of `id`, read now (the stream given credit again).
+template <class F>
+void drain(F& fx, stream_id id) {
+  fx.unread.erase(id);
+  for (;;) {
+    std::byte buf[512];
+    bool fin = false;
+    const auto r = fx.net.client.read(id, buf, fin);
+    if (!r || *r == 0)
+      return;
+    auto& into = fx.received[id];
+    into.insert(into.end(), buf, buf + *r);
+  }
+}
+
+} // namespace
+
+TEST_CASE("http3 server: a decoder stream the peer gives no credit is H3_EXCESSIVE_LOAD past "
+          "its backlog") {
+  // Each round: ten requests whose sections wait on inserts never sent (Required Insert
+  // Count 1), reset, so the server writes ten Stream Cancellations. The twin reads them.
+  std::size_t rounds_to_close = 0;
+  for (const bool reading : {false, true}) {
+    basic_fixture<small_windows> fx(h3::config{.decoder_backlog = 64});
+    REQUIRE(fx.start());
+    const auto decoder = fx.server_stream(h3::stream_type::qpack_decoder);
+    REQUIRE(decoder.has_value());
+    if (!reading)
+      fx.unread.insert(*decoder);
+    const std::size_t rounds = reading ? rounds_to_close + 10 : 400;
+    std::size_t round = 0;
+    for (; round < rounds && !fx.server->closed(); ++round) {
+      std::vector<stream_id> ids;
+      for (int i = 0; i < 10; ++i) {
+        const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+        fx.send(id, frame(h3::frame_type::headers, {std::byte{0x02}, std::byte{0x00}}));
+        ids.push_back(id);
+      }
+      fx.settle();
+      for (const stream_id id : ids)
+        (void)fx.net.client.reset_stream(id, h3::code(h3::error_code::request_cancelled));
+      fx.settle();
+      for (const stream_id id : ids) { // the server's reset in turn, read: the client's slot
+        std::byte none[1];
+        bool fin = false;
+        (void)fx.net.client.read(id, none, fin);
+      }
+      fx.settle();
+    }
+    if (reading) {
+      CHECK(!fx.server->closed());
+      CHECK(decoder_instructions(fx).size() > 256 + 256 + 64); // past what the other held
+      continue;
+    }
+    REQUIRE(fx.server->closed());
+    CHECK(fx.server->close_code() == h3::error_code::excessive_load);
+    rounds_to_close = round;
+    // The credit and QUIC's queue (256 octets each) took the first rounds, the backlog's 64
+    // octets a few more: at about 25 octets a round, 22 rounds here.
+    CHECK(round > 2);
+    CHECK(round <= 30);
+  }
+}
+
+TEST_CASE("http3 server: no insert while the encoder stream lacks credit; inserts resume "
+          "with it") {
+  basic_fixture<small_windows> fx;
+  REQUIRE(fx.start());
+  const auto encoder = fx.server_stream(h3::stream_type::qpack_encoder);
+  REQUIRE(encoder.has_value());
+  fx.unread.insert(*encoder);
+  std::size_t n = 0;
+  fx.handler = [&](stream_id id) {
+    const std::string value = "a value no other response has, number " + std::to_string(n++);
+    const vtr::http::field extra[] = {{"x-n", value}};
+    CHECK(fx.server->respond(id, 204, extra, {}));
+  };
+  const auto inserts = [&] { return fx.server->qpack_encoder().stats().inserts; };
+  std::uint64_t before = 0;
+  for (int i = 0; i < 30; ++i) {
+    before = inserts();
+    const stream_id id = fx.get("/");
+    REQUIRE(fx.run([&] { return fx.fin[id]; })); // answered, literal or by reference
+  }
+  // The last requests found the stream full: they inserted nothing.
+  CHECK_EQ(inserts(), before);
+  CHECK(inserts() < 30u);
+  drain(fx, *encoder);
+  fx.settle();
+  const stream_id id = fx.get("/after");
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(inserts(), before + 1);
+}
+
+TEST_CASE("http3 server: a 100-continue expectation is answered 100 before the body comes") {
+  // RFC 9110 10.1.1: the head alone first, then the body; the twins: no expectation, and
+  // the whole request at once (its content already here: no 100).
+  struct expectation {
+    std::string_view value;
+    bool whole;
+    std::size_t heads; // HEADERS frames the client gets
+  };
+  const expectation cases[] = {
+      {"100-Continue", false, 2}, {"", false, 1}, {"100-continue", true, 1}};
+  for (const expectation& c : cases) {
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    const auto head = c.value.empty() ? fx.headers(id, {{":method", "POST"},
+                                                        {":scheme", "https"},
+                                                        {":authority", "x"},
+                                                        {":path", "/up"},
+                                                        {"content-length", "3"}})
+                                      : fx.headers(id, {{":method", "POST"},
+                                                        {":scheme", "https"},
+                                                        {":authority", "x"},
+                                                        {":path", "/up"},
+                                                        {"content-length", "3"},
+                                                        {"expect", c.value}});
+    const auto body = frame(h3::frame_type::data, text("abc"));
+    if (c.whole) {
+      fx.send(id, cat({head, body}), true);
+    } else {
+      fx.send(id, head);
+      fx.settle();
+      CHECK_EQ(fx.frames(id).size(), c.heads - 1); // the 100, or nothing yet
+      CHECK(fx.offered.empty());
+      fx.send(id, body, true);
+    }
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    std::size_t heads = 0;
+    for (const got_frame& f : fx.frames(id))
+      heads += f.type == h3::frame_type::headers ? 1 : 0;
+    CHECK_EQ(heads, c.heads);
+    auto got = fx.read_response(id); // a 100 first reads as the head, the rest after
+    CHECK_EQ(got.status, std::string(c.heads == 2 ? "100" : "200"));
+    if (c.heads == 2)
+      CHECK_EQ(got.trailers[":status"], std::string("200"));
+    CHECK_EQ(got.body, std::string("/up"));
+  }
 }
 
 TEST_CASE("http3 server: a second shutdown sends no second GOAWAY") {
