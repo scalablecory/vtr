@@ -255,7 +255,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   and answer as if it were not.
 - Work that the owner looks at while it is built: first the tests of what will not change;
   the page's own mutations and a fresh reader come after their last remark. A request of
-  theirs that changes the files under test ends the running check.
+  theirs that changes the files under test ends the running check. Looks go to them as a
+  file made by hand, before the code that makes it.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

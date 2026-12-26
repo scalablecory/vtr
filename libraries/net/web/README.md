@@ -80,7 +80,9 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   for each exception, the calls that led to it and the coroutines that awaited the one it
   left (throw-trace, items 1 to 3), those of the first thrown first, what two share said
   once. With symbols that class frames, the application's calls are shaded, each with its
-  file, line and source line, and the platform's are folded (item 10a). At the end is all
+  file, line and source line, those the compiler inlined too, and the platform's are
+  folded (item 10a); the router then calls each handler from a function of its own, or the
+  throws of two handlers could become one. At the end is all
   of it as text with addresses, the application's calls starred, which is also the answer
   to a client that asks for text. Opt-in: without one nothing of it is linked; a program
   that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
@@ -414,7 +416,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (13 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
-  `web_h2_test`); error pages (36 cases of `web_error_test`); fetching by name.
+  `web_h2_test`); error pages (38 cases of `web_error_test`); fetching by name.
 - Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
   negotiator; footprint gates for what a table does not name.

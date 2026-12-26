@@ -58,12 +58,13 @@ def decode(table, application=None):
     return ([(s, z, name(n)) for s, z, n in funcs], [(a, name(n)) for a, n in types])
 
 
-def decode_lines(table, sources=None):
+def decode_lines(table, sources=None, application=None):
     """[(the offset a call returns to, then for it and each function it is inlined into (the
     function inlined there or None for the outermost, file, line))] of a line table, read as
-    lines.hpp's reader does; `sources`, a list given, gets its (file, line, text)."""
+    lines.hpp's reader does; `sources`, a list given, gets its (file, line, text), and
+    `application`, a set, the names of the inlined functions that are the application's."""
     magic, total, calls, inlined, *sizes = struct.unpack_from('<4s8I', table)
-    assert magic == b'VTL3' and total == len(table) == 36 + sum(sizes)
+    assert magic == b'VTL4' and total == len(table) == 36 + sum(sizes)
     parts, at = [], 36
     for size in sizes:
         parts.append(table[at:at + size])
@@ -112,14 +113,16 @@ def decode_lines(table, sources=None):
     found = rows(parts[0], calls, 32, call)
     inner = rows(parts[1], inlined, 32, lambda _f, _b, number, _d, _t: tuple(
         number() for _ in range(4)))
-    functions = names(parts[2], max([g for *_, g in inner], default=-1))
+    functions = names(parts[2], max([g // 2 for *_, g in inner], default=-1))
+    if application is not None:
+        application.update(functions[g // 2] for *_, g in inner if g % 2)
     files = names(parts[3], max([f for _, _, f, _ in found] + [f for _, f, _, _ in inner]))
     out = []
     for at, into, file, line in found:
         places = []
         while into:
             outer, outer_file, outer_line, function = inner[into - 1]
-            places.append((functions[function], files[file], line))
+            places.append((functions[function // 2], files[file], line))
             into, file, line = outer, outer_file, outer_line
         out.append((at, *places, (None, files[file], line)))
     if sources is not None and parts[4]:
@@ -749,19 +752,22 @@ class Appended(unittest.TestCase):
             trace_names.main(['trace_names.py', '--append', program, '--lines'])
             self.assertTrue(self.read(program) == after)
 
-    def placed(self, app, flags=('-g', '-fPIE', '-pie'), header=''):
+    def placed(self, app, flags=('-g', '-fPIE', '-pie'), header='', options=None,
+               application=None):
         """The rows and the source lines behind the names of a program of `app` and, as a file
-        that is not the application's, `header`; and the program's bytes."""
+        that is not the application's, `header`; and the program's bytes. `options` are the
+        tool's, `application` what decode_lines takes."""
         with open(os.path.join(self.dir, 'lib.hpp'), 'w') as f:
             f.write(header)
         with open(self.app, 'w') as f:
             f.write(app)
         program = self.link(flags)
         elf = self.read(program)
-        trace_names.main(['trace_names.py', '--append', program, '--app-sources', self.app])
+        trace_names.main(['trace_names.py', '--append', program,
+                          *(options or ['--app-sources', self.app])])
         both = self.read(program)[len(elf):-8]
         sources = []
-        rows = decode_lines(both[struct.unpack_from('<I', both, 8)[0]:], sources)
+        rows = decode_lines(both[struct.unpack_from('<I', both, 8)[0]:], sources, application)
         return rows, sources, self.read(program)
 
     LIBRARY = ('__attribute__((noinline)) inline int leaf(int x) { asm(""); return x; }\n'
@@ -792,6 +798,44 @@ class Appended(unittest.TestCase):
         self.assertEqual(sources, [
             ('app.cpp', 3, b'int a = twice(1);'), ('app.cpp', 4, b'a += library(2) + ...'),
             ('app.cpp', 6, b'a += vtr::web_host::image_symbols::source_at(1);')])
+
+    ROUTER = ('template <int (*Handler)()> __attribute__((noinline)) int route() {\n'
+              '  return twice(Handler()) + 4;\n'
+              '}\n')
+    HANDLER = ('#include "lib.hpp"\n'
+               'inline __attribute__((always_inline)) int check(int x) {\n'
+               '  return twice(x) + 3;\n'
+               '}\n'
+               'inline __attribute__((always_inline)) int handler() {\n'
+               '  return check(1) + 1;\n'
+               '}\n'
+               'extern "C" int _start() {\n'
+               '  int a = route<handler>();\n'
+               '  a += vtr::web_host::image_symbols::source_at(1);\n'
+               '  asm("nop");\n'
+               '  return a;\n'
+               '}\n')
+
+    def test_the_applications_functions_inlined_into_a_librarys_are_named_there(self):
+        rows, sources, _ = self.placed(self.HANDLER, header=self.LIBRARY + self.ROUTER)
+        # Each function of the application's from the innermost, not the library's twice(), then
+        # the library's own; not the call in route() that has nothing of the application's.
+        self.assertCountEqual([r[1:] for r in rows], [
+            (('check(...)', 'app.cpp', 3), ('handler()', 'app.cpp', 6), (None, 'lib.hpp', 12)),
+            ((None, 'app.cpp', 9),), ((None, 'app.cpp', 10),)])
+        self.assertEqual(sources, [
+            ('app.cpp', 3, b'return twice(x) + 3;'), ('app.cpp', 6, b'return check(1) + 1;'),
+            ('app.cpp', 9, b'int a = route<handler>();'),
+            ('app.cpp', 10, b'a += vtr::web_host::image_symbols::source_at(1);')])
+
+    def test_a_table_of_every_call_tells_the_applications_inlined_functions(self):
+        for asked, expected in ((['--app-sources', self.app], {'check(...)', 'handler()'}),
+                                ([], set())):
+            application = set()
+            rows, _, _ = self.placed(self.HANDLER, header=self.LIBRARY + self.ROUTER,
+                                     options=['--lines', *asked], application=application)
+            self.assertIn('twice(...)', {p[0] for r in rows for p in r[1:]})
+            self.assertEqual(application, expected)
 
     def test_a_program_that_does_not_show_its_source_does_not_hold_it(self):
         rows, sources, program = self.placed(self.APPLICATION % 'place_at', header=self.LIBRARY)
@@ -919,7 +963,7 @@ class Lines(unittest.TestCase):
         places = [(0x10 * i, call(*at)) for i, at in enumerate(texts, 1)]
         sources = []
         decode_lines(trace_names.lines('', 0, places,
-                                       lambda s: texts[s['FileName'], s['Line']]), sources)
+                                       text=lambda s: texts[s['FileName'], s['Line']]), sources)
         self.assertEqual(sources, [('x.cpp', 4, b'same();')])
 
     def test_calls_of_both_architectures_are_found_by_their_name(self):
@@ -964,9 +1008,9 @@ class Image(unittest.TestCase):
                 total = struct.unpack_from('<I', data, at + 8)[0]
                 found[lines] = data[at:at + total], data[at + 7], data[at + total:]
         self.assertEqual((found[False][1], found[True][1]), (0, 2))
-        self.assertNotIn(b'VTL3', found[False][2])
+        self.assertNotIn(b'VTL4', found[False][2])
         table = found[True][2]
-        self.assertTrue(table.startswith(b'VTL3'))
+        self.assertTrue(table.startswith(b'VTL4'))
         rows = decode_lines(table[:struct.unpack_from('<I', table, 4)[0]])
         self.assertEqual([r[1:] for r in rows], [((None, 'a.cpp', 4),)])
 

@@ -284,6 +284,10 @@ Verification names the file. Where a composition's spec holds a library's mutati
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
   leave the path untaken and its mutants alive. The same for work done in steps: the
   test checks the state in which its input is cut.
+- A test that something is absent from a file first shows, on that same file, that what
+  would hold it is there, by its structure: a magic number may be the reader's own code.
+- A test of a name, a place or an identity has two candidates, not one, and runs on an
+  optimizing Clang preset, which merges what two functions have in common.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output

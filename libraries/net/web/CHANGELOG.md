@@ -22,6 +22,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   asks for text gets has the same words.
 - The error page shows an application's call with its file and line and the source line,
   from two optional members of a `symbol_source`, `place_at` and `source_at`.
+- A function of the application's that the compiler inlined, a handler or what it calls,
+  is a call of its own on the page, with its name, place and source line, from a third
+  optional member, `inlined_at`. A router whose page has symbols calls each handler from a
+  function that is that handler's alone: side by side in the router, two handlers' throws
+  can become one, which is neither's. No other router changes.
 - `basic_error_page` has two fields, `shown` and `source_lines`, both on by default, which
   a program may set at any time on the server's executor.
   `basic_error_page_without_source` is the same page in a program that is to hold none of

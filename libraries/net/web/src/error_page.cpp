@@ -217,11 +217,30 @@ struct naming {
   const page_symbols& symbols;
   bool marked;
 
-  [[nodiscard]] std::string_view place(std::uintptr_t pc, std::span<char> out) const noexcept {
-    return symbols.place_at != nullptr ? symbols.place_at(pc, out) : std::string_view();
+  // The name, into `out`, of the application's function inlined at the call that returns to
+  // `pc`, the innermost at `level` 0; empty past the last. A frame is then more than one call
+  // to a reader: these, and the function that holds them.
+  [[nodiscard]] std::string_view inlined(std::uintptr_t pc, std::uint32_t level,
+                                         std::span<char> out) const noexcept {
+    return marked && symbols.inlined_at != nullptr ? symbols.inlined_at(pc, level, out)
+                                                   : std::string_view();
   }
-  [[nodiscard]] bool application(std::uintptr_t pc) const noexcept {
+  [[nodiscard, gnu::noinline]] bool has_inlined(std::uintptr_t pc,
+                                                std::uint32_t level) const noexcept {
+    char room[line_room];
+    return !inlined(pc, level, std::span<char>(room)).empty();
+  }
+  [[nodiscard]] std::string_view place(std::uintptr_t pc, std::uint32_t level,
+                                       std::span<char> out) const noexcept {
+    return symbols.place_at != nullptr ? symbols.place_at(pc, level, out) : std::string_view();
+  }
+  // Whether the function that holds `pc` is the application's.
+  [[nodiscard]] bool holds(std::uintptr_t pc) const noexcept {
     return marked && origin(symbols, pc) == frame_origin::application;
+  }
+  // Whether the frame has anything of the application's.
+  [[nodiscard]] bool application(std::uintptr_t pc) const noexcept {
+    return holds(pc) || has_inlined(pc, 0);
   }
   // The name of the function holding `pc`, into `out`, and pc's offset in it.
   std::string_view function(std::uintptr_t pc, bool awaited, std::span<char> out,
@@ -237,21 +256,27 @@ template <bool Source>
 struct sourced : naming {
   bool lines;
 
-  [[nodiscard]] std::string_view line(std::uintptr_t pc) const noexcept {
-    return lines && symbols.source_at != nullptr ? symbols.source_at(pc) : std::string_view();
+  [[nodiscard]] std::string_view line(std::uintptr_t pc, std::uint32_t level) const noexcept {
+    return lines && symbols.source_at != nullptr ? symbols.source_at(pc, level)
+                                                 : std::string_view();
   }
 };
 
-// The name of a frame and, for one of the application's (`mine`), its place. The layout
-// leaves out the offset, which only the plain text needs.
+// The name of a call and, for one of the application's, its place: at `level` one of the
+// functions inlined in the frame, or the one that holds them; true when there is another
+// around it. The layout leaves out the offset, which only the plain text needs.
 template <bool Source>
-[[gnu::noinline]] void write_name(page& p, std::uintptr_t frame, bool awaited, bool mine,
+[[gnu::noinline]] bool write_name(page& p, std::uintptr_t frame, bool awaited, std::uint32_t level,
                                   const sourced<Source>& names) noexcept {
   char buffer[line_room];
   const std::span<char> room(buffer);
   const std::uintptr_t pc = frame + (awaited ? 1 : 0);
   std::uintptr_t offset = 0;
-  const std::string_view fn = names.function(pc, awaited, room, offset);
+  std::string_view fn = names.inlined(pc, level, room);
+  const bool inlined = !fn.empty();
+  const bool mine = inlined || names.holds(pc);
+  if (!inlined)
+    fn = names.function(pc, awaited, room, offset);
   if (fn.empty() && p.markup)
     p.number(frame, 16);
   else if (mine)
@@ -259,7 +284,7 @@ template <bool Source>
   else
     p.text(fn);
   // The name is written: its room is free for the place.
-  const std::string_view place = mine ? names.place(pc, room) : std::string_view();
+  const std::string_view place = mine ? names.place(pc, level, room) : std::string_view();
   if (!place.empty()) {
     p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
     p.strong(place);
@@ -268,13 +293,14 @@ template <bool Source>
     p.number(offset, 16);
   }
   if constexpr (Source) {
-    const std::string_view line = mine && !awaited ? names.line(pc) : std::string_view();
+    const std::string_view line = mine && !awaited ? names.line(pc, level) : std::string_view();
     if (!line.empty()) {
       p.raw(p.markup ? "<code>" : "\n       ");
       p.text(line);
       p.raw(p.markup ? "</code>" : "");
     }
   }
+  return inlined;
 }
 
 // The plain text's lines of `frames`, numbered from `first`, with their addresses; the
@@ -289,26 +315,34 @@ template <bool Source>
     p.raw(mine ? " * " : " ");
     p.number(frames.at[i], 16);
     p.raw(" ");
-    write_name(p, frames.at[i], frames.awaited, mine, names);
+    for (std::uint32_t level = 0; write_name(p, frames.at[i], frames.awaited, level, names);
+         ++level)
+      p.raw("\n       inlined into ");
     // The word that tools/symbolize/symbolize.py knows a destroy function by.
     p.raw(frames.awaited ? " (awaited)\n" : "\n");
   }
 }
 
-// The layout's lines of `frames`: a block for each of the application's (for each frame,
-// when the page marks none), and one fold for those of the platform's in a row.
+// The layout's lines of `frames`: a block for each of the application's calls, inlined or not
+// (for each frame, when the page marks none), and one fold for the platform's in a row.
 template <bool Source>
 [[gnu::noinline]] void write_blocks(page& p, frame_list frames,
                                     const sourced<Source>& names) noexcept {
   const std::uintptr_t past = frames.awaited ? 1 : 0;
   for (std::size_t i = 0; i < frames.at.size();) {
-    const bool mine = names.application(frames.at[i] + past);
-    if (mine || !names.marked) {
-      p.raw(mine ? "<div class=\"app\">" : "<div>");
-      write_name(p, frames.at[i++], frames.awaited, mine, names);
+    std::uint32_t level = 0;
+    bool more = true;
+    while (more && (!names.marked || names.holds(frames.at[i] + past) ||
+                    names.has_inlined(frames.at[i] + past, level))) {
+      p.raw(names.marked ? "<div class=\"app\">" : "<div>");
+      more = write_name(p, frames.at[i], frames.awaited, level++, names);
       p.raw("</div>\n");
+    }
+    if (!more) {
+      ++i;
       continue;
     }
+    // The function that holds them is the platform's.
     std::size_t end = i + 1;
     while (end < frames.at.size() && !names.application(frames.at[end] + past))
       ++end;
@@ -316,8 +350,8 @@ template <bool Source>
     p.number(end - i);
     p.raw(frames.awaited ? " platform coroutine" : " platform call");
     p.raw(end - i == 1 ? "</summary><pre>" : "s</summary><pre>");
-    for (; i < end; ++i) {
-      write_name(p, frames.at[i], frames.awaited, false, names);
+    for (; i < end; ++i, level = 0) {
+      write_name(p, frames.at[i], frames.awaited, level, names);
       p.raw("\n");
     }
     p.raw("</pre></details>\n");
@@ -364,7 +398,8 @@ struct trace_parts {
 // The layout's line that a list goes on as the one above does, from the function of `frame`.
 void write_as_above(page& p, std::string_view before, std::uintptr_t frame, bool awaited,
                     const naming& names) noexcept {
-  char room[line_room];
+  char buffer[line_room];
+  const std::span<char> room(buffer);
   std::uintptr_t offset = 0;
   p.raw("<p class=\"by\">");
   p.raw(before);
@@ -373,7 +408,8 @@ void write_as_above(page& p, std::string_view before, std::uintptr_t frame, bool
     p.raw("the platform, as above</p>\n");
     return;
   }
-  p.strong(names.function(pc, awaited, std::span<char>(room), offset));
+  const std::string_view inlined = names.inlined(pc, 0, room);
+  p.strong(inlined.empty() ? names.function(pc, awaited, room, offset) : inlined);
   p.raw(", and from there as above</p>\n");
 }
 
@@ -498,7 +534,7 @@ template <bool Source>
     if (!names.application(trace->frames[i]))
       continue;
     p.raw(before);
-    write_name(p, trace->frames[i], false, true, names);
+    write_name(p, trace->frames[i], false, 0, names);
     return;
   }
 }

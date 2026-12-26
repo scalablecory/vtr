@@ -74,7 +74,8 @@ and the twin's test binary get it appended to their file after the link
 (`vtr_trace_names`), and name what it does not hold (the shared libraries' frames) by
 their exported symbols. `strip` drops the appended table; a stripped Linux process names
 only its exported functions, shows a coroutine's frames as addresses and marks no class.
-`take` and `fail_plain()` are noinline so that every compiler keeps their frames. It is
+`take` is noinline so that every compiler keeps its frame, a function that the compiler
+inlines being named all the same (`hello_inlined_linux`, `hello_inlined_qemu`). It is
 opt-in: an application that does not pass it answers a bare 500 and links none of the
 capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
