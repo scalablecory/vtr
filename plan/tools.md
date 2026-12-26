@@ -2805,6 +2805,11 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
+  over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
+  to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
+  tests of what uses a component. (From the self-review of the coroutine lifetimes,
+  2026-12-26.)
 - [ ] **N108.** Small ones of the gate: `check.py test` runs a list of names in one ctest call
   where the names need no filter, so that `-j` counts; `--check-spec` remarks on a variable
   that the CMake reader does not know only when it could change the answer; and
