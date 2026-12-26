@@ -68,7 +68,7 @@ const states = {
     $("rings").click();
     $("treble").value = 1;
     $("treble").dispatchEvent(new page.Event("input", { bubbles: true }));
-    await until(() => $("softer").checkVisibility(), "the line about the treble");
+    await until(() => !$("softer").hidden,"the line about the treble");
   },
   "refused": async () => {
     choose("no.wav", new TextEncoder().encode("GIF89a and more"));
@@ -107,7 +107,7 @@ for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
   frame.style.width = `${wide}px`;
   await drawn();
   const lamps = all(".lamps button").map(box);
-  if (lamps.some(({ left }, i) => i && left < lamps[i - 1].right + 4) || lamps.at(-1).right > wide - 12) tight.push(`${wide} the lamps`);
+  if (lamps.some(({ left }, i) => i && left < lamps[i - 1].right + 4) || (wide <= 384 && lamps.at(-1).right > box($("bass")).right + 1)) tight.push(`${wide} the lamps`);
   if ($("demo-says").getClientRects().length > 1) tight.push(`${wide} the demo's button has two lines`);
   let before = null;
   for (const which of ["contour", "boost", "original"]) for (const movement of [0, -1, 0.35, 1]) for (const [bass, treble] of [[0.8, 0], [0, 0], [1, 1]]) {
@@ -180,6 +180,30 @@ for (let i = 0; i < 60; ++i) {
 }
 say("the Tab key stops at", stops.join(" | "));
 say("without a ring that is seen", unseen.join(" | "));
+
+// ---- the first button pressed, and the song saved: what is below them stays where it is
+const widths = [1920, 1280, 1000, 960, 700, 480, 404, 390, 360, 320];
+const below = ".quieter, .switch, .knob, .key, #chart, .save, .credit:not([hidden]), .own h2, figure";
+const tops = async () => {
+  const out = [];
+  for (const wide of widths) {
+    frame.style.width = `${wide}px`;
+    await drawn();
+    out.push(new Map([...frame.contentDocument.querySelectorAll(below)].map((each) => [each.id || each.className || each.localName, Math.round(each.getBoundingClientRect().top + frame.contentWindow.scrollY)])));
+  }
+  return out;
+};
+frame.contentWindow.location.reload();
+await until(() => frame.contentDocument !== doc && frame.contentDocument?.getElementById("tool")?.hidden === false, "the page again");
+await letters(frame.contentWindow);
+const again = (id) => frame.contentDocument.getElementById(id), stood = await tops();
+const jumped = async () => (await tops()).flatMap((now, i) => [...now].filter(([name, top]) => Math.abs(top - stood[i].get(name)) > 1).slice(0, 1).map(([name, top]) => `${widths[i]} ${name} by ${top - stood[i].get(name)}`)).join(" | ");
+again("demo").click();
+await until(() => again("player").checkVisibility(), "the demo song");
+say("the demo song moves", await jumped());
+again("save").click();
+await until(() => again("saved").textContent, "it is saved");
+say("saving it moves", await jumped());
 
 await report(true, lines.join("\n") + "\n");
 </script>

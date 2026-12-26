@@ -171,8 +171,8 @@ for (const high of [600, 700, 900, 1100])
     frame.style.height = `${high}px`;
     await drawn();
     windows += 1;
-    for (const line of [options[0], option("web::h3{}"), options.at(-1)]) {
-      line.scrollIntoView({ block: "center" });
+    for (const [line, block] of [[options[0], "center"], [option("web::h3{}"), "end"], [options.at(-1), "center"]]) {
+      line.scrollIntoView({ block });
       line.click();
       await drawn();
       const glass = find("#glass").getBoundingClientRect(), at = line.getBoundingClientRect();
@@ -193,6 +193,19 @@ for (const high of [600, 700, 900, 1100])
   }
 say("windows", `${windows}, ${[...forms_seen].sort().join(" and ")}, wrong: ${bad.join("; ")}`);
 frame.removeAttribute("style");
+await drawn();
+const needless = [];
+for (const high of [860, 870, 880, 890, 900, 910]) {
+  frame.style.height = `${high}px`;
+  for (const line of options) {
+    page.scrollTo({ top: 0, behavior: "instant" });
+    line.click();
+    if (page.scrollY && sheet().bottom + page.scrollY <= page.innerHeight) needless.push(`${high} ${line.textContent.slice(0, 14)}`);
+    line.click();
+  }
+}
+frame.removeAttribute("style");
+say("a line whose words are in sight moves the window", needless.join(", "));
 
 // ---- whatever is pressed or typed, the rest of the page stays where it is
 const paths = [...all("#lengths tr[data-path]").map((each) => each.dataset.path), "asdf", "/items/x", "/é", ""];

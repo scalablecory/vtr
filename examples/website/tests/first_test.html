@@ -104,7 +104,9 @@ say("back", `${find("#seed").textContent === first}, ${accent() === own}, ${find
 // ---- windows of every width: the three previews, each with its words, something to see and a way on
 const previews = [...all(".preview"), find(".color")], bad = [];
 let windows = 0;
-for (let wide = 320; wide <= 1400; wide += 40) {
+const sample = find(".sample code"), written = sample.textContent.split("\n").length;
+say("the claim in bold", all("strong").filter((each) => each.closest(".program") && page.getComputedStyle(each).fontWeight >= 600).map((each) => each.textContent).join());
+for (const wide of [...Array.from({ length: 28 }, (_, i) => 320 + 40 * i), 1920]) {
   frame.style.width = `${wide}px`;
   await drawn();
   await drawn(); // the curve is drawn again for its new size
@@ -117,6 +119,8 @@ for (let wide = 320; wide <= 1400; wide += 40) {
     [all("main *").some((each) => !each.closest("svg") && each.checkVisibility() && box(each).right > wide + 0.5), "something is beyond it"],
     [shot.height > 900 * 0.6, "the screen is too high"],
     [Math.abs(shot.width / shot.height - 1.6) > 0.01, "the screen is distorted"],
+    [wide > 1200 && box(sample).height > (written + 0.5) * parseFloat(page.getComputedStyle(sample).lineHeight), "a line of the code takes two"],
+    [wide > 800 && box(find(".sample")).bottom > box(find(".on")).bottom + 60, "the code goes on far below what is beside it"],
     [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],
     // With room to spare: another system's letters are some pixels wider.
     [words.some((one, i) => i && one.left < words[i - 1].right + 16), "they are on each other, or nearly"],

@@ -145,7 +145,11 @@ samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); whit
     max-height: 40vh;
     overflow: auto;
     padding: 0 0 0.75rem var(--side);
-    background: var(--raised);
+    /* A shade along the edge, until the words are scrolled to their end. */
+    background:
+      linear-gradient(transparent, var(--raised) 60%) 0 100% / 100% 3rem no-repeat local,
+      linear-gradient(transparent, rgb(0 0 0 / 0.18)) 0 100% / 100% 1.5rem no-repeat,
+      var(--raised);
     border-top: 3px solid var(--accent-text);
   }
   #close { display: block; position: sticky; top: 0; width: 3rem; height: 3rem; padding: 0; background: var(--raised); border: 0; font-size: 1.75rem; line-height: 1; }
@@ -153,6 +157,7 @@ samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); whit
   :root:has(.glass.asked) { scroll-padding-block: 41vh; } /* the Tab key brings nothing under them */
 }
 @media (max-width: 40rem) {
+  .throws iframe { height: min(36rem, 75vh); } /* down to its first triangle */
   .sizes summary, .sizes tr { grid-template-columns: minmax(0, 1fr); }
   .sizes details { padding-left: 1.1rem; } /* the mark's place */
 }

@@ -41,14 +41,15 @@ function choose(line) {
 function bringIntoView() {
   const line = chosen.getBoundingClientRect(), words = $("say").getBoundingClientRect();
   const at = glass.getBoundingClientRect();
-  let above = at.top - 8, below = words.bottom + 8 - innerHeight, most = Math.min(above, line.top - 8);
+  let above = at.top, below = words.bottom - innerHeight, most = Math.min(above, line.top);
   if (oneColumn.matches) {
-    above = line.top - at.bottom - 8;
-    below = line.bottom + 8 - words.top;
-    most = line.top - at.height - 8;
+    above = line.top - at.bottom;
+    below = line.bottom - words.top;
+    most = line.top - at.height;
   }
-  const top = above < 0 ? above : Math.min(below, most);
-  if (above < 0 || top > 0) scrollBy({ top, behavior: screen.calm ? "auto" : "smooth" });
+  if (above >= 0 && Math.min(below, most) <= 0) return; // all of it is in sight
+  const top = above < 0 ? above - 8 : Math.min(below + 8, most - 8);
+  scrollBy({ top, behavior: screen.calm ? "auto" : "smooth" });
 }
 
 for (const text of document.querySelectorAll(".option")) {

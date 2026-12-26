@@ -108,3 +108,5 @@ what a screen reader gets:
   heading "Save what you hear"
 the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | play | Place in the song | volume | demo | file | boost | bass | yellow | orange | red | movement | hits | still | rings | treble | The same in numbers | save | Its patent | measured on a ZO2 | vtr's Contour library | contour_wav
 without a ring that is seen: none
+the demo song moves: none
+saving it moves: none

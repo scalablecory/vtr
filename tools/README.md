@@ -101,7 +101,8 @@ Components:
   through `page.js`. `PAGE?runner` gives the pages that a test opens the letters of GitHub's
   runner (`letters.js`: which font Chrome takes there for each name, with what of it is
   known and what assumed); `--screen` is what the browser takes its screen for
-  (`color-gamut`); `--calm` is a person who asks for less motion; scroll bars are there but
+  (`color-gamut`); `--calm` is a person who asks for less motion; `pushes` of `page.js`
+  presses controls at ten widths and says what else on the page moved; scroll bars are there but
   for a picture; exit status 77 without a browser. A page that imports `tree.js` reads the
   accessibility tree of its browser, what a screen reader gets of each control, and
   presses real keys. `vtr_browser_test` (`cmake/README.md`) registers a page as a test.

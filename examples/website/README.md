@@ -32,6 +32,9 @@ own build makes it but for the way to the other pages, which is the same on all 
   the system asks for it. Without scripts or WebAssembly the words are the same,
   hello-web's in the folds of "The whole program", and nothing can be chosen or dragged:
   the first page has no slider and no curve, and the studio says that it needs them.
+- What a visitor presses may change what it is about, and moves nothing else on the page:
+  a word that comes and goes keeps its room. In one column the words of a chosen line of
+  hello-web lie at the bottom of the window, with a button that closes them.
 - No request to another host, no cookie, nothing stored.
 
 A new page begins with the sentence "a visitor comes here to ...". If it can only end with
@@ -141,6 +144,8 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   turned down; `song.py` reads them. For another song, `website_contour_test` prints that
   level.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
+- `sample.py`: the program on the first page, `hello.cpp` condensed to some fifteen lines;
+  each piece that it shows is compared with the file.
 - `opening.py`: cuts the recording to its opening.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
   `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
@@ -152,11 +157,11 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
   license and one disclaimer; the lines of HTTPS, HTTP/2 and HTTP/3 each show their own
   handshake, requests and connection on the screen, and nothing of the others; the first
-  page's piece of the program is the program's; the opening is the recording's first
-  frames; the same way between all pages, the studio's copy included; the error page as
-  the image sent it, to the byte; the demo songs and their credits, on the page and beside
-  them; the measured points, each curve against its own 1,000 Hz; each kind of thing that
-  is missing is refused; the pictures' format.
+  page's condensed program has only what stands in `hello.cpp`, in its order; the opening
+  is the recording's first frames; the same way between all pages, the studio's copy
+  included; the error page as the image sent it, to the byte; the demo songs and their
+  credits, on the page and beside them; the measured points, each curve against its own
+  1,000 Hz; each kind of thing that is missing is refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
@@ -170,17 +175,19 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   contrast of every text and line in light, in dark and over the hues, the layout in 28
   windows from 320 to 1400 pixels wide, that on a wide one no preview is much higher than
   another, the way into the studio with the page's color and a snippet copied and pasted
-  there, the way between six pages at ten widths, addresses that name a part of
+  there, that its buttons and sliders move nothing else on the page at ten widths, the way
+  between six pages at ten widths, addresses that name a part of
   hello-web's page, the links.
 - `website_hello_test` (the same way): every line of the program chosen, the steps of
-  every route's path and of others, the error page's frame and folds, the contrast, that a
-  chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
-  pixels wide, what is asked for from where, the links.
+  every route's path and of others, that no line, path or button moves anything else on
+  the page, the error page's frame and folds, the contrast, that a chosen line, its words
+  and the whole screen are seen in 108 windows from 360 to 1400 pixels wide, what is asked
+  for from where, the links.
 - `website_keys_test` (the same way): the first page and hello-web's with real keys, that
   each stop of the Tab key is seen, and what the browser tells a screen reader.
 - `website_lists_test` (the same way): the search and the filter of the libraries, with a
   pointer and with keys; each board's squares and functions as its line counts them; both
-  pages' contrast, widths and links.
+  pages' contrast, widths and links, and that no link to a page is alone in its line.
 - `website_contour_test` (the same way): Contour's page with both demo songs, each asked
   for when its button is pressed, and with a file, by keys and by dropping: what is heard
   of four tones with each position of the switch and other settings of the knobs, and what
@@ -192,8 +199,8 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   song, at yellow, with both knobs at their ends and with a refusal: the numbers of its
   text against those of its pictures, the contrast of its texts and pictures in light and
   dark, that no word is cut off or on another from 320 to 1280 pixels wide, that no knob,
-  button or switch moves anything on the page, its links, each stop of the Tab key, and
-  what a screen reader gets.
+  button or switch moves anything on the page, nor the demo song when it comes and is
+  saved, its links, each stop of the Tab key, and what a screen reader gets.
 - `website_bare_test` (the same way): all six pages in a browser that runs no script: what
   each says of that, that nothing is offered which then does nothing, the way between
   them, and that they fit a window 1280 and one 320 pixels wide.
