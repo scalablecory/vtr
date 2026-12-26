@@ -5,6 +5,7 @@
 #include <array>
 #include <string>
 #include <vector>
+#include <vtr/crypto/sha2.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
@@ -522,6 +523,15 @@ TEST_CASE("web server https: the file of a key is read as it was written, and no
     CHECK(identity_of_file(changed).state ==
           (i < identity_mark.size() ? file_state::foreign : file_state::damaged));
     changed[i] ^= std::byte{0x10};
+  }
+  // A size that is not the file's, under a sum that is right.
+  for (const std::uint32_t size : {value.certificate_size - 1, value.certificate_size + 1}) {
+    for (std::size_t i = 0; i < 4; ++i)
+      changed[identity_mark.size() + i] = static_cast<std::byte>(size >> (8 * i));
+    const auto sum =
+        crypto::sha256::hash(std::span<const std::byte>(changed).first(changed.size() - 32));
+    std::ranges::copy(sum, changed.end() - 32);
+    CHECK(identity_of_file(changed).state == file_state::damaged);
   }
 }
 

@@ -119,9 +119,12 @@ TEST_CASE("net linux: signals that are ignored, or the program's own, stay so") 
   static bool own = false;
   (void)std::signal(SIGINT, SIG_IGN);
   (void)std::signal(SIGTERM, [](int) { own = true; });
+  static const handler mine = handler_of(SIGTERM);
   const heard one = waited([](io::cancel_source& stop) {
-    (void)::raise(SIGINT);
-    (void)::raise(SIGTERM);
+    if (handler_of(SIGINT) == SIG_IGN && handler_of(SIGTERM) == mine) { // else they end this test
+      (void)::raise(SIGINT);
+      (void)::raise(SIGTERM);
+    }
     stop.request_cancel();
   });
   CHECK(!one.first);

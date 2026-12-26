@@ -34,6 +34,11 @@ task<void> press(DWORD key, int times, io::cancel_source& stop) {
     CHECK(::GenerateConsoleCtrlEvent(key, 0) != 0);
   if (times == 0)
     stop.request_cancel();
+  // The second ends the program, on the thread that Windows calls the handler on. The loop stands
+  // still meanwhile, so both calls still wait: when they have returned, the handler is gone, and
+  // Windows ends the program without being told to.
+  if (times > 1)
+    ::Sleep(5'000);
   co_return;
 }
 // Two calls wait; then the key is pressed, `times` times, or the calls are stopped.
@@ -42,8 +47,6 @@ task<heard> wait_twice(system_network& net, DWORD key, int times) {
   io::cancel_source stop;
   std::tie(out.first, out.second, std::ignore) = co_await when_all(
       net.ctrl_c(stop.token()), net.ctrl_c(stop.token()), press(key, times, stop));
-  if (times > 1) // the second ends the program, on the thread that Windows calls the handler on
-    (void)co_await net.loop().sleep_for(10_s);
   co_return out;
 }
 heard waited(DWORD key, int times) {

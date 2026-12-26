@@ -138,7 +138,7 @@ the ones after that are closed.
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (19 cases), on a network that the test makes up: who is served, names
+- `web_server_test` (20 cases), on a network that the test makes up: who is served, names
   that only point here, pages of other websites, each limit, failures, lines, a machine
   without other programs, one without descriptors for a while.
 - `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and

@@ -44,6 +44,30 @@ TEST_CASE("web server: another port, for other machines, and lines for somebody 
 }
 
 namespace {
+// A network that remembers at which address somebody listened.
+struct noting : made_up_network {
+  io::ipv6_address listened;
+  made_up_network::listener_type listen(const io::ipv6_endpoint& at) {
+    listened = at.address();
+    return made_up_network::listen(at);
+  }
+};
+} // namespace
+
+TEST_CASE("web server: it listens to this machine alone, unless it is told that others may come") {
+  const auto nobody = [](scene_on<noting>& on) -> task<void> {
+    on.stop();
+    co_return;
+  };
+  scene_on<noting> alone, open;
+  play(alone, nobody);
+  CHECK(alone.net.listened ==
+        io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1)));
+  play(open, nobody, web::from_everywhere{});
+  CHECK(open.net.listened == io::ipv6_address::any());
+}
+
+namespace {
 // A machine with other programs on it, whose network knows its address.
 struct known_machine : made_up_network {
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept {
