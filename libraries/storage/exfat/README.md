@@ -12,9 +12,9 @@ freestanding; it allocates only its coroutine frames. It is not FAT, which cards
 - Files and directories by UTF-8 path: open (create, exclusive, truncate), read, write
   (extending, zero-filling a gap from the valid data length), truncate (growing moves
   the data length only), mkdir, remove, rename (within or across directories), stat,
-  list.
-- mkfs: one FAT, the bitmap, a compressed up-case table, an optional label, both boot
-  regions with their checksums.
+  list. The free space (`free_bytes`), counted in the bitmap.
+- mkfs: one FAT, the bitmap, the up-case table that the specification recommends, an
+  optional label, both boot regions with their checksums.
 - A read-only consistency check as `fsck.exfat -n` makes it, and a repair (below). A
   cluster reached twice is one `cross_links`, whether two sets share a first cluster or
   a chain runs into another.
@@ -58,7 +58,7 @@ Header-only.
   sets decoded, broken sets, entries outside a set and misplaced primaries classified,
   and a lookup's early rejection of other names' sets (`may_be_wanted`).
 - `include/vtr/exfat/detail/bitmap.hpp`: the search for a clear bit in one sector of the
-  allocation bitmap, 64 clusters at a time.
+  allocation bitmap, and the count of them, 64 clusters at a time.
 - `include/vtr/exfat/detail/check_impl.hpp`: the checker's passes over the volume, and its
   marking, cutting and rewriting of one set.
 - `include/vtr/exfat/detail/check_scan.hpp`: `checker::scan`, the checker's walk of one
@@ -192,7 +192,8 @@ be lost, torn or reordered):
 11. **`format` cut short** leaves the old volume whole, no volume, or the new one: both
     old boot sectors lose their signature before anything else is written, and the new
     boot regions are written when all they describe is durable. An old FAT volume is left
-    whole or without a boot sector.
+    whole or without a boot sector. Until the end the first sector has the name of an
+    exFAT volume and no signature, so that a drive knows a format that was not finished.
 
 12. **A `sync()` that succeeds is true, whatever failed before it** (decision 0241). After
     a flush that failed, every sector that the cache still has is written again, data
@@ -228,16 +229,18 @@ gives a handle whose writes and truncates fail with `read_only`. Nothing else is
 allocated, but coroutine frames come from the default pool (the deepest chain is a create
 in a growing directory: `open`, `create_entry`, `free_run`, `grow_dir`, `grow`, `extend`,
 `attach`, `fat_put`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's
-awaiter; `search` holds a 608-byte set, a 512-byte UTF-16 name and an entry of about 1
-KiB).
+awaiter; `search`, `put_set` and `grow_dir` hold a 608-byte set each).
 
 ## Limits and frames
 
-- An operation takes up to 22 KB of coroutine frames at once, with GCC 14 in a debug build
-  and with an optimizing Clang 20 alike: `rename`, `open` and `mkdir`. A repair takes 12
-  and 14 KB, `read`, `write` and `sync` 1 to 5 KB (`examples/exfat_cost.cpp`). Clang would
-  make one frame of a call and what it calls, so nine coroutines that ask the device or
-  run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
+- An operation takes up to 6 KB of coroutine frames at once, with GCC 14 in a debug build
+  and with an optimizing Clang 20 alike: `mkdir`, `rename` and `open`. A repair takes 8
+  and 10 KB (`examples/exfat_cost.cpp`). `stat` and `next(cursor)` return a name, 1.1 KB
+  twice, and `next(cursor, entry)` does not. Clang would make one frame of a call and what
+  it calls, so the coroutines that ask the device or run once are kept apart (`noinline`;
+  `tests/frames.json` holds the budgets).
+- `free_bytes()` reads the bitmap at each call: 128 KB for 128 GB in clusters of 128 KiB.
+  With 64 KB of memory for it that is 2 requests, without memory 256 of a sector.
 - Sector size: the device's block size, 512 to 4096 bytes; clusters up to 32 MiB.
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
   bytes; names up to 255 UTF-16 units; paths of any length (no `.` or `..` components:
@@ -349,7 +352,10 @@ replacing an existing name, TRIM.
 - `exfat_test`: every operation, the boot regions, interop with `mkfs.exfat` and
   `fsck.exfat -n` (a skip without them), and a power cut at every write of a workload.
   `exfat_cache_test`: a cache full of dirty sectors. `exfat_run_test`: data in runs of
-  sectors. `exfat_lookup_test`: lookups in damaged directories, and free clusters found.
+  sectors. `exfat_lookup_test`: lookups in damaged directories, names in other spellings
+  and in two sectors, and free clusters found.
+- `exfat_space_test` (4 cases): `free_bytes()` against the checker's count, over bitmaps
+  that end at each bit of a byte, its requests, and after one that failed.
 - `exfat_check_test`: each kind of damage found and repaired, and whose a cluster is.
   `exfat_mend_test`: sets whose checksum alone is wrong; the read-only mark and the times.
 - `exfat_torn_test`: every byte of a torn sector old or new, 2,000 draws a case.

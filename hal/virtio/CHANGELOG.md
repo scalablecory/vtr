@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `blk_device::medium_stays`, and `timed_disk`'s: its medium cannot be taken out, so a
+  `fat::drive` takes it without `find_medium()` (decision 0262).
+  Usage guide unchanged: a program sees no difference.
 - `timed_disk.hpp` (decision 0246): `timed_disk`, a `blk_device` whose requests end after a
   time, 30 s unless `init` is told another, and within a second when the disk has given up
   or left the bus. A program that does not name it has none of it. The usage guide's

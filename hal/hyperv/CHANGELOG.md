@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `storvsc_disk::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes it
+  without `find_medium()` (decision 0262).
+  Usage guide unchanged: a program sees no difference.
 - First version (decision 0200): discovery and privileges, the hypercall page with
   `post_message` and `signal_event`, the reference TSC page as a clock, the SynIC, and
   synthetic timers as an executor's idle source, which also boots an image without the

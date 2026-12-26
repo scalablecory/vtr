@@ -106,14 +106,16 @@ task<result<void>> checker<V, Fix>::survey(std::uint32_t first, std::uint32_t co
 }
 
 template <class V, bool Fix>
-bool checker<V, Fix>::second_name(const entry_info& set, const frame& where) noexcept {
+bool checker<V, Fix>::second_name(const typename V::scan_state& state,
+                                  const frame& where) noexcept {
+  const entry_record& set = state.e;
   for (std::size_t i = 0; i < shared_count_; ++i) {
     shared_start& start = shared_[i];
     if (start.first != set.first_cluster)
       continue;
     std::uint64_t name = 0xcbf29ce484222325ull ^ where.first; // FNV-1a
-    for (const char c : set.name_view())
-      name = (name ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
+    for (std::size_t k = 0; k < std::to_integer<std::size_t>(state.buf[32 + 3]); ++k)
+      name = (name ^ load_le16(&state.buf[unit_place(k)])) * 0x100000001b3ull;
     if (!start.seen) {
       start.seen = true;
       start.name = name;

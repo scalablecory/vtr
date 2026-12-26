@@ -191,11 +191,11 @@ struct checker {
 
   // Repairing: marks the first `n` entries at `slots` not in use. Clearing InUse in a type of
   // 80h would make it the end mark, which hides the rest of the directory: it becomes 01h.
-  task<result<void>> erase(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t n);
+  task<result<void>> erase(const set_places& slots, std::uint8_t n);
   // Repairing: rewrites a set's lengths (a first cluster of 0 for an empty file) and its
-  // NameHash, from `units`, and the checksum. (`noinline`: see volume::sector().)
-  [[gnu::noinline]] task<result<void>> rewrite(const entry_info& e, const name16& units,
-                                               std::uint64_t size, std::uint64_t valid);
+  // NameHash and the checksum. (`noinline`: see volume::sector().)
+  [[gnu::noinline]] task<result<void>> rewrite(const entry_record& e, std::uint64_t size,
+                                               std::uint64_t valid);
 
   struct frame {
     std::uint32_t first = 0;
@@ -225,9 +225,9 @@ struct checker {
   task<result<extent>> measure(std::uint32_t first, std::uint64_t count, bool contiguous);
   // Marks a claim's clusters, contesting those marked before.
   task<result<void>> survey(std::uint32_t first, std::uint32_t count, bool contiguous);
-  // Whether `set`, in the directory `where`, is a second name of the set this pass met first
-  // at its first cluster.
-  bool second_name(const entry_info& set, const frame& where) noexcept;
+  // Whether the set in `state`, in the directory `where`, is a second name of the set this pass
+  // met first at its first cluster.
+  bool second_name(const typename V::scan_state& state, const frame& where) noexcept;
   // Whether the survey walks the directory at `first` (`reached`: another set had marked it):
   // at most once more for each shared start, so that a loop of directories ends.
   bool enter(std::uint32_t first, bool reached) noexcept;
@@ -246,11 +246,11 @@ struct checker {
   bool unseen_ = false;     // the survey left a directory out: any collision is undecided
 
   // --- sets whose checksum alone is wrong (detail/check_torn.hpp) ---------------------------
-  // Whether the broken set in `state` is one: decoded into state.e and state.units if so.
+  // Whether the broken set in `state` is one: decoded into state.e if so.
   bool torn(typename V::scan_state& state) const noexcept;
   // What a pass that writes does with the broken entries in `state`.
   [[gnu::noinline]] task<result<void>> settle_broken(typename V::scan_state& state);
-  static std::uint64_t length_found(const entry_info& set) noexcept {
+  static std::uint64_t length_found(const entry_record& set) noexcept {
     return set.valid > set.size ? set.valid : set.size;
   }
   // Whether the bitmap marks `cluster` and no set has it.
@@ -260,24 +260,25 @@ struct checker {
   task<result<bool>> goes_on(std::uint32_t cluster, std::uint32_t next);
   // Marks the clusters that go on from the set's first, for a file without a chain as many as
   // its length needs; their count, the first included.
-  task<result<std::uint32_t>> follow(const entry_info& set);
+  task<result<std::uint32_t>> follow(const entry_record& set);
   // The passes `start` and `mend` for one set.
-  task<result<void>> mend(const entry_info& set, const name16& units);
+  task<result<void>> mend(const typename V::scan_state& state);
 
   std::span<repair_note> notes{};
   std::array<std::uint32_t, 2> torn_{}; // the files and the directories that `act` left
   bool dirs_ = false;                   // which of the two these passes bring back
 
   // One directory's sets; its subdirectories go on `stack`. In detail/check_scan.hpp.
-  task<result<void>> scan(const frame& where, std::array<frame, max_check_depth>& stack,
-                          std::size_t& top, std::size_t depth);
+  [[gnu::noinline]] task<result<void>> scan(const frame& where,
+                                            std::array<frame, max_check_depth>& stack,
+                                            std::size_t& top, std::size_t depth);
   // Walks the clusters of the set being scanned, for `size` bytes (`possible`: its lengths are
   // ones a sound set can have). The count it keeps, 0 when it cannot have its first cluster;
   // nullopt when this pass needs nothing more of the set.
-  task<result<std::optional<std::uint32_t>>> claim(const entry_info& set, std::uint64_t size,
-                                                   bool possible);
+  [[gnu::noinline]] task<result<std::optional<std::uint32_t>>>
+  claim(const entry_record& set, std::uint64_t size, bool possible);
   // Deletes a set that keeps no cluster, in the pass that writes.
-  task<result<void>> remove_set(const entry_info& set);
+  task<result<void>> remove_set(const entry_record& set);
 
   // One pass: the system files, then the tree from the root.
   [[gnu::noinline]] task<result<void>> walk();

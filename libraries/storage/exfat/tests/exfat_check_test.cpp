@@ -767,6 +767,27 @@ TEST_CASE("exfat: a read past 2^32 clusters is corrupt, not a wrapped cluster") 
   CHECK(!r && r.error() == exfat::error::corrupt);
 }
 
+// Else a program that reads to the end gets zeros for days.
+TEST_CASE("exfat: a file longer than the volume is corrupt behind its valid data") {
+  const std::uint64_t room = std::uint64_t{damaged{}.geo.cluster_count} * damaged{}.cb;
+  for (const std::uint64_t size : {room, room + 1, std::uint64_t{1} << 62}) {
+    damaged v;
+    const std::uint64_t valid = v.cb;
+    store_le64(v.drive.media.data() + entry_offset(v.chain, 1) + 8, valid);
+    store_le64(v.drive.media.data() + entry_offset(v.chain, 1) + 24, size);
+    v.reseal(v.chain);
+    disk d(v.drive.media);
+    fs f(d);
+    REQUIRE(f.mount({.read_only = true}));
+    auto h = f.open("/chain", {.write = false});
+    REQUIRE(h);
+    CHECK(f.read(*h, 0, 10).has_value());
+    const auto behind = f.read(*h, valid, 10);
+    CHECK_EQ(behind.has_value(), size == room);
+    CHECK(behind.has_value() || behind.error() == exfat::error::corrupt);
+  }
+}
+
 TEST_CASE("exfat: reading a corrupt volume ends with corrupt, never a hang") {
   damaged v;
   // The chain's second link points back at its first: a loop.

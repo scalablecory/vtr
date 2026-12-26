@@ -111,8 +111,7 @@ task<result<std::uint32_t>> checker<V, Fix>::clusters(std::uint32_t first, std::
 }
 
 template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::erase(const std::array<slot_pos, max_set_entries>& slots,
-                                          std::uint8_t n) {
+task<result<void>> checker<V, Fix>::erase(const set_places& slots, std::uint8_t n) {
   for (std::uint8_t i = 0; i < n; ++i) {
     auto s = co_await v.sector(slots[i].lba, kind::dir, V::access::write);
     if (!s)
@@ -126,8 +125,8 @@ task<result<void>> checker<V, Fix>::erase(const std::array<slot_pos, max_set_ent
 }
 
 template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::rewrite(const entry_info& e, const name16& units,
-                                            std::uint64_t size, std::uint64_t valid) {
+task<result<void>> checker<V, Fix>::rewrite(const entry_record& e, std::uint64_t size,
+                                            std::uint64_t valid) {
   set_bytes buf;
   if (auto x = co_await v.gather(e.slots, e.slot_count, buf); !x)
     co_return x;
@@ -138,13 +137,7 @@ task<result<void>> checker<V, Fix>::rewrite(const entry_info& e, const name16& u
     store_le32(st + 20, 0);
     st[1] &= ~std::byte{2};
   }
-  std::uint16_t h = 0;
-  for (std::size_t i = 0; i < units.size; ++i) {
-    const char16_t u = v.up_.up(units.units[i]);
-    h = sum16(h, static_cast<std::uint8_t>(u & 0xff));
-    h = sum16(h, static_cast<std::uint8_t>(u >> 8));
-  }
-  store_le16(st + 4, h);
+  store_le16(st + 4, v.hash_of(buf));
   store_le16(buf.data() + 2, set_checksum({buf.data(), std::size_t{e.slot_count} * 32}));
   if (auto x = co_await v.put_entries(e.slots, 0, 2, buf); !x)
     co_return x;

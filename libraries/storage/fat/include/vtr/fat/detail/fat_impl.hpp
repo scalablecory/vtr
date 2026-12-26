@@ -88,9 +88,9 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
   return l;
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> cache,
-                                                  mount_options o) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::mount(D& dev, std::span<std::byte> cache,
+                                                           mount_options o) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -132,6 +132,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   if (o.date != 0)
     set_time(o.date, o.time);
   free_count_ = 0xffffffffu;
+  counted_ = false;
   next_free_ = 2;
   if (l_.type == fat_type::fat32 && l_.fsinfo_sector != 0) {
     auto fi = co_await sector(l_.fsinfo_sector, kind::boot, access::read);
@@ -193,8 +194,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   co_return result<void>{};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::unmount() {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::unmount() {
   if (dev_ == nullptr)
     co_return std::unexpected(error::invalid_argument);
   if (!ro_) {
@@ -209,8 +210,8 @@ task<result<void>> volume<D, CacheSectors>::unmount() {
   co_return result<void>{};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::sync() {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::sync() {
   if (dev_ == nullptr)
     co_return std::unexpected(error::invalid_argument);
   if (ro_)
@@ -252,40 +253,36 @@ task<result<void>> volume<D, CacheSectors>::sync() {
   co_return result<void>{};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::stat(std::string_view path) {
-  file dir = root();
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<entry_info>> volume<D, CacheSectors, Letters>::stat(std::string_view path) {
+  file dir;
+  entry_info entry;
+  wanted what{.named = &entry};
+  if (auto r = co_await locate(path, dir, what, entry); !r)
     co_return std::unexpected(r.error());
-  if (leaf.empty())
+  if (what.name.empty())
     co_return std::unexpected(error::invalid_argument); // the root has no entry
-  co_return co_await find(dir, leaf);
+  co_return entry;
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mode m) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<file>> volume<D, CacheSectors, Letters>::open(std::string_view path, open_mode m) {
   if (m.create || m.truncate)
     if (auto w = may_write(); !w)
       co_return std::unexpected(w.error());
-  file dir = root();
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
-    co_return std::unexpected(r.error());
-  if (leaf.empty())
+  file dir;
+  entry_record entry;
+  wanted what;
+  auto there = co_await locate(path, dir, what, entry);
+  if (there && what.name.empty())
     co_return root();
-  auto e = co_await find(dir, leaf);
-  if (!e && e.error() == error::not_found && m.create) {
-    auto c = co_await create_entry(dir, leaf, attr::archive, 0);
-    if (!c)
-      co_return std::unexpected(c.error());
-    e = std::move(c);
-  } else if (!e) {
-    co_return std::unexpected(e.error());
-  } else if (m.create && m.exclusive) {
-    co_return std::unexpected(error::exists);
-  }
-  file f = to_file(*e);
+  if (!there && there.error() == error::not_found && m.create && !what.name.empty())
+    there = co_await create_entry(dir, what.name, attr::archive, 0, entry);
+  else if (there && m.create && m.exclusive)
+    there = std::unexpected(error::exists);
+  if (!there)
+    co_return std::unexpected(there.error());
+  file f = to_file(entry);
   f.writable = m.write && (f.attributes & attr::read_only) == 0;
   if (m.truncate && !f.is_dir() && f.size != 0)
     if (auto r = co_await truncate(f, 0); !r)
@@ -293,20 +290,17 @@ task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mod
   co_return f;
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<file>> volume<D, CacheSectors, Letters>::mkdir(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return std::unexpected(w.error());
-  file dir = root();
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
-    co_return std::unexpected(r.error());
-  if (leaf.empty())
+  file dir;
+  entry_record entry;
+  wanted what;
+  if (auto there = co_await locate(path, dir, what, entry); there)
     co_return std::unexpected(error::exists);
-  if (auto e = co_await find(dir, leaf); e)
-    co_return std::unexpected(error::exists);
-  else if (e.error() != error::not_found)
-    co_return std::unexpected(e.error());
+  else if (there.error() != error::not_found || what.name.empty()) // empty: no such directory
+    co_return std::unexpected(there.error());
   // The new directory's cluster, zeroed, with "." and "..", before its entry exists.
   auto c = co_await allocate(0, true);
   if (!c)
@@ -319,49 +313,49 @@ task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
     write_short(*s, dot_name(1), attr::directory, *c, 0);
     write_short(*s + 32, dot_name(2), attr::directory, parent, 0);
   }
-  auto e = co_await create_entry(dir, leaf, attr::directory, *c);
+  auto e = co_await create_entry(dir, what.name, attr::directory, *c, entry, true);
+  if (e)
+    e = co_await finish_entry(entry);
   if (!e) {
     (void)co_await free_chain(*c);
     co_return std::unexpected(e.error());
   }
-  co_return to_file(*e);
+  co_return to_file(entry);
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::remove(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return w;
-  file dir = root();
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
-    co_return std::unexpected(r.error());
-  if (leaf.empty())
+  file dir;
+  entry_record entry;
+  wanted what;
+  if (auto r = co_await locate(path, dir, what, entry); !r)
+    co_return r;
+  if (what.name.empty())
     co_return std::unexpected(error::invalid_argument);
-  auto e = co_await find(dir, leaf);
-  if (!e)
-    co_return std::unexpected(e.error());
-  if (e->is_dir()) {
-    auto empty = co_await dir_is_empty(to_file(*e));
+  if (entry.is_dir()) {
+    auto empty = co_await dir_is_empty(to_file(entry));
     if (!empty)
       co_return std::unexpected(empty.error());
     if (!*empty)
       co_return std::unexpected(error::not_empty);
   }
-  if (auto r = co_await delete_entry(*e); !r)
+  if (auto r = co_await delete_entry(entry); !r)
     co_return r;
-  if (e->first_cluster != 0)
-    if (auto r = co_await free_chain(e->first_cluster); !r)
+  if (entry.first_cluster != 0)
+    if (auto r = co_await free_chain(entry.first_cluster); !r)
       co_return r;
   co_return result<void>{};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::next(dir_cursor& c, entry_info& out) {
   if (c.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (c.of_file)
     co_return std::unexpected(error::not_dir);
-  scan_state s;
+  scan_state s(out);
   for (;;) {
     std::uint64_t m = 0;
     kind mk = kind::dir;
@@ -373,19 +367,19 @@ task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
     case step::corrupt:
       co_return std::unexpected(error::corrupt);
     case step::ok:
-      if (!is_dot(s.e.sname))
-        co_return s.e;
-      s.reset();
-      continue;
+      if (is_dot(s.e.sname))
+        continue;
+      put_name(s, out);
+      co_return result<void>{};
     default:
       co_return std::unexpected(error::not_found);
     }
   }
 }
 
-template <io::block_device D, std::size_t CacheSectors>
+template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<std::pair<result<std::size_t>, vtr::lease>>
-volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
+volume<D, CacheSectors, Letters>::read(file& f, std::uint64_t offset, vtr::lease l) {
   if (f.is_dir())
     co_return std::pair{result<std::size_t>(std::unexpected(error::is_dir)), std::move(l)};
   if (l.empty() || f.mount != mount_number_)
@@ -443,8 +437,8 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
   co_return std::pair{result<std::size_t>(done), std::move(l)};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::truncate(file& f, std::uint64_t size) {
   if (f.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (!f.writable)

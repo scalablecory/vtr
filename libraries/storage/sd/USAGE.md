@@ -433,10 +433,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `struct alignas(4) sector {` breaks 1: the reader has to know what the controller wants.
   Wanted: a card that takes any memory, or a buffer from it.
 - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks 4:
-  a program asks after each failure. Wanted: `co_await card.changed()`, to wait for.
+  a program that uses the card without a drive asks after each failure. Wanted:
+  `co_await card.changed()`, as a drive has it.
 - `struct never_idle {` breaks 4: each board without an interrupt writes this. Wanted: one
   in the library.
 - "SPI mode, card removal events" breaks 4: the cheap modules on SPI wires do not work,
-  and a card's coming and going is found only by asking it. Wanted: both.
+  and a drive's `changed()` looks at the slot four times a second, for no interrupt tells
+  it. Wanted: both.
 - "UHS modes (1.8 V signalling, tuning)" breaks 4: a fast card runs at a quarter of its
   speed or less. Wanted: 1.8 V where the board has it.

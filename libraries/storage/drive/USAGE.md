@@ -8,7 +8,7 @@ wrote is on the card when the call returns.
 
 There are two of them with the same calls: `fat::drive`, from [fat](../fat/USAGE.md), and
 `exfat::drive`, from [exfat](../exfat/USAGE.md). Those guides show each in a program of
-its own. This page is for a program that may meet both.
+its own. This page has what is common to both, and what differs.
 
 Under Linux or Windows let the system mount the card, and use plain files: that is less
 code. Without a system, FatFs is a well-known C library that has met many cards, and it
@@ -96,99 +96,115 @@ throws for anything else.
   gives a file, and write that file first.
 - **`erase_and_format`** erases, and no other call does. It stands here because the two
   cards are new. In your program put it behind a button, and say there what goes: the one
-  partition that this drive would take, or **the whole card with all of its partitions**
-  when none is for this drive. Afterwards the `.ours` file is there, and empty.
+  partition that this drive would take, or else the only one that is meant for files, or a
+  card that is not divided. It refuses a card that may have been divided once, and says
+  so. Afterwards the `.ours` file is there, and empty. For **the whole card with all of
+  its partitions** there is `erase_whole_disk`.
 
 Each call here looks for the card, uses it and lets go of it, so the card may be another
 one the next time. For a program that writes often, `drive.open()` and `drive.close()`
 around the calls leave that out.
 
 These are coroutines: a call takes its frames from the default pool and gives them back.
-The largest single one is 7.3 KB over FAT and 12.4 KB over exFAT, with Clang. While it is
-open, a drive holds memory too ([What differs](#what-differs)).
+With Clang the largest single one is 5.1 KB, while the partition table is read, and 5.7 KB
+when a FAT volume is repaired. While it is open, a drive holds memory too ([FAT or
+exFAT](#fat-or-exfat)).
 
 Link `vtr::fat`, `vtr::exfat`, `vtr::block` and `vtr::executor`, and on Linux
 `vtr_allocators_hosted_pages` for the memory.
 
+A card may be of either kind, and you do not hand them out yourself? `vtr::any_drive` has
+these calls too, and looks what is there: [any-drive](../any-drive/USAGE.md). There is
+also the way to wait until somebody puts a card in.
+
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Take either kind of card
+## A file a day, and room for the next one
 
-FAT is on most cards of up to 32 GB, and exFAT on the larger ones. A gate in an orchard
-takes what it gets:
+A weather station fills a card in a year. It removes its oldest days, and shows a day on
+its display:
 
-<!-- example: examples/drive_either.cpp#either -->
+<!-- example: examples/drive_days.cpp#days -->
 ```cpp
-constexpr const char* log = "/orchard-gate.csv"; // a name that no other program gives a file
+constexpr const char* directory = "/weather";
 
-// Whether the card is one for exFAT, by what the drive for FAT says of it. It only reads.
-vtr::task<bool> is_for_exfat(auto& fat_drive) {
-  try {
-    co_await fat_drive.open({.read_only = true});
-  } catch (const vtr::invalid_argument& e) {
-    if (e.is(vtr::drive::error::other_exfat) || e.is(vtr::drive::error::other_partitions))
-      co_return true;
-    throw; // exFAT would not help
+// Files from other people can lie there too: ours have such names.
+bool is_a_day(const vtr::drive::entry& file) {
+  return !file.is_directory && file.name.size() == 14 && file.name.ends_with(".csv") &&
+         file.name[4] == '-' && file.name[7] == '-';
+}
+
+// Removes the oldest days until `bytes` are free, but not the last one.
+vtr::task<void> make_room(auto& drive, std::uint64_t bytes) {
+  vtr::drive::listing files = co_await drive.list(directory); // empty when it is not there
+  std::ranges::sort(files, {}, &vtr::drive::entry::name);
+  auto days = std::ranges::count_if(files, is_a_day);
+  for (const vtr::drive::entry& file : files) {
+    if (!is_a_day(file))
+      continue;
+    if (days-- <= 1 || co_await drive.free_bytes() >= bytes)
+      co_return;
+    co_await drive.remove(std::string(directory) + "/" + std::string(file.name));
+    std::printf("removed %.*s\n", static_cast<int>(file.name.size()), file.name.data());
   }
-  co_await fat_drive.close();
-  co_return false;
 }
 
-// Does `work` with the drive that fits the card: the one that has our log, or else the first.
-vtr::task<void> with_drive(auto& card, auto work) {
-  vtr::fat::drive small(card, {.ours = log});
-  vtr::exfat::drive large(card, {.ours = log});
-  bool use_large = co_await large.holds(log);
-  if (!use_large)
-    use_large = co_await is_for_exfat(small);
-  if (use_large)
-    co_await work(large);
-  else
-    co_await work(small);
+vtr::task<void> write_down(auto& drive, const std::string& day, const std::string& line) {
+  co_await make_room(drive, 100'000);
+  co_await drive.make_directory(directory); // does nothing when it is there
+  co_await drive.append(std::string(directory) + "/" + day + ".csv", line);
 }
 
-vtr::task<void> write_down(auto& card, std::string_view line) {
-  co_await with_drive(card, [line](auto& drive) { return drive.append(log, line); });
-}
-
-// Only when a person has said that the card is theirs. It erases nothing.
-vtr::task<void> it_is_mine(auto& card) {
-  co_await with_drive(card, [](auto& drive) { return drive.repair(); });
+// Shows a file of any length, in pieces of the memory's size.
+vtr::task<void> show(auto& drive, const std::string& path) {
+  std::array<char, 512> memory;
+  std::uint64_t at = 0;
+  while (const auto piece = co_await drive.read(path, at, memory)) { // nothing: no such file
+    if (piece->empty())
+      break; // its end
+    std::printf("%.*s", static_cast<int>(piece->size()), piece->data());
+    at += piece->size();
+  }
 }
 ```
 
-`card` is any device of this repository in its usual form: a card in a slot, a stick, a
-disk. The program tries it with cards of several kinds. The last one is pulled out during
-the first write of all, before the log is on it:
+The files get their dates from a clock. It is any object with a `unix_ms()`, and
+`minutes_east` says where the place is that the dates are for:
 
-<!-- output: examples/drive_either.out -->
+<!-- example: examples/drive_days.cpp#clock -->
+```cpp
+vtr::fat::drive drive(card, clock, {.ours = "/weather-station.txt", .minutes_east = 60});
+```
+
+On a card with room for five days:
+
+<!-- output: examples/drive_days.out -->
 ```text
-FAT: written
-exFAT: written
-exFAT, in a partition: written
-FAT twice: more than one partition of this disk could be meant: the program has to name one
-a new card: nothing known is on this disk: see that it is the right one
-somebody's films: this disk holds something that this program does not know: see that it is the right one
-pulled out: the disk failed to read or write: see that it is still connected, and try again
-put in again: the card was pulled out while something was written, and nothing shows that it is this program's: if it is yours, repair() it
-"it is mine": written
+removed 2026-12-26.csv
+2026-12-31.csv 60014 bytes, changed on 2026-12-31
+2026-12-27.csv 60014 bytes, changed on 2026-12-27
+2026-12-28.csv 60014 bytes, changed on 2026-12-28
+2026-12-29.csv 60014 bytes, changed on 2026-12-29
+2026-12-30.csv 60014 bytes, changed on 2026-12-30
+-2.5 C at six
 ```
 
-- **Only a card for exFAT leads to the other drive.** An empty slot, a card that fails, a
-  new one and a damaged one throw, and say so.
-- **On a disk with both kinds of volume** the log stays where it is. When there is none
-  yet, it goes to the FAT one. When two volumes of one kind fit, the drive takes neither.
-  If all of your disks have a GPT, name the partition: `{.ours = log, .partition =
-  u"orchard"}`. A disk without that name is then refused.
-- **A card that was pulled before your file was on it asks for a person.** `it_is_mine`
-  is for their button.
-- **A new card stays new.** When you format it, choose the drive by the size of the card:
-  PCs expect FAT up to 32 GB, and exFAT above.
+- **`list`** gives what is in a directory, in the order of the card, and nothing for a
+  directory that is not there. A stranger's card can have a hundred thousand names in one:
+  `drive.list(path, {.at_most = 50})` stops there, and `is_whole()` of the answer is
+  false.
+- **`read`** gives a part of a file, as many bytes as the memory takes; at the end of the
+  file it gives none, and for a missing file nothing at all. For a small file `load` is
+  shorter.
+- **`remove`** removes a file or an empty directory, and says whether there was one.
+- **`free_bytes`** counts the free clusters once and then remembers the number, as long as
+  the drive is open. Around many calls put `open()` and `close()`: a closed drive counts
+  each time.
+- **`make_directory`** makes those above it too.
+- While the clock says a year before 1980, as one that nobody has set, a file keeps the
+  date that it has, and a new one gets the first of January 1980.
 
-The search costs a few reads for each line. A program that has both drives in it also
-carries the code of both file systems. If you hand out the cards yourself, take one.
-
-### What differs
+### FAT or exFAT
 
 The calls are the same. Around them:
 
@@ -301,7 +317,10 @@ Each failure is thrown as a `vtr::failure`, and `what()` is a text for the perso
 machine. What you may want to tell apart:
 
 - **`io_failure`**: the card failed, or none is there. The drive is closed then. The next
-  call looks for the card again, so there is nothing to clean up.
+  call looks for the card again, so there is nothing to clean up. A card that goes away in
+  the middle of a call and is back at once is `vtr::drive::error::was_away`: make the call
+  again, and it uses the card as it is now
+  ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
 - **`invalid_argument`**: the card holds something that is not for this drive, the file is
   longer than your memory, or a name is one that a file cannot have.
 - **`state_conflict`**: nothing known is on the card, as on a new one, or it needs a repair
@@ -315,9 +334,12 @@ After an `append` that threw, some or all of the new bytes may be in the file. A
 that adds the line again may have it twice. After a `keep` that threw, the old contents
 are there or the new ones.
 
-Catch inside the coroutine, as `evening` does: a failure that leaves `vtr::exec::run` stops
-the program. So does a second call while the first one runs. Let coroutines take turns with
-a `vtr::sync::mutex`.
+Catch inside the coroutine, as `evening` does: a failure that leaves `vtr::exec::run`
+stops the program.
+
+Several coroutines can use one drive. A call waits until those before it have ended. When
+some calls belong together, as a `load` and the `keep` of what it became, let the
+coroutines take turns with a `vtr::sync::mutex` around both.
 
 ## Testing your program
 
@@ -342,13 +364,9 @@ card or stick has been tried.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `vtr::task<bool> is_for_exfat(auto& fat_drive) {` breaks 3: a program that takes either
-  kind of card has to ask one drive, and then use the other. Wanted: `vtr::any_drive
-  drive(card, {.ours = log});`.
-- `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to know why a
-  drive wants the name of a file. Wanted: a drive that makes a mark of its own.
-- "Waiting until a card comes" breaks 4: a program asks again and again. Wanted:
-  `co_await drive.changed();`.
-- "Making directories, reading a file in parts and listing files" breaks 4: for those the
-  program takes `volume()`, whose calls return their errors and want buffers. Wanted:
-  `drive.list("/logs")`.
+- `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to know why
+  a drive wants the name of a file. A mark that the drive makes by itself would not do:
+  each program with this library would take the others' cards for its own.
+- `co_await drive.remove(std::string(directory) + "/" + std::string(file.name));` breaks
+  1: the path of a listed file is put together by hand. Wanted:
+  `co_await drive.remove(file.path());`.

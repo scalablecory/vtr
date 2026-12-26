@@ -2822,6 +2822,10 @@ Done:
   known stand in a list with their reasons, so that its exit status speaks of new ones, as
   a gate needs; "a full disk" says which file was lost, stdout or one that the program
   writes. (12m end-of-output, 2026-12-26.)
+- [ ] **N123.** A `*_fuzz_replay` test has a limit near its usual time (most end within a
+  second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
+  `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a
+  whole preset. (12m, files on a card of any kind, 2026-12-26.)
 - [ ] **N115.** The gate of a component with a new public header runs
   `consumer_every_library` (half a minute): two libraries had one name in one namespace,
   and only the outer tier's dependents saw it, after 16 minutes. (The PC's lead, at the

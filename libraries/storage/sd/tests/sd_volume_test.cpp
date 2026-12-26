@@ -279,6 +279,41 @@ TEST_CASE("sd: a FAT volume whose card is gone fails as io, and again after it")
   }
 }
 
+// fat::drive's changed() over the card itself, and a drive held open over an exchange.
+template <class Card>
+void drive_greets_the_next_card() {
+  card_fixture<Card> on{{.blocks = 8192}, false};
+  fat::drive drive(on.card, {.ours = "/log.txt"});
+  const auto wait = [&]<class T>(task<T> work) {
+    std::optional<T> out;
+    REQUIRE(on.run(card_volume<Card>::store(std::move(work), out)));
+    return std::move(*out);
+  };
+  CHECK(wait(drive.changed({})));
+  CHECK_EQ(on.sc.commands, 0u); // the wire told it, and not the card
+  REQUIRE(on.run(drive.erase_and_format()));
+  REQUIRE(on.run(drive.open()));
+  REQUIRE(on.run(drive.append("/log.txt", "one\n")));
+
+  on.sc.o_.serial ^= 1; // a copy of the card, by another maker's number
+  on.sc.power_cycle();
+  on.host.inserted = 2;
+  CHECK(wait(drive.changed({})));
+  std::array<char, 16> memory;
+  const auto text = wait(drive.load("/log.txt", std::span<char>(memory)));
+  CHECK(text == "one\n");
+  CHECK(drive.is_open());
+  CHECK_EQ(on.sc.violations.size(), 1u); // the first command to a card that was never met
+  on.sc.violations.clear();
+}
+
+TEST_CASE("sd: a drive tells the card that is put in, and is held open over the exchange") {
+  drive_greets_the_next_card<sd::card<sd::testing::sim_host, exec::executor>>();
+}
+TEST_CASE("sd high speed: a drive tells the card that is put in, and is held open over it") {
+  drive_greets_the_next_card<sd::high_speed_card<sd::testing::sim_host, exec::executor>>();
+}
+
 TEST_CASE("sd: a locked card in a slot that obeys the switch is only read") {
   locked_card_is_not_written<sd::card>();
 }

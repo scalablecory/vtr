@@ -26,17 +26,33 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/charconv/hex.hpp>
 #include <vtr/core/crc32.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/core/utf16.hpp>
 #include <vtr/drive/drive.hpp>
 
 namespace vtr::drive {
 
 namespace detail {
 
-constexpr char lower(char c) noexcept {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+// Whether a volume whose letters have these capitals takes the two for one name.
+constexpr bool same_text(std::string_view a, std::string_view b, auto capital) noexcept {
+  utf16_reader first(a), second(b);
+  for (char16_t one = 0, other = 0;;) {
+    const bool more = first.next(one);
+    if (second.next(other) != more)
+      return false;
+    if (!more)
+      return !first.bad() && !second.bad();
+    if (capital(one) != capital(other))
+      return false;
+  }
 }
-constexpr bool same_text(std::string_view a, std::string_view b) noexcept {
-  return std::ranges::equal(a, b, {}, lower, lower);
+
+// Whether a path can end with it and mean that entry. On a stranger's card a name may be anything,
+// and one with a slash in it would be the path of another file.
+constexpr bool is_a_name(std::string_view text) noexcept {
+  return !text.empty() && text != "." && text != ".." &&
+         text.find_first_of(std::string_view("/\0", 2)) == std::string_view::npos;
 }
 
 // The directory of a path, and the name in it.
@@ -51,14 +67,16 @@ constexpr split_path split(std::string_view path) noexcept {
 }
 
 // The checksum in the name of a file beside `name`, if it is one: "<name>.1A2B3C4D.new".
-constexpr std::optional<std::uint32_t> checksum_beside(std::string_view found,
-                                                       std::string_view name) noexcept {
+constexpr std::optional<std::uint32_t>
+checksum_beside(std::string_view found, std::string_view name, auto capital) noexcept {
   constexpr std::string_view end = ".new";
-  if (found.size() != name.size() + 1 + 8 + end.size() ||
-      !same_text(found.substr(0, name.size()), name) || found[name.size()] != '.' ||
-      !same_text(found.substr(name.size() + 9), end))
+  if (found.size() < 1 + 8 + end.size())
     return std::nullopt;
-  const auto checksum = charconv::hex_to_integer<std::uint32_t>(found.substr(name.size() + 1, 8));
+  const std::size_t size = found.size() - (1 + 8 + end.size()); // a capital can have more bytes
+  if (found[size] != '.' || !same_text(found.substr(size + 9), end, capital) ||
+      !same_text(found.substr(0, size), name, capital))
+    return std::nullopt;
+  const auto checksum = charconv::hex_to_integer<std::uint32_t>(found.substr(size + 1, 8));
   if (!checksum)
     return std::nullopt;
   return *checksum;
@@ -68,31 +86,133 @@ constexpr std::optional<std::uint32_t> checksum_beside(std::string_view found,
 
 // --- the public calls ---
 
-template <io::block_device D, class System>
-task<void> basic_drive<D, System>::append(std::string_view path, std::span<const std::byte> bytes) {
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::append(std::string_view path,
+                                                 std::span<const std::byte> bytes) {
+  co_await turns_.wait();
   call now(*this);
   cause failed = co_await begin(now, false);
-  if (!failed)
-    failed = co_await append_to(path, bytes);
+  if (!failed) {
+    std::optional<std::uint64_t> old_size;
+    failed = co_await change([&] { return append_once(path, bytes, old_size); });
+  }
   failed = co_await end(now, failed);
   if (failed)
     detail::raise_cause(failed);
 }
 
-template <io::block_device D, class System>
-task<void> basic_drive<D, System>::keep(std::string_view path, std::span<const std::byte> bytes) {
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::keep(std::string_view path,
+                                               std::span<const std::byte> bytes) {
+  co_await turns_.wait();
   call now(*this);
-  cause failed = co_await begin(now, false);
-  if (!failed)
-    failed = co_await keep_as(path, bytes);
+  cause failed = co_await begin(now, false, true); // the old file may be somebody else's there
+  if (!failed) {
+    const std::uint32_t checksum = crc32(bytes);
+    failed = co_await change([&] { return replace(path, bytes, checksum); });
+  }
   failed = co_await end(now, failed);
   if (failed)
     detail::raise_cause(failed);
 }
 
-template <io::block_device D, class System>
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::make_directory(std::string_view path) {
+  co_await turns_.wait();
+  call now(*this);
+  cause failed = co_await begin(now, false);
+  if (!failed)
+    failed = co_await change([&] { return make_directory_once(path); });
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+}
+
+template <io::block_device D, class System, class Clock>
+task<bool> basic_drive<D, System, Clock>::remove(std::string_view path) {
+  co_await turns_.wait();
+  call now(*this);
+  bool there = false;
+  cause failed = co_await begin(now, false, true); // as in keep()
+  if (!failed)
+    failed = co_await change([&] { return remove_once(path, there); });
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+  co_return there;
+}
+
+template <io::block_device D, class System, class Clock>
+task<listing> basic_drive<D, System, Clock>::list(std::string_view path, list_options how) {
+  co_await turns_.wait();
+  call now(*this);
+  listing files;
+  cause failed = co_await begin(now, true);
+  if (!failed)
+    failed = co_await list_into(path, how.at_most, files);
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+  co_return files;
+}
+
+template <io::block_device D, class System, class Clock>
+task<std::uint64_t> basic_drive<D, System, Clock>::free_bytes() {
+  co_await turns_.wait();
+  call now(*this);
+  std::uint64_t free = 0;
+  cause failed = co_await begin(now, true);
+  if (!failed) {
+    const auto counted = co_await count_free();
+    if (counted)
+      free = *counted;
+    else
+      failed = counted.error();
+  }
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+  co_return free;
+}
+
+template <io::block_device D, class System, class Clock>
 task<std::optional<std::span<std::byte>>>
-basic_drive<D, System>::load(std::string_view path, std::span<std::byte> memory) {
+basic_drive<D, System, Clock>::read(std::string_view path, std::uint64_t at,
+                                    std::span<std::byte> memory) {
+  VTR_ASSERT(!memory.empty()); // or a loop over a file would never end
+  co_await turns_.wait();
+  call now(*this);
+  std::optional<std::size_t> size;
+  cause failed = co_await begin(now, true, at != 0);
+  if (!failed) {
+    const auto got = co_await read_from(path, at, memory);
+    if (got)
+      size = *got;
+    else
+      failed = got.error();
+  }
+  failed = co_await end(now, failed);
+  if (failed)
+    detail::raise_cause(failed);
+  if (!size)
+    co_return std::nullopt;
+  co_return memory.first(*size);
+}
+
+template <io::block_device D, class System, class Clock>
+task<std::optional<std::string_view>> basic_drive<D, System, Clock>::read(std::string_view path,
+                                                                          std::uint64_t at,
+                                                                          std::span<char> memory) {
+  const auto bytes = co_await read(path, at, std::as_writable_bytes(memory));
+  if (!bytes)
+    co_return std::nullopt;
+  co_return std::string_view(memory.data(), bytes->size());
+}
+
+template <io::block_device D, class System, class Clock>
+task<std::optional<std::span<std::byte>>>
+basic_drive<D, System, Clock>::load(std::string_view path, std::span<std::byte> memory) {
+  co_await turns_.wait();
   call now(*this);
   std::optional<std::size_t> size;
   cause failed = co_await begin(now, true);
@@ -111,17 +231,18 @@ basic_drive<D, System>::load(std::string_view path, std::span<std::byte> memory)
   co_return memory.first(*size);
 }
 
-template <io::block_device D, class System>
-task<std::optional<std::string_view>> basic_drive<D, System>::load(std::string_view path,
-                                                                   std::span<char> memory) {
+template <io::block_device D, class System, class Clock>
+task<std::optional<std::string_view>> basic_drive<D, System, Clock>::load(std::string_view path,
+                                                                          std::span<char> memory) {
   const auto bytes = co_await load(path, std::as_writable_bytes(memory));
   if (!bytes)
     co_return std::nullopt;
   co_return std::string_view(memory.data(), bytes->size());
 }
 
-template <io::block_device D, class System>
-task<bool> basic_drive<D, System>::holds(std::string_view path) {
+template <io::block_device D, class System, class Clock>
+task<bool> basic_drive<D, System, Clock>::holds(std::string_view path) {
+  co_await turns_.wait();
   call now(*this);
   bool there = false;
   cause failed = co_await begin(now, true);
@@ -144,8 +265,8 @@ task<bool> basic_drive<D, System>::holds(std::string_view path) {
 
 // Makes what the program wrote through volume() safe, so that a failure after it is of the
 // call's own bytes.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::sync_first() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::sync_first() -> task<cause> {
   for (int left = tries;;) {
     const auto synced = co_await volume_.sync();
     if (synced)
@@ -153,12 +274,14 @@ auto basic_drive<D, System>::sync_first() -> task<cause> {
     const cause failed = why(synced.error());
     if (failed != cause(volume_error::io) || --left == 0)
       co_return failed;
+    if (const cause gone = co_await same_medium())
+      co_return gone;
   }
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::write(typename System::file& file, std::uint64_t at,
-                                   std::span<const std::byte> bytes) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::write(typename System::file& file, std::uint64_t at,
+                                          std::span<const std::byte> bytes) -> task<cause> {
   while (!bytes.empty()) {
     const auto size = static_cast<std::uint32_t>(std::min<std::size_t>(bytes.size(), most_at_once));
     // A lease is of bytes that may change; the volume and the device only read these.
@@ -175,20 +298,31 @@ auto basic_drive<D, System>::write(typename System::file& file, std::uint64_t at
   co_return cause{};
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::append_to(std::string_view path, std::span<const std::byte> bytes)
-    -> task<cause> {
+template <io::block_device D, class System, class Clock>
+template <class Once>
+auto basic_drive<D, System, Clock>::change(Once once) -> task<cause> {
   if (volume_.read_only())
     co_return volume_error::read_only; // and settle(), which mounts for writing, has no reason
+  struct stopping {
+    window_type* of;
+    explicit stopping(window_type& window) noexcept : of(&window) { of->stop_at_failure(true); }
+    stopping(const stopping&) = delete;
+    stopping& operator=(const stopping&) = delete;
+    ~stopping() { of->stop_at_failure(false); }
+  } const at_failure(window_);
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
   broken_off_ = true; // until end()
-  std::optional<std::uint64_t> old_size;
   for (int left = tries;;) {
-    failed = co_await append_once(path, bytes, old_size);
-    if (!may_try_again(failed) || --left == 0)
+    auto trying = once();
+    failed = co_await std::move(trying);
+    if (!may_try_again(failed) || --left == 0) {
+      // Of a try that the volume refused, too, nothing may wait in memory.
+      if (failed && !ends_mount(failed))
+        (void)co_await volume_.sync();
       co_return failed;
+    }
     failed = co_await mount_again();
     if (failed)
       co_return failed;
@@ -196,9 +330,11 @@ auto basic_drive<D, System>::append_to(std::string_view path, std::span<const st
 }
 
 // `old_size`: the file's length when the call began, once it is known.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::append_once(std::string_view path, std::span<const std::byte> bytes,
-                                         std::optional<std::uint64_t>& old_size) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::append_once(std::string_view path,
+                                                std::span<const std::byte> bytes,
+                                                std::optional<std::uint64_t>& old_size)
+    -> task<cause> {
   // A keep() that was cut off may have left a file beside this one. If this one is empty, that has
   // its bytes. If not, it goes: a cut in this call may make the file look empty (FAT, a torn size)
   // or damaged (exFAT), and load() would take the other one for it.
@@ -226,29 +362,56 @@ auto basic_drive<D, System>::append_once(std::string_view path, std::span<const 
   co_return synced ? cause{} : why(synced.error());
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::keep_as(std::string_view path, std::span<const std::byte> bytes)
-    -> task<cause> {
-  if (volume_.read_only())
-    co_return volume_error::read_only; // as in append_to()
-  cause failed = co_await sync_first();
-  if (failed)
-    co_return failed;
-  broken_off_ = true; // until end()
-  const std::uint32_t checksum = crc32(bytes);
-  for (int left = tries;;) {
-    failed = co_await replace(path, bytes, checksum);
-    if (!may_try_again(failed) || --left == 0)
-      co_return failed;
-    failed = co_await mount_again();
-    if (failed)
-      co_return failed;
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::make_directory_once(std::string_view path) -> task<cause> {
+  for (std::size_t at = 0;;) {
+    while (at < path.size() && path[at] == '/')
+      ++at;
+    if (at == path.size())
+      break;
+    while (at < path.size() && path[at] != '/')
+      ++at;
+    const std::string_view one = path.substr(0, at);
+    const auto made = co_await volume_.mkdir(one);
+    if (made)
+      continue;
+    if (made.error() != volume_error::exists)
+      co_return why(made.error());
+    const auto there = co_await open_file(one, {.write = false});
+    if (!there)
+      co_return there.error();
+    if (!there->is_dir())
+      co_return volume_error::not_dir;
   }
+  const auto synced = co_await volume_.sync();
+  co_return synced ? cause{} : why(synced.error());
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::replace(std::string_view path, std::span<const std::byte> bytes,
-                                     std::uint32_t checksum) -> task<cause> {
+// `out_there` stays true once a try has found the file.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::remove_once(std::string_view path, bool& out_there)
+    -> task<cause> {
+  // First the bytes come to one name. In any other order a cut could leave a part of them: the
+  // old file without its new bytes, or an empty one.
+  bool there = false;
+  cause failed = co_await tidy(path, there);
+  if (failed == cause(volume_error::is_dir)) {
+    failed = cause{};
+    there = true;
+  }
+  if (!failed && there) {
+    out_there = true;
+    failed = co_await remove_file(path);
+  }
+  if (failed)
+    co_return failed;
+  const auto synced = co_await volume_.sync();
+  co_return synced ? cause{} : why(synced.error());
+}
+
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::replace(std::string_view path, std::span<const std::byte> bytes,
+                                            std::uint32_t checksum) -> task<cause> {
   bool there = false; // a file at the path
   cause failed = co_await tidy(path, there);
   if (failed)
@@ -278,17 +441,24 @@ auto basic_drive<D, System>::replace(std::string_view path, std::span<const std:
     failed = co_await remove_file(path);
   if (!failed)
     failed = co_await rename_file(beside, path);
-  co_return failed;
+  if (failed)
+    co_return failed;
+  // The removed names' last marks: nothing may wait in memory when a call has returned.
+  const auto synced = co_await volume_.sync();
+  co_return synced ? cause{} : why(synced.error());
 }
 
 // Ends what a cut left of an earlier keep(): with bytes at the path a file beside it is of no
 // use; without, a whole one beside it is the file, and gets its name.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::tidy(std::string_view path, bool& there) -> task<cause> {
   for (unsigned number = 0;; ++number) {
-    const auto size = co_await size_of(path);
+    bool is_protected = false;
+    const auto size = co_await size_of(path, &is_protected);
     if (!size)
       co_return size.error();
+    if (is_protected) // a camera's lock on a picture: the volume itself refuses only a write
+      co_return volume_error::read_only;
     there = size->has_value();
     const auto found = co_await find_beside(path, 0);
     if (!found)
@@ -323,8 +493,8 @@ auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<ca
 // these take up to 8 KB with FAT and 13 with exFAT. Here each is there once, and only while it
 // runs.
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::open_file(std::string_view path, typename System::open_mode how)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::open_file(std::string_view path, typename System::open_mode how)
     -> task<step_result<typename System::file>> {
   const auto opened = co_await volume_.open(path, how);
   if (!opened)
@@ -332,8 +502,8 @@ auto basic_drive<D, System>::open_file(std::string_view path, typename System::o
   co_return *opened;
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::make_file(std::string_view path) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::make_file(std::string_view path) -> task<cause> {
   if constexpr (requires { volume_.create(path); }) {
     const auto made = co_await volume_.create(path);
     co_return made ? cause{} : why(made.error());
@@ -344,8 +514,9 @@ auto basic_drive<D, System>::make_file(std::string_view path) -> task<cause> {
 
 // Opens the file, and makes it when it is not there. FAT makes one with create(), so that a power
 // cut leaves none under a short name. An exFAT file has only one name.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::open_or_make(std::string_view path, typename System::open_mode how)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::open_or_make(std::string_view path,
+                                                 typename System::open_mode how)
     -> task<step_result<typename System::file>> {
   constexpr bool has_create = requires { volume_.create(path); };
   how.create = !has_create;
@@ -359,14 +530,14 @@ auto basic_drive<D, System>::open_or_make(std::string_view path, typename System
   }
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::remove_file(std::string_view path) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::remove_file(std::string_view path) -> task<cause> {
   const auto removed = co_await volume_.remove(path);
   co_return removed ? cause{} : why(removed.error());
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::rename_file(std::string_view from, std::string_view to)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::rename_file(std::string_view from, std::string_view to)
     -> task<cause> {
   const auto renamed = co_await volume_.rename(from, to);
   co_return renamed ? cause{} : why(renamed.error());
@@ -374,9 +545,9 @@ auto basic_drive<D, System>::rename_file(std::string_view from, std::string_view
 
 // --- reading ---
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byte> memory)
-    -> task<step_result<std::optional<std::size_t>>> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::whole_file(std::string_view path, std::size_t most)
+    -> task<step_result<std::string_view>> {
   const auto size = co_await size_of(path);
   // Its entry may be the one that a cut in keep() tore, after the bytes beside it were whole.
   const bool damaged = !size && size.error() == cause(volume_error::corrupt);
@@ -384,7 +555,7 @@ auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byt
     co_return std::unexpected(size.error());
   std::string_view from = path;
   if (damaged || size->value_or(0) == 0) {
-    bool longer = false; // one beside it has no room in `memory`
+    bool longer = false; // one beside it has more than `most` bytes
     for (unsigned number = 0;; ++number) {
       const auto found = co_await find_beside(path, number);
       if (!found)
@@ -394,20 +565,18 @@ auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byt
           co_return std::unexpected(cause(error::too_long));
         if (damaged)
           co_return std::unexpected(size.error());
-        if (!*size)
-          co_return std::optional<std::size_t>{};
-        co_return std::optional<std::size_t>(0); // an empty file is one
+        co_return *size ? path : std::string_view{}; // an empty file is one
       }
       if (number == most_beside)
         co_return std::unexpected(cause(volume_error::corrupt));
       from = name_beside(path, **found);
       if (from.empty())
         continue;
-      // Not read for its checksum: `memory` is the limit on what a stranger's file may cost.
+      // Not read for its checksum: `most` is the limit on what a stranger's file may cost.
       const auto length = co_await size_of(from);
       if (!length)
         co_return std::unexpected(length.error());
-      if (length->value_or(0) > memory.size()) {
+      if (length->value_or(0) > most) {
         longer = true;
         continue;
       }
@@ -418,43 +587,153 @@ auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byt
         break;
     }
   }
-  auto file = co_await open_file(from, {.write = false});
+  co_return from;
+}
+
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::load_from(std::string_view path, std::span<std::byte> memory)
+    -> task<step_result<std::optional<std::size_t>>> {
+  const auto from = co_await whole_file(path, memory.size());
+  if (!from)
+    co_return std::unexpected(from.error());
+  if (from->empty())
+    co_return std::optional<std::size_t>{};
+  auto file = co_await open_file(*from, {.write = false});
   if (!file)
     co_return std::unexpected(file.error());
   if (file->size > memory.size())
     co_return std::unexpected(cause(error::too_long));
-  const auto length = static_cast<std::size_t>(file->size);
-  for (std::size_t at = 0; at < length;) {
-    const std::size_t rest = std::min<std::size_t>(length - at, most_at_once);
-    auto reading = volume_.read(*file, at, vtr::lease::borrow(memory.subspan(at, rest)));
+  const auto got = co_await read_bytes(*file, 0, memory);
+  if (!got)
+    co_return std::unexpected(got.error());
+  co_return std::optional<std::size_t>(*got);
+}
+
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::read_from(std::string_view path, std::uint64_t at,
+                                              std::span<std::byte> memory)
+    -> task<step_result<std::optional<std::size_t>>> {
+  const auto from = co_await whole_file(path, most_checked);
+  if (!from)
+    co_return std::unexpected(from.error());
+  if (from->empty())
+    co_return std::optional<std::size_t>{};
+  auto file = co_await open_file(*from, {.write = false});
+  if (!file)
+    co_return std::unexpected(file.error());
+  if (at >= file->size)
+    co_return std::optional<std::size_t>{};
+  const auto got = co_await read_bytes(*file, at, memory);
+  if (!got)
+    co_return std::unexpected(got.error());
+  co_return std::optional<std::size_t>(*got);
+}
+
+// Fills `memory` with the file's bytes from `at` on, or as much as there is. How many that were.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::read_bytes(typename System::file& file, std::uint64_t at,
+                                               std::span<std::byte> memory)
+    -> task<step_result<std::size_t>> {
+  const auto length =
+      static_cast<std::size_t>(std::min<std::uint64_t>(memory.size(), file.size - at));
+  for (std::size_t done = 0; done < length;) {
+    const std::size_t rest = std::min<std::size_t>(length - done, most_at_once);
+    auto reading = volume_.read(file, at + done, vtr::lease::borrow(memory.subspan(done, rest)));
     const auto got = co_await std::move(reading);
     if (!got.first)
       co_return std::unexpected(why(got.first.error()));
     if (*got.first == 0)
       co_return std::unexpected(cause(volume_error::corrupt));
-    at += *got.first;
+    done += *got.first;
   }
-  co_return std::optional<std::size_t>(length);
+  co_return length;
 }
 
-// The length of the file at `path`, or nothing when there is none.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::size_of(std::string_view path)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::list_into(std::string_view path, std::size_t at_most,
+                                              listing& out) -> task<cause> {
+  const auto directory = co_await open_directory(path);
+  if (!directory)
+    co_return directory.error();
+  if (!*directory)
+    co_return cause{};
+  auto place = volume_.list(**directory);
+  typename System::entry_info one;
+  for (;;) {
+    auto looking = volume_.next(place, one);
+    const auto found = co_await std::move(looking);
+    if (!found) {
+      if (found.error() != volume_error::not_found)
+        co_return why(found.error());
+      if constexpr (requires { place.damaged; })
+        if (place.damaged != 0)
+          out.is_a_part();
+      co_return cause{};
+    }
+    if (out.size() == at_most) {
+      out.is_a_part();
+      co_return cause{};
+    }
+    if (!detail::is_a_name(one.name_view())) {
+      out.is_a_part();
+      continue;
+    }
+    if (!out.add({.name = one.name_view(),
+                  .size = one.is_dir() ? 0 : one.size,
+                  .changed = detail::date_of(System::time_of(one)),
+                  .is_directory = one.is_dir()}))
+      co_return cause::no_memory();
+  }
+}
+
+// The directory at `path`, or nothing when there is none.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::open_directory(std::string_view path)
+    -> task<step_result<std::optional<typename System::file>>> {
+  using found = std::optional<typename System::file>;
+  if (path.find_first_not_of('/') == std::string_view::npos)
+    co_return found(volume_.root());
+  const auto opened = co_await open_file(path, {.write = false});
+  if (opened)
+    co_return found(*opened);
+  if (opened.error() == cause(volume_error::not_found))
+    co_return found{};
+  co_return std::unexpected(opened.error());
+}
+
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::count_free() -> task<step_result<std::uint64_t>> {
+  // For many sectors a request. Without it they come one by one.
+  detail::page_memory large(16 * page_bytes);
+  const auto free = co_await volume_.free_bytes(large.bytes());
+  if (window_.may_hold_memory())
+    large.leak();
+  if (!free)
+    co_return std::unexpected(why(free.error()));
+  co_return *free;
+}
+
+// The length of the file at `path`, or nothing when there is none. `out_protected`: whether it is
+// marked as one that stays as it is.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::size_of(std::string_view path, bool* out_protected)
     -> task<step_result<std::optional<std::uint64_t>>> {
-  const auto found = co_await volume_.stat(path);
+  const auto found = co_await open_file(path, {.write = false});
   if (!found) {
-    if (found.error() == volume_error::not_found)
+    if (found.error() == cause(volume_error::not_found))
       co_return std::optional<std::uint64_t>{};
-    co_return std::unexpected(why(found.error()));
+    co_return std::unexpected(found.error());
   }
   if (found->is_dir())
     co_return std::unexpected(cause(volume_error::is_dir));
+  if (out_protected != nullptr)
+    *out_protected = System::is_protected(*found);
   co_return std::optional<std::uint64_t>(found->size);
 }
 
 // Whether that file is there, also as the one beside it that a cut left.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::is_there(std::string_view path) -> task<step_result<bool>> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::is_there(std::string_view path) -> task<step_result<bool>> {
   const auto size = co_await size_of(path);
   // A torn write of the file's own entry, or something worse: then its directory cannot be read
   // to the end either.
@@ -473,40 +752,37 @@ auto basic_drive<D, System>::is_there(std::string_view path) -> task<step_result
 }
 
 // The checksum in the name of the `number`-th file beside `path`, or nothing.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::find_beside(std::string_view path, unsigned number)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::find_beside(std::string_view path, unsigned number)
     -> task<step_result<std::optional<std::uint32_t>>> {
   const detail::split_path parts = detail::split(path);
-  typename System::file directory = volume_.root();
-  if (parts.directory.find_first_not_of('/') != std::string_view::npos) {
-    const auto opened = co_await open_file(parts.directory, {.write = false});
-    if (!opened) {
-      if (opened.error() == cause(volume_error::not_found))
-        co_return std::optional<std::uint32_t>{};
-      co_return std::unexpected(opened.error());
-    }
-    directory = *opened;
-  }
-  auto place = volume_.list(directory);
+  const auto directory = co_await open_directory(parts.directory);
+  if (!directory)
+    co_return std::unexpected(directory.error());
+  if (!*directory)
+    co_return std::optional<std::uint32_t>{};
+  auto place = volume_.list(**directory);
+  typename System::entry_info entry;
   for (;;) {
-    auto listing = volume_.next(place);
-    const auto entry = co_await std::move(listing);
-    if (!entry) {
-      if (entry.error() == volume_error::not_found)
+    auto looking = volume_.next(place, entry);
+    const auto found = co_await std::move(looking);
+    if (!found) {
+      if (found.error() == volume_error::not_found)
         co_return std::optional<std::uint32_t>{};
-      co_return std::unexpected(why(entry.error()));
+      co_return std::unexpected(why(found.error()));
     }
-    if (entry->is_dir())
+    if (entry.is_dir())
       continue;
-    const auto checksum = detail::checksum_beside(entry->name_view(), parts.name);
+    const auto checksum = detail::checksum_beside(
+        entry.name_view(), parts.name, [this](char16_t unit) { return volume_.capital(unit); });
     if (checksum && number-- == 0)
       co_return checksum;
   }
 }
 
 // Whether the file's bytes have that checksum. A file that is damaged has not.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::is_whole(std::string_view beside, std::uint32_t checksum)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::is_whole(std::string_view beside, std::uint32_t checksum)
     -> task<step_result<bool>> {
   auto file = co_await open_file(beside, {.write = false});
   if (!file)
@@ -530,9 +806,9 @@ auto basic_drive<D, System>::is_whole(std::string_view beside, std::uint32_t che
 
 // The path of a file beside `path`, in this drive's memory, where the next one goes too; empty
 // when it is too long.
-template <io::block_device D, class System>
-std::string_view basic_drive<D, System>::name_beside(std::string_view path,
-                                                     std::uint32_t checksum) const noexcept {
+template <io::block_device D, class System, class Clock>
+std::string_view basic_drive<D, System, Clock>::name_beside(std::string_view path,
+                                                            std::uint32_t checksum) const noexcept {
   if (path.size() > name_bytes - suffix_bytes)
     return {};
   char* const text = reinterpret_cast<char*>(work().data());

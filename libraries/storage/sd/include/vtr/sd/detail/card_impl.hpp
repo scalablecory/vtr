@@ -205,7 +205,7 @@ task<io::result<void>> card<H, T>::find_card(io::cancel_token stop) {
   if (!r)
     co_return r;
   lost_ = false;
-  ++stats_.reidentified;
+  found_again();
   co_return r;
 }
 

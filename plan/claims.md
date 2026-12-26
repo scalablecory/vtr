@@ -180,8 +180,8 @@ Claude's reading, the protocol both leads follow:
   corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
   (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides:
-  decisions 0241 and 0245 have landed whole; what stays is the open items of the batch and
-  later corrections.
+  decisions 0241, 0245 and 0262 (a drive for any card, `any-drive`) have landed whole; what
+  stays is the open items of the batch and later corrections.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,

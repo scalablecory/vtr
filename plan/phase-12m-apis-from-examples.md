@@ -2100,19 +2100,71 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 - [ ] `drive` ([guide](../libraries/storage/drive/USAGE.md)): take the card that somebody
       puts in, with FAT or exFAT, by one object, and learn when another one comes.
-      Target example: examples/drive_any.cpp (new): the orchard gate's log on whichever card
-      is in the slot, with no question of its kind.
-      - `vtr::task<bool> is_for_exfat(auto& fat_drive) {` breaks 3: wanted
-        `vtr::any_drive drive(card, {.ours = log});`.
-      - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: wanted a drive that
-        makes a mark of its own.
-      - "Waiting until a card comes" breaks 4: wanted `co_await drive.changed();`.
-      - "Making directories, reading a file in parts and listing files" breaks 4: wanted
-        `drive.list("/logs")`.
+      Target example: examples/drive_first.cpp (it is there): the washing room's coins on
+      either kind of card. `any-drive` has the one for a card of a kind that nobody knows.
+      - [x] `vtr::any_drive drive(card, clock, {.ours = log});` takes either kind (item
+            `any-drive` below; decision 0262).
+      - [x] `co_await drive.changed(stop)` waits until a card is put in, and tells each
+            once (`drive_changed_test`). `sd::card`, `sd::high_speed_card` over `sdhci`,
+            and `usb::stick` can tell; a device that cannot does not compile.
+      - [x] `list("/logs")`, `read(path, at, memory)`, `make_directory` with its parents
+            and `remove` (`drive_tree_test`, with 720 to 1,760 power cuts for each that
+            writes).
+      - [x] Dates of files from a clock, `free_bytes()`, and calls of several coroutines
+            that take turns (`drive_tree_test`).
+      - [x] A look-up's frames take 5.1 KB with Clang where they took 18.
+      - [x] A drive over a block device that neither finds its medium (`find_medium()`)
+            nor says that it stays (`medium_stays`) does not compile.
+            `sd::high_speed_card` had lacked the first, and only a QEMU run showed it.
+      - [x] A card that was at a PC while the drive was open keeps what the PC wrote
+            (`any_drive_away_test`: at each command of a call, in slots with the wire,
+            without it, and with one tied to ground), also from the user of `volume()`
+            over an `sd::card`. Between two calls an exchange is no failure.
+      - [x] `erase_and_format()` leaves other systems' partitions (`drive_guests_test`),
+            and `erase_whole_disk()` is for who means all of it. A disk whose table is
+            damaged, or whose beginning nobody knows, is refused with `may_hold_files`.
+      - [x] `remove()` and `keep()` take no file of a card that was put in for the open
+            one (`any_drive_away_test`); a card that is exchanged in a USB reader keeps
+            its files also when the reader says only "reset" or its answer is lost
+            (`any_drive_reader_test`).
+      - [ ] Behind a blank first block, a disk with only another system's partition, or
+            with a volume that begins at an unusual place, is not seen and is erased.
+      - [ ] On a disk that tears a sector within itself, a cut in the first write of a
+            format can leave a first block that nobody knows: only `erase_whole_disk()`
+            takes that disk again.
+      - [ ] With a card detect that is tied to ground, the first call after an exchange
+            throws `was_away`, and one that needs no request answers for the old card.
+      - [ ] No test compiles a device without either and sees it refused.
+      - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
+            came: the board's wire for it is not read, so `changed()` does not compile
+            there.
+      - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
+        know why a drive wants a file's name. The old wish, a drive that makes a mark of
+        its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
+        every program with this library would take for its own, and then repair a
+        stranger's card without a question. Without `.ours` a used card stays at
+        `needs_repair` until a person answers; with it, no file has to be invented, for
+        the log is the mark.
+      - `co_await drive.remove(std::string(directory) + "/" + std::string(file.name));`
+        breaks 1: wanted `co_await drive.remove(file.path());`.
       - Holds 2: each failure is thrown, with a text for the person at the machine.
+      - Holds 3: the same calls on every block device, over FAT, exFAT or either.
+      - Holds 4: what a program with files on a card does is one call each.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-  - [ ] A compile check, for each block device in the tree, that a drive finds its medium:
-        `sd::high_speed_card` lacked `find_medium()`, and only a QEMU run showed it.
+- [ ] `any-drive` ([guide](../libraries/storage/any-drive/USAGE.md)): keep files on
+      whatever card somebody puts in, FAT or exFAT, by one object, and learn when another
+      one comes. Target example: examples/drive_any.cpp (it is there): the orchard gate's
+      log, and the people who change its cards.
+      - [x] `vtr::any_drive` has the calls of `drive` and looks at each which of the two
+            is there; a new volume is FAT up to 32 GB and exFAT above (`any_drive_test`).
+      - `co_await drive.append(log, ""); // makes the file, and so the card ours` breaks
+        1: the reader has to know why. A mark by the drive itself: see `drive`.
+      - "Telling a card that is exchanged in a USB reader" breaks 4: wanted that `changed`
+        asks the reader (TEST UNIT READY, and its unit attention).
+      - Holds 2: each failure is thrown, with a text for the person at the machine.
+      - Holds 3: the same calls on every block device.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+      - [ ] No real card, slot or stick was tried.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
@@ -2189,10 +2241,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         plain way to write it fails there only.
       - [x] `sd::card` in its usual form is under a file system, and the partition is found by
             the drive.
-      - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks
-        4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone misleads: it is
-        true only from the second failure on, also for the same card when it could not be
-        read just then, and false again after an `init` that failed.
+      - [x] A drive waits for a card: `drive.changed()`, over `card.medium_sign()`.
+      - `if (!card.ready()) { // what the program remembers is of a card that is gone`
+        breaks 4: wanted `co_await card.changed()` without a drive too. `exchanged()`
+        alone misleads: it is true only from the second failure on, also for the same card
+        when it could not be read just then, and false again after an `init` that failed.
       - `struct never_idle {` breaks 4: wanted one in the library.
       - "SPI mode, card removal events" breaks 4: wanted both.
       - "UHS modes (1.8 V signalling, tuning)" breaks 4: wanted 1.8 V where the board has it.
@@ -2302,18 +2355,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `sd::high_speed_card` had no `find_medium()`, so a drive never looked for that
             card (`sd_volume_test`). No image keeps the trial.
       - [ ] A drive was not run on a real card or a stick.
-      - `constexpr const char* mark = "/cellar-log.id";` breaks 1: the reader has to invent a
-        file by which a drive knows its card. Wanted: a drive that makes one itself.
+      - `constexpr const char* mark = "/cellar-log.id";` breaks 1: a log of many files
+        needs a file by which the drive knows its card. That the drive makes one itself is
+        closed without the change (item `drive`).
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
         breaks 1: wanted `co_await volume.write(file, file.size, line);`.
       - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
         breaks 1: wanted `fat::volume volume(card);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `(co_await volume.remove(path_of(all.oldest))).value();` breaks 2:
-        wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
-        is there, `fat::describe`).
-      - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
+      - `(co_await volume.mkdir("/2026")).value();` breaks 2: wanted a thrown
+        `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
+        `fat::describe`).
+      - `while (const auto entry = co_await volume.next(place))` breaks 2: wanted an empty
         `std::optional` at the end.
       - [x] The volume of an ordinary card is found by the drive: `find_volume` with its three
             objects is gone from the guide.
@@ -2326,14 +2380,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Settings are kept whole by `drive.keep`, without two files that take turns.
       - [x] `volume.rename(from, to)`: a power cut leaves one name or both, never neither
             (`fat_rename_test`; decision 0245 item 16). A directory keeps its place.
-      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
-      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
-        `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
-      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
-        and a scan's names are copied from frame to frame.
+      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`. A
+        drive has it.
+      - [x] Names are compared in every alphabet, as other systems do, for a volume that
+            asks for it: `volume<D, sectors, all_letters>` (`fat_names_test`; decision
+            0262).
+      - [x] An operation's frames take 4 KB at most with Clang, where they took 18
+            (`tests/frames.json`).
+      - [x] `volume.free_bytes()`, counted once for a mount (`fat_space_test`).
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `fat` keeps synced data when a power cut tears a directory sector, where its caller
       asks for it (`repair_options`); the plain `repair()` does not. The programs and
@@ -2403,13 +2459,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `struct record_head {` breaks 4: wanted
         `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
         record.
-      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
+      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`. A
+        drive has it.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.
-        What is left is not Clang's: all 62 coroutines `noinline` give `open` 18 KB, against
-        19 with the nine that are. A lookup's answer (`entry_info`, 1.1 KB) is copied from
-        frame to frame, and `open`, `create_entry` and `search` each hold one or more.
+      - [x] An operation takes 6 KB of coroutine frames at most with Clang, where it took
+            22: a lookup's name is no longer copied from frame to frame
+            (`tests/frames.json`).
+      - [x] `volume.free_bytes()` (`exfat_space_test`), and a volume that this library
+            formats has the specification's whole table of letters.
+      - [x] A file whose length needs more clusters than the volume has is `corrupt` where
+            its zeros begin, not zeros without end (`exfat_check_test`; `drive_exfat_fuzz`
+            found it as a hang).
       - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
             a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
             the card's format decides. Find out whether it can go over the volume in parts,

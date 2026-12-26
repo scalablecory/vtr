@@ -1,12 +1,16 @@
 #include <array>
 #include <ctime>
 #include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <vtr/core/address.hpp>
 #include <vtr/core/crc32.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/memory.hpp>
+#include <vtr/core/upcase.hpp>
+#include <vtr/core/utf16.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -256,6 +260,86 @@ TEST_CASE("core: CRC-32 of the usual test text, whole and in pieces, and of noth
     CHECK_EQ(vtr::crc32_final(vtr::crc32_update(first, bytes.subspan(cut))), 0xcbf43926u);
   }
   CHECK_EQ(vtr::crc32({}), 0u);
+}
+
+TEST_CASE("core: upcase has every letter of the table that exFAT recommends") {
+  CHECK_EQ(vtr::upcase(u'a'), u'A');
+  CHECK_EQ(vtr::upcase(u'é'), u'É');
+  CHECK_EQ(vtr::upcase(u'ß'), u'ß');
+  // The checksum of the specification (7.2.2), over the table as it prints it: a value for each
+  // unit, but 0xFFFF and a count for four stretches that are their own capitals.
+  std::uint32_t sum = 0;
+  unsigned bytes = 0;
+  const auto add = [&](unsigned value) {
+    for (const unsigned b : {value & 0xff, value >> 8}) {
+      sum = ((sum & 1) << 31) + (sum >> 1) + b;
+      ++bytes;
+    }
+  };
+  for (std::uint32_t c = 0; c < 0xffff; ++c) {
+    const unsigned alone = c == 0x0587 ? 6134 : c == 0x2185 ? 843 : c == 0x24ea ? 1862 : 0;
+    const unsigned skipped = c == 0x2d26 ? 53787 : alone;
+    if (skipped == 0) {
+      add(vtr::upcase(static_cast<char16_t>(c)));
+      continue;
+    }
+    for (std::uint32_t own = c; own < c + skipped; ++own)
+      CHECK_EQ(vtr::upcase(static_cast<char16_t>(own)), static_cast<char16_t>(own));
+    add(0xffff);
+    add(skipped);
+    c += skipped - 1;
+  }
+  add(vtr::upcase(u'\xffff'));
+  CHECK_EQ(bytes, 5836u);
+  CHECK_EQ(sum, 0xe619d30du);
+}
+
+TEST_CASE("core: a UTF-8 text is read as UTF-16, and stops for good where it is malformed") {
+  const auto read = [](std::string_view text, bool& bad) {
+    vtr::utf16_reader from(text);
+    std::u16string units;
+    for (char16_t unit = 0; from.next(unit);)
+      units += unit;
+    bad = from.bad();
+    char16_t more = u'-';
+    CHECK(!from.next(more));
+    CHECK_EQ(more, u'-');
+    return units;
+  };
+  bool bad = false;
+  // The first and the last character of each length, and those beside the surrogates.
+  CHECK(read("a\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xef\xbf\xbf\xed\x9f\xbf\xee\x80\x80", bad) ==
+        u"a\x7f\x80\x7ff\x800\xffff\xd7ff\xe000");
+  CHECK(!bad);
+  const std::u16string wide = read("\xf0\x90\x80\x80\xf4\x8f\xbf\xbf", bad);
+  CHECK(!bad);
+  REQUIRE(wide.size() == 4);
+  CHECK_EQ(unsigned{wide[0]}, 0xd800u);
+  CHECK_EQ(unsigned{wide[1]}, 0xdc00u);
+  CHECK_EQ(unsigned{wide[2]}, 0xdbffu);
+  CHECK_EQ(unsigned{wide[3]}, 0xdfffu);
+  CHECK(read("", bad).empty());
+  CHECK(!bad);
+  const std::string_view malformed[] = {
+      "\xc1\xbf",         // overlong, of two bytes
+      "\xe0\x9f\xbf",     // of three
+      "\xf0\x8f\xbf\xbf", // of four
+      "\xed\xa0\x80",     // the first surrogate
+      "\xed\xbf\xbf",     // the last
+      "\xf4\x90\x80\x80", // past U+10FFFF
+      "\x80",             // no first byte
+      "\xf8\x88\x80\x80", // nor this
+      "\xe2\x82",         // cut off
+      "\xe2\x82z",        // or gone on with something else
+  };
+  for (const std::string_view text : malformed) {
+    CHECK(read("ab" + std::string(text) + "c", bad) == u"ab");
+    CHECK(bad);
+    CHECK_EQ(vtr::utf16_size("ab" + std::string(text)), 0u);
+  }
+  CHECK_EQ(vtr::utf16_size("a\xf0\x9f\x98\x80"), 3u);
+  // Nothing behind the text is read, though it would complete the character.
+  CHECK_EQ(vtr::utf16_size(std::string_view("\xe2\x82\xac", 2)), 0u);
 }
 
 TEST_CASE("core: byte range overlap handles empty adjacent symmetric and top address ranges") {

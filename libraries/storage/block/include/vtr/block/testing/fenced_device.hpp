@@ -14,6 +14,7 @@ namespace vtr::block::testing {
 // The device: an aggregate over `under`, which must outlive it.
 template <io::block_device D>
 struct fenced_device {
+  static constexpr bool medium_stays = requires { requires D::medium_stays; };
   D& under;
   std::uint64_t end = ~std::uint64_t{0};
   std::uint64_t outside = 0; // requests that reached past `end`

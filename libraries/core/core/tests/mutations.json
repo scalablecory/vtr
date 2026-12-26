@@ -369,5 +369,21 @@
  {"file": "libraries/core/core/include/vtr/core/output.hpp", "from": "int lost = 1)", "to": "int lost = 0)", "test": "core_output_test", "why": "lost output is a success"},
  {"file": "libraries/core/core/include/vtr/core/output.hpp", "from": "    return status;", "to": "    return static_cast<void>(status), 0;", "test": "core_output_test", "why": "the program's own failure is lost"},
  {"file": "libraries/core/core/include/vtr/core/output.hpp", "from": "#if __STDC_HOSTED__", "to": "#if 1", "test": "core_output_freestanding", "why": "an image compiles a call that can do nothing"},
- {"file": "libraries/core/core/examples/core_example.cpp", "from": "  return vtr::end_of_output(failed);", "to": "  return failed;", "test": "core_example_runs", "why": "sizes that a full disk did not take are a success"}
+ {"file": "libraries/core/core/examples/core_example.cpp", "from": "  return vtr::end_of_output(failed);", "to": "  return failed;", "test": "core_example_runs", "why": "sizes that a full disk did not take are a success"},
+ {
+  "file": "libraries/core/core/include/vtr/core/utf16.hpp",
+  "from": "bad_ || point < least[bytes] ||",
+  "to": "bad_ || point + 1 < least[1] ||",
+  "test": "core_test",
+  "filter": "a UTF-8 text is read as UTF-16",
+  "why": "an overlong form is a character"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/utf16.hpp",
+  "from": "  return from.bad() ? 0 : size;",
+  "to": "  return size;",
+  "test": "core_test",
+  "filter": "a UTF-8 text is read as UTF-16",
+  "why": "a malformed text has a size"
+ }
 ]

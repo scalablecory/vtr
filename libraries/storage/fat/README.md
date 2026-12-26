@@ -31,9 +31,9 @@ Footprint gate: `fat_footprint`, `m1_footprint_uefi`.
 
 Header-only.
 
-- `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
-  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `mount_options`
-  and `volume_stats`.
+- `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors, Letters>` with its sector cache,
+  path operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`;
+  `mount_options` and `volume_stats`.
 - `include/vtr/fat/error.hpp`: `error`, a text for each (`describe`), and `result`.
 - `include/vtr/fat/detail/fat_impl.hpp`: the bodies of `parse_boot_sector`, mount,
   sync, the path and the file operations.
@@ -46,7 +46,8 @@ Header-only.
 - `include/vtr/fat/drive.hpp`: `drive`, and `drive_system`, FAT as the library `drive`
   wants a file system to be.
 - `include/vtr/fat/name.hpp`: 8.3 and long names: UTF-8 and UTF-16 conversion, case
-  folding, validity, numeric-tail short names and the short-name checksum.
+  rules (`all_letters`, `ascii_letters`), validity, numeric-tail short names and the
+  short-name checksum.
 - `include/vtr/fat/format.hpp`: `format`: boot sector, FSInfo and backup for FAT32,
   zeroed FATs and an empty root.
 - `include/vtr/fat/check.hpp`: `check` and `repair`, the read-only consistency check
@@ -111,8 +112,8 @@ lost, torn or reordered):
    the bytes of a cluster's number. An entry of size 0 claims no
    cluster, whatever it names, and a number is only ever written into an entry that claims
    none: a file's first cluster reaches the device before its size does, a file made empty
-   loses its size before its cluster, a new directory's cluster stands in its slot before
-   the name does, and a deleted entry's old one is cleared before its slot is used again.
+   loses its size before its cluster, a new directory's entry is saved whole before it
+   counts, and a deleted entry's old cluster is cleared before its slot is used again.
    Each is a write and a flush of its own. What stands behind a directory's end never
    comes back when the end moves. The volume's dirty flag is set while mounted for writing
    and cleared by `unmount()`, so a volume that was not unmounted says so (`was_dirty()`;
@@ -185,10 +186,10 @@ lost, torn or reordered):
     empty file can keep both. When a failed request breaks a rename off once the disk may
     have the second name, the volume asks for a repair (`needs_repair()`); before that the
     new entry is taken back.
-12. **A file made by `create()` has its whole name or is not there,** by the same way. One
-    that `open` or `mkdir` makes can be left under its short name (`NOTES~1.TXT`) when a
-    cut tears the sector, or an empty file with a senseless name beside it: that saves a
-    `sync()` or two.
+12. **A file made by `create()` and a directory made by `mkdir()` have their whole name or
+    are not there,** by the same way. A file that `open` makes can be left under its short
+    name (`NOTES~1.TXT`) when a cut tears the sector, or an empty file with a senseless
+    name beside it: that saves a `sync()` or two.
 
 ### Ownership and frames
 
@@ -203,9 +204,9 @@ size, entry position): two handles writing one file, or a handle kept across `re
 of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one volume
 object it fits again). `open` with `write = false` gives a handle whose writes fail with
 `read_only`. No allocation; coroutine frames come from the default pool (the deepest chain
-is a path lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`, `victim`,
-`sync`, `write_back`, the device's awaiter; `search` holds a 512-byte UTF-16 name and a
-scan state with another).
+is a path lookup: `open`, `locate`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
+`write_back`, the device's awaiter; `search` holds a scan state with a UTF-16 name of 520
+bytes).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call
@@ -222,9 +223,13 @@ on a directory of a few thousand slots.
 - A directory has at most 65536 entries, as the specification says. One more is
   `no_space`. What stands behind them on a damaged or foreign volume is not read
   (`corrupt`), but `check` and `repair` read it.
-- Long names compare case-insensitively for ASCII letters only.
-- Short names are generated `BASIS~N` with N counting up until one is free (each try
-  scans the directory, so creating many similar names in one directory is quadratic).
+- Names compare without case by the volume's last template argument: `ascii_letters` (the
+  default, A to Z alone) or `all_letters`, by the table of `vtr/core/upcase.hpp`, which is
+  exFAT's and Windows'. A letter that needs two UTF-16 units has one case there.
+- `free_bytes()` reads the whole FAT once a mount: on FAT32 of 32 GB with 32 KiB clusters
+  4 MB, about 0.2 s from a card that reads 20 MB/s. With 64 KB of memory for it that is 64
+  requests, without memory 8,192 of a sector, which takes most cards some seconds.
+- Short names are generated `BASIS~N`, with a number that no name of the directory has.
 - One request moves whole sectors in neighbouring clusters, up to the device's transfer
   limit and to the end of what the cached FAT sectors show, when the lease's memory there
   meets the device's alignment. So give `read` and `write` aligned leases and offsets at
@@ -239,6 +244,9 @@ on a directory of a few thousand slots.
   length. A new handle, or a write before the position, walks from the first cluster.
 - Creating a file takes a write and a flush at its `sync()` when its slot in the directory
   is clean. A slot whose deleted entry still names a cluster costs one more of each, once.
+- A new file with a long name reads its directory two or three times, however many of the
+  names there begin alike: with 100, 300, 1000 and 5000 recordings in a directory, an
+  `append` that makes one more reads 141, 417, 1349 and 6717 sectors of 512 bytes.
 - A file's first bytes, a new directory and a truncation to 0 cost a write and a flush
   more at their `sync()` than the order of guarantee 1 alone would. Up to eight new files
   synced together share it, and a ninth makes a `sync()` by itself. An append costs
@@ -263,11 +271,28 @@ on a directory of a few thousand slots.
   so it changes nothing (point 8). One that copies or empties files starts again after
   each eight of them. A copy finds its clusters among the free ones only: lost clusters
   are given back after it, so it can fail with `no_space` on a volume that has those.
-- An operation's frames take up to 18 KB at once with GCC 14 in a debug build, and up to
-  15 KB with an optimizing Clang 20: `open`, `mkdir` and `remove`. A repair takes 6 and
-  9 KB, `read`, `write` and `sync` 1 to 4 KB (`examples/fat_cost.cpp`). Clang would make
-  one frame of a call and what it calls, so seven coroutines that ask the device or run
-  once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
+- An operation's frames take up to 5.0 KB at once with GCC 14 in a debug build, and up to
+  3.7 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
+  No frame of a lookup holds a long name but the scan's, which has it in UTF-16; `stat`
+  and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not. Clang
+  would make one frame of a call and what it calls, so the coroutines that ask the device
+  or run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
+
+### Size
+
+What a program links, in bytes, over the same program with the device alone (Clang 20,
+`-O2`, x86-64, `--gc-sections`, over `block::memory_device`). Each further device type is
+a volume's code once more, but for the work on names, which a program has once.
+
+| the program | code | constants |
+|---|---|---|
+| mounts, makes and writes a file, unmounts | 75,840 | 4,840 |
+| and calls `mkdir` | +5,616 | +96 |
+| or lists a directory | +1,712 | +160 |
+| or calls `remove` | +5,056 | +96 |
+| takes `all_letters`, not `ascii_letters` (measured in a drive) | +432 | +728 |
+
+The table of capitals is linked with `all_letters` only.
 
 ## Known hazards
 
@@ -318,7 +343,7 @@ exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, moving a direct
 another one (`rename` gives it a new name where it is), a `rename` over a file that
 exists, timestamps from a clock (the composition sets one date and time with `set_time()`,
 which a mount keeps; access dates are not updated), setting or clearing the read-only mark
-(a file that has it is not written), case folding beyond ASCII, OEM code pages (short
+(a file that has it is not written), OEM code pages (short
 names with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
@@ -327,6 +352,11 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   the order of writes, and interop both ways with `mkfs.fat`, mtools and `fsck.fat -n` (a
   skip without them). `fat_cache_test`: a cache full of dirty sectors.
 - `fat_directory_test` (2 cases): a directory's limit, met by a loop and by a full one.
+- `fat_names_test` (6 cases): which spellings are one name, by both rules, a rename
+  between them, names of every length and size of character read back, and the number that
+  a short name gets, with the reads that it takes in a directory of a thousand files.
+- `fat_space_test` (4 cases): `free_bytes()` against the checker's count on each FAT type,
+  while files come and go, after another system's change, and after a failed request.
 - `fat_crash_test`: a power cut at every write of a workload (every second on FAT32), with
   lost, torn and reordered writes. `fat_run_test`: data in runs of sectors, and a cut at
   each write of one.
@@ -335,8 +365,8 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
-- `fat_rename_test` (12 cases): points 11 and 12, with a cut at each write of six renames
-  and of `create()` and the sector torn; and a removal cut in the same way.
+- `fat_rename_test` (13 cases): points 11 and 12, with a cut at each write of six renames,
+  of `create()` and of `mkdir()` and the sector torn; and a removal cut in the same way.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
 - `fat_flush_test` (14 cases): points 9 and 10. Each write and flush of nine changes, a

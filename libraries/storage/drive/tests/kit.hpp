@@ -19,16 +19,28 @@ struct kit {
   static constexpr bool is_exfat = true;
   template <class D>
   using drive = exfat::drive<D>;
+  template <class D, class Clock>
+  using dated_drive = exfat::drive<D, Clock>;
   using system = exfat::drive_system;
 #else
   static constexpr bool is_exfat = false;
   template <class D>
   using drive = fat::drive<D>;
-  using system = fat::drive_system;
+  template <class D, class Clock>
+  using dated_drive = fat::drive<D, fat::all_letters, Clock>;
+  using system = fat::drive_system<>;
 #endif
   using error = system::error;
 };
 using test_drive = kit::drive<slot>;
+
+// A clock that a test sets. It begins at half past eight and ten seconds (UTC), six days before a
+// new year.
+struct set_clock {
+  std::uint64_t now = 1'798'273'810'000;
+  std::uint64_t unix_ms() const noexcept { return now; }
+};
+using dated_drive = kit::dated_drive<slot, set_clock>;
 
 // A volume on some blocks of a card, looked at and changed with the volume's own calls and
 // without a drive. It works on a copy of the card's bytes, `bytes`.
