@@ -154,6 +154,35 @@ The order is the close-out's ("Limitations and recommended order of further work
       comparisons, then separately packaged antialias and texture primitives, then a
       separate evaluation of bass dynamics. Change a default only on artifacts and the
       owner's preference.
+- [ ] A texture knob, and a cooler bass boost. The owner (2026-12-26): "how to make an
+      even cooller bass boost? the analog ZO2 had a certain noise to it that added texture
+      to things and it'd be interesting to try to add that in as another knob." The
+      evidence, the ideas and the measurements:
+      `research/projects/smartvektor/texture-study.md`. Claude's reading: "noise" names
+      what they heard, not a cause; none is established.
+  - [x] Four trial effects behind Contour orange, each with one knob whose 0 is Contour
+        bit for bit (`research/projects/smartvektor/texture.py`), and a listening page
+        outside the repository: grain (noise that the bass lets through), warm (overtones
+        of the bass alone), pushed (all of the music through a soft limit) and punch
+        (harder beginnings, shorter ends). Measured only.
+  - [ ] The owner listens and picks, or says what is missing. Nothing below is built
+        before that, and only what the pick needs.
+  - [ ] If a bent curve wins (warm, pushed): a shippable component for such curves. Warm
+        needs no higher rate; pushed folds back at -25 dB without one, and needs a cheap
+        way to 8 times the rate first.
+  - [ ] If grain wins: a shippable source of seeded, colored noise that gives the same
+        samples in blocks of any size.
+  - [ ] If punch wins: a transient follower in `signal-envelope` whose needles don't
+        ripple on deep notes (the trial has -36 dB at 30 Hz), and US12363478's claims read
+        again.
+  - [ ] The winners as effects of `audio`, with their knob in `contour_wav` and
+        `contour-windows`; Contour's own enhancer keeps its size.
+  - [ ] Four measurements of the owner's ZO2 in the loopback kit below (the study's
+        section 1): harmonics from -50 dB to overload, 50 Hz with 3 kHz, noise while bass
+        plays, and a passage of music less the unit's own linear response, which is its
+        texture as a file.
+  - [ ] Next to try, if none of the four is it: Contour's own knob moved by the bass's
+        envelope, so that the hill slides down as a blow blooms.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
       transitions against that study's acceptance experiments. Playback-specific
       virtual bass stays distinct from original-ZO fidelity.
