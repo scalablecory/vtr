@@ -6,8 +6,8 @@ in the browser, compiled to WebAssembly, and no request leaves the page. The col
 page are the ones that a compiler gives the snippet, to the bit, and a snippet compiles
 when the page says so.
 
-- A field of every color to drag through, or sliders, or a value typed in; a second color
-  by harmony or of one's own; a contrast level.
+- A field of every color to drag through, or sliders, or a value typed in; a second and a
+  third color by harmony or of one's own; a contrast level.
 - Colors of sRGB, of Display P3 or of Rec. 2020, as far as the person wants to go: the
   field shows where each narrower gamut ends, and the theme holds the color that was
   picked. The previews can be seen as on a screen with fewer colors. A color is typed as
@@ -62,7 +62,16 @@ code run natively.
 - `studio/page.cpp`, `page_field.cpp`: the exports of the module; `page_text.hpp`, the
   text that they pass.
 - `page/index.html`, `studio.css`, `studio.js`, `preview.js`: the page, and what wears the
-  theme.
+  theme. Its letters, header, buttons and switches are the website's own sheets
+  (`examples/website/page/site.css` and `way.css`), copied beside it, so the two look alike
+  and the studio still stands alone.
+
+The field is the largest thing on the page. From 1640 pixels on it stands left, and beside
+it are the previews, light and dark, with the code under them; from 1081 on there are two
+halves, with the dark preview under the light one; below that, one column. `fit()` in
+`studio.js` gives the field the height that the window has left, and the code box what is
+then left for it. Nothing that a person presses moves the rest: what comes and goes has its
+room kept.
 
 The page wears the theme of the seeds alone, not the colors that were given to parts, so
 that its own text can be read whatever a person tries out. `.expect`, the fingerprint that
@@ -146,9 +155,13 @@ sees it has P3.
   "Copy" gives; that 20 moves within a frame draw once; addresses that a stranger wrote;
   that nothing moves when the page outgrows the window, a fault appears, another second
   color is chosen, or "Copy" answers.
-- `theme_studio_page_test_runner`, and so the two below: the same with the letters of
-  GitHub's runner, which are a fifth wider than Windows': the field, both previews and a
-  new line of the snippet are still seen together in a window 650 pixels high.
+- `theme_studio_steady_test` (the same way): the page in windows from a telephone's to a
+  2560 pixel screen's: that the field is the largest thing on it, that there are three
+  columns at most, that the title and the work have the same edges, that nothing pressed
+  moves the rest, and that "Copy" is in the first window from 1280 by 800 on and the whole
+  snippet at 1920 by 950.
+- `theme_studio_page_test_runner`, and so the others: the same with the letters of
+  GitHub's runner, which are a fifth wider than Windows'.
 - `theme_studio_screen_test` (the same way, in a browser told that its screen has Display
   P3): the field, the lines and the sentence there, the previews as on another screen, the
   sheet and its switches, and a window that moves to a screen without P3, to one with

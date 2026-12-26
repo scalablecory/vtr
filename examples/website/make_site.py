@@ -358,7 +358,7 @@ def with_way(page):
     way = way.replace('href="../theme-studio/"', 'href="./" aria-current="page"')
     links = re.findall(r'<link [^>]*>\n?', known['head'])
     head = ''.join(link.strip() + '\n' for link in links).replace('href="', 'href="../')
-    first = 'data-first="seed=%s"' % seed()[2:].lower()
+    first = 'data-first="seed=%s&amp;third=found"' % seed()[2:].lower()
     return (page.replace(STUDIO_ROOT, STUDIO_ROOT.replace('>', ' %s>' % first))
             .replace(STUDIO_HEAD, head).replace(STUDIO_BODY, '%s%s\n' % (STUDIO_BODY, way)))
 

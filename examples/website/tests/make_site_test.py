@@ -274,13 +274,13 @@ class FromTheTree(unittest.TestCase):
             self.assertTrue((self.out / 'theme-studio' / sheet).is_file(), sheet)
         self.assertFalse((self.out / 'theme-studio/site.css').exists())
         self.assertRegex(made, r'<link rel="icon" [^>]*href="\.\./icon\.svg"')
-        # It begins with the color of the site's own theme.
-        self.assertIn(' data-first="seed=ff4f00">', made)
+        # It begins with the color of the site's own theme, and with three colors.
+        self.assertIn(' data-first="seed=ff4f00&amp;third=found">', made)
         self.assertIn('--accent:#ff4f00;', (self.out / 'colors.css').read_text())
         # Nothing else is changed, and the studio's own folder not at all.
         source = (Path(self.folder.name) / 'studio/index.html').read_text()
         plain = re.sub(r'<link [^>]*href="\.\./[^>]*>\n', '', made.replace(way, ''))
-        self.assertEqual(plain.replace(' data-first="seed=ff4f00"', ''),
+        self.assertEqual(plain.replace(' data-first="seed=ff4f00&amp;third=found"', ''),
                          source.replace(make_site.STUDIO_HEAD, ''))
         self.assertEqual(source, STUDIO)
         # The real one has the lines that are looked for.
