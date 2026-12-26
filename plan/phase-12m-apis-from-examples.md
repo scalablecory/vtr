@@ -1153,6 +1153,32 @@ Each batch of 12l appends its components' items under its own heading below.
         connections per address in `server_config`.
       - Holds 3: the handler kinds, the limits, the heap and `server_connection` for a
         loop of one's own are a type or a field away, and the handler is `http`'s.
+- [ ] Handlers as types, in `web` (the Linux lead's component: see `plan/claims.md` for who
+      builds it). The owner (2026-12-26): "i'm interested in handlers becoming functor types.
+      then those types can be annotated. this moves things into the types rather than into a
+      big `web::get<...` statement.", and "the handler type could also take the 'injected'
+      types like store in its constructor, separator from operator()". Asked whether to
+      support plain functions, handler types with parameters and handler types with members,
+      with hello-web moving to handler types: "yes, all three styles is OK". The study, with
+      sizes, times and wrong programs: `research/projects/routing/handler-types.md`; the
+      prototype is commit d884b3ccd on the PC, not for main.
+  - [ ] `struct find : web::get<"/items/{id}"> { store& db; ... operator()(std::uint32_t id)
+        const; };` stands in `web::routes<...>` beside today's lines, with a constructor or
+        without. The rule: what the program gives may be a member or a parameter; what the
+        request brings is a parameter. One object for each request, `const` when called.
+  - [ ] `web::route_text<api>`: the list of routes made by the compiler, since a table of
+        names no longer shows the paths. The website's picture draws from it.
+  - [ ] The guide says plainly that a member coroutine left running after the answer uses a
+        dead object: such a helper is `static` and takes what it needs. Look for a way to
+        refuse it; the study found none.
+  - [ ] hello-web moves to handler types, with what quotes `hello.cpp`. Expected cost: 48
+        bytes of `.text` on kvm-x86_64, explained in the study. The error page names
+        `fail::operator()(...)`: show `fail`.
+  - [ ] A type that nobody lists in a table is a 404 without a word: look for a cheap way
+        to say so.
+  - [ ] Annotations, each when a program uses it: `web::summary<"...">`, then options for a
+        group of routes. Who may call is a parameter (a logged-in `user`), which needs a
+        parameter kind that any method can have and that can refuse with its own answer.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
       library, so that a routed program outside the tree does not repeat `http`'s setup;
       text answers formatted into the arena; state that wakes its events routes.
