@@ -1,4 +1,4 @@
-// The page of Contour. The demo song, or the file that was chosen, is played by an <audio> element
+// The page of Contour. A demo song, or the file that was chosen, is played by an <audio> element
 // that nobody sees, through Contour in the browser's audio thread (contour/player.js). The page has a
 // player of its own, since the element's volume comes before Contour: turned down there, a loud song
 // would be a soft one to "hold". A worker (contour/worker.js) goes through the whole file, with each
@@ -21,7 +21,11 @@ let song = 0; // how many files there were: what was begun for an old one is dro
 let rest = 0; // the timer that puts the audio thread to sleep
 let treble = knobs.treble.value; // what the visitor asked for: a file of a low rate has less
 let loud = null; // what the audio thread last said of the song that plays; it says only what is new
-let demo = false; // the song is the page's own
+let demo = false; // the song is one of the page's own
+const songs = [...document.querySelectorAll(".credit")]; // the two demo songs, by their credits
+let picked = songs[0]; // the one that plays, or that the button plays
+const notPicked = () => songs.find((each) => each !== picked);
+let loading = ""; // the button that was pressed for a song that is not there yet: "demo", "other" or none
 let starts = false; // it is to play as soon as it can, and its level is known
 let primed = null; // { audio, context }, begun by a press of the button, for a song that is to come
 
@@ -91,7 +95,8 @@ function silence() {
 function quiet(words) {
   silence();
   starts = false;
-  offer(true);
+  loading = "";
+  offer();
   $("player").hidden = true;
   $("level").textContent = "";
   $("silent").textContent = `${words} You can still save it.`;
@@ -163,7 +168,8 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
   level(0);
   playing();
   makeRoom();
-  if (demo) offer(false);
+  loading = "";
+  offer();
   if (at > 0) audio.currentTime = at;
   if (plays) return go();
   start();
@@ -344,7 +350,8 @@ function leave() {
   silence();
   file = form = null;
   demo = starts = false;
-  offer(true);
+  loading = "";
+  offer();
   peaks = new Map();
   for (const id of ["player", "silent", "save-it", "refused", "now"]) $(id).hidden = true;
   for (const id of ["saved", "form", "level"]) $(id).textContent = "";
@@ -355,41 +362,50 @@ function choose(chosen) {
   primed = null;
   take(chosen);
 }
-function take(chosen, ours = false) {
+// `by` is the button that was pressed for it, when it is a demo song.
+function take(chosen, by = "") {
   leave();
   file = chosen;
-  demo = starts = ours;
-  offer(true);
+  demo = starts = by !== "";
+  loading = by; // until its player is there
+  offer();
   $("name").textContent = file.name;
-  $("now").hidden = ours; // the credits say what it is
+  $("now").hidden = demo; // the credits say what it is
   look();
 }
-// The button for the demo song: there, or in the place of the one that plays and pauses.
-function offer(there) {
-  const { activeElement } = document;
+// The demo songs: a button for the picked one, which goes when that one has its player, and one for
+// the other song.
+function offer() {
+  const { activeElement } = document, there = !(demo && sound), own = file !== null && !demo;
+  const comes = "Loading the song\u2026";
   $("demo").hidden = !there;
-  $("demo-says").textContent = "Play the demo song";
-  $("choose").textContent = file && !demo ? "or use another WAV file" : there ? "or use your own WAV file" : "Use your own WAV file";
-  $("credit").hidden = file !== null && !demo; // they are of the song that is offered or plays
+  $("demo-says").textContent = loading === "demo" ? comes : "Play the demo song";
+  $("choose").textContent = own ? "or use another WAV file" : there ? "or use your own WAV file" : "Use your own WAV file";
+  for (const each of songs) each.hidden = own || each !== picked; // of the song that is offered or plays
+  $("other").hidden = own;
+  $("other").textContent = loading === "other" ? comes : `Play ${notPicked().dataset.title} instead`;
   if (!there && activeElement === $("demo")) $("play").focus();
 }
-const COMES = "Loading the song\u2026";
-async function playDemo() {
-  if ($("demo-says").textContent === COMES) return;
-  const { song: address, rate, title } = $("demo").dataset, number = song;
-  sound?.audio.pause(); // the visitor's own song stays until this one is there
+async function playDemo(by) {
+  if (loading) return;
+  const wanted = by === "other" ? notPicked() : picked, number = song;
+  const { song: address, rate, title } = wanted.dataset;
+  sound?.audio.pause(); // what is there stays until this one has come
+  starts = false;
   $("refused").hidden = true;
-  $("demo-says").textContent = COMES;
+  loading = by;
+  offer();
   prime(Number(rate));
   try {
     const chosen = await fetchSong(address, Number(rate), title);
     if (number !== song) return; // another was chosen meanwhile
-    take(chosen, true);
-    $("demo-says").textContent = COMES; // until its player is there
+    picked = wanted;
+    take(chosen, by);
   } catch (error) {
     if (number !== song) return;
     console.error(error);
-    offer(true);
+    loading = "";
+    offer();
     $("refused").textContent = "The demo song did not load. Press the button again, or use a WAV file of your own.";
     $("refused").hidden = false;
   }
@@ -408,7 +424,7 @@ $("knobs").addEventListener("reset", () => setTimeout(() => { // after the brows
   treble = knobs.treble.defaultValue;
   turn();
 }));
-$("demo").addEventListener("click", playDemo);
+for (const by of ["demo", "other"]) $(by).addEventListener("click", () => playDemo(by));
 $("play").addEventListener("click", () => {
   if (!sound) return;
   starts = false; // from here on it is the visitor who says
@@ -450,6 +466,7 @@ function runsHere() {
 }
 if (runsHere()) {
   label();
+  offer();
   Promise.all([Chart.load(), Travel.load(turnBass), Lift.load()]).then((made) => {
     [chart, travel, lift] = made;
     for (const id of ["tool", "travel", "lift-it"]) $(id).hidden = false;

@@ -75,6 +75,8 @@ const over = () => all("svg.picture, #chart").filter(seen).flatMap((svg) => {
     return a.left < b.right && b.left < a.right && a.top + 3 < b.bottom && b.top + 3 < a.bottom;
   }).map((other) => `${words(one)} and ${words(other)}`));
 });
+// The words in a position of the switch that go beyond it.
+const spilt = () => all(".switch label").filter((each) => each.scrollWidth > each.clientWidth).map(words);
 
 for (const each of all("details")) each.open = true;
 const forms = Object.entries(await looks());
@@ -93,7 +95,7 @@ for (const [state, make] of Object.entries(states)) {
     await drawn();
     await drawn(); // the pictures are drawn again for their new size
     const beyond = all("main *, header p, h1").filter((each) => !each.closest("svg, .wide") && seen(each) && box(each).right > wide + 0.5);
-    say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.id || each.localName).join(" ") || "none"}, words cut off: ${cut().join(" | ") || "none"}, on each other: ${over().join(" | ") || "none"}`);
+    say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.id || each.localName).join(" ") || "none"}, words cut off: ${[...cut(), ...spilt()].join(" | ") || "none"}, on each other: ${over().join(" | ") || "none"}`);
   }
   frame.style.width = "1280px";
   await drawn();

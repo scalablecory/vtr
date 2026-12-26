@@ -118,9 +118,10 @@ $("reset").click();
 await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
 say("  in the chart", `its top at ${$("summit-says").textContent}`);
 
-// The demo song: one press, and it plays.
-const songs = () => page.performance.getEntriesByType("resource").filter(({ name }) => name.includes("/vtr/song/")).length;
-say("the demo song", `asked for before the press: ${songs()}`);
+// The demo songs: one press, and the first plays; another, and it is the other one.
+const songs = () => page.performance.getEntriesByType("resource").map(({ name }) => /\/vtr\/song\/(.*)/.exec(name)?.[1]).filter(Boolean).join(" ") || "none";
+const credits = () => [...doc.querySelectorAll(".credit")].filter((each) => each.checkVisibility()).map((each) => each.querySelector("a").textContent).join(" and ") || "none";
+say("the demo songs", `asked for before the press: ${songs()}, the credits: ${credits()}; ${words("other")}`);
 const { fetch: get } = page;
 page.fetch = async (address, ...more) => address.startsWith("song/") ? new page.Response("", { status: 404 }) : get(address, ...more);
 await press("demo", "Enter");
@@ -134,15 +135,26 @@ await press("demo", "Enter");
 say("  on its way", `the button: ${words("demo")}, refused: ${seen("refused")}`);
 await browser.press("Enter"); // an impatient one
 await until(() => played?.currentTime > 0.5, "the demo song to play");
+say("  plays", `${words("play")}, ${words("time").replace(/.* /, "")} long, the key is on it: ${doc.activeElement === $("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}, its level was set before: ${played.currentTime < 5 && /softer|equally/.test(words("level"))}`);
+const first = played, slow = page.fetch;
+page.fetch = async (address, ...more) => address.startsWith("song/") ? new page.Response("", { status: 404 }) : get(address, ...more);
+await press("other", "Enter");
+await until(() => seen("refused"), "a sentence");
+say("  the other does not come", `the first is still there: ${seen("player")}, ${words("play")}, the credits: ${credits()}; ${words("other")}`);
+page.fetch = slow;
+await press("other", "Enter");
+say("  the other on its way", `the button: ${words("other")}, refused: ${seen("refused")}, the first is quiet: ${first.paused}`);
+await browser.press("Enter"); // an impatient one
+await until(() => played !== first && played.currentTime > 0.5, "the other song to play");
 page.fetch = get;
-say("  plays", `${words("play")}, the key is on it: ${doc.activeElement === $("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, its level was set before: ${played.currentTime < 5 && /softer|equally/.test(words("level"))}`);
+say("  the other plays", `${words("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}; ${words("other")}, the key is on it: ${doc.activeElement === $("other")}`);
 played.pause();
 const { wav: made } = await import("/vtr/contour_song.js");
-{ // Three seconds of 1.5, beyond full scale, and half of it in the other channel.
-  const sounds = [1.5, 0.75].map((height) => new Float32Array(30000).fill(height));
-  const bytes = made({ length: 30000, numberOfChannels: 2, sampleRate: 10000, getChannelData: (i) => sounds[i] });
+for (const high of [1.5, 0.5]) { // beyond full scale and not, and half as high in the other channel
+  const sounds = [high, high / 2].map((height) => new Float32Array(100).fill(height));
+  const bytes = made({ length: 100, numberOfChannels: 2, sampleRate: 10000, getChannelData: (i) => sounds[i] });
   const view = new DataView(bytes.buffer), at = (i) => [0, 2].map((channel) => view.getInt16(44 + 4 * i + channel, true)).join(" ");
-  say("  as a WAV file", `${bytes.length} bytes; first ${at(0)}, half faded in ${at(150)}, whole ${at(300)} to ${at(9999)}, half faded out ${at(19999)}, last ${at(29999)}`);
+  say(`  ${high} as a WAV file`, `${bytes.length} bytes; first ${at(0)}, last ${at(99)}`);
 }
 played = null;
 
@@ -253,7 +265,7 @@ page.Worker = class extends Works {
 };
 say("  no room for it", `${$("save").click() ?? ""}${await until(() => words("saved"), "a sentence") ?? ""}`.replace(/.*/, () => `${words("saved")} A player: ${seen("player")}, at work: ${seen("working")}`));
 page.Worker = Works;
-const offers = () => `${words("choose")}, the credits: ${seen("credit")}, the demo's button: ${seen("demo") ? words("demo") : "none"}`;
+const offers = () => `${words("choose")}, the credits: ${credits()}, the demo's button: ${seen("demo") ? words("demo") : "none"}, the other's: ${seen("other") ? words("other") : "none"}`;
 say("  beside it", offers());
 page.fetch = async () => { throw new Error("no line"); };
 $("demo").click();

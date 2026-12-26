@@ -1,10 +1,8 @@
-// The demo song of the page of Contour, as a WAV file in memory: from there on it takes the way of a
+// A demo song of the page of Contour, as a WAV file in memory: from there on it takes the way of a
 // file that the visitor chose. The browser decodes it, whatever kind of file it is, at the song's own
 // rate, so that nothing is converted.
 //
-//   const file = await fetchSong("song/a.mp3", 44100, "A title");
-
-const FADE_IN = 0.03, FADE_OUT = 2; // seconds: it is cut out of the middle of a song
+//   const file = await fetchSong("song/a.aac", 44100, "A title");
 
 export async function fetchSong(address, rate, title) {
   const answer = await fetch(address); // a server's error page is no sound: `decodeAudioData` throws
@@ -34,9 +32,8 @@ export function wav(sound) {
   view.setUint32(40, bytes.length - 44, true);
   let at = 44;
   for (let i = 0; i < length; ++i) {
-    const loud = Math.min(1, i / (FADE_IN * sampleRate), (length - 1 - i) / (FADE_OUT * sampleRate)) * 32767 / most;
     for (const each of channels) {
-      view.setInt16(at, Math.round(each[i] * loud), true);
+      view.setInt16(at, Math.round(each[i] * 32767 / most), true);
       at += 2;
     }
   }

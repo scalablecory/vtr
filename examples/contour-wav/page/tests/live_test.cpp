@@ -424,8 +424,8 @@ TEST_CASE("live: a flip of the switch changes nothing at 1000 Hz, not even for a
     least = std::min(least, now);
   }
   std::printf("1000 Hz moves by %.3f dB while the switch is flipped\n", db(most / least));
-  CHECK(db(most / least) < 0.1);
-  CHECK(std::fabs(db(most / 0.3)) < 0.1);
+  CHECK(db(most / least) < 0.01);
+  CHECK(std::fabs(db(most / 0.3)) < 0.01);
 }
 
 TEST_CASE("live: the level comes up again slowly, and only when it is told to") {

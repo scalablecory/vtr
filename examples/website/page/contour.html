@@ -30,10 +30,11 @@
         <div class="loud"><label for="volume">Volume</label> <input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-valuetext="100 %"></div>
       </div>
       <p class="name" id="now" hidden><b id="name"></b> <span id="form"></span></p>
-      <button type="button" class="play" id="demo" data-song="{{song_file}}" data-rate="{{song_rate}}" data-title="{{song_title}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l11 7-11 7z"/></svg> <span id="demo-says">Play the demo song</span></button>
+      <button type="button" class="play" id="demo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l11 7-11 7z"/></svg> <span id="demo-says">Play the demo song</span></button>
       <p class="own"><label class="choose"><input id="file" type="file" accept=".wav,.wave,audio/wav,audio/x-wav"><span id="choose">or use your own WAV file</span></label>
         <small>It stays on your computer.<span class="or"> You can drop it here, too.</span></small></p>
-      <p class="credit" id="credit">{{song}}</p>
+      {{songs}}
+      <button type="button" id="other"></button>
     </div>
 
     <p class="refused" id="refused" role="alert" hidden></p>
@@ -135,8 +136,9 @@
     <svg id="lift" class="picture" role="img" aria-label="How much a soft and a loud bass is raised"></svg></figure>
   <p class="beneath">Play a song, and a dot shows its bass. When the bass gets soft, its boost is back
     in about a tenth of a second. The first moment of a drum's stroke is held back less than the boom
-    after it. In a loud recording the bass is loud nearly all the time, so the bass knob does little
-    there while the box is ticked.</p>
+    after it. In a loud recording the bass is loud nearly all the time: there the box takes the
+    whole boost back, and below 5 dB on the knob it takes more, so the bass ends up softer than in
+    the file.</p>
 </section>
 
 <section class="more">

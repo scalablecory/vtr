@@ -1,11 +1,24 @@
-# Whose the demo song on the page of Contour is, and what its licence asks to be said. The page's
-# line and the text beside the song on the site are made from this (song.py).
-file = "placeholder.wav"
+# Whose the demo songs on the page of Contour are, and what their licences ask to be said. The
+# page's lines and the text beside the songs on the site are made from this (song.py). The page's
+# button plays the first.
+[[song]]
+file = "represent-the-game.aac"
 rate = 44100
-title = "Placeholder"
-artist = "vtr"
-artist_url = "https://github.com/ScalableCory/vtr"
-url = "https://github.com/ScalableCory/vtr"
-license = "CC0 1.0"
-license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
-changes = "This is an excerpt, faded in and out, and the page changes its sound."
+title = "Represent the Game"
+artist = "Dafuqex"
+album = "Nightwish"
+url = "https://dafuqex.bandcamp.com/album/nightwish"
+license = "CC BY 4.0"
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+changes = "Changed: one minute of it, faded in and out, encoded again. The page changes its sound."
+
+[[song]]
+file = "coven-of-witches.aac"
+rate = 44100
+title = "Coven Of Witches"
+artist = "Overdream"
+album = "Soundprints (Sun Station Records)"
+url = "https://archive.org/details/SSTAR12"
+license = "CC BY 3.0"
+license_url = "https://creativecommons.org/licenses/by/3.0/"
+changes = "Changed: one minute of it, faded in and out, encoded again. The page changes its sound."

@@ -7,11 +7,15 @@ before a file: +5.0 dB at 60 Hz, +4.0 dB at 16 kHz, 100 %, a player: false, to s
   and to 120 Hz: 0.0 dB at 60 Hz. Now it is at 114 Hz. Contour's top moved to the right: true, the ordinary one's not at all: true
   no top: Now it has none, since the bass is not raised. A dot: false, in the chart: false
   in the chart: its top at 49 Hz
-the demo song: asked for before the press: 0
+the demo songs: asked for before the press: none, the credits: Represent the Game; Play Coven Of Witches instead
   that does not come: The demo song did not load. Press the button again, or use a WAV file of your own. The button: Play the demo song
   on its way: the button: Loading the song…, refused: false
-  plays: Pause, the key is on it: true, the first button: false, asked for: 1, its level was set before: true
-  as a WAV file: 120044 bytes; first 0 0, half faded in 16384 8192, whole 32767 16384 to 32767 16384, half faded out 16384 8192, last 0 0
+  plays: Pause, 1:00 long, the key is on it: true, the first button: false, asked for: represent-the-game.aac, the credits: Represent the Game, its level was set before: true
+  the other does not come: the first is still there: true, Play, the credits: Represent the Game; Play Coven Of Witches instead
+  the other on its way: the button: Loading the song…, refused: false, the first is quiet: true
+  the other plays: Pause, the first button: false, asked for: represent-the-game.aac coven-of-witches.aac, the credits: Coven Of Witches; Play Represent the Game instead, the key is on it: true
+  1.5 as a WAV file: 444 bytes; first 32767 16384, last 32767 16384
+  0.5 as a WAV file: 444 bytes; first 16384 8192, last 16384 8192
 a file: Tones.wav, 0:30, stereo, 44,100 Hz, 0:00 / 0:30
   the level: The middle, 1,000 Hz, is equally loud in all three.
   plays by itself: false
@@ -43,8 +47,8 @@ to save: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned do
   no strength: the file as it was: true
   downloads: My song-contour.wav, My song-simple-boost.wav, My song-contour.wav, My song-contour.wav
   no room for it: No room. A player: true, at work: false
-  beside it: or use another WAV file, the credits: false, the demo's button: Play the demo song
-  no demo song: My song.wav is still there: true; or use another WAV file, the credits: false, the demo's button: Play the demo song
+  beside it: or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
+  no demo song: My song.wav is still there: true; or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
 a long one: +4.0 dB at 16 kHz, the most is 4.4
   at work: how far: true, the key is on Stop: true
   stopped: at work: false, the key is on Save: true, saved: false
@@ -62,5 +66,5 @@ without AudioWorklet: This browser cannot play it here. You can still save it. A
 without module workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
 without workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
 without WebAssembly: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
-asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/contour_live.wasm /vtr/contour/module.js /vtr/contour/worker.js /vtr/contour_chart.js /vtr/contour_pictures.js /vtr/contour_song.js /vtr/site.css /vtr/song/placeholder.wav
+asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/contour_live.wasm /vtr/contour/module.js /vtr/contour/worker.js /vtr/contour_chart.js /vtr/contour_pictures.js /vtr/contour_song.js /vtr/site.css /vtr/song/coven-of-witches.aac /vtr/song/represent-the-game.aac
 kept: cookies 0, entries 0, databases 0

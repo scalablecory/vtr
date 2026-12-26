@@ -350,8 +350,8 @@ def make(out, studio, contour, address):
         shutil.copyfile(source, out / name)
     (out / 'song').mkdir()
     (out / 'song/credits.txt').write_text(song.text(), encoding='utf-8')
-    played = song.credits()['file']
-    shutil.copyfile(ROOT / song.SONG / played, out / 'song' / played)
+    for played in [known['file'] for known in song.credits()]:
+        shutil.copyfile(ROOT / song.SONG / played, out / 'song' / played)
     shutil.copytree(contour, out / 'contour')
     shutil.copytree(studio, out / 'theme-studio')
     # The studio stands alone elsewhere, so only the site's copy has a way back.
