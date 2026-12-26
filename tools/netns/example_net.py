@@ -117,4 +117,4 @@ def _flags(name):
 def _stop(program):
     if program.poll() is None:
         program.kill()
-    program.wait()
+    program.wait(5)

@@ -116,8 +116,10 @@ class ExampleNet(unittest.TestCase):
         self.assertEqual(end.exception.code, 'ended at once: true')
 
     def test_wait_until_ends(self):
-        with self.assertRaises(SystemExit) as end:
-            net.wait_until(lambda: False, 'never', seconds=0)
+        with self.assertRaises(SystemExit) as end, \
+             mock.patch.object(net.time, 'monotonic', side_effect=[100, 109, 111]), \
+             mock.patch.object(net.time, 'sleep'):
+            net.wait_until(lambda: False, 'never', seconds=10)
         self.assertEqual(end.exception.code, 'never')
 
 

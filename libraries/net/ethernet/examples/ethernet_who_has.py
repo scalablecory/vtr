@@ -33,13 +33,13 @@ net.start('./ethernet_who_has')
 net.show('ip neigh add 192.0.2.20 dev tap0 use')
 net.show('ip neigh add 192.0.2.21 dev tap0 use')
 net.wait_until(found, 'Linux has found nobody', 5)
-net.show('ip neigh show dev tap0')
+net.show('ip neigh show dev tap0 | sort')
 
 wire = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ARP))
 wire.bind(('tap0', ARP))
 wire.settimeout(10)
-phone, group = bytes.fromhex('020000000007'), bytes.fromhex('010000000007')
-for sender, op, asked in ((phone, QUESTION, '192.0.2.21'), (phone, ANSWER, '192.0.2.20'),
+phone, other, group = (bytes.fromhex(card + '0000000007') for card in ('02', '06', '01'))
+for sender, op, asked in ((other, QUESTION, '192.0.2.21'), (other, ANSWER, '192.0.2.20'),
                           (group, QUESTION, '192.0.2.20'), (phone, QUESTION, '192.0.2.20')):
     wire.send(frame(sender, op, asked))
 while True:  # Linux's questions are seen here too

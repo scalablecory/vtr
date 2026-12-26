@@ -90,7 +90,7 @@ $ unshare -rn
 192.0.2.20 can be found
 # ip neigh add 192.0.2.20 dev tap0 use
 # ip neigh add 192.0.2.21 dev tap0 use
-# ip neigh show dev tap0
+# ip neigh show dev tap0 | sort
 192.0.2.20 lladdr 02:00:00:00:00:20 REACHABLE
 192.0.2.21 INCOMPLETE
 ```
