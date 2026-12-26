@@ -170,11 +170,11 @@ export class Travel {
         + (place ? text(place[0], place[1] - 20, words, 'class="says" text-anchor="middle"') : text(plot.x(100), plot.y(6), words, 'class="says" text-anchor="middle"')), label);
     };
     const round = (hz) => `${Math.round(hz)} Hz`, first = tops[0], last = tops.at(-1);
-    const way = first ? `From 0 to ${decibels(MOST)} dB its top slides from ${round(first.hz)} to ${round(last.hz)}` : "At this strength it has no top";
-    draw(this.#lean, contour, this.#curves.contour(across), tops.map(({ hz, db }) => [hz, db]), top, top ? round(top[0]) : "no top: the bass is not raised",
+    const way = first ? `From 0 to ${decibels(MOST)} dB its peak slides from ${round(first.hz)} to ${round(last.hz)}` : "At this strength it has no peak";
+    draw(this.#lean, contour, this.#curves.contour(across), tops.map(({ hz, db }) => [hz, db]), top, top ? round(top[0]) : "no peak: the bass is not raised",
       `Contour at all settings of the bass knob. ${way}. ${top ? `Now it is at ${round(top[0])}` : "Now it has none, since the bass is not raised"}.`);
     draw(this.#still, boost, this.#curves.boost(across), boost.length && this.#now.strength > 0 ? [[BOOST_HZ, 0], [BOOST_HZ, Math.max(...boost.at(-1))]] : [], [BOOST_HZ, lift], round(BOOST_HZ),
-      `An ordinary boost at all settings. Its top stands at ${round(BOOST_HZ)}.`);
+      `An ordinary boost at all settings. Its peak stands at ${round(BOOST_HZ)}.`);
   }
 }
 
@@ -210,12 +210,12 @@ export class Lift {
     const steps = [];
     for (let db = Math.ceil(bottom / 3) * 3; db <= top; db += 3) steps.push([db, db ? decibels(db).replace(".0", "") : "0 dB"]);
     const line = louds.map((loud, i) => [plot.x(loud), plot.y(held[i])]);
-    plot.show(plot.grid([[-40, "\u221240 dB"], [-20, "\u221220"], [0, "0"]], steps, "how loud the bass of the song is")
+    plot.show(plot.grid([[-40, "\u221240 dB"], [-20, "\u221220"], [0, "0"]], steps, "bass loudness, 0 the most")
       + path([[plot.x(SOFT), plot.y(most)], [plot.x(0), plot.y(most)]], "level") + path(line, "way")
-      + text(plot.x(-1), plot.y(most) - 12, `ordinary boost: ${decibels(most)} dB`, 'class="says" text-anchor="end"')
+      + text(plot.x(-1), plot.y(most) - 12, `not held back: ${decibels(most)} dB`, 'class="says" text-anchor="end"')
       + text(plot.x(-1), plot.y(least) + 26, `held back: ${decibels(least)} dB`, 'class="says" text-anchor="end"')
       + '<circle class="mark" id="playing" r="9" hidden/>',
-    `How much the bass at 60 Hz is raised. By an ordinary boost: ${decibels(most)} dB, however loud it is. By Contour with the bass held back: ${decibels(held[0])} dB while it is soft, less from about \u2212${Math.abs(louds[held.findIndex((db) => db < most - 0.1)] ?? 0)} dB on, and ${decibels(least)} dB where it is loud.`);
+    `How much the bass at 60 Hz is raised. Not held back: ${decibels(most)} dB, however loud it is, as by an ordinary boost. Held back: ${decibels(held[0])} dB while it is soft, less from about \u2212${Math.abs(louds[held.findIndex((db) => db < most - 0.1)] ?? 0)} dB on, and ${decibels(least)} dB where it is loud.`);
     this.#place();
   }
   // Only the dot moves with the song, some 30 times a second.

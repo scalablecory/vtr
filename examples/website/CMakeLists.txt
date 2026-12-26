@@ -13,7 +13,8 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     # A folder's address gives its index.html, as on GitHub Pages. With ?wide the page has the
     # wide letters of another system (tools/browser/page.js).
     foreach(address page_test.html page_test.html?wide keys_test.html lists_test.html
-        lists_test.html?wide contour_test.html)
+        lists_test.html?wide contour_test.html contour_looks_test.html
+        contour_looks_test.html?wide)
       string(REPLACE ".html" "" page ${address})
       string(REPLACE "?" "_" name ${page})
       string(REPLACE "?wide" "" page ${page})

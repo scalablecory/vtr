@@ -116,11 +116,15 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
   filter of the libraries, with a pointer and with keys; each board's squares and
   functions as its line counts them; both pages' contrast, widths and links.
-
 - `website_contour_test` (the same way): Contour's page with a file, by keys and by
   dropping: what is heard of three tones with each choice, the two pictures' words, a
   dragged top, the dot of the song, what is saved, files that are none, a slow computer,
-  and browsers that lack something. Its looks and its contrast are not tested yet.
+  and browsers that lack something.
+- `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
+  page before a file, with a song, with the bass held back and with a refusal: the
+  contrast of its texts and pictures in light and dark, that no word is cut off or on
+  another from 320 to 1280 pixels wide, its links, each stop of the Tab key, and what a
+  screen reader gets.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.

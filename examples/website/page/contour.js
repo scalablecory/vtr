@@ -183,10 +183,8 @@ function place() {
 }
 // How far all are turned down; the audio thread has the last word.
 function level(room) {
-  const known = peaks.has(key());
-  $("level").textContent = "The voices are equally loud either way: what you hear change is the bass and the treble. The ordinary boost gives 60 Hz and the very top as much as Contour does. "
-    + (room < -0.04 ? `The song plays ${Math.abs(room).toFixed(1)} dB softer than in the file, whichever you hear, or its loudest places would be cut off.`
-      : known ? "Nothing is turned down." : "");
+  $("level").textContent = "Untick both to hear the song as it is. The middle, 1,000 Hz, is equally loud each time: what you hear change is the bass and the treble. The ordinary boost gives 60 Hz and the highest notes as much as Contour does."
+    + (room < -0.04 ? ` The song plays ${Math.abs(room).toFixed(1)} dB softer than in the file, whichever you hear, or its loudest places would be cut off.` : "");
 }
 function makeRoom() {
   const found = peaks.get(key());
@@ -274,9 +272,8 @@ function finish(made, name) {
   result = URL.createObjectURL(made.result);
   const link = Object.assign(document.createElement("a"), { href: result, download: name, textContent: name });
   const [unit, one] = made.result.size < 1e6 ? ["KB", 1e3] : ["MB", 1e6];
-  $("saved").replaceChildren("Saved as ", link, `, ${(made.result.size / one).toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}, ${form.bits} bits. `
-    + (made.turned < 0 ? `All of it is turned down by ${(-made.turned).toFixed(1)} dB, or the loudest places would be cut off.`
-      : "Its loudest places fit as they are, so nothing was turned down."));
+  $("saved").replaceChildren("Saved as ", link, `, ${(made.result.size / one).toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}, ${form.bits} bits.`
+    + (made.turned < 0 ? ` All of it is turned down by ${(-made.turned).toFixed(1)} dB, or the loudest places would be cut off.` : ""));
   link.click();
 }
 

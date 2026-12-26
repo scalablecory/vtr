@@ -1,5 +1,6 @@
 /* The page of Contour: a file, a player with a switch, a chart with three knobs, and a button that
    saves. */
+.top p { text-wrap: pretty; }
 .travel { padding-block: 1.75rem 0.5rem; }
 .pair { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 1rem 2.5rem; }
 figure { margin: 0; }
@@ -91,7 +92,7 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 .knobs input[type="range"] { grid-column: 1 / -1; }
 .hold { margin-bottom: 1.25rem; }
 .hold label { display: block; padding-left: 1.9rem; text-indent: -1.9rem; }
-.hold input { width: 1.25rem; height: 1.25rem; vertical-align: -0.2rem; margin: 0 0.65rem 0 0; accent-color: var(--accent); }
+.hold input { width: 1.25rem; height: 1.25rem; vertical-align: -0.2rem; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
 .hold p { display: block; margin: 0.25rem 0 0 1.9rem; color: var(--text-soft); font-variant-numeric: tabular-nums; min-height: 3.1em; }
 .tool button:not(.play, .go) { background: none; border: 0; padding: 0.25rem 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
 
@@ -119,5 +120,10 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
   .tool .play { min-width: 7rem; padding-inline: 1rem; }
   .with { font-size: 1.1875rem; }
   #chart { height: 17rem; }
+}
+@media (max-width: 24rem) {
+  .picture, .picture .says { font-size: 0.8125rem; }
+  #chart { font-size: 0.75rem; }
+  .with { white-space: normal; }
 }
 @media (pointer: coarse) { .or { display: none; } } /* a finger drops no files */

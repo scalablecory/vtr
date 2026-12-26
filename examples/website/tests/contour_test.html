@@ -74,7 +74,7 @@ const turn = (id, value) => {
   else $(id).value = value;
   $(id).dispatchEvent(new page.Event("input", { bubbles: true }));
 };
-const settled = () => until(() => seen("player") && /turned down\.|softer/.test(words("level")), "the level");
+const settled = () => until(() => seen("player") && /softer/.test(words("level")), "the level"); // of a loud song
 const saved = async () => {
   $("save").click();
   await until(() => words("saved"), "a result");
@@ -119,7 +119,7 @@ await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
 say("  in the chart", `its top at ${$("summit-says").textContent}`);
 
 choose(file("Tones.wav", tones(30, 0.05)));
-await settled();
+await until(() => seen("player"), "the player");
 await until(() => /0:30/.test(words("time")), "how long it is"); // the browser's own reading of the file
 say("a file", `${words("name")}, ${words("form")}, ${words("time")}`);
 say("  the level", words("level"));

@@ -212,7 +212,7 @@ Claude's reading:
   then one byte, then one comparison (decision 0259, whose "For the website" has a text
   and a drawing). It is no trie any more: the owner asked for ways that are not one, and
   this one won.
-- [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
+- [x] Contour on a file: "Add to the github pages site: a page that lets a user select a
   .wav file and it outputs a .wav with contour applied. all client-side with wasm."
   Claude's reading: the file never leaves the browser; the result is what
   `examples/contour-wav` writes for the same settings; a whole album's file works without
@@ -242,9 +242,15 @@ Claude's reading:
   boost as a third choice; `hold` is named as our own addition.
   - [ ] `contour_listen`, the guide's example for a listener, still compares by loudness
     (LUFS), against the owner's rule above: match it at the middle too.
-  - [ ] The page is rough and waits for the owner's remarks. After them: tests of its
-    looks and wording, a fresh reader, and the gate. Heard in headless Edge alone so far:
-    no Firefox, no Safari, no telephone.
+  - The owner on when it lands (2026-12-25): "the contour page still isn't in this, when
+    will all of it get merged into one?" It is a page of the site, linked from the others.
+    Its looks are tested, and a fresh reader has read it.
+  - [ ] Heard in headless Edge alone: no Firefox, no Safari, no telephone, and no person
+    has listened to it.
+  - [ ] Found by the fresh reader: a visitor without a WAV file has nothing to play. A
+    short made-up song in the page would let them compare.
+  - [ ] Also the reader's: the ordinary boost's picture is narrower than Contour's, which
+    makes its hump look steeper than it is.
 - [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
   the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
   a handler throws, and not only its picture here; the text version for `curl` stays.

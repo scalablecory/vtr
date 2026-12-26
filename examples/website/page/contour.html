@@ -3,7 +3,7 @@
 <head>
 {{head}}
 <title>Contour on your own music</title>
-<meta name="description" content="An ordinary bass boost stands at one pitch and grows. Contour's moves: turn it up, and its top slides deeper. Play a WAV file of yours, compare the two, and save the result. The file stays on your computer.">
+<meta name="description" content="An ordinary bass boost stands at one pitch and grows. Contour's moves: turn it up, and its peak slides deeper. Play a WAV file of yours, compare the two, and save the result. The file stays on your computer.">
 <link rel="stylesheet" href="contour.css">
 <script type="module" src="contour.js"></script>
 </head>
@@ -13,8 +13,7 @@
 {{nav}}
   <h1>Contour: turn up the bass, and the boost moves deeper</h1>
   <p>An ordinary bass boost stands at one pitch and grows. Contour's changes its shape as you turn:
-    its top slides from 114 Hz down to 43 Hz. The voices stay as they are. Play a WAV file of yours
-    and compare the two.</p>
+    its peak slides from 114 Hz down to 43 Hz. Play a WAV file of yours and compare the two.</p>
 </header>
 
 <main id="main">
@@ -27,8 +26,9 @@
   </div>
   <p class="turn"><label for="turn">Turn the bass</label>
     <input id="turn" type="range" min="-11.7" max="5.5" step="0.1" value="5"> <output id="turn-says" for="turn"></output></p>
-  <p class="beneath">Thin: how much louder each pitch gets, at every setting from 0 to 5.5 dB. Thick: the
-    way of the top. Both give 60 Hz the same.</p>
+  <p class="beneath">Thin lines: how much louder each pitch gets, at settings from 0 to 5.5 dB. Thick
+    line: where the peak goes. Both boosts raise 60 Hz by the same. The Bass knob below is the same
+    one, for your music.</p>
 </section>
 
 <section class="contour">
@@ -42,8 +42,8 @@
       <label class="choose"><input id="file" type="file" accept=".wav,.wave,audio/wav,audio/x-wav"><span id="choose">Choose a WAV file</span></label>
       <span class="or">or drop it here</span>
       <p class="name"><b id="name"></b> <span id="form"></span></p>
-      <p class="stays">The file never leaves your computer. This page plays and changes it right
-        here, in your browser, and sends nothing anywhere.</p>
+      <p class="stays">The file stays on your computer: this page plays and changes it in your
+        browser.</p>
     </div>
 
     <p class="refused" id="refused" role="alert" hidden></p>
@@ -53,7 +53,7 @@
       <div class="voices"><label class="with"><input type="checkbox" id="with" checked> With Contour</label>
         <label class="plain"><input type="checkbox" id="plain"> An ordinary boost instead</label></div>
       <div class="place"><input id="place" type="range" min="0" max="1" step="1" value="0" aria-label="Place in the song"> <output id="time" for="place"></output></div>
-      <div class="loud"><label for="volume">Volume</label> <input id="volume" type="range" min="0" max="1" step="0.01" value="1"></div>
+      <div class="loud"><label for="volume">Volume</label> <input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-valuetext="100 %"></div>
       <p id="level"></p>
     </div>
     <p class="silent" id="silent" hidden></p>
@@ -107,37 +107,36 @@
   <h2>What makes it more than a boost</h2>
   <ul>
     <li><b>You turn, and it moves.</b> Turn the bass from 0 to 5 dB, and 30 Hz rises by 7.9 dB. An
-      ordinary boost at 60 Hz raises it by 2.4 dB. At 0 Contour takes the deepest bass away, 7 dB at
-      20 Hz, so a part of what the turn adds is that coming back.</li>
-    <li><b>The deepest notes come later.</b> 30 Hz comes out 5.2 thousandths of a second after the
-      voices, and through an ordinary boost 0.1 before them. From 60 Hz up the two are alike. This
-      does not come from the knob: it is there at 0 dB too.</li>
-    <li><b>The voices stay.</b> Whatever you turn, 1,000 Hz comes out as loud as it went in.</li>
+      ordinary boost at 60 Hz raises it by 2.4 dB. A part of the 7.9 is bass coming back: with the
+      knob at 0, Contour takes 7 dB away at 20 Hz.</li>
+    <li><b>The deepest notes come a little later.</b> 30 Hz comes out 5 thousandths of a second after
+      1,000 Hz, with the knob at 0 as at 5 dB. An ordinary boost does not hold it back.</li>
+    <li><b>The middle stays.</b> Whatever you turn, 1,000 Hz comes out as loud as it went in. With
+      Strength at 0 %, so does everything else.</li>
   </ul>
-  <p>And what it is not: at one setting, left alone, it is close to an ordinary boost. From 60 Hz up
-    the two are less than 1 dB apart. And a common bass knob, which lifts everything below about
-    100 Hz, gives more at the very bottom: at +5, nearly 6 dB at 20 Hz, where Contour gives 2.</p>
+  <p>So the difference is in the turning, and below 60 Hz: above it, the two are less than 1 dB apart
+    at any one setting. The bass knob of a hi-fi is another kind of boost, which lifts everything
+    below about 100 Hz. At +5 dB it gives 20 Hz nearly 6 dB, and Contour gives 2.</p>
 </section>
 
 <section class="more own">
   <h2>The bass can hold itself back</h2>
   <p>Soft music lacks bass, and loud music has enough. Tick “Hold the bass back where it is loud”,
-    and a soft bass gets its 5 dB, while a loud one ends up 1 dB below where it was. No fixed filter
-    can do that. This part is not in the patent: we added it.</p>
+    and a soft bass gets its 5 dB, while a loud one ends up 1 dB below where it was. This part is
+    vtr's own; the rest follows a patent.</p>
   <figure id="lift-it" hidden><figcaption>How much the bass is raised, by how loud it is</figcaption>
     <svg id="lift" class="picture" role="img" aria-label="How much a soft and a loud bass is raised"></svg></figure>
-  <p class="beneath">Play a song, and the dot shows its bass. It comes back in about a tenth of a second,
-    and the first moment of a drum's stroke is held back less than the boom after it. The box is not
-    ticked at first: a loud recording has a loud bass nearly all the time, and you would hardly hear
-    what the bass knob does.</p>
+  <p class="beneath">Play a song, and a dot shows its bass. When the bass gets soft, its boost is back
+    in about a tenth of a second. The first moment of a drum's stroke is held back less than the boom
+    after it. In a loud recording the bass is loud nearly all the time, so the bass knob does little
+    there while the box is ticked.</p>
 </section>
 
 <section class="more">
   <h2>Where it comes from</h2>
   <p>From a patent of Paul G. Berg, now expired, which was behind DigiZoid's ZO headphone amplifiers.
     <a href="https://patents.google.com/patent/US20090290728A1/en">Its application</a> draws the
-    circuit, but names no values for the parts, so ours are assumed. This is no copy of a product,
-    and how it should sound in the end is not settled.</p>
+    circuit without the values of its parts, so we chose them.</p>
 </section>
 
 <section class="more">
@@ -145,16 +144,15 @@
   <ul>
     <li>It has 16 bits, or 24 if yours has more. The title and the like, if yours has them, are not
       copied.</li>
-    <li>More bass can go above what a file can hold, and would be cut off there. Then all of the
-      song is turned down, by as little as is needed, and the page says by how much.</li>
-    <li>Long recordings work, up to a result of 4 GB. The file is read piece by piece, and the
-      browser keeps the result, in memory or on the disk, until you leave the page: it needs as
-      much room there as your file has.</li>
+    <li>Where more bass would go above what a file can hold, all of the song is turned down by as
+      little as is needed, and the page says by how much.</li>
+    <li>It can have up to 4 GB. Your browser keeps it until you leave the page, and needs as much
+      room for it as your file has.</li>
   </ul>
   <p>The page runs <a href="{{repository}}/blob/main/libraries/media/contour/USAGE.md">vtr's Contour
     library</a>, compiled to WebAssembly. A program for the command line,
     <a href="{{repository}}/blob/main/examples/contour-wav/README.md">contour_wav</a>, makes the
-    same file from the same knobs, byte for byte.</p>
+    same file from the same knobs.</p>
 </section>
 </main>
 {{footer}}

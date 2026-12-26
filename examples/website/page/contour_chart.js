@@ -93,7 +93,7 @@ export class Chart {
   #frame() {
     const { width, height } = $("chart").getBoundingClientRect();
     if (!width || (width === this.#size.width && height === this.#size.height)) return;
-    this.#size = { width, height, left: 56, right: 12, top: 12, bottom: 48 };
+    this.#size = { width, height, left: 62, right: 12, top: 12, bottom: 48 };
     $("chart").setAttribute("viewBox", `0 0 ${width} ${height}`);
     const end = width - this.#size.right, low = height - this.#size.bottom;
     const text = (x, y, words, more = "") => `<text x="${x}" y="${y}" ${more}>${words}</text>`;
