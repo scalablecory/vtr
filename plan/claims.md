@@ -349,6 +349,10 @@ Claude's reading, the protocol both leads follow:
     0" twice, then "finished with status 1"; the count is not kept on the `starts: `
     disk, and DHCP is never reached. Not yet run at main; likely since a912e3312
     (`virtio::disk`). Yours, as hal/virtio is.
+  - Linux lead's note (2026-12-27): `website_curves_test` (wasm) fails 4 of 4 on the T3
+    worker's tree merged with main (its one website edit, a caption, reverted in one run;
+    VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
+    1 places wrong: not 1.05 beside 374 220", where "canvas, true" is expected. Yours.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
