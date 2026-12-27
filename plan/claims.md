@@ -313,6 +313,8 @@ Claude's reading, the protocol both leads follow:
   - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
     a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
     curve | …", expected none); its non-runner twin passes. Yours to look at.
+    - The PC (2026-12-26): it passes here each time; somebody looks for the cause now, with
+      `website_curves_test_runner`, which "waited in vain for the picture" once here.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -348,9 +350,9 @@ Claude's reading, the protocol both leads follow:
   gain from the new one goes into the notes to you.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
-  0264 has landed, `audio::headroom` in `libraries/media/audio` and `contour level loud` in
-  `examples/contour-windows`. What stays: the same choice on the website's page of Contour,
-  the numbers of two benchmarks, and corrections.
+  0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
+  `examples/contour-windows` and the same choice on the website's page of Contour. What
+  stays: the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
   corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,

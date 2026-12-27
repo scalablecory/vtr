@@ -1,0 +1,12 @@
+at first: steady
+  the page says: The song plays quieter here, to leave room for the bass. Set the switch to Off, turn your volume up until it is right, and then flip. As you turn it up, the whole song plays quieter, to leave room for them.
+  to save: Saved as Deep-contour.wav, 7.1 MB, 16 bits, as loud as you hear it here: 10.3 dB below the file.
+loud: the old file is still named: false
+  the page says: Off and both boosts get softer together, so a flip compares them at one level. Until there is room, in the first seconds, the loudest beats sound a little pressed.
+  once there is room: contour 2.8 dB louder, original 2.8 dB louder, boost 2.8 dB louder
+  to save: Saved as Deep-simple-boost.wav, 7.1 MB, 16 bits, at the steady level: 10.3 dB below the file.
+  from another place it stays down: true
+  after a short pause, too: true
+  after a long one it begins anew: true
+steady again: 0.0 dB louder
+another song begins loud, and anew: true

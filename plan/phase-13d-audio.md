@@ -474,6 +474,8 @@ the owner.
         stays the default. The first loud beats into Windows' own limiter are recorded in
         the machine: it comes back more slowly than the page's stand-in did (decision
         0264, "Evidence").
+      - [x] The mode on the website's page of Contour (phase 12q, "Contour's page can play
+        at a loud level").
       - [ ] Benchmark numbers of `headroom` and of the effect at a loud level in the two
         READMEs, taken in a quiet window (`audio_bench`, `contour_effect_bench`). If the
         third stage costs more than a few per cent at the steady level, which does not need

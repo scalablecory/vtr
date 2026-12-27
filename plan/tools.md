@@ -2876,6 +2876,12 @@ Done:
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
     while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
     and keep the pass when the merge base is the same. (The same.)
+  - [ ] `tools/browser/look.py` takes each picture in both letters, Windows' and those of
+    GitHub's runner: words cut off in the wider ones were found only after the mutations.
+    (Self-review of the theme studio's rough spots, 2026-12-26.)
+  - [ ] The gate's estimate counts the processors that it may use (`taskset`,
+    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s. Near the limit it names the
+    component that weighs most and can go first. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).

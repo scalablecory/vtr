@@ -14,6 +14,12 @@
 // seen, `live` listens a hundredth of a second ahead and is down before a peak would be cut off. It
 // comes up again only to what `make_room` says, and slowly, so the level does not pump.
 //
+// That is the steady level. At the loud one `audio::headroom` makes room as the song needs it: all
+// begin 3 dB down, and sink by 1 dB a second when a peak has no room. It hears all three as one
+// sound, the boost too from then on, so they sink together and the switch still compares them at
+// one level. A peak that comes before there is room for it is turned down a hundredth of a second
+// ahead, in what is heard alone: a boost that nobody hears does not press the song.
+//
 // No allocation, no lock, nothing thrown.
 #pragma once
 #include "knobs.hpp"
@@ -24,6 +30,7 @@
 #include <optional>
 #include <span>
 #include <vtr/audio/chain.hpp>
+#include <vtr/audio/headroom.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/filter_design/response.hpp>
 
@@ -112,6 +119,8 @@ private:
 
 // What is heard: the song as it is, with Contour, or with the ordinary boost.
 enum class voice : unsigned char { original, contour, boost };
+// How they get room: always as much as the loudest settings need, or as the song needs it.
+enum class level : unsigned char { steady, loud };
 
 class live {
 public:
@@ -137,8 +146,9 @@ public:
     const ordinary plain = curve::of(rate, how)->plain(); // `ready` has taken them
     const auto boost =
         vtr::audio::chain_for(source{{rate, channels}}, plain.treble(), plain.peak());
-    VTR_ASSERT(boost);
-    return live(rate, channels, *made, memory, *boost, plain.level());
+    const auto room = vtr::audio::chain_for(source{{rate, voices * channels}}, none);
+    VTR_ASSERT(boost && room);
+    return live(rate, channels, *made, memory, *boost, plain.level(), *room);
   }
 
   // Heard without a click, within a tenth of a second if `process` may do all it wants. While a
@@ -169,14 +179,27 @@ public:
     with_boost_.aim(which == voice::boost ? 1 : 0, glide_);
   }
 
+  // The other level is there within half a second. The loud one begins anew when it is chosen, and
+  // after two seconds of a pause. A jump to another place of the song keeps it, so that a place
+  // that is played again is as loud as before.
+  void choose(level which) noexcept {
+    if (loud_ == (which == level::loud))
+      return;
+    loud_ = !loud_;
+    boosts_ = true;
+    turns_ = static_cast<std::size_t>(rate_ * 0.5) / block + 1;
+    begin_loud();
+  }
+
   // All are turned down by so many decibels, 0 or less (`room_for`). The level goes there at 6 dB
   // a second, and at once in silence. Said together with `set`, it is right for the new knobs: what
   // the old ones still need until the new ones are heard is forgotten then.
   void make_room(double db) noexcept {
     wanted_ = std::min(1.0, vtr::audio::decibels(db).factor());
     told_ = wanted_;
+    begin_loud();
   }
-  // How far all are turned down, or will be in a moment. 0 or less.
+  // How far all are turned down, or will be in a moment, at the steady level. 0 or less.
   [[nodiscard]] double room_db() const noexcept { return vtr::audio::decibels::of(wanted_).value; }
 
   // Where Contour's bass knob is just now, which moves by itself unless `movement` is 0
@@ -209,12 +232,16 @@ public:
     if (boosts_) {
       std::ranges::copy(made, boosted.begin());
       boost_.process(boosted);
+      settles_ -= settles_ > 0 ? 1 : 0;
     }
     heard_.process(made);
     std::array<float, block * most_channels> other; // NOLINT: written before it is read
     const auto next = std::span(other).first(made.size());
     const std::size_t more = changing_ ? catch_up(next, std::max(most, std::size_t{2})) : 0;
     const bool fades = changing_ && to_hear_ > played_; // `next` is the newest block
+    const bool sinks = loud_ || turns_ > 0;
+    std::array<float, block * voices * most_channels> each; // NOLINT: written before it is read
+    const std::array<glide, 2> parts{with_, with_boost_};   // of the switch, for `sink`
     double peak = 0;
     for (std::size_t i = 0; i < block; ++i) {
       const double part = with_.next(), changed = fades ? change_.next() : 0;
@@ -225,10 +252,19 @@ public:
         double is = static_cast<double>(made[i * channels_ + c]);
         if (fades)
           is += changed * (static_cast<double>(next[i * channels_ + c]) - is);
+        // The boost asks for room once it has settled, or as soon as it is heard.
+        const bool counts = boosts_ && (settles_ == 0 || boost_part > 0);
+        const double boost =
+            counts ? static_cast<double>(boosted[i * channels_ + c]) * boost_level : was;
         peak = std::max({peak, vtr::fmath::fabs(was), vtr::fmath::fabs(is)});
         double heard = was + part * (is - was);
-        if (boosts_) { // the parts are never more than 1 together: both glide in the same steps
-          const double boost = static_cast<double>(boosted[i * channels_ + c]) * boost_level;
+        if (sinks) {
+          float* const at = &each[(i * channels_ + c) * voices];
+          at[0] = kept;
+          at[1] = static_cast<float>(is);
+          at[2] = static_cast<float>(boost);
+        }
+        if (counts) { // the parts are never more than 1 together: both glide in the same steps
           peak = std::max(peak, vtr::fmath::fabs(boost));
           heard += boost_part * (boost - was);
         }
@@ -236,8 +272,10 @@ public:
       }
     }
     now.silent = peak < 1e-5; // 100 dB below full scale
-    now.fits = std::min(1.0, just_below_one / std::max(peak, 1e-9));
+    now.fits = fits(peak);
     wanted_ = std::min(wanted_, now.fits);
+    if (sinks)
+      now.fits = fits(sink(std::span(each).first(voices * made.size()), parts, now.sound));
     at_ = (at_ + 1) % (ahead_ + 1);
     ++played_;
     if (fades && !change_.moving()) {
@@ -255,6 +293,13 @@ public:
 
 private:
   static constexpr double just_below_one = 1 - 1e-6;
+  static double fits(double peak) noexcept {
+    return std::min(1.0, just_below_one / std::max(peak, 1e-9));
+  }
+  static constexpr unsigned voices = 3; // that sink as one
+  // Changes no bit.
+  static constexpr vtr::audio::headroom none{.begins = vtr::audio::decibels(0),
+                                             .a_second = vtr::audio::decibels(0)};
   // What the filters need to settle: then they are within a thousandth of ones that always ran.
   static constexpr double seconds_kept = 0.6;
   // How many blocks of the memory new filters hear while one is played. More would be there
@@ -274,6 +319,7 @@ private:
   };
   using plain_filters = vtr::audio::chain<8, vtr::contour::enhancer, vtr::audio::filter<>>;
   using setting = vtr::audio::chain<8, knobs>; // Contour with its knobs in one place
+  using sinking = vtr::audio::chain<8, vtr::audio::headroom>;
   static std::optional<setting> ready(double rate, unsigned channels, const knobs& how) noexcept {
     const auto made = vtr::audio::chain_for(source{{rate, channels}}, how);
     if (!made)
@@ -336,21 +382,23 @@ private:
   };
 
   live(double rate, unsigned channels, const setting& made, std::span<float> memory,
-       const plain_filters& boost, double boost_level) noexcept
+       const plain_filters& boost, double boost_level, const sinking& room) noexcept
       : heard_(made), coming_(made), memory_(memory.first(memory_for(rate, channels))), rate_(rate),
         channels_(channels), glide_(static_cast<unsigned>(rate * 0.02)),
         ahead_(std::clamp(static_cast<std::size_t>(rate * 0.01) / block + 1, std::size_t{2},
                           pieces_.size() - 1)),
-        rise_(vtr::audio::decibels(6 * block / rate).factor()), boost_(boost),
-        boost_level_(boost_level) {}
+        rise_(vtr::audio::decibels(6 * block / rate).factor()),
+        quick_(vtr::audio::decibels(40 * block / rate).factor()), boost_(boost),
+        boost_level_(boost_level), settles_(blocks_kept(rate)), room_(room) {}
 
   // The oldest block, turned from where the last one ended to where the next may begin.
   void give(std::span<const sound> channels) noexcept {
     const piece& old = pieces_[at_];
-    double next = wanted_;
+    const double to = loud_ ? 1 : wanted_, rise = loud_ || turns_ > 0 ? quick_ : rise_;
+    turns_ -= turns_ > 0 ? 1 : 0;
+    double next = to;
     if (!old.silent)
-      next = wanted_ < turn_ ? std::max(wanted_, turn_ / rise_)
-                             : std::min({wanted_, turn_ * rise_, old.fits});
+      next = to < turn_ ? std::max(to, turn_ / rise) : std::min({to, turn_ * rise, old.fits});
     for (std::size_t far = 1; far <= ahead_; ++far) { // in even steps to each one that is louder
       const double fits = pieces_[(at_ + far) % (ahead_ + 1)].fits;
       next = std::min(next, turn_ + (fits - turn_) / static_cast<double>(far));
@@ -362,6 +410,34 @@ private:
         channels[c][i] = static_cast<float>(by * static_cast<double>(old.sound[i * channels_ + c]));
     }
     turn_ = next;
+  }
+
+  // Never softer than the steady level, where that is known and less than 3 dB down.
+  void begin_loud() noexcept {
+    const vtr::audio::headroom usual;
+    const double needs = told_ ? -vtr::audio::decibels::of(*told_).value : usual.begins.value;
+    const vtr::audio::headroom loud{
+        .begins = vtr::audio::decibels(std::clamp(needs, 0.0, usual.begins.value))};
+    const bool taken = room_.set(loud_ ? loud : none).has_value();
+    VTR_ASSERT(taken);
+  }
+  // Takes the voices of a block, side by side in `each`, down as one, and mixes what is heard of
+  // them into `heard`. Returns its highest sample.
+  double sink(std::span<float> each, std::array<glide, 2> parts, std::span<float> heard) noexcept {
+    room_.process(each);
+    double peak = 0;
+    for (std::size_t i = 0; i < block; ++i) {
+      const double contour = parts[0].next(), boost = parts[1].next();
+      for (std::size_t c = 0; c < channels_; ++c) {
+        const float* const at = &each[(i * channels_ + c) * voices];
+        const auto was = static_cast<double>(at[0]);
+        const double sample = was + contour * (static_cast<double>(at[1]) - was) +
+                              boost * (static_cast<double>(at[2]) - was);
+        peak = std::max(peak, vtr::fmath::fabs(sample));
+        heard[i * channels_ + c] = static_cast<float>(sample);
+      }
+    }
+    return peak;
   }
 
   setting heard_;
@@ -379,7 +455,7 @@ private:
   unsigned glide_;     // frames of a change of the switch or the knobs
   std::size_t ahead_;
   glide with_{1}, change_{0};  // how much of Contour is heard, and of it how much of `coming_`
-  double rise_;                // the most that the turn grows by in a block
+  double rise_, quick_;        // the most that the turn grows by in a block: steady, and loud
   double turn_ = 1;            // of the last sample given
   double wanted_ = 1;          // where it goes
   std::optional<double> told_; // by `make_room`
@@ -387,5 +463,9 @@ private:
   bool boosts_ = false;        // it was chosen; from then on it runs, and has its part in the room
   glide with_boost_{0};        // how much of it is heard
   glide boost_level_;          // `ordinary::level`
+  std::size_t settles_;        // for so many blocks more, from when it first runs
+  bool loud_ = false;          // `level`
+  std::size_t turns_ = 0;      // for so many blocks more the level is on its way to the other one
+  sinking room_;               // of the loud one, for all three as one sound
 };
 } // namespace wav_app
