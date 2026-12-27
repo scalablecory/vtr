@@ -2189,8 +2189,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `drive_erase_test`, `drive_theirs_test`).
         - [ ] Data only between the places that are looked at is erased, and so is a system
               that is not in `foreign_marks.hpp` behind a volume that is still whole.
-        - [ ] The places of md, LVM, ZFS, btrfs, LUKS and Apple's marks are from their
-              documents: no image of the real tools was tried (they are not on the PC).
+        - [ ] The places of md, LVM, ZFS, btrfs, LUKS, GEOM, DRBD and Apple's marks are from
+              their documents and headers: no image of the real tools was tried (they are
+              not on the PC).
+        - [ ] A program that never erases grew by 864 bytes of code, 0.5 % (`drive_size_1`
+              against main at 6fa764adf): most of it tells a first copy of a table that
+              cannot be read from a damaged one, and notes the type of the partition.
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
             and just that goes (`examples/drive_erase.cpp`).
       - [x] A format that is cut at any byte of any write is known as begun, or the medium is
@@ -2244,7 +2248,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `kernel_guides_note_demo` holds three copies of a drive, a type of device each,
             and each had grown by about 15 KB (the search beside a damaged partition, the
             exchange of a card, the repairs). One copy only asks `holds()`.
-      - [ ] A program with two types of device has nearly all of a drive's code twice.
+      - [ ] A program with two types of device has nearly all of a drive's code twice:
+            342.0 KB of code where one type has 191.7 (a `fat::drive` that calls `append()`,
+            Clang 20 at `-O2`, a probe of 2026-12-26). The linker's `--icf=all` takes only 11
+            of it. One device type in front of both (a virtual call and a coroutine frame for
+            each request) makes it 196.0 KB, and costs a program that does not use it nothing.
+            Proposed for `block`, as a class that a program names itself. The probe's has
+            only reads, writes and flushes: what tells that a card was exchanged
+            (`find_medium`, `medium_sign`, the counts of media) has to go through it too, or
+            a drive would write to the wrong card. `kernel_guides_note_demo` would be its
+            first user.
       - [ ] One type for "the medium I knew", which the drive and both file systems keep
             each in its own way.
       - [x] No other loop on `done()` has the fault of `exec::run` (Clang's elided frame with

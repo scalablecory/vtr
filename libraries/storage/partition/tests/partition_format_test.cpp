@@ -133,8 +133,11 @@ TEST_CASE(
             // All that says which volume it is, and what the mark does not lie on.
             fine = fine && std::equal(block.begin(), block.begin() + 120, old.first.begin()) &&
                    std::equal(block.begin() + 512, block.end(), old.first.begin() + 512);
-            if (at_first == contents::table) // damaged, or one entry less: no volume is there
-              fine = fine && !pt::is_volume(now) && now != contents::nothing_known;
+            // Damaged, or one entry less: no volume is there, and the 55AAh is, without which
+            // nobody would know the table.
+            if (at_first == contents::table)
+              fine = fine && !pt::is_volume(now) && now != contents::nothing_known &&
+                     block[510] == std::byte{0x55} && block[511] == std::byte{0xaa};
             else
               fine = fine && now == at_first;
           }

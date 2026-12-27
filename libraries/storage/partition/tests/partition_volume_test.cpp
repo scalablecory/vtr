@@ -102,7 +102,8 @@ void put_exfat_region(sparse_disk& d, std::uint64_t begin, std::uint32_t sector,
       "EXFAT   ");
   store_le64(d.bytes(at + 72, 8).data(), length);
   store_le32(d.bytes(at + 80, 4).data(), fat);
-  if (fat >= 24 && (std::uint64_t{fat} + 1) * sector <= d.blocks * d.size)
+  // Also in the last sector of the second region, which the sum of the first says nothing of.
+  if (fat >= 23 && (std::uint64_t{fat} + 1) * sector <= d.blocks * d.size)
     put(d, std::uint64_t{fat} * sector, "\xf8\xff\xff\xff\xff\xff\xff\xff");
   d.bytes(at + 108, 1)[0] = static_cast<std::byte>(std::countr_zero(sector));
   for (std::uint64_t i = 120; i < 510; ++i)
