@@ -35,10 +35,12 @@ STEPS = {
     'studio': ('The theme studio', 'wasm',
                ('theme_studio_page_test', 'theme_studio_keys_test', 'theme_studio_steady_test')),
     'contour': ('The page of Contour, without a sound', 'wasm',
-                ('website_contour_looks_test', 'contour_page_test', 'contour_live_page_test')),
+                ('website_contour_looks_test', 'website_curves_test', 'contour_page_test',
+                 'contour_live_page_test')),
     'settings': ("A person's settings: no scripts, less motion, a wide screen", 'wasm',
                  ('website_bare_test', 'website_calm_test', 'theme_studio_screen_test')),
-    'sound': ('The page of Contour, played', 'wasm', ('website_contour_test',)),
+    'sound': ('The page of Contour, played', 'wasm',
+              ('website_contour_test', 'website_level_test')),
 }
 # No runner has passed these yet. There they say what fails and stop no publication.
 UNTRIED = ('contour', 'settings', 'sound')

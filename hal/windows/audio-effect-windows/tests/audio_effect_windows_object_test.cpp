@@ -173,11 +173,14 @@ struct fixture {
     device.store.store({{{id, key}, value}});
   }
   // As Windows does it after a change in the store.
-  void tell(const GUID& whose = id,
-            APO_NOTIFICATION_TYPE what = APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE) {
+  void
+  tell(const GUID& whose = id,
+       APO_NOTIFICATION_TYPE what = APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE,
+       AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE which = AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE_USER) {
     APO_NOTIFICATION told{};
     told.type = what;
     told.audioSystemEffectsPropertyChange.propertyStoreContext = whose;
+    told.audioSystemEffectsPropertyChange.propertyStoreType = which;
     face<IAudioProcessingObjectNotifications>()->HandleNotification(&told);
   }
   // What Windows shows: {in the list, state on, can be switched}.
@@ -659,6 +662,8 @@ TEST_CASE("object: what is stored holds from the first sample, and a change is h
   // Nobody has told it yet, and what it is told of others does not count.
   f.tell(GUID{});
   f.tell(id, APO_NOTIFICATION_TYPE_ENDPOINT_VOLUME);
+  f.tell(id, APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE,
+         AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE_VOLATILE); // where its own mark is
   f.face<IAudioProcessingObjectNotifications>()->HandleNotification(nullptr);
   CHECK(apart(settled(f, in), settled({.louder = -6, .thin = false}, 1, in)) < 1e-5F);
   f.tell();
@@ -741,7 +746,7 @@ TEST_CASE("object: it leaves a mark when sound begins to go through it, and only
 
 TEST_CASE("object: Windows' switch goes to the store, and on again is as strong as before") {
   fixture f;
-  f.device.store.changed = [&](const PROPERTYKEY&) { f.tell(); };
+  f.device.store.changed = [&](const PROPERTYKEY&, auto) { f.tell(); };
   f.store(fx::windows::strength_key, 0.5);
   REQUIRE(f.initialize() == S_OK);
   REQUIRE(f.lock() == S_OK);
@@ -1102,7 +1107,7 @@ TEST_CASE("object: a program that stores while Windows' switch does has the last
   fixture f;
   REQUIRE(f.initialize() == S_OK);
   bool once = false;
-  f.device.store.changed = [&](const PROPERTYKEY&) { // within the switch's own commit
+  f.device.store.changed = [&](const PROPERTYKEY&, auto) { // within the switch's own commit
     if (!std::exchange(once, true))
       f.store(fx::windows::on_key, true);
     f.tell();

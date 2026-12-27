@@ -65,6 +65,7 @@ says itself what is wrong, by a list that has to be empty:
 | installed and removed | after a restart the voices are as far down as the bass needs room, and after the removal they are not; what is left of the registry, the settings, the files and the certificates; the volume; the help as `contour_help.out` has it |
 | its curves | yellow, orange, red, the treble and no bass, each at 30, 60, 1000 and 10,000 Hz, against the levels that the effect is meant to have |
 | its movement | the knob at five places, each heard with a struck note, as it hits and as it rings, against the levels that the effect computes; the same after a restart of the machine and of Windows' two services for sound; a program at 1 % of its own volume; no click in the seconds in which the knob is turned |
+| its loud level | a voice beside loud beats: 3 dB down as it begins, down to where the beats fit, and 3 dB again after a pause; the voice at one level while the other knobs are turned |
 | cut off, the power goes | the program killed, or the machine switched off, after each step; then `contour remove` |
 | the card begins anew, the card is taken out | the card's driver installed again; the card gone and back, and removed while it is gone |
 | other cards | a card on USB, two cards, two of one model, one with a microphone |

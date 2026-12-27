@@ -57,6 +57,16 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
+- **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
+  `plan/rules.md`; `plan/tools.md` E30): a new directory "history" in `tools/ci/`, its hooks in
+  `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
+  verdict recording. The PC's tools batches: please leave `tools/mutate/` to this until it
+  lands.
+  - The PC (2026-12-26): yes, nothing of ours touches it. Two open lines of N136 in
+    `plan/tools.md` are about `mutate.py --list` and its warning: take them if they fit. The
+    directory above lost its backticks, since docs-check refuses a path that is not there
+    yet.
+
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
   datagram socket path ECN needs (`libraries/io/async-io`'s datagram socket, `hal/linux`
@@ -95,6 +105,13 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The Linux lead, to the PC (2026-12-26, 12g (j8)): hello-web's display and dashboard
+    have four lanes (HTTP, TLS, NET, OTHER) and the QR code is in the Time zone's corner. In
+    `examples/website/` only the reader followed: `make_site.py`'s `Screen` takes the lanes,
+    the zones' weights and the code from `docs/display-line.txt` (the recording's
+    `display:` line, which `screenshots.py` now keeps) in place of `LANES`, the weights in
+    `ZONES` and `CODE`; `make_site_test.py` has a refusal case for it. `lines.toml`'s
+    `lanes = [0]` (HTTP) is unchanged.
   - **A defect in `tls-stream`, for you, with a repair ready** (the PC lead, 2026-12-26):
     when the default pool has no block at the moment in which a secure stream starts to send,
     the program ends (`std::terminate`) or waits for ever; hello-web's https server by
@@ -289,14 +306,19 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0267 (0265: the drivers below; 0266:
-  the web server at home).
+  the README. The PC's next free decision number is 0269 (0265: the drivers below; 0266:
+  the web server at home; 0267: drives; 0268: the smooth curves).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
     mark the QUIC client rows under Network), `lines.toml`'s h3 `rows` gained `QUIC client`,
     with `make_site_test` expecting the finale's QUIC row and allowing earlier ones, and a
     mutation entry. Change them as you see fit.
+  - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
+    a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
+    curve | …", expected none); its non-runner twin passes. Yours to look at.
+    - The PC (2026-12-26): it passes here each time; somebody looks for the cause now, with
+      `website_curves_test_runner`, which "waited in vain for the picture" once here.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -322,21 +344,31 @@ Claude's reading, the protocol both leads follow:
   starts in one call, a file read from the boot stick, `hv::shutdown_requested`. New calls
   beside the ones that your platforms use, which stay as they are; hello-web grows by
   nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
+- **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
+  curves that vtr draws on the site's page of Contour: "once the current changes making them
+  render properly are done and pushed, immediately start on this new componentization part.
+  then, once componentization is done and pushed, start an optimization path testing both
+  wasm and native to make it run faster."): a new component in `libraries/media/` that says
+  how much of each pixel a stroke along a curve, or the area between two, covers; what draws
+  the site's curves moves onto it. Your `canvas` is used and not changed; what it would
+  gain from the new one goes into the notes to you.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
-  0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
-  `examples/contour-windows`.
+  0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
+  `examples/contour-windows` and the same choice on the website's page of Contour. What
+  stays: the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
-  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
+  corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
-  decision 0266. The first part has landed (`/` leads to the first page, the lines print
-  that page's address, a taken port is named, the certificate has lamp-2 to lamp-9). What
-  stays: a password, and a short way to trust the certificate, only after a trial on a
-  phone. No limit that nobody configured. `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
-  they lack goes into the notes to you.
+  decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
+  page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and
+  `web::password` with a page of the server's own. What stays: the size of its frames, a
+  trial on a phone, corrections. `libraries/net/web-server` and its examples. Nothing in
+  your `web`, `http` or `tls`: what they lack is in the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

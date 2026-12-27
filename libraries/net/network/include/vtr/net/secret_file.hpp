@@ -26,10 +26,10 @@ enum class secret_file_error : std::uint8_t {
 constexpr error_list<secret_file_error, 2> errors_of(secret_file_error) noexcept {
   using enum secret_file_error;
   return {"network",
-          {{cannot_read, "the file with the program's key is there, and cannot be read: it may be "
-                         "somebody else's, or no file"},
-           {cannot_write, "the file with the program's key cannot be written: its directory must "
-                          "exist, and allow this program to make files"}}};
+          {{cannot_read, "the file with the program's secret is there, and cannot be read: it may "
+                         "be somebody else's, or no file"},
+           {cannot_write, "the file with the program's secret cannot be written: its directory "
+                          "must exist, and allow this program to make files"}}};
 }
 constexpr errc to_errc(secret_file_error) noexcept { return errc::io_failure; }
 

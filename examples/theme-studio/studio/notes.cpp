@@ -293,7 +293,7 @@ sentence say(const way& out) noexcept {
   case way::kind::exact:
     return words.add("Use exactly my color");
   case way::kind::back:
-    return add_role(words.add("Take back the color of "), out.who);
+    return add_role(words.add("Use the theme's color for "), out.who);
   case way::kind::fewer:
     words.add("Use ").add_number(static_cast<std::uint64_t>(out.members));
     return words.add(" chart colors, which everyone can tell apart");

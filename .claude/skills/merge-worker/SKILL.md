@@ -29,7 +29,10 @@ instead of only at reviews.
 - **Show the owner early.** A guide's first program, a page or a picture goes to them as a
   rough version, before the work around it is finished. It blocks nothing. What nobody
   asked for by name goes to them as one sentence before it is built: what a person comes
-  to it for.
+  to it for. What somebody has to hear or see in order to choose is chosen from a rough
+  page before its code exists, sounds as well as looks, even when each way is cheap to
+  build. A design that remembers, asks or stores says in one line who wanted that; if
+  nobody did, the version without it comes beside it.
 - **A new function names the program that wants it.** The brief's first step is that
   program written with what is there, in another shape too and not only the same shape
   without the function. When a second design fails for the cause of the first, or a line
@@ -284,6 +287,9 @@ must preserve the production operation and completion rules it claims to model.
   how much hello_minimal may grow, or that the worker measures it before the rest and
   asks. A change on the boot path (providers, the page heap) asks for the cost "measured
   and explained", not "+0 or near it".
+- A brief that moves or resizes something on a display names the screen sizes it must
+  hold at (1280x800 on x86-64, 800x600 on qemu-aarch64's ramfb, the 640x400 minimum) and
+  lists every test that reads the pictures, the wasm `website_hello_test` among them.
 - For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
   the wire must not change for the observer; any per-write state behind a static knob
   (pay-for-use); and which libraries outside the batch's list it may change for it. A

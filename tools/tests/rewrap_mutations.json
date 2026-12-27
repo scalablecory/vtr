@@ -21,7 +21,7 @@
   "from": "        if not m and indent and not indented_ok(i):", "to": "        if False:",
   "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
  {"file": "tools/lint/rewrap.py", "why": "the next list item joins the paragraph",
-  "from": "                    or begins.match(stripped)):", "to": "                    or False):",
+  "from": "                    or begins.match(stripped) and not only_a_number(rows, j)):", "to": "                    or False):",
   "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
  {"file": "tools/lint/rewrap.py", "why": "a line of another indentation joins the paragraph",
   "from": "len(ntext) - len(stripped) != hang","to": "False",
@@ -172,5 +172,12 @@
   "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py -k Markdown"},
  {"file": "tools/lint/rewrap.py", "why": "lines that hang under the box are not the item's",
   "from": "rows[i + 1][1]):\n            hang = body", "to": "rows[i + 1][1]):\n            pass",
-  "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py -k Markdown"}
+  "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py -k Markdown"},
+ {"file": "tools/lint/rewrap.py", "why": "a wrapped number with a full stop begins an item", "from": " and not only_a_number(rows, j)):", "to": "):", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "the first item of a list is taken for prose", "from": "int(m.group(1)) == 1 or ", "to": "", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "a number after a colon is taken for prose", "from": " or rows[i - 1][1].rstrip().endswith(':'):", "to": ":", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "an item is taken for prose when only the one above it tells", "from": "for step in (-1, 1):", "to": "for step in (1,):", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "an item is taken for prose when only the one below it tells", "from": "for step in (-1, 1):", "to": "for step in (-1,):", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "a number behind a blank line is a neighbour", "from": "rows[k] is not None and rows[k][1].strip():", "to": "rows[k] is not None:", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "a number of another indentation is a neighbour", "from": "number = re.compile(r' {%d}(\\d+)[.)] ' % indent)", "to": "number = re.compile(r' *(\\d+)[.)] ')", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"}
 ]

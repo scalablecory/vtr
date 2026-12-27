@@ -12,6 +12,8 @@
 #include <vtr/allocators/testing/refusing_pages.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/found_as.hpp>
+#include <vtr/web/password.hpp>
+#include <vtr/web/testing/caller.hpp>
 
 using namespace lamp_house;
 using refused_frames::refuse_nth;
@@ -65,9 +67,11 @@ struct no_pages {
 
 // Asks once while memory is short, and once more when it is not. The client may get the whole
 // answer, a 503, a 500 when it was the handler that got no memory, or a connection that is
-// closed before an answer. Never silence.
+// closed before an answer. Never silence. `whole` is the start of the whole answer, and `then`
+// what is asked once more.
 template <class Shortage>
-task<void> ask(made_up_network& net, std::string request, Shortage& shortage, seen& all) {
+task<void> ask(made_up_network& net, std::string request, Shortage& shortage, seen& all,
+               std::string_view whole = "HTTP/1.1 200", std::string then = get("/porch")) {
   {
     caller one(net);
     std::string got;
@@ -85,7 +89,7 @@ task<void> ask(made_up_network& net, std::string request, Shortage& shortage, se
         ++all.refused;
       else if (status == "HTTP/1.1 500")
         ++all.failed;
-      else if (status == "HTTP/1.1 200")
+      else if (status == whole)
         ++all.answered;
       else {
         ++all.closed;
@@ -99,7 +103,7 @@ task<void> ask(made_up_network& net, std::string request, Shortage& shortage, se
     }
     shortage.end();
   }
-  const std::string after = co_await answer_to(net, get("/porch"));
+  const std::string after = co_await answer_to(net, std::move(then));
   CHECK(has(after, "\r\n\r\noff"));
 }
 
@@ -215,6 +219,43 @@ TEST_CASE("web server: without a page for its keys a secure connection is closed
   short_scene<no_pages> at(get("/porch"), all);
   play<noting_api>(at, ask_in_secret<no_pages>, kept);
   CHECK_EQ(all.answered, 0);
+}
+
+// What the server says to who has not signed in, and to who does, while memory is short.
+task<void> knocks(short_scene<refused_block>& on) {
+  (void)co_await on.sleep(1_ms);
+  const std::string right = web::testing::detail::basic_field("k7qm-x3fd-9tzp");
+  co_await ask(on.net, on.request, on.shortage, *on.all,
+               on.request.starts_with("GET") ? "HTTP/1.1 403" : "HTTP/1.1 303",
+               "GET /porch HTTP/1.1\r\nHost: localhost\r\nAuthorization: " + right + "\r\n\r\n");
+  on.stop();
+}
+
+TEST_CASE("web server: with a password, a stranger who gets no memory is told at once too") {
+  const std::string form = "password=k7qm-x3fd-9tzp";
+  for (const std::string& request :
+       {get("/porch"), "POST /?vtr-password-form-8d2f41c6 HTTP/1.1\r\nHost: localhost\r\n"
+                       "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+                           std::to_string(form.size()) + "\r\n\r\n" + form})
+    for (const std::size_t count : {std::size_t{1}, std::size_t{refuse_nth::every_later}}) {
+      seen all;
+      bool more = true;
+      for (std::size_t n = 1; more; ++n) {
+        REQUIRE(n < too_many_steps);
+        short_scene<refused_block> at(request, all, n, count);
+        const std::string_view file = "k7qm-x3fd-9tzp\n";
+        const auto bytes = std::as_bytes(std::span(file));
+        at.net.files()["house.password"].bytes.assign(bytes.begin(), bytes.end());
+        play<noting_api>(at, knocks, web::password{.kept = web::kept_in("house.password")});
+        more = at.shortage.reached;
+      }
+      CHECK(all.answered >= 1);
+      CHECK(all.closed >= 1);
+      if (count == 1) { // one block of what answers a stranger, and the server's others are there
+        CHECK(all.failed >= 1);
+        CHECK(all.refused >= 1);
+      }
+    }
 }
 
 // The machine comes to its network while memory is short, for ten seconds.

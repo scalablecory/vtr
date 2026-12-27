@@ -205,6 +205,7 @@ record needs only its file; the record holds the full status.
 | [0261](0261-each-layer-knows-its-user.md) | Each layer knows its user, and a finished one stands on top | proposed |
 | [0262](0262-one-drive-for-any-card.md) | One drive for any card, and what a program does with it | auto-accepted |
 | [0263](0263-contours-bass-knob-moves-by-itself.md) | Contour's bass knob moves by itself with each blow | auto-accepted |
+| [0264](0264-headroom-is-a-stage-of-its-own.md) | Headroom is a stage of its own, behind any effect that boosts | auto-accepted |
 | [0266](0266-a-web-server-for-a-device-at-home.md) | A web server for a device at home | proposed |
 | [0267](0267-what-a-drive-may-erase.md) | What a drive may erase without a question | proposed |
 

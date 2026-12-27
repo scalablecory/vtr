@@ -132,7 +132,7 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
   if (number !== song) return context.close();
   const node = new AudioWorkletNode(context, "contour", {
     channelCount: channels, channelCountMode: "explicit", outputChannelCount: [channels],
-    processorOptions: { bytes, voice: voice(), ...turned() },
+    processorOptions: { bytes, voice: voice(), level: kind(), ...turned() },
   });
   const volume = new GainNode(context, { gain: loudness() });
   context.createMediaElementSource(audio).connect(node).connect(volume).connect(context.destination);
@@ -189,7 +189,8 @@ function playing() {
   clearTimeout(rest);
   if (isPlaying()) return;
   chart.move(0);
-  if (sound) rest = setTimeout(() => sound?.context.suspend(), 500);
+  // After two seconds of a pause the loud level begins anew (contour/player.js), which it does awake.
+  if (sound) rest = setTimeout(() => sound?.context.suspend(), 2500);
 }
 // What is heard, as player.js names it.
 const voice = () => document.querySelector('input[name="voice"]:checked').value;
@@ -204,6 +205,8 @@ function speak() {
   $("save").disabled = now === "original" || !form;
   $("saved").textContent = "";
 }
+// How it gets its room, as player.js names it: "steady", which `level` is for, or "loud".
+const kind = () => document.querySelector('input[name="level"]:checked').value;
 function place() {
   if (!sound || !Number.isFinite(sound.audio.duration)) return;
   const { currentTime, duration } = sound.audio, slider = $("place");
@@ -306,7 +309,7 @@ function finish(made, name) {
   const link = Object.assign(document.createElement("a"), { href: result, download: name, textContent: name });
   const [unit, one] = made.result.size < 1e6 ? ["KB", 1e3] : ["MB", 1e6];
   $("saved").replaceChildren("Saved as ", link, `, ${(made.result.size / one).toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}, ${form.bits} bits`
-    + (made.turned < 0 ? `, as loud as you hear it here: ${(-made.turned).toFixed(1)} dB below the file.` : "."));
+    + (made.turned < 0 ? `, ${kind() === "loud" ? "at the steady level" : "as loud as you hear it here"}: ${(-made.turned).toFixed(1)} dB below the file.` : "."));
   link.click();
 }
 
@@ -367,6 +370,10 @@ $("play").addEventListener("click", () => {
   else sound.audio.pause();
 });
 $("switch").addEventListener("change", speak);
+$("level").addEventListener("change", () => {
+  sound?.node.port.postMessage({ level: kind() });
+  $("saved").textContent = "";
+});
 $("place").addEventListener("input", () => {
   if (!sound) return;
   sound.audio.currentTime = Number($("place").value);

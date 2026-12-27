@@ -695,6 +695,11 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C25.** `check.py gate` keeps a `deps` pass by tree hash, so a second gate call on
+  the same tree reuses it, and prices a step from a warm tree's time when its outputs are
+  built. Splitting a refused `gate hello-web` by preset ran `deps` four times on one tree,
+  about 17 minutes. (12g j8, 2026-12-26.)
+
 - [ ] **C24.** `check.py gate`'s estimate prices a step with no time in this worktree from
   another worktree's time for the same step (the freestanding probes and a sanitizer build
   are the same work everywhere), and the deps step from the last `ci.sh deps` when a commit
@@ -1156,6 +1161,12 @@ Done:
   h2 fixes, 2026-12-25.)
 
 ## E. ci.sh, tiers and the deps stage
+
+- [ ] **E30.** Tests chosen by their history (the owner, 2026-12-26; their words in
+  `plan/rules.md`, "Tests chosen by their history"): a record of every ctest and mutation
+  run, statistics over it, and `ci.sh sample 5m`, a budgeted run of what the history says
+  is most worth running, mutation entries included. Linux lead, building it in
+  `tools/ci/` and `tools/mutate/`.
 
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
@@ -2502,6 +2513,12 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K19.** `tools/display_layout.py WxH --lanes N [--code]`: the zones' rows, the
+  waterfall's height and the code's corner from `detail::place_zones`'s numbers, so a brief
+  that moves something on the display is checked against each screen size in seconds. The
+  QR code's fit on 800x600 was found by hand. And `run_page.py`'s diff prints a changed
+  line whole: its 200-character cut hid the expected text. (12g j8, 2026-12-26.)
+
 - [ ] **K14.** `tools/screenshots/frames.py GIF [--max live|bars]`: each frame's live
   lines, each lane's bars per sub-row and its "+N", or the best frame, through
   `screen_text`; a flat trial retake was committed before anyone counted its bars. (12g
@@ -2842,7 +2859,10 @@ Done:
   2026-12-26.)
   - [ ] `mutate.py --list` names the reason for which each entry was selected (its own
     lines, its function, its file, a build input), and `--reason entry,function` selects by
-    it: the rule "those whose code or killing test changed" has no command today.
+    it: the rule "those whose code or killing test changed" has no command today. Asked for
+    again by the self-review of Contour's loud level.
+  - [ ] `campaign.py` answers "too few inputs" as its result, not "clean", after a run that
+    tried 77. (The same.)
   - [ ] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
     existing program of that preset is: on windows-clang a probe of
     `vtr/net/system_network.hpp` finds Linux's header first.
@@ -2851,6 +2871,17 @@ Done:
   - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
     `else`, in front of another await: both are in the program, and Clang keeps a frame for
     each.
+  - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
+    reads. (Self-review of tools batch 18, 2026-12-26.)
+  - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
+    while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
+    and keep the pass when the merge base is the same. (The same.)
+  - [ ] `tools/browser/look.py` takes each picture in both letters, Windows' and those of
+    GitHub's runner: words cut off in the wider ones were found only after the mutations.
+    (Self-review of the theme studio's rough spots, 2026-12-26.)
+  - [ ] The gate's estimate counts the processors that it may use (`taskset`,
+    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s. Near the limit it names the
+    component that weighs most and can go first. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
@@ -2919,7 +2950,9 @@ Done:
   batch needs (installed and removed, the card taken out, one place of the movement). And
   a program in the tree that plays a WAV file through `contour_effect` and prints the
   levels that `installer.py` expects, which a scratch program computed. (Self-review of
-  Contour's movement for Windows, 2026-12-26.)
+  Contour's movement for Windows, 2026-12-26.) That program has its third user now; and
+  `winvm.py lend`, with a section in its README for another worker's trial. (Self-review of
+  Contour's loud level, 2026-12-26.)
 - [x] **N121.** `tools/repeat.py TEST_FILE [N]`: one test file eight at a time for N rounds,
   each kind of failure once with its count: how a test that fails 4 times of 200 is found
   and proven repaired. `tools/repeat.py N -- COMMAND` too, with the spread of the times and
@@ -3361,6 +3394,10 @@ For the lead: these are not tool changes, so the Windows PC's tool batches leave
 Each keeps its source; a rule, skill or agent file is the lead's to edit.
 
 Rules, skills, agent files and briefs:
+
+- [ ] For the owner (hooks are theirs): `commit_checks.py` refuses a merge commit as well
+  as `git add` and plain commits while a mutant is staged; a worker's merge during a
+  `mutate.py` run went through. (12g j8, 2026-12-26.)
 
 - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan file
   (four 13h A2 merges conflicted at one line). (The workers' self-reviews, 2026-12-13.)

@@ -275,7 +275,7 @@ private:
       return refuse("This is a style sheet. The studio reads the C++ that it wrote.");
     (void)eat("inline");
     if (!eat("constexpr"))
-      return refuse("The studio writes no ", now_.text, ".");
+      return refuse("The studio's C++ has no ", now_.text, " here.");
     if (eat("auto"))
       return recipe();
     if (!need("theme", "::"))

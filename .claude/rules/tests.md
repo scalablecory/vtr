@@ -69,6 +69,9 @@ to 4). This file is how tests are written here.
   recovers by itself is checked at every step, not only at the end.
 - A test of a sum gives each term a value that changes the answer. A bit-for-bit test of an
   audio chain uses a sound that keeps every limiter and compressor at rest, or says why not.
+  A test of what a sound needs lets it come slowly, or says that its first jolt is what
+  counts. What a listener can choose while something plays is chosen in the middle of it
+  too, not only before it begins.
 - A deadline is tested by asking for it, not only by what wakes up. A test that something
   ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
@@ -314,6 +317,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
 - Another program's output is compared only for what that program promises: a list without a
   promised order is sorted first. A bad input differs from the good one in something that
   the answer shows, or a wrong answer passes for the right one.
+- A stand-in that waits, in a test of a tool, ends before `mutate.py` gives up (20 s), and
+  an entry names the one test that kills it when others in its file wait.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output
@@ -396,7 +401,9 @@ run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target'
 checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
 of the same component includes and unit-tests (`json_fuzz_check_test`); other components
 never include it. A check of an answer gives it room for the longest input, or names the
-answer given when it does not fit.
+answer given when it does not fit. A target bounds the work of one input when it is
+written, in samples or steps, so that a minute tries thousands. A check with a state of its
+own (a last level) says what it still knows after a change that it cannot see.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan sees only
@@ -421,6 +428,10 @@ a count says why in its message.
 A benchmark of a state machine asserts the state that its name says ("locked", "steady").
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
+
+A page test reads what a timer draws only after waiting for that drawing (the row it
+checks), not for an earlier event of the same update: on a loaded machine the earlier
+event comes first.
 
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
 its margin there, so what loads "when near" gets `root: document` and a test at the margin's

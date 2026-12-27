@@ -166,8 +166,8 @@ Claude's reading:
       stand-in"; Contour's "as strong at 60 Hz" does not say as what. The first page's
       curve has thin lines that its legend does not name. On a telephone Contour's "29 Hz"
       covers the red dot, and its table of numbers is cut without a sign that it scrolls.
-    - [ ] The same for the theme studio's controls: with its new look (another worker,
-      from 2026-12-26).
+    - [x] The same for the theme studio's controls, a wrong color code and the dashboard
+      included (`theme_studio_steady_test`, with `pushes`; 2026-12-26).
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.
@@ -478,5 +478,59 @@ Claude's reading:
     can. The lowest that can is not known.
   - [ ] The README's installing of tools, QEMU's build among them, was not tried on a
     machine that has none of them.
+
+- [x] The curves in Contour's pictures are smooth. The owner (2026-12-26): "the Contour
+  live charts showing the curves are anti-aliased, and i am curious if they are blending
+  the AA using linear light because it looks somewhat rough", and then: "simply the curved
+  lines are what i'm looking at currently. see if you can have them blend AA properly."
+  The browser mixes the numbers of the colors, not light: a pixel half covered by black on
+  white is 127 to 129, where light gives 188. With a graphics card (Edge, D3D11) the edge
+  of a line has 5 grays, and its middle wanders by up to 0.28 of a pixel. Now vtr draws
+  them (`examples/website/ink/`): 213 to 215 grays, 0.005 of a pixel, 187 to 188. The
+  curve goes through the computed values unrounded, as smooth pieces, in the SVG too. The
+  owner, on seeing it (2026-12-26): "the new curve rendering looks fantastic".
+  - Claude's reading: only what an edge covers in part is mixed as light. Inside, the
+    translucent shapes keep the browser's color, or the area would be brighter in the dark
+    and pink in the light, and another than its name in the legend. The lines have the
+    widths that they had; on light they look a little thinner, on dark a little heavier.
+  - It costs more than the SVG did: `examples/website/README.md` has the sizes, and a
+    frame of the moving curve took 1.4, 1.8 and 2.2 ms at scales of 1, 1.5 and 2, where it
+    was 0.9 (headless, with the card, the machine not quiet).
+  - [ ] The drawing belongs into a library: coverage of a stroke and of an area, as a part
+    of `canvas`, whose `stroke` goes by distance, segment by segment. `canvas` does not
+    build for 32-bit WebAssembly (`log`'s memory needs 64-bit pointers), so the site takes
+    its `light.hpp` alone.
+  - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
+    printer.
+
+- [x] Contour's page can play at a loud level, beside the steady one, which stays the
+  first. The owner (2026-12-26): "Contour should have Z as a mode optionally. this seems
+  like something handled via another library though - Contour flows floating point into
+  that, and that thing applies the -3dB + smooth reduction if more is needed. no need to
+  "remember"." It is `audio::headroom` (decision 0264), under the words of
+  `contour-windows`, steady and loud. The rest is Claude's reading:
+  - One `headroom` hears Off, Simple boost and Contour as one sound, so they sink
+    together. At `orange` "Coven Of Witches" is 3.0 dB down for its first five seconds,
+    8.7 after 12 and 10.3 from 20 on, and "Represent the Game" 3.4 after one, 7.4 after 5
+    and 10.5 after 20: with each position of the switch, within 0.2 dB, but where a
+    limiter presses the peaks in the first seconds. With one for each, Off would stay 3 dB
+    down and be 7 dB louder than Contour, and the louder one sounds better.
+  - The limiter works on what is heard alone. So Off is as it would sound by itself, and
+    Contour is pressed until there is room: from second 1 to 15 it is over 1 dB below its
+    level for 13.7 and 15.9 % of the time in the two songs, by 6.8 and 5.3 dB at most. The
+    page says it.
+  - A jump in the song keeps the level, so that a passage played again is as loud as
+    before; a pause of over two seconds and another song begin anew. The edge of a jump or
+    a short pause is a peak, too, and can take the level down a little for good: with loud
+    steady tones by up to 1.8 dB. For a song that needs
+    less than 3 dB of room, loud is as steady, never softer.
+  - A saved file has the steady level, and the page says so: the way down depends on the
+    knobs, jumps and pauses while it played. The other way is a file that sinks from its
+    first second on, as a song does that is played through.
+  - An audio block of the player costs 5 % more at the steady level than before, and 2.6
+    times as much at the loud one: 3.5 and 8.6 µs of the 2,667 that it lasts (natively,
+    two channels, 48 kHz, the machine not quiet). The module grew from 49 to 55 KB.
+  - [ ] Nobody has listened to it on the page.
+  - [ ] Tried in Edge alone, not in another browser or on a phone.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

@@ -49,16 +49,17 @@ async function play(rate, count, now, height, before) {
 }
 
 await part("the same samples", async () => {
-  for (const [rate, count, bass, treble, movement, height, voice] of [
+  for (const [rate, count, bass, treble, movement, height, voice, level] of [
     [44100, 2, 0.8, 0, 0, 0.25, "contour"], [96000, 1, 0.35, 1, 0, 0.5, "contour"],
     [48000, 2, 1, 0.4, 0, 1.36, "contour"], [48000, 2, 0.8, 0.5, 0, 0.25, "boost"],
     [48000, 2, 0.8, 0.5, 0, 0.25, "original"], [44100, 2, 0.8, 0, 1, 0.1, "contour"],
-    [192000, 1, 0.6, 0.2, -0.5, 0.5, "contour"],
+    [192000, 1, 0.6, 0.2, -0.5, 0.5, "contour"], [44100, 2, 0.8, 0, 1, 0.5, "contour", "loud"],
+    [48000, 1, 1, 0.4, 0, 0.5, "original", "loud"],
   ]) {
-    const { heard, said } = await play(rate, count, { bass, treble, movement, voice }, height);
+    const { heard, said } = await play(rate, count, { bass, treble, movement, voice, level }, height);
     const all = Object.assign({ room: 0, place: bass }, ...said); // it says only what has changed
     const places = said.filter(({ place }) => place).map(({ place }) => place);
-    lines.push(`${voice}, ${rate} Hz, channels ${count}, bass ${bass}, treble ${treble}, movement ${movement}, height ${height}: `
+    lines.push(`${voice}, ${rate} Hz, channels ${count}, bass ${bass}, treble ${treble}, movement ${movement}, height ${height}${level ? `, ${level}` : ""}: `
       + `room ${all.room.toFixed(1)}${all.failed ?? ""}, the bass knob told ${places.length > 5 ? "often" : places.length}, `
       + `up to ${Math.max(bass, ...places).toFixed(2)}, last ${all.place.toFixed(2)}, samples ${crc(heard)}`);
   }

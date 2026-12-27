@@ -51,7 +51,8 @@
 // kept waiting for memory, and the next request is served if there is some again.
 //
 // Over https: the option web::https, in a header of its own (vtr/web/https.hpp). A name for the
-// others at home, http://lamp.local: web::found_as, likewise (vtr/web/found_as.hpp).
+// others at home, http://lamp.local: web::found_as, likewise (vtr/web/found_as.hpp). A password
+// for everybody: web::password (vtr/web/password.hpp).
 //
 // The next step down: http::serve (vtr/http/server.hpp) with a web::router, where the listener,
 // the buffers and the limits are the program's.
@@ -145,6 +146,8 @@ inline constexpr bool is_used = binds_state<Api, State> || date_source<State> ||
                                 error_handler<State> || std::same_as<State, cause_source>;
 template <class Option>
 concept secures = requires { typename Option::secured_by; };
+template <class Option>
+concept guards = requires { typename Option::guarded_by; };
 // Which option it is, whatever is in it: two of one kind are one too many.
 template <class T>
 struct option_kind {
@@ -161,6 +164,10 @@ struct option_kind<tells<T>> {
 template <secures T>
 struct option_kind<T> {
   using type = not_secured;
+};
+template <guards T>
+struct option_kind<T> {
+  using type = not_guarded;
 };
 template <class One, class... Arg>
 inline constexpr unsigned times_there =
@@ -230,6 +237,38 @@ const auto& named_with(const std::tuple<Option...>& options) noexcept {
     return std::get<at>(options);
 }
 
+// The same of the password (web::password). By value: without one nothing is handed on.
+template <class Option>
+struct guarding {
+  using guarded_by = typename Option::guarded_by;
+  const decltype(Option::kept)& kept;
+};
+template <class... Option>
+auto guarded_with(const std::tuple<Option...>& options) noexcept {
+  constexpr std::size_t at = [] {
+    std::size_t index = 0;
+    (void)((guards<Option> ? false : (++index, true)) && ...);
+    return index;
+  }();
+  if constexpr (at == sizeof...(Option))
+    return not_guarded{};
+  else
+    return guarding<std::tuple_element_t<at, std::tuple<Option...>>>{std::get<at>(options).kept};
+}
+// Whether the options have a password that others on the network could read on its way, and do
+// not say that this is good enough.
+template <class Network, class... Arg>
+consteval bool password_in_the_open() noexcept {
+  const auto unsaid = []<class T>() {
+    if constexpr (guards<T>)
+      return !T::in_the_open;
+    else
+      return false;
+  };
+  const bool everybody = !has_loopback<Network>() || (std::same_as<Arg, from_everywhere> || ...);
+  return everybody && !(secures<Arg> || ...) && (unsaid.template operator()<Arg>() || ...);
+}
+
 template <class Api, net::network Network, class... State, class... Option>
 task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
                                std::tuple<Option...> options) {
@@ -258,9 +297,10 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
     check_names(names); // a certificate's names have more rules
   const auto& name = named_with(options);
   using name_type = typename std::remove_cvref_t<decltype(name)>::template name_on<Network>;
+  using guard_type = typename decltype(guarded_with(options))::guarded_by;
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type,
-         name_type>
-      it(net, app, told_by<Option...>::make(options), security, name,
+         name_type, guard_type>
+      it(net, app, told_by<Option...>::make(options), security, name, guarded_with(options),
          option_of<port>(options).number, opened_at<Api>(), everybody, option_of<limits>(options),
          option_of<times>(options), arenas);
   if constexpr (names.size() != 0) {
@@ -313,6 +353,10 @@ task<void> serve(Network& net, Args&&... args) {
                     !detail::has_loopback<Network>(),
                 "web::serve: web::found_as gives others a name for a server that refuses them; "
                 "let them in with web::from_everywhere{}, or leave the name out");
+  static_assert(!detail::password_in_the_open<Network, std::remove_cvref_t<Args>...>(),
+                "web::password: over http others on the network can read the password on its way. "
+                "Add web::https{}, or write web::password_over_http in its place if that is good "
+                "enough here");
   auto state = std::tuple_cat(detail::as_state<Args>(args)...);
   return detail::serve_until_stopped<Api>(
       net, state, std::tuple_cat(detail::as_option<Args>(std::forward<Args>(args))...));

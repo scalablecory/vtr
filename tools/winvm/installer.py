@@ -137,6 +137,11 @@ MOVED = {
     'rings': ('movement 1 (deeper as it rings)', 5.89, 4.18, 18.5)}
 
 
+# How much softer the voice of evening.wav is with bass 0.8 at a loud level: as it begins, when the
+# beats have had their room, and after the pause. Computed as those of MOVED.
+LOUD = (3.0, 8.7, 3.0)
+
+
 def whole(its):
     """Installed, heard after a restart, and removed: what the comparison with the machine before
     leaves."""
@@ -264,6 +269,51 @@ def movement(its):
     return {'wrong': wrong + refused(out) + left(remains(out)[0]), **found,
             'a program turned down low': low,
             'clicks and gaps': {'without Contour': before, 'while it was turned': after}}
+
+
+def loudness(its):
+    """The loud level: a voice before loud beats, when they have had their room, and after a pause,
+    against LOUD; and while other knobs are turned, and the level itself. How Windows' limiter
+    takes the first beats is in the recording."""
+    its.vm.restore('base')
+    wrong = refused(its.start('level-install', contour(INSTALL)))
+
+    def heard(name, *before):
+        """The voice each half second, as decibels under the one that was played."""
+        out = its.start(f'level-{name}', *before, play('evening'))
+        wrong.extend(refused(out))
+        return out, [db and round(experiment.TONES['soft'][1] - db, 1) for db in sound.course(
+            out.parent / 'sound.wav', SOFT, every=0.5)]
+    out, course = heard('loud', contour('bass 0.8', 'level loud', STATUS))
+    if 'level loud: ' not in answers(out)[-1][2]:
+        wrong.append(f'status says {answers(out)[-1][2]}')
+    found = parts_of(course)
+    if found is None or max(abs(one - want) for one, want in zip(found, LOUD)) > 0.4:
+        wrong.append(f'the voice is {found} dB down, not {LOUD}')
+    out = its.start('level-turned', step('while_it_plays', tone='soft.wav', commands=[
+        'bass 1', 'movement hits', 'bass 0.3', 'movement still', 'bass 0.6', 'level steady',
+        'level loud']))
+    turned = levels_of(sound.course(out.parent / 'sound.wav', SOFT))
+    wrong += refused(out)
+    if turned != [-15, -21, -15]:
+        wrong.append(f'heard while it was turned: {turned}')
+    out = its.start('level-remove', contour(REMOVE), REMAINS)
+    return {'wrong': wrong + refused(out) + left(remains(out)[0]), 'the voice': found,
+            'each half second': course, 'while it was turned': turned}
+
+
+def parts_of(course):
+    """Of a course with a pause in it: the level as it begins, before the pause and behind it, each
+    a second away from an edge, or None if these are not there. What Windows plays before it is
+    another part."""
+    parts = [[]]
+    for db in course:
+        if db is not None:
+            parts[-1].append(db)
+        elif parts[-1]:
+            parts.append([])
+    *_, song, again = [[], [], *(part for part in parts if len(part) > 5)]
+    return (song[2], song[-3], again[2]) if song else None
 
 
 def cut_off(its):
@@ -562,6 +612,7 @@ PARTS = {
     'contour.exe: installed and removed': whole,
     'contour.exe: its curves': curves,
     'contour.exe: its movement': movement,
+    'contour.exe: its loud level': loudness,
     'contour.exe: cut off': cut_off,
     'contour.exe: the power goes': power,
     'contour.exe: the card begins anew': card_again,

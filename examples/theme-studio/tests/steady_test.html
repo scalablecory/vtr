@@ -45,6 +45,12 @@ const press = (what) => () => find(what).click();
 const colored = "#told, .below, .chips, .field, #hex, .ends, .partners, #output, #notes, .mark";
 const acts = [
   ...["#hue", "#lightness", "#strength"].flatMap((what) => [0, 100].map((at) => [`${what} at ${at}`, colored, put(what, at)])),
+  ["a gray typed", colored, put("#hex", "#808080")],
+  ["what is no color", colored, () => {
+    find("#hex").focus({ preventScroll: true });
+    find("#hex").value = "purpel, or what else a person may type here";
+    find("#hex").dispatchEvent(new page.Event("input", { bubbles: true }));
+  }],
   ["a color typed", colored, put("#hex", "#6d5dfc")],
   ...["harmony", "contrast"].flatMap((what) => all(`#${what} input`).reverse().map((each) => [`${what} ${each.value}`, colored, () => each.click()])),
   ["Undo", colored, press("#undo")], ["Redo", colored, press("#redo")],
@@ -52,6 +58,9 @@ const acts = [
   ...["0", "1", "auto"].map((which) => [`the page's look ${which}`, "#page-look", put("#page-look", which)]),
   ...["reading", "chart"].map((which) => [`the view ${which}`, colored, press(`#tab-${which}`)]),
   ...[2, 8, 5].map((count) => [`${count} colors in the chart`, `${colored}, .legend`, put("#members", count)]),
+  ["the view dashboard", colored, press("#tab-dashboard")],
+  // A lane more pushes the lines under it, and nothing beside the card.
+  ...[2, 8, 5].map((count) => [`${count} colors in the dashboard`, `${colored}, .lanes *, .events, .events *, .legend`, put("#members", count)]),
   ["the view form", colored, press("#tab-form")],
   ...[3, 1, 0].map((which) => [`seen by ${which}`, `${colored}, .head small`, put("#eyes", which)]),
   ["the tab CSS", "#told, #output, .pin", press("#tab-css")], ["the tab C++", "#told, #output, .pin", press("#tab-cpp")],
@@ -109,6 +118,35 @@ say("beyond the window, or cut off", list(beyond));
 say("below the first window", list(below));
 say("the field is not the largest, or a fourth column", list(small));
 
+// The dashboard at every width, with the most lanes: the choice of views is one row, no line is on
+// two rows, cut off or on another one, and at least three are there.
+const askew = [];
+put("#members", 8)();
+press("#tab-dashboard")();
+for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [720, 1300], [800, 1300], [1080, 800], [1081, 800], [1280, 800], [1639, 900],
+  [1640, 950], [1920, 950], [2560, 1300], [3840, 2000]]) {
+  const at = await size(wide, high);
+  const rows = new Set(all("#views button").map((each) => Math.round(each.getBoundingClientRect().top)));
+  if (rows.size !== 1 || all("#views button").some((each) => each.offsetHeight > 45)) askew.push(`${at} the views are not one row`);
+  for (const board of all(".board")) {
+    const events = [...board.querySelectorAll(".event")].filter((each) => !each.hidden), end = board.getBoundingClientRect().bottom;
+    if (events.length < 3) askew.push(`${at} ${events.length} lines`);
+    const boxes = [...board.querySelectorAll(".lane"), ...events].map((each) => each.getBoundingClientRect());
+    const meet = (a, b) => a.bottom > b.top + 0.5 && b.bottom > a.top + 0.5 && a.right > b.left + 0.5 && b.right > a.left + 0.5;
+    if (boxes.some((each, i) => each.bottom > end || boxes.slice(i + 1).some((other) => meet(each, other)))) askew.push(`${at} a line on another`);
+    for (const each of [...board.querySelectorAll(".lane > span, .event > span")].filter(isSeen)) {
+      const words = page.document.createRange();
+      words.selectNodeContents(each);
+      if (words.getBoundingClientRect().height > 30) askew.push(`${at} ${nameOf(each)} on two rows`);
+      if (each.scrollWidth > each.clientWidth + 1) askew.push(`${at} ${nameOf(each)} is cut off`);
+    }
+  }
+}
+say("the dashboard askew", list([...new Set(askew)]));
+press("#tab-form")();
+put("#members", 5)();
+await drawn();
+
 // The title and the edges of the work are one line at every width beside each other.
 const edges = [];
 for (const [wide, high] of [[1280, 800], [1759, 1000], [1760, 950], [1920, 950], [2560, 1300], [3840, 2000]]) {
@@ -138,8 +176,12 @@ const under = (each) => {
   }
   return "rgb(255, 255, 255)";
 };
-const faint = [];
-let read = 0;
+const contrastOf = (color, behind) => {
+  const [one, other] = [light(color), light(behind)];
+  return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+};
+const faint = [], faintInBoard = [];
+let read = 0, readInBoard = 0;
 for (const seed of ["ff4f00", "e8d9c0", "808080", "1c8f4d", "ffff00", "000000", "ffffff", "0000ff"])
   for (const look of ["0", "1"]) {
     await go(`#seed=${seed}`);
@@ -149,12 +191,29 @@ for (const seed of ["ff4f00", "e8d9c0", "808080", "1c8f4d", "ffff00", "000000", 
     for (const each of all("header *, main *")) {
       const says = [...each.childNodes].some((node) => node.nodeType === 3 && node.data.trim());
       if (!says || !isSeen(each) || each.closest(".shown, :disabled, option, .field, .ends, .not-yet, .unseen")) continue;
-      const [one, other] = [light(page.getComputedStyle(each).color), light(under(each))];
-      const contrast = (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+      const contrast = contrastOf(page.getComputedStyle(each).color, under(each));
       read += 1;
       if (contrast < 4.5) faint.push(`#${seed} ${look === "1" ? "dark" : "light"} ${nameOf(each)}: ${contrast.toFixed(2)}`);
     }
   }
 say("words too faint", `${list([...new Set(faint)])}, of more than 500: ${read > 500}`);
+
+// The dashboard has small words close to the chart's colors. What the theme promises for text at
+// each level holds for each of them, and what it promises for marks holds for the lanes.
+press("#tab-dashboard")();
+for (const seed of ["ff4f00", "e8d9c0", "808080", "ffff00", "0000ff", "6d28d9"])
+  for (const [level, words] of [["", 4.5], ["&contrast=high", 7]]) {
+    await go(`#seed=${seed}${level}&series=8`);
+    for (const each of all(".board *, .bars b")) {
+      const isMark = each.matches(".lane i, .bars b");
+      const says = [...each.childNodes].some((node) => node.nodeType === 3 && node.data.trim());
+      if (!(says || isMark) || !isSeen(each)) continue;
+      const style = page.getComputedStyle(each);
+      const contrast = contrastOf(isMark ? style.backgroundColor : style.color, under(isMark ? each.parentElement : each));
+      readInBoard += 1;
+      if (contrast < (isMark ? 3 : words)) faintInBoard.push(`#${seed}${level} ${nameOf(each)}: ${contrast.toFixed(2)}`);
+    }
+  }
+say("too faint in the dashboard", `${list([...new Set(faintInBoard)])}, of more than 500: ${readInBoard > 500}`);
 await report(true, lines.join("\n") + "\n");
 </script>

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `headroom`, in a header of its own: room for an effect that makes a sound louder. It
+  begins 3 dB softer and sinks by 1 dB a second when a peak needs more, and never comes up
+  while something plays (decision 0264). Its hazard: headroom is late.
 - `chain::turned`: how far a band that is held back is down now, for a display.
 - `chain::running`: what runs for an effect, to read more of it than that.
 - `changing_sections::changing`: whether filters that were asked for are still on their way,

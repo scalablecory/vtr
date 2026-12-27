@@ -6,6 +6,19 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Added: `lane_spec::categories` (`lane_category`, at most `max_lane_categories`): a lane
+  of several categories, each bar in its own category's colour, each line in its own
+  category's zone and with its own name, the live count and "+N" over all of them. A lane
+  of one category, the default, draws as before; the sink's size is unchanged (36,856
+  bytes on x86-64: the member index of a line and of a bar sit in their padding).
+  Usage guide unchanged: the guide's lanes are one category each; hello-web's display is
+  the example of an OTHER lane.
+- Changed: the scan code moves from the waterfall's corner to the bottom right of the last
+  row of zones (the last zone's corner, the rows beside it stopping short of it and those
+  above it whole, or a column beside
+  stacked zones), and the waterfall's tracks run the full width. `scan_code_lanes` is
+  gone; `valid()` refuses `scan_code` when a 1280 by 720 screen's last row cannot hold the
+  code, and a screen too short draws the caption alone.
 - Added: `zoned_config::scan_code` and `zoned_sink::scan_code`: a QR code (`qr`'s
   version 2 symbol, `scan_symbol`) drawn in the waterfall's right corner with a caption
   under it, the lanes and their counts ending before the corner; `valid()` refuses it

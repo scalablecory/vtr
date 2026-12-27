@@ -20,6 +20,20 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What `web::password` found in your `http`** (2026-12-26, decision 0266). Nothing there
+  was changed; each is yours to take or to refuse:
+  - A streamed answer's head has `response::header_room`, 512 bytes, for all of it; only a
+    buffered one can write a longer head (`write_long_head`). A 303 with a `Location` of 206
+    characters and our cookie was a 500 "response head too large". `web-server` now keeps to
+    150 characters, with a `static_assert`.
+  - A request's body that never comes whole holds the server's end until `last_answers`:
+    the drain does not hear that the server ends.
+  - A password and a cookie stay unwiped in the receive buffer, the arena and the
+    response's buffer.
+  - A response cannot be asked in public which fields its prepared set holds.
+  - Awaiting a handler and its stream puts both frames into the connection's with Clang.
+- **The library `raster` is on its way** (2026-12-26, decision 0268): how much of each pixel
+  a smooth curve or an area covers. It uses nothing of your `canvas`.
 - **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command
   that repairs it:
   - A gate has a step `sizes`: it runs the tests of printed sizes (`*_cost_runs`,
@@ -31,7 +45,8 @@ Since a596484f9:
   - `commit_checks.py --commit FILE [PATH...]` checks and commits in one command, and ends
     ten seconds after a first failure (`-k` waits for all).
   - **For you**, in `tools/ci/`: `ci.sh tidy` builds none of the products that a source
-    embeds (N133), and `deps` is 2 min 42 s of a small gate's 3 min 43 s (N119).
+    embeds (N133), `deps` is 2 min 42 s of a small gate's 3 min 43 s (N119), and
+    `deps_passed.py` loses a pass when origin/main moves while `deps` runs (N136).
 - **What `web-server` met in your `web` and `http`** (2026-12-26, decision 0266). Nothing
   there is changed; each is yours to take or to leave:
   - `web::binds_state` does not look at the function of a `web::events` route: a program

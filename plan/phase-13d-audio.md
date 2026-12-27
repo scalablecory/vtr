@@ -450,32 +450,40 @@ the owner.
             by Microsoft (only for giving it to others), protected films, which are tried
             there in a minute.
 - [ ] That the effect learns how much room the music really needs. The room of today is
-      for a tone at the pitch that goes up the most; on the website the two songs need
-      about 3 dB. The lead asks for a level that goes down gently when it must and never
-      up while something plays, with no limiter and no pumping. Claude's ideas, and the
-      owner decides by listening:
-      - **A. Begin at the full room, and remember.** The effect measures what each sound
-        would have needed, and comes up only in a pause of some seconds, to that and 1 dB
-        more. The output's store keeps it. The first loud beat is clean, always. One hears
-        the first song as soft as today, and the next one louder. If a later song needs
-        more, B's way down follows.
-      - **B. Begin at what music needs, about 3 dB, and go down.** The first loud beat
-        that needs more goes over full scale, and Windows' own limiter takes that off for
-        the moment, as it does today with some music. Then all of the sound sinks by about
-        1 dB a second until it fits, and stays there until a pause. One hears a chorus
-        that gets a little softer than it began, once in a song at most, and the limiter
-        for some seconds.
-      - **C. The bass gives way, not the voices.** As B, but what sinks is the bass knob:
-        the sound's level never moves. The first loud beat is as in B. One hears less
-        added bass in the loudest songs, and the voices as loud as they were. It asks for
-        no turning of the volume, and it gives least where somebody wants most.
-      - Claude would try A with C as its way down: nothing goes over at first, the voices
-        stay where they are within a song, and only the added bass of a rare song shrinks.
-      - The price: first the three ways over the two songs and some louder ones as files
-        to listen to, by a program outside of the tree (half a batch); then the one that
-        is liked, a part of its own beside `contour` (a batch), and the hour in the
-        machine with real music. To settle before: when a pause is one (songs without a
-        gap never let it come up), and what a turn of a knob does to what was learned.
+      for a tone at the pitch that goes up the most. At full level the website's two songs
+      need nearly all of it at `orange`, still: 10.7 and 11.7 dB of 12.0 (this item said
+      "about 3 dB" until 2026-12-26, which was wrong). Of 37 songs with much bass the
+      middle one needs 10.1 dB and the highest 11.7. With "Deeper as it rings" it is 13.6
+      and 15.2 of 18.5, with "Deeper as it hits" 14.6 and 16.3 of 19.5; a tone of full
+      scale at 20 Hz that is held reaches 18.4 of the 18.5. So a learned level gives about
+      1 dB at still for a loud record, 4 dB with a movement, and 4 to 8 dB for the two
+      songs where a service turns them down to -14 LUFS.
+      - The owner's words: "in vtr this can hopefully be done by composing some libraries
+        together. in a UI it can be configurable probably." And after listening to four
+        ways: "Contour should have Z as a mode optionally. this seems like something
+        handled via another library though - Contour flows floating point into that, and
+        that thing applies the -3dB + smooth reduction if more is needed. no need to
+        "remember"." (2026-12-26) Z begins 3 dB down, and sinks by about 1 dB a second
+        when a peak goes over full scale. A design with four ways and a memory was built
+        and taken out (decision 0264, "Alternatives").
+      - [x] The design: decision 0264, `headroom` in `audio`, an effect that goes behind
+        any effect that boosts.
+      - [x] `headroom` with its tests, a fuzz target, a shelf as its second user and a
+        benchmark.
+      - [x] The mode in `contour-windows`, `contour level loud`, beside today's, which
+        stays the default. The first loud beats into Windows' own limiter are recorded in
+        the machine: it comes back more slowly than the page's stand-in did (decision
+        0264, "Evidence").
+      - [x] The mode on the website's page of Contour (phase 12q, "Contour's page can play
+        at a loud level").
+      - [ ] Benchmark numbers of `headroom` and of the effect at a loud level in the two
+        READMEs, taken in a quiet window (`audio_bench`, `contour_effect_bench`). If the
+        third stage costs more than a few per cent at the steady level, which does not need
+        it, the chain there goes without.
+      - [ ] The owner listens to the loud level through Windows' own limiter, or its words
+        `steady` and `loud` change.
+      - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
+        item 8): waits for the owner. The other places of the knobs are to be measured.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights and a certificate of ours that the whole PC then trusts, and is only for
