@@ -104,12 +104,13 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   serve returning when the client closes, not at `drain_timeout`; a request opened after
   the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection kept
   open after its last answer closed with H3_NO_ERROR once its client has acknowledged the
-  GOAWAY (which it received first), within 200 ms of the stop (a round trip, the ACK
-  delay and a closing period), not at `drain_timeout`; under 10% loss both ways (four
-  seeds) a streamed 64 KiB response received whole before that close; the same response to
-  a client whose application reads a stream window every 40 ms behind its QUIC stack, and
-  stops reading at the CONNECTION_CLOSE, read whole: the close waits a closing period
-  after the last acknowledgment; a connection its client keeps open with a request
+  GOAWAY (which it received first), within 200 ms of the stop (a round trip, the ACK delay
+  and a closing period), not at `drain_timeout`; under 10% loss both ways (four seeds) a
+  streamed 64 KiB response received whole before that close; the same response to a client
+  whose application reads at most a stream window every 150 ms over a 40 ms round trip,
+  behind its QUIC stack (a close at the acknowledgment would reach it before its next
+  read), and stops reading at the CONNECTION_CLOSE, read whole: the close waits a closing
+  period after the last acknowledgment; a connection its client keeps open with a request
   unanswered closed at `drain_timeout` with H3_NO_ERROR (a request whose stream the client
   never ends, and an hour's handler running, which is stopped), counted, also when an
   earlier stall deadline took the server's timer, and at once with a deadline of zero; a

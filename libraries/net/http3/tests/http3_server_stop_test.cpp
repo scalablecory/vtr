@@ -228,13 +228,14 @@ TEST_CASE("http3 server: a stop's early close waits for every octet of a respons
 
 namespace {
 
-// The client's application reads `octets` more every `every`, behind its QUIC stack, which
-// acknowledges what arrives as it arrives; `rounds` times at most.
+// The client's application reads at most `octets` every `every` (what it did not use is not
+// kept), behind its QUIC stack, which acknowledges what arrives as it arrives; `rounds`
+// times at most.
 task<void> read_behind(scenario<streamer>& sc, std::size_t octets, time::duration every,
                        std::size_t rounds) {
   for (std::size_t i = 0; i < rounds && !sc.fx.stop.token().requested(); ++i) {
     co_await io::pause_until(sc.fx.ex, sc.fx.ex.now() + every, sc.fx.stop.token());
-    sc.app.read_budget += octets;
+    sc.app.read_budget = octets;
     poke(sc);
   }
 }
@@ -243,17 +244,18 @@ task<void> read_behind(scenario<streamer>& sc, std::size_t octets, time::duratio
 
 TEST_CASE("http3 server: a stop's early close waits a closing period after the last answer is "
           "acknowledged, so a client reading behind its QUIC stack gets all of it") {
-  // The test client stops reading at the CONNECTION_CLOSE. Its application reads a stream
-  // window every 40 ms, so when its QUIC stack has acknowledged the response's last octets,
-  // up to a window of them wait unread for up to 40 ms: less than three PTOs over this
-  // link, more than the round trip a close at the acknowledgment would take. Every octet is
-  // read, and the close still comes long before the drain deadline.
+  // The test client stops reading at the CONNECTION_CLOSE. Its application reads at most a
+  // stream window every 150 ms over a 40 ms round trip: the window's credit goes when it
+  // reads, the last octets come a round trip later and are acknowledged at once, and wait
+  // unread until the next read, about 110 ms on. A close at the acknowledgment would reach
+  // the client in about a round trip, before that read; three PTOs over this link are more
+  // than it. Every octet is read, and the close still comes long before the drain deadline.
   streamer h;
-  scenario<streamer> sc(h, {.latency = time::milliseconds(5)}, 1, drain_config(time::seconds(60)));
+  scenario<streamer> sc(h, {.latency = time::milliseconds(20)}, 1, drain_config(time::seconds(60)));
   sc.app.close_when_done = false;
   sc.app.read_budget = 0;
   sc.app.requests.push_back(get("/big"));
-  sc.fx.ex.spawn(read_behind(sc, stream_window, time::milliseconds(40), 1000));
+  sc.fx.ex.spawn(read_behind(sc, stream_window, time::milliseconds(150), 1000));
   sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
   REQUIRE(sc.fx.run_until([&] { return sc.server.running() == 1; }));
   sc.stop_server();
