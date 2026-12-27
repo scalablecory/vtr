@@ -520,3 +520,92 @@ TEST_CASE("quic streams: a lost NEW_CONNECTION_ID is sent again") {
   CHECK_EQ(ids[1].second.sequence, 4u);
   CHECK(ids[0].second.cid == ids[1].second.cid);
 }
+
+TEST_CASE("quic streams: a stream whose first packet is declared lost by the ACK of its FIN "
+          "is not acknowledged until that packet's data is") {
+  established<> e;
+  const stream_id id = *e.h.client.open_stream(stream_kind::bidi);
+  auto wire = sniff(e, dir::to_server);
+  wire.drop = [&](const std::vector<opened_packet>& ps) { // the stream's first datagram
+    for (const auto& p : ps)
+      for (const auto& f : p.frames())
+        if (f.type == frame_type::stream && f.stream == id && f.offset == 0 && wire.dropped == 0)
+          return true;
+    return false;
+  };
+  e.h.tap = std::ref(wire);
+  const auto data = pattern(6000); // five or more packets: the first is lost by threshold
+  REQUIRE(*e.h.client.write(id, data, io::write_option::flush_and_shutdown_write) == data.size());
+  CHECK(!e.h.client.send_acknowledged(id));
+  CHECK_EQ(e.h.client.unacknowledged(id), data.size());
+  const std::uint64_t lost = e.h.client.statistics().lost_packets;
+  // The step that brings the ACK of the later packets, the FIN's among them, declares the
+  // first lost: looked at before the next step sends it again.
+  REQUIRE(
+      e.h.run_until([&] { return e.h.client.statistics().lost_packets > lost; }, time::seconds(5)));
+  CHECK_EQ(wire.dropped, 1u);
+  CHECK(e.h.client.congestion().in_flight() == 0); // what in_flight() == 0 would close on
+  CHECK(!e.h.client.send_acknowledged(id));
+  CHECK(e.h.client.unacknowledged(id) > 0u);
+  CHECK(e.h.client.unacknowledged(id) <= data.size());
+  REQUIRE(e.h.run_until([&] { return e.h.client.send_acknowledged(id); }, time::seconds(5)));
+  CHECK_EQ(e.h.client.unacknowledged(id), 0u);
+  CHECK_EQ(drain(e.h.server, id), data.size());
+}
+
+TEST_CASE("quic streams: a stream without its FIN is never acknowledged, though all its "
+          "octets are; a reset one is once its RESET_STREAM is; a gone one is") {
+  established<> e;
+  const stream_id open = *e.h.client.open_stream(stream_kind::bidi);
+  const auto data = pattern(1000);
+  CHECK(!e.h.client.send_acknowledged(open)); // nothing written yet: Ready
+  REQUIRE(*e.h.client.write(open, data, io::write_option::flush) == data.size());
+  CHECK_EQ(e.h.client.unacknowledged(open), data.size());
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  CHECK_EQ(e.h.client.unacknowledged(open), 0u); // all of it arrived
+  CHECK(!e.h.client.send_acknowledged(open));    // but no FIN
+  // Another: written, then reset before its data goes; acknowledged with its RESET_STREAM.
+  const stream_id reset = *e.h.client.open_stream(stream_kind::bidi);
+  REQUIRE(e.h.client.write(reset, data, io::write_option::none).has_value());
+  REQUIRE(e.h.client.reset_stream(reset, 9).has_value());
+  CHECK_EQ(e.h.client.unacknowledged(reset), 0u);
+  CHECK(!e.h.client.send_acknowledged(reset)); // Reset Sent
+  REQUIRE(e.h.run_until([&] { return e.h.client.send_acknowledged(reset); }, time::seconds(5)));
+  // An id the connection holds no stream for.
+  CHECK(e.h.client.send_acknowledged(400));
+  CHECK_EQ(e.h.client.unacknowledged(400), 0u);
+}
+
+TEST_CASE("quic streams: streams_acknowledged waits for every octet and FIN written on any "
+          "stream of its kind, not for a reset one's nor one with nothing written") {
+  established<> pair;
+  quic::connection& client = pair.h.client;
+  REQUIRE(pair.h.settle(time::milliseconds(200)));
+  const auto bidi_acked = [&] { return client.streams_acknowledged(stream_kind::bidi); };
+  const auto uni_acked = [&] { return client.streams_acknowledged(stream_kind::uni); };
+  CHECK(bidi_acked());
+  const stream_id empty = *client.open_stream(stream_kind::bidi);
+  CHECK(bidi_acked()); // open, nothing written
+  const stream_id sent = *client.open_stream(stream_kind::bidi);
+  const auto data = pattern(1000);
+  REQUIRE(*client.write(sent, data, io::write_option::flush) == data.size());
+  CHECK(!bidi_acked()); // octets in flight
+  CHECK(uni_acked());   // of the other kind
+  REQUIRE(pair.h.settle(time::milliseconds(200)));
+  CHECK_EQ(client.unacknowledged(sent), 0u);
+  CHECK(bidi_acked());
+  // Its FIN alone: every octet acknowledged, the end not yet.
+  REQUIRE(client.write(sent, {}, io::write_option::flush_and_shutdown_write).has_value());
+  CHECK_EQ(client.unacknowledged(sent), 0u);
+  CHECK(!bidi_acked());
+  REQUIRE(pair.h.run_until([&] { return bidi_acked(); }, time::seconds(5)));
+  CHECK(client.send_acknowledged(sent));
+  // Written, not sent, then reset: not asked about, though its octets never went.
+  const stream_id reset = *client.open_stream(stream_kind::bidi);
+  REQUIRE(*client.write(reset, data, io::write_option::none) == data.size());
+  CHECK(!bidi_acked());
+  REQUIRE(client.reset_stream(reset, 9).has_value());
+  CHECK(bidi_acked());
+  CHECK(uni_acked());
+  CHECK(!client.send_acknowledged(empty)); // Ready: never asked by the sum
+}

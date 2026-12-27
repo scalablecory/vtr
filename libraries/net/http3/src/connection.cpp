@@ -590,4 +590,22 @@ void server_connection::shutdown() noexcept {
     fail(error_code::internal_error);
 }
 
+bool server_connection::answers_acknowledged() noexcept {
+  if (!goaway_sent_ || closed_)
+    return false;
+  while (acknowledged_below_ < goaway_id_ && quic_->send_acknowledged(acknowledged_below_))
+    acknowledged_below_ += 4; // the next client-initiated bidirectional stream
+  return acknowledged_below_ >= goaway_id_ && control_out_.empty() && encoder_out_.empty() &&
+         quic_->unacknowledged(control_) == 0 && quic_->unacknowledged(encoder_stream_) == 0;
+}
+
+bool server_connection::idle() const noexcept {
+  if (closed_) // the QUIC connection is not touched again
+    return false;
+  for (const stream_record* s = streams_; s != nullptr; s = s->next)
+    if (s->kind == stream_record::role::request)
+      return false;
+  return quic_->streams_acknowledged(quic::stream_kind::bidi);
+}
+
 } // namespace vtr::http3

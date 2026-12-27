@@ -3,7 +3,7 @@
 - Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
-- Governs: `libraries/net/http/`, `platforms/web-host/`, `plan/phase-11b-io-model.md`,
+- Governs: `libraries/net/http/`, `platforms/web-host/`, `plan/done/phase-11b-io-model.md`,
   `plan/adhoc/m5-http-source-cost.md`
 
 ## Context
@@ -62,7 +62,7 @@ covers, and what a failing source means. A server that does not wait must not pa
 - A handler that keeps leases of the response source while it writes can make its own
   write wait; the write's deadline bounds that.
 - The web application and the images still refuse at once. Their roots are the next unit
-  (`plan/phase-11b-io-model.md`).
+  (`plan/done/phase-11b-io-model.md`).
 
 ## Alternatives
 

@@ -1,7 +1,9 @@
 // parser.hpp's small helpers. The Date field's source (dated_handler and date_field, RFC
 // 9110 6.6.1): a handler's unix_time() as std::int64_t, or as std::optional<std::int64_t>
 // that is empty while its clock is not set (no Date then); http_test's served case shows
-// the field. And a request head's version as an access log names it (version_text).
+// the field. A request head's version as an access log names it (version_text). And the
+// comparison of a Host field with an :authority that http2 and http3 share
+// (detail::same_authority).
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -50,4 +52,38 @@ TEST_CASE("http: a head names its version as an access log does: HTTP/1.0, 1.1, 
   CHECK_EQ(head.version_text(), "HTTP/2");
   head.version_major = 3;
   CHECK_EQ(head.version_text(), "HTTP/3");
+}
+
+TEST_CASE("http: Host and :authority name one entity after RFC 3986 6.2's normalization "
+          "(same_authority, for http2 and http3)") {
+  struct row {
+    std::string_view scheme, a, b;
+    bool same;
+  };
+  const row rows[] = {
+      {"https", "a.example", "A.Example", true},      // the host in any case
+      {"https", "a.example", "a.example:443", true},  // the default port
+      {"https", "a.example:", "a.example", true},     // an empty port
+      {"https", "a.example:0443", "a.example", true}, // leading zeros
+      {"https", "a.example", "%61.example", true},    // an unreserved octet encoded
+      {"https", "a%2Cb", "a%2cb", true},              // hex digits in either case
+      {"https", "[2001:db8::1]", "[2001:DB8::1]:443", true},
+      {"http", "a.example:80", "a.example", true},
+      {"https", "a.example", "b.example", false},    // another host
+      {"https", "a.example", "a.example:80", false}, // http's port, not https's
+      {"http", "a.example", "a.example:443", false},
+      {"https", "a.example:8443", "a.example", false}, // another port
+      {"https", "a,b", "a%2Cb", false},                // a reserved octet encoded
+      {"https", "[2001:db8::1]", "[2001:db8::2]", false},
+      {"x", "U@h", "u@h", false}, // userinfo keeps its case
+      {"x", "u@h", "h", false},
+      {"x", "@h", "h", false},                        // an empty userinfo is one
+      {"https", "a.example", "a.example.org", false}, // a longer host
+      {"https", "a.example.org", "a.example", false}, // a shorter host
+      {"x", "a.example:443", "a.example", false},     // no default port for another scheme
+  };
+  for (const row& w : rows) {
+    CHECK_EQ(http::detail::same_authority(w.a, w.b, w.scheme), w.same);
+    CHECK_EQ(http::detail::same_authority(w.b, w.a, w.scheme), w.same); // either order
+  }
 }

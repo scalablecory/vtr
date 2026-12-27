@@ -135,7 +135,7 @@
   "filter": "what we send is validated"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "if (buffered >= cfg_->max_request_buffers) {",
   "to": "if (false) {",
   "test": "http2_adapter_test",
@@ -143,7 +143,7 @@
   "filter": "max_request_buffers"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "      cfg_->limits.max_body - std::min<std::uint64_t>(have, cfg_->limits.max_body)) {",
   "to": "      UINT64_MAX - std::min<std::uint64_t>(have, cfg_->limits.max_body)) {",
   "test": "http2_adapter_test",
@@ -207,7 +207,7 @@
   "filter": "valid refuses what the loops"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  head->fields = fields.data();",
   "to": "  head->fields = nullptr;",
   "test": "http2_adapter_test",
@@ -215,7 +215,7 @@
   "filter": "concurrent requests"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  entry->head->trailer_fields = trailers.data();\n  entry->head->trailer_count = static_cast<std::uint32_t>(trailers.size()); // as store_head's\n  complete(*entry);",
   "to": "  entry->head->trailer_fields = nullptr;\n  entry->head->trailer_count = static_cast<std::uint32_t>(trailers.size()); // as store_head's\n  complete(*entry);",
   "test": "http2_adapter_test",
@@ -223,7 +223,7 @@
   "filter": "live in an arena over the composition's memory"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {\n    ++stats_->arena_refusals;\n    return 503;",
   "to": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {\n    ++stats_->arena_refusals;\n    return 431;",
   "test": "http2_adapter_test",
@@ -231,7 +231,7 @@
   "filter": "a request whose arena's memory refuses is answered 503"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
   "to": "  if (!http::copy_fields(arena, ev.fields, fields)) {",
   "test": "http2_adapter_test",
@@ -239,7 +239,7 @@
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  if (at == nullptr || !http::copy_fields(arena, ev.fields, fields)) {",
   "to": "  if (at == nullptr) {",
   "test": "http2_adapter_test",
@@ -247,7 +247,7 @@
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  if (head->method.size() != ev.method.size() || head->target.size() != ev.path.size() ||",
   "to": "  if (false || false ||",
   "test": "http2_adapter_test",
@@ -255,7 +255,7 @@
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "      head->host.size() != ev.authority.size()) {",
   "to": "      false) {",
   "test": "http2_adapter_test",
@@ -263,7 +263,7 @@
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  if (!http::copy_fields(entry->arena, ev.fields, trailers)) {\n    ++stats_->arena_refusals;\n    refuse(*entry, 503);",
   "to": "  if (http::copy_fields(entry->arena, ev.fields, trailers) && false) {\n    ++stats_->arena_refusals;\n    refuse(*entry, 503);",
   "test": "http2_adapter_test",
@@ -271,7 +271,7 @@
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "    ++stats_->arena_refusals;\n    refuse(*entry, 503);",
   "to": "    ++stats_->arena_refusals;\n    refuse(*entry, 431);",
   "test": "http2_adapter_test",
@@ -279,7 +279,7 @@
   "filter": "a refusal of the arena's memory at any part of a request"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  c.head = nullptr;\n  c.arena.release();\n}",
   "to": "  c.head = nullptr;\n}",
   "test": "http2_adapter_test",
@@ -327,7 +327,7 @@
   "filter": "invalid server_config"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_serve.hpp",
   "from": "  bool valid() const noexcept { return cfg.valid(); }",
   "to": "  bool valid() const noexcept { return true; }",
   "test": "http2_adapter_test",
@@ -367,7 +367,7 @@
   "filter": "runs past read_timeout"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "        c->run.orphaned = true;",
   "to": "        c->run.orphaned = false;",
   "test": "http2_awaited_test",
@@ -375,7 +375,7 @@
   "filter": "a reset stream's handler is stopped"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "          c->run.stop->request_cancel();",
   "to": "          (void)0;",
   "test": "http2_awaited_test",
@@ -383,7 +383,7 @@
   "filter": "a reset stream's handler is stopped"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "    ++stats_->refused_no_slot;\n    c_->reset(ev.stream, error_code::refused_stream);",
   "to": "    ++stats_->refused_no_slot;\n    c_->reset(ev.stream, error_code::internal_error);",
   "test": "http2_awaited_test",
@@ -415,7 +415,7 @@
   "filter": "the peer closing its connection"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  rs.discard(rb); // a bare 500, unless failure_response answers",
   "to": "  (void)rb;",
   "test": "http2_awaited_test",
@@ -423,7 +423,7 @@
   "filter": "throws from its await is answered 500"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "      handler_failed(failed_head(*c), &e, rs, rb);",
   "to": "      (void)e;",
   "test": "http2_awaited_test",
@@ -431,7 +431,7 @@
   "filter": "h2 buffered: a handler that throws"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "    h_->failure_response(head, what, rs);",
   "to": "    (void)what;",
   "test": "http2_awaited_test",
@@ -439,7 +439,7 @@
   "filter": "failure_response answers its throw"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "    h_->on_failure(head, what);",
   "to": "    (void)what;",
   "test": "http2_awaited_test",
@@ -447,7 +447,7 @@
   "filter": "throws from its await is answered 500"
  },
  {
-  "file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp",
+  "file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp",
   "from": "  ++stats_->handler_failures;",
   "to": "  (void)0;",
   "test": "http2_awaited_test",
@@ -498,11 +498,11 @@
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  if (in_.empty() || out_.empty() || in_.capacity() < connection::min_full_input ||", "to": "  if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + 9 ||", "test": "http2_pool_test", "filter": "smaller than a frame", "why": "buffers smaller than a frame are refused"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  if (in_.empty() || out_.empty() || in_.capacity() < connection::min_full_input ||", "to": "  if (in_.empty() || out_.empty() ||", "expect": "survives", "test": "http2_pool_test", "filter": "smaller than a frame", "why": "equivalent: in_ and out_ come from one pool, and out_'s floor (response_room + 64) is above min_full_input, so out_'s check refuses every buffer in_'s would"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits", "to": "    (void)0;", "test": "http2_pool_test", "filter": "idle connection holds its input buffer alone", "why": "an idle connection keeps its output buffer"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  stats_->buffers_peak = std::max(stats_->buffers_peak, buffers);", "to": "  (void)buffers;", "test": "http2_pool_test", "filter": "idle connection holds its input buffer alone", "why": "buffers_peak is not counted"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  stats_->buffers_peak = std::max(stats_->buffers_peak, buffers);", "to": "  (void)buffers;", "test": "http2_pool_test", "filter": "idle connection holds its input buffer alone", "why": "buffers_peak is not counted"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY", "to": "    (void)0;", "test": "http2_adapter_test", "filter": "idle peer gets GOAWAY(NO_ERROR)", "why": "a connection closed after an idle read sends no GOAWAY"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      s_->c_->consume_stream(c_->id, q.handed);", "to": "      (void)0;", "test": "http2_streaming_test", "filter": "a body many times the connection buffer streams", "why": "a read piece's window never reopens: the body stops after one window"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "      c_->consume_connection(ev.data.size()); // stored or dropped: the connection goes on", "to": "      c_->consume(ev.stream, ev.data.size()); // stored or dropped: the connection goes on", "test": "http2_streaming_test", "filter": "a slow reader's window stays closed", "why": "the stream's window reopens on arrival, not as the handler reads: a slow reader no longer holds its sender back"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "      c_->consume_connection(ev.data.size()); // stored or dropped: the connection goes on", "to": "      (void)0;", "test": "http2_streaming_test", "filter": "a slow reader's window stays closed", "why": "the connection's window reopens only as handlers read: one slow reader stalls the connection's other streams"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "      c_->consume_connection(ev.data.size()); // stored or dropped: the connection goes on", "to": "      c_->consume(ev.stream, ev.data.size()); // stored or dropped: the connection goes on", "test": "http2_streaming_test", "filter": "a slow reader's window stays closed", "why": "the stream's window reopens on arrival, not as the handler reads: a slow reader no longer holds its sender back"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "      c_->consume_connection(ev.data.size()); // stored or dropped: the connection goes on", "to": "      (void)0;", "test": "http2_streaming_test", "filter": "a slow reader's window stays closed", "why": "the connection's window reopens only as handlers read: one slow reader stalls the connection's other streams"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (room < pcfg_.initial_window_size)", "to": "    if (false)", "test": "http2_streaming_test", "filter": "a stream's window is at most four connection buffers", "why": "the advertised stream window is not bounded by the body buffers: DATA overflows them and parks"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "  if (data.size() > cfg_->limits.max_body - std::min(body.received, cfg_->limits.max_body)) {", "to": "  if (false) {", "test": "http2_streaming_test", "filter": "a body over max_body mid-stream is answered 413", "why": "a pulled body past max_body is not refused"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    return parked_.stream != 0 && !retry_parked();", "to": "    return parked_.stream != 0;", "test": "http2_streaming_test", "filter": "is parked until the reader takes room", "why": "parked DATA is never stored again: its stream is reset instead of read"},
@@ -511,7 +511,7 @@
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    if (q.head_sent)\n      q.reset = true;", "to": "    if (false)\n      q.reset = true;", "test": "http2_streaming_test", "filter": "a handler that throws before its head is answered 500", "why": "a throw after the head is answered with a second head instead of a reset"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    pending_.reset();\n    c_->body.reset = true;", "to": "    pending_.reset();\n    c_->body.reset = false;", "test": "http2_streaming_test", "filter": "a handler that throws before its head is answered 500", "why": "abort() leaves the stream open: the client may take a cut body for a whole one"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "        s_->fail_body(*c_, io::error::timed_out, 408);", "to": "        s_->fail_body(*c_, io::error::timed_out, 0);", "test": "http2_streaming_test", "filter": "answered 408 after read_timeout", "why": "a body that stops arriving is not answered 408"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "          fail_body(*c, io::error::connection_reset, 0);", "to": "          (void)0;", "test": "http2_streaming_test", "filter": "a stream reset mid-body fails the handler's read", "why": "a reset stream's reader sees only its stop, not the reset"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "          fail_body(*c, io::error::connection_reset, 0);", "to": "          (void)0;", "test": "http2_streaming_test", "filter": "a stream reset mid-body fails the handler's read", "why": "a reset stream's reader sees only its stop, not the reset"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      content_length =\n          (pending_.empty() ? 0 : pending_.size()) + more_.size(http::response_more::part::body);", "to": "      (void)0;", "test": "http2_streaming_test", "filter": "a body many times the connection buffer streams", "why": "a response finished before any flush goes without a content-length"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp", "from": "        if (c.body.status != 0) { // its body failed: answered by the failure's status", "to": "        if (false) { // its body failed: answered by the failure's status", "test": "http2_streaming_test", "filter": "a body over max_body is answered 413 instead", "why": "a pulling handler's failed body is answered by the handler's response"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "  if (stored || end)\n    wake_reader(*entry);", "to": "  if (false)\n    wake_reader(*entry);", "test": "http2_streaming_test", "filter": "a body many times the connection buffer streams", "why": "a reader waiting for DATA is not woken when it arrives: it waits out read_timeout"},
@@ -519,20 +519,20 @@
  {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "  const auto value = charconv::to_integer<std::uint64_t>(v);", "to": "  const auto value = charconv::to_integer<std::uint64_t>(v.substr(1));", "test": "http2_connection_test", "why": "a content-length is read whole, so a body that disagrees with it is refused"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "      if (h2p.empty() && !h1p.empty())", "to": "      if (h2p.empty() && !h1p.empty() && false)", "test": "http2_heads_test", "filter": "a listed prepared head goes as its HPACK image", "why": "a listed HTTP/1.1 head is encoded field by field, not sent as its HPACK image"},
  {"file": "libraries/net/http2/include/vtr/http2/prepared.hpp", "from": "    if (p.h1 == h1.image.data())", "to": "    if ((void)h1, p.h1 != nullptr)", "test": "http2_heads_test", "filter": "a head the handler does not list keeps its own fields", "why": "an unlisted head is sent as the first listed head's image"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "      http::detail::call_handler(*h_, rq, rs, *s_);", "to": "      (*h_)(rq, rs);", "test": "http2_peer_test", "filter": "a buffered handler that asks for the peer", "why": "a buffered handler that asks is called with the peer"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "      http::detail::call_handler(*h_, rq, rs, *s_);", "to": "      (*h_)(rq, rs);", "test": "http2_peer_test", "filter": "a buffered handler that asks for the peer", "why": "a buffered handler that asks is called with the peer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp", "from": "    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);", "to": "    co_await (*self.h_)(rq, rs);", "test": "http2_peer_test", "filter": "an awaited handler that asks for the peer", "why": "an awaited handler that asks is called with the peer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);", "to": "    co_await (*self.h_)(rq, rs);", "test": "http2_peer_test", "filter": "a pulling handler that asks for the peer", "why": "a pulling handler that asks is called with the peer"},
  {"file": "libraries/net/http2/include/vtr/http2/client.hpp", "from": "    return ev.fields.empty();", "to": "    return true;", "test": "http2_adapter_test", "filter": "a response with fields and no arena", "why": "a response with fields and no arena completes with no fields"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  c.head_request = ev.method == \"HEAD\";", "to": "  c.head_request = false;", "test": "http2_adapter_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "a HEAD request's response carries content"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  answer(id, rs.status, &c, c.head_request, &rs, &rb);", "to": "  answer(id, rs.status, &c, c.head->method == \"HEAD\", &rs, &rb);", "test": "http2_adapter_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "the response reads the method from the head the handler's take freed"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  c.head_request = ev.method == \"HEAD\";", "to": "  c.head_request = false;", "test": "http2_adapter_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "a HEAD request's response carries content"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  answer(id, rs.status, &c, c.head_request, &rs, &rb);", "to": "  answer(id, rs.status, &c, c.head->method == \"HEAD\", &rs, &rb);", "test": "http2_adapter_test", "filter": "a HEAD request whose handler frees the arena it took", "why": "the response reads the method from the head the handler's take freed"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "  [[nodiscard]] bool dropped() const noexcept { return c_->head_request || without_content(); }", "to": "  [[nodiscard]] bool dropped() const noexcept { return c_->head->method == \"HEAD\" || without_content(); }", "test": "http2_streaming_test", "filter": "a HEAD request whose handler took the arena into a local", "why": "a streaming response reads the method from the head the handler's take freed"},
  {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "    return c.taken ? taken : *c.head;", "to": "    return c.taken && false ? taken : *c.head;", "test": "http2_adapter_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "on_failure reads the head the unwinding freed"},
  {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "    return c.taken ? taken : *c.head;", "to": "    return c.taken && false ? taken : *c.head;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming handler's on_failure reads the head the unwinding freed"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      into.adopt(c_->arena);\n      c_->taken = true;", "to": "      into.adopt(c_->arena);\n      (void)0;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming take at once is not recorded: on_failure reads the head the unwinding freed"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      take_into_->adopt(c_->arena);\n      c_->taken = true;", "to": "      take_into_->adopt(c_->arena);\n      (void)0;", "test": "http2_streaming_test", "filter": "a handler that took the arena into a local and threw gives on_failure", "why": "a streaming take at the body's end is not recorded: on_failure reads the head the unwinding freed"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (entry->taken) {", "to": "    if (entry->taken && false) {", "test": "http2_adapter_test", "filter": "a pulling handler that took the arena before its body's end", "preset": "linux-asan", "why": "the trailers are written into the head the handler's take freed (a use-after-free only ASan sees)"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    entry->streams = h_->streams(*entry->head);", "to": "    entry->streams = false;", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a mixed handler's claimed request is served by the awaited path"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "c == nullptr || !pulls_body(*c)) {", "to": "c == nullptr) {", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a mixed handler's buffered request's DATA goes to the pulled store, which no reader takes"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (entry->taken) {", "to": "    if (entry->taken && false) {", "test": "http2_adapter_test", "filter": "a pulling handler that took the arena before its body's end", "preset": "linux-asan", "why": "the trailers are written into the head the handler's take freed (a use-after-free only ASan sees)"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    entry->streams = h_->streams(*entry->head);", "to": "    entry->streams = false;", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a mixed handler's claimed request is served by the awaited path"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "c == nullptr || !pulls_body(*c)) {", "to": "c == nullptr) {", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a mixed handler's buffered request's DATA goes to the pulled store, which no reader takes"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    if (streams_out(c)) {", "to": "    if (false && streams_out(c)) {", "test": "http2_streaming_test", "filter": "a mixed handler that pulls bodies streams", "why": "a mixed pulling handler's claimed request is started as a pulled one"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_tasks.hpp", "from": "      if (streams_out(c)) {", "to": "      if (false && streams_out(c)) {", "test": "http2_streaming_test", "filter": "a mixed handler streams the requests it claims and buffers", "why": "a streamed request's end is answered as an awaited one's"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    return !streams_out(c) || c.body.end_after;", "to": "    return true;", "test": "http2_streaming_test", "filter": "a streamed request's stop is requested at its RST_STREAM", "why": "a streamed response's first DATA ends its stream"},
@@ -547,19 +547,19 @@
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    h2_ = rs.h2_prepared();", "to": "    (void)0;", "test": "http2_streaming_test", "filter": "a handler's failure_response answers its throw before its head", "why": "the HPACK set failure_response used is dropped from the answer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    accepted_ = written_ = rb.size() + rs.more().size(http::response_more::part::body);", "to": "    accepted_ = written_ = 0;", "test": "http2_streaming_test", "filter": "a handler's failure_response answers its throw before its head", "why": "the answer's body is not counted as written: finish() finds its length unmet and resets the stream"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    finished_ = failed_ = false;\n  }", "to": "    (void)0;\n  }", "test": "http2_streaming_test", "expect": "survives", "why": "defensive: a response whose head has not gone out is failed or finished only by abort() (excluded: reset) or by a write that found no response buffer, after which stream_failed finds none either unless one is freed in between; no test frees one at that instant"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (entry->req.empty()) { // out of memory: refused at once (decision 0124)", "to": "    if (false) {", "test": "http2_pool_test", "filter": "a body that finds the pool dry is refused at once", "why": "a request whose body finds no buffer is refused (REFUSED_STREAM, retryable), not served without one"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (entry->req.empty()) { // out of memory: refused at once (decision 0124)", "to": "    if (false) {", "test": "http2_pool_test", "filter": "a body that finds the pool dry is refused at once", "why": "a request whose body finds no buffer is refused (REFUSED_STREAM, retryable), not served without one"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    ++stats_->no_buffer;\n    s_->close();", "to": "    (void)0;\n    s_->close();", "test": "http2_pool_test", "filter": "a connection that finds the pool dry is closed at once", "why": "a connection closed for want of its buffers is counted"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    ++stats_->no_buffer;\n    return false;", "to": "    (void)0;\n    return false;", "test": "http2_pool_test", "filter": "a request that finds no output buffer closes the connection at once", "why": "a connection closed for want of an output buffer is counted"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "        fail_body(*entry, io::error::no_buffer_space, 503);", "to": "        (void)0;", "test": "http2_streaming_test", "filter": "a body that finds the pool dry is answered 503 at once", "why": "a pulled body that finds no buffer fails at once (503), not dropped with the handler left reading"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "        ++stats_->refused_no_buffer;\n        c_->consume_stream(id, data.size());", "to": "        (void)0;\n        c_->consume_stream(id, data.size());", "test": "http2_streaming_test", "filter": "a body that finds the pool dry is answered 503 at once", "why": "a pulled body failed for want of a buffer is counted"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    --stats.active;\n    ++stats.frame_refusals;\n    return false;", "to": "    --stats.active;\n    return false;", "test": "http2_adapter_test", "filter": "a connection whose task's frame is refused is closed at once", "why": "a connection whose task's frame was refused is counted"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_serve.hpp", "from": "    --stats.active;\n    ++stats.frame_refusals;\n    return false;", "to": "    --stats.active;\n    return false;", "test": "http2_adapter_test", "filter": "a connection whose task's frame is refused is closed at once", "why": "a connection whose task's frame was refused is counted"},
  {"file": "libraries/io/async-io/include/vtr/io/accept_loop.hpp", "from": "    // a reset (RFC 9293 3.10.4); a policy that lingers moves the close into a task.\n    accepted->close();", "to": "    // a reset (RFC 9293 3.10.4); a policy that lingers moves the close into a task.\n    (void)0;", "test": "http2_adapter_test", "filter": "a connection whose task's frame is refused is closed at once", "expect": "survives", "why": "redundant: the accepted stream's destructor closes it too when the loop goes on; the explicit close says so where it happens"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  } else if (!gather(*c, ev.data)) {", "to": "  } else if (true) {", "test": "http2_bodies_test", "filter": "a 60 KiB body", "why": "DATA past the request buffer is gathered into the stream's arena, not refused"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    ++stats_->arena_refusals;\n    c->request_done = ev.end_stream;", "to": "    c->request_done = ev.end_stream;", "test": "http2_bodies_test", "filter": "a long body whose memory is refused", "why": "a gathered body's refused memory is counted in arena_refusals"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  } else if (!gather(*c, ev.data)) {", "to": "  } else if (true) {", "test": "http2_bodies_test", "filter": "a 60 KiB body", "why": "DATA past the request buffer is gathered into the stream's arena, not refused"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    ++stats_->arena_refusals;\n    c->request_done = ev.end_stream;", "to": "    c->request_done = ev.end_stream;", "test": "http2_bodies_test", "filter": "a long body whose memory is refused", "why": "a gathered body's refused memory is counted in arena_refusals"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  const bool last = ends_after(c) && c.more.size(http::response_more::part::body) == 0;", "to": "  const bool last = ends_after(c);", "test": "http2_bodies_test", "filter": "a 100 KiB buffered response", "why": "END_STREAM goes with the last of the response's buffers, not the first"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  if (c.resp.size() == 0) // the next buffer", "to": "  if (false) // the next buffer", "test": "http2_bodies_test", "filter": "a 100 KiB buffered response", "why": "the response's further buffers are sent after the first"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "      void* at = rs->more().scratch(entries * sizeof(http::field), alignof(http::field));", "to": "      void* at = nullptr;\n      (void)entries;", "test": "http2_bodies_test", "filter": "more added fields than the server's own table", "why": "more fields than the stack's table holds take a table from the response's overflow"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    announce(ev.authority); // before the response's HEADERS", "to": "    (void)0; // before the response's HEADERS", "test": "http2_altsvc_test", "filter": "one ALTSVC frame on stream 0", "why": "a handler naming alternative services has them sent in an ALTSVC frame (RFC 7838 4)"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    announce(ev.authority); // before the response's HEADERS", "to": "    (void)0; // before the response's HEADERS", "test": "http2_altsvc_test", "filter": "one ALTSVC frame on stream 0", "why": "a handler naming alternative services has them sent in an ALTSVC frame (RFC 7838 4)"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  if (announced_)\n    return;", "to": "  if (false)\n    return;", "test": "http2_altsvc_test", "filter": "one ALTSVC frame on stream 0", "why": "one ALTSVC frame per connection, not one per request"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  announced_ = true;", "to": "  (void)announced_;", "test": "http2_altsvc_test", "filter": "one ALTSVC frame on stream 0", "why": "the frame sent is remembered, so the connection's next request sends none"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  if (value.empty())\n    return;", "to": "  if (false)\n    return;", "test": "http2_altsvc_test", "filter": "a handler without alt_svc, or with an empty value", "why": "an empty value names no alternative: no frame"},
@@ -576,7 +576,7 @@
  {"file": "libraries/net/http2/include/vtr/http2/frame.hpp", "from": "  at[0] = static_cast<std::byte>(origin.size() >> 8);", "to": "  at[0] = static_cast<std::byte>(1);", "test": "http2_altsvc_test", "filter": "one ALTSVC frame on stream 0", "why": "the Origin-Len's high octet"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    co_await http::detail::call_stream(*self.h_, *c.head, reader, out, *self.s_);", "to": "    co_await self.h_->stream(*c.head, reader, out);", "test": "http2_peer_test", "filter": "a streaming handler that asks", "why": "HTTP/2's streamed request reaches the handler through call_stream, with the peer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (out_.size() > 0) {", "to": "    if (out_.size() > 0 && [&] { if constexpr (pulled) return parked_.stream == 0; else return true; }()) {", "test": "http2_streaming_test", "filter": "written while another stream", "why": "what is written while a stream's DATA is parked waits for the park's end: no flush before wait_parked"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    call_handler(sc.id, body, &sc); // sc.req holds the body until the handler is answered", "to": "    call_handler(sc.id, std::span<const std::byte>(sc.req.bytes()), &sc); (void)body;", "test": "http2_bodies_test", "filter": "reaches an awaited handler", "why": "an awaited handler's gathered body is not the arena's: it gets the emptied connection buffer"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    call_handler(sc.id, body, &sc); // sc.req holds the body until the handler is answered", "to": "    call_handler(sc.id, std::span<const std::byte>(sc.req.bytes()), &sc); (void)body;", "test": "http2_bodies_test", "filter": "reaches an awaited handler", "why": "an awaited handler's gathered body is not the arena's: it gets the emptied connection buffer"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "        http::detail::owned_by_connection(name, http::prepared_for::response, 0))", "to": "        false)", "test": "http2_streaming_test", "filter": "trailers follow its body", "why": "a trailer the connection owns (content-length) is not refused"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "    if (!valid_field(name, value) ||", "to": "    if (false ||", "test": "http2_streaming_test", "filter": "trailers follow its body", "why": "a trailer with a CR LF in its value is not refused"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "                    {{at, name.size()}, {at + name.size(), value.size()}});", "to": "                    {name, value}); (void)at;", "test": "http2_streaming_test", "filter": "trailers follow its body", "why": "the trailer borrows the handler's locals instead of its copy: they are gone when it is sent"},
@@ -585,16 +585,16 @@
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  if (hl.fields.empty() || !rest.empty())", "to": "  if (true)", "test": "http2_streaming_test", "filter": "trailers follow its body", "why": "the trailers are never written: the last DATA goes without END_STREAM and nothing ends the stream"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "    if (w.written == 0 && !w.ended) // no room until the flush", "to": "    if (w.written == 0) // no room until the flush", "test": "http2_streaming_test", "filter": "trailers over the response room", "why": "a stream reset for its trailers is not released: the loop stops at it"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "  if (bound <= response_room) {", "to": "  if (true) {", "test": "http2_streaming_test", "filter": "trailers over the response room", "why": "a trailer section over response_room waits for room it never gets instead of resetting"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "if (cfg_->request_timeout != time::duration{} && !ev.end_stream)", "to": "if (false)", "test": "http2_streaming_test", "filter": "h2 deadline: a buffered body trickled in", "why": "request_timeout: each request still arriving gets its deadline at its HEADERS"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "refuse(c, 408); // ends the stream", "to": "(void)c; // ends the stream", "test": "http2_streaming_test", "filter": "h2 deadline: a buffered body that stops arriving", "why": "request_timeout: a buffered request past its deadline is answered 408"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "fail_body(c, io::error::timed_out, 408);", "to": "(void)c;", "test": "http2_streaming_test", "filter": "h2 deadline: a streamed body that stops arriving", "why": "request_timeout: a pulled body past its deadline fails its reader, 408"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "if (cfg_->request_timeout != time::duration{} && !ev.end_stream)", "to": "if (false)", "test": "http2_streaming_test", "filter": "h2 deadline: a buffered body trickled in", "why": "request_timeout: each request still arriving gets its deadline at its HEADERS"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "refuse(c, 408); // ends the stream", "to": "(void)c; // ends the stream", "test": "http2_streaming_test", "filter": "h2 deadline: a buffered body that stops arriving", "why": "request_timeout: a buffered request past its deadline is answered 408"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "fail_body(c, io::error::timed_out, 408);", "to": "(void)c;", "test": "http2_streaming_test", "filter": "h2 deadline: a streamed body that stops arriving", "why": "request_timeout: a pulled body past its deadline fails its reader, 408"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  time::instant until = next_request_until_;", "to": "  time::instant until{};", "test": "http2_streaming_test", "filter": "h2 deadline: a streamed body that stops arriving", "why": "request_timeout bounds the read while a handler runs (no deadline of its own then)"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "if (rr == read_result::data || (rr == read_result::timeout && requests_due())) {", "to": "if (rr == read_result::data || (rr == read_result::timeout && false)) {", "test": "http2_streaming_test", "filter": "h2 deadline: a request ended before request_timeout", "why": "a read ended by a request's deadline does not end the connection"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (c.request_done || c.answered) { // ended in time, or already answered", "to": "    if (false) { // ended in time, or already answered", "test": "http2_streaming_test", "filter": "h2 deadline: a request whose body ended in time", "why": "a request that ended in time is not expired while its handler runs"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "if (next == time::instant{} || c.request_until < next)", "to": "if (next == time::instant{} || c.request_until > next)", "test": "http2_streaming_test", "filter": "h2 deadline: requests opened at different times", "why": "the next deadline is the earliest of the requests still arriving"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (c.request_done || c.answered) { // ended in time, or already answered", "to": "    if (false) { // ended in time, or already answered", "test": "http2_streaming_test", "filter": "h2 deadline: a request whose body ended in time", "why": "a request that ended in time is not expired while its handler runs"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "if (next == time::instant{} || c.request_until < next)", "to": "if (next == time::instant{} || c.request_until > next)", "test": "http2_streaming_test", "filter": "h2 deadline: requests opened at different times", "why": "the next deadline is the earliest of the requests still arriving"},
  {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "           request_timeout >= zero && window_timeout >= zero;", "to": "           window_timeout >= zero;", "test": "http2_streaming_test", "filter": "h2 deadline: server_config refuses a negative request_timeout", "why": "server_config::valid refuses a negative request_timeout"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      : http::response_fields(s.resp_pool_, c.arena.memory()), s_(&s), c_(&c), stop_(stop) {}", "to": "      : s_(&s), c_(&c), stop_(stop) {}", "test": "http2_streaming_test", "filter": "h2 streaming: a streamed response takes more added fields", "why": "a streamed response's added fields past inline_fields go to its memory"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    wait = wait || out_.tailroom() < response_room + 64; // its 408 after the flush", "to": "    wait = wait || (out_.tailroom() < response_room + 64 && false); // its 408 after the flush", "test": "http2_streaming_test", "filter": "h2 deadline", "expect": "survives", "why": "defensive: out_ lacks a head's room at the loop's top only when the turn's events filled it in the same turn a deadline passed; no test arranges that, and the 408 then waits a turn"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    wait = wait || out_.tailroom() < response_room + 64; // its 408 after the flush", "to": "    wait = wait || (out_.tailroom() < response_room + 64 && false); // its 408 after the flush", "test": "http2_streaming_test", "filter": "h2 deadline", "expect": "survives", "why": "defensive: out_ lacks a head's room at the loop's top only when the turn's events filled it in the same turn a deadline passed; no test arranges that, and the 408 then waits a turn"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "    if (c->more.holds()) [[unlikely]] { // more buffers, or trailers, past `resp`", "to": "    if (false) [[unlikely]] { // more buffers, or trailers, past `resp`", "test": "http2_bodies_test", "filter": "a 100 KiB buffered response", "why": "a response holding more than its buffer is written by write_more: its further buffers are sent"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "    return c_->write_data(c.id, rest, last && hl.fields.empty(), out_.spare());", "to": "    return c_->write_data(c.id, rest, hl.fields.empty(), out_.spare());", "test": "http2_bodies_test", "filter": "a 100 KiB buffered response", "why": "END_STREAM only with the last of the response's buffers"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    h_->stream_started(id);", "to": "    (void)id;", "test": "http2_told_test", "filter": "each call is told its stream first", "why": "a call is not told its stream, so an event log cannot tell which held end a stream's response arms"},
@@ -607,15 +607,15 @@
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_stream.hpp", "from": "      c_->body.answer = 503;", "to": "      c_->body.answer = 0;", "test": "http2_pool_test", "filter": "no response buffer before", "why": "before the head the stream is answered 503"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (cfg_->window_timeout != time::duration{}) [[unlikely]]\n      arm_windows();", "to": "    if (cfg_->window_timeout != time::duration{}) [[unlikely]]\n      (void)0;", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "the window deadline starts when the loop waits with a response held back"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "    c->window_until = {}; // it sent: a wait for window starts again (arm_windows)", "to": "    (void)0; // it sent: a wait for window starts again (arm_windows)", "test": "http2_window_test", "filter": "reopens before each deadline", "why": "each DATA frame sent restarts the deadline: no ceiling on a long response"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    abandon(c.id, error_code::cancel); // a running handler orphaned, else released", "to": "    abandon(c.id, error_code::internal_error); // a running handler orphaned, else released", "test": "http2_window_test", "filter": "streaming handler whose window", "why": "a streaming handler's stream is reset with CANCEL"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    c_->reset(c.id, error_code::cancel);\n    release(c.id);", "to": "    c_->reset(c.id, error_code::internal_error);\n    release(c.id);", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "a buffered response's stream is reset with CANCEL"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  ++stats_->window_timeouts;", "to": "  (void)0;", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "the reset is counted in window_timeouts"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (s == nullptr || s->pending == 0 || (s->send_window > 0 && !connection_closed))", "to": "    if (s == nullptr || s->pending == 0 || ((void)connection_closed, s->send_window > 0))", "test": "http2_window_test", "filter": "held back by the connection's window", "why": "a closed connection window holds a response back too"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (c.id == 0 || c.window_until != time::instant{})\n      continue; // no stream, or its deadline already runs", "to": "    if (c.id == 0)\n      continue; // no stream, or its deadline already runs", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "a deadline already running is not pushed back by the loop's next wait (traffic on the connection)"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "        window_expired(c); // the stream is gone: its request deadline with it", "to": "        c.window_until = {}; // the stream is gone: its request deadline with it", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "a passed window deadline resets the stream"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "      if (next == time::instant{} || c.window_until < next)\n        next = c.window_until;\n    }", "to": "      (void)0;\n    }", "test": "http2_window_test", "filter": "different times", "why": "a deadline not yet passed stays the next wake-up when an earlier one expires"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (next_request_until_ == time::instant{} || c.window_until < next_request_until_)\n      next_request_until_ = c.window_until;", "to": "    (void)0;", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "the window deadline bounds the loop's read"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  c.window_until = {}; // an orphaned stream keeps its slot until its task ends", "to": "  (void)0; // an orphaned stream keeps its slot until its task ends", "test": "http2_window_test", "filter": "streaming handler whose window", "why": "an orphaned stream's deadline is not expired again while its handler ends and another stream's deadline passes"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    abandon(c.id, error_code::cancel); // a running handler orphaned, else released", "to": "    abandon(c.id, error_code::internal_error); // a running handler orphaned, else released", "test": "http2_window_test", "filter": "streaming handler whose window", "why": "a streaming handler's stream is reset with CANCEL"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    c_->reset(c.id, error_code::cancel);\n    release(c.id);", "to": "    c_->reset(c.id, error_code::internal_error);\n    release(c.id);", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "a buffered response's stream is reset with CANCEL"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  ++stats_->window_timeouts;", "to": "  (void)0;", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "the reset is counted in window_timeouts"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (s == nullptr || s->pending == 0 || (s->send_window > 0 && !connection_closed))", "to": "    if (s == nullptr || s->pending == 0 || ((void)connection_closed, s->send_window > 0))", "test": "http2_window_test", "filter": "held back by the connection's window", "why": "a closed connection window holds a response back too"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (c.id == 0 || c.window_until != time::instant{})\n      continue; // no stream, or its deadline already runs", "to": "    if (c.id == 0)\n      continue; // no stream, or its deadline already runs", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "a deadline already running is not pushed back by the loop's next wait (traffic on the connection)"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "        window_expired(c); // the stream is gone: its request deadline with it", "to": "        c.window_until = {}; // the stream is gone: its request deadline with it", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "a passed window deadline resets the stream"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "      if (next == time::instant{} || c.window_until < next)\n        next = c.window_until;\n    }", "to": "      (void)0;\n    }", "test": "http2_window_test", "filter": "different times", "why": "a deadline not yet passed stays the next wake-up when an earlier one expires"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (next_request_until_ == time::instant{} || c.window_until < next_request_until_)\n      next_request_until_ = c.window_until;", "to": "    (void)0;", "test": "http2_window_test", "filter": "keeps closed is reset", "why": "the window deadline bounds the loop's read"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  c.window_until = {}; // an orphaned stream keeps its slot until its task ends", "to": "  (void)0; // an orphaned stream keeps its slot until its task ends", "test": "http2_window_test", "filter": "streaming handler whose window", "why": "an orphaned stream's deadline is not expired again while its handler ends and another stream's deadline passes"},
  {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "           request_timeout >= zero && window_timeout >= zero;", "to": "           request_timeout >= zero;", "test": "http2_window_test", "filter": "negative window_timeout", "why": "valid() refuses a negative window_timeout"},
  {"file": "libraries/net/http2/src/connection.cpp", "from": "    spends = cfg_->side == role::server &&\n             (s->state == stream_state::open || s->state == stream_state::half_closed_remote);", "to": "    spends = cfg_->side == role::server && s->state == stream_state::half_closed_remote;", "test": "http2_connection_test", "filter": "CVE-2025-8671", "why": "a reset we are made to send on an open request spends reset_budget"},
  {"file": "libraries/net/http2/src/connection.cpp", "from": "    spends = cfg_->side == role::server &&\n             (s->state == stream_state::open || s->state == stream_state::half_closed_remote);", "to": "    spends = cfg_->side == role::server && s->state == stream_state::open;", "test": "http2_connection_test", "filter": "CVE-2025-8671", "why": "a reset we are made to send on a request the peer ended spends reset_budget"},
@@ -696,26 +696,14 @@
  {"file": "libraries/net/http2/src/connection_send.cpp", "from": "  if (goaway_ping_owed_ && !goaway_owed_ && !failed_) { // after the first GOAWAY: its ACK", "to": "  if (false) { // after the first GOAWAY: its ACK", "test": "http2_connection_test", "filter": "a graceful shutdown finishes open streams", "why": "the PING after the first GOAWAY is sent: its ACK is the round trip"},
  {"file": "libraries/net/http2/src/connection_receive.cpp", "from": "    if (goaway_first_ && !goaway_sent_ && !failed_ && std::memcmp(p.data(), goaway_ping, 8) == 0)", "to": "    if (goaway_first_ && !goaway_sent_ && !failed_)", "test": "http2_connection_test", "filter": "a graceful shutdown finishes open streams", "why": "only the ACK of our PING ends the first step, not an ACK of another"},
  {"file": "libraries/net/http2/src/connection_receive.cpp", "from": "      final_goaway(); // a round trip after the first GOAWAY (RFC 9113 6.8)", "to": "      (void)0; // a round trip after the first GOAWAY (RFC 9113 6.8)", "test": "http2_connection_test", "filter": "a graceful shutdown finishes open streams", "why": "the PING's ACK queues the final GOAWAY with the last stream received"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  if (c_->shutting_down()) [[unlikely]] { // opened after the stop: its handler would be too", "to": "  if (false) [[unlikely]] { // opened after the stop: its handler would be too", "test": "http2_streaming_test", "filter": "h2 stop: a stream in flight at the server's stop", "why": "a stream opened between the two GOAWAY frames is refused, retryable: its handler would be stopped"},
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "  if (c_->shutting_down()) [[unlikely]] { // opened after the stop: its handler would be too", "to": "  if (false) [[unlikely]] { // opened after the stop: its handler would be too", "test": "http2_streaming_test", "filter": "h2 stop: a stream in flight at the server's stop", "why": "a stream opened between the two GOAWAY frames is refused, retryable: its handler would be stopped"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  const time::duration quiet = stopping ? cfg_->linger : cfg_->idle_timeout;", "to": "  const time::duration quiet = cfg_->idle_timeout;", "test": "http2_streaming_test", "filter": "h2 stop: a client that never acknowledges", "why": "a stopping server waits for the PING's ACK at most linger"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    if (rr == read_result::timeout && !(stopping && c.active_streams() == 0))", "to": "    if (rr == read_result::timeout)", "test": "http2_streaming_test", "filter": "h2 stop: a client that never acknowledges", "why": "the bounded wait for the PING's ACK is not counted as a timeout"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "  for (int i = 0; goaway && i < 2 && !c_->going_away(); ++i)", "to": "  for (int i = 0; goaway && i < 1 && !c_->going_away(); ++i)", "test": "http2_adapter_test", "filter": "an idle peer gets GOAWAY(NO_ERROR) at idle_timeout", "why": "a connection closed at once sends the final GOAWAY, not the first of a server's two"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "    encoded = !alpha(c) && !digit(c) && c != '-' && c != '.' && c != '_' && c != '~';", "to": "    encoded = true;", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "a percent-encoded unreserved octet is the octet itself (RFC 3986 6.2.2.2)"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "    encoded = !alpha(c) && !digit(c) && c != '-' && c != '.' && c != '_' && c != '~';", "to": "    encoded = false;", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "a percent-encoded reserved octet is not the octet written plainly"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "  if (fold && !encoded && upper(c))", "to": "  if (fold && !encoded && upper(c) && false)", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "the host compares in any case (RFC 3986 6.2.2.1)"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "         same_normalized(x.host, y.host, true) && x.port == y.port;", "to": "         same_normalized(x.host, y.host, false) && x.port == y.port;", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "the host is the part folded"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "  return x.has_userinfo == y.has_userinfo && same_normalized(x.userinfo, y.userinfo, false) &&", "to": "  return x.has_userinfo == y.has_userinfo && same_normalized(x.userinfo, y.userinfo, true) &&", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "userinfo keeps its case"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "  return x.has_userinfo == y.has_userinfo && same_normalized(x.userinfo, y.userinfo, false) &&", "to": "  return same_normalized(x.userinfo, y.userinfo, false) &&", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "an empty userinfo is not none"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "  return i == a.size() && j == b.size();", "to": "  return true;", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "one string a prefix of the other is not the same"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "    while (p.port.size() > 1 && p.port.front() == '0')", "to": "    while (false && p.port.size() > 1 && p.port.front() == '0')", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "a port's leading zeros do not change it"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "    if (p.port == default_port)", "to": "    if (p.port == default_port && false)", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "the scheme's default port is the same as none (RFC 3986 6.2.3)"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "  const std::string_view default_port = scheme == \"http\" ? \"80\" : scheme == \"https\" ? \"443\" : \"\";", "to": "  const std::string_view default_port = scheme == \"http\" ? \"443\" : scheme == \"https\" ? \"443\" : \"\";", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "http's default port is 80"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "  const std::string_view default_port = scheme == \"http\" ? \"80\" : scheme == \"https\" ? \"443\" : \"\";", "to": "  const std::string_view default_port = scheme == \"http\" ? \"80\" : scheme == \"https\" ? \"80\" : \"\";", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "https's default port is 443"},
- {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "      if (!host->empty() && !same_authority(*host, x.value, scheme))", "to": "      if (!host->empty() && !same_authority(*host, x.value, scheme) && false)", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "a Host naming another entity than :authority is malformed (RFC 9113 8.3.1)"},
+ {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "      if (!host->empty() && !http::detail::same_authority(*host, x.value, scheme))", "to": "      if (!host->empty() && !http::detail::same_authority(*host, x.value, scheme) && false)", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "a Host naming another entity than :authority is malformed (RFC 9113 8.3.1)"},
  {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "  if (!check_fields(f, pseudo, *s, true, &host, &prio, ev.scheme))", "to": "  if (!check_fields(f, pseudo, *s, true, &host, &prio, {}))", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "the request's scheme decides the default port"},
  {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "                            : (ev.scheme == \"http\" || ev.scheme == \"https\") && ev.path[0] != '/') {", "to": "                            : (ev.scheme == \"http\" || ev.scheme == \"https\") && false) {", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "an http or https :path is path-absolute or * (RFC 9113 8.3.1)"},
  {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "                            : (ev.scheme == \"http\" || ev.scheme == \"https\") && ev.path[0] != '/') {", "to": "                            : ev.path[0] != '/') {", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "another scheme's :path is not held to path-absolute"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/fields.hpp", "from": "    if (colon != std::string_view::npos && (bracket == std::string_view::npos || colon > bracket)) {", "to": "    if (colon != std::string_view::npos && ((void)bracket, true)) {", "test": "http2_edges_test", "filter": "Host and :authority are compared after RFC 3986 6.2", "why": "a colon inside an IP literal is not the port's"},
  {"file": "libraries/net/http2/src/connection_send.cpp", "from": "  if (peer_goaway_ || next_local_stream_ > max_stream_id || active_streams() >= peer_max_streams_)", "to": "  if (peer_goaway_ || next_local_stream_ > max_stream_id + 2 || active_streams() >= peer_max_streams_)", "test": "http2_edges_test", "filter": "out of stream IDs, a client opens no more streams", "why": "RFC 9113 5.1.1: a client past 2^31-1 opens no more streams"},
  {"file": "libraries/net/http2/src/connection_send.cpp", "from": "  if (peer_goaway_ || next_local_stream_ > max_stream_id || active_streams() >= peer_max_streams_)", "to": "  if (peer_goaway_ || next_local_stream_ >= max_stream_id || active_streams() >= peer_max_streams_)", "test": "http2_edges_test", "filter": "out of stream IDs, a client opens no more streams", "why": "2^31-1 itself is a stream a client opens"}
 ]
