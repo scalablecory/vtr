@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-26
 - Phase: 12m (batches 13a to 13c, the items of `virtio`, `hyperv` and `uefi`)
-- Governs: `hal/virtio/`, `hal/hyperv/`, `hal/uefi/`, `libraries/io/async-io/`
+- Governs: `hal/virtio/`, `hal/hyperv/`, `hal/uefi/`, `libraries/io/async-io/`, `libraries/platform/pci/`
 
 ## Context
 
@@ -193,6 +193,22 @@ bool serve(hv::guest& vm) {
 }
 ```
 
+```cpp
+// In the machine. We have told the host yes, so the machine goes also when our last work fails.
+void machine_life() {
+  bool again = false;
+  try {
+    hv::machine vm;
+    again = serve(vm);
+  } catch (const vtr::failure& failed) {
+    vtr::platform::print("%s\n", failed.what());
+  }
+  if (again)
+    vtr::platform::reset();
+  vtr::platform::finish(0); // the power goes off
+}
+```
+
 Today this program is `hyperv_adapter.cpp`, whose own memory struct and restart loop are
 60 lines, and which nobody can shut down in order.
 
@@ -214,9 +230,8 @@ extern "C" [[noreturn]] void vtr_panic_handler(const char* message, const char*,
 // The firmware starts a program here, with everything that it offers in one table.
 extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* firmware) {
   uefi::firmware_console screen(firmware->con_out);
-  char room[512]; // a longer greeting is refused, not cut
-  if (const auto greeting = uefi::read_file(*firmware, image, u"greeting.txt", room))
-    screen.write(*greeting);
+  if (const auto greeting = uefi::read_file(*firmware, image, u"greeting.txt"))
+    screen.write(greeting->text());
   else
     screen.write(describe(greeting.error())); // "there is no file of this name on the stick"
 
@@ -254,7 +269,7 @@ are replaced by measured ones when the thing is built.
 | `controller.start(place)` | 32 pages for the two rings, back at the end | one frame while it starts, above the 230 to 1,310 bytes of the driver's own | throws, with the device's name in the text |
 | `hv::kept_adapter` | 464 pages (1,856 KiB) while there is an adapter, less by an option | some 1.2 KB (the driver has 928, measured), and one frame for as long as it runs. `receive` has none | `receive` throws only when the host keeps the memory for good. A lost adapter is a cable that is out |
 | `hv::shutdown_requested` | 5 pages while it waits | one frame, some 800 bytes: `read_host_time` has 1,310 with a buffer of 512 in it | a value: off, restart, or empty when it was stopped |
-| `uefi::read_file` | nothing that stays: it reads into your array | no coroutine | a value with a `describe` |
+| `uefi::read_file` | the file's size, from the firmware, which is yours then; nothing with an array of your own | no coroutine | a value with a `describe` |
 | `uefi::take_computer` | one buffer of the firmware's for the memory map, which is yours then | no coroutine | the same |
 
 **What each costs hello-web: nothing.** Each is a header or a source file of its own that
@@ -332,6 +347,12 @@ Hyper-V image, at +0 bytes each.
   the host keeps its memory. A device with work of its own, such as `kept_adapter`, has it
   done beside the program. The failure is kept while the devices stop: a boundary of 0096
   item 17.
+  - **The program's own failure always wins.** One of the leave is thrown only when the
+    program ended well.
+  - **A silent host is not waited for twice.** Leaving may take 100 s, because a host may
+    flush its disks first. When the program or a device has just waited for an answer in
+    vain, the leave gets 1 s, so that the program's reason is not held back. What the host
+    still has of our memory stays out of use either way.
 - **7. A device takes its memory from its machine.** `controller.start(vm.first(...))` has
   the offer and the machine in one argument, a `device_place`, as `nvme::drive` takes a
   place. Rings are 16 pages each and the processor is the bus's, unless `storvsc_options`
@@ -353,6 +374,8 @@ Hyper-V image, at +0 bytes each.
   ends its work and switches the machine off itself. A service that is switched off in the
   machine's settings is waited for, and so is one that went away. With a token it returns
   an optional.
+  - The yes means "I will". It is a promise that the program keeps, also when its last
+    work throws, and the call's first comment says so.
   - A wish to hibernate is refused, and the wait goes on.
   - Its messages come from the host, which is not trusted. They are read by a function
     without I/O, as `answer_time_sync` is, with a fuzz target and seeds.
@@ -364,26 +387,32 @@ Hyper-V image, at +0 bytes each.
   stays as it is for the two platforms, and for a test that plays the firmware. The error
   is one type that has the text: no program does something else for one of its five
   causes.
-- **12. `uefi::read_file(*firmware, image, path, room)`** reads a file of the medium that
-  the program was started from into the caller's array, and gives the part that it filled:
-  text for an array of `char`, bytes for one of `std::byte`. The array is the bound, so no
-  number is chosen for the reader, nothing is allocated, and nothing has to be freed after
-  the firmware is gone. A file that does not fit is refused with `too_large` and is not
-  cut. `/` works like the firmware's `\`. The errors: no such file, a directory, too
-  large, a path too long, a medium without files (a start over the network), and a medium
-  that fails.
+- **12. `uefi::read_file(*firmware, image, path)`** gives a whole file, whatever its size,
+  of the medium that the program was started from. Its memory is the firmware's loader
+  data, which stays the program's after `take_computer`, so nobody gives it back.
+  - The size that the medium tells is not believed. The memory grows with what comes, and
+    a file that ends before or after its size is an error of its own.
+  - With an array of the caller's as a fourth argument nothing is allocated. A file that
+    does not fit is refused with `too_large`, and is not cut.
+  - `/` works like the firmware's `\`. The other errors: no such file, a directory, no
+    memory, a medium without files (a start over the network), and a medium that fails.
 - **13. A component `c-functions`** in `libraries/core/`: `memcpy`, `memmove`, `memset`,
   `memcmp`, `bcmp`, `memchr` and `strlen`, and `std::terminate` as a panic. It is a static
   library, so a program gets the ones that it needs, and one that has its own keeps them.
   It is portable, a word at a time and without assembly; the platforms' own are faster for
   large copies on x86-64, and stay. What a failed check does is the program's to say, so
   `vtr_panic_handler` stays in its file.
+  - A compiler may make a call of `memcpy` out of the loop in `memcpy`. The component is
+    compiled so that it cannot, and a test reads the object code of each preset for such a
+    call.
 
 ### What is left out, each an open item of phase 12m
 
 - **A Hyper-V machine as `net::machine`'s board**, with which `web::client` would run
-  there in ten lines. `kept_adapter` has the calls that it needs. It needs a component
-  above both `hyperv` and `net-config`.
+  there in ten lines. It comes next: `kept_adapter` has the calls that `net::machine` asks
+  of a card, and the board needs a component above both `hyperv` and `net-config`.
+- **hello-web's adapter keeps its own recovery** beside `kept_adapter`, in
+  `platforms/web-host/hyperv/`. It is the Linux lead's to turn over.
 - **A virtio disk that grows while the machine runs.** Its interrupt is the same one. The
   size is read again at the next start only.
 - **The other services of Hyper-V**: heartbeat, key-value pairs, backup.
@@ -404,8 +433,10 @@ Hyper-V image, at +0 bytes each.
   that throws in between leaves the host with its memory.
 - **`shutdown_requested` answers when the program is done.** We do not know how long a
   host waits for an answer, and a program may take long to end in order.
-- **`read_file` returns memory of the firmware's.** Its owner would have to give it back
-  before `take_computer` and never after, and nothing would check that.
+- **`read_file` with the caller's array alone.** The first draft had it so. It makes the
+  reader choose a limit that is there for our convenience.
+- **The program's reason told before the leave begins**, through a function given to
+  `run`. A second way to hear of a failure, beside the `catch`.
 
 ## Consequences
 
@@ -427,5 +458,13 @@ Hyper-V image, at +0 bytes each.
   `storvsc` 9,768; `netvsc` 928; its records 167,796 and its work memory 158,912 with
   rings of 64 pages and a receive buffer of 256.
 - The frames of the Hyper-V drivers, 230 to 1,310 bytes, are from the guide of `hyperv`.
-- The layout of the shutdown service's messages is known here only from memory. It is
-  checked against a published source, and the source named, before its parser is written.
+- The shutdown service, read on 2026-12-26, nothing copied: the guest's side in Linux
+  (`drivers/hv/hv_util.c`, `include/linux/hyperv.h`) and the host's in OpenVMM
+  (`hyperv_ic/src/shutdown.rs`, `hyperv_ic_protocol/src/shutdown.rs`). Microsoft's public
+  specification, the TLFS, does not have it.
+  - A request has a reason, a time limit in seconds, flags (1 forced, 2 restart, 4
+    hibernate) and 2048 bytes of text. OpenVMM sends 0 as the limit.
+  - Linux sends its yes first, and begins to switch off only then. OpenVMM waits for the
+    answer without a limit of its own.
+  - OpenVMM asks for a restart only from version 3.1 on, and for hibernation from 3.2 on.
+    So we agree on 3.1 or 3.0, and a host does not think that we could hibernate.
