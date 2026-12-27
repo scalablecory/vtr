@@ -246,9 +246,11 @@ Claude's reading:
   - [ ] A tier runs the two when only a guide, a board's page or the program changed:
     today it does when the website itself changed, or with the whole tree. It is one
     question with the tier above.
-- [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
-  riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
-  the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
+- [x] The guides' titles say to a stranger what the thing is, in the page's list too: 25
+  of the PC's guides had a riddle ("bytes that find their own way home" is now "borrowed
+  memory that finds its own way home"; 2026-12-27).
+  - [ ] The Linux lead's guides are theirs, and `mdns`, `net-config` and `web-server` had
+    another worker at the time.
 - [x] The routes, on the first page. The owner (2026-12-25): "the github pages site ---
   lets show the routes in another section, noting how they decompose into an efficient
   trie at compile time". The lead's reading: a visitor comes to it to see what the
@@ -535,9 +537,9 @@ Claude's reading:
         At 2326 x 864 they are faster (3.87 and 3.13, 4.60 and 4.12). The time goes where
         the lines lie almost on each other: a column there is cut where its edges end, and
         each slice looks at all of them.
-      - [ ] The comparison of the site's 392 pictures between two builds, and the times of
-        the page's script, as scripts in `examples/website/tests/`: they were made for this
-        and lie in no commit.
+      - [x] The site's 392 pictures of two builds are compared, and the page's steps
+        timed, by `examples/website/tests/curves_tool.py`, one command each (its README,
+        "After a change to the curves"; `website_curves_tool_test`; 2026-12-27).
       - [ ] SIMD was not tried. Of a knob's step at 2343 wide, 2.6 ms with its parts
         timed, the module's drawing is 1.1, laying the picture in place 0.4 and
         `putImageData` 0.3. So it would bring a few tenths of a millisecond, for bytes

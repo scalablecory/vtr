@@ -233,10 +233,18 @@ const give = (name, bytes) => {
 give(long, wav({ format: "s16", rate: 44100, channels: 6, frames: 44100 }));
 await until(() => sees("player") && sees("name"), "a file");
 say("a file moves", await jumped());
-// Its name ends where its room does, and what it is of is there in full.
+// Its name ends where its room does, and what stands beside it is there in full.
+const pushed = [];
+for (const wide of widths) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  if (again("other").getBoundingClientRect().right > again("tool").getBoundingClientRect().right + 0.5) pushed.push(wide);
+}
+say("  the button beside it is pushed out", pushed.join(" "));
 frame.style.width = "390px";
 await drawn();
-say("  on a telephone", `the name is cut: ${again("name").scrollWidth > again("name").clientWidth}, what it is: ${again("form").scrollWidth <= again("form").clientWidth}`);
+const line = again("now").parentElement.clientWidth;
+say("  on a telephone", `the name is cut: ${again("name").scrollWidth > again("name").clientWidth}, it has the whole line: ${again("name").offsetWidth > 0.95 * line}, what it is: ${again("form").scrollWidth <= again("form").clientWidth}`);
 give("soft.wav", wav({ format: "s16", rate: 44100, channels: 1, frames: 44100 }).fill(0, 44));
 await until(() => sees("player") && !sees("quieter"), "a file that is not turned down");
 say("a soft one moves", await jumped());

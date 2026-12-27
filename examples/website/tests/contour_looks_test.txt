@@ -125,7 +125,8 @@ without a ring that is seen: none
 the demo song moves: none
 saving it moves: none
 a file moves: none
-  on a telephone: the name is cut: true, what it is: true
+  the button beside it is pushed out: none
+  on a telephone: the name is cut: true, it has the whole line: true, what it is: true
 a soft one moves: none
 one that is not played moves: none
 a refused one moves: none

@@ -166,6 +166,23 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
 - `check_site.py`: the tests before a publication, for a person and for the workflow.
+- `tests/curves_tool.py`: for whoever changes how Contour's curves are drawn, below.
+
+### After a change to the curves
+
+Are they still the same, to the pixel? Keep the site as it was, build the new one, and
+compare all 392 pictures of the two live ones, which takes two to three minutes:
+
+```sh
+cp -r build/wasm/vtr/website/site/vtr build/old-site
+tools/check.py build -p wasm website
+examples/website/tests/curves_tool.py compare build/old-site
+```
+
+It prints each picture that is other, with the largest difference and where it is, and
+their sum; the exit status is 1 when there is one. What a step costs, in milliseconds, for
+the bass knob and for the moving line at two sizes, is `curves_tool.py time`, with
+`--parts` also the calls in which the time goes.
 
 ## Tests
 
@@ -218,8 +235,8 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   numbers of its text against those of its pictures, the contrast of its texts and
   pictures in light and dark, that no word is cut off or on another from 320 to 1280
   pixels wide, that no knob, button or switch moves anything on the page, nor the demo
-  song when it comes and is saved, its links, each stop of the Tab key, and what a screen
-  reader gets.
+  song when it comes and is saved, nor a visitor's file, played, not played or refused,
+  its links, each stop of the Tab key, and what a screen reader gets.
 - `website_ink_test` (9 cases): the mixing of what is covered in part, and its table for
   every value of light; the ground and its lines, what lies over and under the area, a
   picture that moves for 300 steps against one drawn at once, the rows that are drawn
@@ -229,6 +246,8 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   where the SVG has it, at other settings, widths, scales and colors, while it moves, and
   after the browser lost and restored the canvas, and that the browser draws the curves,
   and nobody twice, where the canvas cannot.
+- `website_curves_tool_test`: `curves_tool.py` finds nothing between a site and itself,
+  and a line that is drawn wider in every picture; it times each kind of step.
 - `website_bare_test` (the same way): all six pages in a browser that runs no script: what
   each says of that, that nothing is offered which then does nothing, the way between
   them, and that they fit a window 1280 and one 320 pixels wide.
