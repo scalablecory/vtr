@@ -32,7 +32,8 @@
 namespace vtr::log::windows_console {
 
 // Writes up to `size` bytes to `handle` and returns how many it took; 0 for a failure. Runs
-// on the writer thread.
+// on the writer thread. The end of an output, and a panic, cancel the I/O call that it is in:
+// it then returns and begins no other, for which the end would wait however long it takes.
 using write_function = std::size_t (*)(void* handle, const char* bytes, std::size_t size) noexcept;
 
 // This process's standard output, for output_options::handle. When it has none, a handle that

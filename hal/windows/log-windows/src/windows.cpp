@@ -35,7 +35,8 @@ std::size_t write_file(void* handle, const char* bytes, std::size_t size) noexce
   return written;
 }
 
-// UTF-8 whatever the console's code page, which is the user's and stays as it is.
+// UTF-8 whatever the console's code page, which is the user's and stays as it is. A cancelled
+// WriteConsoleW fails, so none follows it (see console_out::state::stop).
 std::size_t write_console(void* handle, const char* bytes, std::size_t size) noexcept {
   wchar_t text[most_per_write]; // no more units than bytes
   const int units = ::MultiByteToWideChar(CP_UTF8, 0, bytes, static_cast<int>(size), text,
@@ -89,9 +90,13 @@ struct console_out::state {
 
   // The writer thread's.
   static DWORD WINAPI run(void* self) noexcept;
+  void restore_mode() noexcept;
   void write_lines() noexcept;
   void put(std::string_view text) noexcept;
   [[noreturn]] void watch_panic() noexcept;
+
+  // The end's, for a writer whose time is over.
+  void end_writer() noexcept;
 
   // A panicking thread's. vtr::panic_hook calls the first, which prints the message if
   // make_way() says that the console takes it.
@@ -108,7 +113,7 @@ struct console_out::state {
   write_function write_some;
   bool error_stream;         // the panic's own output
   bool colors = false;       // a console that takes escape sequences
-  bool mode_changed = false; // it did not until the constructor asked; run() undoes that
+  bool mode_changed = false; // it did not until the constructor asked; the writer undoes that
   DWORD mode = 0;            // a console's, as it was
   time::duration end_wait;
   std::size_t capacity;
@@ -135,11 +140,19 @@ struct console_out::state {
   std::atomic<std::uint64_t> failures{0};
   bool cut = false; // the writer's: a part of the line it is in was lost
 
+  // CancelSynchronousIo cancels the I/O call that the thread is in, and returns when the
+  // thread is in none. Another one that it begins at once is waited for and not cancelled, for
+  // good if it is stuck. So give_up and yield are set before a cancel, and the writer begins
+  // no I/O after it sees either.
   std::atomic<bool> stop{false};      // the writer ends when the ring is empty
   std::atomic<bool> give_up{false};   // it ends at once
   std::atomic<bool> panicking{false}; // it watches the panic when the ring is empty
   std::atomic<bool> yield{false};     // it does so at once
   std::atomic<bool> watching{false};  // it does
+  // One call is left to a writer that was given up: the console's mode. It asks first, and
+  // end_writer() allows it between two cancels.
+  enum class last_call : std::uint8_t { none, asked, allowed };
+  std::atomic<last_call> mode_call{last_call::none};
 };
 
 namespace {
@@ -227,9 +240,20 @@ DWORD WINAPI console_out::state::run(void* self) noexcept {
   on.write_lines();
   // Here and not in close(): a console that is stuck may hold this call too.
   if (on.mode_changed)
-    ::SetConsoleMode(on.handle, on.mode);
+    on.restore_mode();
   on.release();
   return 0;
+}
+
+void console_out::state::restore_mode() noexcept {
+  // If give_up is not set here, the last write ended before any cancel began.
+  if (give_up.load()) {
+    auto none = last_call::none;
+    mode_call.compare_exchange_strong(none, last_call::asked);
+    while (mode_call.load() != last_call::allowed)
+      ::WaitForSingleObject(event, INFINITE);
+  }
+  ::SetConsoleMode(handle, mode);
 }
 
 void console_out::state::write_lines() noexcept {
@@ -271,6 +295,8 @@ void console_out::state::put(std::string_view text) noexcept {
     if (took == 0)
       break;
     left.remove_prefix(std::min(took, left.size()));
+    if (give_up.load() || yield.load())
+      break;
   }
   // What is left is lost: it is not tried again, which could go on for good.
   if (!left.empty())
@@ -422,6 +448,24 @@ log::console_options console_out::console_options(time::instant uptime_origin) c
           .uptime_origin = uptime_origin};
 }
 
+void console_out::state::end_writer() noexcept {
+  give_up.store(true);
+  const auto allow = [this] {
+    mode_call.store(last_call::allowed);
+    ::SetEvent(event);
+  };
+  // Again and again: the thread may have been between two calls.
+  for (int i = 0; i < 20; ++i) {
+    if (mode_call.load() == last_call::asked)
+      allow();
+    else
+      ::CancelSynchronousIo(thread);
+    if (::WaitForSingleObject(thread, 10) == WAIT_OBJECT_0)
+      return;
+  }
+  allow(); // nobody cancels any more
+}
+
 void console_out::close() noexcept {
   state* const on = std::exchange(state_, nullptr);
   if (on == nullptr)
@@ -437,15 +481,8 @@ void console_out::close() noexcept {
   on->stop.store(true, std::memory_order_release);
   ::SetEvent(on->event);
   const auto wait_ms = std::clamp<std::int64_t>(on->end_wait.ns / 1'000'000, 0, INFINITE - 1);
-  if (::WaitForSingleObject(on->thread, static_cast<DWORD>(wait_ms)) != WAIT_OBJECT_0) {
-    on->give_up.store(true, std::memory_order_release);
-    // Again and again: the thread may have been between two writes.
-    for (int i = 0; i < 20; ++i) {
-      ::CancelSynchronousIo(on->thread);
-      if (::WaitForSingleObject(on->thread, 10) == WAIT_OBJECT_0)
-        break;
-    }
-  }
+  if (::WaitForSingleObject(on->thread, static_cast<DWORD>(wait_ms)) != WAIT_OBJECT_0)
+    on->end_writer();
   ::CloseHandle(on->thread);
   on->release();
   taken.store(false);

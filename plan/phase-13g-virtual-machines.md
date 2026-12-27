@@ -536,6 +536,10 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           hangs, and a later `exit` with it, and Ctrl+C never arrives (decision 0214,
           evidence 6 and 10). Nothing in the program cures it but `TerminateProcess` or
           `abort()`; the web host is to start its threads first.
+    - [x] The end of an output on a console that nobody reads never hangs: it did in up to
+          21 of 72 runs on a busy machine, since `CancelSynchronousIo` waits for the call
+          that the writer begins after its cancelled one (decision 0214, evidence 13).
+          `log_windows_console_test`, 2026-12-26.
     - [x] `log_windows_bench` has its numbers (2026-12-23, quiet machine).
     - [ ] Not verified: that a panic's `abort()` leaves a dump. It is the reason for
           `abort()` over `TerminateProcess`, but it needs Windows' error reporting on.

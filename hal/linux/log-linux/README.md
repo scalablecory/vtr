@@ -77,11 +77,12 @@ runs on from it; that write is counted too when it fails.
 - Writing a file the sink opens itself.
 
 ## Verification
-`tests/log_linux_logger_test.cpp` (8 cases): a reader that has gone raises no SIGPIPE on a
-pipe or a socket, waiting or not, or in the middle of a write; a signal that waited
+`tests/log_linux_logger_test.cpp` (10 cases): a reader that has gone raises no SIGPIPE on
+a pipe or a socket, waiting or not, or in the middle of a write; a signal that waited
 already, for the thread or the process, stays alone, and the thread's mask with it; a pipe
 that cannot be opened again is not waited for; `console_logger` on both standard streams,
-with a configuration of its own, its flush and its end.
+with a configuration of its own, its flush and its end, which waits for no full pipe and
+no stopped terminal, also where they cannot be opened again.
 
 `tests/log_linux_test.cpp`: a whole line, a write larger than the pipe across partial
 writes, a write interrupted by a signal and retried, a closed reader (counted twice, no

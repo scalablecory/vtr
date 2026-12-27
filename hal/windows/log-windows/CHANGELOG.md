@@ -14,6 +14,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   lines. New hazard: "A thread left behind gives the console's mode back when its write
   ends".
   Usage guide unchanged: its program makes one output, in `main`.
+- Fixed: the end of an output hung for good on a console that nobody reads, more often on
+  a busy machine. The writer thread went from its cancelled write to giving the mode back,
+  and `CancelSynchronousIo` waits for a call begun before it returns. The thread now asks
+  first.
+  Usage guide unchanged: it promises the end that this mends.
 - A usage guide (`USAGE.md`), with an example whose output is checked.
 - Known hazards (README): A crash that is not a panic loses the lines in the ring;
   A console slower than 4 KiB/s counts as stuck;
