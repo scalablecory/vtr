@@ -30,66 +30,66 @@ devices.
 ## A first program
 
 A machine that counts its starts. It keeps the number on its disk, in block 0, so the
-number is still there after the power was off. Here is a run on your PC, on a simulated
-disk that comes with this repository's tests.
+number is still there after the power was off. Here is a run on your PC, in a simulated
+machine that comes with this library.
 
 <!-- example: examples/virtio_first.cpp -->
 ```cpp
-// A virtual machine that counts its starts on its disk, switched on three times. Here the disk is
-// a simulated one from the driver's own tests; in the machine it is the real one.
-#include "../tests/sim_blk_device.hpp" // the simulated disk
-#include "../tests/sim_device.hpp"     // and the memory that it works on
-#include "start_counter.hpp"
+// A virtual machine that counts its starts on its disk, on the desk: the machine is simulated. It
+// has three disks. The first is somebody else's, the second never answers, the third is ours.
+#include "count_on_ours.hpp"
 
-#include <array>
 #include <cstdio>
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/virtio/blk.hpp>
-
-namespace virtio = vtr::virtio;
-
-namespace {
-
-using hardware = virtio::testing::sim_blk_device;
-using driver = virtio::blk_device<hardware, virtio::testing::host_dma>;
-
-// The simulated disk answers at once, so nobody sleeps here, and the clock stands still.
-struct no_wait {
-  vtr::time::instant now() const noexcept { return {}; }
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
-
-vtr::task<void> machine_life(driver& disk, vtr::lease buffer) {
-  std::printf("start number %u\n", co_await count_start(disk, std::move(buffer)));
-}
-
-// From power on to power off: only the disk is still there the next time.
-bool switch_on(hardware& device) {
-  virtio::testing::host_dma dma;
-  alignas(64) std::array<std::byte, driver::memory_needed(128)> rings{};
-  driver disk;
-  if (!disk.init(device, dma, rings, {})) {
-    std::puts("the disk does not start");
-    return false;
-  }
-  std::array<std::byte, 4096> storage; // room for one block
-  no_wait machine;
-  vtr::exec::executor loop{vtr::time::clock_ref(machine)};
-  vtr::exec::run(loop, machine_life(disk, vtr::lease::borrow(storage)), machine, disk);
-  return true;
-}
-
-} // namespace
+#include <vtr/exec/run.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/virtio/testing/sim_pc.hpp>
 
 int main() {
-  hardware device; // 1 MiB of zeros
-  std::memcpy(device.disk.data(), "starts: ", 8);
-  return switch_on(device) && switch_on(device) && switch_on(device) ? 0 : 1;
+  vtr::sim::world world; // its time goes by at once when nobody has anything to do
+  vtr::sim::virtual_clock clock{world};
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+
+  virtio::testing::sim_pc pc(world);
+  pc.add_disk({.text = "somebody else's"});
+  pc.add_disk({.mute = true});
+  pc.add_disk({.text = "starts: "});
+
+  virtio::disk disk(pc, time);
+  for (int start = 0; start < 2; ++start) {
+    const unsigned number =
+        vtr::exec::run(time, count_on_ours(pc, disk, pc.line(0), &std::printf), world, pc, disk);
+    std::printf("start number %u, after %d s\n", number,
+                static_cast<int>(time.now().ns / 1'000'000'000));
+  }
 }
 ```
 
-The part that the real machine runs too is in its own file:
+The part that the real machine runs too looks at every disk until one has the mark:
+
+<!-- example: examples/count_on_ours.hpp#count -->
+```cpp
+namespace virtio = vtr::virtio;
+
+// Counts this start on the first disk that says "starts: ", and returns the number. 0 when no
+// disk does. `line` is the message that a disk sends when it has an answer.
+template <class Pc, class Disk, class Print>
+vtr::task<unsigned> count_on_ours(Pc& pc, Disk& disk, vtr::machine::msi_message line, Print print) {
+  static std::array<std::byte, 4096> storage; // the disk writes here
+  for (const vtr::pci::address place : pc.all(virtio::is_disk)) {
+    try {
+      disk.start(place, {.interrupt = line}); // and leaves the one before
+      const unsigned starts = co_await count_start(disk, vtr::lease::borrow(storage));
+      if (starts != 0)
+        co_return starts;
+    } catch (const vtr::failure& failed) {
+      print("a disk that does not work: %s\n", failed.what()); // ours may be the next
+    }
+  }
+  co_return 0;
+}
+```
+
+And this counts, on whatever disk it is given:
 
 <!-- example: examples/start_counter.hpp -->
 ```cpp
@@ -101,37 +101,42 @@ The part that the real machine runs too is in its own file:
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
-#include <vtr/io/error.hpp>
+#include <vtr/io/must.hpp>
+
+namespace io = vtr::io;
 
 // Adds one and returns the new number. Returns 0, and writes nothing, for a disk that does not
 // say "starts: ": it is somebody else's. Throws a vtr::failure when the disk fails.
 template <class Disk>
 vtr::task<unsigned> count_start(Disk& disk, vtr::lease buffer) {
-  auto read = co_await disk.read_blocks(0, 1, std::move(buffer)); // block 0, one block
-  if (!read.status)
-    vtr::io::raise_failure(read.status.error());
+  auto read = co_await io::must(disk.read_blocks(0, 1, std::move(buffer))); // block 0, one block
   std::byte* block = read.buffer.bytes().data();
   if (std::memcmp(block, "starts: ", 8) != 0)
     co_return 0;
 
   const unsigned starts = vtr::load_le32(block + 8) + 1;
   vtr::store_le32(block + 8, starts);
-  const auto written = co_await disk.write_blocks(0, std::move(read.buffer));
-  if (!written.status)
-    vtr::io::raise_failure(written.status.error());
-  if (const auto safe = co_await disk.flush(); !safe) // now a power cut cannot undo it
-    vtr::io::raise_failure(safe.error());
+  co_await io::must(disk.write_blocks(0, std::move(read.buffer)));
+  co_await io::must(disk.flush()); // now a power cut cannot undo it
   co_return starts;
 }
 ```
 
 <!-- output: examples/virtio_first.out -->
 ```text
-start number 1
-start number 2
-start number 3
+a disk that does not work: the disk stopped answering and was switched off: it can be started again
+start number 1, after 30 s
+a disk that does not work: the disk stopped answering and was switched off: it can be started again
+start number 2, after 60 s
 ```
 
+- **`start` does all of it:** it finds the disk's registers, resets it, takes the memory
+  that the two share, and tells it how to interrupt. It throws when the disk cannot be
+  used, and has then kept nothing. A disk that is started at another place leaves the one
+  before.
+- **`io::must` gives the value or throws.** A disk that fails throws in any case. What
+  `must` adds is the two answers that a program with one request at a time does not
+  expect: a full queue, and a request that you canceled yourself.
 - **A buffer is lent, not copied.** `vtr::lease` hands your 4096 bytes to the disk, and
   each answer brings them back in `.buffer`. The disk writes into them while you wait. A
   `lease` can also come from a pool of buffers.
@@ -141,8 +146,6 @@ start number 3
 - **`flush` is when it counts.** A finished `write_blocks` may still be in the host's
   memory. After `flush`, every write that had finished before is on the disk, as far as
   the host tells the truth.
-- **A disk that fails throws.** What `.status` can still hold is a full queue, or that you
-  canceled the request yourself, and `raise_failure` throws those too.
 - **The mark `starts: ` is there for safety.** Block 0 of somebody else's disk holds their
   partition table. The program writes only where it finds its own mark.
 - **Blocks have the disk's size,** mostly 512 bytes, sometimes 4096, and up to 64 KiB.
@@ -150,7 +153,8 @@ start number 3
   how many one call may take. A read needs a buffer with room for all of its blocks, or it
   throws.
 
-You link `vtr::virtio`, `vtr::executor` and `vtr::coro`.
+You link `vtr::virtio` and `vtr::executor`, and `vtr::simulation` for the simulated
+machine.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -163,16 +167,15 @@ the PCI devices, a loop, interrupts. Put it in one place:
 <!-- example: examples/machine.hpp#machine -->
 ```cpp
 namespace hw = vtr::x86_64; // the processor's side of an image
+using pc_type = vtr::pci::host<hw::pci_config_access, hw::uncached_mmio, hw::identity_dma>;
 
 struct vm_machine {
-  hw::pci_config_access& config;           // the way to the PCI devices' settings
-  const vtr::pci::host_bridge& bridge;     // where the processor sees their registers
+  pc_type& pc;                             // the way to the PCI devices
   vtr::exec::executor& loop;               // runs the tasks
   vtr::exec::interrupt_source& interrupts; // brings the devices' interrupts to them
   hw::idle_source& idle;                   // sleeps until an interrupt
   hw::tsc_clock& clock;
 };
-using pci_device = vtr::pci::device<hw::pci_config_access>;
 ```
 
 These are the parts for x86-64, from `vtr::x86_64`. For Arm there is `vtr::aarch64`, where
@@ -181,76 +184,27 @@ some have other names. This repository's
 [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) are complete start-up code, and
 give you all of them.
 
-A disk is then four things together: its registers, the way it sees your memory, a piece
-of memory that the driver and the device share, and the driver.
+Then the program is the one from your PC:
 
 <!-- example: examples/virtio_disk.cpp#disk -->
 ```cpp
-namespace virtio = vtr::virtio;
-
-// One disk of the machine, and all that its driver works with.
-struct vm_disk {
-  using driver = virtio::timed_disk<virtio::pci_transport, hw::identity_dma, vtr::exec::executor>;
-
-  virtio::pci_transport registers;
-  hw::identity_dma dma; // how the device sees memory
-  alignas(64) std::array<std::byte, driver::memory_needed(128)> rings{};
-  driver disk; // the last member, so that it stops the device before the others go
-
-  explicit vm_disk(vtr::exec::executor& time) : disk(time) {}
-
-  // `interrupt` is what the device sends when it has an answer.
-  bool start(pci_device& device, const vm_machine& m, vtr::machine::msi_message interrupt) {
-    return registers.probe(device, m.bridge, hw::uncached_mmio{}) &&
-           registers.set_msix(0, interrupt) &&
-           disk.init(registers, dma, rings, {.vector = 0}).has_value();
-  }
-};
-```
-
-`probe` finds the registers, `set_msix` tells the device how to interrupt, and `init` does
-the greeting that the specification asks for. After that `disk` is used as on your PC. The
-program looks at every disk that it finds, until one has the mark:
-
-<!-- example: examples/virtio_disk.cpp#count -->
-```cpp
-vtr::task<void> count_on(vm_disk& vm, vtr::lease buffer, unsigned& starts) {
-  try {
-    starts = co_await count_start(vm.disk, std::move(buffer));
-  } catch (const vtr::failure&) {
-    // This disk is broken, or does not answer. There may be another.
-  }
-}
-
-// The number of this start, from the first disk that says "starts: ". 0 when there is none, or
-// when it fails.
-unsigned count_start_of(vm_machine& m, vtr::machine::msi_message interrupt) {
-  static std::array<std::byte, 4096> storage;
-  unsigned starts = 0;
-  vtr::pci::enumerate(m.config, [&](pci_device& device) {
-    const bool is_disk = device.vendor() == virtio::pci_vendor &&
-                         (device.device_id() == virtio::pci_device_blk_modern ||
-                          device.device_id() == virtio::pci_device_blk_transitional);
-    if (!is_disk || starts != 0)
-      return;
-    vm_disk vm(m.loop);
-    if (vm.start(device, m, interrupt))
-      vtr::exec::run(m.loop, count_on(vm, vtr::lease::borrow(storage), starts), m.idle,
-                     m.interrupts, vm.disk);
-  });
-  return starts;
+// The number of this start, or 0 when no disk of the machine counts them. The processor sleeps
+// while a disk works.
+unsigned count_start_of(vm_machine& m, vtr::machine::msi_message line,
+                        void (*print)(const char*, ...)) {
+  virtio::disk disk(m.pc, m.loop);
+  return vtr::exec::run(m.loop, count_on_ours(m.pc, disk, line, print), m.idle, m.interrupts, disk);
 }
 ```
 
 `msi_message` is what your interrupt controller wants to be told, and `message_for(0)` of
-`vtr::x86_64::apic_lines` makes one. `run` sleeps while the disk works, and the
-interrupt wakes it. The interrupt only wakes the processor. It is the `vm.disk` at the end
-of the call that then picks up the answer. Every device that you use belongs there, after
+`vtr::x86_64::apic_lines` makes one. `run` sleeps while the disk works, and the interrupt
+wakes it. The interrupt only wakes the processor. It is the `disk` at the end of the call
+that then picks up the answer. Every device that you use belongs there, after
 `m.interrupts`.
 
-**`timed_disk` is `blk_device` with a time limit** for each request, 30 seconds here, so
-that one disk that hangs does not keep the machine from the others.
-["When it goes wrong"](#when-it-goes-wrong) shows it. It takes the loop, for the time.
+Without `.interrupt` the disk still works: the processor then looks at it every 10
+microseconds while it has requests.
 
 To try it, make a disk of 1 MiB whose first bytes are `starts: `, and give it to QEMU with
 `-drive if=none,id=d0,format=raw,file=disk.img -device virtio-blk-pci,drive=d0`. This is
@@ -266,41 +220,29 @@ start number 2
 A real program wants files, not blocks. [`fat`](../../libraries/storage/fat/README.md)
 stands on a disk like this one.
 
+## What it costs
+
+| | the object | memory from the page heap, from `start` to `shutdown` | allocations for each request or frame |
+| --- | --- | --- | --- |
+| `virtio::disk` | under 4 KiB | 2 pages | none |
+| `virtio::card` | under 32 KiB | 8 pages, and up to 256 of your buffers | none |
+
+`co_await disk.read_blocks(...)` is no coroutine and has no frame. Only your own
+coroutines have one. A large `card` is the reason why the next program makes it `static`.
+
 ## Get on the network
 
-The card is started in the same way as the disk. It also needs buffers, because frames
-arrive whether or not somebody waits for them.
-
-<!-- example: examples/virtio_network.cpp#card -->
-```cpp
-namespace virtio = vtr::virtio;
-namespace net = vtr::net;
-
-// The machine's network card, and all that its driver works with.
-struct vm_card {
-  using driver = virtio::net_device<virtio::pci_transport, hw::identity_dma>;
-
-  virtio::pci_transport registers;
-  hw::identity_dma dma;
-  alignas(64) std::array<std::byte, driver::memory_needed(256)> rings{};
-  vtr::paged_buffer_pool<> buffers{2048}; // one frame each; up to 256 wait in the card
-  driver card; // the last member, so that it stops the device before the others go
-
-  // `interrupt` is what the device sends when a frame has come.
-  bool start(pci_device& device, const vm_machine& m, vtr::machine::msi_message interrupt) {
-    return registers.probe(device, m.bridge, hw::uncached_mmio{}) &&
-           registers.set_msix(0, interrupt) &&
-           card.init(registers, dma, rings, buffers, {.rx_vector = 0}).has_value();
-  }
-};
-```
-
-What comes out of the card is Ethernet frames. For addresses and sockets, put a
-`vtr::net::stack` on it, and let the [`dhcp`](../../libraries/net/dhcp/USAGE.md) client
-get the machine an address:
+The card starts in the same way as the disk. It also needs buffers, because frames arrive
+whether or not somebody waits for them. What comes out of it is Ethernet frames. For
+addresses and sockets, put a `vtr::net::stack` on it, and let the
+[`dhcp`](../../libraries/net/dhcp/USAGE.md) client get the machine an address:
 
 <!-- example: examples/virtio_network.cpp#network -->
 ```cpp
+namespace virtio = vtr::virtio;
+namespace net = vtr::net;
+using card_type = virtio::card<pc_type, vtr::exec::executor>;
+
 // Your program goes here. This one waits for the address, 30 seconds at most, and tells it.
 vtr::task<void> work(net::stack& stack, vtr::exec::executor& loop,
                      void (*tell)(vtr::io::ipv4_address)) {
@@ -310,51 +252,51 @@ vtr::task<void> work(net::stack& stack, vtr::exec::executor& loop,
   tell(stack.interface().address);
 }
 
-// Once a second: is the cable in, and the card well? A card that has given up reads as a cable
-// that is out, and `card.ready()` is then false.
-vtr::task<void> watch_cable(vm_card::driver& card, auto& address, vtr::exec::executor& loop,
+// Tells the DHCP client when the cable goes in or out. Throws when the card itself is gone.
+vtr::task<void> watch_cable(card_type& card, auto& address, vtr::exec::executor& loop,
                             vtr::io::cancel_token stop) {
-  while (co_await loop.sleep_for(vtr::time::seconds(1), stop))
-    if (const auto up = card.link_changed()) // nothing when all is as before
-      address.link_changed(*up);
+  while (const auto in = co_await vtr::io::link_change(card, loop, stop))
+    address.link_changed(*in);
 }
 
 // The program beside the DHCP client, which gives the address back when the program ends.
-vtr::task<void> with_address(net::stack& stack, vm_card& vm, vtr::exec::executor& loop,
-                             vtr::random::key secret, void (*tell)(vtr::io::ipv4_address)) {
+vtr::task<void> with_address(net::stack& stack, card_type& card, vtr::buffer_pool& buffers,
+                             vtr::exec::executor& loop, vtr::random::key secret,
+                             void (*tell)(vtr::io::ipv4_address)) {
   auto socket = net::legacy::udp_bind(stack, vtr::dhcp::client_port);
   if (!socket)
     co_return; // somebody else has the client's port
   net::dhcp_host_adapter host(stack);
-  vtr::dhcp::client address(*socket, loop, host, vm.card.mac(), vm.buffers, {.seed = secret});
+  vtr::dhcp::client address(*socket, loop, host, card.mac(), buffers, {.seed = secret});
   vtr::io::cancel_source stop;
   co_await vtr::exec::when_any(stop, work(stack, loop, tell), address.run(stop.token()),
-                               watch_cable(vm.card, address, loop, stop.token()));
+                               watch_cable(card, address, loop, stop.token()));
 }
 
-vtr::task<void> machine_life(net::stack& stack, vm_card& vm, vtr::exec::executor& loop,
-                             vtr::random::key secret, void (*tell)(vtr::io::ipv4_address)) {
-  net::attach_device(stack, vm.card); // what the stack sends goes to the card,
-  vtr::io::cancel_source unplug;      // and receive_loop brings what the card receives
-  co_await vtr::exec::when_any(unplug, with_address(stack, vm, loop, secret, tell),
-                               net::receive_loop(stack, vm.card, vm.buffers, unplug.token()));
+vtr::task<void> machine_life(net::stack& stack, card_type& card, vtr::buffer_pool& buffers,
+                             vtr::exec::executor& loop, vtr::random::key secret,
+                             void (*tell)(vtr::io::ipv4_address)) {
+  net::attach_device(stack, card); // what the stack sends goes to the card,
+  vtr::io::cancel_source unplug;   // and receive_loop brings what the card receives
+  co_await vtr::exec::when_any(unplug, with_address(stack, card, buffers, loop, secret, tell),
+                               net::receive_loop(stack, card, buffers, unplug.token()));
 }
 
-// Runs until the program ends. False when the card does not start: the machine may have another.
-// The two secrets come from the machine's entropy.
-bool run_on(pci_device& device, vm_machine& m, vtr::machine::msi_message interrupt,
-            vtr::random::key stack_secret, vtr::random::key dhcp_secret,
-            void (*tell)(vtr::io::ipv4_address)) {
-  static vm_card vm; // too large for most stacks
-  if (!vm.start(device, m, interrupt))
-    return false;
+// Runs until the program ends, once in the machine's life. `line` is the message that the card
+// sends when a frame has come. The two secrets come from the machine's entropy. Throws when there
+// is no card, or when it fails.
+void run_on_network(vm_machine& m, vtr::machine::msi_message line, vtr::random::key stack_secret,
+                    vtr::random::key dhcp_secret, void (*tell)(vtr::io::ipv4_address)) {
+  static vtr::paged_buffer_pool<> buffers{2048}; // one frame each; up to 256 wait in the card
+  static card_type card(m.pc, m.loop, buffers);  // 32 KB, too large for most stacks
+  card.start(m.pc.first(virtio::is_card), {.interrupt = line});
+
   net::protocol_stack<net::stack_protocols{.tcp = false}> stack(
-      {.secret = stack_secret, .mac = vm.card.mac()}, {.connections = 0, .listeners = 0},
-      vtr::time::clock_ref(m.clock), vm.buffers, {});
-  vtr::exec::run(m.loop, machine_life(stack, vm, m.loop, dhcp_secret, tell), m.idle, m.interrupts,
-                 vm.card, stack);
-  vm.card.shutdown(); // or the card goes on writing into the buffers
-  return true;
+      {.secret = stack_secret, .mac = card.mac()}, {.connections = 0, .listeners = 0},
+      vtr::time::clock_ref(m.clock), buffers, {});
+  vtr::exec::run(m.loop, machine_life(stack, card, buffers, m.loop, dhcp_secret, tell), m.idle,
+                 m.interrupts, card, stack);
+  card.shutdown(); // it is static, and would go on writing into the buffers
 }
 ```
 
@@ -369,16 +311,15 @@ my address: 10.0.2.15
 
 - **The program ends in order.** When `work` returns, the DHCP client still gives the
   address back, `receive_loop` stops only after that, and the card last.
-- **One `vm_card` is for one card.** For a second card make a second one, with an
+- **One `card` is for one card.** For a second card make a second object, with an
   interrupt of its own and its place in `run`.
 - **TCP is a word away.** `net::stack_protocols{.tcp = false}` leaves it out here, which
   makes the image smaller. With it, the stack wants connections, listeners and pools for
   their data.
-- **The driver takes no memory by itself.** The rings are yours: 28 KB for a card of 256
-  places and under 5 KB for a disk of 128. So are the frame buffers, half a megabyte when
-  all 256 wait in the card. The card's object is 32 KB more, which is why it is `static`
-  above and not on a stack. Waiting for a block or a frame allocates nothing; your own
-  coroutines have their frames.
+- **All of this is one object in
+  [`net-config`](../../libraries/net/net-config/USAGE.md):** its `net::machine` has the
+  address, the names and the sockets. It wants a description of your board, and
+  `virtio::card` can be the card in it.
 
 ### Without addresses and sockets
 
@@ -433,45 +374,24 @@ the lamp is off
 
 ## When it goes wrong
 
-`init` returns what is wrong with the device, and `describe` says it in words for the
-person who runs the program:
-
-<!-- example: examples/virtio_faults.cpp#why -->
-```cpp
-if (const auto started = disk.init(device, dma, rings, {.vector = 0}); !started) {
-  std::printf("no disk: %s\n", describe(started.error()));
-  return;
-}
-```
-
-It works in the same way for the card, whose `init` has errors of its own, in
-`virtio::init_error`.
-
-Later, a failed read, write or flush throws a `vtr::failure`. After a failed write or
-flush, write again what you wrote since the last flush that succeeded. Reading the block
-proves nothing, because it may come from a memory that a power cut empties.
-
-A disk may also never answer. With `timed_disk` a request that was out for 30 seconds
-fails with `timed out`, and the disk is switched off:
-
-<!-- example: examples/virtio_faults.cpp#timed -->
-```cpp
-using driver = virtio::timed_disk<hardware, virtio::testing::host_dma, vtr::exec::executor>;
-```
-
-So the program needs no more than a `catch`:
+`start`, a read, a write and a flush all throw a `vtr::failure`, whose `what()` is for the
+person who runs the program. So one `catch` is enough:
 
 <!-- example: examples/virtio_faults.cpp#life -->
 ```cpp
-vtr::task<void> life(driver& disk, vtr::exec::executor& loop, vtr::lease buffer) {
+vtr::task<void> life(vm& pc, std::size_t slot, vm_disk& disk, vtr::exec::executor& loop) {
+  static std::array<std::byte, 4096> storage;
+  const auto from = loop.now();
   try {
-    const unsigned starts = co_await count_start(disk, std::move(buffer));
+    disk.start(pc.place(slot), {.interrupt = pc.line(0)});
+    const unsigned starts = co_await count_start(disk, vtr::lease::borrow(storage));
     if (starts != 0)
       std::printf("start number %u\n", starts);
     else
       std::puts("somebody else's disk, left alone");
   } catch (const vtr::failure& failed) {
-    std::printf("%s, after %d s\n", failed.what(), static_cast<int>(loop.now().ns / 1'000'000'000));
+    std::printf("%s (after %d s)\n", failed.what(),
+                static_cast<int>((loop.now() - from).ns / 1'000'000'000));
   }
 }
 ```
@@ -482,80 +402,72 @@ Six disks, and what the program makes of each:
 ```text
 good:        start number 1
 another's:   somebody else's disk, left alone
-worn:        I/O failure, after 0 s
-read-only:   read-only, after 0 s
-silent:      timed out, after 30 s
-dead:        no disk: the disk does not answer
+worn:        I/O failure (after 0 s)
+read-only:   read-only (after 0 s)
+silent:      the disk stopped answering and was switched off: it can be started again (after 30 s)
+dead:        the disk does not answer (after 0 s)
 ```
 
 The read of the worn disk failed, and the disk serves the next request. The silent one is
-off, and stays off until you call `init` again.
+off until somebody starts it again: `co_await disk.find_medium()` does it at the same
+place, and gives an error as a value, so it can stand in a loop. After a failed write or
+flush, write again what you wrote since the last flush that succeeded. Reading the block
+proves nothing, because it may come from a memory that a power cut empties. For a disk
+that was lost with such writes, the first `flush` after the new start fails once, to say
+so.
 
 - **The limit is for a disk that is lost,** not for one that is slow: one request that is
   late ends all that are out. A busy host can keep a healthy disk waiting for seconds, so
-  choose it with care. `init` takes another one than 30 seconds as its last argument.
-- **A disk may also say that it has given up.** `timed_disk` asks it once a second while
-  it has work, and its requests end with `I/O failure`. A disk without work is not asked.
-- **`blk_device` has no clock.** With it your program waits for as long as the disk does,
-  and has to call `check_device()` and `shutdown()` by itself.
+  choose it with care: `{.time_limit = vtr::time::seconds(60)}` in `start`.
+- **A disk may also say that it has given up.** Its requests end with `I/O failure` within
+  a second. If it has none, the disk is off within a second too, and `disk.running()` is
+  false.
 - **One case ends in a panic, not in a failure.** If the device does not even stop when it
   is told to, it may still write into your buffers, and nobody can say when they are free.
 
-A card can give up too, and `watch_cable` above asks it. A card that sends nothing is no
-fault, so it has no time limit.
+A card can give up too: the `receive` that waits throws, and `card.ready()` is false. A
+card that brings nothing is no fault, so it has no time limit.
 
 ## Testing your program
 
-The six disks are the simulated one, with a little done to each:
+The six disks are in one simulated machine:
 
 <!-- example: examples/virtio_faults.cpp#disks -->
 ```cpp
-hardware good = marked();
-switch_on("good:", good);
-
-hardware other; // no "starts: " on it
-switch_on("another's:", other);
-
-hardware worn = marked();
-worn.force_status = virtio::blk_req::ioerr; // it cannot read this block
-switch_on("worn:", worn);
-
-hardware locked = marked({.features = virtio::feature::version_1 | virtio::blk_feature::ro});
-switch_on("read-only:", locked);
-
-hardware silent = marked();
-silent.hold = true; // it takes requests and never answers
-switch_on("silent:", silent);
-
-hardware dead = marked({.never_resets = true});
-switch_on("dead:", dead);
+vtr::sim::world world;
+vm pc(world);
+pc.add_disk({.text = "starts: "});
+pc.add_disk({.text = "somebody else's"});
+const std::size_t worn = pc.add_disk({.text = "starts: "});
+pc.disk(worn).force_status = virtio::blk_req::ioerr; // it cannot read this block
+pc.add_disk({.text = "starts: ",
+             .device = {.features = virtio::feature::version_1 | virtio::blk_feature::ro}});
+pc.add_disk({.text = "starts: ", .mute = true});
+pc.add_disk({.device = {.never_resets = true}});
 ```
 
-`marked` makes a disk with `starts: ` on it. `device.disk` is all of its bytes, for you to
-prepare and to look at afterwards. `violations` lists each rule of the virtio
-specification that the driver broke, which stays empty unless you change the driver. A
-disk of another size is `hardware disk({.capacity_sectors = 4096})`, in sectors of 512
-bytes. With `hold` you choose the moment of an answer: `release()` gives all that wait,
-and ends the holding.
+- **`sim_pc` stands where the machine's `pc` stands,** so your program does not know the
+  difference. It is one of the sources of `run`. Its clock is the world's, where 30
+  seconds take no time.
+- **`pc.disk(n)` is the model of one disk.** `.disk` in it is all of its bytes, for you to
+  prepare and to look at afterwards. `violations` lists each rule of the virtio
+  specification that the driver broke, which stays empty unless you change the driver.
+- **Faults can come while it runs:** `pc.mute(n)`, `pc.give_up(n)`, `pc.pull(n)` and
+  `pc.plug(n)`, and `pc.break_line(l)` for an interrupt that never arrives.
+- **A card has a cable:** `pc.add_card()`, `pc.cable(n, false)`, `pc.deliver(n, frame)`
+  for a frame from the network, and `pc.card(n).sent` for all that the machine has sent.
 
-These runs have a clock that is only a number, so 30 seconds take no time:
+For whole conversations, [`simulation`](../../libraries/io/simulation/USAGE.md) has a
+network with other machines in it, and your program over a `net::stack` runs there without
+any driver.
 
-<!-- example: examples/virtio_faults.cpp#bench -->
-```cpp
-// Time on the bench. The loop calls `wait` when there is nothing to do until the next timer,
-// and it is that late at once.
-struct bench {
-  vtr::time::instant time{};
-  vtr::time::instant now() const noexcept { return time; }
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant until) noexcept { time = until; }
-};
-```
+## A device that you drive yourself
 
-The card has a model too, `tests/sim_device.hpp`: `deliver(frame)` is a frame from the
-network, and `sent` is all that the machine has sent. For whole conversations,
-[`simulation`](../../libraries/io/simulation/USAGE.md) has a network with other machines
-in it, and your program over a `net::stack` runs there without any driver.
+Below `disk` and `card` are the drivers that they are made of: `timed_disk`, `blk_device`
+and `net_device`. Take them when the device is not on PCI, when its memory must come from
+a place that you choose, or when several cores share one card, each with a queue of its
+own. You bring four things then: the registers, as a `virtio::transport`, how the device
+sees memory, the memory for the rings, and the time. The [README](README.md) has them all.
 
 ## Where it stands
 
@@ -567,17 +479,12 @@ see what is in the processor's caches.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `vtr::io::raise_failure(read.status.error());` breaks 1: a program with one request at a
-  time still has to turn "canceled" and "queue full" into something. Wanted:
-  `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`.
-- `registers.set_msix(0, interrupt) &&` breaks 1: finding, waking and greeting a device
-  are three calls in the right order, with an entry number said twice and the memory by
-  its side. Wanted: `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory
-  in the object.
-- `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: each program lists
-  the numbers of the devices that this library knows. Wanted: `virtio::is_disk(device)`.
-- `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: the models are
-  in the library's own tests, where a program outside this repository cannot include them.
-  Wanted: `#include <vtr/virtio/testing/sim_blk_device.hpp>`.
+- `net::protocol_stack<net::stack_protocols{.tcp = false}> stack(` breaks 1: a machine
+  that wants an address writes the stack, the DHCP client and the cable by hand, in four
+  coroutines. Wanted: a board for a virtual machine, so that it is
+  `net::machine net(board);`.
+- `static card_type card(m.pc, m.loop, buffers); // 32 KB, too large for most stacks`
+  breaks 1: nearly all of it is the lists of buffers that are in the card. Wanted: they
+  lie beside the rings.
 - Held by the release check: `vtr/virtio/blk.hpp blk_config`,
   `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.

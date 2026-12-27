@@ -40,12 +40,16 @@ namespace vtr::virtio {
 
 namespace detail {
 
-// What blk_device tells of each request: when it was sent.
-template <class Disk, io::timer_service Time, std::size_t QueueDepth>
+// What blk_device tells of each request: when it was sent. `Account` is unwatched, or keeps count
+// of the writes and chooses the failures (detail/disk_impl.hpp).
+template <class Disk, io::timer_service Time, std::size_t QueueDepth, class Account>
 struct request_times {
   static constexpr bool watches = true;
   using owner = Disk;
+  using account_type = Account;
+  using failures = typename Account::failures;
 
+  [[no_unique_address]] Account account{};
   Time* timers = nullptr;
   time::duration limit{};
   time::instant look_at{}; // the next look at the disk, while a request is out
@@ -66,9 +70,9 @@ struct request_times {
 // The disk (above): an io::block_device and an event source. `Time` is an exec::executor, or
 // another io::timer_service, which outlives it.
 template <wide_config_transport Registers, machine::dma_domain Dma, io::timer_service Time,
-          std::size_t QueueDepth = 32>
+          std::size_t QueueDepth = 32, class Account = unwatched>
 class timed_disk {
-  using watch_type = detail::request_times<timed_disk, Time, QueueDepth>;
+  using watch_type = detail::request_times<timed_disk, Time, QueueDepth, Account>;
 
 public:
   using device_type = blk_device<Registers, Dma, QueueDepth, watch_type>;
@@ -134,6 +138,10 @@ public:
       return time::instant::max();
     return polled_ ? device_.watch_.timers->now() + poll_period : device_.watch_.look_at;
   }
+
+  // Reads the disk's status now, also when it has no requests: one that has given up or left the
+  // bus is switched off. True if that happened.
+  bool check() noexcept { return device_.check_device(); }
 
   // Switches the disk off, as blk_device::shutdown(): requests in flight end with closed.
   void shutdown() noexcept { device_.shutdown(); }

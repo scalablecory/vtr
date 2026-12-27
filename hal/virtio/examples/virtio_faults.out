@@ -1,6 +1,6 @@
 good:        start number 1
 another's:   somebody else's disk, left alone
-worn:        I/O failure, after 0 s
-read-only:   read-only, after 0 s
-silent:      timed out, after 30 s
-dead:        no disk: the disk does not answer
+worn:        I/O failure (after 0 s)
+read-only:   read-only (after 0 s)
+silent:      the disk stopped answering and was switched off: it can be started again (after 30 s)
+dead:        the disk does not answer (after 0 s)
