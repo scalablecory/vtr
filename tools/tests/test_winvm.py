@@ -706,6 +706,16 @@ class Installer(InFolder):
             shutil.rmtree(self.folder)
             self.folder.mkdir()
 
+    def test_a_few_seconds_of_a_busy_host_are_told_and_are_no_change(self):
+        same, odd = [-7.0, -20.0], [-7.0, -18.0]
+        self.assertEqual(installer.steady([None, *[same] * 20, odd, *[same] * 20])[1:],
+                         (True, [odd]))
+        self.assertFalse(installer.steady([same, odd] * 20)[1])
+        self.assertFalse(installer.steady([same] * 100 + [odd] * 8)[1])  # at the end
+        fake = self.run_with(course=[*[same] * 20, odd, *[same] * 20])
+        self.assertEqual(self.wrong(fake), {})
+        self.assertEqual(fake.results['contour.exe: an hour']['others'], [odd])
+
     def test_only_the_parts_that_are_named(self):
         fake = FakeInstaller(mock.Mock(home=self.folder))
         installer.run(fake, ['sleep'])

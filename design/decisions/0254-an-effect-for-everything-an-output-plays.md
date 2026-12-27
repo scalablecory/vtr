@@ -815,8 +815,14 @@ and the levels are the same to 0.01 dB. What was new:
   levels are those of a sound that is 40 dB softer, to 0.2 dB: it moves its whole way as
   it hits, and less as it rings. The volume of the output comes after the effect where the
   sound card does it, as here; where Windows does it, that was not measured.
-- **No click while the knob is turned** in 7 turns. The recordings have gaps of 10 ms, 5
-  there and 96 in one as long without Contour: this PC did seven other things.
+- **No click at a turn of the knob** was found, in two recordings of 7 turns. This PC did
+  seven other things, so all recordings have gaps of 10 ms and some lone jumps: 7 and 0 in
+  the first, 5 and 2 in the second, 96 and 12 in one as long without Contour.
+- **55 minutes of the struck note at 1:** the same level at the end as at the start and as
+  computed, -12.4 dB as it hits and -26.4 as it rings, and the engine's process held 7.4
+  MB, as after a quarter of the time. 11 of 330 pieces of ten seconds read otherwise, by
+  0.3 to 3.6 dB. Blocks that a busy host plays twice give such values; whether it was that
+  is not known, since the recording was gone. It is kept now when that happens.
 - **With the card taken out,** `remove` forgot the settings, too, and they stayed away
   when it was back.
 

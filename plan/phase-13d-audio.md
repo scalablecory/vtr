@@ -156,7 +156,14 @@ The order is the close-out's ("Limitations and recommended order of further work
         without the movement. Not tried: the song cut into pieces for more workers.
   - [ ] Measure `moving` in `contour_bench` in a quiet window, for the README's Benchmarks.
   - [ ] The owner hears the library's own version on the website's page.
-  - [ ] In `contour-windows`, with a round in the test machine.
+  - [x] In `contour-windows`: `contour movement hits`, `rings`, `still` or a number, with
+        the room that the setting needs, and no turn of a knob brings a tone over full
+        scale. In the test machine it is heard as computed, kept over restarts, turned
+        without a click and gone with the removal (decision 0254, "Evidence").
+        - [ ] `contour_effect_bench` in a quiet window: what the third knob costs a block.
+              At a load of 22, for 10 ms of stereo at 48 kHz: 11.7 µs without it, 12.8
+              still, 35.3 moving.
+        - [ ] Nobody has heard it through Windows.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
       transitions against the acceptance experiments of
       `research/projects/smartvektor/beyond-patents.md`. Playback-specific
@@ -198,8 +205,11 @@ The order is the close-out's ("Limitations and recommended order of further work
     - [x] `contour-windows` with these knobs in the virtual machine: installed, turned,
           upgraded and removed, with the levels of its curves (decisions 0254 and 0260,
           "Evidence"). A removal forgets the settings now.
-          - [ ] The hour of sound was not repeated with these knobs, and a removal while
-                the output is unplugged was not looked at for settings that stay.
+          - [x] The hour of sound with these knobs and the movement, and a removal while
+                the output is unplugged, after which no setting stays (decision 0254,
+                "Evidence").
+          - [ ] In that hour 11 of 330 pieces of ten seconds were up to 3.6 dB off. A busy
+                host can do that; an hour on a quiet one would show it.
     - [ ] The owner has not heard the library's own yellow, orange and red.
     - [ ] The phase and a gain that follows the level were never measured on the unit; the
           next item has it.

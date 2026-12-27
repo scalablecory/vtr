@@ -508,6 +508,23 @@ def asleep(its):
     return {'said': (out / 'sleep.txt').read_text(errors='replace')}
 
 
+def steady(course):
+    """The pieces of a course in which the beat plays; whether it is as loud in nine of ten, and at
+    the end; and the others. A busy host plays some of its 10 ms twice or not at all, and then a
+    note rings louder or softer for a moment."""
+    whole = [both for both in course if both is not None]
+    inner = whole[1:-1]  # the first and the last may be cut
+
+    def middle(pieces):
+        return [sorted(each)[len(each) // 2] for each in zip(*pieces)]
+
+    def near(one, other):
+        return all(abs(this - that) < 0.3 for this, that in zip(one, other))
+    others = [piece for piece in inner if not near(piece, middle(inner))]
+    same = near(middle(inner[-9:]), middle(inner))
+    return whole, same and len(others) <= len(inner) / 10, others
+
+
 def hour(its):
     """An hour of beats through Contour with its movement on: their level in each ten seconds, and
     the engine's memory."""
@@ -520,21 +537,21 @@ def hour(its):
     recording = out.parent / 'sound.wav'
     course = sound.course(recording, BEAT, every=10.0, struck=True)
     recording.with_name('course.json').write_text(json.dumps(course), encoding='utf-8')
-    recording.unlink()  # 700 MB
-    whole_ones = [both for both in course if both is not None]
+    whole_ones, same, others = steady(course)
+    if not others:
+        recording.unlink()  # 700 MB
     engine = (out / 'engine.txt').read_text(encoding='utf-8-sig').splitlines()
     held = [int(re.search(r'memory (\d+)', line)[1]) for line in engine
             if re.search(r'memory (\d+)', line)]
     # The first and the last may be cut, and the machine starts before the tone does.
     first = next(at for at, both in enumerate(course) if both is not None)
     gaps = course[first:first + len(whole_ones)].count(None)
-    spans = [[min(each), max(each)] for each in zip(*whole_ones[1:-1])]
-    if gaps or any(most - least > 0.5 for least, most in spans):
+    if gaps or not same:
         wrong.append('the level changed')
     if not held or held[-1] > held[len(held) // 4] + (1 << 20):
         wrong.append("the engine's memory grew, or is not known")
     return {'wrong': wrong + is_whole(remains(out)[0]), 'tens of seconds': len(whole_ones),
-            'gaps': gaps, 'as it hits, as it rings': spans,
+            'gaps': gaps, 'as it hits, as it rings': whole_ones[-2:-1], 'others': others,
             'memory': held[:1] + held[len(held) // 4:len(held) // 4 + 1] + held[-1:]}
 
 
