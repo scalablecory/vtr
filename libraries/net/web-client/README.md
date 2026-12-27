@@ -18,7 +18,7 @@ no cookies and unpacks nothing. It runs on Linux and Windows.
   origin that they are for.
 - https is checked against the system's authorities, or the program's, or one certificate
   that a device made for itself.
-- A plain connection is kept for the next request.
+- A connection, plain or secure, is kept for the next request to the same server.
 
 API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `fields`),
 `vtr/web/answer.hpp` (`answer`), `vtr/web/client_error.hpp` (`error`).
@@ -36,8 +36,8 @@ Footprint gate: `web-client_footprint`
 - `include/vtr/web/client.hpp`: the client and its options.
 - `include/vtr/web/answer.hpp`, `src/answer.cpp`: the answer.
 - `include/vtr/web/client_error.hpp`: why there is none.
-- `include/vtr/web/detail/exchange.hpp`: one request, from its address to its end, and the
-  connections that are kept.
+- `include/vtr/web/detail/exchange.hpp`: one request, from its address to its end.
+- `include/vtr/web/detail/kept.hpp`: the connections that are kept, and for how long.
 - `include/vtr/web/detail/open_answer.hpp`: the part of it that every network shares.
 - `include/vtr/web/detail/kept_text.hpp`, `src/kept_text.cpp`: a text in the pool's memory.
 - `include/vtr/web/detail/place.hpp`, `src/place.cpp`: an address taken apart; which fields
@@ -47,12 +47,21 @@ Footprint gate: `web-client_footprint`
 
 ## Ownership, cancellation, allocation
 
-The network outlives the client, and the client its answers. A call reads what it is given
-until its task has ended. An answer owns its request's memory: an object of the default
-pool, one or two pages for texts, and a buffer of 16 KiB while the head or the body comes,
-two while a request goes out. https adds the block of `tls-connect`. An idle client holds
-up to four plain connections and no buffer; they are closed by a later request or with the
-client, for there is no timer.
+The network outlives the client, and the client its answers: one that outlives it ends the
+program, with a line that says so. A call reads what it is given until its task has ended.
+An answer owns its request's memory: an object of the default pool, one or two pages for
+texts, and a buffer of 16 KiB while the head or the body comes, two while a request goes
+out. https adds the block of `tls-connect`.
+
+Between two requests the client holds, for each kept connection, a socket and a small
+block, and the block of `tls-connect` for a secure one. An answer whose last 16 KiB or
+less the program did not read stays whole with its connection, about 100 KiB with https.
+Their number has no limit: it is that of the requests which were under way at once, or of
+the servers asked in 90 seconds. When the machine has no socket or memory for a new
+connection, all that are kept are closed and it is tried again. A timer of the loop closes
+each when its time is over; it does not keep a program running that has nothing else to
+do. A secure connection that is closed may hold its block for a second more, until its
+goodbye is out. Two clients share nothing.
 
 A token stops a call at every step: the lookup, the connection, the handshake, the head,
 and the body in `read` and `text`. The connection is closed then.
@@ -64,12 +73,26 @@ Everything is thrown as `web::error`; `client.hpp` lists the kinds. After a thro
 the answer keeps its head, and each further `read` throws the same. An answer with another
 status than 200, a 404 or a 500, is a value.
 
+What a server may have acted on, a request with a body or with a method that is not
+harmless, is sent once. When the connection or this machine's memory fails after it was on
+its way, `maybe_done` or `timed_out` is thrown. An answer that makes no sense, or a server
+to which a redirect leads and that is not trusted, keeps its own error, and then too
+nobody knows whether it was done.
+
 ## Limits and frames
 
-Ten redirects; four idle connections, none used after 30 seconds; 8 KiB for the address
-and fields of a request; 16 KiB for the head of an answer with all 1xx heads before it,
-each field counting 32 bytes more; 1 MiB for `text` unless told; 30 seconds for each next
-piece of a body unless told. `examples/web_client_cost.cpp` counts the allocations.
+Ten redirects; 8 KiB for the address and fields of a request; 16 KiB for the head of an
+answer with all 1xx heads before it, each field counting 32 bytes more; 1 MiB for `text`
+unless told; 30 seconds for each next piece of a body unless told.
+`examples/web_client_cost.cpp` counts the allocations.
+
+A connection is kept until 90 seconds after its last request began (`keep_for`), or for
+the time in the server's `Keep-Alive` field less a second when that is shorter, ten
+minutes in all, and no longer than its certificate is good. What is sent once goes over it
+only within a second, or within the time of that field. The time that the machine slept
+counts, by the time of day. A connection is not kept after an answer without a body, one
+that ends with the connection or came over HTTP/1.0, or a body left unread that is chunked
+or over 16 KiB. The rest of shorter ones is waited for 100 ms.
 
 ## Known hazards
 
@@ -79,13 +102,13 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 - **A kept connection trusts its server a little.** Before one is used again the client
   looks whether the server said something unasked. What arrives in the moment between that
   look and the request is taken for the answer: HTTP/1.1 cannot tell them apart, but for a
-  408. That server sent the earlier answer too, over plain http.
+  408. With https only the server that sent the earlier answer can do it; with plain http
+  also whoever can write into its connection.
 
 ## Not supported
 
 - HTTP/2, proxies, cookies, compressed answers, the headers of a body in several parts.
 - Bodies that are sent in pieces.
-- Keeping an https connection for the next request.
 - On Windows, https to a site whose authority Windows would have to fetch.
 
 ## Verification
@@ -93,17 +116,20 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 - `web_client_test` (26 cases), against a server on the loopback interface: requests as
   they go out, that an answer does not outlive its network, addresses, methods and fields
   that are refused, bodies in each framing, limits, each failure and its text, a stop and
-  the time limit at each step, connections that are kept.
+  the time limit at each step.
+- `web_client_kept_test` (24 cases), plain and secure: which request goes over which
+  connection, for how long one is kept, how it ends, and what is never sent twice.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
   another origin.
 - `web_client_https_test` (6 cases): certificates that are refused, a network without
   authorities, one certificate that is trusted alone, and never over http.
-- `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
-  heads or bits of a chunk without end, and connections that are too old.
+- `web_client_unasked_test` (6 cases): a server that says more than it was asked, or sends
+  heads or bits of a chunk without end.
 - `web_client_made_up_test` (13 cases): the client on `network-testing`'s network, against
   its web server: certificates, silence, cut answers, dates, and a machine whose cable is
   out.
-- `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
+- `web_client_memory_test` (3 cases): each size of block refused in turn, before a request
+  is out and after; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and
   OpenSSL, by name, with an authority that the system there trusts, or does not.

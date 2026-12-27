@@ -59,4 +59,4 @@ elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
   set(web_cost_output OUTPUT examples/web_client_cost.clang.out DRIVER examples/web_client_cost.py)
 endif()
 vtr_example(NAME web_client_cost SOURCES examples/web_client_cost.cpp
-  DEPS web-client net-linux uring ${web_cost_output})
+  DEPS web-client net-linux uring network-testing ${web_cost_output})

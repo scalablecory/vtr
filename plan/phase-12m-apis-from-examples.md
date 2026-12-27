@@ -180,12 +180,19 @@ stack) go together.
         `vtr::web`.
     - [x] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
           bodies in pieces and `text(limit)`; redirects by rules without I/O in `uri`,
-          fuzzed; a plain connection kept, a TLS one closed after its answer. Its
-          programs: `trains` and `fetch URL`, run against servers of Python and OpenSSL
-          by name, and by hand against a public one.
+          fuzzed; a plain connection kept. Its programs: `trains` and `fetch URL`, run
+          against servers of Python and OpenSSL by name, and by hand against a public one.
     - [x] Its errors: one list of its own, each text saying which step failed and why.
           Decision 0096 has the rule for a call with a token.
-    - [ ] Kept HTTPS connections, once an idle `tls-stream` gives its 70,415 bytes back.
+    - [x] Kept HTTPS connections, each with its 64 KiB until 90 seconds after its last
+          request, closed by a timer that keeps no program running
+          (`libraries/io/executor/include/vtr/exec/quiet_timer.hpp`), and first of all
+          when memory runs out.
+      - [ ] An idle `tls-stream` gives its buffers back, so that a kept connection costs
+            its keys and its socket alone.
+      - [ ] `web_client_bench`'s numbers for a kept https connection, in a quiet window.
+      - [ ] A machine without a socket for the connect is told `nobody_answers`:
+            `dns::connector` does not say why no attempt was made.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
   - [ ] C. `web::serve` (record, "C. A web server in your own program"): what the `web`
         and `web-json` items ask for. Under it:
@@ -424,8 +431,6 @@ stack) go together.
       decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
       - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
         wanted that Windows is asked for the authority that is missing (slice 2 above).
-      - "Keeping an https connection for the next request." breaks 3: wanted that it is
-        kept, as a plain one is (B above).
       - [ ] Keep the connection of an answer without a body: the workaround in
         `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
         bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").

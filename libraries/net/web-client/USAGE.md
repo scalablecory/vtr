@@ -39,13 +39,17 @@ have it too:
 
 <!-- example: examples/trains.hpp -->
 ```cpp
-// The next trains from a station, as a web service gives them: the program that trains.cpp runs
-// on this system's network, and trains_test.cpp on one that it makes up.
+// The next trains from a station and where each of them stops there, as a web service gives them:
+// the program that trains.cpp runs on this system's network, and trains_test.cpp on one that it
+// makes up.
 #pragma once
 
+#include <format>
+#include <optional>
 #include <print>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/json/json.hpp>
 #include <vtr/uri/text.hpp>
@@ -55,39 +59,57 @@ using namespace vtr;
 using namespace vtr::literals;
 
 struct train {
+  int number = 0;
   std::string to;
   int minutes = 0;
   static constexpr auto json = json::members();
 };
+struct place {
+  std::string platform;
+  static constexpr auto json = json::members();
+};
+
+// What the service says there. Without it, prints why.
+template <class What>
+task<std::optional<What>> load(auto& web, std::string_view address) {
+  auto answer = co_await web.get(address, {.within = 10_s});
+  if (!answer.ok()) {
+    std::println("{}: {}", address, answer.reason()); // 404 Not Found
+    co_return std::nullopt;
+  }
+  const auto text = co_await answer.text();
+  auto what = json::read<What>(text);
+  if (what)
+    co_return std::move(*what);
+  std::println("{}", json::explain(text, what.error()));
+  co_return std::nullopt;
+}
 
 task<void> show_trains(auto& net, std::string_view station) {
   web::client web(net);
   const auto page = uri::with_query("https://trains.example/next", {{"from", station}});
-  auto answer = co_await web.get(page, {.within = 10_s});
-  if (!answer.ok()) {
-    std::println("no trains: {}", answer.reason()); // 404 Not Found
+  const auto trains = co_await load<std::vector<train>>(web, page);
+  if (!trains)
     co_return;
+  for (const train& next : *trains) {
+    const auto its_page = std::format("https://trains.example/trains/{}", next.number);
+    const auto stop = co_await load<place>(web, its_page);
+    std::println("{:>3} min  {:<12}{}", next.minutes, next.to, stop ? stop->platform : "?");
   }
-  const auto text = co_await answer.text();
-  if (const auto trains = json::read<std::vector<train>>(text))
-    for (const train& next : *trains)
-      std::println("{:>3} min  {}", next.minutes, next.to);
-  else
-    std::println("{}", json::explain(text, trains.error()));
 }
 ```
 
 <!-- output: examples/trains.out -->
 ```text
 $ trains Utrecht
-  4 min  Rotterdam
- 11 min  Groningen
+  4 min  Rotterdam   11b
+ 11 min  Groningen   7
 $ trains Den Haag
-1:29: value of the wrong type (/0/minutes)
-  [{"to": "Delft", "minutes": "soon"}]
-                              ^
+1:42: value of the wrong type (/0/minutes)
+  [{"number": 5, "to": "Delft", "minutes": "soon"}]
+                                           ^
 $ trains Atlantis
-no trains: 404 Not Found
+https://trains.example/next?from=Atlantis: 404 Not Found
 ```
 
 A 404 is an answer, which the program looks at with `ok()`; that there is no answer is
@@ -206,10 +228,11 @@ A resolver of your own is one argument more, `web::client web(net, names, {...})
 A request and its body leave in one write as long as both fit into 16 KiB, so a small
 report is one packet. A longer body follows its head.
 
-A POST is never sent twice by the client. When it throws after the connection was made,
-nobody knows whether the server has done what it asked for. A server can send it on to
-another one with a redirect (307 or 308): the body goes there too, a password in a field
-does not.
+A POST is never sent twice by the client. `web::error::maybe_done`, and `timed_out` too,
+say that nobody here knows whether the server has done what it asked for: give each report
+a number of its own, or look there before you send it again. After `nobody_answers` and
+the other failures of a connection it did not go out. A server can send it on to another
+one with a redirect (307 or 308): the body goes there too, a password in a field does not.
 
 **The time limit.** `.within` covers everything until the head of the answer is there: the
 lookup, the connection, the handshake and all redirects. It is 30 seconds unless you say
@@ -221,37 +244,49 @@ steps, and gives a `std::optional` that is then empty.
 
 ## Know what it costs
 
-Three requests of one client for the same short page, and all that is allocated until the
-page is read:
+Two requests of one client to each of two servers, for the same short page: what is
+allocated until the page is read, and how long that takes when each packet travels 10 ms:
 
 <!-- example: examples/web_client_cost.cpp#asked -->
 ```cpp
-co_await measure(web, "http, a new connection:", "http://lab.example/");
-co_await measure(web, "http, the one that was kept:", "http://lab.example/");
-co_await measure(web, "https:", "https://www.lab.example/");
+co_await memory_of(web, "http, a new connection:", "http://lab.example/");
+co_await memory_of(web, "http, the next request:", "http://lab.example/");
+co_await memory_of(web, "https, a new connection:", "https://www.lab.example/");
+co_await memory_of(web, "https, the next request:", "https://www.lab.example/");
 ```
 
 <!-- output: examples/web_client_cost.clang.out -->
 ```text
 $ web_client_cost
-the client: 440 bytes, an answer: 8
-a secure connection: 59072 bytes
-http, a new connection:      13 bytes, 24 blocks of the pool, 0 larger ones, 5 with new
-http, the one that was kept: 13 bytes, 14 blocks of the pool, 0 larger ones, 0 with new
-https:                       13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new
+the client: 272 bytes, an answer: 8
+a secure connection: 59088 bytes
+http, a new connection:   13 bytes, 26 blocks of the pool, 0 larger ones, 5 with new
+http, the next request:   13 bytes, 16 blocks of the pool, 0 larger ones, 0 with new
+https, a new connection:  13 bytes, 39 blocks of the pool, 0 larger ones, 21 with new
+https, the next request:  13 bytes, 23 blocks of the pool, 0 larger ones, 0 with new
+to a server that is 10 ms away:
+http, a new connection:   60 ms
+http, the next request:   20 ms
+https, a new connection:  80 ms
+https, the next request:  20 ms
 ```
 
 That is Clang; GCC joins fewer coroutines into one frame and takes about twice as many
 blocks for the same. Among the blocks are one buffer of 16 KiB while an answer comes and
-two while a request goes out. A secure connection is 64 KiB of pages beside them, given
-back when its answer has been read. The calls of `new` are the system's files: its name
-servers, and for https its list of authorities, which are read anew for each connection.
+two while a request goes out. A secure connection is 64 KiB of pages beside them. The
+calls of `new` are the system's files: its name servers, and for https its list of
+authorities, which are read anew for each connection.
 
-An idle client holds no buffer, and up to four plain connections. A request uses one that
-is at most 30 seconds old and closes those that are older, so they stay open while your
-program asks for nothing; they go with the client. A connection over https is closed after
-its answer, so the next request shakes hands again. So is a plain one after an answer
-without a body, as to a HEAD.
+So keep one `web::client` for as long as your program asks. It keeps each connection until
+90 seconds after its last request, or for as long as the server says when that is less,
+and ten minutes in all. That is a socket for each, and the 64 KiB for a secure one.
+`.keep_for` is another time, and 0 keeps none. A program whose work is done ends at once
+all the same.
+
+These end their connection, and the next request makes one: an answer without a body, as
+to a HEAD; a body that you did not read to its end, unless it is short; a server that says
+so. A POST goes only over a connection whose last request is less than a second old, or
+that the server has said it keeps for longer.
 
 ## When it goes wrong
 
@@ -268,6 +303,8 @@ you asked. To act on one, ask for it:
   `not_running`: the program that `net::run` was given there has ended already.
 - `web::error::cut_off`: the connection broke. What came of a body until then is only a
   part.
+- `web::error::maybe_done`: a POST went out, and no answer came. Look on the server
+  whether it was done before you send it again.
 - `web::error::too_long`: `text()` would have been longer than its limit.
 - a `vtr::authentication_failure`: do not try again; somebody has to look.
 - a `vtr::invalid_argument`: the address, the method or a field is not one that can be
@@ -297,7 +334,8 @@ int main() {
   const auto ask = [](auto& net) { return show_trains(net, "Utrecht"); };
   net::testing::made_up_network net;
   web::testing::server trains(net, "https://trains.example");
-  trains.answer("/next?from=Utrecht", R"([{"to": "Leiden", "minutes": 4}])");
+  trains.answer("/next?from=Utrecht", R"([{"number": 2865, "to": "Leiden", "minutes": 4}])");
+  trains.answer("/trains/2865", R"({"platform": "11b"})");
   net::run(net, ask);
 
   trains.certificate_expired();
@@ -311,7 +349,7 @@ int main() {
 
 <!-- output: examples/trains_test.out -->
 ```text
-  4 min  Leiden
+  4 min  Leiden      11b
 ```
 
 Nothing in the program knows of the test. The certificate is checked as everywhere, against
@@ -374,15 +412,13 @@ servers that speak no HTTP and a test that lasts an hour.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is good for a program that asks a service now and then, on Linux with io_uring. For
-many requests to one https server it is slow, as each one shakes hands.
+It is good for a program that asks a web service now and then or many times, on Linux with
+io_uring and on Windows.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - "On Windows, https to a site whose authority Windows would have to fetch." breaks 4: a
   few good sites are refused there. Wanted: Windows may fetch it, beside the loop.
-- "Keeping an https connection for the next request." breaks 3: each request over https
-  makes a connection and a handshake. Wanted: it is kept, as a plain one is.
 - "Bodies that are sent in pieces." breaks 4: what a POST sends has to lie in memory
   whole. Wanted: `web.post(address, file)`.
 - "HTTP/2, proxies, cookies, compressed answers," breaks 4: a service that compresses

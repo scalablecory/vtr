@@ -1,6 +1,5 @@
-// A small page from a server of this program on the loopback interface: over the connection that
-// was kept, over a new one, and over https with its handshake, of which the server's half is in
-// the number too.
+// A small page from a server of this program on the loopback interface, over the connection that
+// was kept and over a new one, plain and secure. The server's half is in each number too.
 #include <cstdint>
 #include <span>
 #include <string>
@@ -52,9 +51,10 @@ task<void> serve_securely(net::system_network& net, stream_type stream, tls::tes
   tls::testing::secure_peer peer(net, std::move(stream), who);
   try {
     const bool shaken = co_await peer.greet(stop);
-    if (shaken) {
+    for (bool there = shaken; there;) {
       const std::string asked = co_await peer.hear(stop);
-      if (!asked.empty())
+      there = !asked.empty();
+      if (there)
         co_await peer.say(page);
     }
   } catch (const failure&) { // the client hung up
@@ -72,9 +72,10 @@ task<void> open(net::system_network& net, net::system_network::listener_type& do
   }
 }
 
-enum class over { kept, fresh, https };
+enum class over { http, https };
+enum class connections { kept, fresh };
 
-task<void> gets(net::system_network& net, std::uint64_t times, over how) {
+task<void> gets(net::system_network& net, std::uint64_t times, over how, connections which) {
   tls::testing::test_credentials theirs;
   auto door = net.listen({here, 0});
   io::cancel_source end;
@@ -83,10 +84,12 @@ task<void> gets(net::system_network& net, std::uint64_t times, over how) {
   const std::string address =
       (how == over::https ? "https://server.test:" : "http://server.test:") +
       std::to_string(door.local_endpoint().port()) + "/";
-  web::client web(net, names, {.authorities = theirs.authorities(), .clock = theirs.clock});
+  web::client web(net, names,
+                  {.authorities = theirs.authorities(),
+                   .clock = theirs.clock,
+                   .keep_for = time::seconds(which == connections::kept ? 90 : 0)});
   for (std::uint64_t i = 0; i < times; ++i) {
-    // A POST never goes over a kept connection.
-    auto answer = co_await web.request(how == over::fresh ? "POST" : "GET", address, "");
+    auto answer = co_await web.get(address);
     const auto text = co_await answer.text();
     if (text != "21.5 degrees")
       panic("another page");
@@ -98,13 +101,16 @@ task<void> gets(net::system_network& net, std::uint64_t times, over how) {
 } // namespace
 
 BENCHMARK("web client: a page over the connection that was kept", n) {
-  net::run([&](auto& net) { return gets(net, n, over::kept); });
+  net::run([&](auto& net) { return gets(net, n, over::http, connections::kept); });
 }
 BENCHMARK("web client: a page over a new connection", n) {
-  net::run([&](auto& net) { return gets(net, n, over::fresh); });
+  net::run([&](auto& net) { return gets(net, n, over::http, connections::fresh); });
 }
-BENCHMARK("web client: a page over https, both ends", n) {
-  net::run([&](auto& net) { return gets(net, n, over::https); });
+BENCHMARK("web client: a page over https, over the connection that was kept", n) {
+  net::run([&](auto& net) { return gets(net, n, over::https, connections::kept); });
+}
+BENCHMARK("web client: a page over https, over a new connection", n) {
+  net::run([&](auto& net) { return gets(net, n, over::https, connections::fresh); });
 }
 
 VTR_BENCH_MAIN

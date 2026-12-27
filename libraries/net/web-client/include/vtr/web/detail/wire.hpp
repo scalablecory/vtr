@@ -61,24 +61,16 @@ private:
 struct wire_marks {
   bool heard = false;          // a byte of the server came
   std::optional<errc> failure; // how the last read or write failed, if one did
-  // The latest moment at which the server surely still had something to say: its bytes came then.
-  // Bytes for which a read did not have to wait may have lain here since the read before.
-  time::instant spoke{};
-  time::instant asked{}; // when the read that is under way began
 };
 
 // A read or write of one of two streams, chosen when it is made.
 template <class Plain, class Secure>
 class wire_op {
 public:
-  // `plain()` or `secure()` returns the operation, which is built in place. `read_on` is the
-  // loop of a read, and null for a write.
+  // `plain()` or `secure()` returns the operation, which is built in place.
   template <class MakePlain, class MakeSecure>
-  wire_op(wire_marks& marks, bool is_secure, const exec::executor* read_on, MakePlain plain,
-          MakeSecure secure)
-      : marks_(&marks), read_on_(read_on), is_secure_(is_secure) {
-    if (read_on != nullptr)
-      marks.asked = read_on->now();
+  wire_op(wire_marks& marks, bool is_secure, bool reads, MakePlain plain, MakeSecure secure)
+      : marks_(&marks), is_secure_(is_secure), reads_(reads) {
     if (is_secure)
       ::new (&secure_) Secure(secure());
     else
@@ -101,18 +93,12 @@ public:
     auto done = is_secure_ ? secure_.await_resume() : plain_.await_resume();
     if (!done.status)
       marks_->failure = done.status.error();
-    else if (read_on_ != nullptr && *done.status != 0)
-      hears(read_on_->now());
+    else if (reads_ && *done.status != 0)
+      marks_->heard = true;
     return done;
   }
 
 private:
-  void hears(time::instant now) noexcept {
-    constexpr time::duration a_wait = time::milliseconds(1);
-    marks_->heard = true;
-    if (now - marks_->asked >= a_wait)
-      marks_->spoke = now;
-  }
   // The three forms of await_suspend as the one that says whom to go on with.
   template <class Op>
   static std::coroutine_handle<> suspend(Op& op, std::coroutine_handle<> waiter) noexcept {
@@ -129,8 +115,8 @@ private:
   }
 
   wire_marks* marks_;
-  const exec::executor* read_on_;
   const bool is_secure_;
+  const bool reads_;
   union {
     Plain plain_;
     Secure secure_;
@@ -205,7 +191,6 @@ template <io::converted_stream Plain, bool WithTls>
 class wire {
 public:
   using line_type = line<Plain, WithTls>;
-  explicit wire(const exec::executor& loop) noexcept : loop_(&loop) {}
   void open(line_type made) noexcept {
     marks = {};
     line_ = std::move(made);
@@ -235,17 +220,14 @@ private:
   auto make(bool reads, Call call) {
     const auto plain = [&] { return io::make_legacy_op([&] { return call(*line_.plain); }); };
     using plain_op = decltype(plain());
-    const exec::executor* const read_on = reads ? loop_ : nullptr;
     if constexpr (WithTls) {
       const auto secure = [&] { return io::make_legacy_op([&] { return call(*line_.secure); }); };
-      return wire_op<plain_op, decltype(secure())>(marks, line_.is_secure(), read_on, plain,
-                                                   secure);
+      return wire_op<plain_op, decltype(secure())>(marks, line_.is_secure(), reads, plain, secure);
     } else {
-      return wire_op<plain_op, plain_op>(marks, false, read_on, plain, plain);
+      return wire_op<plain_op, plain_op>(marks, false, reads, plain, plain);
     }
   }
 
-  const exec::executor* loop_;
   line_type line_;
 };
 

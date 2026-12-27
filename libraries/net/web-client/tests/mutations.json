@@ -121,8 +121,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp",
-  "from": "since(one.kept.spoke, one, now) >= one.pause ||",
-  "to": "now.at - one.kept.spoke >= one.pause ||",
+  "from": "      return between(one.kept.asked, today) >= one.pause ||",
+  "to": "      return today.at - one.kept.asked.at >= one.pause ||",
   "test": "web_client_kept_test",
   "filter": "a machine that slept",
   "why": "an old connection is used again when its machine has slept"

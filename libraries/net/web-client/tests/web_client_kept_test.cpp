@@ -268,7 +268,7 @@ TEST_CASE("web client kept: what is not to be sent twice is not, and the failure
   });
 }
 
-TEST_CASE("web client kept: the pause begins when the server spoke, not when the program listens") {
+TEST_CASE("web client kept: the pause begins with the request, not when the program listens") {
   both_ways([](visitor& v) {
     // The body came with the head, and the program reads it five seconds later.
     CHECK(v.goes({{.lingers = 5_s}, {.method = "POST"}}) == order{1, 2});
@@ -278,12 +278,14 @@ TEST_CASE("web client kept: the pause begins when the server spoke, not when the
     v.answer = [](const std::string&) { return with_field("Keep-Alive: timeout=5"); };
     CHECK(v.goes({{.lingers = 3_s}, {.after = 900_ms, .method = "POST"}}) == order{1, 1});
     CHECK(v.goes({{.lingers = 3_s}, {.after = 1100_ms, .method = "POST"}}) == order{1, 2});
-    // One whose body comes late has spoken late.
+    // One whose body comes late is not known from one whose body the program read late.
     v.answer = [](const std::string&) {
       return reply{"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", then::listens, "hello"};
     };
     v.late = 10_s;
-    CHECK(v.goes({{}, {.after = 900_ms, .method = "POST"}}) == order{1, 1});
+    CHECK(v.goes({{}, {.after = 100_ms, .method = "POST"}}) == order{1, 2});
+    CHECK(v.goes({{}, {.after = 79_s}}) == order{1, 1});
+    CHECK(v.goes({{}, {.after = 80_s}}) == order{1, 2});
     // The same for an answer that the program left.
     v.answer = [](const std::string&) { return ok("hello"); };
     CHECK(v.goes({{.reads = false}, {.after = 900_ms, .method = "POST"}}) == order{1, 1});
@@ -395,8 +397,7 @@ TEST_CASE("web client kept: a server is its scheme, its name in any case, and it
     there.name = "lab.example";
     auto made = co_await on.connect({loopback, door.local_endpoint().port()});
     constexpr auto never = std::numeric_limits<std::int64_t>::max();
-    kept.keep(there, "",
-              {line_type(std::move(*made)), nullptr, kept.born_now(), on.loop().now(), never});
+    kept.keep(there, "", {line_type(std::move(*made)), nullptr, kept.now(), kept.now(), never});
     auto other = there;
     other.secure = true;
     CHECK(!kept.take(other, false).has_value());
@@ -516,6 +517,11 @@ TEST_CASE("web client kept: a machine that slept, or whose clock was set, asks a
     v.keep_for = 1_h;
     v.before = [&v](std::size_t) { v.net->has_slept(4_min); }; // each time, and ten in all
     CHECK(v.goes({{}, {}, {}, {}}) == order{1, 1, 1, 2});
+    v.before = [&v](std::size_t number) { // a sleep before the last request is not its server's
+      if (number == 1)
+        v.net->has_slept(5_min);
+    };
+    CHECK(v.goes({{}, {}, {.after = 900_ms, .method = "POST"}}) == order{1, 1, 1});
     v.keep_for = 90_s;
     v.standing_time = true;
     std::int64_t moves = 0;

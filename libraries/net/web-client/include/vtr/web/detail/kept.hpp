@@ -21,8 +21,8 @@
 
 namespace vtr::web::detail {
 
-// When a connection was made.
-struct birth {
+// A time in the life of a connection.
+struct moment {
   time::instant at;
   // The same in milliseconds since 1970, for a machine that sleeps meanwhile, whose loop may not
   // know it; empty when nobody here knows the time of day.
@@ -33,11 +33,11 @@ struct birth {
 // its end, which has the line and can read the few bytes that are still to come.
 template <class Line>
 struct resting {
-  resting(Line own, open_answer* left, birth made, time::instant last, std::int64_t ends) noexcept
-      : line(std::move(own)), unread(left), born(made), spoke(last), certificate_ends(ends) {}
+  resting(Line own, open_answer* left, moment made, moment last, std::int64_t ends) noexcept
+      : line(std::move(own)), unread(left), born(made), asked(last), certificate_ends(ends) {}
   resting(resting&& other) noexcept
       : line(std::move(other.line)), unread(std::exchange(other.unread, nullptr)), born(other.born),
-        spoke(other.spoke), certificate_ends(other.certificate_ends) {}
+        asked(other.asked), certificate_ends(other.certificate_ends) {}
   resting& operator=(resting&&) = delete;
   ~resting() {
     if (unread != nullptr) {
@@ -49,8 +49,10 @@ struct resting {
 
   Line line;
   open_answer* unread;
-  birth born;
-  time::instant spoke; // when the server surely still sent: it waits since then, or since later
+  moment born;
+  // When its last request began to go out. The server waits since then or, more likely, since
+  // later: an answer may have lain here for long before the program read it, which nobody sees.
+  moment asked;
   std::int64_t certificate_ends; // the last second in which it is good, since 1970
 };
 
@@ -64,7 +66,7 @@ public:
 
   // However busy it is: who answers for a name changes, and so does what a certificate says.
   static constexpr time::duration longest_life = time::minutes(10);
-  // For how long after an answer nobody hangs up: servers that wait less than this say so.
+  // For how long after a request nobody hangs up: servers that wait less than this say so.
   static constexpr time::duration a_moment = time::seconds(1);
 
   kept_connections(Network& net, time::duration longest_pause, tls::time_source clock) noexcept
@@ -77,8 +79,7 @@ public:
 
   [[nodiscard]] bool empty() const noexcept { return first_ == nullptr; }
 
-  // For a connection that has just been made.
-  [[nodiscard]] birth born_now() noexcept { return {net_->loop().now(), time_of_day()}; }
+  [[nodiscard]] moment now() noexcept { return {net_->loop().now(), time_of_day()}; }
 
   // `one` is a connection to `server` whose last answer is over, or left by the program; `said` is
   // that answer's Keep-Alive field, or empty. Without memory for it, or when nobody would wait
@@ -110,10 +111,10 @@ public:
     if (empty())
       return std::nullopt;
     close_old();
-    const birth now = born_now();
+    const moment today = now();
     for (entry** at = &first_; *at != nullptr; at = &(*at)->next) {
       entry& one = **at;
-      if (!is_to(one, server) || (once_only && since(one.kept.spoke, one, now) > one.surely))
+      if (!is_to(one, server) || (once_only && between(one.kept.asked, today) > one.surely))
         continue;
       std::optional<resting_type> found(std::move(one.kept));
       remove(at);
@@ -137,7 +138,7 @@ private:
     kept_text name;
     std::uint16_t port;
     bool secure;
-    time::duration pause;  // for how long it is kept, from `kept.spoke` on
+    time::duration pause;  // for how long it is kept, from `kept.asked` on
     time::duration surely; // for how long the server surely waits, from then on
     resting_type kept;
   };
@@ -156,31 +157,28 @@ private:
       return std::nullopt;
   }
 
-  // The time from `then`, a moment in the life of `one`, until `now`: by the loop's clock, and all
-  // that this machine slept since `one` was made, which the time of day knows. For ever when that
-  // was set back behind the birth, by more than a clock that is kept right ever is.
-  static time::duration since(time::instant then, const entry& one, const birth& now) noexcept {
-    const birth& born = one.kept.born;
-    const time::duration by_loop = now.at - then;
-    if (!now.by_day || !born.by_day)
+  // By the loop's clock, or by the time of day when that says more. For ever when that was set
+  // back in between, by more than a clock that is kept right ever is.
+  static time::duration between(const moment& then, const moment& later) noexcept {
+    const time::duration by_loop = later.at - then.at;
+    if (!later.by_day || !then.by_day)
       return by_loop;
-    const time::duration life = time::milliseconds(*now.by_day - *born.by_day);
-    if (life + a_moment < time::duration::zero())
-      return time::duration::max();
-    return by_loop + std::max(life - (now.at - born.at), time::duration::zero());
+    const time::duration by_day = time::milliseconds(*later.by_day - *then.by_day);
+    return by_day + a_moment < time::duration::zero() ? time::duration::max()
+                                                      : std::max(by_loop, by_day);
   }
 
   void close_old() noexcept {
-    const birth now = born_now();
+    const moment today = now();
     close_if([&](const entry& one) {
-      return since(one.kept.spoke, one, now) >= one.pause ||
-             since(one.kept.born.at, one, now) >= longest_life ||
-             (now.by_day && *now.by_day / 1000 > one.kept.certificate_ends);
+      return between(one.kept.asked, today) >= one.pause ||
+             between(one.kept.born, today) >= longest_life ||
+             (today.by_day && *today.by_day / 1000 > one.kept.certificate_ends);
     });
   }
   // When it goes if this machine does not sleep.
   static time::instant end_of(const entry& one) noexcept {
-    return std::min(one.kept.spoke + one.pause, one.kept.born.at + longest_life);
+    return std::min(one.kept.asked.at + one.pause, one.kept.born.at + longest_life);
   }
 
   template <class Which>

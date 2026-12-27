@@ -138,9 +138,10 @@ public:
   }
 
   // Sends `body` there. Say what it is with a field, as {{"Content-Type", "text/plain"}}. It is
-  // never sent a second time by itself. A connection_failure other than maybe_done and timed_out
-  // says that no server has got it; after these two, or a protocol_failure, nobody here knows
-  // whether the server did what it says.
+  // never sent a second time by itself. A connection_failure or out_of_space other than maybe_done
+  // and timed_out says that no server has got it. After these two and a protocol_failure nobody
+  // here knows whether the server did what it says; nor after a failure at another host(), to
+  // which it has sent the client on.
   task<answer> post(std::string_view address, std::string_view body, request_options options = {}) {
     return request("POST", address, body, options);
   }

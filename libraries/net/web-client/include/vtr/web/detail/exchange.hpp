@@ -95,7 +95,7 @@ class exchange final : public open_answer {
 public:
   exchange(common_type& shared, time::duration limit, time::duration silence) noexcept
       : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()),
-        silence_(std::max(silence, time::milliseconds(1))), wire_(shared.net->loop()) {
+        silence_(std::max(silence, time::milliseconds(1))) {
     ++shared.answers;
     // The buffer and head_memory are the limits, as http does not say when its own is passed:
     // that one is over what a full buffer of the shortest fields counts.
@@ -358,7 +358,7 @@ private:
     for (bool again = true;; again = false) {
       try {
         const bool open = co_await reach_once(stop);
-        born_ = shared_->kept.born_now();
+        born_ = shared_->kept.now();
         co_return open;
       } catch (const failure& below) {
         if (!again || error_for(below.code()) != error::no_memory || shared_->kept.empty())
@@ -426,10 +426,10 @@ private:
       raise_error(error::request_too_large);
     if (!body.empty() || has_a_body(request.method))
       http_->set_content_length(body.size());
+    asked_ = shared_->kept.now();
     const bool sent = co_await send(body);
     if (!sent)
       co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
-    wire_.marks.spoke = loop->now(); // all of the answer comes after this
     heads.reset();
     head_room.limit();
     const auto came = co_await http_->receive(heads);
@@ -479,7 +479,7 @@ private:
     const std::int64_t ends = wire_.below().certificate_ends();
     shared_->kept.keep(
         there_, head.find("Keep-Alive"),
-        {unread == nullptr ? wire_.take() : line_type(), unread, born_, wire_.marks.spoke, ends});
+        {unread == nullptr ? wire_.take() : line_type(), unread, born_, asked_, ends});
   }
   void hang_up() noexcept {
     http_.reset();
@@ -494,7 +494,8 @@ private:
   http::client_stats stats_;
   paged_buffer_pool<> buffers_{buffer_bytes};
   wire_type wire_;
-  birth born_; // of the connection in `wire_`
+  moment born_;  // the connection in `wire_`
+  moment asked_; // when its last request began to go out
   std::optional<http_type> http_;
 };
 
