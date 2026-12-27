@@ -45,7 +45,10 @@ namespace io = vtr::io;
 
 // Gives each address to the machine's network stack, and tells of it.
 struct telling_host : vtr::net::dhcp6_host_adapter {
-  using dhcp6_host_adapter::dhcp6_host_adapter;
+  explicit telling_host(vtr::net::stack& stack) : dhcp6_host_adapter(stack), machine(&stack) {}
+  telling_host(const telling_host&) = delete;
+  telling_host& operator=(const telling_host&) = delete;
+  ~telling_host() { machine->set_router_flags_hook(nullptr, nullptr); } // see below
   // We were given an address, or may keep the one that we have for longer.
   void bind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::bind(lease);
@@ -60,6 +63,7 @@ struct telling_host : vtr::net::dhcp6_host_adapter {
     std::puts("this machine has no address");
     std::fflush(stdout);
   }
+  vtr::net::stack* machine;
 };
 
 vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
@@ -72,10 +76,10 @@ vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
   vtr::paged_buffer_pool<> buffers{2048};
   telling_host host(machine);
   dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
-  vtr::net::report_router_flags(machine, client); // when the router says something new
+  // When the router says something new: the stack tells the client, until the host goes.
+  vtr::net::report_router_flags(machine, client);
 
   co_await client.run(stop); // and your program beside it, in a vtr::exec::when_all
-  machine.set_router_flags_hook(nullptr, nullptr);
   co_return 0;
 }
 
@@ -95,6 +99,7 @@ $ unshare -rn
 # ip address add fd00::1/64 dev tap0
 # ip link set tap0 up
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::99 2> server.log &
+# sleep 1
 # ./dhcp6_first &
 waiting for a router's word
 this machine is fd00::6d for 86400 s
@@ -112,27 +117,30 @@ this machine has no address
 DHCPRELEASE(tap0) 00:03:00:01:02:00:00:00:00:02
 ```
 
-The machine has its address after two to seven seconds: the router has to speak first, and
-then the client asks. An address is a loan, here for a day. The client renews it long
+The machine has its address after three to five seconds, and four more when the machine's
+first question to the router gets lost: the router has to speak first, and then the client
+asks. An address is a loan, here for a day. The client renews it long
 before the end, and you do nothing for it.
 
 `unshare -rn` gives one shell a network of its own, where you may do all this without
 being root and where nothing reaches your real network. Your system has to allow that, and
-to have `/dev/net/tun` and `io_uring`. In this repository
+to have `/dev/net/tun`, `io_uring`, `ip`, `dnsmasq` and `ping`. In this repository
 `tools/check.py build -p linux-gcc dhcp6_first` builds the program, in
-`build/linux-gcc/vtr/dhcp6`. `dnsmasq -d` stays in this shell, `-C /dev/null` and `-hR`
-keep it from your system's settings, and `server.log` has its side of the story.
-`--enable-ra` makes it the router's voice too, which says "ask for an address".
+`build/linux-gcc/vtr/dhcp6`; go there first. `-C /dev/null` and `-hR` keep `dnsmasq` from
+your system's settings, and `server.log` has its side of the story. `--enable-ra` makes it
+the router's voice too, which says "ask for an address". It runs until you type `kill %1`,
+also after you have left the shell.
 
 - **The host** is told of each address, by `bind` and `unbind`, and tells the client what
   the router says. `vtr::net::dhcp6_host_adapter` does both for the network stack. Derive
   from it, as here, when the program wants to know too.
-- **`bind` comes too early to use the address,** by two seconds or a little more. The
-  stack first asks the neighbors whether one of them has it, hence the `sleep 2`. See
-  `has_address` below.
+- **`bind` comes too early to use the address,** unlike that of `dhcp`. The stack first
+  asks the neighbors for a second whether one of them has it, and the client looks at the
+  answer after two, hence the `sleep 2`. See `has_address` below.
 - **`report_router_flags`** tells the client what the router says, each time that it
-  changes. For that the stack keeps a pointer to the client: take it back, as here, when
-  the stack lives longer.
+  changes. For that the stack keeps a pointer to the client. The host here takes it back
+  at its end, also when an exception ends the coroutine: make it before the client, so
+  that it goes after it.
 - **`run` works until you cancel its token.** Then it gives the address back, and ends as
   soon as the server has confirmed that. A server that is gone confirms nothing: the client
   then tries four times, which takes up to 19 seconds. If your program cannot wait so long,
@@ -150,6 +158,9 @@ network card's driver, and `machine_life` stays as it is.
 of this repository's web host does it. Link `vtr::dhcp6`, `vtr::netstack` and
 `vtr::executor`, and for the TAP device `vtr::uring` and `vtr::random-linux`.
 
+For both, IPv4 with `dhcp` and IPv6, take the `tap_machine.hpp` of this page, whose stack
+has the two.
+
 **A stack has no IPv6 until you ask for it.** Set `stack_limits::ipv6_addresses`, which is
 0 by default, to the number of addresses that it may have: one for the neighbors only, one
 for each network of which the router tells, and one for the DHCPv6 server. The machine
@@ -165,7 +176,8 @@ The same client serves a network whose machines make their own addresses: it ask
 name servers alone when the router says so. They come to the host's `configure`. With an
 address too, it is called before each `bind`, that of a renewal included. When the router
 says nothing of DHCPv6, the client does not ask, and `configure` is never called. The
-host of this example derives from `tidy_host`, which is shown under "When it goes wrong":
+host of this example derives from `tidy_host`, a host that takes the stack's pointer back
+as the one above does, and tells of nothing. It is shown under "When it goes wrong":
 
 <!-- example: examples/dhcp6_names.cpp#host -->
 ```cpp
@@ -341,7 +353,8 @@ vtr::task<void> report(const Client& client, vtr::exec::executor& loop,
 
 It runs beside the client, and so does a third task, which tells the client of the cable.
 `cable` is anything that `io::link_change` can ask, such as this repository's network
-cards; here it is the TAP device's:
+cards; here it is the TAP device's. This is from
+[`dhcp6_watch.cpp`](examples/dhcp6_watch.cpp), which has the includes:
 
 <!-- example: examples/dhcp6_watch.cpp#life -->
 ```cpp
@@ -356,8 +369,10 @@ vtr::task<void> watch_cable(Client& client, Cable& cable, vtr::exec::executor& l
 vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::executor& loop,
                             vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);
-  if (!socket)
+  if (!socket) {
+    std::puts("the network stack has no IPv6, or another part of the program has the port");
     co_return 1;
+  }
   vtr::paged_buffer_pool<> buffers{2048};
   tidy_host host(machine);
   dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
@@ -371,8 +386,9 @@ vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::ex
 }
 ```
 
-Three evenings with it and `dnsmasq`: the router comes late, the server has no address
-left, and the cable leads to a network with other addresses.
+Three networks, each made anew, with the first lines again where `...` stands: the router
+comes late, the server has no address left, and the cable leads to a network with other
+addresses.
 
 <!-- output: examples/dhcp6_watch.out -->
 ```text
@@ -383,20 +399,24 @@ $ unshare -rn
 # ./dhcp6_watch &
     10 s: no router has told us to ask for one
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::99 2> server.log &
+# sleep 1
 ... s: the address is fd00::6d
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::50 -G id:01:02,[fd00::50] 2> server.log &
+# sleep 1
 # ./dhcp6_watch &
     10 s: a server answers, but has no address for us
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::99 2> server.log &
+# sleep 1
 # ./dhcp6_watch &
 ... s: the address is fd00::6d
 # kill %1
 # ip address add fd01::1/64 dev tap0; ip address del fd00::1/64 dev tap0
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd01::50,fd01::99 2> server.log &
+# sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
 ... s: the address is gone
 ... s: the address is fd01::6d
@@ -507,8 +527,11 @@ private:
 };
 ```
 
-`exec::when_all` ends the rest and throws on. Catch it around `machine_life`, wait a
-little, and call that again.
+`exec::when_all` ends the rest and throws on. Beside the client, `watch_cable` ends with
+`vtr::io_failure` when the card itself is gone. Catch both in a coroutine around
+`machine_life`, for what leaves the outermost one ends the program. After the first, wait
+a little and call `machine_life` again; after the second there is no network to go back
+to. `tap_machine` prints the reason and ends.
 
 All else changes only whether the machine has an address.
 [`dhcp6_losses.cpp`](examples/dhcp6_losses.cpp) makes trouble for a machine that has one:

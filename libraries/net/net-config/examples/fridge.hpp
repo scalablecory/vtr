@@ -19,17 +19,20 @@
 using namespace vtr;
 using namespace vtr::literals;
 
-// The number at the start of the page, if a fridge can do that.
+// The number on the page, if there is nothing else and a fridge can do that.
 inline std::optional<int> degrees_in(std::string_view page) {
   int degrees = 0;
-  const auto read = std::from_chars(page.data(), page.data() + page.size(), degrees);
-  if (read.ec != std::errc{} || degrees < 1 || degrees > 9)
+  const char* const end = page.data() + page.size();
+  const auto read = std::from_chars(page.data(), end, degrees);
+  const std::string_view rest(read.ptr, end);
+  if (read.ec != std::errc{} || degrees < 1 || degrees > 9 ||
+      rest.find_first_not_of(" \r\n") != rest.npos)
     return std::nullopt;
   return degrees;
 }
 
-// Looks every two seconds, for as long as the fridge is on. Whatever fails, it goes on cooling as
-// before, and its display says what is wrong.
+// Looks, and two seconds later again, for as long as the fridge is on. Whatever the network does,
+// it goes on cooling as before, and its display says what is wrong.
 template <net::network Network>
 task<void> keep_cold(Network& net, io::cancel_token off) {
   web::client web(net);

@@ -24,7 +24,8 @@
 // The card. `ip link set tap0 carrier off` pulls its cable out, and `carrier on` puts it back.
 class tap_card : public vtr::uring::tap_device {
 public:
-  // Throws std::runtime_error when Linux gives no such device.
+  // Throws std::runtime_error, with the reason, when there is no such device, when it is not up,
+  // and when Linux does not give it.
   tap_card(vtr::uring::ring& ring, const char* name)
       : tap_device(open_or_throw(ring, name)),
         asks_(::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) {
@@ -51,10 +52,23 @@ public:
 
 private:
   static tap_device open_or_throw(vtr::uring::ring& ring, const char* name) {
-    auto device = tap_device::open(ring, name, {{0x02, 0x00, 0x00, 0x00, 0x00, 0x03}});
-    if (!device)
-      throw std::runtime_error(std::string("cannot open ") + name);
-    return std::move(*device);
+    const std::string device(name);
+    if (!is_up(name)) // Linux would make a missing one, and lose the first frame for good
+      throw std::runtime_error(device + " is not there, or not up: ip link set " + device + " up");
+    // The card's number. Another machine on the same network needs another one.
+    auto opened = tap_device::open(ring, name, {{0x02, 0x00, 0x00, 0x00, 0x00, 0x03}});
+    if (!opened)
+      throw std::runtime_error("cannot open " + device +
+                               ": another program has it, or you may not");
+    return std::move(*opened);
+  }
+  static bool is_up(const char* device) {
+    ifreq asked{};
+    std::strncpy(asked.ifr_name, device, IFNAMSIZ - 1);
+    const int asks = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const bool there = ::ioctl(asks, SIOCGIFFLAGS, &asked) == 0;
+    ::close(asks);
+    return there && (asked.ifr_flags & IFF_UP) != 0;
   }
   std::optional<bool> look() noexcept {
     if (::ioctl(asks_, SIOCGIFFLAGS, &device_) != 0)

@@ -265,18 +265,23 @@ public:
 private:
   task<dns::result> look_up(dns::host_text host, std::uint16_t type, io::cancel_token stop) {
     const time::instant began = machine_->loop_->now();
-    if (!this->known(host, type, {})) {
-      const bool waited = co_await machine_->until(needed::name_server, stop);
-      if (!waited)
-        co_return dns::result{.code = dns::status::canceled};
-      if (machine_->given_up_on_cable() || machine_->phase_ != phase::working)
-        co_return dns::result{.code = dns::status::no_servers};
-    }
-    if (network_ != machine_->network_) { // what the last one's servers said may be wrong here
-      network_ = machine_->network_;
-      this->flush();
-    }
-    const dns::result found = co_await machine_names::look_up(std::move(host), type, stop);
+    dns::result found{.code = dns::status::no_servers};
+    do {
+      if (!this->known(host, type, {})) {
+        const bool waited = co_await machine_->until(needed::name_server, stop);
+        if (!waited)
+          co_return dns::result{.code = dns::status::canceled};
+        if (machine_->given_up_on_cable() || machine_->phase_ != phase::working)
+          co_return dns::result{.code = dns::status::no_servers};
+      }
+      if (network_ != machine_->network_) { // what the last one's servers said may be wrong here
+        network_ = machine_->network_;
+        this->flush();
+      }
+      found = co_await machine_names::look_up(host, type, stop);
+      // A server of a network that the machine has left meanwhile could not answer.
+    } while (network_ != machine_->network_ && found.code != dns::status::ok &&
+             found.code != dns::status::canceled);
     // An address that cannot be used yet is not given yet: who gets it connects at once, with
     // less patience than a DHCP server needs.
     if (found.code == dns::status::ok && found.count != 0) {

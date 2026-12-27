@@ -128,6 +128,8 @@ def start_dnsmasq(options, port=67):
     if program.poll() is not None:
         with open('server.log') as log:
             sys.exit('dnsmasq ended at once: ' + log.read())
+    # Who pastes the lines all at once waits by the clock, or loses the program's first question.
+    print(prompt('sleep 1'), flush=True)
     return program
 
 

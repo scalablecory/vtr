@@ -12,7 +12,10 @@ namespace io = vtr::io;
 
 // Gives each address to the machine's network stack, and tells of it.
 struct telling_host : vtr::net::dhcp_host_adapter {
-  using dhcp_host_adapter::dhcp_host_adapter;
+  explicit telling_host(vtr::net::stack& stack) : dhcp_host_adapter(stack), machine(&stack) {}
+  telling_host(const telling_host&) = delete;
+  telling_host& operator=(const telling_host&) = delete;
+  ~telling_host() { machine->set_address_lost_hook(nullptr, nullptr); } // see below
   // We have an address, or may keep the one that we have for longer.
   void bind(const dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
@@ -28,6 +31,7 @@ struct telling_host : vtr::net::dhcp_host_adapter {
     std::puts("this machine has no address");
     std::fflush(stdout);
   }
+  vtr::net::stack* machine;
 };
 
 vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
@@ -41,10 +45,10 @@ vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
   telling_host host(machine);
   dhcp::client client(*socket, loop, host, machine.mac(), buffers,
                       {.seed = secret, .hostname = "coffee-machine"});
-  vtr::net::report_address_loss(machine, client); // when another machine takes the address
+  // When another machine takes the address: the stack tells the client, until the host goes.
+  vtr::net::report_address_loss(machine, client);
 
   co_await client.run(stop); // and your program beside it, in a vtr::exec::when_all
-  machine.set_address_lost_hook(nullptr, nullptr);
   co_return 0;
 }
 

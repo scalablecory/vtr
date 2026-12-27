@@ -14,6 +14,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/stack.hpp>
@@ -68,8 +69,8 @@ public:
   tap_cable cable;
   vtr::net::protocol_stack<vtr::net::stack_protocols{.tcp = false}> net;
 
-  // `mac` is the card's number. The machine has no address. Ends the program when Linux gives no
-  // such device.
+  // `mac` is the card's number. The machine has no address. Ends the program with a reason when
+  // there is no such device, when it is not up, and when Linux does not give it.
   tap_machine(const char* device, vtr::io::mac_address mac)
       : card(open(ring_, device, mac)), cable(device),
         net({.secret = secret(), .mac = mac}, {.connections = 0, .listeners = 0},
@@ -90,25 +91,47 @@ public:
     vtr::io::cancel_source over;
     loop.spawn(vtr::net::receive_loop(net, card, buffers_, over.token()));
     loop.spawn(watch_keyboard(stop, over.token()));
-    const int status = vtr::exec::run(loop, std::move(program), ring_, net);
+    const int status = vtr::exec::run(loop, or_say_why(std::move(program)), ring_, net);
     over.request_cancel();
     vtr::exec::drain(loop, ring_, net);
     return status;
   }
 
 private:
+  // A failure that nobody caught, such as a device that somebody deleted, ends the program well.
+  static vtr::task<int> or_say_why(vtr::task<int> program) {
+    try {
+      co_return co_await std::move(program);
+    } catch (const vtr::failure& e) {
+      std::printf("the machine stops: %s\n", e.what());
+    }
+    co_return 1;
+  }
+
   static vtr::uring::tap_device open(vtr::uring::ring& ring, const char* name,
                                      vtr::io::mac_address mac) {
     if (!ring.init()) {
       std::puts("no io_uring here");
       std::exit(1);
     }
+    if (!is_up(name)) { // Linux would make a missing one, and lose the first frame for good
+      std::printf("%s is not there, or not up: ip link set %s up\n", name, name);
+      std::exit(1);
+    }
     auto device = vtr::uring::tap_device::open(ring, name, mac);
     if (!device) {
-      std::printf("cannot open %s\n", name);
+      std::printf("cannot open %s: another program has it, or you may not\n", name);
       std::exit(1);
     }
     return std::move(*device);
+  }
+  static bool is_up(const char* device) {
+    ifreq asked{};
+    std::strncpy(asked.ifr_name, device, IFNAMSIZ - 1);
+    const int asks = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const bool there = ::ioctl(asks, SIOCGIFFLAGS, &asked) == 0;
+    ::close(asks);
+    return there && (asked.ifr_flags & IFF_UP) != 0;
   }
 
   vtr::task<void> watch_keyboard(vtr::io::cancel_source& stop, vtr::io::cancel_token over) {

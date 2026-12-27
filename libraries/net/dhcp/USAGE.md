@@ -43,7 +43,10 @@ namespace io = vtr::io;
 
 // Gives each address to the machine's network stack, and tells of it.
 struct telling_host : vtr::net::dhcp_host_adapter {
-  using dhcp_host_adapter::dhcp_host_adapter;
+  explicit telling_host(vtr::net::stack& stack) : dhcp_host_adapter(stack), machine(&stack) {}
+  telling_host(const telling_host&) = delete;
+  telling_host& operator=(const telling_host&) = delete;
+  ~telling_host() { machine->set_address_lost_hook(nullptr, nullptr); } // see below
   // We have an address, or may keep the one that we have for longer.
   void bind(const dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
@@ -59,6 +62,7 @@ struct telling_host : vtr::net::dhcp_host_adapter {
     std::puts("this machine has no address");
     std::fflush(stdout);
   }
+  vtr::net::stack* machine;
 };
 
 vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
@@ -72,10 +76,10 @@ vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
   telling_host host(machine);
   dhcp::client client(*socket, loop, host, machine.mac(), buffers,
                       {.seed = secret, .hostname = "coffee-machine"});
-  vtr::net::report_address_loss(machine, client); // when another machine takes the address
+  // When another machine takes the address: the stack tells the client, until the host goes.
+  vtr::net::report_address_loss(machine, client);
 
   co_await client.run(stop); // and your program beside it, in a vtr::exec::when_all
-  machine.set_address_lost_hook(nullptr, nullptr);
   co_return 0;
 }
 
@@ -96,6 +100,7 @@ $ unshare -rn
 # ip address add 10.0.0.1/24 dev tap0
 # ip link set tap0 up
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
 # ./dhcp_first &
 asking for an address
 this machine is 10.0.0.64/24 for 3600 s
@@ -117,16 +122,19 @@ DHCPRELEASE(tap0) 10.0.0.64 02:00:00:00:00:02
 
 The machine has an address, a way out, and a name: the server gives it to whoever asks for
 `coffee-machine`. This takes four to seven seconds, nearly all of them for the question to
-the neighbors whether one of them uses the address. An address is a loan, here for an
-hour. The client renews it after about half that time, and you do nothing for it.
+the neighbors whether one of them uses the address. When the first question gets lost, as
+it does if the server starts a moment too late, it takes four seconds more. An address is
+a loan, here for an hour. The client renews it after about half that time, and you do
+nothing for it.
 
 `unshare -rn` gives one shell a network of its own, where you may do all this without
 being root and where nothing reaches your real network. Your system has to allow that, and
-to have `/dev/net/tun` and `io_uring`. In this repository
+to have `/dev/net/tun`, `io_uring`, `ip`, `dnsmasq`, `dig` and `ping`. In this repository
 `tools/check.py build -p linux-gcc dhcp_first` builds the program, in
-`build/linux-gcc/vtr/dhcp`. `dnsmasq -d` stays in this shell, `-C /dev/null` and `-hR`
-keep it from your system's settings, and `server.log` has its side of the story. With `5`
-it leaves out a check of its own that takes three seconds.
+`build/linux-gcc/vtr/dhcp`; go there first. `-C /dev/null` and `-hR` keep `dnsmasq` from
+your system's settings, and `server.log` has its side of the story. With `5` it leaves out
+a check of its own that takes three seconds. It runs until you type `kill %1`, also after
+you have left the shell.
 
 - **The host** is told of each address, by `bind` and `unbind`.
   `vtr::net::dhcp_host_adapter` gives it to the network stack: the address, the router,
@@ -137,10 +145,12 @@ it leaves out a check of its own that takes three seconds.
   a tenth of a second. If you stop it while it still checks the address, it finishes that
   first, seven seconds at most: only the owner of an address may give it back. If you stop
   it while a server decides on its request, it first waits for the answer, four seconds at
-  most. Let `run` end before you destroy the client. You may call it again.
+  most, and then checks the address, eleven in all. Let `run` end before you destroy the
+  client. You may call it again.
 - **`report_address_loss`** lets the stack tell the client when another machine has taken
-  the address. For that the stack keeps a pointer to the client: take it back, as here,
-  when the stack lives longer.
+  the address. For that the stack keeps a pointer to the client. The host here takes it
+  back at its end, also when an exception ends the coroutine: make it before the client,
+  so that it goes after it.
 - **`exec::when_all`** runs the client and your program side by side, as the next program
   shows. When one of them ends by an exception, it stops the other. The plain
   `vtr::when_all` would let the program go on without a client.
@@ -202,9 +212,9 @@ const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& 
 
 Compare with a moment since the trouble began, for the counters never go back: a server
 that refused last week is not the reason today. But leave the client time to meet
-something. It may pause for 65 seconds between two attempts, so after the first look this
-task takes 90 seconds for each; if you change the client's `max_retransmit`, change that
-too. The first can come sooner, because the client begins at once:
+something. It asks at once when it starts, so the first look is after 8 seconds. Later it
+may pause for 65 seconds between two attempts, so each further look is 90 seconds after
+the one before. If you change the client's `max_retransmit`, change that too:
 
 <!-- example: examples/address_watch.hpp#report -->
 ```cpp
@@ -238,7 +248,9 @@ vtr::task<void> report(const Client& client, address_watch& address, vtr::exec::
 
 It runs beside the client, and so does a third task, which tells the client of the cable.
 `cable` is anything that `io::link_change` can ask, such as this repository's network
-cards; here it is the TAP device's:
+cards; here it is the TAP device's. A cable that is out does not take the address away:
+the client asks about it when the cable is back. This is from
+[`dhcp_watch.cpp`](examples/dhcp_watch.cpp), which has the includes:
 
 <!-- example: examples/dhcp_watch.cpp#life -->
 ```cpp
@@ -253,8 +265,10 @@ vtr::task<void> watch_cable(Client& client, Cable& cable, vtr::exec::executor& l
 vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::executor& loop,
                             vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);
-  if (!socket)
+  if (!socket) {
+    std::puts("another part of the program has the client's port already");
     co_return 1;
+  }
   vtr::paged_buffer_pool<> buffers{2048};
   address_watch address(machine, loop);
   dhcp::client client(*socket, loop, address, machine.mac(), buffers,
@@ -269,8 +283,8 @@ vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::ex
 }
 ```
 
-Three evenings with it and `dnsmasq`: the server comes late, it has no address left, and
-it changes its mind.
+Three networks, each made anew, with the first lines again where `...` stands: the server
+comes late, it has no address left, and it changes its mind.
 
 <!-- output: examples/dhcp_watch.out -->
 ```text
@@ -281,11 +295,13 @@ $ unshare -rn
 # ./dhcp_watch &
      8 s: no server answers
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
 ... s: the address is 10.0.0.64
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.50 -G 02:00:00:00:00:09,10.0.0.50 2> server.log &
+# sleep 1
 # ./dhcp_watch &
      8 s: no server answers
 # grep -m 1 -o DHCPDISCOVER.* server.log
@@ -293,10 +309,12 @@ DHCPDISCOVER(tap0) 02:00:00:00:00:02 no address available
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
 # ./dhcp_watch &
 ... s: the address is 10.0.0.64
 # kill %1
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.100,10.0.0.149 --dhcp-authoritative 2> server.log &
+# sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
 ... s: the address is gone
 ... s: the address is 10.0.0.114
@@ -308,11 +326,14 @@ $ unshare -rn
   in its own log and nothing to the machine, which cannot tell this from no server.
 - **The server changes its mind.** Another one has taken its place and gives out other
   addresses. When the cable is back the client asks whether its address is still right,
-  hears no, and has a new one after a few seconds. Whoever wrote the address on a display
-  is told of both.
+  hears no, and has a new one after a few seconds. It hears no because this server is
+  told, by `--dhcp-authoritative`, that no other one is there; without that it would say
+  nothing, and the client would ask for a minute before it begins anew. Whoever wrote the
+  address on a display is told of both.
 
 `carrier off` is the cable's end pulled out. Do not type `ip link set tap0 down` instead:
-the program loses its TAP device for good when it sends while that is so.
+the program loses its TAP device for good when it sends while that is so, and says "no
+server answers" from then on.
 
 | It says | Then look at |
 |---|---|
@@ -493,7 +514,10 @@ renewals:   1
 No network makes the client throw, and `run` does not give up. Only memory that runs out
 for its coroutine frames ends it, with `vtr::out_of_space`. The client calls `unbind`
 first, so no address stays that nobody renews, and `exec::when_all` ends the rest and
-throws on. Catch it around `machine_life`, wait a little, and call that again.
+throws on. Beside it `watch_cable` ends with `vtr::io_failure` when the card itself is
+gone. Catch both in a coroutine around `machine_life`, for what leaves the outermost one
+ends the program. After the first, wait a little and call `machine_life` again; after the
+second there is no network to go back to. `tap_machine` prints the reason and ends.
 
 All else changes only whether the machine has an address, and `bind` and `unbind` tell
 you. [`dhcp_losses.cpp`](examples/dhcp_losses.cpp) makes trouble for a machine that has

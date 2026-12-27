@@ -12,7 +12,7 @@ int main() try {
   static net::machine net(board, {.hostname = "fridge-3"});
   net::run(net, [](auto& on) { return keep_cold(on, board.off()); });
   std::println("the fridge is off");
-} catch (const std::exception& e) { // no such device
+} catch (const std::exception& e) { // no such device, or it is not up
   std::println("{}", e.what());
   return 1;
 }

@@ -4,6 +4,7 @@ $ unshare -rn
 # ip address add 10.0.0.1/24 dev tap0
 # ip link set tap0 up
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
 # ./dhcp_first &
 asking for an address
 this machine is 10.0.0.64/24 for 3600 s

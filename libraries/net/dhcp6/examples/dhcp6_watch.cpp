@@ -24,8 +24,10 @@ vtr::task<void> watch_cable(Client& client, Cable& cable, vtr::exec::executor& l
 vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::executor& loop,
                             vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);
-  if (!socket)
+  if (!socket) {
+    std::puts("the network stack has no IPv6, or another part of the program has the port");
     co_return 1;
+  }
   vtr::paged_buffer_pool<> buffers{2048};
   tidy_host host(machine);
   dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});

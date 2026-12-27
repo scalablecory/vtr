@@ -207,6 +207,7 @@ class ExampleNet(unittest.TestCase):
         self.assertEqual(listens, [])
         self.assertEqual(self.line,
                          'dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 2> server.log')
+        self.assertEqual(self.said.getvalue().splitlines()[-1], '# sleep 1')
         self.close(program)
 
     def test_dnsmasq_that_does_not_start_ends_the_driver_with_its_words(self):

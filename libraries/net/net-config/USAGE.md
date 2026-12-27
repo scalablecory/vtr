@@ -44,30 +44,35 @@ int main() try {
   static net::machine net(board, {.hostname = "fridge-3"});
   net::run(net, [](auto& on) { return keep_cold(on, board.off()); });
   std::println("the fridge is off");
-} catch (const std::exception& e) { // no such device
+} catch (const std::exception& e) { // no such device, or it is not up
   std::println("{}", e.what());
   return 1;
 }
 ```
 
-What the fridge does is one function, which knows nothing of the PC:
+What the fridge does is one function, which knows nothing of the PC. It is in
+[`fridge.hpp`](examples/fridge.hpp), with its includes: `<vtr/web/client.hpp>` has the
+page and `<vtr/core/failure.hpp>` what is caught.
 
 <!-- example: examples/fridge.hpp#fridge -->
 ```cpp
 using namespace vtr;
 using namespace vtr::literals;
 
-// The number at the start of the page, if a fridge can do that.
+// The number on the page, if there is nothing else and a fridge can do that.
 inline std::optional<int> degrees_in(std::string_view page) {
   int degrees = 0;
-  const auto read = std::from_chars(page.data(), page.data() + page.size(), degrees);
-  if (read.ec != std::errc{} || degrees < 1 || degrees > 9)
+  const char* const end = page.data() + page.size();
+  const auto read = std::from_chars(page.data(), end, degrees);
+  const std::string_view rest(read.ptr, end);
+  if (read.ec != std::errc{} || degrees < 1 || degrees > 9 ||
+      rest.find_first_not_of(" \r\n") != rest.npos)
     return std::nullopt;
   return degrees;
 }
 
-// Looks every two seconds, for as long as the fridge is on. Whatever fails, it goes on cooling as
-// before, and its display says what is wrong.
+// Looks, and two seconds later again, for as long as the fridge is on. Whatever the network does,
+// it goes on cooling as before, and its display says what is wrong.
 template <net::network Network>
 task<void> keep_cold(Network& net, io::cancel_token off) {
   web::client web(net);
@@ -97,9 +102,13 @@ task<void> keep_cold(Network& net, io::cancel_token off) {
 }
 ```
 
+A `page` or a `text` is empty when `off` came first. Everything else that goes wrong is a
+`failure`, also a page of more than the 100 bytes. `within` is how long one look may take.
+
 [`tap_board.hpp`](examples/tap_board.hpp) is your PC in the part of the device. Its
 network card is a TAP device: Linux has one end of the cable, as `tap0`, and the program
-the other. Four days of the fridge, each in a network of its own:
+the other. Four days of the fridge, each in a network of its own. `...` stands for the
+first lines again, up to the one that follows:
 
 <!-- output: examples/fridge_first.out -->
 ```text
@@ -109,6 +118,7 @@ $ unshare -rn
 # ip address add 10.0.0.1/24 dev tap0
 # ip link set tap0 up
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 --address=/lab.example/10.0.0.1 2> server.log &
+# sleep 1
 # echo 4 > degrees
 # python3 -m http.server 80 2> web.log &
 # ./fridge_first &
@@ -141,6 +151,7 @@ display: this machine has no address: nobody on its network gave it one
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.50 -G 02:00:00:00:00:09,10.0.0.50 2> server.log &
+# sleep 1
 # ./fridge_first &
 display: this machine has no address: nobody on its network gave it one
 ```
@@ -149,23 +160,27 @@ display: this machine has no address: nobody on its network gave it one
   within seven seconds, and the network knows it as `fridge-3`. Then somebody changes the
   number, loses the file and switches the web server off. The fridge goes on cooling as
   before, and gives its address back at the end.
-- **The cable is out.** `carrier off` does that to a TAP device. The display says so ten
-  seconds later (`.cable_patience`), for connections survive a short pull. After a longer
-  one the machine may be in another network, so it asks for an address anew.
-- **No DHCP server, or none of its addresses is left:** the display cannot tell the two
-  apart, as such a server says nothing. The machine asks on, and `dnsmasq` tells you in
-  `server.log`: "no address available".
+- **The cable is out.** `carrier off` does that to a TAP device. The display says so
+  within ten seconds, `.cable_patience`, for connections survive a pull that is shorter. A
+  name that is asked for in that time may still fail with "no name server answered", and
+  the next look finds it. After a longer pull the machine may be in another network, so it
+  asks for an address anew.
+- **No DHCP server, or none of its addresses is left:** nothing happens for 15 seconds,
+  the `within` of the first look. The display cannot tell the two apart, as such a server
+  says nothing. The machine asks on, and `dnsmasq` tells you in `server.log`: "no address
+  available".
 
 Nobody wrote any of that in `keep_cold`.
 
 `unshare -rn` gives one shell a network of its own, where you may do all this without
 being root and where nothing reaches your real network. Your system has to allow that, and
-to have `/dev/net/tun` and `io_uring`. In this repository
-`tools/check.py build -p linux-gcc fridge_first` builds the program, in
-`build/linux-gcc/vtr/net-config`. `dnsmasq -d` stays in this shell, `-C /dev/null` and
-`-hR` keep it from your system's settings, and with `5` it leaves out a check of its own
-that takes three seconds. Use `carrier off` and not `ip link set tap0 down`: after that
-the program may have lost its TAP device for good.
+to have `/dev/net/tun`, `io_uring`, `ip`, `dnsmasq`, `dig` and `python3`. In this
+repository `tools/check.py build -p linux-gcc fridge_first` builds the program, in
+`build/linux-gcc/vtr/net-config`; go there first. `-C /dev/null` and `-hR` keep `dnsmasq`
+from your system's settings, and with the `5` of `-hR5` it leaves out a check of its own
+that takes three seconds. It runs until you type `kill %1`, also after you have left the
+shell. Do not type `ip link set tap0 down` where `carrier off` stands: the program may
+then lose its TAP device for good.
 
 On a real device only the board is another one, and `main` has the same two lines:
 `net::machine net(board, {.hostname = "fridge-3"})` and `net::run(net, ...)`. The board is
@@ -178,12 +193,12 @@ for a PC with an Intel card, in 50 lines to copy, and an image that boots on it.
   that address. `.within` counts from the call, so give a call that may be the first one
   15 seconds.
 - **`net::run` starts the network, runs your program and ends the network:** open
-  connections get a second for their last bytes, and the server gets its address back. It
-  waits for what you start with `on.loop().spawn`, and not for a coroutine that you let go
-  with `vtr::start_detached`: that one is told `not_running` afterwards, and the network
-  must still be there for it to ask.
-- **Where is it allocating?** The memory comes in pages, as they are needed. On the PC of
-  that example the network rests in 812 KiB, of which the card's receive buffers are 512.
+  connections get a second for their last bytes, and the server gets its address back.
+  Start what runs beside your program with `on.loop().spawn`: `net::run` waits for that.
+  It does not wait for a coroutine that you let go with `vtr::start_detached`. That one is
+  told `not_running` afterwards, so the network must outlive it, as a `static` one does.
+- **It takes its memory in pages,** as they are needed. On the PC with the Intel card the
+  network rests in 812 KiB, of which the card's receive buffers are 512.
   A request takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and
   96 of them stay in the pools for the next one.
 
