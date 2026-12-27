@@ -3881,8 +3881,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
             - [ ] A visitor for tests, who asks a server by its name from another computer
                   of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
                   Wanted in `net-config-testing`.
-            - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27,
-                  against 41.6 with one loop for the program and the drivers.
+            - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27.
+                  Before, 41.6 without the simulated office's turn: the second loop is 164
+                  of the 340 instructions between them.
             - [ ] A host that falls silent in the middle of one network's life: the
                   program waits, and only the next `net::machine` joins the bus again.
             - [ ] Names that a router ends otherwise (`clip.fritz.box`) get a 421, and

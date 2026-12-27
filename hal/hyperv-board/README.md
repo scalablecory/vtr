@@ -148,11 +148,11 @@ had another address, its name again and still the text. Not tried there: "Shut D
 
 ## Benchmarks
 
-A turn of the machine with its adapter started and no news, on the simulated host: 67 ns.
-An image has one after each interrupt and before each sleep. The turn is that of two
-loops: the program's, and the board's own, on which the drivers run and which goes on when
-the program's has ended. With one loop for both it was 42 ns. AMD Ryzen 9 5950X, not
-pinned, Clang 20.1.2 (linux-clang), 2026-12-27, the fastest of 5 runs on a quiet machine.
-Again with
+A turn of the machine with its adapter started and no news, on the simulated host, the
+simulated office's turn included: 67 ns. An image has a turn after each interrupt and
+before each sleep, without an office but with a read of the host's real clock. The turn is
+that of two loops: the program's, and the machine's own, on which the drivers run and
+which goes on when the program's has ended. AMD Ryzen 9 5950X, not pinned, Clang 20.1.2
+(linux-clang), 2026-12-27, the fastest of 5 runs on a quiet machine. Again with
 `tools/bench/collect.py --preset linux-clang --runs 5 hyperv_board_bench`. What a frame
 costs is in `hyperv`'s README: the board's card hands it on.

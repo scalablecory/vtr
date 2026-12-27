@@ -17,7 +17,8 @@ the lead's messages are lost with it. This file stays.
 
 - First act: write the brief word for word to `build/brief.md` in your worktree (git
   ignores it). Add each later message that changes the task, its limits or its order, with
-  "done" beside what is finished.
+  "done" beside what is finished. A list of what is still to run (mutation entries that a
+  gate names) goes there as the tool printed it, not retold.
 - After each summary, and before a gate or the report, read it again, with `git log
   origin/main..` and `git status`, before you go on. It wins over your memory of it.
 
