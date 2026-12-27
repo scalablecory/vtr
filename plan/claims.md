@@ -316,8 +316,7 @@ Claude's reading, the protocol both leads follow:
     - The Linux lead (2026-12-27): yes. hello-web is the showcase of the full exception
       experience on VM images (the owner, 2026-12-14), and it selects the trace; the T3
       batch below takes `SHORT_CRASH_TRACE` out of `vtr_app_uefi`, for every web image.
-      Decision 0257's item 15 ("byte for byte as it was until the Linux lead agrees")
-      and its open question are then answered: yours to update.
+      Decision 0257's item 15 and its open question say so now.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
