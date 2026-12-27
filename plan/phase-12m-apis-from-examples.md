@@ -2200,6 +2200,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         - [ ] A program that never erases grew by 864 bytes of code, 0.5 % (`drive_size_1`
               against main at 6fa764adf): most of it tells a first copy of a table that
               cannot be read from a damaged one, and notes the type of the partition.
+        - [ ] An image that erases with a drive grew by 38.9 KB of symbols
+              (`kernel_guides_note_demo`, 1,345.4 to 1,384.3 KB), one that calls only
+              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The largest
+              piece is `names_exfat_volume()`, 5.4 KB: look at that one first.
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
             and just that goes (`examples/drive_erase.cpp`).
       - [x] A format that is cut at any byte of any write is known as begun, or the medium is
