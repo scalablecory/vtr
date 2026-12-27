@@ -1984,7 +1984,7 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
-    - [ ] (j8) Fewer lanes (the owner, 2026-12-26): "DNS, mDNS, DHCP, BOOT, NTP -- lets merge
+    - [x] (j8) Fewer lanes (the owner, 2026-12-26): "DNS, mDNS, DHCP, BOOT, NTP -- lets merge
           those into an OTHER row in the operations list to save some space." The
           operations panel keeps HTTP, TLS and NET, and has one OTHER lane for the rest; the
           display's and the dashboard's (`waterfall.js`) panels both. Claude's reading:
@@ -2034,10 +2034,12 @@ line), each part's absence still proven by a footprint gate.
             it is refused. `make_site_test.py` lets a protocol's line hold that protocol's
             earlier requests, which the taller zones now keep on the last frame.
       - [x] The live-network retake (2026-12-26, under the measure lock, 1-minute load
-            0.99 at the start and 4.79 at the end): `event-log.gif` (966,868 bytes, 43
+            0.92 at the start and 5.25 at the end): `event-log.gif` (917,150 bytes, 39
             frames), `event-log.png`, `dashboard.png`, the captions saying OTHER and the
             code in the Time zone's corner; `website_make_test` passes on it, as it did on
-            an unlocked trial first.
+            an unlocked trial first. The traffic's frames come every 0.4 s, not 0.33: four
+            takes at 0.33 made 966,868 to 1,038,844 bytes against `MAX_GIF_BYTES`
+            (1,000,000).
       - [ ] An OTHER lane busy beside three idle ones gets two sub-rows, not three: the
             waterfall's height is four lanes of 24 pixels (96), an idle lane takes 18, and
             three sub-rows want 44 (54 + 44 = 98). A third overlapping OTHER bar goes to
