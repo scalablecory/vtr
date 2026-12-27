@@ -117,9 +117,13 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   `io::byte_stream` and an `io::timer_service`.
 - `include/vtr/http2/server.hpp`: `serve`, `serve_connection` and `server_connection`,
   the server over a byte stream with http's buffered, awaited and streaming handler kinds.
-- `include/vtr/http2/detail/server_impl.hpp`: the server's template bodies: the
-  connection loop and the stream events (a body past its buffer gathered into the
-  stream's arena).
+- `include/vtr/http2/detail/server_impl.hpp`: the server's connection loop: its
+  streams' slots, the reads, the writes, the stop and the closing GOAWAY.
+- `include/vtr/http2/detail/server_dispatch.hpp`: the stream events: a request's head
+  and body stored (a body past its buffer gathered into the stream's arena), its
+  deadlines, and the handler called.
+- `include/vtr/http2/detail/server_serve.hpp`: `serve` and `serve_connection`: a
+  connection's task, and `serve`'s admission into the accept loop.
 - `include/vtr/http2/detail/server_answer.hpp`: the answer: the response head (its
   fields, a list past the stack's table in the response's own memory), the body queued
   and written as DATA with the buffers past the response buffer, and the stream's end.

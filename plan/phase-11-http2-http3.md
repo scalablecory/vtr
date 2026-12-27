@@ -121,8 +121,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           6.2) are mirrored in `http2/src/connection_headers.cpp` and http3's
           `src/request.cpp`, 1,335 and 687 bytes each in hello_web on kvm-x86_64: one copy
           in `http`, which neither library's other users then pay twice.
-    - [ ] `http2/src/server_impl.hpp` is at the 1,000-line file limit: split it along its
-          seams (stop and GOAWAY, dispatch, writing) before its next change.
+    - [x] `http2/include/vtr/http2/detail/server_impl.hpp` was at the 1,000-line file
+          limit: split as a move along its seams, the loop (with its reads, writes, stop
+          and GOAWAY, 343 lines) left in it, the stream events and the handler's call in
+          `detail/server_dispatch.hpp`, `serve` and its admission in
+          `detail/server_serve.hpp`.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the

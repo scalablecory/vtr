@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `detail/server_impl.hpp`, at the file-size limit, split along its seams: the stream
+  events and the handler's call moved to `detail/server_dispatch.hpp`, `serve` and its
+  admission to `detail/server_serve.hpp`; the connection loop stays. Nothing changes in
+  what the server does.
 - With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) the server's own
   coroutines enter the running frame when they start and leave it when they end.
 - Usage guide unchanged: nothing a server does or sends changes.
