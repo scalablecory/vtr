@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   sends the reader to `net-config`'s `any_address` (decision 0248).
 - The guide's first program meets Linux, which has the address that it asks for first,
   through a TAP device (`linklocal_first`). The simulated one is `linklocal_workshop`.
+- `linklocal_first` has its card, clock and Ctrl-C from `desk-board`, and shows the network
+  stack that it makes.
 - Fixed: the conflicts that lead to the rate limit are counted anew after an address that
   was held for RATE_LIMIT_INTERVAL. They were counted over the engine's life, so that ten
   in years made each later loss cost a minute.

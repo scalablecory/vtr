@@ -1,0 +1,11 @@
+$ unshare -rn
+# sysctl -q net.ipv6.conf.default.disable_ipv6=1
+# ip tuntap add dev tap0 mode tap
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+# ./who_speaks &
+# sleep 1
+# ping -c 1 -W 1 10.0.0.9 | grep -o "1 packets.*received"
+1 packets transmitted, 0 received
+42 bytes of type 0806 to ff:ff:ff:ff:ff:ff
+# kill %1

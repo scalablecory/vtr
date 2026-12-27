@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vtr/coro/async_frame.hpp>
+#include <vtr/coro/callback.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
@@ -226,6 +227,112 @@ vtr::task<void> catches_rethrown(seen* s, std::exception_ptr thrown) {
     s->caught = true;
   }
 }
+
+// An awaiter of no vtr type that parks its coroutine and throws when resumed: the promise
+// wraps it (async_entering), so the coroutine is current again at the throw although it is
+// resumed from outside every task.
+struct throws_when_resumed {
+  bool await_ready() noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> task) noexcept { parked = task; }
+  void await_resume() { throw_here("from a foreign awaiter"); }
+};
+// An awaiter of no vtr type whose suspension throws, which resumes the coroutine at once.
+struct throws_when_suspending {
+  bool await_ready() noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> /*task*/) { throw_here("from a foreign suspend"); }
+  void await_resume() noexcept {}
+};
+template <class Foreign>
+vtr::task<void> awaits_foreign(seen* s) {
+  co_await own_frame{&s->level[1], &s->site[1]};
+  co_await Foreign{};
+}
+template <class Foreign>
+vtr::task<void> catches_foreign(seen* s) {
+  co_await own_frame{&s->level[0]};
+  try {
+    co_await awaits_foreign<Foreign>(s);
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
+
+// Catches what a foreign awaiter's suspension throws in the coroutine that awaits it: no
+// boundary is crossed, so the record has only the throw's own walk.
+vtr::task<void> catches_own_suspend(seen* s) {
+  co_await own_frame{&s->level[0]};
+  try {
+    co_await throws_when_suspending{};
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
+// Resumes the parked task inside its own run, as an event's set can.
+vtr::task<void> resumes_parked(seen* s) {
+  co_await own_frame{&s->level[1]};
+  std::exchange(parked, nullptr).resume();
+}
+vtr::task<void> parks_then_catches_own_suspend(seen* s) {
+  co_await park{};
+  co_await catches_own_suspend(s);
+}
+
+// Awaiters of no vtr type whose suspension may throw and does not: they park the coroutine,
+// the one returning nothing, the other true.
+struct parks_may_throw {
+  bool await_ready() noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> task) { parked = task; } // NOLINT: not noexcept
+  void await_resume() noexcept {}
+};
+struct parks_may_throw_bool {
+  bool await_ready() noexcept { return false; }
+  bool await_suspend(std::coroutine_handle<> task) { // NOLINT: not noexcept
+    parked = task;
+    return true;
+  }
+  void await_resume() noexcept {}
+};
+vtr::task<void> parks_twice() {
+  co_await parks_may_throw{};
+  co_await parks_may_throw_bool{};
+}
+// The record of a throw outside every task, now.
+trace::record thrown_outside() {
+  trace::record found{};
+  try {
+    throw_here("outside every task");
+  } catch (const std::runtime_error& e) {
+    keep(e, found);
+  }
+  return found;
+}
+
+// Throws and keeps what it caught, for another task to rethrow.
+vtr::task<void> throws_and_keeps(seen* s, std::exception_ptr* out) {
+  co_await own_frame{&s->level[2]};
+  try {
+    throw_here("kept for another task");
+  } catch (const std::runtime_error&) {
+    *out = std::current_exception();
+  }
+}
+
+// Waits for a callback that `*out` answers.
+vtr::task<void> waits_for_callback(seen* s, vtr::callback_done<void>* out) {
+  co_await own_frame{&s->level[1]};
+  co_await vtr::callback([out](vtr::callback_done<void> done) { *out = done; });
+}
+vtr::task<void> catches_from_callback(seen* s, vtr::callback_done<void>* out) {
+  co_await own_frame{&s->level[0]};
+  try {
+    co_await waits_for_callback(s, out);
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
 #endif
 
 // A chain of `depth` coroutines over a leaf that throws.
@@ -405,6 +512,101 @@ TEST_CASE("throw-trace: a throw outside every task, in the place of a record tha
   // starter.
   CHECK_EQ(s.found.awaited, 3u);
   CHECK_EQ(s.found.awaiters[0], s.level[1]);
+}
+
+TEST_CASE("throw-trace: an exception thrown outside every task and given to a waiting callback "
+          "takes the chain of the task that waited") {
+  seen s;
+  vtr::callback_done<void> done{{}};
+  vtr::start_detached(catches_from_callback(&s, &done));
+  REQUIRE(!s.caught);
+  try {
+    throw_here("given to a callback");
+  } catch (const std::runtime_error&) {
+    done.fail(std::current_exception()); // the waiting task goes on, and fails, in here
+  }
+  REQUIRE(s.caught);
+  CHECK(s.found.count > 0);
+  // The waiting task, the catching one and the starter: from the boundary the rethrow
+  // crosses, as the throw had no task to walk from.
+  CHECK_EQ(s.found.awaited, 3u);
+  CHECK_EQ(s.found.awaiters[0], s.level[1]);
+}
+
+TEST_CASE("throw-trace: an exception caught in one task and rethrown in another keeps the "
+          "chain of the task that threw it") {
+  std::exception_ptr kept;
+  seen first;
+  vtr::start_detached(throws_and_keeps(&first, &kept));
+  REQUIRE(kept);
+  seen s;
+  vtr::start_detached(catches_rethrown(&s, kept));
+  REQUIRE(s.caught);
+  // The thrower and its starter, from the throw's own walk; the rethrowing task's boundary
+  // leaves the record as it is.
+  CHECK_EQ(s.found.awaited, 2u);
+  CHECK_EQ(s.found.awaiters[0], first.level[2]);
+  CHECK(first.level[2] != s.level[1]);
+}
+
+TEST_CASE("throw-trace: a throw from a foreign awaiter's resume, its task resumed from outside "
+          "every task, records the task and those that await it") {
+  seen s;
+  vtr::start_detached(catches_foreign<throws_when_resumed>(&s));
+  REQUIRE(!s.caught);
+  std::exchange(parked, nullptr).resume();
+  REQUIRE(s.caught);
+  // awaits_foreign, the catching task and the starter.
+  CHECK_EQ(s.found.awaited, 3u);
+  CHECK_EQ(s.found.awaiters[0], s.level[1]);
+  CHECK_EQ(s.found.awaiters[1], awaiting(s, 0));
+}
+
+TEST_CASE("throw-trace: a throw from a foreign awaiter's suspend records the task and those "
+          "that await it") {
+  seen s;
+  vtr::start_detached(catches_foreign<throws_when_suspending>(&s));
+  REQUIRE(s.caught);
+  CHECK_EQ(s.found.awaited, 3u);
+  CHECK_EQ(s.found.awaiters[0], s.level[1]);
+  CHECK_EQ(s.found.awaiters[1], awaiting(s, 0));
+}
+
+TEST_CASE("throw-trace: a throw from a foreign awaiter's suspend, caught in the coroutine that "
+          "awaits it, records that coroutine and its starter") {
+  seen s;
+  vtr::start_detached(catches_own_suspend(&s));
+  REQUIRE(s.caught);
+  CHECK_EQ(s.found.awaited, 2u);
+  CHECK_EQ(s.found.awaiters[0], s.level[0]);
+}
+
+TEST_CASE("throw-trace: a throw from a foreign awaiter's suspend in a task resumed inside "
+          "another's run records its own chain, not the other's") {
+  seen s;
+  vtr::start_detached(parks_then_catches_own_suspend(&s));
+  REQUIRE(parked);
+  vtr::start_detached(resumes_parked(&s));
+  REQUIRE(s.caught);
+  // catches_own_suspend, the task that awaits it and that one's starter.
+  CHECK_EQ(s.found.awaited, 3u);
+  CHECK_EQ(s.found.awaiters[0], s.level[0]);
+  CHECK(s.found.awaiters[0] != s.level[1]);
+}
+
+TEST_CASE("throw-trace: a task parked by a foreign awaiter whose suspend may throw is current no "
+          "longer once it is parked") {
+  vtr::start_detached(parks_twice());
+  REQUIRE(parked);
+  const trace::record first = thrown_outside(); // parked by the one returning nothing
+  std::exchange(parked, nullptr).resume();
+  REQUIRE(parked);
+  const trace::record second = thrown_outside(); // parked by the one returning true
+  std::exchange(parked, nullptr).resume();
+  CHECK(first.count > 0);
+  CHECK_EQ(first.awaited, 0u);
+  CHECK(second.count > 0);
+  CHECK_EQ(second.awaited, 0u);
 }
 #else
 TEST_CASE("throw-trace: an exception caught in the coroutine that threw it has no awaited "

@@ -88,7 +88,7 @@ Footprint gate: `kernel_footprint`
   (`tools/image-builder/kernel_names.py`) and counts it in the header's image size, which
   `entry.cpp` takes as the image's end, so no page of it goes to the memory provider
   (`kernel_validate_*_qemu` checks the table lies inside). The table's bytes:
-  `kernel_validate` 6,686, `web_app_kernel` 26,601.
+  `kernel_validate` 5,285, `web_app_kernel` 20,988.
 
 ## Ownership, interrupts, allocation
 The boot stack is 16 KiB in bss until `hal/aarch64` switches to the main stack. The

@@ -51,8 +51,21 @@ private:
   wait_node w_{};
 };
 
+namespace detail {
+// What a waiting ping gives the stack: the echo's input, which only a composition that pings
+// links (echo_code in src/stack_echo.cpp). Each returns true when it ended a ping.
+struct echo_hooks {
+  // A reply from `from` (mapped for ICMP), or with `failed` an error quoting (`msg`) a request.
+  bool (*reply)(stack&, const io::ipv6_address& from, std::span<const std::byte> msg,
+                io::error failed) noexcept;
+  // An ICMP error (`err`, as on_icmp_error names it), an ICMPv6 error.
+  bool (*icmp_error)(stack&, const ip::icmp::error_info&, io::error err) noexcept;
+  bool (*icmp6_error)(stack&, const ip::icmp6::error_info&) noexcept;
+};
+} // namespace detail
+
 // stack::ping: sends in await_ready, then waits in the stack's list of echo waiters
-// until the reply comes (deliver_echo) or the token is canceled.
+// until the reply comes (echo_code::deliver) or the token is canceled.
 class stack::ping_awaiter {
 public:
   ping_awaiter(stack* s, io::ipv6_address to, std::uint16_t id, std::uint16_t seq, vtr::lease data,
@@ -66,6 +79,7 @@ public:
 
 private:
   friend class stack;
+  friend struct echo_code;
   stack* s_;
   io::ipv6_address to_;
   io::cancel_token t_;
@@ -79,17 +93,17 @@ private:
   wait_node w_{};
   wait_node* slot_ = nullptr; // points at w_ while it waits
   // The stack's waiters, singly linked from stack::echo_waiters_ (few wait at once), and
-  // the reply input, held here so that the stack names deliver_echo only through a ping.
+  // the replies' and errors' input, held here so that the stack names the echo's code only
+  // through a ping (set by await_ready).
   ping_awaiter* next_ = nullptr;
   bool listed_ = false;
-  bool (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>,
-                 io::error) noexcept = nullptr;
+  const detail::echo_hooks* hooks_ = nullptr;
   void unlist() noexcept;
 };
 
-inline bool stack::echo_input(const io::ipv6_address& from, std::span<const std::byte> msg,
-                              io::error failed) noexcept {
-  return echo_waiters_ && echo_waiters_->input_(*this, from, msg, failed);
+inline bool stack::echo_input(const io::ipv6_address& from,
+                              std::span<const std::byte> msg) noexcept {
+  return echo_waiters_ && echo_waiters_->hooks_->reply(*this, from, msg, io::error{});
 }
 
 } // namespace vtr::net

@@ -6,7 +6,7 @@ vtr_library(NAME canvas KIND portable DEPS core fmath log qr text-grid
   SOURCES src/present.cpp src/zoned_sink.cpp src/zoned_draw.cpp)
 vtr_test(NAME canvas_test SOURCES tests/canvas_test.cpp tests/canvas_shapes_test.cpp DEPS canvas)
 vtr_test(NAME canvas_zoned_test SOURCES tests/canvas_zoned_test.cpp DEPS canvas executor)
-vtr_test(NAME canvas_scan_test SOURCES tests/canvas_scan_test.cpp DEPS canvas qr)
+vtr_test(NAME canvas_scan_test SOURCES tests/canvas_scan_test.cpp DEPS canvas qr executor)
 vtr_test(NAME canvas_lanes_test SOURCES tests/canvas_lanes_test.cpp DEPS canvas)
 vtr_test(NAME canvas_chain_test SOURCES tests/canvas_chain_test.cpp DEPS canvas)
 vtr_test(NAME canvas_visitor_test SOURCES tests/canvas_visitor_test.cpp DEPS canvas)

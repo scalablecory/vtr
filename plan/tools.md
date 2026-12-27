@@ -990,6 +990,9 @@ Done:
 - [ ] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when NAME is on a
   board's support page, since a change to such a component leaves the generated page stale
   until the gate's deps step.
+- [ ] **C26.** `check.py gate` refused at its budget suggests the split by `--presets` that
+  fits, not `--yes`; and its estimate counts a cold preset (none built since the last
+  merge) at its cold build time. (From the 12g leftovers 3 self-review, 2026-12-27.)
 
 ## D. footprint.py and image sizes
 
@@ -1178,6 +1181,9 @@ Done:
 - [ ] **D34.** `footprint.py diff --symbols` tags each line with its section (text,
   rodata, data, bss): half of hello_web's +72 KB was one `.bss` static, found only from
   the section totals. (12g display, 2026-12-24.)
+- [ ] **D36.** `footprint.py diff --section NAME` gives a named section's bytes (`.vtrn`, the
+  name table), and the diff prints where the base build's images are kept. (From the 12g
+  leftovers 3 self-review, 2026-12-27.)
 - [ ] **D35.** `footprint.py diff` warns, or fails, when the sources it builds change
   during its run: a diff spoiled by an edit mid-build was taken for the batch's cost. (11
   h2 fixes, 2026-12-25.)
@@ -2251,6 +2257,10 @@ Done:
 - [x] **G23.** `rewrap.py --check FILE` reports the paragraphs that the working tree
   changed and counts the others, which `--whole` lists: a worker editing a shared file
   tells its own lines from others'. (From the second PC lessons self-review, 2026-12-24.)
+- [ ] **G30.** `rewrap.py` folded a CHANGELOG list item's continuation line "Usage guide
+  unchanged: ..." into the item, though the release step reads it only at a line's start:
+  keep that line's start inside a list item too, as it does for a paragraph. (From the
+  12g leftovers 3 self-review, 2026-12-27.)
 - [ ] **G24.** `rewrap.py FILE LINE` refills a Python docstring to 100 columns, not to
   the 90 its paragraph already keeps (twice in the tiers batch), and broke an E28
   paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
@@ -3701,6 +3711,10 @@ For the lead: these are not tool changes, so the Windows PC's tool batches leave
 Each keeps its source; a rule, skill or agent file is the lead's to edit.
 
 Rules, skills, agent files and briefs:
+
+- [ ] Code: throw-trace's `block()` in `src/lines.cpp` and `rows()` in `src/names.cpp` walk
+  a block of seven-bit numbers the same way; one helper in `detail/numbers.hpp` would serve
+  both. (From the 12g leftovers 3 self-review, 2026-12-27.)
 
 - [ ] For the owner (hooks are theirs): `commit_checks.py` refuses a merge commit as well
   as `git add` and plain commits while a mutant is staged; a worker's merge during a

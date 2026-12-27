@@ -780,6 +780,39 @@ TEST_CASE("netstack-ipv6: a destination unreachable quoting a ping ends it: no r
   CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, 0u);
 }
 
+TEST_CASE("netstack-ipv6: a Packet Too Big quoting a ping, and an error quoting another "
+          "protocol's packet with its identifier and sequence, leave the ping waiting") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  introduce(t);
+  fixed_buffer_pool<2048, 1> pool;
+  io::cancel_source stop;
+  pinged p;
+  const std::size_t mark = t.peer.captured.size();
+  t.n.ex.spawn(ping_into(t.h.net, peer_ll, 4, 1, filled(pool, 8, 0), stop.token(), &p));
+  advance(t.n, milliseconds(2));
+  const auto requests = packets(t.peer, v6::next::icmp6, mark);
+  REQUIRE(requests.size() == 1u);
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
+                          error_msg(icmp6::type::packet_too_big, 0, 1280, requests[0])));
+  std::vector<std::byte> other = requests[0];
+  other[6] = std::byte{v6::next::esp}; // an upper layer the quote's walk names; bytes kept
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(),
+                  error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::address, 0, other)));
+  std::vector<std::byte> reply = requests[0];
+  reply[40] = std::byte{icmp6::type::echo_reply}; // an ICMPv6 message, but no request
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(),
+                  error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::address, 0, reply)));
+  advance(t.n, milliseconds(5));
+  CHECK(!p.done);
+  CHECK_EQ(t.h.net.pings_waiting(), 1u);
+  stop.request_cancel();
+  REQUIRE(t.n.run_until([&] { return p.done; }, seconds(1)));
+  CHECK(p.c.status.error() == io::error::canceled);
+}
+
 TEST_CASE("netstack-ipv6: ping fails early without IPv6 or a source; a canceled token sends "
           "nothing") {
   net::testing::sim_network n4(53); // no IPv6 limits

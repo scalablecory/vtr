@@ -182,12 +182,8 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
       }
       return;
     }
-  } else if (e.protocol == ip::proto::icmp && echo_waiters_ &&
-             std::to_integer<std::uint8_t>(e.transport[0]) == ip::icmp::echo_request) {
-    // About a ping of ours: it ends with the error (its quote holds the identifier and
-    // sequence where a reply has them).
-    if (echo_input(io::ipv6_address::mapped(e.original_destination), e.transport, err))
-      return;
+  } else if (echo_waiters_ && echo_waiters_->hooks_->icmp_error(*this, e, err)) {
+    return; // about a ping of ours, which it ended
   }
   ++stats_.icmp_errors_ignored;
 }

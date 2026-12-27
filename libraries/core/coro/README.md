@@ -178,6 +178,19 @@ one's `[[gnu::warn_unused_result]]`, so an awaiter whose answer must not be drop
 declares `static constexpr bool warns_dropped_result`, and its wrapper's `await_resume`
 carries the attribute too (sync's lock, take and send: `sync_dropped_1` to `_3`).
 
+What a 32-bit board pays to turn it on (`MinSizeRel`, flash `.text` plus `.data`, RAM
+`.data` plus `.bss`, every image of both presets built both ways; the table of each image
+is in phase 12g's T3 line):
+
+| image | qemu-cortex-m flash | RAM | qemu-riscv32 flash | RAM |
+|---|---:|---:|---:|---:|
+| `coro_exceptions` | 48,922 → 54,390 | 20,948 → 20,948 | 64,744 → 71,110 | 21,188 → 21,188 |
+| `throw_causes` | 27,278 → 31,566 | 20,660 → 20,676 | 38,606 → 43,896 | 20,908 → 20,924 |
+| `throw_print.cpp`'s terminate image | 36,882 → 37,750 | 20,752 → 20,760 | 52,356 → 53,670 | 21,000 → 21,000 |
+| `cm_frames_demo`, `rv_frames_demo` | 35,174 → 35,690 | 20,240 → 20,244 | 49,224 → 49,846 | 20,480 → 20,484 |
+| `freestanding_link_probe` | 889,312 → 904,336 | 30,176 → 30,176 | 1,077,199 → 1,092,739 | 30,620 → 30,620 |
+| `unwind_frames` (no coroutine) | 60,808 → 60,808 | 20,484 → 20,484 | 82,396 → 82,396 | 20,872 → 20,872 |
+
 ## Limits and frames
 
 - Fixed limits: none. Each frame carries a trailer of one word, or two for a stateful

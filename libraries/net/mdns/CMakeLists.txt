@@ -43,8 +43,8 @@ vtr_benchmark(NAME mdns_bench SOURCES benchmarks/mdns_bench.cpp DEPS mdns)
 vtr_example(NAME mdns_example SOURCES examples/mdns_example.cpp DEPS mdns
   OUTPUT examples/mdns_example.out FOOTPRINT mdns)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device
-  vtr_example(NAME mdns_first SOURCES examples/mdns_first.cpp examples/tap_machine.hpp
-    DEPS mdns netstack executor uring random-linux
+  vtr_example(NAME mdns_first SOURCES examples/mdns_first.cpp
+    DEPS mdns netstack executor desk-board
     OUTPUT examples/mdns_first.out DRIVER examples/mdns_first.py)
   if(TEST mdns_first_runs) # tools/netns/example_net.py skips it where Linux gives no such network
     set_tests_properties(mdns_first_runs PROPERTIES SKIP_RETURN_CODE 77)
