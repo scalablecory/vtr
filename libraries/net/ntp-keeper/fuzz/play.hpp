@@ -97,7 +97,8 @@ inline played play(std::span<const std::byte> input) {
       plan.heard(bytes, last, now);
     } else if ((event & 3) == 3 && leaving) {
       leaving = false;
-      plan.not_sent(now);
+      const bool refused = (event & 4) != 0;
+      plan.not_sent(now, refused ? ask_error::held_back : ask_error::no_way, refused);
       asked_at[last.address() == servers[0] ? 0 : 1] = now - time::seconds(1);
     }
     turn((event & 3) == 2);

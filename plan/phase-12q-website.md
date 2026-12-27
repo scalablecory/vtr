@@ -533,6 +533,9 @@ Claude's reading:
         At 2326 x 864 they are faster (3.87 and 3.13, 4.60 and 4.12). The time goes where
         the lines lie almost on each other: a column there is cut where its edges end, and
         each slice looks at all of them.
+      - [ ] The comparison of the site's 392 pictures between two builds, and the times of
+        the page's script, as scripts in `examples/website/tests/`: they were made for this
+        and lie in no commit.
       - [ ] SIMD was not tried. Of a knob's step at 2343 wide, 2.6 ms with its parts
         timed, the module's drawing is 1.1, laying the picture in place 0.4 and
         `putImageData` 0.3. So it would bring a few tenths of a millisecond, for bytes

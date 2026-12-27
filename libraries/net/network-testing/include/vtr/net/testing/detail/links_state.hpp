@@ -71,6 +71,7 @@ struct links_state {
   sync::event changed;                 // pulsed
   std::uint64_t changes = 1;           // how many there have been
   time::duration asleep{};             // how long this machine has slept in all
+  own_name called{};                   // this machine's
   bool bridged = false;                // both links are one network
   bool port_kept = false;              // another program has port 5353 of this machine for itself
   std::uint16_t next_port = 40000;     // of who asks once

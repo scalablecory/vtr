@@ -62,6 +62,8 @@ $ clock_check private.example
 private.example: it does not tell this machine the time
 $ clock_check nowhere.example
 nowhere.example: there is no such name
+$ clock_check 192.0.2.1
+192.0.2.1: this machine does not let the question out; its own firewall may forbid it
 ```
 
 `give or take` is the server's own doubt about its clock and half of the time that the
@@ -148,7 +150,8 @@ reads well behind the server's name, as in the first program:
 |---|---|
 | there is no such name | look at the name |
 | no name server answered | look at the network, then try again |
-| nobody there says the time | the server is off, or a firewall drops UDP to port 123 |
+| nobody there says the time | the server is off, or a firewall on the way drops UDP to port 123 |
+| this machine does not let the question out | allow UDP to port 123 in this computer's own firewall |
 | it wants to be asked less often | wait for some minutes at least |
 | it does not tell this machine the time | ask whoever runs it, or take another one |
 | its own clock is not set | try again later, or take another one |

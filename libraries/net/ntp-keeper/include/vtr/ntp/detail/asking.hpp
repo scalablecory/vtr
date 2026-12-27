@@ -56,8 +56,10 @@ public:
     std::array<std::byte, packet_size> question;
   };
   [[nodiscard]] order next(time::instant now) noexcept;
-  // What the last `send` said did not leave. Not `ever`: nothing to that address will.
-  void not_sent(time::instant now, bool ever = true) noexcept;
+  // What the last `send` said did not leave, and why, as a reason for the whole call. An address
+  // is given up at once for only_ipv6, and when it failed twice for a reason that lasts: what a
+  // system has refused twice it does not allow in the next seconds.
+  void not_sent(time::instant now, ask_error why = ask_error::no_way, bool lasts = false) noexcept;
   void heard(std::span<const std::byte> datagram, const io::ipv6_endpoint& from,
              time::instant now) noexcept;
 
@@ -74,7 +76,9 @@ private:
   // An address of the name.
   struct place {
     enum state : std::uint8_t { fresh, asked, out } is = fresh;
-    std::uint8_t times = 0; // that it was asked
+    std::uint8_t times = 0;                // that it was asked
+    bool stuck = false;                    // the last question failed for a reason that lasts
+    ask_error trouble = ask_error::no_way; // why the last one that did not leave stayed
     io::ipv6_address at{};
     time::instant last{}, due{};       // when it was asked, and is again if it stays silent
     std::array<question, 4> waiting{}; // the latest is at (times - 1) % 4
