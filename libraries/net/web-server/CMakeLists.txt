@@ -122,9 +122,11 @@ if(TARGET porch_lamp AND VTR_BUILD_TESTS)
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https> ${without})
   add_test(NAME web_server_home_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_home> ${with})
+  # The made-up network's clock counts days with x509's constexpr function, which an unoptimized
+  # build links.
   add_test(NAME web_server_password_footprint COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_server_password_test>
-    --forbid vtr::tls:: --forbid vtr::x509:: --forbid own_identity ${with})
+    --forbid vtr::tls:: --forbid "vtr::x509::(?!der::days_from_civil)" --forbid own_identity ${with})
   set_tests_properties(web_server_open_footprint PROPERTIES
     LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
   set_tests_properties(web_server_home_footprint PROPERTIES
