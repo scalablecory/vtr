@@ -218,7 +218,11 @@ Components:
   disassembles a Cortex-M image's propagating exception entries and fails one that writes
   a callee-saved register it does not push (`cortex_m_propagating_saves`; tests
   `tools/tests/test_propagating_saves.py`, mutations
-  `tools/tests/propagating_saves_mutations.json`, 9, all killed).
+  `tools/tests/propagating_saves_mutations.json`, 9, all killed). `size_table.py COMPONENT`
+  builds the programs that the component's `tests/sizes.json` names (`vtr_size_programs`),
+  prints the rows of its README's table of sizes, and exits 1 when the README has others;
+  `--write` puts them in. Tests `tools/tests/test_size_table.py`, mutations
+  `tools/tests/size_table_mutations.json`.
 - `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
   [REGEX] [--members N] [--instances] [--nested]`: each instantiation's frame, and the
   tree of callee frames elided into each, `xN` for one callee nested N times) and

@@ -2890,7 +2890,11 @@ Done:
   any-drive, 2026-12-26.)
   - [x] The gate's half: from five times the usual time and half a minute, and again each
     time that has doubled (`tools/gate_watch.py`).
-  - [ ] The size table.
+  - [x] The size table: `tests/sizes.json` has the rows, `vtr_size_programs` the programs.
+    `drive` has one, of which three rows of five differed from its README by 144 or 208
+    bytes of code.
+  - [ ] [fat](../libraries/storage/fat/README.md)'s table, which has the same form, and a
+    check of the tables that nobody has to start.
 - [x] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
   one sheet; and a gate's note on entries without a verdict names exactly those in its
   command. (12q runner-letters, 2026-12-26.)
