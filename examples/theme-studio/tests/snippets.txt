@@ -78,6 +78,105 @@ constexpr auto look = theme::from(0xe11d48)
     .contrast(theme::level::high)
     .expect(0x4c0777b7);
 constexpr theme::checked<look> colors;
+@ 0 seed=6d5dfc&third=found&made=679fd5f8
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .third();
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&harmony=triad&third=found&made=66ca9662
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .third();
+constexpr theme::checked<look> colors;
+@ 0 seed=0f766e&harmony=analogous&third=found&contrast=high&made=efaa11c0
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x0f766e)
+    .partner(theme::harmony::analogous)
+    .third()
+    .contrast(theme::level::high);
+constexpr theme::checked<look> colors;
+@ 0 seed=dc2626&second=0ea5e9&third=found&pin=1&made=96cc2e08
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0xdc2626)
+    .partner(0x0ea5e9)
+    .third()
+    .expect(0x96cc2e08);
+constexpr theme::checked<look> colors;
+@ 0 seed=1e88e5&harmony=opposite&third=00c26e&made=48a07d7b
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x1e88e5)
+    .partner(theme::harmony::complement)
+    .third(0x00c26e);
+constexpr theme::checked<look> colors;
+@ 4 seed=808080&third=found&dark.third=c08457&both.third-text=7c3f12&series=3&made=06f05e6e
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 3};
+
+constexpr auto look = theme::from(0x808080)
+    .third()
+    .with(theme::dark, third, 0xc08457)
+    .with(third_text, 0x7c3f12)
+    .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks));
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&third=oklch-0.70165-0.22602-158.12&made=5cabd782
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .third(theme::oklch(0.70165, 0.22602, 158.12));
+constexpr theme::checked<look> colors;
+@ 0 seed=oklch-0.70165-0.22602-158.12&harmony=triad&third=found&made=9a19f044
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+
+constexpr auto look = theme::from(theme::oklch(0.70165, 0.22602, 158.12))
+    .partner(theme::harmony::triad)
+    .third();
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&third=6d30d9&leave=third.accent&made=1958bfa5
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .third(0x6d30d9)
+    .exempt(third, accent);
+constexpr theme::checked<look> colors;
+@ 0 seed=6d28d9&third=6d30d9&light.accent=3c0083&made=1958bfa5
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .third(0x6d30d9)
+    .with(theme::light, accent, 0x3c0083);
+constexpr theme::checked<look> colors;
 @ 0 seed=6d28d9&dark.accent=8044f2&made=7d9e8796
 #include <vtr/theme/checked.hpp>
 
@@ -570,6 +669,16 @@ using namespace theme::roles;
 constexpr auto look = theme::from(0x0f766e)
     .with(theme::light, success, 0xb91c1c)
     .with(theme::dark, focus, 0x0e1a19);
+constexpr theme::checked<look> colors;
+@ 6 seed=6d5dfc&third=found&both.on-third=ffb0b0&made=679fd5f8
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d5dfc)
+    .third()
+    .with(on_third, 0xffb0b0);
 constexpr theme::checked<look> colors;
 @ 3 seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12&made=c8630d9e
 #include <vtr/theme/checked.hpp>

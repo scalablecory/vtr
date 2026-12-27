@@ -110,14 +110,17 @@ or more, and names the mutation entries of the branch that no run has judged. It
 builds and tests the component alone, and is skipped when no file of the component, no CMake file of
 a component it requires, nothing under cmake/ and no tool its build runs changed since main's merge
 base; `--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the
-QUIC path changed. `gate --changed` finds the components itself and also leaves out the tests and
-the link probe where the changed files cannot reach them, each named with its reason
-(tools/gate_reach.py): it is for a batch that is still open, a finished item needs `gate NAME`.
-`precheck` runs what a gate fails late or often on and no test. `--only STEP[,STEP]` runs only those
-of lint, deps, tests, release, standalone and probe (naming standalone runs it whatever changed), to
-rerun what failed; its last line names the steps that ran, never "all steps passed". A gate of
-several components ends with a line per component, naming the steps it failed (`tests linux-clang`,
-`release`, `standalone`). The default preset is linux-gcc.
+QUIC path changed. The step `careless` runs the examples that the branch changed with bad names and
+files and a full disk (tools/usage/careless.py), for 50 s a component after they are built; it fails
+for a new fault, not for one that tools/usage/careless_known.json lists. `gate --changed` finds the
+components itself and also leaves out the tests and the link probe where the changed files cannot
+reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still open,
+a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no test.
+`--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, careless and probe
+(naming standalone runs it whatever changed), to rerun what failed; its last line names the steps
+that ran, never "all steps passed". A gate of several components ends with a line per component,
+naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The default preset is
+linux-gcc.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor

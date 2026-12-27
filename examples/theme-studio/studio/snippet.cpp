@@ -92,6 +92,12 @@ snippet_text write_snippet(const design& what, std::uint32_t made, bool parts) n
         .add("partner(theme::harmony::")
         .add(enumerator(look.turn))
         .add(")");
+  if (look.third_from != theme::third_color::none) {
+    line.next("third").add(call).add("third(");
+    if (look.third_from == theme::third_color::given)
+      out.add(as_code(look.third_seed));
+    out.add(")");
+  }
   if (look.wanted == theme::level::high)
     line.next("contrast").add(call).add("contrast(theme::level::high)");
   for (const theme::replacement& each : look.replacements) {

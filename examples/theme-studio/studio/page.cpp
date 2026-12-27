@@ -30,7 +30,7 @@ constinit theme::vision eyes = theme::vision::normal;
 
 namespace {
 // Not constinit: a recipe's constructor is more than Clang takes in a constant initializer.
-studio::design now;
+studio::design now = studio::opening();
 theme::recipe whole;                           // `now` as it was last derived
 theme::by_mode<theme::wide_palette> colors;    // with the chart's when the page shows them
 theme::by_mode<theme::wide_palette> untouched; // of the seeds alone, which the page itself wears
@@ -103,12 +103,31 @@ VTR_WASM_EXPORT(give) int give(unsigned length, int form) {
          studio::give(now, static_cast<studio::where>(form), who->who, in_hand);
 }
 VTR_WASM_EXPORT(set_harmony) void set_harmony(int which) {
-  now.look = now.look.partner(static_cast<theme::harmony>(which & 3));
+  studio::set_harmony(now, static_cast<theme::harmony>(which & 3));
   made = 0;
 }
 // Makes the second color that was found one of its own.
 VTR_WASM_EXPORT(keep_second) void keep_second() {
-  now.look = now.look.partner(theme::widest_partner_of(now.look));
+  studio::keep_second(now);
+  made = 0;
+}
+// The third color: one that is found, when there is one to find; the color in hand; the one that
+// was found as one of its own; and none.
+VTR_WASM_EXPORT(find_third) int find_third() {
+  made = 0;
+  return studio::find_third(now);
+}
+VTR_WASM_EXPORT(set_third) void set_third() {
+  studio::set_third(now, in_hand);
+  made = 0;
+}
+VTR_WASM_EXPORT(keep_third) void keep_third() {
+  if (now.look.has_third())
+    studio::set_third(now, *theme::widest_other_partner_of(now.look));
+  made = 0;
+}
+VTR_WASM_EXPORT(drop_third) void drop_third() {
+  (void)studio::drop_third(now);
   made = 0;
 }
 VTR_WASM_EXPORT(set_contrast) void set_contrast(int high_level) {
@@ -220,6 +239,27 @@ VTR_WASM_EXPORT(partner) unsigned partner(unsigned, int which) {
           which == 4 ? now.look : now.look.partner(static_cast<theme::harmony>(which & 3)))
           .css());
 }
+// How many partners each harmony has, 0 to 3: two dots to show, or one.
+VTR_WASM_EXPORT(partner_count) int partner_count(int which) {
+  return theme::has_other_partner(static_cast<theme::harmony>(which & 3)) ? 2 : 1;
+}
+// The other of them, whether or not the theme has a third color; nothing for a harmony of one. 4
+// is the third color of the theme, as it was found or given, and nothing when it has none.
+VTR_WASM_EXPORT(other_partner) unsigned other_partner(unsigned, int which) {
+  theme::recipe of = now.look;
+  if (which != 4) {
+    of = of.partner(static_cast<theme::harmony>(which & 3));
+    of.third_from = theme::third_color::none; // the harmony's, not the person's
+  } else if (!of.has_third()) {
+    return 0;
+  }
+  const auto found = theme::widest_other_partner_of(of);
+  return found ? answer(found->css()) : 0;
+}
+// Whether the theme has a third color: 0 no, 1 one that was found, 2 one of its own. And whether
+// one can be found.
+VTR_WASM_EXPORT(third) int third() { return static_cast<int>(now.look.third_from); }
+VTR_WASM_EXPORT(can_find_third) int can_find_third() { return studio::can_find_third(now); }
 VTR_WASM_EXPORT(seed) unsigned seed(unsigned) { return answer(now.look.seed.css()); }
 // Which of them the theme has: 0 to 3, or 4 for a second color of its own.
 VTR_WASM_EXPORT(harmony) int harmony() {

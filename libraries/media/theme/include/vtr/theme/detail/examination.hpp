@@ -48,8 +48,12 @@ public:
   using report = basic_report<Color>;
   static constexpr int core_parts = 2;
 
+  // The library's own parts: one more for a third color.
+  static constexpr int library_parts(const recipe& from) noexcept {
+    return core_parts + (from.has_third() ? 1 : 0);
+  }
   static constexpr int parts(const recipe& from) noexcept {
-    return core_parts + from.additions.count + from.requirements.count;
+    return library_parts(from) + from.additions.count + from.requirements.count;
   }
 
   constexpr examination(const recipe& from, const palette& colors) noexcept
@@ -59,7 +63,7 @@ public:
       : recipe_(from), colors_(colors), out_(so_far) {}
 
   constexpr const report& run(int part) noexcept {
-    const int own = part - core_parts;
+    const int own = part - library_parts(recipe_);
     if (own >= recipe_.additions.count) {
       examine(recipe_.requirements.items[own - recipe_.additions.count]);
       return out_;
@@ -71,9 +75,13 @@ public:
     if (part == 0)
       examine_recipe();
     constexpr int all = static_cast<int>(sizeof core_requirements / sizeof core_requirements[0]);
-    for (int i = all * part / core_parts; i < all * (part + 1) / core_parts; ++i)
-      examine(core_requirements[i]);
-    if (!EveryPair && part + 1 == core_parts && recipe_.replacements.count > 0)
+    if (part < core_parts)
+      for (int i = all * part / core_parts; i < all * (part + 1) / core_parts; ++i)
+        examine(core_requirements[i]);
+    else
+      for (const requirement& each : third_requirements)
+        examine(each);
+    if (!EveryPair && own == -1 && recipe_.replacements.count > 0)
       keep_causes();
     return out_;
   }
@@ -130,6 +138,10 @@ private:
       outside(roles::brand, recipe_.seed);
     if (recipe_.has_second && recipe_.second_seed.widest == gamut::none)
       outside(roles::partner, recipe_.second_seed);
+    if (recipe_.third_from == third_color::given && recipe_.third_seed.widest == gamut::none)
+      outside(roles::other_partner, recipe_.third_seed);
+    if (recipe_.third_from == third_color::found && !recipe_.has_third())
+      out_.add({.what = kind::no_third, .first = roles::third});
     if (recipe_.additions.dropped > 0 || recipe_.replacements.dropped > 0 ||
         recipe_.requirements.dropped > 0 || recipe_.exemptions.dropped > 0 || colors_.dropped)
       out_.add({.what = kind::too_long}); // of no role in particular

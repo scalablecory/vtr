@@ -128,7 +128,7 @@ inline constexpr recipe seeds_of = Recipe.seeds_only();
 template <const recipe& Recipe, mode Mode>
 consteval const palette& from_seeds() {
   if constexpr (Recipe.replacements.count == 0)
-    return derived<Recipe, Mode, derivation<hex>::core_parts - 1>;
+    return derived<Recipe, Mode, derivation<hex>::library_parts(Recipe) - 1>;
   else
     return derived<seeds_of<Recipe>, Mode>;
 }

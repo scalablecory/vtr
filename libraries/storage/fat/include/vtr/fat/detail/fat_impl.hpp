@@ -291,6 +291,21 @@ task<result<file>> volume<D, CacheSectors, Letters>::open(std::string_view path,
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<file>> volume<D, CacheSectors, Letters>::open_existing(std::string_view path,
+                                                                   bool write) {
+  file dir;
+  entry_record entry;
+  wanted what;
+  if (auto there = co_await locate(path, dir, what, entry); !there)
+    co_return std::unexpected(there.error());
+  if (what.name.empty())
+    co_return root();
+  file f = to_file(entry);
+  f.writable = write && (f.attributes & attr::read_only) == 0;
+  co_return f;
+}
+
+template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<file>> volume<D, CacheSectors, Letters>::mkdir(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return std::unexpected(w.error());

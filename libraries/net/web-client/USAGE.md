@@ -20,12 +20,14 @@ The next trains from a station:
 #include "trains.hpp"
 
 #include <cstdio>
+#include <vtr/core/output.hpp>
 #include <vtr/net/system_network.hpp>
 
 int main(int argc, char** argv) try {
   if (argc != 2)
     return std::puts("usage: trains STATION"), 1;
   net::run([&](auto& net) { return show_trains(net, argv[1]); });
+  return end_of_output(); // 1 when a full disk did not take all of it
 } catch (const failure& e) {
   std::println("trains.example: {}", e.what());
   return 1;
@@ -105,6 +107,7 @@ take the pieces as they come. Each is good until the next `read()`:
 // Gets what is at a web address and writes it out, however long it is.
 #include <cstdio>
 #include <print>
+#include <vtr/core/output.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/web/client.hpp>
 
@@ -128,7 +131,7 @@ task<int> fetch(auto& net, std::string_view address) {
 int main(int argc, char** argv) try {
   if (argc != 2)
     return std::puts("usage: fetch ADDRESS"), 1;
-  return net::run([&](auto& net) { return fetch(net, argv[1]); });
+  return end_of_output(net::run([&](auto& net) { return fetch(net, argv[1]); }));
 } catch (const failure& e) { // no sockets here
   std::println(stderr, "{}", e.what());
   return 1;

@@ -33,9 +33,11 @@ and the program saves that as `camera.img` at the end.
 #include <cstdint>
 #include <cstdio>
 #include <expected>
+#include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <vtr/block/legacy.hpp>
@@ -103,8 +105,18 @@ int main() {
   while (card.poll()) { // brings each answer of the card to the coroutine that waits for it
   }
 
-  std::ofstream image("camera.img", std::ios::binary);
+  // The file gets its name when it is whole, as a clip does, so a full disk leaves no half card.
+  std::ofstream image("camera.img.part", std::ios::binary);
   image.write(reinterpret_cast<const char*>(memory.data()), std::ssize(memory));
+  image.close();
+  std::error_code no;
+  if (image)
+    std::filesystem::rename("camera.img.part", "camera.img", no);
+  if (!image || no) {
+    std::remove("camera.img.part");
+    std::fputs("camera.img cannot be written: is the disk full?\n", stderr);
+    return 1;
+  }
 }
 ```
 

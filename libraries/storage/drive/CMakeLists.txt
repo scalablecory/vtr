@@ -67,6 +67,21 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive
   set_tests_properties(drive_exfat_frames PROPERTIES
     LABELS "build-target:drive_step_exfat_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
+# Strict pay-for-use: a program that only reads files has none of the code that writes them. Not
+# under a sanitizer, whose names are others.
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  add_library(drive_reads_probe OBJECT tests/drive_reads_probe.cpp)
+  target_link_libraries(drive_reads_probe
+    PRIVATE vtr_drive vtr_block vtr_fat vtr_exfat vtr_warnings vtr_profile)
+  add_test(NAME drive_reads_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:drive_reads_probe>
+    --forbid "basic_drive<.*>::(repair_volume|settle|change|mount_again|begin_held|end)[(<]"
+    --forbid "volume<.*>::(open|create|create_entry|truncate|mkdir|remove|rename|allocate)[(]"
+    --forbid "volume<.*>::(write|write_bytes|free_chain|delete_entry|delete_set)[(]"
+    --require "basic_drive<.*>::holds[(]")
+  set_tests_properties(drive_reads_footprint PROPERTIES
+    LABELS "footprint;build-target:drive_reads_probe" TIMEOUT 60)
+endif()
 vtr_example(NAME drive_first SOURCES examples/drive_first.cpp DEPS drive block fat exfat executor
   OUTPUT examples/drive_first.out)
 vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat executor

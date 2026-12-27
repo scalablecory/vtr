@@ -81,9 +81,10 @@ task<void> basic_drive<D, System, Clock>::open(open_options how) {
   if (open_ && (failed || (volume_.read_only() && !how.read_only)))
     drop(); // the medium was away, or nothing was written
   failed = cause{};
+  held_ = &basic_drive::begin_held;
   if (!open_) {
     now.opened = true;
-    failed = co_await open_volume(how.read_only, repairs::ours);
+    failed = co_await open_volume(how.read_only, &basic_drive::repair_volume, repairs::ours);
   }
   now.done = true;
   if (failed)
@@ -130,7 +131,7 @@ task<void> basic_drive<D, System, Clock>::repair() {
   if (!open_) {
     now.opened = true;
     report_.reset(); // of an earlier call
-    failed = co_await open_volume(false, repairs::any);
+    failed = co_await open_volume(false, &basic_drive::repair_volume, repairs::any);
     repaired = report_.has_value();
     now.opened = !stays;
   }
@@ -192,11 +193,19 @@ task<bool> basic_drive<D, System, Clock>::changed(io::cancel_token stop) {
 // --- one call ---
 
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::begin(call& now, bool read_only, bool goes_on) -> task<cause> {
-  if (!open_) {
-    now.opened = true;
-    co_return co_await open_volume(read_only, repairs::ours);
+auto basic_drive<D, System, Clock>::begin(call& now, mender mends, bool goes_on) -> task<cause> {
+  if (open_) {
+    // In two steps: GCC fails on an await of a call through a pointer to a member.
+    task<cause> looking = (this->*held_)(goes_on);
+    co_return co_await std::move(looking);
   }
+  now.opened = true;
+  co_return co_await open_volume(mends == nullptr, mends, repairs::ours);
+}
+
+// begin() on a drive that open() has opened.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::begin_held(bool goes_on) -> task<cause> {
   const cause failed = co_await same_medium();
   if (!failed)
     co_return co_await settle();
@@ -239,7 +248,7 @@ template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::open_next() -> task<cause> {
   const bool read_only = volume_.read_only();
   drop();
-  co_return co_await open_volume(read_only, repairs::ours);
+  co_return co_await open_volume(read_only, &basic_drive::repair_volume, repairs::ours);
 }
 
 // Repairs what a change of this program left on an open drive when it was broken off.
@@ -272,6 +281,16 @@ auto basic_drive<D, System, Clock>::end(call& now, cause so_far) -> task<cause> 
   now.done = true;
   broken_off_ = false;
   co_return so_far;
+}
+
+// The same for a call that only reads: a volume that it opened itself has nothing to be written.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::end_reading(call& now, cause so_far) noexcept -> cause {
+  if (ends_mount(so_far) || now.opened)
+    drop();
+  now.done = true;
+  broken_off_ = false;
+  return so_far;
 }
 
 template <io::block_device D, class System, class Clock>
@@ -343,13 +362,14 @@ bool basic_drive<D, System, Clock>::take_memory(std::uint32_t block_size) {
 }
 
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::open_volume(bool read_only, repairs which) -> task<cause> {
+auto basic_drive<D, System, Clock>::open_volume(bool read_only, mender mends, repairs which)
+    -> task<cause> {
   cause failed = co_await find_volume();
   if (!failed && beside_damaged_)
     failed = co_await is_shown_ours();
   if (!failed)
     failed = co_await mount(read_only);
-  if (!failed && volume_.needs_repair()) {
+  if (!failed && mends != nullptr && volume_.needs_repair()) { // one mounted to read never does
     if (which == repairs::ours) {
       auto ours = step_result<bool>(false);
       if (!ours_.empty())
@@ -359,8 +379,10 @@ auto basic_drive<D, System, Clock>::open_volume(bool read_only, repairs which) -
       else if (!*ours)
         failed = error::needs_repair;
     }
-    if (!failed)
-      failed = co_await repair_volume();
+    if (!failed) {
+      task<cause> mending = (this->*mends)(); // in two steps, as in begin()
+      failed = co_await std::move(mending);
+    }
   }
   if (failed)
     drop();

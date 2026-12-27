@@ -35,17 +35,24 @@ comes after a failure. `look` is what only a reader can judge, by the last colum
 half of a file, a refusal that left files, a second run that wrote something else. `untested` is a
 command line that does not succeed again here (it wants a network, or what its test made
 elsewhere), so that a refusal of bad input would say nothing. The last list names all that was
-not tried, each with its reason.
+not tried, each with its reason. `lost` behind a file says that it was not written as in a good
+run, though the example ended with 0; `stdout lost`, the same of what it printed.
+
+`open` is a bad line that is known: tools/usage/careless_known.json has each with the reason why
+it stays, and the commit that repairs one takes it out. --bad prints the bad lines alone, as
+`check.py gate` runs it over a component's changed examples, with --seconds. A program that tells
+a story, and takes no word and no input and writes no file, is run once: nothing depends on its
+output, so it needs no vtr::end_of_output.
 
 Not tried: a path inside a word (--in=FILE), a directory as an input, files in directories below
 its own that the example finds by itself, a line of input that answers what the example said, and
 two runs at once. An example that is meant to replace its input is called `bad` for it. The run of
 the test itself is as free as any run of it.
 
-Exits 1 when a line is `bad`, when an example that was named is not tried, or when something still
-ran at the end; 2 when nothing could be run: the examples do not build, or a mutation run is
-changing the sources. With --component, what cannot be tried here is listed and no failure, nor is
-a component without an example that changed."""
+Exits 1 when a line is `bad`, when a known one no longer is, when an example that was named is not
+tried, or when something still ran at the end; 2 when nothing could be run: the examples do not
+build, or a mutation run is changing the sources. With --component, what cannot be tried here is
+listed and no failure, nor is a component without an example that changed."""
 import argparse
 import contextlib
 import ctypes
@@ -67,14 +74,18 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import careless_examples  # noqa: E402
 from careless_trials import (  # noqa: E402
-    CLOCK, MARK, PR_SET_PDEATHSIG, Good, Trial, alone, end, left, left_running, run, trials,
+    CLOCK, MARK, PR_SET_PDEATHSIG, Good, Trial, alone, end, left, left_running, lost, run, trials,
     verdict)
+import careless_report  # noqa: E402
+from careless_report import escaped  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+NO_TIME = 'no time was left'
 KINDS = 4  # kinds of command line that are repeated for one example
 JOBS = 3  # examples at a time
 DIRECTORY = 64 << 20  # bytes of a working directory that are copied
-SILENT = 'one that takes no word and no input, and writes no file'
+SILENT = ('one that takes no word and no input, and writes no file: it tells its story to a '
+          'person, and needs no end_of_output')
 
 
 def copy_directory(source, target):
@@ -264,7 +275,7 @@ def good_line(line, prefix, directory, shown):
             return tried, Good(result.out, result.files, result.read, result.passing, after,
                                again.out == result.out, again.files == result.files), None
     why = 'here it ends with %s: %s%s' % (
-        first[0], (first[1].splitlines() or ['(says nothing)'])[-1],
+        first[0], escaped((first[1].splitlines() or ['(says nothing)'])[-1]),
         ' (without the files beside it, more than %d MiB)' % (DIRECTORY >> 20)
         if line['too_much'] else '')
     print('%s\n  untested: %s' % (shown, why))
@@ -284,12 +295,13 @@ def one(line, trial, prefix, good):
     return judged, result
 
 
-def example(name, command, where, prefix):
+def example(name, command, where, prefix, known=None):
     """Tries one example and prints its lines. Returns how many are bad, or None when nothing was
-    tried, and [(what was not tried, why)]."""
+    tried, [(what was not tried, why)], and the trials of `known`, {trial: why it stays bad}, that
+    were bad: these are no part of the count."""
     if not any(os.path.basename(w) == name and os.path.exists(w) for w in command):
-        return None, [(name, 'its test runs no program of that name')]
-    bad, tried, untried = 0, False, []
+        return None, [(name, 'its test runs no program of that name')], set()
+    bad, tried, untried, still = 0, False, [], set()
     with tempfile.TemporaryDirectory() as directory:
         notes, wrong = note_lines(name, command, where, directory, prefix)
         # A test that expects another status shows a file that is refused among good ones.
@@ -301,7 +313,7 @@ def example(name, command, where, prefix):
             untried.append((name, 'its test shows no command line that succeeds'))
         for noted in found:
             shown = ' '.join(noted['words']) + (' < ' + noted['stdin'] if noted['stdin'] else '')
-            shown = ('%s %s' % (name, shown.strip())).rstrip()
+            shown = escaped(('%s %s' % (name, shown.strip())).rstrip())
             if noted in found[KINDS:]:
                 untried.append((shown, 'after %d other kinds of command line' % KINDS))
                 continue
@@ -312,17 +324,21 @@ def example(name, command, where, prefix):
             for trial in trials(line, good, prefix) if line else ():
                 tried = True
                 judged, result = one(line, trial, prefix, good)
+                if judged == 'bad' and trial.what in (known or {}):
+                    judged = 'open'
+                    still.add(trial.what)
                 bad += judged == 'bad'
                 status = result.status
                 state = ('no end' if status is None else signal.Signals(-status).name
                          if status < 0 else 'status %d' % status)
                 last = result.said.splitlines()[-1] if result.said else '(says nothing)'
                 files = [', '.join(names) + what for names, what in (
-                    (result.changed, ' changed'), (left(trial, result, good), ' left')) if names]
+                    (result.changed, ' changed'), (left(trial, result, good), ' left'),
+                    (lost(trial, result, good), ' lost')) if names]
                 print('  %-4s  %-28s %-9s %s %s' % (
-                    judged, trial.what, state, ', '.join(files),
-                    re.sub(r'\s+', ' ', last)[:100]))
-    return bad if tried else None, untried
+                    judged, escaped(trial.what), state, escaped(', '.join(files)),
+                    escaped(re.sub(r'\s+', ' ', last)[:100])))
+    return bad if tried else None, untried, still
 
 
 def in_turn(job):
@@ -330,6 +346,39 @@ def in_turn(job):
     with contextlib.redirect_stdout(io.StringIO()) as out:
         result = example(*job)
     return out.getvalue(), result
+
+
+def in_time(jobs, at_a_time, seconds):
+    """Each job with what in_turn() returned of it, in their order; after `seconds`, unless that
+    is None, the rest is ended, and each stands as not tried."""
+    latest, late = seconds and time.monotonic() + seconds, []
+    # Those that are ended take no directory of theirs away.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as whole, \
+            multiprocessing.Pool(at_a_time, setattr, (tempfile, 'tempdir', whole)) as pool:
+        results = pool.imap(in_turn, jobs)
+        for i, job in enumerate(jobs):
+            try:
+                yield job, *results.next(latest and max(0, latest - time.monotonic()))
+            except multiprocessing.TimeoutError:
+                late = jobs[i:]
+                break
+    # What these had begun is no fault of an example; one that is ended needs a moment for it.
+    enough = time.monotonic() + 5
+    while late and left_running(os.environ[MARK]) and time.monotonic() < enough:
+        time.sleep(0.05)
+    for job in late:
+        yield job, '', (None, [(job[0], NO_TIME)], set())
+
+
+def list_untried(untried):
+    """Prints all that was not tried, each with its reason."""
+    if untried:
+        print('not tried:')
+    for what, why in untried:
+        if why != SILENT:
+            print('  %s: %s' % (what, re.sub(r'\s+', ' ', why)[:160]))
+    if silent := sum(why == SILENT for _, why in untried):
+        print('  %d command line(s), each %s' % (silent, SILENT))
 
 
 def choose(options, known):
@@ -356,12 +405,16 @@ def main(argv):
     parser.add_argument('--since', metavar='REV', help='with --component: only those that differ')
     parser.add_argument('-p', '--preset', default='linux-gcc')
     parser.add_argument('-j', '--jobs', type=int, default=JOBS, help='examples at a time')
+    parser.add_argument('--bad', action='store_true', help='print the bad lines only')
+    parser.add_argument('--seconds', type=float, metavar='N',
+                        help='begin nothing after so many, and name what was not tried')
     options = parser.parse_args(argv)
     if bool(options.names) + options.all + bool(options.component) != 1:
         parser.error('name an example, a --component, or --all')
     if options.since and not options.component:
         parser.error('--since goes with --component')
     began = time.monotonic()
+    open_faults = careless_report.load_known()
     try:
         known, targets = careless_examples.of_preset(options.preset)
         names, untried = choose(options, known)
@@ -381,28 +434,33 @@ def main(argv):
     untried += [(n, 'no test %s_runs in %s' % (n, options.preset)) for n in unknown]
     untried += [(n, '%s fails, which makes its input' % t) for n in names if n in known
                 for t in known[n].needs if t in failed]
-    bad, tried = 0, 0
-    jobs = [(n, known[n].command, known[n].where, prefix) for n in names if n in known]
-    with multiprocessing.Pool(options.jobs) as pool:
-        for text, (count, without_trial) in pool.imap(in_turn, jobs):
-            print(text, end='', flush=True)
-            bad += count or 0
-            tried += count is not None
-            untried += without_trial
-    if untried:
-        print('not tried:')
-    for what, why in untried:
-        if why != SILENT:
-            print('  %s: %s' % (what, re.sub(r'\s+', ' ', why)[:160]))
-    if silent := sum(why == SILENT for _, why in untried):
-        print('  %d command line(s), each %s' % (silent, SILENT))
+    bad, tried, faults, repaired = 0, 0, 0, []
+    jobs = [(n, known[n].command, known[n].where, prefix, open_faults.get(n, {}))
+            for n in names if n in known]
+    for job, text, (count, without_trial, still) in in_time(jobs, options.jobs, options.seconds):
+        print(careless_report.only_bad(text) if options.bad else text, end='', flush=True)
+        bad += count or 0
+        tried += count is not None
+        untried += without_trial
+        faults += len(still)
+        if count is not None:
+            repaired += ['%s: %s' % (job[0], t) for t in job[4] if t not in still]
+    late = [n for n, why in untried if why == NO_TIME]
+    if late:
+        print('careless: not tried, no time was left after %g s: %s' % (
+            options.seconds, ' '.join(late)))
+    if not options.bad:
+        list_untried([(n, why) for n, why in untried if why != NO_TIME])
+    for line in repaired:
+        print('careless: no longer bad, so take it out of careless_known.json: ' + escaped(line))
     left = left_running(os.environ[MARK])
     if left:
         print('careless: still running at the end, and ended now:', ' '.join(left))
-    print('careless: %d bad; %d of %d example(s) tried, in %.0f s' % (
-        bad, tried, len(names), time.monotonic() - began))
+    print('careless: %d bad%s; %d of %d example(s) tried, in %.0f s' % (
+        bad, ', and %d known (careless_known.json)' % faults if faults else '',
+        tried, len(names), time.monotonic() - began))
     # A name that was asked for and could not be tried is no pass.
-    return 1 if bad or left or (options.names and tried < len(names)) else 0
+    return 1 if bad or left or repaired or (options.names and tried < len(names)) else 0
 
 
 if __name__ == '__main__':

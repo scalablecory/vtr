@@ -135,8 +135,9 @@ int throws_and_catches() {
 
 // A theme worked out by this target's compiler, and the same color arithmetic at run time.
 namespace theme = vtr::theme;
-constexpr auto look = theme::from(0x6d28d9);
+constexpr auto look = theme::from(0x6d28d9).third();
 constexpr theme::checked<look, theme::dark> night;
+static_assert(night[theme::roles::third] == theme::hex(0x2ad227));
 bool colors_agree() {
   constexpr theme::hex ground = night[theme::roles::ground];
   constexpr theme::hex readable = theme::readable(0x6d28d9, ground);

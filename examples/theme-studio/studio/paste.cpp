@@ -244,7 +244,8 @@ private:
     const std::string_view named(text, length);
     if (at.text.size() > sizeof text ||
         !(find_role(named) != nullptr || named == series.name ||
-          named == theme::roles::brand.name || named == theme::roles::partner.name))
+          named == theme::roles::brand.name || named == theme::roles::partner.name ||
+          named == theme::roles::other_partner.name))
       return refuse("The studio has no part named ", at.text, ".");
     out.add(named);
     advance();
@@ -354,6 +355,14 @@ private:
         return take(as_part, twice, line);
     return refuse_here("analogous, triad or complement");
   }
+  // third() or third(COLOR).
+  bool third(int line) noexcept {
+    constexpr std::string_view twice = "This theme has its third color already.";
+    if (is(")"))
+      return take("third=found", twice, line);
+    const auto own = color();
+    return own && take(part_text().add("third=").add(as_address(*own)), twice, line);
+  }
   bool contrast(int line) noexcept {
     return need("theme", "::", "level", "::", "high") &&
            take("contrast=high", "The contrast is set already.", line);
@@ -417,13 +426,17 @@ private:
       refuse("The chart's colors, series, are not added to the theme.");
     else if (studio::leaves_no_set(out_.read.what))
       refuse("A pair names series, and the theme has no such colors.");
+    else if (studio::finds_no_third(out_.read.what))
+      refuse("This harmony, complement, has no third color to find: .third(0x...) gives one.");
+    else if (studio::names_no_third(out_.read.what))
+      refuse("A line names the third color, and the theme has none: it needs .third().");
   }
 
   struct known_call {
     std::string_view name;
     bool (reader::*read)(int line) noexcept;
   };
-  static const known_call calls[6];
+  static const known_call calls[7];
 
   pieces from_;
   token now_{};
@@ -432,9 +445,10 @@ private:
   bool has_chart_ = false; // the set was added to the recipe
 };
 
-constinit const reader::known_call reader::calls[6] = {
-    {"partner", &reader::partner}, {"contrast", &reader::contrast}, {"with", &reader::with},
-    {"add", &reader::add},         {"exempt", &reader::exempt},     {"expect", &reader::expect}};
+constinit const reader::known_call reader::calls[7] = {
+    {"partner", &reader::partner}, {"third", &reader::third}, {"contrast", &reader::contrast},
+    {"with", &reader::with},       {"add", &reader::add},     {"exempt", &reader::exempt},
+    {"expect", &reader::expect}};
 } // namespace
 
 pasted read_snippet(std::string_view text) noexcept { return reader(text).read(); }
