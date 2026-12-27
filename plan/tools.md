@@ -3033,11 +3033,9 @@ Done:
         is a larger work.
   - [x] It prints the seconds of each part when a run is more than 10 s over its limit,
         and takes results as they come, so that a slow example hides no bad line behind
-        it: the same 9 s over `fat,exfat,dns,web-client` now show 6 and 8 of 24 examples,
-        and showed
-        3. The limit kills its processes, where `Pool.terminate()` waits for them without
-           a
-        bound. (12m careless-gate, 2026-12-26; tools batch 18.)
+        it: the same 9 s over `fat,exfat,dns,web-client`, which showed 3 of 24 examples,
+        now show 6 and 8. The limit kills its processes, where `Pool.terminate()` waits
+        for them without a bound. (12m careless-gate, 2026-12-26; tools batch 18.)
   - [ ] Why one run limited to 9 s took 61 s is still not known: the same command took 13
         s in four runs of the old tool, and 13 and 15 s in two of the new one.
 - [ ] **N117.** What a removed worktree's gates and mutations took stays known:
