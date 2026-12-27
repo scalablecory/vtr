@@ -320,7 +320,12 @@ def cmd_gate(args):
     component's verdict. A header set (cmake/registry.json's header_sets, platforms/web-host) gates
     as a component: its tests are those of the component that covers it. `--changed` takes the
     branch's changed components and leaves out, by name and with the reason, the steps
-    gate_reach.Reach says they do not reach."""
+    gate_reach.Reach says they do not reach. Nothing runs while git has unmerged files."""
+    conflicts = merge_base.unmerged(ROOT)
+    if conflicts:
+        print('[FAIL] gate: nothing ran, as git has %d unmerged file(s): %s' % (
+            len(conflicts), gate_reach.list_some(conflicts)))
+        return check.DID_NOT_RUN
     reach = None
     if getattr(args, 'changed', False):
         reach = changed_reach(args)

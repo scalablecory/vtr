@@ -241,6 +241,16 @@ class Gate(gate_fakes.Alone):
             self.assertNotIn('passed', out)
             comp.assert_not_called()
 
+    def test_unmerged_files_are_named_and_nothing_runs(self):
+        self.unmerged.return_value = ['PLAN.md', 'tools/gate.py']
+        for how in ({}, {'only': 'tests'}, {'changed': True, 'component': None}):
+            result, out, lint, script, comp, build = self.run_gate(**how)
+            self.assertEqual((result, out), (
+                check.DID_NOT_RUN, '[FAIL] gate: nothing ran, as git has 2 unmerged file(s): '
+                                   'PLAN.md, tools/gate.py\n'))
+            for one in (lint, script, comp, build, self.prechecks):
+                one.assert_not_called()
+
     def test_an_unknown_step_fails_before_any_step(self):
         result, out, lint, script, comp, build = self.run_gate(only='tset')
         self.assertEqual(result, 1)

@@ -32,6 +32,7 @@ class Alone(unittest.TestCase):
         self.watch.tests.return_value = contextlib.nullcontext()
         self.elsewhere = self.put('elsewhere', return_value=[])
         self.unjudged = self.put('unjudged_entries', return_value=[])
+        self.unmerged = self.put('unmerged', gate.merge_base, return_value=[])
         self.behind = self.put('behind', gate.merge_base, return_value=None)
         self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
         self.put('deps_again', gate.gate_record, return_value=None)

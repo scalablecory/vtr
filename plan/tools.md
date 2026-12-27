@@ -2886,7 +2886,7 @@ Done:
     header, beside those of the tree. (Self-review of the password, 2026-12-26.)
   - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it
     may listen beyond loopback, and writes only into its own folder. (The same.)
-  - [ ] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
+  - [x] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
     chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
   - [ ] `rewrap.py --fix` leaves out what `plan.py write` and `indexes.py write` make, and
     `usage.py status` names all that is missing in one run. (The same.)
