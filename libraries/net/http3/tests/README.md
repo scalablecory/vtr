@@ -89,14 +89,18 @@ What each test checks; the README's Verification is the summary.
 - `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
   4 after one request; that request's handler not stopped (its whole second) and answered,
   serve returning when the client closes, not at `drain_timeout`; a request opened after
-  the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection its
-  client keeps open closed at `drain_timeout` with H3_NO_ERROR (idle, and with an hour's
-  handler running, which is stopped), counted, also when an earlier stall deadline took
-  the server's timer, and at once with a deadline of zero; a second client's handshake
-  ending after the stop closed with H3_NO_ERROR, never served; serve returning at once
-  with no connection open (stopped before its first turn, and after the last
-  connection's end); a second serve serving until its own stop; `valid` refusing a
-  negative `drain_timeout`.
+  the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection kept
+  open after its last answer closed with H3_NO_ERROR once its client has acknowledged the
+  GOAWAY (which it received first), within a round trip of the stop, not at
+  `drain_timeout`; under 10% loss both ways (four seeds) a streamed 64 KiB response
+  received whole before that close; a connection its client keeps open with a request
+  unanswered closed at `drain_timeout` with H3_NO_ERROR (a request whose stream the client
+  never ends, and an hour's handler running, which is stopped), counted, also when an
+  earlier stall deadline took the server's timer, and at once with a deadline of zero; a
+  second client's handshake ending after the stop closed with H3_NO_ERROR, never served;
+  serve returning at once with no connection open (stopped before its first turn, and
+  after the last connection's end); a second serve serving until its own stop; `valid`
+  refusing a negative `drain_timeout`.
 - `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 

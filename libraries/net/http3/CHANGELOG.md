@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A stop closes a connection (H3_NO_ERROR, `server_stats::acknowledged_closes`) once its
+  client has acknowledged the GOAWAY and every answer to a request the GOAWAY let in
+  (`server_connection::answers_acknowledged`, over quic's `send_acknowledged`), so a
+  client that keeps its connection after its last answer no longer holds the stop for
+  `drain_timeout`; a request still unanswered keeps it to `drain_timeout`, as before.
+  Usage guide: the gap it named is gone, and its table of answers has the new row.
 - Host is compared with `:authority` by http's `detail::same_authority`, one copy that
   http2 links too, in place of this library's own (no change on the wire).
 - With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) the server's own

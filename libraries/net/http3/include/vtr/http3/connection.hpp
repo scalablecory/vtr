@@ -287,6 +287,15 @@ public:
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
   // (H3_REQUEST_REJECTED); those already open are served.
   void shutdown() noexcept;
+  // After shutdown(): whether every request the GOAWAY let in is answered and the peer has
+  // acknowledged all of it (RFC 9114 5.2): each request stream below the GOAWAY's ID has its
+  // sending part acknowledged (quic::connection::send_acknowledged: its response and FIN,
+  // or its reset), and so has every octet of the control stream (the GOAWAY) and of the
+  // QPACK encoder stream (what the responses' sections may reference). The connection may
+  // then be closed (H3_NO_ERROR) without dropping an answer the peer has not received.
+  // False before shutdown() and once closed. Not const: it remembers how far it has found
+  // the request streams acknowledged, so each stream is asked about until it is.
+  [[nodiscard]] bool answers_acknowledged() noexcept;
 
   // The H3 or QPACK code the connection was closed with; no_error while it is open.
   [[nodiscard]] error_code close_code() const noexcept { return close_; }
@@ -408,6 +417,8 @@ private:
   bool goaway_sent_ = false;
   quic::stream_id goaway_id_ = 0;    // requests from here on are rejected
   quic::stream_id next_request_ = 0; // one past the largest request stream seen
+  // answers_acknowledged: every request stream below it has its sending part acknowledged.
+  quic::stream_id acknowledged_below_ = 0;
   http3::stats stats_{};
 };
 

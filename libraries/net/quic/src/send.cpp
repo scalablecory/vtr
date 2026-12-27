@@ -81,6 +81,22 @@ bool connection::send_ended(stream_id id) const noexcept {
          st == send_state::reset_sent || st == send_state::reset_recvd;
 }
 
+bool connection::send_acknowledged(stream_id id) const noexcept {
+  const auto* s = find_stream(id);
+  if (!s)
+    return true;
+  using detail::send_state;
+  return s->tx_state == send_state::data_recvd || s->tx_state == send_state::reset_recvd;
+}
+
+std::uint64_t connection::unacknowledged(stream_id id) const noexcept {
+  const auto* s = find_stream(id);
+  if (!s || s->tx_state == detail::send_state::reset_sent ||
+      s->tx_state == detail::send_state::reset_recvd)
+    return 0;
+  return s->tx.end - s->tx.base;
+}
+
 bool connection::has_eliciting(level l) const noexcept {
   const auto& s = spaces_[lvl(l)];
   if (s.probe || s.ctx.has_lost() || s.ctx.next < s.ctx.end)

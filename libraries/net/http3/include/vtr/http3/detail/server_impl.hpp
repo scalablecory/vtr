@@ -293,9 +293,9 @@ void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
   wake();
 }
 
-// A turn of `c` while draining (`s`, its live state or none): its GOAWAY, then past the
-// drain's end its close; once `c` has ended and so has every other slot, the driver stops
-// (nothing is left to send: a closed slot sends nothing).
+// A turn of `c` while draining (`s`, its live state or none): its GOAWAY, then its close once the
+// client has acknowledged it and every answer, or else past the drain's end; once `c` has ended and
+// so has every other slot, the driver stops (nothing is left to send: a closed slot sends nothing).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::drain(quic::connection& c, session* s) noexcept {
   const quic::conn_state st = c.state();
@@ -306,8 +306,14 @@ void server<Socket, Timers, Handler, Frames>::drain(quic::connection& c, session
   }
   if (st == quic::conn_state::closing || st == quic::conn_state::draining)
     return; // its CONNECTION_CLOSE went or came: it ends at its closing period's end
-  if (s != nullptr && s->live)
-    s->h3.shutdown(); // once: it sends GOAWAY at most once
+  if (s != nullptr && s->live) {
+    s->h3.shutdown();                   // once: it sends GOAWAY at most once
+    if (s->h3.answers_acknowledged()) { // nothing the client has not received is dropped
+      ++stats_->acknowledged_closes;
+      c.close(code(error_code::no_error));
+      return;
+    }
+  }
   if (timers_->now() >= drain_until_) {
     ++stats_->drain_closes;
     c.close(code(error_code::no_error)); // its closing period starts at the next send

@@ -542,11 +542,22 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         code when closing the connection." No MUST binds the server's own shutdown (the
         MUSTs are on the identifiers: never greater than a previous GOAWAY's, and none new
         from the receiver).
-    - [ ] A connection its client keeps open after its last answer holds the stop for all
-          of `drain_timeout`: the server closes early only what has ended, since quic
-          offers no "every octet sent was acknowledged" (closing on `in_flight() == 0`
-          would race a loss declared just before the turn). Wanted: such a signal in
-          quic, then a close once a connection's last response is acknowledged.
+    - [x] A connection its client keeps open after its last answer no longer holds the
+          stop for all of `drain_timeout`: quic has `send_acknowledged(stream)` (Data
+          Recvd or Reset Recvd, RFC 9000 3.1: only an acknowledgement reaches them, so no
+          loss undoes it) and `unacknowledged(stream)`; http3's
+          `server_connection::answers_acknowledged` is true once every request stream
+          below the GOAWAY's ID is acknowledged and so is every octet of the control (the
+          GOAWAY) and QPACK encoder streams, and the stop then closes the connection with
+          H3_NO_ERROR (`acknowledged_closes`, RFC 9114 5.2). Never on `in_flight() == 0`;
+          `drain_timeout`'s default unchanged. `quic_streams_test` "a stream whose first
+          packet is declared lost by the ACK of its FIN is not acknowledged until that
+          packet's data is" (in_flight() is 0 at that moment) and "a stream without its
+          FIN is never acknowledged ..."; `http3_server_stop_test` "a stop closes a
+          connection kept open after its last answer once the client has acknowledged its
+          GOAWAY, not at the drain deadline" and "a stop's early close waits for every
+          octet of a response sent over a lossy link" (10% loss, four seeds). Matrix
+          rfc9114 #51.
     - [x] quic: `connection::close` starts its closing period at the driver's next turn
           (`send` or `on_timeout`, which bring the time; `next_timeout()` is due until
           then), not at the connection's last event, so a close after a quiet spell sends

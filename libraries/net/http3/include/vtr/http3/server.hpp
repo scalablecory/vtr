@@ -73,12 +73,15 @@
 // its handshake's end when that many from its address have completed theirs and are live
 // (H3_EXCESSIVE_LOAD, address_refusals).
 //
-// Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request
-// stream it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one
-// taken goes on; a connection whose handshake ends then is closed (H3_NO_ERROR). Each
-// connection is left to its client to close, up to `drain_timeout`; past it every one still
-// open is closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing
-// period included) the driver stops and every handler still running has its stop requested.
+// Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request stream
+// it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on;
+// a connection whose handshake ends then is closed (H3_NO_ERROR). A connection is closed
+// (H3_NO_ERROR, acknowledged_closes) once its client has acknowledged its GOAWAY and every answer
+// it was given, each response's last octet and end (server_connection::answers_acknowledged): a
+// client that keeps its connection after its last answer does not hold the stop. Else it is left to
+// its client to close, up to `drain_timeout`; past it every one still open is closed (H3_NO_ERROR,
+// drain_closes). Once every QUIC slot has ended (its closing period included) the driver stops and
+// every handler still running has its stop requested.
 //
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
@@ -170,6 +173,7 @@ struct server_stats {
   std::uint64_t stall_timeouts = 0;      // responses past server_config::stall_timeout: reset
   std::uint64_t address_refusals = 0;    // past max_connections_per_address: closed
   std::uint64_t drain_closes = 0;        // open at a stop's drain_timeout: closed
+  std::uint64_t acknowledged_closes = 0; // a stop's: closed once every answer was acknowledged
   std::uint64_t running_peak = 0;        // the most handler tasks at once
   // Requests the connections answered without the handler (http3::stats' answered_here:
   // 413, 431 and 503) or reset with a stream error (stream_errors): added after each turn

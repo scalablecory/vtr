@@ -114,8 +114,11 @@ further than that buffer, and waits for input at most `read_timeout` (408); a bo
 peer's reset or the connection's end cancels the request's stop token. `serve`'s stop
 sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is refused with
 H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake ends after
-it (H3_NO_ERROR), leaves each connection to its client to close for at most
-`drain_timeout` and closes the rest then (H3_NO_ERROR, `drain_closes`); `serve` returns
+it (H3_NO_ERROR), closes a connection once its client has acknowledged the GOAWAY and
+every answer, each response to its end (H3_NO_ERROR, `acknowledged_closes`; quic's
+`send_acknowledged`, so a lost packet's octets wait), leaves the others to their client to
+close for at most `drain_timeout` and closes the rest then (H3_NO_ERROR, `drain_closes`);
+`serve` returns
 once every QUIC slot has ended, the handlers still running stopped, and every request's
 task has ended.
 
@@ -222,9 +225,11 @@ What each test checks is in `tests/README.md`.
 - `http3_server_bounds_test` (7 cases, the same bench): a 503 the heap refuses releasing
   its request, the stall deadline (reset at it, never for a client that keeps taking),
   the connections per address (refused past it, a handshake never done not counted).
-- `http3_server_stop_test` (10 cases, the same bench): the stop's GOAWAY, a request taken
-  let end and a later one refused, a connection still open closed at `drain_timeout`
-  (also beside a stall deadline, and at once with zero), a later handshake closed, serve
+- `http3_server_stop_test` (12 cases, the same bench): the stop's GOAWAY, a request taken
+  let end and a later one refused, a connection kept open after its last answer closed
+  once its client has acknowledged it all (also over a lossy link), one still open closed
+  at `drain_timeout` (also beside a stall deadline, and at once with zero), a later
+  handshake closed, serve
   returning at once with no connection open, and serving again.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
