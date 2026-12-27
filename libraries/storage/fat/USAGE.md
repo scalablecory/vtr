@@ -388,19 +388,19 @@ in this repository's debug build:
 ```text
                          bytes of     requests
                          frames   reads writes flushes
-nothing                     240       0      0       0
-format a card of 8 MiB     3680      56     13       4
-mount                      2176       1      1       1
-unmount                    1824       0      1       1
-make a directory           4256       2      7       3
-open a new file in it      5024       2      0       0
-the first line, sync       2736       2      5       4
-one more, sync             2656       2      2       2
-write 64 KiB, sync         2736       2      4       3
-read 64 KiB                1808       3      0       0
-the next name in a list    2128       1      0       0
-remove the file            3456       3      1       1
-repair                     6176      38      0       0
+nothing                     400       0      0       0
+format a card of 8 MiB     4400      56     13       4
+mount                      2640       1      1       1
+unmount                    2384       0      1       1
+make a directory           4976       2      7       3
+open a new file in it      5488       2      0       0
+the first line, sync       3600       2      5       4
+one more, sync             3280       2      2       2
+write 64 KiB, sync         3600       2      4       3
+read 64 KiB                2320       3      0       0
+the next name in a list    2544       1      0       0
+remove the file            4016       3      1       1
+repair                     7504      38      0       0
 the volume: 528 bytes, and 4096 for its sectors
 ```
 
