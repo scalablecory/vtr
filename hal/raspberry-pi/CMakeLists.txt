@@ -5,10 +5,15 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # A Raspberry Pi's parts as objects that start with one call (decision 0246): the board with
 # its firmware, the card slot over sdhci, the USB port over dwc2, the network socket over
 # lan95xx. Header-only.
-vtr_library(NAME raspberry-pi KIND driver HEADER_ONLY DEPS core buffer coro async-io machine regs
-  time bcm2835 sd sdhci usb dwc2 lan95xx)
+vtr_library(NAME raspberry-pi KIND driver HEADER_ONLY DEPS core buffer coro async-io executor machine
+  regs time bcm2835 sd sdhci usb dwc2 lan95xx)
 vtr_test(NAME raspberry_pi_board_test SOURCES tests/raspberry_pi_board_test.cpp tests/bench.hpp
   DEPS raspberry-pi executor simulation)
+vtr_test(NAME raspberry_pi_computer_test SOURCES tests/raspberry_pi_computer_test.cpp
+  tests/bench.hpp DEPS raspberry-pi executor pools simulation)
+if(TARGET raspberry_pi_computer_test)
+  target_compile_definitions(raspberry_pi_computer_test PRIVATE VTR_BARRIER_TRACE)
+endif()
 vtr_test(NAME raspberry_pi_card_slot_test SOURCES tests/raspberry_pi_card_slot_test.cpp
   tests/bench.hpp DEPS raspberry-pi executor simulation)
 vtr_test(NAME raspberry_pi_usb_port_test SOURCES tests/raspberry_pi_usb_port_test.cpp

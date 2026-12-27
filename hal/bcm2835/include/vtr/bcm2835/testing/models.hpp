@@ -100,6 +100,9 @@ struct mailbox_model {
 
   mailbox_model();
 
+  // Where memory is that is in more than one piece: in the place of `ram`, when it is set.
+  std::function<std::span<std::uint32_t>(std::uint32_t bus_addr)> find_words;
+
   // The words of `ram` from a bus address to its end; empty when it is not in `ram`.
   std::span<std::uint32_t> words_at(std::uint32_t bus_addr);
 

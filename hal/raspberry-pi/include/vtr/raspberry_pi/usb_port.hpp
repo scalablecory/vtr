@@ -22,6 +22,7 @@
 #include <vtr/dwc2/dwc2.hpp>
 #include <vtr/dwc2/splits.hpp>
 #include <vtr/raspberry_pi/board.hpp>
+#include <vtr/raspberry_pi/seat.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::raspberry_pi {
@@ -41,12 +42,15 @@ public:
   // Throws: as board::check(); `io_failure` with not_connected (no controller answers: the reason
   // is the firmware's, if that did not switch it on) or timed_out (it does not come out of its
   // reset, or does not become the host); `invalid_argument` (unsupported) for memory that it cannot
-  // reach.
+  // reach, and where a pi::computer's start-up cannot bind the port's interrupt.
   void start();
 
   // Every transfer ends with closed, the socket loses its power, and nothing is read or written in
   // memory any more. So does the destructor.
-  void shutdown() noexcept { host_type::shutdown(); }
+  void shutdown() noexcept {
+    host_type::shutdown();
+    detail::stand_up(seat_);
+  }
 
   // Whether it was started and has not been shut down.
   using host_type::ready;
@@ -67,6 +71,7 @@ public:
 
 private:
   Board* board_;
+  [[no_unique_address]] seat_of<Board> seat_{}; // in the loop of a pi::computer
 };
 
 } // namespace vtr::raspberry_pi

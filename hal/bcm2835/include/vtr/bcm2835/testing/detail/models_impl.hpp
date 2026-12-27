@@ -291,6 +291,8 @@ inline mailbox_model::mailbox_model() {
 }
 
 inline std::span<std::uint32_t> mailbox_model::words_at(std::uint32_t bus_addr) {
+  if (find_words)
+    return find_words(bus_addr);
   if (bus_addr < ram_bus || bus_addr - ram_bus + 8 > ram_size)
     return {};
   return {reinterpret_cast<std::uint32_t*>(ram + (bus_addr - ram_bus)),
