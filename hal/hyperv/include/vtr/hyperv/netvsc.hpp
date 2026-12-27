@@ -170,9 +170,13 @@ public:
   // channel and does not say that it let go of the memory keeps it: those leases are empty,
   // and frames being sent are dropped, never released.
   // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
-  // offers. The device cannot be used again, and the memory of what the host still has is lost
-  // to it, frames being sent included.
-  task<netvsc_memory> stop();
+  // offers. The device cannot be used again until it has, and another stop() then returns the
+  // rest: once no memory is withheld (vmbus::withheld_pages), as after vmbus::disconnect.
+  // `out_of_space` without memory for its frames: then nothing has begun.
+  // The same state, and no throw, when `token` ends it.
+  task<netvsc_memory> stop(io::cancel_token token = {});
+  // Whether it is new or was stopped, so that it can be started.
+  [[nodiscard]] bool idle() const noexcept { return stage_ == stage::idle; }
 
   // --- io::packet_device ---------------------------------------------------------------
   // A tagged frame (802.1Q) is given and taken with its tag in place.

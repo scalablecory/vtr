@@ -448,6 +448,10 @@ inline void vmbus_host::open(std::span<const std::byte> payload) {
 }
 
 inline std::uint64_t vmbus_host::signal(std::uint32_t connection, std::uint32_t flag) {
+  if (refuse_signals > 0) {
+    --refuse_signals;
+    return 0x12; // an invalid connection
+  }
   for (auto& [relid, channel] : channels_)
     if (channel.connection == connection && flag == 0) {
       ++channel.signals;

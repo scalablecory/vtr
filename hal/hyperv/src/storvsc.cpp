@@ -129,25 +129,31 @@ task<bool> storvsc::start(channel_offer offer, lease rings, storvsc_config confi
 }
 
 task<lease> storvsc::stop() {
-  if (stage_ == stage::idle || stage_ == stage::lost)
+  // One that was lost has its memory back once the host says so after all, or forgets the guest.
+  const bool again = stage_ == stage::lost;
+  if (stage_ == stage::idle || (again && bus_->withheld_pages() != 0))
     co_return lease{};
-  stage_ = stage::stopping;
-  // Longer than any other wait: what is in flight may be writes.
-  (void)co_await waits_.until(
-      *ex_, [this]() noexcept { return table_.in_use() == 0 || channel_broken_.has_value(); },
-      ex_->now() + config_.drain_timeout, {});
-  if (table_.in_use() != 0)
-    fail(io::error::timed_out);
-  // poll() tells those that wait.
-  (void)co_await waits_.until(*ex_, [this]() noexcept { return !any_pending(); },
-                              time::instant::max(), {});
-  stage_ = stage::closing;
-  interrupts_->detach(channel_);
+  // Its frame first: without memory for it, nothing has begun.
+  task<lease> closing = bus_->close(channel_);
+  if (!again) {
+    stage_ = stage::stopping;
+    // Longer than any other wait: what is in flight may be writes.
+    (void)co_await waits_.until(
+        *ex_, [this]() noexcept { return table_.in_use() == 0 || channel_broken_.has_value(); },
+        ex_->now() + config_.drain_timeout, {});
+    if (table_.in_use() != 0)
+      fail(io::error::timed_out);
+    // poll() tells those that wait.
+    (void)co_await waits_.until(*ex_, [this]() noexcept { return !any_pending(); },
+                                time::instant::max(), {});
+    stage_ = stage::closing;
+    interrupts_->detach(channel_);
+  }
   lease rings;
   bool returned = true;
   try {
-    rings = co_await bus_->close(channel_);
-  } catch (const failure&) {
+    rings = co_await std::move(closing);
+  } catch (const io_failure&) {
     returned = false;
   }
   ex_->disarm(timer_);

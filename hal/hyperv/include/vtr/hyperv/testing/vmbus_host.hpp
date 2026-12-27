@@ -146,6 +146,7 @@ public:
   std::map<channel_message_type, vtr::time::duration> late;
   vtr::time::duration delay = vtr::time::microseconds(10); // of every answer
   int refuse_gpadls = 0;
+  int refuse_signals = 0;        // the next so many, by the hypervisor: nobody hears them
   bool answers_rescinded = true; // teardowns and GPADLs of a withdrawn channel
   // From a rescind until the device lets go of the memory. When it does it writes to the ring
   // the guest reads, every byte of its data: a last packet, for all the guest knows.

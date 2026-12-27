@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <vtr/core/endian.hpp>
+#include <vtr/exec/when_any.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/shutdown.hpp>
 #include <vtr/hyperv/testing/machine.hpp>
@@ -63,6 +64,9 @@ struct pc {
   [[nodiscard]] double now() const { return static_cast<double>((clock.now() - start).ns) / 1e9; }
 };
 
+vtr::task<void> sleep(hv::guest& vm, vtr::time::duration span) {
+  (void)co_await vm.loop().sleep_for(span);
+}
 vtr::task<power_wish> go(hv::guest& vm) { co_return co_await hv::shutdown_requested(vm); }
 vtr::task<std::optional<power_wish>> go_within(hv::guest& vm, vtr::time::duration span) {
   vtr::io::cancel_source stop;
@@ -227,6 +231,87 @@ TEST_CASE("shutdown: a service that does not work is met again and again, not fa
   CHECK(!old.vm.run(go_within(old.vm, seconds(300))).has_value());
   CHECK(old.power.opened >= 6);
   CHECK(old.power.opened <= 12);
+}
+
+TEST_CASE("shutdown: a wish that the host has our yes to is never lost") {
+  // The wait is given up in the instant in which the host reads the yes.
+  pc pc;
+  pc.at(2, [&] {
+    pc.host.channel_of(pc.power.device)->paused = true;
+    pc.power.ask(shutdown_service::restart);
+  });
+  const auto race = [](hv::guest& vm) -> vtr::task<std::size_t> {
+    const auto first =
+        co_await vtr::exec::when_any([&](auto) { return sleep(vm, vtr::time::milliseconds(2500)); },
+                                     [&](auto stop) { return hv::shutdown_requested(vm, stop); });
+    co_return first.index;
+  };
+  CHECK_EQ(pc.vm.run(race(pc.vm)), std::size_t{0});
+  CHECK(pc.vm.run(go(pc.vm)) == power_wish::restart); // at once, though nobody asks again
+  CHECK(pc.now() < 3);
+  CHECK(pc.vm.run(go_within(pc.vm, seconds(1))) == power_wish::restart);
+}
+
+TEST_CASE("shutdown: a yes that could not be signaled counts, and ends the wait") {
+  pc pc;
+  pc.at(2, [&] {
+    pc.host.refuse_signals = 1;
+    pc.power.ask();
+  });
+  CHECK(pc.vm.run(go(pc.vm)) == power_wish::off);
+  CHECK(pc.now() < 3.1);
+  CHECK_EQ(pc.power.opened, 1);
+}
+
+TEST_CASE("shutdown: an answer waits for room while the host reads no answers") {
+  pc pc;
+  pc.at(2, [&] {
+    pc.host.channel_of(pc.power.device)->paused = true;
+    pc.power.ask(shutdown_service::hibernate);
+  });
+  pc.at(3, [&] { pc.power.ask(); });
+  pc.at(8, [&] { pc.host.resume(*pc.host.channel_of(pc.power.device)); });
+  CHECK(pc.vm.run(go(pc.vm)) == power_wish::off);
+  CHECK(pc.power.status == std::vector<std::uint32_t>({0x80004005, 0}));
+  CHECK_EQ(pc.power.opened, 1);
+  CHECK(pc.now() < 8.1);
+}
+
+TEST_CASE("shutdown: a host that reads no answers any more is met again, and a wish stays one") {
+  for (const bool wished : {false, true}) {
+    pc pc;
+    pc.at(2, [&] {
+      pc.host.channel_of(pc.power.device)->paused = true;
+      pc.power.ask(shutdown_service::hibernate);
+    });
+    pc.at(3, [&] { pc.power.ask(wished ? 0 : shutdown_service::hibernate); });
+    const auto got = pc.vm.run(go_within(pc.vm, seconds(60)));
+    CHECK_EQ(got.has_value(), wished);
+    if (!wished)
+      CHECK_EQ(pc.power.opened, 2);
+    CHECK(pc.now() < (wished ? 13.5 : 60.5));
+  }
+}
+
+TEST_CASE("shutdown: a host that writes as fast as it is read does not stop the loop") {
+  pc pc;
+  constexpr int most = 100'000;
+  int sent = 0;
+  const bytes nonsense(1000);
+  const auto refill = [&](sim::vmbus_host& host, sim::host_channel& channel) {
+    while (sent < most && host.send(channel, 6, 0, 1, {}, nonsense))
+      ++sent;
+  };
+  pc.power.device.on_space = refill;
+  std::uint64_t rounds = 0;
+  pc.at(2, [&] {
+    rounds = pc.vm.loop().stats().loop_iterations;
+    refill(pc.host, *pc.host.channel_of(pc.power.device));
+  });
+  pc.at(3, [&] { rounds = pc.vm.loop().stats().loop_iterations - rounds; });
+  CHECK(!pc.vm.run(go_within(pc.vm, seconds(4))).has_value());
+  CHECK_EQ(sent, most);
+  CHECK(rounds > most / 20);
 }
 
 TEST_CASE("shutdown: no memory is said at once") {

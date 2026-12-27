@@ -289,6 +289,7 @@ task<bool> vmbus::open(vmbus_channel& channel, channel_offer offer, lease rings,
   channel.relid_ = slot.offer.relid;
   channel.connection_ = slot.offer.connection;
   channel.requests_ = 0;
+  channel.unsignaled_ = false;
   channel.bus_ = this;
   channel.rings_ = &share;
   channel.offer_ = &slot;
@@ -327,12 +328,7 @@ task<bool> vmbus::open(vmbus_channel& channel, channel_offer offer, lease rings,
 }
 
 task<lease> vmbus::close(vmbus_channel& channel, io::cancel_token token) {
-  if (channel.offer_ == nullptr)
-    co_return lease{};
-  VTR_ASSERT(channel.interrupts_.load(std::memory_order_acquire) == nullptr);
-  gpadl_slot& rings = *channel.rings_;
-  separate(channel);
-  co_return co_await take_back(rings, token);
+  return take_back(&channel, nullptr, token);
 }
 
 task<std::optional<std::uint32_t>> vmbus::share(channel_offer offer, lease memory,
@@ -355,13 +351,23 @@ gpadl_slot& vmbus::owned_share(std::uint32_t id) noexcept {
 }
 
 task<lease> vmbus::unshare(std::uint32_t id, io::cancel_token token) {
-  co_return co_await take_back(owned_share(id), token);
+  return take_back(nullptr, &owned_share(id), token);
 }
 
 void vmbus::release(std::uint32_t id) noexcept { let_go(owned_share(id)); }
 
-// Has the host tear `share` down and takes its memory.
-task<lease> vmbus::take_back(gpadl_slot& share, io::cancel_token token) {
+// Has the host tear a share down and takes its memory: `of`, or the rings of `channel`, which it
+// closes first. One frame, and no other after it, so that whoever has the task can end what it is
+// about.
+task<lease> vmbus::take_back(vmbus_channel* channel, gpadl_slot* of, io::cancel_token token) {
+  if (channel != nullptr) {
+    if (channel->offer_ == nullptr)
+      co_return lease{};
+    VTR_ASSERT(channel->interrupts_.load(std::memory_order_acquire) == nullptr);
+    of = channel->rings_;
+    separate(*channel);
+  }
+  gpadl_slot& share = *of;
   share_guard guard(*this, share);
   if (share.state == stage::created)
     share.state = stage::closing;

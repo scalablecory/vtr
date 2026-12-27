@@ -162,13 +162,21 @@ template <hypercall_port Port>
   return true;
 }
 
+namespace detail {
+// HvCallSignalEvent's status.
+template <hypercall_port Port>
+[[nodiscard]] std::uint16_t signal_event_status(Port& port, std::uint32_t connection,
+                                                std::uint16_t flag) noexcept {
+  return static_cast<std::uint16_t>(
+      port.call(call_signal_event | fast_call, std::uint64_t{flag} << 32 | connection, 0));
+}
+} // namespace detail
+
 // Sets event flag `flag` of the port behind `connection`. The caller has the signal_events
 // privilege. Throws: `io_failure` with the status.
 template <hypercall_port Port>
 void signal_event(Port& port, std::uint32_t connection, std::uint16_t flag) {
-  const auto status = static_cast<std::uint16_t>(port.call(
-      detail::call_signal_event | detail::fast_call, std::uint64_t{flag} << 32 | connection, 0));
-  if (status != 0)
+  if (const auto status = detail::signal_event_status(port, connection, flag); status != 0)
     raise<io_failure>(detail::status_error(status));
 }
 

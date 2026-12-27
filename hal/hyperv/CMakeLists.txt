@@ -46,6 +46,8 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_test(NAME hyperv_time_sync_test SOURCES tests/hyperv_time_sync_test.cpp DEPS hyperv)
   # A program's machine (testing/machine.hpp), and the devices that need one.
   vtr_test(NAME hyperv_guest_test SOURCES tests/hyperv_guest_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_guest_memory_test SOURCES tests/hyperv_guest_memory_test.cpp
+           DEPS hyperv allocators REFUSES_NTH)
   vtr_test(NAME hyperv_kept_adapter_test SOURCES tests/hyperv_kept_adapter_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_shutdown_test SOURCES tests/hyperv_shutdown_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_diary_test SOURCES tests/hyperv_diary_test.cpp DEPS hyperv)

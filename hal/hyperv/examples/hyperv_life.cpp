@@ -12,8 +12,10 @@ void machine_life(print_line print, void (*restart)(), void (*switch_off)()) {
     hv::machine vm; // throws on another hypervisor, and says what is missing
     hv::kept_adapter card(vm);
     wish = vm.run(live(vm, card, print), card);
+    if (const char* trouble = vm.trouble()) // as we left the host's bus
+      print("%s\n", trouble);
   } catch (const vtr::failure& failed) {
-    print("%s\n", failed.what()); // the host has our yes, so the machine goes all the same
+    print("%s\n", failed.what()); // no machine, no bus or no memory: there is nothing to wait for
   }
   if (wish == hv::power_wish::restart)
     restart();

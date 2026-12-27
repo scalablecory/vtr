@@ -30,7 +30,14 @@ void vmbus_channel::interrupted() noexcept {
   waits_.wake();
 }
 
-void vmbus_channel::signal_host() { signal_event(*port_, connection_, 0); }
+std::uint16_t vmbus_channel::signal_status() noexcept {
+  return detail::signal_event_status(*port_, connection_, 0);
+}
+
+void vmbus_channel::signal_host() {
+  if (const std::uint16_t status = signal_status(); status != 0)
+    raise<io_failure>(detail::status_error(status));
+}
 
 bool vmbus_channel::try_send(const outgoing_packet& packet) {
   if (ended())
@@ -68,7 +75,14 @@ std::optional<incoming_packet> vmbus_channel::try_receive(std::span<std::byte> i
     received = in_->try_receive(into);
   }
   if (in_->take_signal())
-    signal_host();
+    unsignaled_ = true;
+  if (unsignaled_) {
+    // A refusal is said when there is no packet to give: one that was taken comes once.
+    const std::uint16_t status = signal_status();
+    unsignaled_ = status != 0;
+    if (unsignaled_ && !received)
+      raise<io_failure>(detail::status_error(status));
+  }
   if (!received && (in_->corrupt() || dropped >= in_->capacity()))
     raise<protocol_failure>(error::ring_corrupt);
   if (received && received->type == packet_type::completion)

@@ -26,27 +26,44 @@ constexpr std::array known{detail::service_version(3, 1), detail::service_versio
 
 constexpr std::size_t ring_pages = 2; // of each of the two rings, the header's included
 constexpr time::duration first_pause = time::seconds(1), longest_pause = time::seconds(60);
-// How long the host may take to read the yes before the channel is closed.
-constexpr time::duration yes_patience = time::seconds(1);
+// How long the host may take to read the yes before the channel is closed, and to make room for an
+// answer.
+constexpr time::duration yes_patience = time::seconds(1), room_patience = time::seconds(10);
+// Messages between two turns of the loop: a host that writes as fast as it is read has no more.
+constexpr unsigned messages_a_turn = 16;
 
-// One life of the service's channel: until a wish has been answered, the service is taken away or
-// makes no sense, or `stop`. Nothing but in the first case.
-task<std::optional<power_wish>> listen(guest& vm, channel_offer offer, std::span<std::byte> buffer,
-                                       io::cancel_token stop) {
+// Whether the answer is in the ring. A host that could not be signaled finds it there.
+bool put(vmbus_channel& channel, const outgoing_packet& answer) {
+  try {
+    return channel.try_send(answer);
+  } catch (const io_failure&) {
+    return true;
+  }
+}
+
+// One life of the service's channel: until a wish is granted (guest::granted_wish), the service is
+// taken away or makes no sense, or `stop`.
+task<void> listen(guest& vm, channel_offer offer, std::span<std::byte> buffer,
+                  io::cancel_token stop) {
   // Detached and closed by its destructor, which does not wait for the host.
   vmbus_channel channel(vm.loop());
   const bool open = co_await vm.bus().open(
       channel, offer, vm.pages(2 * ring_pages),
       {.vp = vm.vp(), .out_ring_bytes = ring_pages * shared_page_bytes}, stop);
   if (!open)
-    co_return std::nullopt;
+    co_return;
   vm.interrupts().attach(channel);
 
   bool agreed = false;
-  for (;;) {
+  for (unsigned heard_so_far = 1;; ++heard_so_far) {
+    if (heard_so_far % messages_a_turn == 0) {
+      co_await vm.loop().yield();
+      if (stop.requested())
+        co_return;
+    }
     const wait_outcome waited = co_await channel.readable(time::instant::max(), stop);
     if (waited != wait_outcome::ready)
-      co_return std::nullopt;
+      co_return;
     const auto packet = channel.try_receive(buffer);
     if (!packet)
       continue;
@@ -56,16 +73,25 @@ task<std::optional<power_wish>> listen(guest& vm, channel_offer offer, std::span
     const shutdown_heard heard = answer_shutdown(message, agreed, wish);
     if (heard == shutdown_heard::malformed)
       continue;
-    // One answer to each message, in a ring with room for the longest: a host that has not read
-    // the last one before it says more is left, and met again after a pause.
-    const bool sent = channel.try_send({.transaction = packet->transaction, .payload = message});
-    if (heard == shutdown_heard::refused || !sent)
-      co_return std::nullopt;
+    // Before the yes is out: whatever happens to it, or to this call, the wish is not lost.
+    if (heard == shutdown_heard::wish)
+      vm.granted_wish() = wish;
+    // One answer to each message. The ring has room for the longest: none is left when the host
+    // has not read the last answer yet.
+    const outgoing_packet answer{.transaction = packet->transaction, .payload = message};
+    while (!put(channel, answer)) {
+      const wait_outcome room = co_await channel.writable(packet_bytes(0, message.size()),
+                                                          vm.loop().now() + room_patience, stop);
+      if (room != wait_outcome::ready)
+        co_return;
+    }
     if (heard == shutdown_heard::wish) {
       // The ring is empty when its longest packet fits: the host has read the yes.
       (void)co_await channel.writable(channel.packet_max(), vm.loop().now() + yes_patience, stop);
-      co_return wish;
+      co_return;
     }
+    if (heard == shutdown_heard::refused)
+      co_return;
   }
 }
 
@@ -104,6 +130,8 @@ shutdown_heard answer_shutdown(std::span<std::byte> message, bool& out_agreed,
 
 // A conversion boundary (decision 0096 item 17): what goes wrong with the channel is waited out.
 task<std::optional<power_wish>> shutdown_requested(guest& vm, io::cancel_token stop) {
+  if (vm.granted_wish())
+    co_return vm.granted_wish();
   const lease buffer = vm.pages(1); // a message has some 2100 bytes: too many for a frame
   const std::span<std::byte> bytes(buffer.storage(), buffer.capacity());
   time::duration pause = first_pause;
@@ -114,20 +142,20 @@ task<std::optional<power_wish>> shutdown_requested(guest& vm, io::cancel_token s
           co_await vm.bus().wait_offer(shutdown_class, 0, time::instant::max(), stop);
       if (!offer)
         break;
-      const auto wish = co_await listen(vm, *offer, bytes, stop);
-      if (wish)
-        co_return wish;
+      co_await listen(vm, *offer, bytes, stop);
     } catch (const io_failure&) {
     } catch (const state_conflict&) {
     } catch (const protocol_failure&) {
     }
+    if (vm.granted_wish())
+      break;
     // It was taken away, or does not work: the next one may.
     if (vm.loop().now() - began >= longest_pause)
       pause = first_pause;
     (void)co_await vm.loop().sleep_for(pause, stop);
     pause = {std::min(2 * pause.ns, longest_pause.ns)};
   }
-  co_return std::nullopt;
+  co_return vm.granted_wish();
 }
 
 task<power_wish> shutdown_requested(guest& vm) {

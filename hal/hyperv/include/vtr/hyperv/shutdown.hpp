@@ -33,11 +33,13 @@ enum class power_wish : std::uint8_t { off, restart };
 
 // Waits until the host wants the machine off, and has said yes to it when it returns (see above).
 // A service that is switched off in the machine's settings, or taken away, is waited for. A wish
-// to hibernate is refused, and the wait goes on. The host does not send its wish again.
+// to hibernate is refused, and the wait goes on. The host does not send its wish again, so the
+// machine keeps it: each later call returns it at once. A program that waited for this and for
+// something else, and heard the other first, asks again before it goes on.
 // It has four pages of the machine's while it waits, and one of its own.
 // Throws: `out_of_space` when there is no memory for it.
 task<power_wish> shutdown_requested(guest& vm);
-// The same until `stop`, and nothing then.
+// The same until `stop`, and nothing then, unless a wish was heard before it.
 task<std::optional<power_wish>> shutdown_requested(guest& vm, io::cancel_token stop);
 
 // What a message of the host's was.

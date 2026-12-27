@@ -51,22 +51,27 @@ struct adapter_options {
 
 // The packet device (above). Not moved. It has 464 pages of the machine's while there is an
 // adapter, fewer with smaller options, and one coroutine beside the program.
+//
+// A host that takes an adapter away, or falls silent, may never say that it is done with the
+// memory. The host keeps it then, and the frames under way with it: their leases do not come
+// back, so a pool that they are from has that many fewer. The next adapter gets other memory, for
+// as long as the machine has some (withheld_pages).
 class kept_adapter {
 public:
   class receive_awaiter;
 
   // `vm` outlives it. It does nothing before the machine's run().
   explicit kept_adapter(guest& vm, adapter_options options = {}) noexcept;
-  // No receive waits. run() has ended, and has given the memory back.
+  // No receive waits, and run() has ended.
   ~kept_adapter() { VTR_ASSERT(waiter_ == nullptr); }
   kept_adapter(const kept_adapter&) = delete;
   kept_adapter& operator=(const kept_adapter&) = delete;
 
   // --- an io::packet_device -------------------------------------------------------------
-  // One at a time. Values: canceled; message_too_long, the frame dropped.
+  // One at a time, while run() has the card: it panics on a card that run() was not given.
+  // Values: canceled; message_too_long, the frame dropped.
   // Throws: `io_failure` (`guest_error::adapter_kept`), from the await, when the host keeps the
-  // memory of an adapter that it still offers: there is no network any more until the machine
-  // starts anew.
+  // memory of an adapter that it still offers: there is no network any more in this run().
   [[nodiscard]] receive_awaiter receive(lease buffer, io::cancel_token token = {}) noexcept;
   // no_buffer_space, a value, when too much is on its way. Without an adapter the frame is lost,
   // and counted (frames_lost).
@@ -82,8 +87,10 @@ public:
   // --- the cable: what io::link_change asks ----------------------------------------------
   // Whether there is an adapter, and it is connected to a switch.
   [[nodiscard]] bool link_up() const noexcept { return nic_.running() && nic_.link_up(); }
-  // link_up(), if it is another than at the last call; at the first call, if it is up.
+  // link_up(), if it is another than at the last call; at the first call, if it is up. Panics as
+  // receive() does.
   std::optional<bool> link_changed() noexcept {
+    check_kept();
     if (link_up() == told_)
       return std::nullopt;
     told_ = !told_;
@@ -91,12 +98,19 @@ public:
   }
   // False once receive() throws.
   [[nodiscard]] bool ready() const noexcept { return !lost_; }
-  // Why there is no network, for the person who runs the program.
+  // Why there is no network, for the person who runs the program: what ended the last adapter.
   [[nodiscard]] const char* why_gone() const noexcept;
 
-  // How many adapters were started, and the frames that were sent while there was none.
+  // How many adapters were started.
   [[nodiscard]] std::uint64_t adapters() const noexcept { return adapters_; }
-  [[nodiscard]] std::uint64_t frames_lost() const noexcept { return frames_lost_; }
+  // The frames that were sent while there was none, that were under way when one ended, or that
+  // the host refused.
+  [[nodiscard]] std::uint64_t frames_lost() const noexcept {
+    return frames_lost_ + nic_.stats().send_failed;
+  }
+  // The pages of adapters that ended which the host still has, as far as it has said. After the
+  // run() most are back; the pages from which it read frames are not.
+  [[nodiscard]] std::size_t withheld_pages() const noexcept;
   // The driver, for its version and its counts.
   [[nodiscard]] const netvsc& driver() const noexcept { return nic_; }
 
@@ -107,13 +121,16 @@ public:
   task<void> keep(io::cancel_token stop);
   // After keep(). Throws: as netvsc::stop.
   task<void> stop();
-  // Whether there is no adapter because the host stopped answering.
-  [[nodiscard]] bool host_silent() const noexcept { return silent_ && !nic_.running(); }
+  // Whether the last try to have an adapter was a wait for the host in vain.
+  [[nodiscard]] bool host_silent() const noexcept { return silent_; }
 
 private:
   task<void> serve(channel_offer offer, io::cancel_token stop);
+  task<void> finish_stop(task<netvsc_memory> stopping);
+  void ended(const vtr::failure& why) noexcept;
+  void count_gone(const netvsc_memory& back) noexcept;
+  void check_kept() const noexcept;
   [[nodiscard]] netvsc_slots slots() const noexcept;
-  [[nodiscard]] std::size_t pages_needed() const noexcept;
   bool deliver() noexcept;
 
   guest* vm_;
@@ -125,8 +142,11 @@ private:
   io::mac_address mac_{};
   bool told_ = false;   // what link_changed() said last
   bool silent_ = false; // the last adapter ended, or did not start, because the host was silent
-  bool lost_ = false;   // the driver cannot be started again
+  bool lost_ = false;   // the driver cannot be started again before the bus is left
+  bool kept_ = false;   // keep() is at work
   std::uint64_t adapters_ = 0, frames_lost_ = 0;
+  // Of adapters that ended. The first come back when the bus is left, if not before.
+  std::size_t shared_pages_gone_ = 0, work_pages_gone_ = 0;
 };
 
 // One receive. Not moved. Nothing is allocated.

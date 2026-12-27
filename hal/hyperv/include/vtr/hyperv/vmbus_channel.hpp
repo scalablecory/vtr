@@ -86,7 +86,7 @@ public:
   // A completion's transaction id is the host's word: look it up (io::op_table's lookup
   // refuses one that is not outstanding), never index with it.
   // Throws: `state_conflict` (`channel_ended`); `protocol_failure` (`ring_corrupt`);
-  // `io_failure` as try_send, the packet lost.
+  // `io_failure` as try_send, once there is no packet left to give.
   [[nodiscard]] std::optional<incoming_packet> try_receive(std::span<std::byte> into);
 
   // Whether a packet of `bytes` (packet_bytes) fits now. If not, the host interrupts when it
@@ -123,7 +123,8 @@ private:
 
   void end() noexcept; // the bus's core: nothing more comes
   void interrupted() noexcept;
-  void signal_host();
+  std::uint16_t signal_status() noexcept; // signals the host: the hypervisor's status
+  void signal_host();                     // the same, and throws it
 
   exec::executor* ex_;
   // Set by vmbus::open, and what they point to is the bus's.
@@ -137,6 +138,7 @@ private:
   std::uint64_t requests_ = 0; // completions the host may still send
   std::uint64_t stray_completions_ = 0;
   detail::condition_list waits_;
+  bool unsignaled_ = false; // the host waits to hear of space, and a signal was refused
   // Written by one core and read by the other, when they are two.
   std::atomic<bool> ended_ = true;
   std::atomic<vmbus_interrupts*> interrupts_ = nullptr; // while attached

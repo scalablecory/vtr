@@ -13,13 +13,20 @@ namespace vtr::hyperv::detail {
 struct guest_device {
   void* device = nullptr;
   task<void> (*keep)(void*, io::cancel_token) = nullptr; // its own work, until it is asked to stop
-  task<void> (*stop)(void*) = nullptr;                   // gives its memory back
-  bool (*silent)(void*) noexcept = nullptr;              // whether the host stopped answering it
+  task<void> (*stop)(void*) = nullptr;      // gives its memory back; may be called again
+  bool (*silent)(void*) noexcept = nullptr; // whether it waits in vain for the host
+  // A stop() whose frames were taken before the program began: for when the bus is left.
+  task<void> last_stop = {};
 };
 
+template <class Stopping>
+task<void> finish(Stopping stopping) {
+  (void)co_await std::move(stopping);
+}
+// Both frames are taken here.
 template <class Device>
 task<void> stop_device(Device& device) {
-  (void)co_await device.stop();
+  return finish(device.stop());
 }
 
 template <class Device>

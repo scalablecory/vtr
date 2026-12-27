@@ -23,13 +23,14 @@ detail::system_pages::~system_pages() { alloc::pages::deallocate(first_, count *
 
 machine::machine(unsigned line)
     : guest(loop_, bus_, channels_, told_this_boot),
-      bus_(loop_, calls_, interrupts_, {}, {}, detail::record_pages()) {
+      bus_(loop_, calls_, interrupts_, {}, {}, detail::record_pages()),
+      found_(x86_64::interrupt_sink()) {
   set_vp(vp_index(offered_));
   x86_64::set_interrupt_sink(&arrivals_);
   interrupts_.enable_source(vmbus_source,
                             static_cast<std::uint8_t>(x86_64::msi_vector_base + line));
 }
-machine::~machine() { x86_64::set_interrupt_sink(nullptr); }
+machine::~machine() { x86_64::set_interrupt_sink(found_); }
 
 lease machine::take_pages(std::size_t count) noexcept { return detail::heap_pages(count); }
 

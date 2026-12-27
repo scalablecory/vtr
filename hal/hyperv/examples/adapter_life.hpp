@@ -5,8 +5,7 @@
 
 #include <array>
 #include <cstddef>
-#include <variant>
-#include <vtr/exec/when_any.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
 #include <vtr/hyperv/shutdown.hpp>
@@ -21,10 +20,14 @@ using print_line = void (*)(const char* format, ...);
 inline vtr::task<void> tell_frames(hv::kept_adapter& card, print_line print,
                                    vtr::io::cancel_token stop) {
   static std::array<std::byte, 2048> buffer;
-  while (!stop.requested()) {
-    const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-    if (got.status) // or it was longer than the buffer, or we are to stop
-      print("a frame of %u bytes\n", static_cast<unsigned>(got.buffer.size()));
+  try {
+    while (!stop.requested()) {
+      const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
+      if (got.status) // or it was longer than the buffer, or we are to stop
+        print("a frame of %u bytes\n", static_cast<unsigned>(got.buffer.size()));
+    }
+  } catch (const vtr::io_failure& lost) {
+    print("no network until the next start: %s\n", lost.what()); // the machine goes on without
   }
 }
 
@@ -40,13 +43,19 @@ inline vtr::task<void> tell_cable(hv::kept_adapter& card, vtr::exec::executor& l
   }
 }
 
-// Until somebody chooses "Shut Down" or "Restart" in Hyper-V. Whoever calls this has promised to do
-// it then: the host has our yes.
+inline vtr::task<hv::power_wish> live_until_told(hv::guest& vm, hv::kept_adapter& card,
+                                                 print_line print, vtr::exec::open_scope& beside) {
+  beside.start(tell_frames(card, print, beside.token()));
+  beside.start(tell_cable(card, vm.loop(), print, beside.token()));
+  const hv::power_wish wish = co_await hv::shutdown_requested(vm);
+  beside.cancel();
+  co_return wish;
+}
+
+// Until somebody chooses "Shut Down" or "Restart" in Hyper-V, and nothing else ends it. Whoever
+// calls this has promised to do it then: the host has our yes.
 inline vtr::task<hv::power_wish> live(hv::guest& vm, hv::kept_adapter& card, print_line print) {
-  const auto first = co_await vtr::exec::when_any(
-      [&](auto stop) { return tell_frames(card, print, stop); },
-      [&](auto stop) { return tell_cable(card, vm.loop(), print, stop); },
-      [&](auto stop) { return hv::shutdown_requested(vm, stop); });
-  co_return *std::get<2>(first.value); // the other two end only when they are told to
+  co_return co_await vtr::exec::with_scope(
+      [&](vtr::exec::open_scope& beside) { return live_until_told(vm, card, print, beside); });
 }
 // guide: end

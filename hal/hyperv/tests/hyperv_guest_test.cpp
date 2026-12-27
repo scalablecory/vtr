@@ -83,6 +83,17 @@ vtr::task<int> use_disk(hv::guest& vm, hv::storvsc& controller) {
   co_return std::to_integer<int>(read.buffer.bytes()[7]);
 }
 vtr::task<hv::host_time> ask_time(hv::guest& vm) { co_return co_await hv::read_host_time(vm); }
+// The same of a clock that says nothing, and then other work for as long as `span`.
+vtr::task<int> ask_and_wait(hv::guest& vm, vtr::time::duration span) {
+  int out = 0;
+  try {
+    (void)co_await hv::read_host_time(vm);
+  } catch (const vtr::io_failure&) {
+    out = 7;
+  }
+  (void)co_await vm.loop().sleep_for(span);
+  co_return out;
+}
 // Catches what the driver says, and ends well.
 vtr::task<int> swallow(hv::guest& vm, hv::storvsc& controller) {
   int failures = 0;
@@ -141,29 +152,101 @@ TEST_CASE("guest: the program's own failure leaves run, after the machine is in 
   CHECK_EQ(vm.pages_out(), 0);
 }
 
-TEST_CASE("guest: the program's failure wins over the leave's, which is thrown alone") {
+TEST_CASE("guest: a leave that fails takes nothing from the program's result, and is told") {
   pc pc;
   pc.host.mute = {channel_message_type::unload};
-  {
-    sim::machine vm(pc.host);
-    CHECK_EQ(caught([&] { (void)vm.run(fail_own()); }).text, std::string("the program's own"));
-    CHECK(pc.took() > 99); // nothing said before that the host is silent: it may flush its disks
-  }
-  pc.start = pc.clock.now();
   sim::machine vm(pc.host);
-  const left_with got = caught([&] { (void)vm.run(answer(1)); });
-  CHECK_EQ(got.text, said(hv::guest_error::memory_kept));
-  CHECK(got.io);
-  CHECK(got.code == vtr::errc::timed_out);
+  CHECK_EQ(vm.run(answer(7)), 7);
+  CHECK(pc.took() > 99); // nothing said before that the host is silent: it may flush its disks
+  REQUIRE(vm.trouble() != nullptr);
+  CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::memory_kept));
 }
 
-TEST_CASE("guest: a machine whose leave was not answered says so when it joins again") {
+TEST_CASE("guest: a program that failed says so a second later, whatever the leave does") {
   pc pc;
   pc.host.mute = {channel_message_type::unload};
   sim::machine vm(pc.host);
-  (void)caught([&] { (void)vm.run(answer(1)); });
-  CHECK_EQ(caught([&] { (void)vm.run(answer(1)); }).text,
-           std::string(hv::describe(hv::error::bus_connected)));
+  CHECK_EQ(caught([&] { (void)vm.run(fail_own()); }).text, std::string("the program's own"));
+  CHECK(pc.took() >= 1);
+  CHECK(pc.took() < 1.5);
+  CHECK(vm.trouble() != nullptr);
+}
+
+TEST_CASE("guest: nothing went wrong in a run in order, also after one that had trouble") {
+  pc pc;
+  pc.host.late[channel_message_type::unload] = seconds(101);
+  sim::machine vm(pc.host);
+  CHECK_EQ(vm.run(answer(1)), 1);
+  CHECK(vm.trouble() != nullptr);
+  pc.clock.follow(pc.clock.now() + seconds(5));
+  pc.host.late.clear();
+  CHECK_EQ(vm.run(answer(2)), 2);
+  CHECK(vm.trouble() == nullptr);
+}
+
+TEST_CASE("guest: a run after a leave that was answered late ends that leave first") {
+  pc pc;
+  pc.host.late[channel_message_type::unload] = seconds(3);
+  sim::machine vm(pc.host);
+  hv::storvsc controller(vm);
+  // The program fails with the controller running, so the leave has a second.
+  CHECK_EQ(caught([&] { vm.run(start_and_fail(vm, controller), controller); }).text,
+           std::string("the program's own"));
+  CHECK(vm.trouble() != nullptr);
+  CHECK(vm.pages_out() > 0);
+  // Too early: it is asked for, for a second, and the program does not begin.
+  const left_with early = caught([&] { (void)vm.run(answer(1), controller); });
+  CHECK_EQ(early.text, said(hv::guest_error::memory_kept));
+  CHECK(early.io);
+  CHECK(early.code == vtr::errc::timed_out);
+  pc.clock.follow(pc.clock.now() + seconds(5));
+  pc.disk.stable[3 * 512 + 7] = std::byte{42};
+  CHECK_EQ(vm.run(use_disk(vm, controller), controller), 42);
+  CHECK(vm.trouble() == nullptr);
+  CHECK_EQ(vm.pages_out(), 0);
+}
+
+TEST_CASE("guest: a device's teardown that is not answered is no trouble when the leave is") {
+  pc pc;
+  pc.host.mute = {channel_message_type::gpadl_teardown};
+  sim::machine vm(pc.host);
+  hv::storvsc controller(vm);
+  CHECK_EQ(vm.run(use_disk(vm, controller), controller), 0);
+  CHECK(pc.took() >= 10);
+  CHECK(pc.took() < 11.5);
+  CHECK(vm.trouble() == nullptr);
+  CHECK_EQ(vm.pages_out(), 0);
+  pc.host.mute.clear();
+  CHECK_EQ(vm.run(use_disk(vm, controller), controller), 0); // it starts again
+}
+
+TEST_CASE("guest: after the first silent device only the leave is waited for") {
+  pc pc;
+  sim::storvsp other(pc.host);
+  pc.host.add(other.device);
+  sim::machine vm(pc.host);
+  hv::storvsc first(vm), second(vm);
+  const auto start_both = [](hv::guest& at, hv::storvsc& a, hv::storvsc& b,
+                             sim::vmbus_host& host) -> vtr::task<int> {
+    co_await a.start({&at, at.bus().find_offer(hv::scsi_class, 0)});
+    co_await b.start({&at, at.bus().find_offer(hv::scsi_class, 1)});
+    host.mute = {channel_message_type::gpadl_teardown, channel_message_type::unload};
+    co_return 7;
+  };
+  CHECK_EQ(vm.run(start_both(vm, first, second, pc.host), first, second), 7);
+  CHECK(pc.took() >= 11); // 10 s for one of them, and one for the leave
+  CHECK(pc.took() < 11.5);
+}
+
+TEST_CASE("guest: a silence of an hour ago does not hurry the leave") {
+  for (const bool long_ago : {true, false}) {
+    pc pc;
+    pc.time.silent = true;
+    pc.host.late[channel_message_type::unload] = seconds(3);
+    sim::machine vm(pc.host);
+    CHECK_EQ(vm.run(ask_and_wait(vm, seconds(long_ago ? 3600 : 4))), 7);
+    CHECK((vm.trouble() == nullptr) == long_ago);
+  }
 }
 
 TEST_CASE("guest: after a wait in vain the reason comes a second later") {
@@ -185,8 +268,8 @@ TEST_CASE("guest: a program that caught the silence is not kept waiting either")
   pc.host.mute = {channel_message_type::unload};
   sim::machine vm(pc.host);
   hv::storvsc controller(vm);
-  CHECK_EQ(caught([&] { (void)vm.run(swallow(vm, controller), controller); }).text,
-           said(hv::guest_error::memory_kept));
+  CHECK_EQ(vm.run(swallow(vm, controller), controller), 1);
+  CHECK(vm.trouble() != nullptr);
   CHECK(pc.took() < 11.5);
 }
 

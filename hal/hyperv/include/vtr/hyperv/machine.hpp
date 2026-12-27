@@ -48,7 +48,8 @@ private:
 } // namespace detail
 
 // One at a time, on the core that made it. Another may follow it. While it lives it is the core's
-// interrupt sink (x86_64::set_interrupt_sink), and its loop goes round for the other lines too.
+// interrupt sink (x86_64::set_interrupt_sink), and its loop goes round for the other lines too;
+// then the core has the sink back that it had, which has to be alive.
 // It takes four pages from the page heap, and one more at a time for the host's offers.
 class machine final : public guest {
 public:
@@ -78,6 +79,7 @@ private:
   vmbus_interrupts channels_{interrupts_};
   vmbus bus_;
   exec::interrupt_source arrivals_{loop_}; // knows of an interrupt that came before the sleep
+  exec::interrupt_source* found_;          // the core's sink before this one
 };
 
 } // namespace vtr::hyperv

@@ -177,7 +177,8 @@ public:
   // the memory comes rescind_linger later at the earliest.
   // Empty if canceled, or if the channel was not open: canceled memory is released later.
   // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the channel is closed, and the
-  // memory released when the host lets go of it.
+  // memory released when the host lets go of it. `out_of_space` from the call itself, without
+  // memory for its one frame: nothing has begun then. The same for unshare().
   task<lease> close(vmbus_channel& channel, io::cancel_token token = {});
 
   // Shares `memory` (its whole storage, page aligned) with the device behind `offer`, and
@@ -228,7 +229,7 @@ private:
   void ask(request what) noexcept;
   bool contacted(wait_outcome outcome);
   task<bool> created(gpadl_slot& share, io::cancel_token token);
-  task<lease> take_back(gpadl_slot& share, io::cancel_token token);
+  task<lease> take_back(vmbus_channel* channel, gpadl_slot* of, io::cancel_token token);
   offer_slot& live_offer(const channel_offer& offer);
   gpadl_slot& begin_share(offer_slot& offer, lease memory);
   gpadl_slot& owned_share(std::uint32_t id) noexcept;

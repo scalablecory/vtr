@@ -1,5 +1,6 @@
 // The adapter that comes back (kept_adapter.hpp), on the simulated host and its switch ports.
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -9,6 +10,7 @@
 #include <vtr/hyperv/testing/machine.hpp>
 #include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/io/link_change.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -226,7 +228,8 @@ TEST_CASE("kept_adapter: a host that keeps the memory of an adapter it offers en
       out = failed.what();
     }
     CHECK(!at.card.ready());
-    CHECK_EQ(std::string(at.card.why_gone()), out);
+    // What ended it stays the reason.
+    CHECK_EQ(std::string(at.card.why_gone()), said(hv::guest_error::adapter_silent));
     bool thrown = false;
     try {
       (void)at.card.try_transmit(outgoing());
@@ -237,9 +240,19 @@ TEST_CASE("kept_adapter: a host that keeps the memory of an adapter it offers en
   };
   on.vm.run(listen(on, text), on.card);
   CHECK_EQ(text, said(hv::guest_error::adapter_kept));
+  // The leave was answered, so all is back, and the next run has a network.
+  CHECK(on.vm.trouble() == nullptr);
+  CHECK_EQ(on.vm.pages_out(), 0);
+  CHECK_EQ(on.card.withheld_pages(), std::size_t{0});
+  on.first.mute_rndis.clear();
+  on.host.mute.clear();
+  history seen;
+  on.vm.run(watch(on, seen, seconds(2)), on.card);
+  REQUIRE(!seen.empty());
+  CHECK_EQ(seen[0].what, std::string("3"));
 }
 
-TEST_CASE("kept_adapter: adapters whose memory stays with the host do not take all there is") {
+TEST_CASE("kept_adapter: each adapter gets memory, also when the host keeps that of all before") {
   net on;
   on.host.answers_rescinded = false; // it says nothing of what it took away
   const auto swap = [&] {
@@ -249,16 +262,109 @@ TEST_CASE("kept_adapter: adapters whose memory stays with the host do not take a
   on.host.add(on.first.device);
   for (int i = 1; i <= 10; ++i)
     on.at(100.0 * i, swap);
-  std::size_t withheld = 0;
-  on.at(1190, [&] { withheld = on.vm.bus().withheld_pages(); });
+  std::size_t withheld = 0, of_card = 0;
+  on.at(1190, [&] {
+    withheld = on.vm.bus().withheld_pages();
+    of_card = on.card.withheld_pages();
+    CHECK(on.card.link_up());
+  });
   on.vm.run(wait(on, seconds(1200)), on.card);
-  const std::size_t set = 2 * 64 + 256; // what the host sees of an adapter's memory
-  CHECK_EQ(withheld, 5 * set);
-  CHECK_EQ(on.card.adapters(), std::uint64_t{5});
-  CHECK_EQ(std::string(on.card.why_gone()), said(hv::guest_error::adapter_gone));
-  // The leave gave back what was shared, and not the driver's own work pages, one lease each.
+  const std::size_t set = 2 * 64 + 256; // what the host was given of an adapter's memory
+  CHECK_EQ(withheld, 10 * set);
+  CHECK_EQ(on.card.adapters(), std::uint64_t{11});
+  // The leave gave back what was given, and not the pages with the driver's own messages.
   CHECK_EQ(on.vm.bus().withheld_pages(), std::size_t{0});
-  CHECK_EQ(on.vm.pages_out(), 5);
+  CHECK_EQ(on.vm.pages_out(), 10);
+  CHECK(on.card.withheld_pages() >= 10);
+  CHECK_EQ(on.card.withheld_pages(), of_card - withheld);
+}
+
+TEST_CASE("kept_adapter: the frames under way when an adapter is taken away are counted") {
+  for (const bool answers : {true, false}) {
+    int back = 0;
+    net on;
+    on.host.answers_rescinded = answers;
+    on.first.hold_sends = true;
+    on.host.add(on.first.device);
+    on.at(5, [&] { on.host.rescind(on.first.device); });
+    const auto send = [](net& at, int& out_back) -> vtr::task<void> {
+      static std::array<std::byte, 64> bytes;
+      (void)co_await at.vm.loop().sleep_for(seconds(1));
+      for (int i = 0; i < 20; ++i) {
+        vtr::lease frame(
+            bytes.data(), 64, [](void* count, std::byte*) noexcept { ++*static_cast<int*>(count); },
+            &out_back);
+        frame.commit(60);
+        CHECK(at.card.try_transmit(std::move(frame)).has_value());
+      }
+      (void)co_await at.vm.loop().sleep_for(seconds(60));
+    };
+    on.vm.run(send(on, back), on.card);
+    CHECK_EQ(back, answers ? 20 : 0); // a silent host keeps them
+    CHECK_EQ(on.card.frames_lost(), std::uint64_t{20});
+  }
+}
+
+TEST_CASE("kept_adapter: after one that does not start the next is tried at once") {
+  net on;
+  on.first.versions = {};
+  on.first.refused_status = 2;
+  on.host.add(on.first.device);
+  on.host.add(on.second.device);
+  history seen;
+  on.vm.run(watch(on, seen, seconds(100)), on.card);
+  check(seen, {{0, "4"}});
+}
+
+TEST_CASE("kept_adapter: a silent host stays the reason while its answer is owed") {
+  net on;
+  on.host.mute = {channel_message_type::open, channel_message_type::unload};
+  on.host.add(on.first.device);
+  std::vector<std::string> why;
+  std::size_t withheld = 0;
+  for (const double when : {10.5, 20.0, 40.0})
+    on.at(when, [&] {
+      why.emplace_back(on.card.why_gone());
+      withheld = on.card.withheld_pages();
+    });
+  on.vm.run(wait(on, seconds(41)), on.card);
+  CHECK(why == std::vector<std::string>(3, said(hv::guest_error::adapter_silent)));
+  CHECK_EQ(withheld, std::size_t{128}); // the rings, once
+  CHECK(on.now() >= 42);                // and so the leave has a second
+  CHECK(on.now() < 42.5);
+}
+
+TEST_CASE("kept_adapter: a program that ends as its card is lost ends within a second") {
+  net on;
+  on.host.add(on.first.device);
+  on.at(1, [&] {
+    on.first.rndis_status[8] = 0xc0000001; // a keepalive that is refused
+    on.host.mute = {channel_message_type::gpadl_teardown, channel_message_type::unload};
+  });
+  double ended = 0;
+  const auto until_lost = [](net& at, double& out_ended) -> vtr::task<void> {
+    try {
+      (void)co_await receive(at, 1);
+    } catch (const vtr::io_failure&) {
+      out_ended = at.now();
+    }
+  };
+  on.vm.run(until_lost(on, ended), on.card);
+  CHECK(ended > 1);
+  CHECK(on.now() >= ended + 1);
+  CHECK(on.now() < ended + 1.5);
+}
+
+TEST_CASE("kept_adapter: a card that run() was not given says so, and does not wait for ever") {
+  CHECK(vtr::testing::panics([] {
+    net on;
+    (void)on.vm.run(receive(on, 1));
+  }));
+  CHECK(vtr::testing::panics([] {
+    net on;
+    history seen;
+    on.vm.run(watch(on, seen, seconds(1)));
+  }));
 }
 
 TEST_CASE("kept_adapter: no memory is a reason, and is tried again") {
@@ -284,15 +390,12 @@ TEST_CASE("kept_adapter: a program that ends while the host is silent ends withi
     on.first.mute_rndis = {8};
     on.host.mute = {channel_message_type::gpadl_teardown, channel_message_type::unload};
   });
-  bool thrown = false;
-  try {
-    // The adapter has been given up for some seconds, and is being put back.
-    on.vm.run(wait(on, seconds(16)), on.card);
-  } catch (const vtr::io_failure& failed) {
-    thrown = failed.is(hv::guest_error::memory_kept);
-  }
-  CHECK(thrown);
-  CHECK(on.now() < 45);
+  // The adapter has been given up for some seconds, and is being put back.
+  on.vm.run(wait(on, seconds(16)), on.card);
+  REQUIRE(on.vm.trouble() != nullptr);
+  CHECK_EQ(std::string(on.vm.trouble()), said(hv::guest_error::memory_kept));
+  CHECK(on.now() >= 17);
+  CHECK(on.now() < 17.5);
 }
 
 TEST_CASE("kept_adapter: run after run") {

@@ -19,9 +19,8 @@ fine-grained protocol work and exposes it with a refined mondern easy to consume
 a device that starts in one call, and decision 0261 says that each layer has its user.
 This one applies both, and adds only what they leave open.
 
-**Nothing below is built.** The programs are designs that no compiler has seen, but for
-`io::must`, of which a sketch ran (Evidence). They were written first; the calls follow
-from them.
+**All 13 items are built.** The programs were written first, and the calls follow from
+them. The examples differ from them in small things: where they print to, for one.
 
 ## The target programs
 
@@ -166,10 +165,14 @@ int main() {
 // Tells of each frame until `stop`. The adapter may be taken away meanwhile, and another added.
 vtr::task<void> tell_frames(hv::kept_adapter& card, vtr::io::cancel_token stop) {
   static std::array<std::byte, 2048> buffer;
-  while (!stop.requested()) {
-    const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-    if (got.status) // or it was longer than the buffer, or we are to stop
-      std::printf("a frame of %zu bytes\n", std::size_t{got.buffer.size()});
+  try {
+    while (!stop.requested()) {
+      const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
+      if (got.status) // or it was longer than the buffer, or we are to stop
+        std::printf("a frame of %zu bytes\n", std::size_t{got.buffer.size()});
+    }
+  } catch (const vtr::io_failure& lost) {
+    std::printf("no network until the next start: %s\n", lost.what()); // the machine goes on
   }
 }
 vtr::task<void> tell_cable(hv::kept_adapter& card, vtr::exec::executor& loop,
@@ -178,32 +181,36 @@ vtr::task<void> tell_cable(hv::kept_adapter& card, vtr::exec::executor& loop,
     std::printf("the network is %s\n", *in ? "there" : card.why_gone());
 }
 
-// Until somebody chooses "Shut Down" or "Restart" in Hyper-V. True for a restart.
-vtr::task<bool> work(hv::guest& vm, hv::kept_adapter& card) {
-  const auto first = co_await vtr::exec::when_any(
-      [&](auto stop) { return tell_frames(card, stop); },
-      [&](auto stop) { return tell_cable(card, vm.loop(), stop); },
-      [&](auto stop) { return hv::shutdown_requested(vm, stop); });
-  co_return first.index == 2 && *std::get<2>(first.value) == hv::power_wish::restart;
+vtr::task<hv::power_wish> live_until_told(hv::guest& vm, hv::kept_adapter& card,
+                                          vtr::exec::open_scope& beside) {
+  beside.start(tell_frames(card, beside.token()));
+  beside.start(tell_cable(card, vm.loop(), beside.token()));
+  const hv::power_wish wish = co_await hv::shutdown_requested(vm);
+  beside.cancel();
+  co_return wish;
 }
 
-bool serve(hv::guest& vm) {
-  hv::kept_adapter card(vm);
-  return vm.run(work(vm, card), card);
+// Until somebody chooses "Shut Down" or "Restart" in Hyper-V, and nothing else ends it.
+vtr::task<hv::power_wish> live(hv::guest& vm, hv::kept_adapter& card) {
+  co_return co_await vtr::exec::with_scope(
+      [&](vtr::exec::open_scope& beside) { return live_until_told(vm, card, beside); });
 }
 ```
 
 ```cpp
-// In the machine. We have told the host yes, so the machine goes also when our last work fails.
+// The machine's whole life. We have told the host yes, so it goes whatever happens in between.
 void machine_life() {
-  bool again = false;
+  auto wish = hv::power_wish::off;
   try {
-    hv::machine vm;
-    again = serve(vm);
+    hv::machine vm; // throws on another hypervisor, and says what is missing
+    hv::kept_adapter card(vm);
+    wish = vm.run(live(vm, card), card);
+    if (const char* trouble = vm.trouble()) // as we left the host's bus
+      vtr::platform::print("%s\n", trouble);
   } catch (const vtr::failure& failed) {
     vtr::platform::print("%s\n", failed.what());
   }
-  if (again)
+  if (wish == hv::power_wish::restart)
     vtr::platform::reset();
   vtr::platform::finish(0); // the power goes off
 }
@@ -347,12 +354,22 @@ Hyper-V image, at +0 bytes each.
   the host keeps its memory. A device with work of its own, such as `kept_adapter`, has it
   done beside the program. The failure is kept while the devices stop: a boundary of 0096
   item 17.
-  - **The program's own failure always wins.** One of the leave is thrown only when the
-    program ended well.
-  - **A silent host is not waited for twice.** Leaving may take 100 s, because a host may
-    flush its disks first. When the program or a device has just waited for an answer in
-    vain, the leave gets 1 s, so that the program's reason is not held back. What the host
-    still has of our memory stays out of use either way.
+  - **`run` throws only when the program did**, or never began. A program that ended well
+    gives its result, whatever the host does as we leave. What went wrong then is there to
+    be asked: `trouble()` is a text, or null. A machine that has said yes to "Restart" and
+    gets a failure in place of the wish would switch itself off.
+  - **There is one end, and it is prepared before the program begins.** The frames of the
+    leave are taken first, so a machine without memory cannot be left on the bus. The
+    devices stop one after another, each stop once; then the bus is left, once; and what
+    a silent host kept of a device comes back with the answer to that.
+  - **A silent host is waited for once.** Leaving may take 100 s, because a host may flush
+    its disks first. When the program failed, or something has just waited for an answer
+    in vain, the leave gets 1 s, so that the reason is not held back, and the other
+    devices are not waited for either. A silence of an hour ago does not count. What the
+    host still has of our memory stays out of use.
+  - **A machine can run again after any end.** What the last run could not finish, a leave
+    that the host answers late or a stop without memory, is finished first. If the host
+    has still not answered, the program does not begin, and `run` says so.
 - **7. A device takes its memory from its machine.** `controller.start(vm.first(...))` has
   the offer and the machine in one argument, a `device_place`, as `nvme::drive` takes a
   place. Rings are 16 pages each and the processor is the bus's, unless `storvsc_options`
@@ -368,7 +385,14 @@ Hyper-V image, at +0 bytes each.
   one goes, `link_up()` is false and `receive` waits for the next, which is started after
   a pause of 1 s, then 2 s, up to 60 s. `mac()` may be another then. It knows its cable,
   so `io::link_change` tells of a lost adapter as of a pulled cable, and `why_gone()` has
-  the reason. If the host keeps an adapter's memory for good, `receive` throws.
+  the first cause. When an adapter does not start, the next that the host offers is tried
+  at once; the pause is for when all have been.
+  - It has no limit on the adapters whose memory a host did not give back. Each new one
+    gets memory for as long as there is some, and `withheld_pages()` says how much is out.
+  - `receive` throws when the driver itself has to give up: an adapter that is still
+    offered, whose memory the host keeps. The next `run` starts it again.
+  - A card that `run` was not given is a mistake of the program, and a panic that says so.
+    It would wait for ever otherwise.
 - **10. `co_await hv::shutdown_requested(vm)`** returns when the host wants the machine
   off: `power_wish::off` or `restart`. It has said yes to the host by then, so the program
   ends its work and switches the machine off itself. A service that is switched off in the
@@ -376,6 +400,8 @@ Hyper-V image, at +0 bytes each.
   an optional.
   - The yes means "I will". It is a promise that the program keeps, also when its last
     work throws, and the call's first comment says so.
+  - A wish is never lost. The machine remembers it before the yes is sent, so a wait that
+    was given up in that instant is made up for: the next call returns at once.
   - A wish to hibernate is refused, and the wait goes on.
   - Its messages come from the host, which is not trusted. They are read by a function
     without I/O, as `answer_time_sync` is, with a fuzz target and seeds.
@@ -390,8 +416,8 @@ Hyper-V image, at +0 bytes each.
 - **12. `uefi::read_file(*firmware, image, path)`** gives a whole file, whatever its size,
   of the medium that the program was started from. Its memory is the firmware's loader
   data, which stays the program's after `take_computer`, so nobody gives it back.
-  - The size that the medium tells is not believed. The memory grows with what comes, and
-    a file that ends before or after its size is an error of its own.
+  - The size that the medium tells is not believed. The memory is taken once, for that
+    size, and a file that ends before or after its size is an error of its own.
   - With an array of the caller's as a fourth argument nothing is allocated. A file that
     does not fit is refused with `too_large`, and is not cut.
   - `/` works like the firmware's `\`. The other errors: no such file, a directory, no

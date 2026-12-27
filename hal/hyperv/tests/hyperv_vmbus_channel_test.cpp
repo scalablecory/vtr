@@ -582,3 +582,30 @@ TEST_CASE("a host that cannot be signaled is a failure, with the packet in the r
            said(error::invalid_connection_id));
   CHECK(f.host.receive(f.peer()).has_value());
 }
+
+TEST_CASE("a refused signal loses no packet that was received, and is made up for") {
+  open_channel f;
+  const std::vector<std::byte> payload(1000);
+  int sent = 0;
+  while (f.host.send(f.peer(), 6, 0, 1, {}, payload)) // until the host waits for space
+    ++sent;
+  REQUIRE(sent > 4);
+  // The first is enough space for the host, and it does not hear of it.
+  f.host.refuse_signals = 2;
+  std::array<std::byte, 4096> into;
+  const std::uint64_t before = f.peer().signals;
+  for (int i = 0; i < sent; ++i)
+    CHECK(f.channel.try_receive(into).has_value());
+  CHECK_EQ(f.host.refuse_signals, 0);
+  CHECK(f.peer().signals > before);
+  CHECK(!f.channel.try_receive(into).has_value());
+
+  // Refused to the end, it is said when no packet is left.
+  while (f.host.send(f.peer(), 6, 0, 1, {}, payload)) {
+  }
+  f.host.refuse_signals = 1000;
+  for (int i = 0; i < sent; ++i)
+    CHECK(f.channel.try_receive(into).has_value());
+  CHECK_EQ(open_channel::outcome([&] { (void)f.channel.try_receive(into); }),
+           said(error::invalid_connection_id));
+}

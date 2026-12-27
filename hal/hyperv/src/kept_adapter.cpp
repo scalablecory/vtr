@@ -11,9 +11,6 @@ namespace vtr::hyperv {
 namespace {
 
 constexpr time::duration first_pause = time::seconds(1), longest_pause = time::seconds(60);
-// A host that took an adapter away need not say when it is done with the memory. The next one gets
-// other memory then, up to so many times what one needs.
-constexpr std::size_t sets_withheld_max = 4;
 
 constexpr std::size_t pages_for(std::size_t bytes) noexcept {
   return (bytes + shared_page_bytes - 1) / shared_page_bytes;
@@ -31,14 +28,21 @@ netvsc_slots kept_adapter::slots() const noexcept {
   return netvsc_slots::most(options_.ring_pages * shared_page_bytes,
                             options_.receive_pages * shared_page_bytes);
 }
-std::size_t kept_adapter::pages_needed() const noexcept {
-  return 2 * options_.ring_pages + options_.receive_pages + pages_for(slots().work_bytes()) +
-         pages_for(slots().record_bytes());
+
+std::size_t kept_adapter::withheld_pages() const noexcept {
+  return work_pages_gone_ + (vm_->bus().withheld_pages() != 0 ? shared_pages_gone_ : 0);
+}
+
+// Counts what an adapter that is no more had, and `back` does not have.
+void kept_adapter::count_gone(const netvsc_memory& back) noexcept {
+  const std::size_t shared = 2 * options_.ring_pages + options_.receive_pages;
+  shared_pages_gone_ +=
+      shared - (back.rings.capacity() + back.receive_buffer.capacity()) / shared_page_bytes;
+  if (back.work.empty())
+    work_pages_gone_ += pages_for(slots().work_bytes());
 }
 
 const char* kept_adapter::why_gone() const noexcept {
-  if (lost_)
-    return describe(guest_error::adapter_kept);
   if (!nic_.running())
     return why_;
   return nic_.link_up() ? "it is there" : describe(guest_error::adapter_unplugged);
@@ -63,45 +67,88 @@ task<void> kept_adapter::serve(channel_offer offer, io::cancel_token stop) {
   nic_.check();
 }
 
+// Keeps what ended an adapter, or a try to start one.
+void kept_adapter::ended(const vtr::failure& why) noexcept {
+  // The host still owes the answer to the last try: that is the cause, not that the channel is
+  // in use.
+  if (silent_ && why.is(error::channel_in_use))
+    return;
+  silent_ = why.is(error::host_timeout);
+  why_ = why.what();
+  if (silent_) {
+    why_ = describe(guest_error::adapter_silent);
+    if (nic_.idle()) // it did not even open, and stop() knows nothing of the rings
+      shared_pages_gone_ += 2 * options_.ring_pages;
+  } else if (why.is(error::channel_ended) || why.is(error::offer_gone)) {
+    why_ = describe(guest_error::adapter_gone);
+  }
+}
+
 // A conversion boundary (decision 0096 item 17): a failure becomes why_, and the next try.
 task<void> kept_adapter::keep(io::cancel_token stop) {
   exec::executor& loop = vm_->loop();
   time::duration pause = first_pause;
+  unsigned next = 0; // which of the offers to try
+  kept_ = true;
   while (!stop.requested()) {
     const time::instant began = loop.now();
     try {
-      const auto offer =
-          co_await vm_->bus().wait_offer(network_class, 0, time::instant::max(), stop);
+      auto offer = vm_->bus().find_offer(network_class, next);
+      if (!offer) {
+        next = 0;
+        offer = co_await vm_->bus().wait_offer(network_class, next, time::instant::max(), stop);
+      }
       if (offer)
         co_await serve(*offer, stop);
     } catch (const vtr::failure& why) {
-      silent_ = why.is(error::host_timeout);
-      why_ = why.what();
-      if (silent_)
-        why_ = describe(guest_error::adapter_silent);
-      else if (why.is(error::channel_ended) || why.is(error::offer_gone))
-        why_ = describe(guest_error::adapter_gone);
+      ended(why);
     }
-    if (stop.requested())
-      co_return; // stop() gives the memory back
-    try {
-      (void)co_await nic_.stop();
-    } catch (const vtr::failure& why) {
-      lost_ = why.is(error::host_timeout);
+    // Asked to end, it leaves what remains to stop().
+    while (!stop.requested() && !nic_.idle() && !lost_) {
+      try {
+        const netvsc_memory back = co_await nic_.stop(stop);
+        if (nic_.idle())
+          count_gone(back);
+      } catch (const io_failure&) {
+        lost_ = true;
+      } catch (const vtr::failure&) {
+        // No memory for its frames, now.
+      }
+      if (!nic_.idle() && !lost_)
+        (void)co_await loop.sleep_for(first_pause, stop);
     }
-    if (lost_)
-      co_return;
+    if (lost_) {
+      vm_->heard(false);
+      silent_ = false; // that was a moment ago, and nothing is waited for any more
+      break;
+    }
     if (loop.now() - began >= longest_pause)
       pause = first_pause;
-    do {
-      (void)co_await loop.sleep_for(pause, stop);
-      pause = {std::min(2 * pause.ns, longest_pause.ns)};
-    } while (vm_->bus().withheld_pages() >= sets_withheld_max * pages_needed() &&
-             !stop.requested());
+    // The next offer at once, and after the last one a pause.
+    if (vm_->bus().find_offer(network_class, ++next))
+      continue;
+    next = 0;
+    (void)co_await loop.sleep_for(pause, stop);
+    pause = {std::min(2 * pause.ns, longest_pause.ns)};
+  }
+  kept_ = false;
+}
+
+task<void> kept_adapter::stop() { return finish_stop(nic_.stop()); }
+task<void> kept_adapter::finish_stop(task<netvsc_memory> stopping) {
+  const bool there = !nic_.idle();
+  const netvsc_memory back = co_await std::move(stopping);
+  if (there && nic_.idle()) {
+    count_gone(back);
+    lost_ = false;
   }
 }
 
-task<void> kept_adapter::stop() { (void)co_await nic_.stop(); }
+// Before a wait that only keep() can end.
+void kept_adapter::check_kept() const noexcept {
+  if (!kept_ && !lost_)
+    panic("kept_adapter: it waits for ever unless run() has it: vm.run(program(card), card)");
+}
 
 io::outcome<void> kept_adapter::try_transmit(lease frame) {
   if (lost_)
@@ -145,6 +192,7 @@ bool kept_adapter::receive_awaiter::finish() noexcept {
 
 bool kept_adapter::receive_awaiter::await_ready() noexcept {
   VTR_ASSERT(card_->waiter_ == nullptr);
+  card_->check_kept();
   canceled_ = token_.requested();
   return finish();
 }

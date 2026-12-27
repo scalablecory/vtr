@@ -195,6 +195,8 @@ std::uint64_t main_stack_top() noexcept;
 // Exceptions print a diagnosis and panic (vtr_panic_handler, the composition's).
 // Routes device interrupts to `sink` (lines 0..63). Call before enabling device interrupts.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+// The one set now, or null: for who replaces it for a while and then puts it back.
+[[nodiscard]] exec::interrupt_source* interrupt_sink() noexcept;
 using msi_message = machine::msi_message;
 // The MSI address that targets APIC id `id` (Intel SDM 3 11.11.1): bits 19:12 hold the
 // low eight bits of the destination. Ids above 255 fit only with the hypervisor's

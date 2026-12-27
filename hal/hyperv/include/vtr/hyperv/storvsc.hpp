@@ -127,7 +127,9 @@ public:
   // not say that it let go of it keeps the memory: the rings are empty then, and the leases of
   // requests in flight are dropped, never released.
   // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
-  // offers. The controller cannot be used again, and what the host has is lost to it.
+  // offers. The controller cannot be used again until it has, and another stop() then gives back
+  // the rest: once no memory is withheld (vmbus::withheld_pages), as after vmbus::disconnect.
+  // `out_of_space` without memory for its frame: then nothing has begun.
   task<lease> stop();
 
   // The logical units of `target`, written to `out` as far as they fit; returns how many there
