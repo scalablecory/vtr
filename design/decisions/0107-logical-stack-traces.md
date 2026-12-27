@@ -8,7 +8,8 @@
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`,
   `libraries/core/cxxabi/`, `libraries/io/executor/`, `libraries/net/web/`,
-  `libraries/net/http2/`, `libraries/net/dns/`, `tools/`, `hal/linux/throw-trace-linux/`,
+  `libraries/net/http2/`, `libraries/net/http3/`, `libraries/core/core/`,
+  `libraries/net/dns/`, `tools/`, `hal/linux/throw-trace-linux/`,
   `cmake/`, `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
   `tests/freestanding/throw_causes.cpp`, `tests/freestanding/throw_lifetime.cpp`,
   `tests/freestanding/coro_exceptions.cpp`,

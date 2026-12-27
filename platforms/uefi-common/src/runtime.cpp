@@ -284,6 +284,10 @@ bool panicking = false;
     vtr::platform::print("image: %s\ntrace (the panic first):\n", image);
     panic_walk walk;
     (void)_Unwind_Backtrace(panic_step, &walk);
+#if VTR_ASYNC_FRAMES
+    if (vtr_panic_async_trace != nullptr) // the coroutines, as trace.cpp's
+      vtr_panic_async_trace();
+#endif
   }
   vtr::platform::finish(1);
 }

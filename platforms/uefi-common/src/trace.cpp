@@ -130,6 +130,11 @@ extern "C" [[noreturn]] void vtr_panic_handler(const char* message, const char* 
     vtr::platform::print("trace (the panic first):\n");
     walk w;
     (void)_Unwind_Backtrace(print_frame, &w);
+#if VTR_ASYNC_FRAMES
+    // The coroutines: throw-trace's, in an image with the capture (vtr/core/panic.hpp).
+    if (vtr_panic_async_trace != nullptr)
+      vtr_panic_async_trace();
+#endif
   }
   vtr::platform::finish(1);
 }

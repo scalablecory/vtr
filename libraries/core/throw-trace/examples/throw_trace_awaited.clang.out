@@ -1,0 +1,10 @@
+std::invalid_argument: stod
+  #0 0x... (libstdc++.so.6+0x...)
+...
+  #... price_of(...) at throw_trace_awaited.cpp:22
+...
+  #... main at throw_trace_awaited.cpp:45
+...
+  task price_of(...)
+  task bill()
+  task order_page() at throw_trace_awaited.cpp:33

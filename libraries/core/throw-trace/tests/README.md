@@ -1,12 +1,15 @@
 # throw-trace: what each test shows
 
-- `throw_trace_print_test` (20 cases): the text of `print` for a `std::exception`, for any
-  other type, for causes (and more than eight), for tasks that waited, for a stack deeper
-  than a trace, for no exception and for one never thrown; a text with control characters,
-  an empty one and one too long; a callable that throws; the lines on standard error. And
-  `print_uncaught` in child processes: a `noexcept` function, a thread, a detached task, a
-  handler set before, an end without an exception, an exception already handled, and a
-  program that does not ask. linux-gcc, linux-clang, linux-asan, windows-clang.
+- `throw_trace_print_test` (22 cases with `VTR_ASYNC_FRAMES`, 20 without): the text of
+  `print` for a `std::exception`, for any other type, for causes (and more than eight),
+  for tasks that waited, for a stack deeper than a trace, for no exception and for one
+  never thrown; a text with control characters, an empty one and one too long; a callable
+  that throws; the lines on standard error. And `print_uncaught` in child processes: a
+  `noexcept` function, a thread, a detached task, a handler set before, an end without an
+  exception, an exception already handled, and a program that does not ask. With
+  `VTR_ASYNC_FRAMES`: a `vtr::panic` in a task prints the tasks after its message, each
+  waiting one at the line of its await, and so does a `std::terminate` without an
+  exception. linux-gcc, linux-clang, linux-asan, windows-clang.
 - `throw_trace_lines_test` (11 cases) on the table `trace_names.py --fixture-lines`
   writes: each call's file, line and inlined functions; its name and place in each of the
   application's inlined there and its place in the function that holds it; its source
@@ -27,11 +30,16 @@
   reentrant original destructor, the counter. linux-gcc, linux-clang (optimized),
   linux-asan, windows-clang; on Linux the standard library's throw is libstdc++.so's own,
   reached by interposition.
-- `throw_trace_awaited_test` (7 cases): the chain from three awaits deep, innermost first,
-  ending at the detached starter, or at the top task when it is resumed by its handle; a
-  `when_all` child's through the runner to the awaiting task; a `task_scope` child's up to
-  its starter, kept through join's rethrow, without the joining task; none for a throw
-  caught where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
+- `throw_trace_awaited_test` (10 cases with `VTR_ASYNC_FRAMES`, 7 without): the chain from
+  three awaits deep, innermost first, ending at the detached starter, or at the top task
+  when it is resumed by its handle; a `when_all` child's through the runner to the
+  awaiting task; a `task_scope` child's up to its starter, kept through join's rethrow,
+  without the joining task; exactly sixteen kept whole, a longer chain cut and said so.
+  Without the option a throw caught where it was thrown has none; with it, that task and
+  its starter, each waiting task given by where it waits, and: a task resumed inside
+  another's run records its own chain and the other's after it ends; a task that awaited
+  one which parked is current again, and none is once all have stopped; a chain elided
+  into one frame (one allocation on an optimizing Clang) records each task at its await.
   linux-gcc, linux-clang and windows-clang (each frame read as the walk reads it, elided
   or not).
 - `throw_trace_image_test` (8 cases): actual image capture and slot accessor sources over

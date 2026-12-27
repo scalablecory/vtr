@@ -1,6 +1,6 @@
 # throw-trace
 
-Status: experimental (0.1.0). Decisions 0105, 0107 (items 1 to 3, 6 to 8 and 10), 0230 and
+Status: experimental (0.1.0). Decisions 0105, 0107 (items 1 to 8 and 10), 0230 and
 0257.
 
 Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
@@ -90,7 +90,10 @@ Footprint gate: `throw-trace_footprint`.
 - `include/vtr/throw_trace/attach.hpp`: `attach_awaited`'s declaration, between the two
   captures and awaited.cpp; not for applications.
 - `src/awaited.cpp`: `__wrap_vtr_coro_keep_exception`, the coroutine boundary's capture:
-  an archive member of its own, so only a program with coroutines and the capture has it.
+  an archive member of its own, so only a program with coroutines and the capture has it;
+  with `VTR_ASYNC_FRAMES`, also the walk from the running frame that the throw takes.
+- `src/current.cpp`: `vtr_panic_async_trace`, the running task's chain printed after a
+  panic's message (with `VTR_ASYNC_FRAMES` only; the capture links it).
 - `include/vtr/throw_trace/names.hpp`: `name_table`, the reader of an image's embedded
   name table, and `appended_at`, the footer of one appended to a file; its layout is
   `tools/image-builder/trace_names.py`'s.
@@ -158,8 +161,11 @@ since a log that fails must not replace the failure it reports. That `catch (...
   is per configured core, so a selected multicore profile reserves records for every
   configured core even before it starts them.
 - A coroutine's machine frames are the resume path, not who awaited it; the awaited part
-  says who did, but only once the exception leaves a coroutine's body: one caught in the
-  coroutine that threw it has none (the full tier, 0107 item 4, is not built).
+  says who did. With `VTR_ASYNC_FRAMES` (0107 items 4 and 5) it is taken at the throw from
+  the running task, each waiting task named by where it waits; without it (Windows, the
+  32-bit boards) only once the exception leaves a coroutine's body, so one caught in the
+  coroutine that threw it has none. Clang can fold two awaits of one task type in one
+  function into one call, whose line is none: that task is printed without a line.
 - **A child of `fork()` starts with the entries that other threads had taken.** Those
   threads are not in the child and never give them back: the child's own throws take
   others.
@@ -197,8 +203,8 @@ since a log that fails must not replace the failure it reports. That `catch (...
 
 ## Verification
 `tests/README.md` says what each test shows.
-- Hosted: `throw_trace_print_test` (20 cases), `throw_trace_test` (17 cases),
-  `throw_trace_awaited_test` (7 cases), `throw_trace_causes_test` (11 cases),
+- Hosted: `throw_trace_print_test` (22 cases), `throw_trace_test` (17 cases),
+  `throw_trace_awaited_test` (10 cases), `throw_trace_causes_test` (11 cases),
   `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
   `throw_trace_lines_test` (11 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).

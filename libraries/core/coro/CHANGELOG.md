@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: the full tier of the async frame chain (decision 0107 items 4 and 5), with the
+  build-wide option `VTR_ASYNC_FRAMES` (`cmake/vtr.cmake`): on for Linux and the 64-bit
+  images, off on Windows and the 32-bit boards, which may turn it on. Each core (each
+  thread on Linux) knows its running frame (`vtr_async_current`), which a frame enters
+  when it is resumed and leaves when it suspends: in the promise's `await_transform`,
+  which wraps every awaiter but a task's, and in a task's own await. A task's await
+  records in the awaited frame where its caller waits (`site`, from `vtr_async_await`, a
+  call of its own), which the walk gives for that caller. The header is two words larger
+  with it (16 to 32 bytes on 64-bit), and a frame grows by 16 to 80 bytes (`coro_cost`).
+  Off, coro and every image are byte for byte what they were.
+- Usage guide: `coro_cost`'s numbers are those with the option on, and the guide says so.
+- Known hazard (README): Clang can fold two awaits of one task type in one function into
+  one call, which then has no line.
 - Changed: assigning to a `task` stores the new one before it destroys the old, as
   `std::unique_ptr` does. What the old one's locals do as they go is the program's code:
   it may look at the variable, or assign to it, and found a task there that was half gone.

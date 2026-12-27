@@ -206,7 +206,9 @@ bool classed(const throw_trace::record& trace, const page_symbols& symbols) noex
 
 // Frames of a trace, all return addresses, or all `awaited`: the destroy functions of the
 // coroutines the exception left, each a function's start and looked up at the byte after it,
-// since the symbols take return addresses.
+// since the symbols take return addresses. With the full tier (VTR_ASYNC_FRAMES) a waiting
+// coroutine's is instead the byte before the return address of the call it waits in, so the
+// byte after it is that return address (write_name).
 struct frame_list {
   std::span<const std::uintptr_t> at;
   bool awaited;
@@ -283,17 +285,31 @@ template <bool Source>
     p.strong(fn);
   else
     p.text(fn);
+#if VTR_ASYNC_FRAMES
+  // With the full tier (decision 0107 item 5) a waiting coroutine's frame is the place in its
+  // function where it waits; the running one's, and one whose waiter recorded no place, is
+  // still its function's start, one byte before `pc`.
+  std::uintptr_t into = 1;
+  if (awaited) {
+    char other[line_room];
+    (void)names.symbols.function_at(pc, std::span<char>(other), into);
+  }
+  const bool waits = into != 1;
+#else
+  constexpr bool waits = false; // every awaited frame is a function's start
+#endif
   // The name is written: its room is free for the place.
   const std::string_view place = mine ? names.place(pc, level, room) : std::string_view();
   if (!place.empty()) {
-    p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
+    p.raw(waits ? ", waiting at " : awaited ? ", which begins at " : " at ");
     p.strong(place);
   } else if (!awaited && !p.markup && !fn.empty()) {
     p.raw("+");
     p.number(offset, 16);
   }
   if constexpr (Source) {
-    const std::string_view line = mine && !awaited ? names.line(pc, level) : std::string_view();
+    const std::string_view line =
+        mine && (!awaited || waits) ? names.line(pc, level) : std::string_view();
     if (!line.empty()) {
       p.raw(p.markup ? "<code>" : "\n       ");
       p.text(line);

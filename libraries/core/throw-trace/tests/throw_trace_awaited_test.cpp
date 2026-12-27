@@ -1,13 +1,18 @@
 // throw-trace's awaited part: the coroutines an exception left, walked from the innermost
-// one's async frame (vtr/coro/async_frame.hpp) when it first crossed a coroutine boundary.
+// one's async frame (vtr/coro/async_frame.hpp) when it first crossed a coroutine boundary, or,
+// with the full tier (VTR_ASYNC_FRAMES), from the running one at the throw, each awaiting one
+// named by where it waits.
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/testing/testing.hpp>
@@ -19,34 +24,53 @@ namespace trace = vtr::throw_trace;
 namespace {
 
 // Writes the function naming the awaiting coroutine's frame (what the walk reads there)
-// to `out`, without suspending it.
+// to `out`, and, with the full tier, where the coroutine awaiting it waits (its header's site,
+// what the walk gives for that one) to `out_site`, without suspending it.
 struct own_frame {
   std::uintptr_t* out;
+  std::uintptr_t* out_site = nullptr;
   bool await_ready() noexcept { return false; }
   bool await_suspend(std::coroutine_handle<> self) noexcept {
     *out = vtr::frame_function(self.address());
+#if VTR_ASYNC_FRAMES
+    if (out_site != nullptr)
+      *out_site =
+          std::coroutine_handle<vtr::async_frame>::from_address(self.address()).promise().site;
+#endif
     return false;
   }
   void await_resume() noexcept {}
 };
 
 // What a test's coroutines saw: each one's frame function, and the record its catch found.
+// With the full tier, `site[n]` is where level n - 1 waits for level n.
 struct seen {
   std::uintptr_t level[4]{};
+  std::uintptr_t site[4]{};
   trace::record found{};
   bool caught = false;
 };
 
+// What the walk records for level `n` of a chain whose level n + 1 it came from: the place it
+// waits in with the full tier (an address inside its call), else its frame's function.
+std::uintptr_t awaiting(const seen& s, int n) {
+#if VTR_ASYNC_FRAMES
+  return s.site[n + 1] - 1;
+#else
+  return s.level[n];
+#endif
+}
+
 vtr::task<void> level3(seen* s) {
-  co_await own_frame{&s->level[3]};
+  co_await own_frame{&s->level[3], &s->site[3]};
   throw std::runtime_error("three awaits deep");
 }
 vtr::task<void> level2(seen* s) {
-  co_await own_frame{&s->level[2]};
+  co_await own_frame{&s->level[2], &s->site[2]};
   co_await level3(s);
 }
 vtr::task<void> level1(seen* s) {
-  co_await own_frame{&s->level[1]};
+  co_await own_frame{&s->level[1], &s->site[1]};
   co_await level2(s);
 }
 vtr::task<void> catches_three_deep(seen* s) {
@@ -83,7 +107,7 @@ struct still_clock {
 };
 
 vtr::task<void> scope_grandchild(seen* s) {
-  co_await own_frame{&s->level[2]};
+  co_await own_frame{&s->level[2], &s->site[2]};
   throw std::runtime_error("under a task_scope child");
 }
 vtr::task<void> scope_child(seen* s) {
@@ -104,6 +128,7 @@ vtr::task<void> catches_from_scope(vtr::exec::executor& ex, seen* s) {
 }
 
 vtr::task<void> catches_where_thrown(seen* s) {
+  co_await own_frame{&s->level[0]};
   try {
     throw std::runtime_error("caught in its coroutine");
   } catch (const std::runtime_error& e) {
@@ -113,6 +138,76 @@ vtr::task<void> catches_where_thrown(seen* s) {
   }
   co_return;
 }
+
+#if VTR_ASYNC_FRAMES
+void (*volatile throw_here)(const char*) = [](const char* what) { throw std::runtime_error(what); };
+void keep(const std::runtime_error& e, trace::record& out) {
+  if (const auto r = trace::find(e))
+    out = *r;
+}
+
+std::coroutine_handle<> parked; // the task that `park` left, for `wakes` to resume
+struct park {
+  bool await_ready() noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> task) noexcept { parked = task; }
+  void await_resume() noexcept {}
+};
+// Resumed by `wakes` inside its own run, as an event's set can: it throws and catches there.
+vtr::task<void> woken(seen* s) {
+  co_await park{};
+  co_await own_frame{&s->level[1]};
+  try {
+    throw_here("in the woken task");
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
+// Resumes the parked task, which runs to its end in that call, then throws and catches.
+vtr::task<void> wakes(seen* s, trace::record* out_after) {
+  co_await own_frame{&s->level[0]};
+  std::exchange(parked, nullptr).resume();
+  try {
+    throw_here("in the task that woke it");
+  } catch (const std::runtime_error& e) {
+    keep(e, *out_after);
+  }
+}
+
+// Awaits a task that parks: when that one, resumed from outside every task, ends, this one
+// goes on and throws.
+vtr::task<void> parks() { co_await park{}; }
+vtr::task<void> goes_on(seen* s) {
+  co_await std::suspend_never{}; // an await that does not suspend
+  co_await own_frame{&s->level[0]};
+  co_await parks();
+  try {
+    throw_here("after a task that parked");
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
+
+using vtr::testing::counting_frames;
+vtr::task<void> elided_leaf(std::allocator_arg_t, counting_frames&, seen* s) {
+  co_await own_frame{&s->level[2], &s->site[2]};
+  throw_here("in an elided frame");
+}
+vtr::task<void> elided_middle(std::allocator_arg_t, counting_frames& frames, seen* s) {
+  co_await own_frame{&s->level[1], &s->site[1]};
+  co_await elided_leaf(std::allocator_arg, frames, s);
+}
+vtr::task<void> elided_top(std::allocator_arg_t, counting_frames& frames, seen* s) {
+  co_await own_frame{&s->level[0]};
+  try {
+    co_await elided_middle(std::allocator_arg, frames, s);
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
+#endif
 
 // A chain of `depth` coroutines over a leaf that throws.
 vtr::task<void> recurse(int depth) {
@@ -141,10 +236,15 @@ TEST_CASE("throw-trace: a throw three awaits deep records each awaiting coroutin
   CHECK_EQ(s.found.awaited, 5u);
   CHECK(!s.found.awaited_truncated);
   CHECK_EQ(s.found.awaiters[0], s.level[3]);
-  CHECK_EQ(s.found.awaiters[1], s.level[2]);
-  CHECK_EQ(s.found.awaiters[2], s.level[1]);
-  CHECK_EQ(s.found.awaiters[3], s.level[0]);
+  CHECK_EQ(s.found.awaiters[1], awaiting(s, 2));
+  CHECK_EQ(s.found.awaiters[2], awaiting(s, 1));
+  CHECK_EQ(s.found.awaiters[3], awaiting(s, 0));
   CHECK(s.level[3] != s.level[2] && s.level[2] != s.level[1]);
+#if VTR_ASYNC_FRAMES
+  // Three places, none of them a frame's function.
+  CHECK(s.site[3] != 0 && s.site[3] != s.site[2] && s.site[2] != s.site[1]);
+  CHECK(awaiting(s, 2) != s.level[2]);
+#endif
   // The machine part is kept too.
   CHECK(s.found.count > 0);
 }
@@ -160,7 +260,7 @@ TEST_CASE("throw-trace: a chain from a task resumed by its handle ends at that t
   CHECK_EQ(s.found.awaited, 4u);
   CHECK(!s.found.awaited_truncated);
   CHECK_EQ(s.found.awaiters[0], s.level[3]);
-  CHECK_EQ(s.found.awaiters[3], s.level[0]);
+  CHECK_EQ(s.found.awaiters[3], awaiting(s, 0));
 }
 
 TEST_CASE("throw-trace: a throw out of a when_all child records the child, then the "
@@ -186,12 +286,69 @@ TEST_CASE("throw-trace: a throw under a task_scope child records the child's cha
   CHECK_EQ(s.found.awaited, 3u);
   CHECK(!s.found.awaited_truncated);
   CHECK_EQ(s.found.awaiters[0], s.level[2]);
-  CHECK_EQ(s.found.awaiters[1], s.level[1]);
+  CHECK_EQ(s.found.awaiters[1], awaiting(s, 1));
   CHECK(s.found.awaiters[2] != s.level[0]);
   CHECK(s.level[2] != s.level[1]);
   CHECK(s.found.count > 0);
 }
 
+#if VTR_ASYNC_FRAMES
+TEST_CASE("throw-trace: an exception caught in the coroutine that threw it records that "
+          "coroutine and its starter") {
+  seen s;
+  vtr::start_detached(catches_where_thrown(&s));
+  REQUIRE(s.caught);
+  CHECK(s.found.count > 0);
+  // The throw walks from the running coroutine: it, then the detached starter.
+  CHECK_EQ(s.found.awaited, 2u);
+  CHECK_EQ(s.found.awaiters[0], s.level[0]);
+}
+
+TEST_CASE("throw-trace: a task resumed inside another's run records its own chain, and the "
+          "other's after it ends") {
+  seen s;
+  trace::record after{};
+  vtr::start_detached(woken(&s));
+  REQUIRE(parked);
+  vtr::start_detached(wakes(&s, &after));
+  REQUIRE(s.caught);
+  // Each: the task that threw, then its detached starter.
+  CHECK_EQ(s.found.awaited, 2u);
+  CHECK_EQ(s.found.awaiters[0], s.level[1]);
+  CHECK_EQ(after.awaited, 2u);
+  CHECK_EQ(after.awaiters[0], s.level[0]);
+  CHECK(s.level[0] != s.level[1]);
+  CHECK(vtr::detail::current_frame() == nullptr);
+}
+
+TEST_CASE("throw-trace: a task that awaited one which parked is current again when it goes on, "
+          "and none is once all have stopped") {
+  seen s;
+  vtr::start_detached(goes_on(&s));
+  REQUIRE(parked);
+  CHECK(vtr::detail::current_frame() == nullptr);
+  std::exchange(parked, nullptr).resume();
+  REQUIRE(s.caught);
+  CHECK_EQ(s.found.awaited, 2u);
+  CHECK_EQ(s.found.awaiters[0], s.level[0]);
+  CHECK(vtr::detail::current_frame() == nullptr);
+}
+
+TEST_CASE("throw-trace: a chain whose frames are elided into their callers records each task "
+          "at its await") {
+  counting_frames frames;
+  seen s;
+  vtr::start_detached(elided_top(std::allocator_arg, frames, &s));
+  REQUIRE(s.caught);
+  // An optimizing Clang places the middle and the leaf in the top's frame.
+  CHECK_EQ(frames.allocations, vtr::testing::elides_awaited_frames ? 1u : 3u);
+  CHECK_EQ(s.found.awaited, 4u);
+  CHECK_EQ(s.found.awaiters[0], s.level[2]);
+  CHECK_EQ(s.found.awaiters[1], awaiting(s, 1));
+  CHECK_EQ(s.found.awaiters[2], awaiting(s, 0));
+  CHECK(s.site[2] != 0 && s.site[2] != s.site[1]);
+}
+#else
 TEST_CASE("throw-trace: an exception caught in the coroutine that threw it has no awaited "
           "frames") {
   seen s;
@@ -200,6 +357,7 @@ TEST_CASE("throw-trace: an exception caught in the coroutine that threw it has n
   CHECK(s.found.count > 0);
   CHECK_EQ(s.found.awaited, 0u);
 }
+#endif
 
 TEST_CASE("throw-trace: a chain longer than max_frames keeps the innermost coroutines and "
           "says it went on") {
@@ -208,8 +366,8 @@ TEST_CASE("throw-trace: a chain longer than max_frames keeps the innermost corou
   REQUIRE(s.caught);
   CHECK_EQ(s.found.awaited, trace::max_frames);
   CHECK(s.found.awaited_truncated);
-  // Every kept frame but the last is recurse's (the same function at each depth).
-  CHECK_EQ(s.found.awaiters[0], s.found.awaiters[trace::max_frames - 1]);
+  // Every kept frame is recurse's (the same function, and the same await, at each depth).
+  CHECK_EQ(s.found.awaiters[1], s.found.awaiters[trace::max_frames - 1]);
 }
 
 TEST_CASE("throw-trace: a chain of exactly max_frames coroutines is kept whole") {

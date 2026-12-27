@@ -24,6 +24,13 @@ extern "C" [[noreturn]] void vtr_panic_handler(const char* message, const char* 
                                                unsigned line) noexcept;
 #endif
 
+#if VTR_ASYNC_FRAMES && !defined(_WIN32)
+// Prints the coroutine running on this core and those that wait for it (decision 0107 item 4):
+// throw-trace's, in a program linked with its capture; called by a hosted panic and by an image
+// platform's panic handler.
+extern "C" [[gnu::weak]] void vtr_panic_async_trace() noexcept;
+#endif
+
 namespace vtr {
 
 #ifdef _WIN32
@@ -56,6 +63,10 @@ panic(const char* message, std::source_location loc = std::source_location::curr
 #if __STDC_HOSTED__
   std::fprintf(stderr, "vtr panic: %s (%s:%u)\n", message, loc.file_name(),
                static_cast<unsigned>(loc.line()));
+#if VTR_ASYNC_FRAMES && !defined(_WIN32)
+  if (vtr_panic_async_trace != nullptr)
+    vtr_panic_async_trace();
+#endif
   std::fflush(stderr);
   std::abort();
 #else

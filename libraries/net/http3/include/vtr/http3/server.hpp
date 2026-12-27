@@ -207,8 +207,14 @@ struct request_run {
     request_run get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }
+#if VTR_ASYNC_FRAMES
+    // The frame enters at its start and leaves at its end (async_frame.hpp).
+    async_start initial_suspend() noexcept { return {*this}; }
+    async_stop final_suspend() noexcept { return {*this}; }
+#else
     std::suspend_always initial_suspend() noexcept { return {}; }
     std::suspend_always final_suspend() noexcept { return {}; }
+#endif
     void return_void() noexcept {}
     [[noreturn]] void unhandled_exception() noexcept {
       vtr::panic("http3: an exception escaped a request's handler task");
