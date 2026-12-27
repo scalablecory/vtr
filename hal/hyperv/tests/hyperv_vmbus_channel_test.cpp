@@ -644,4 +644,10 @@ TEST_CASE("a signal that was refused for a packet sent is owed until one gets th
   CHECK(f.channel.signal_again());
   CHECK(f.channel.signal_again()); // nothing is owed, and nobody is signaled
   CHECK_EQ(f.peer().signals, before + 1);
+  // One that is owed when the channel is closed is not the next one's.
+  f.host.refuse_signals = 1;
+  CHECK(open_channel::outcome([&] { (void)f.channel.try_send({}); }) != ok);
+  CHECK_EQ(f.close(f.channel), ok);
+  CHECK_EQ(f.open(f.channel, f.offered()), ok);
+  CHECK(!f.channel.owes_signal());
 }

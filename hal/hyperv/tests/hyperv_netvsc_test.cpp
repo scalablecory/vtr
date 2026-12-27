@@ -563,13 +563,47 @@ TEST_CASE("a host that does not let go keeps the frames, and the device is lost"
   f.port.hold_sends = true;
   CHECK_EQ(f.send(300), std::string("sent"));
   f.host.mute.insert(hyperv::channel_message_type::gpadl_teardown);
+  const auto before = f.ex.now();
   CHECK_EQ(f.stop(), said(error::host_timeout));
+  CHECK((f.ex.now() - before).ns < time::seconds(15).ns); // it is waited for once, for ten
   CHECK_EQ(f.buffers_free(), f.buffers - 1);
   CHECK_EQ(f.start(), said(error::channel_in_use));
   CHECK_EQ(f.stop(), ok); // nothing to do
   f.lost = 1;
   f.nic.reset();
   CHECK_EQ(f.buffers_free(), f.buffers - 1); // dropped, not released
+}
+
+TEST_CASE("a device whose host lets go too late stops with everything, on the same bus") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  CHECK_EQ(f.send(300), std::string("sent"));
+  f.host.late[hyperv::channel_message_type::gpadl_teardown] = time::seconds(30);
+  CHECK_EQ(f.stop(), said(error::host_timeout));
+  CHECK_EQ(f.buffers_free(), f.buffers - 1);
+  f.host.late.clear();
+  f.pass(time::seconds(60));
+  CHECK_EQ(f.stop(), ok);
+  CHECK_EQ(f.buffers_free(), f.buffers);
+  f.port.hold_sends = false;
+  CHECK_EQ(f.start(), ok);
+}
+
+TEST_CASE("a stop that is canceled does not wait for the frames on their way out") {
+  netvsc_fixture<> f;
+  REQUIRE(f.start() == ok);
+  f.port.hold_sends = true;
+  CHECK_EQ(f.send(300), std::string("sent"));
+  io::cancel_source source;
+  f.loop.after(time::milliseconds(100), [&] { source.request_cancel(); });
+  const auto stopping = [](hyperv::netvsc& nic, io::cancel_token token) -> task<void> {
+    (void)co_await nic.stop(token);
+  };
+  const auto before = f.ex.now();
+  f.run_all(stopping(*f.nic, source.token()));
+  CHECK((f.ex.now() - before).ns < time::milliseconds(200).ns);
+  f.pass(time::seconds(1));
 }
 
 TEST_CASE("a device destroyed while it runs closes behind itself and releases nothing early") {

@@ -91,7 +91,6 @@ void kept_adapter::ended(const vtr::failure& why) noexcept {
   silent_ = why.is(error::host_timeout);
   why_ = why.what();
   if (silent_) {
-    vm_->heard(false);
     why_ = describe(guest_error::adapter_silent);
     if (nic_.idle()) // it did not even open, and stop() knows nothing of the rings
       pages_gone_ += 2 * options_.ring_pages;
@@ -111,10 +110,8 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
     const time::instant began = loop.now();
     try {
       auto offer = vm_->bus().find_offer(network_class, next);
-      if (!offer) {
-        next = 0;
-        offer = co_await vm_->bus().wait_offer(network_class, next, time::instant::max(), stop);
-      }
+      if (!offer)
+        offer = co_await vm_->bus().wait_offer(network_class, 0, time::instant::max(), stop);
       if (offer)
         co_await serve(*offer, stop);
     } catch (const vtr::failure& why) {
@@ -155,11 +152,12 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
 
 task<void> kept_adapter::stop() { return finish_stop(nic_.stop()); }
 task<void> kept_adapter::finish_stop(task<netvsc_memory> stopping) {
-  const bool there = !nic_.idle(), was_lost = nic_.lost();
+  const bool there = !nic_.idle();
   const netvsc_memory back = co_await std::move(stopping);
   if (there && nic_.idle()) {
-    if (!was_lost) // which has everything back
-      count_gone(back);
+    // Too much for one that was lost, which stops only once the bus has everything back; and then
+    // withheld_pages() does not look at it.
+    count_gone(back);
     lost_ = false;
   }
 }

@@ -119,7 +119,8 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 
 The mutations that the hosted tests kill are in `mutations.json` here, with
 `vmbus_mutations.json`, `netvsc_mutations.json`, `storvsc_mutations.json` and
-`time_sync_mutations.json` for the parts of those names (`tools/mutate.py --spec`).
+`time_sync_mutations.json` for the parts of those names, and `guest_mutations.json` for a
+program's machine, `kept_adapter` and the shutdown service (`tools/mutate.py --spec`).
 
 The time service, on `time_sync_model.hpp`, which speaks either version of a reading and
 checks that each answer is one:

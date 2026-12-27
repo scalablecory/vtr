@@ -370,6 +370,17 @@ Hyper-V image, at +0 bytes each.
   - **A machine can run again after any end.** What the last run could not finish, a leave
     that the host answers late or a stop without memory, is finished first. If the host
     has still not answered, the program does not begin, and `run` says so.
+  - **What got lost on the way is made up for.** A contact or an unload that the host did
+    not answer is said again by the next leave, and an answer that comes late counts. A
+    signal that the hypervisor refused is owed, and given again: a host that is not
+    signaled may sleep on what lies in its ring.
+  - **Memory comes back with its rings.** The host may write to memory that a packet
+    named until it has let go of the packet's channel, and it says that by tearing the
+    rings down. So such memory waits with the rings, on the bus (`vmbus::hold`), also when
+    its device is long gone. Before, it was lost for good.
+  - **The machine is made first and destroyed last.** One that goes before its
+    `kept_adapter` panics and says so. For the other devices it is a rule of the headers:
+    a count in each would be paid by programs that have no `hv::guest`.
 - **7. A device takes its memory from its machine.** `controller.start(vm.first(...))` has
   the offer and the machine in one argument, a `device_place`, as `nvme::drive` takes a
   place. Rings are 16 pages each and the processor is the bus's, unless `storvsc_options`
@@ -466,6 +477,9 @@ Hyper-V image, at +0 bytes each.
 
 ## Consequences
 
+- An adapter that Hyper-V takes away and never lets go of holds 423 of its 464 pages until
+  the machine has left the bus. Whether a real host does that is to be seen there (phase
+  12m).
 - A program on Hyper-V no longer sees the bus. Who wants to see it has `vm.bus()`.
 - `virtio_image.cpp` and `hyperv_machine.cpp` keep the signatures that the demos of
   `platforms/x86_64-uefi` call. The stick needs three lines of that directory changed, in

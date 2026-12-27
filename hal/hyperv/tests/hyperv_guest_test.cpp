@@ -254,6 +254,9 @@ TEST_CASE("guest: a host that misses the first contact, or an unload, is met aga
     CHECK(pc.took() < 11.5);
     REQUIRE(vm.trouble() != nullptr); // it has not been left either
     CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::memory_kept));
+    const double before = pc.took(); // it was silent, so it is asked for a second
+    CHECK_EQ(caught([&] { (void)vm.run(answer(1)); }).text, said(hv::guest_error::memory_kept));
+    CHECK(pc.took() < before + 2.5);
   }
   {
     pc pc;
@@ -270,7 +273,8 @@ TEST_CASE("guest: a host that misses the first contact, or an unload, is met aga
     pc.host.post_failure = 5;
     sim::machine vm(pc.host);
     CHECK_EQ(vm.run(answer(1)), 1);
-    CHECK(vm.trouble() != nullptr);
+    REQUIRE(vm.trouble() != nullptr);
+    CHECK(vm.trouble() != said(hv::guest_error::memory_kept)); // the hypervisor's own reason
     CHECK_EQ(caught([&] { (void)vm.run(answer(2)); }).text, said(hv::guest_error::memory_kept));
     pc.host.failing.clear();
     CHECK_EQ(vm.run(answer(3)), 3);
@@ -355,6 +359,35 @@ TEST_CASE("guest: a silence of an hour ago does not hurry the leave") {
   }
 }
 
+TEST_CASE("guest: a silence of the run before does not hurry the leave") {
+  pc pc;
+  pc.time.silent = true;
+  sim::machine vm(pc.host);
+  CHECK_EQ(vm.run(ask_and_wait(vm, seconds(0))), 7);
+  CHECK(vm.trouble() == nullptr);
+  pc.host.late[channel_message_type::unload] = seconds(3);
+  CHECK_EQ(vm.run(answer(1)), 1);
+  CHECK(vm.trouble() == nullptr);
+}
+
+TEST_CASE("guest: a device whose own work fails at the end is told, not thrown") {
+  struct failing {
+    vtr::exec::executor* loop;
+    bool poll() noexcept { return false; }
+    vtr::task<void> keep(vtr::io::cancel_token stop) {
+      (void)co_await loop->sleep_for(seconds(1000), stop);
+      throw std::runtime_error("no failure of ours");
+    }
+  };
+  pc pc;
+  sim::machine vm(pc.host);
+  failing device{&vm.loop()};
+  CHECK_EQ(vm.run(answer(7), device), 7);
+  REQUIRE(vm.trouble() != nullptr);
+  CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::device_failed));
+  CHECK(!vm.bus().connected());
+}
+
 TEST_CASE("guest: after a wait in vain the reason comes a second later") {
   pc pc;
   pc.controller.mute = {7};
@@ -415,6 +448,25 @@ TEST_CASE("guest: a silent bus, clock and device each have their name") {
   }
 }
 
+TEST_CASE("guest: a disk that answers nothing is given up after the time that was asked for") {
+  double took[2];
+  for (const int limit : {1, 10}) {
+    pc pc;
+    pc.controller.hold = true;
+    sim::machine vm(pc.host);
+    hv::storvsc controller(vm);
+    const auto open = [](hv::guest& at, hv::storvsc& it, int seconds_each) -> vtr::task<void> {
+      co_await start(at, it, {.request_timeout = seconds(seconds_each)});
+      hv::storvsc_disk disk(it, {.lun = 0});
+      co_await disk.open(at);
+    };
+    CHECK_EQ(caught([&] { vm.run(open(vm, controller, limit), controller); }).text,
+             said(hv::guest_error::disk_silent));
+    took[limit == 10] = pc.took();
+  }
+  CHECK(took[1] >= took[0] + 9);
+}
+
 TEST_CASE("guest: what the host does not offer") {
   sim::hypervisor hypervisor;
   sim::virtual_loop clock;
@@ -456,7 +508,14 @@ TEST_CASE("guest: rings of another size") {
   pc pc;
   sim::machine vm(pc.host);
   hv::storvsc controller(vm);
-  vm.run(start(vm, controller, {.ring_pages = 4}), controller);
+  std::uint32_t out_pages = 0;
+  const auto look = [](hv::guest& at, hv::storvsc& it, sim::vmbus_host& host,
+                       sim::host_device& device, std::uint32_t& out) -> vtr::task<void> {
+    co_await start(at, it, {.ring_pages = 4});
+    out = host.channel_of(device)->in_page; // the other ring begins after it
+  };
+  vm.run(look(vm, controller, pc.host, pc.controller.device, out_pages), controller);
+  CHECK_EQ(out_pages, 4u);
   CHECK(hv::storvsc_options{.ring_pages = 2}.valid());
   CHECK(!hv::storvsc_options{.ring_pages = 1}.valid());
   CHECK(!hv::storvsc_options{.request_timeout = {}}.valid());

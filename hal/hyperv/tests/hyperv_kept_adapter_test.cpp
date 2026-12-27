@@ -185,6 +185,79 @@ TEST_CASE("kept_adapter: a host that says nothing any more is started anew, by i
   CHECK(on.card.adapters() >= 2);
 }
 
+TEST_CASE("kept_adapter: a silence that is over, or long ago, does not hurry the leave") {
+  for (const bool kept : {true, false}) {
+    net on;
+    on.host.add(on.first.device);
+    on.host.late[channel_message_type::unload] = seconds(3);
+    on.at(4, [&] {
+      on.first.mute_rndis = {8};
+      if (kept) // the card is lost then, else it works again
+        on.host.mute = {channel_message_type::gpadl_teardown};
+    });
+    on.at(30, [&] { on.first.mute_rndis.clear(); });
+    on.vm.run(wait(on, seconds(200)), on.card);
+    CHECK(on.vm.trouble() == nullptr);
+    CHECK(on.now() >= 203);
+  }
+}
+
+TEST_CASE("kept_adapter: a host that is silent about one that it took away is not waited for") {
+  for (const bool just_now : {true, false}) {
+    net on;
+    on.host.answers_rescinded = false;
+    on.host.late[channel_message_type::unload] = seconds(3);
+    on.host.add(on.first.device);
+    double given_up = 0;
+    on.at(4, [&] { on.host.rescind(on.first.device); });
+    const auto until_given_up = [](net& at, double& out, bool now) -> vtr::task<void> {
+      while (at.card.withheld_pages() == 0 || at.now() < 5)
+        (void)co_await at.vm.loop().sleep_for(milliseconds(250));
+      out = at.now();
+      (void)co_await at.vm.loop().sleep_for(seconds(now ? 1 : 100));
+    };
+    on.vm.run(until_given_up(on, given_up, just_now), on.card);
+    CHECK(given_up > 5);
+    CHECK((on.vm.trouble() != nullptr) == just_now);
+  }
+}
+
+TEST_CASE("kept_adapter: after an adapter that worked the next is tried soon again") {
+  net on;
+  const auto usual = std::exchange(on.first.versions, {});
+  on.first.refused_status = 2;
+  on.host.add(on.first.device);
+  on.at(20, [&] {
+    on.first.versions = usual;
+    on.first.refused_status = {};
+  });
+  on.at(150, [&] {
+    on.host.rescind(on.first.device);
+    on.host.add(on.second.device);
+  });
+  history seen;
+  on.vm.run(watch(on, seen, seconds(250)), on.card);
+  REQUIRE(seen.size() == 3);
+  CHECK(seen[0].when >= 31); // the tries were 1, 2, 4, 8 and 16 s apart
+  CHECK_EQ(seen[2].what, std::string("4"));
+  CHECK(seen[2].when < 153);
+}
+
+TEST_CASE("kept_adapter: a receive that was canceled before takes no frame") {
+  net on;
+  on.host.add(on.first.device);
+  on.at(1, [&] { on.first.arrive(sim::frame_bytes(99)); });
+  const auto twice = [](net& at) -> vtr::task<std::size_t> {
+    (void)co_await at.vm.loop().sleep_for(seconds(2));
+    vtr::io::cancel_source stop;
+    stop.request_cancel();
+    CHECK((co_await receive(at, 1, 2048, stop.token())).empty());
+    const auto sizes = co_await receive(at, 1);
+    co_return sizes.at(0);
+  };
+  CHECK_EQ(on.vm.run(twice(on), on.card), std::size_t{99});
+}
+
 TEST_CASE("kept_adapter: an adapter that does not start is tried after 1, 2, 4 s and so on") {
   net on;
   on.first.versions = {}; // the host speaks no version that we know
@@ -324,8 +397,15 @@ TEST_CASE("kept_adapter: each adapter gets memory, also when the host keeps that
   CHECK_EQ(on.vm.bus().withheld_pages(), std::size_t{0});
   CHECK_EQ(on.vm.pages_out(), 0);
   CHECK_EQ(on.card.withheld_pages(), std::size_t{0});
-  // And the next run counts its own.
-  on.at(5, swap);
+  // And the next run counts its own, and none of one that came back.
+  on.at(5, [&] {
+    on.host.answers_rescinded = true;
+    swap();
+  });
+  on.at(50, [&] {
+    on.host.answers_rescinded = false;
+    swap();
+  });
   on.at(100, [&] { of_card = on.card.withheld_pages(); });
   on.vm.run(wait(on, seconds(101)), on.card);
   CHECK_EQ(of_card, set);

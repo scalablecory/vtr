@@ -62,7 +62,6 @@ task<void> guest::join(ending& end) {
       heard(false);
       raise<io_failure>(guest_error::memory_kept);
     }
-    behind_ = false;
   }
   // What the last run() could not stop, for lack of memory or of an answer.
   for (const detail::guest_device& each : end.devices)

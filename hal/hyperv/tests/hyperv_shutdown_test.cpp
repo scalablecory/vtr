@@ -160,6 +160,26 @@ TEST_CASE("shutdown message: what makes no sense gets no answer") {
   CHECK(ask(longer, agreed).heard == shutdown_heard::malformed);
 }
 
+TEST_CASE("shutdown message: lengths and counts that cannot be are not believed") {
+  bool agreed = true;
+  bytes brief = shutdown_service::message(4, bytes(24)); // its length leaves its header out
+  vtr::store_le32(&brief[4], 19);
+  const answered got = ask(brief, agreed);
+  CHECK(got.heard == shutdown_heard::malformed);
+  CHECK(got.message == brief);
+
+  bytes body(16); // room for two versions: one framework, and more kinds than are there
+  vtr::store_le16(&body[0], 1);
+  vtr::store_le32(&body[8], 3);
+  vtr::store_le32(&body[12], 0x10003);
+  constexpr std::uint16_t counts[] = {1, 2, 0xffff};
+  for (const std::uint16_t kinds : counts) {
+    vtr::store_le16(&body[2], kinds);
+    CHECK(ask(shutdown_service::message(0, body), agreed).heard ==
+          (kinds == 1 ? shutdown_heard::versions : shutdown_heard::malformed));
+  }
+}
+
 TEST_CASE("shutdown message: another kind is declined") {
   bool agreed = true;
   const answered got = ask(shutdown_service::message(4, bytes(24)), agreed);
@@ -232,6 +252,31 @@ TEST_CASE("shutdown: a service that does not work is met again and again, not fa
   CHECK(!old.vm.run(go_within(old.vm, seconds(300))).has_value());
   CHECK(old.power.opened >= 6);
   CHECK(old.power.opened <= 12);
+}
+
+TEST_CASE("shutdown: a service that writes nonsense into its ring is met again") {
+  pc pc;
+  pc.at(2, [&] {
+    sim::host_channel& channel = *pc.host.channel_of(pc.power.device);
+    pc.host.set_index(channel, true, 0, 0xfffffff0);
+    pc.host.interrupt(channel);
+  });
+  pc.at(10, [&] { pc.power.ask(); });
+  CHECK(pc.vm.run(go_within(pc.vm, seconds(60))) == power_wish::off);
+  CHECK_EQ(pc.power.opened, 2);
+}
+
+TEST_CASE("shutdown: after a service that worked the next is met soon") {
+  pc pc;
+  pc.power.device.refuse_open = true;
+  pc.at(20, [&] { pc.power.device.refuse_open = false; }); // the pauses are 32 s long by then
+  pc.at(150, [&] {
+    pc.host.rescind(pc.power.device);
+    pc.host.add(pc.power.device);
+    pc.power.ask();
+  });
+  CHECK(pc.vm.run(go_within(pc.vm, seconds(300))) == power_wish::off);
+  CHECK(pc.now() < 152);
 }
 
 TEST_CASE("shutdown: a wish that the host has our yes to is never lost") {
