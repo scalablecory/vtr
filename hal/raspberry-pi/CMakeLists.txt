@@ -30,6 +30,9 @@ if(TARGET raspberry_pi_network_socket_test) # its pages are its own: refused_fra
   target_compile_definitions(raspberry_pi_network_socket_test
     PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0 VTR_BARRIER_TRACE)
 endif()
+vtr_test(NAME raspberry_pi_parcels_test SOURCES tests/raspberry_pi_parcels_test.cpp
+  examples/parcel_bench.hpp examples/parcel_counter.hpp
+  DEPS raspberry-pi executor pools simulation)
 vtr_benchmark(NAME raspberry_pi_bench SOURCES benchmarks/raspberry_pi_bench.cpp
   DEPS raspberry-pi executor simulation)
 vtr_example(NAME raspberry_pi_first SOURCES examples/raspberry_pi_first.cpp examples/desk.hpp
@@ -39,6 +42,10 @@ vtr_example(NAME raspberry_pi_library SOURCES examples/raspberry_pi_library.cpp
   examples/library_desk.hpp examples/library_bench.hpp
   DEPS raspberry-pi arena executor http net-config net-config-testing netstack pools simulation
   OUTPUT examples/raspberry_pi_library.out)
+# parcel_counter.hpp is booted by kernel_parcel_counter_qemu (platforms/aarch64-kernel).
+vtr_example(NAME parcel_counter SOURCES examples/parcel_counter.cpp examples/parcel_counter.hpp
+  examples/parcel_bench.hpp
+  DEPS raspberry-pi executor pools simulation OUTPUT examples/parcel_counter.out)
 # Booted by kernel_guides_desk_qemu and kernel_guides_library_qemu (platforms/aarch64-kernel).
 vtr_example(NAME raspberry_pi_desk SOURCES examples/raspberry_pi_desk.cpp examples/desk.hpp
   DEPS raspberry-pi executor pools aarch64 BOARD aarch64)

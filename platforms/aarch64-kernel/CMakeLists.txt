@@ -425,6 +425,17 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --sd-pattern 4 --device usb-hub,port=1 --device usb-kbd,port=1.3
     --monitor --input "\\x01c${guides_bye}\\x01c" --input-after "the card: QEMU"
     EXPECT "the card: QEMU!, 4 MB" "typed: bye" "guides desk demo ok")
+  # The same guide's whole device: a parcel counter that is used by its scanner and its screen.
+  vtr_kernel_image(NAME parcel_counter_pi
+    SOURCES ${hal_guides}/raspberry-pi/examples/parcel_counter_pi.cpp
+    DEPS aarch64-kernel raspberry-pi)
+  if(VTR_BUILD_TESTS)
+    add_test(NAME kernel_parcel_counter_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/parcel_counter_test.py
+      $<TARGET_FILE_DIR:parcel_counter_pi>/parcel_counter_pi.img --dtb ${VTR_DTB_raspi3b})
+    set_tests_properties(kernel_parcel_counter_qemu PROPERTIES
+      LABELS "qemu;build-target:parcel_counter_pi;build-target:raspi3b_dtb" TIMEOUT 60)
+  endif()
   # The same guide's network: an address from QEMU's DHCP server, and two web requests to a server
   # that answers one each (tests/library_server.py), over a USB network adapter (CDC-ECM, the only
   # one that QEMU has) beside the keyboard whose keys they come from.

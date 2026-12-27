@@ -73,6 +73,7 @@ struct bench_of {
 
   // Runs `work` once both are met and have settled, and closes.
   void run(task<void> work) {
+    world.after(seconds(900), [] { vtr::panic("a wait of this test never ended"); });
     exec::run(time, whole(std::move(work)), world, port);
     CHECK_EQ(part.count(), 0u);
     CHECK_EQ(buffers.available(), 8u);
@@ -375,10 +376,11 @@ TEST_CASE("usb any_scanner: a line that is too long is dropped to its Enter, and
     got = co_await on.line();
     CHECK_EQ(got, "45");
     CHECK_EQ(on.part.stats().too_long, 2u);
-    std::array<char, most> large{};
-    type(on.first, std::string(most, '6') + "\n");
+    std::array<char, 2 * most> large{}; // the reader's room is not what cuts these
+    type(on.first, std::string(most + 1, '5') + "\n" + std::string(most, '6') + "\n");
     const auto whole = co_await on.part.read_line(large);
     CHECK_EQ(std::string(whole), std::string(most, '6'));
+    CHECK_EQ(on.part.stats().too_long, 3u);
   }(b));
 }
 
