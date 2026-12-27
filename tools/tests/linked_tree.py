@@ -1,7 +1,8 @@
 """A build tree of a test's own with one program, `lamp`, as CMake writes it for windows-clang: a
 build.ninja that ninja reads and a compile database. The compiler is a script that writes what it
 was told into the file after its -o; nothing else is compiled. For the tests of what reads a
-program's commands through tools/linked.py."""
+program's commands through tools/linked.py. `ninja -C BUILD lamp` makes the program, once its
+sources are written: src/lamp.cpp, more.cpp and guard.cpp, libraries/net/tests/other.cpp."""
 import json
 from pathlib import Path
 import sys
@@ -12,13 +13,24 @@ words = sys.argv[1:]
 if 'bad.cpp' in ' '.join(words):
     sys.exit('bad.cpp:1:1: error: no such thing')
 out = words[words.index('-o') + 1]
+if '-MF' in words:  # what the source includes, each from the first directory that has it
+    source, read = words[words.index('-c') + 1], []
+    for line in open(source) if os.path.exists(source) else ():
+        name = line.split('<')[-1].split('>')[0]
+        read += [p for p in (w[2:] + '/' + name for w in words if w[:2] == '-I')
+                 if os.path.isfile(p)][:1]
+    open(words[words.index('-MF') + 1], 'w').write(out + ': ' + ' '.join([source, *read]) + '\\n')
+if 'refused' in out:
+    sys.exit(1)
 open(out, 'w').write(json.dumps([os.getcwd(), words]))
 os.chmod(out, 0o755)
 ''' % sys.executable
 
 NINJA = '''
 rule CC
-  command = %(cc)s -c $in -o $out
+  command = %(cc)s -I%(src)s/include -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
 rule LINK
   command = : && %(cc)s -O2 $in -o $out -Xlinker /pdb:v/lamp/lamp.pdb -Xlinker %(more)s $
     v/net/vtr_net.lib && :
@@ -30,7 +42,8 @@ build v/lamp/CMakeFiles/lamp.dir/__/net/tests/iocp_loopback_only.cpp.obj: CC %(s
 build v/lamp/lamp.exe: LINK v/lamp/CMakeFiles/lamp.dir/lamp.cpp.obj $
     v/lamp/CMakeFiles/lamp.dir/more.cpp.obj $
     v/lamp/CMakeFiles/lamp.dir/__/net/tests/iocp_loopback_only.cpp.obj%(rsp)s | v/net/vtr_net.lib
-build v/net/vtr_net.lib: STAMP
+build v/net/CMakeFiles/net.dir/other.cpp.obj: CC %(src)s/../libraries/net/tests/other.cpp
+build v/net/vtr_net.lib: STAMP v/net/CMakeFiles/net.dir/other.cpp.obj
 build lamp: phony v/lamp/lamp.exe
 build both: phony v/lamp/lamp.exe v/net/vtr_net.lib
 build stamp: phony v/net/vtr_net.lib

@@ -2897,8 +2897,8 @@ Done:
   - [x] `check.py list --users NAME`: the tests of the twins, hosts and images that a
     component is in, as commands to run before its gate, which runs only its own: a worker
     had missed `m1_sim_hyperv_host`. (The lead, 2026-12-27.)
-  - [ ] `frames.py try TARGET --copy HEADER`: a program's frames with a changed copy of a
-    header, beside those of the tree. (Self-review of the password, 2026-12-26.)
+  - [x] `frames.py try TARGET --copy FILE[=HEADER]`: a program's frames with a changed
+    copy of a header, beside those of the tree. (Self-review of the password, 2026-12-26.)
   - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it
     may listen beyond loopback, and writes only into its own folder. (The same.)
   - [x] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate

@@ -229,18 +229,24 @@ Components:
   `--write` puts them in. The test `NAME_size_table` on linux-clang does it by itself and
   lets a number be old by 2 % or 256 bytes. Tests `tools/tests/test_size_table.py`, mutations
   `tools/tests/size_table_mutations.json`.
-- `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
-  [REGEX] [--members N] [--instances] [--nested]`: each instantiation's frame, and the
-  tree of callee frames elided into each, `xN` for one callee nested N times) and
-  per-coroutine budgets (`frames.py check SPEC BINARY KEY`, the `http_frames` test with
-  `libraries/net/http/tests/frames.json`; a spec's `exclude` leaves a test's elided
-  handler frames out); `check ... --propose` prints budgets for KEY (measured plus 64,
-  rounded up to 64) in place of the verdict, and `budget SPEC BINARY KEY` writes them
-  into the spec, listing each that changed; `frames.py elided BINARY [REGEX]` names each
-  coroutine elided into a caller, with its callers; `frames.py diff BEFORE AFTER
-  [REGEX]` lists the coroutines whose frame grew or shrank between two binaries, then the
-  new and gone ones; tests `tools/tests/test_frames.py`, mutations
-  `tools/tests/frames_mutations.json`, 29, all killed.
+- `frames/`: coroutine frame sizes from a binary's DWARF
+  (`frames.py list BINARY [REGEX] [--members N] [--instances] [--nested]`: each
+  instantiation's frame, and the tree of callee frames elided into each, `xN` for one
+  callee nested N times) and per-coroutine budgets (`frames.py check SPEC BINARY KEY`, the
+  `http_frames` test with `libraries/net/http/tests/frames.json`; a spec's `exclude`
+  leaves a test's elided handler frames out); `check ... --propose` prints budgets for KEY
+  (measured plus 64, rounded up to 64) in place of the verdict, and
+  `budget SPEC BINARY KEY` writes them into the spec, listing each that changed;
+  `frames.py elided BINARY [REGEX]` names each coroutine elided into a caller, with its
+  callers; `frames.py diff BEFORE AFTER [REGEX]` lists the coroutines whose frame grew or
+  shrank between two binaries, then the new and gone ones;
+  `frames.py try TARGET --copy FILE[=HEADER] [-p PRESET] [REGEX]` lists the same between a
+  program as it is and as it would be with FILE, a changed copy, in place of the tree's
+  header of that name (`frames/try_copy.py`): what includes the header is compiled again,
+  the program's sources and its libraries', and linked in `build/frames/`, so neither the
+  tree nor the preset's build changes (29 s for `porch_lamp_home`); tests
+  `tools/tests/test_frames.py` and `test_try_copy.py`, mutations
+  `tools/tests/frames_mutations.json`.
 - `lint/`: the source checks (`source_lint.py`, above), their C++ declaration scanner
   (`cxx.py`) and their ratchet (`ratchet.json`); `rewrap.py`, which rewraps comments,
   docstrings and Markdown to the line limit.

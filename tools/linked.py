@@ -57,6 +57,7 @@ class Program:
         self.objects = [w for w in self.words if w in units and
                         '/CMakeFiles/%s.dir/' % target in '/' + w]
         self.sources = [units[o] for o in self.objects]
+        self.units = units
         if not self.sources:
             raise Unknown('%s has no source of its own' % target)
 
@@ -71,6 +72,27 @@ class Program:
                     raise Unknown('%s is linked by a response file' % self.target)
                 return command
         raise Unknown('%s is not linked by a compiler' % self.target)
+
+    def every_object(self):
+        """Its own objects, and those in the build's libraries that it links."""
+        found = list(self.objects)
+        libraries = {w for w in self.words if w.endswith(('.a', '.lib')) and not w.startswith('/')
+                     and os.path.isfile(os.path.join(self.dir, w))}
+        for text in ninja(self.dir, 'query', *sorted(libraries)).split('  input: ')[1:] \
+                if libraries else ():
+            inputs = text.split('  outputs:')[0].splitlines()[1:]
+            found += [i.strip() for i in inputs if i.strip() in self.units]
+        return list(dict.fromkeys(found))
+
+    def with_file(self, path):
+        """Those of every_object that the compiler read the file `path` for."""
+        out, now, path = [], None, os.path.realpath(path)
+        for line in ninja(self.dir, 'deps', *self.every_object()).splitlines():
+            if not line.startswith(' '):
+                now = line.partition(': #deps')[0]
+            elif os.path.realpath(os.path.join(self.dir, line.strip())) == path:
+                out.append(now)
+        return out
 
     def compile(self, unit):
         """The command that compiles `unit`, to run in its `directory`, without the source, its

@@ -87,5 +87,11 @@
    "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
   {"file": "tools/frames/frames.py", "why": "list prints instances without --instances",
    "from": "        if '--instances' in flags and len(every[name]) > 1:", "to": "        if flags and len(every[name]) > 1:",
-   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"}
+   "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
+ {"file": "tools/frames/try_copy.py", "why": "the tree's header is found before the copy", "from": "run([first, '-I' + over, *rest, '-Wno-error',", "to": "run([first, *rest, '-I' + over, '-Wno-error',", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a source that still reads the tree's header counts as tried", "from": "            if there not in read:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a program that the header is not in says that nothing changes", "from": "        if not with_it:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/linked.py", "why": "the sources of its libraries keep the tree's header", "from": "        for text in ninja(self.dir, 'query', *sorted(libraries)).split('  input: ')[1:] \\\n                if libraries else ():", "to": "        for text in ():", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "one of several headers of a name is taken", "from": "    if len(found) != 1:", "to": "    if not found:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a program without a coroutine that matches passes", "from": "    if not before and not after:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"}
 ]
