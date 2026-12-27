@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Changed: `exfat_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
+  by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: `read()` past the valid data of a file whose damaged length needs more clusters
   than the volume has gives `corrupt`. It gave zeros to that length, up to 2^64 bytes, so
   a program that read to the end did not come back.
