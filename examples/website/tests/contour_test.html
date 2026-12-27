@@ -11,6 +11,7 @@
 import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
 import { wav } from "/_sounds/sounds.js";
+import { listening, tones } from "/listening.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`);
@@ -41,39 +42,15 @@ page.Worker.prototype.postMessage = function (data, ...more) {
   tasks.push("round" in data ? `round ${data.round}` : "save" in data ? "save" : "look");
   return ask.call(this, data, ...more);
 };
-let played = null, listener = null; // the element, and what goes to the loudspeakers
+let played = null; // the element
 const { play } = page.HTMLMediaElement.prototype;
 page.HTMLMediaElement.prototype.play = function () {
   played = this;
   levelled = room !== null;
   return play.call(this);
 };
-const { connect: join } = page.AudioNode.prototype;
-page.AudioNode.prototype.connect = function (to) {
-  if (to === this.context.destination) {
-    listener = new page.AnalyserNode(this.context, { fftSize: 32768, smoothingTimeConstant: 0 });
-    join.call(this, listener);
-  }
-  return join.call(this, to);
-};
-// How high the last 0.7 seconds are at `hz`, in dB.
-const height = (hz) => {
-  const all = new Float32Array(listener.fftSize);
-  listener.getFloatTimeDomainData(all);
-  let a = 0, b = 0;
-  all.forEach((sample, i) => {
-    const turn = 2 * Math.PI * hz * i / listener.context.sampleRate, window = 1 - Math.cos(2 * Math.PI * i / all.length);
-    a += window * sample * Math.sin(turn);
-    b += window * sample * Math.cos(turn);
-  });
-  return 20 * Math.log10(2 * Math.hypot(a, b) / all.length);
-};
+const { height, hears } = listening(page);
 const rest = (ms) => new Promise((done) => setTimeout(done, ms));
-// While something plays: so long by the sound's own clock, which stands when the computer is busy.
-const hears = (ms) => {
-  const { context } = listener, end = context.currentTime + ms / 1000;
-  return until(() => context.currentTime >= end, "the sound to go on");
-};
 
 const file = (name, form) => new page.File([form instanceof Uint8Array ? form : wav(form)], name);
 const holding = (one) => {
@@ -106,16 +83,6 @@ const saved = async () => {
   const bytes = new Uint8Array(await (await fetch(doc.querySelector("#saved a").href)).arrayBuffer());
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return { bytes, words: `${words("saved")} ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}` };
-};
-// 1000 and 10000 Hz and the lower tones `lows`, 16 bits stereo, those `bass` high.
-const tones = (seconds, bass, lows = [60], rate = 44100, high = 0.02) => {
-  const bytes = wav({ format: "s16", rate, channels: 2, frames: rate * seconds }), view = new DataView(bytes.buffer);
-  for (let i = 0; i < rate * seconds; ++i) {
-    const at = (hz) => Math.sin(2 * Math.PI * hz * i / rate);
-    const low = lows.reduce((sum, hz) => sum + at(hz), 0);
-    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * low + 0.05 * at(1000) + high * at(10000)), true);
-  }
-  return bytes;
 };
 
 const chart = () => $("chart").getAttribute("aria-label");

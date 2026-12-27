@@ -30,15 +30,18 @@ the lead's messages are lost with it. This file stays.
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
   repeats run once, at the end. So does the gate: one call that names all components,
-  since each call repeats the deps step (100 s and more). With more than four, gate each
-  group as it is finished with `--only lint,tests,release`, and in the closing call
-  whatever changed since. A component in which only tests changed that nothing else
-  includes: `--only lint,release`, and its tests on one compiler. A header under
+  since each call repeats the deps step (100 s and more). When the upper estimate that it
+  prints first is over 15 minutes, stop it there and gate each group as it is finished
+  with `--only lint,tests,release`, a library that nothing changes any more first, while
+  you go on with the rest; in the closing call whatever changed since. A component in
+  which only tests changed that nothing else includes: `--only lint,release`, and its
+  tests on one compiler. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web`; then fuzzing, in a job of its own; then the
+  and the footprint diff of `hello_web`, and for a web page `check_site.py` (two minutes,
+  both letters); then fuzzing, in a job of its own; then the
   mutations; then commit everything, `check.py warm NAME`, and the gate last. Each job
   reports on its own: a chain hides a fault until its end. A fuzz target whose program is
   built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
@@ -70,8 +73,9 @@ the lead's messages are lost with it. This file stays.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
-- **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
-  mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
+- **While `mutate.py` runs, no `git add`, no commit and no merge** in that checkout (look
+  for its PID file before any git step, and act on a lead's message after the run): it
+  stages the mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
   mutate it then; the message says which entries have not run. No scratch program on the
   tree's headers is compiled in that time either: it would be built from a mutant.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
