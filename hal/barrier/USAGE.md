@@ -1,4 +1,4 @@
-# barrier: a device never sees the doorbell before the packet
+# barrier: memory in order, so that no device sees the doorbell before the packet
 
 A network card reads packets from memory by itself. The driver writes a packet, writes
 "this one is yours", and rings the card's doorbell. An Arm or RISC-V processor may let

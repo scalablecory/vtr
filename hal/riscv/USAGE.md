@@ -1,4 +1,4 @@
-# riscv: a small chip that sleeps, and reports a stack overflow
+# riscv: a small RISC-V chip that sleeps, and reports a stack overflow
 
 A microcontroller has a few kilobytes of stack, and nothing at its end. A function that
 calls itself once too often writes over other variables, and the robot does something odd

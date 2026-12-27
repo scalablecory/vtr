@@ -1,4 +1,4 @@
-# arena: take many small things, give them back at once
+# arena: take many small pieces of memory, give them back at once
 
 A request comes in. You read names out of it, make a list, build an answer, and a moment
 later none of that is needed any more. An arena is memory for exactly this: it borrows a

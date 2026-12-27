@@ -1,4 +1,4 @@
-# oscillator: know your crystal, and leave it alone for a week
+# oscillator: learn how a clock's crystal drifts, and leave it alone for a week
 
 The quartz crystal in a watch, a logger or the clock chip of a board (the 32 kHz kind) is
 cut to run fastest at room temperature. Put it outdoors for the winter and near freezing

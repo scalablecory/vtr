@@ -1,4 +1,4 @@
-# crypto: hashes, locked boxes and signatures, also without an operating system
+# crypto: hashes, encryption and signatures, also without an operating system
 
 A backup goes to somebody else's disk. A server is told by the internet that you pushed a
 commit. A door lock is offered a new program. Each time somebody could be lying, and a few

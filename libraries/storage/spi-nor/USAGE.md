@@ -1,4 +1,4 @@
-# spi-nor: the flash chip with eight legs
+# spi-nor: keep data in the flash chip with eight legs
 
 It sits on nearly every board, holds a few megabytes and costs less than a coffee. To use
 one you look up its size, its erase units, its times and its commands, and next year the

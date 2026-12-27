@@ -1,4 +1,4 @@
-# exfat: large cards, and files of any length
+# exfat: large memory cards, and files of any length
 
 A trail camera films foxes for a season and keeps the clips on a memory card of 128 GB. A
 card of that size comes with exFAT on it, the file system that takes files of more than
