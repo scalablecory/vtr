@@ -17,6 +17,7 @@ vtr_test(NAME audio_player_test SOURCES tests/audio_player_test.cpp DEPS audio a
 vtr_test(NAME audio_player_rate_test SOURCES tests/audio_player_rate_test.cpp DEPS audio audio-sample)
 vtr_test(NAME audio_rate_test SOURCES tests/audio_rate_test.cpp DEPS audio audio-sample)
 vtr_test(NAME audio_limiter_test SOURCES tests/audio_limiter_test.cpp DEPS audio audio-sample)
+vtr_test(NAME audio_headroom_test SOURCES tests/audio_headroom_test.cpp DEPS audio)
 # What must not compile, and what the compiler says (tests/audio_refused.cpp). The include
 # directories are those of a test of this library, in a response file.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
@@ -46,6 +47,8 @@ vtr_fuzz(NAME audio_player_fuzz SOURCES fuzz/audio_player_fuzz.cpp DEPS audio au
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_player_fuzz_corpus)
 vtr_fuzz(NAME audio_rate_fuzz SOURCES fuzz/audio_rate_fuzz.cpp DEPS audio
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_rate_fuzz_corpus)
+vtr_fuzz(NAME audio_headroom_fuzz SOURCES fuzz/audio_headroom_fuzz.cpp DEPS audio
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_headroom_fuzz_corpus)
 vtr_example(NAME audio_voice SOURCES examples/audio_voice.cpp DEPS audio wav
   OUTPUT examples/audio_voice.out DRIVER examples/audio_files.py)
 vtr_example(NAME audio_concert SOURCES examples/audio_concert.cpp DEPS audio wav
@@ -54,6 +57,8 @@ vtr_example(NAME audio_fade SOURCES examples/audio_fade.cpp DEPS audio wav
   OUTPUT examples/audio_fade.out DRIVER examples/audio_garden.py)
 vtr_example(NAME audio_master SOURCES examples/audio_master.cpp DEPS audio audio-sample
   OUTPUT examples/audio_master.out)
+vtr_example(NAME audio_evening SOURCES examples/audio_evening.cpp DEPS audio
+  OUTPUT examples/audio_evening.out)
 vtr_example(NAME audio_call SOURCES examples/audio_call.cpp DEPS audio
   OUTPUT examples/audio_call.out)
 vtr_example(NAME audio_doorbell SOURCES examples/audio_doorbell.cpp DEPS audio
