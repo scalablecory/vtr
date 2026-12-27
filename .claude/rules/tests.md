@@ -453,6 +453,11 @@ event comes first.
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
 
+No "..." in an expected output stands over a number that changes from run to run: find
+what changes it, and let the peer order its writes. In a test that refuses memory, what
+waits is a loop and not a coroutine, whose own frame would be refused too; it runs on
+linux-gcc after every edit, since GCC makes the frames that Clang leaves out.
+
 A test "at every cut" or "at every step" says what its model of the medium forgives (a torn
 sector that can be read, a failure that passes), and goes through a table of states, faults
 and calls: a sweep over every cut on one kind of medium missed a disk that was stuck for

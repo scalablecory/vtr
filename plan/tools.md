@@ -2844,6 +2844,29 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N158.** From the self-review of the kept connections (2026-12-27).
+  - [ ] `check.py test`, `build` and `gate` refuse a second `-p`, or take both: they run
+    the last one alone and say nothing. A broken test was committed so.
+  - [ ] `footprint.py diff` ends with an error when a target is unknown; it ends with 0.
+  - [ ] `--repeat N` counts the different outputs of a test by line.
+  - [ ] `check.py warm` takes a number of jobs, and leaves out what the gate named does
+    not build.
+  - [ ] A check that no two components define one name in one `detail` namespace:
+    `web-client` and `web-server` both had `vtr::web::detail::line`, and no program could
+    use both.
+- [ ] **N156.** `check.py list --users NAME` says at its end that it leaves out the tests
+  of other libraries, and prints the command that runs them,
+  `check.py test --dependents NAME -p PRESET`. It lists compositions alone, by design
+  (`tools/component_users.py`), so for `web-client` it named the fridge, and not
+  `web-server`'s two tests that have a client in them, which no longer compiled.
+  `--dependents web-client --plan` names all seven on linux-clang. (Self-review of the
+  kept connections, 2026-12-27.)
+- [ ] **N157.** `tools/probe.py FILE --cxx clang` compiles FILE without `VTR_ASYNC_FRAMES`
+  and links it with the libraries of the preset, which have it: a coroutine's frame then
+  has two layouts in one program. One with `network-testing` ends with "assertion failed:
+  has_value" in `coro/task.hpp`. With `-p linux-clang`, or
+  `--flags=-DVTR_ASYNC_FRAMES=1`, it runs. The probe takes the definitions of the
+  libraries that it links, or refuses. (Self-review of the kept connections, 2026-12-27.)
 - [x] **N1.** `tools/probe.py` with a target's or preset's flags: `--like TARGET` (it was
   there), `-p PRESET` with the preset's own compiler and options, a cross preset too, and
   `--at DIR` for a changed header or one that no component owns yet. (From the workers'
