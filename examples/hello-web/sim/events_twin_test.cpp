@@ -1,8 +1,9 @@
 // hello_web_events (tests/events_app.cpp) on the simulated web host: its event log seen end to end
 // where hello.cpp does not reach it. An awaited route's answer and its throw, the fetcher's DNS
 // answers, and the TLS handshakes, completed and failed; and on host events of their own, the mDNS
-// address lines (every address, whole or not at all) and a console line's time as it was when
-// logged, across the RTC's time and NTP's. The site is events_twin.hpp's; the live log's cases are
+// address lines (every address, whole or not at all), the boot's address and clock steps (once
+// each, however the lease and the clock go on) and a console line's time as it was when logged,
+// across the RTC's time and NTP's. The site is events_twin.hpp's; the live log's cases are
 // live_log_twin_test.cpp, in the same test binary.
 #include <array>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <vtr/log/sink.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web_host/application.hpp>
+#include <vtr/web_host/boot_steps.hpp>
 #include <vtr/web_host/event_log.hpp>
 
 #include "events_twin.hpp"
@@ -703,6 +705,78 @@ struct from_host {
   static std::string_view name() noexcept { return "the host"; }
 };
 } // namespace
+
+namespace {
+using boot_sinks = log::sinks<log::recording_sink<16>>;
+using boot_events = web_host::host_events<web::event_log, boot_sinks>;
+// The UEFI host's address hook (host_log.hpp's address_changed) at `at`: the lease's line, or
+// its loss, then the boot's step.
+void address_changed(set_clock& clock, boot_events& events, web_host::boot_steps& boot, instant at,
+                     io::ipv4_address address) {
+  clock.at = at;
+  if (address == io::ipv4_address{})
+    events.address_lost();
+  else
+    events.address(address, addr(1));
+  boot.address(events.logger(), at, address);
+}
+// The boot records `events` logged: each as "MESSAGE at NS".
+std::vector<std::string> boot_records(boot_events& events) {
+  (void)events.logger().drain_some(16);
+  const auto& said = events.logger().sinks().get<0>();
+  std::vector<std::string> out;
+  char text[128];
+  for (std::size_t i = 0; i < said.size(); ++i)
+    if (said[i].cat().id == log::cat::boot.id)
+      out.push_back(std::string(said.message(i, text)) + " at " + std::to_string(said[i].at.ns));
+  return out;
+}
+} // namespace
+
+TEST_CASE("hello-web events twin: the address's boot step is recorded once when the lease is "
+          "renewed, lost and bound again") {
+  set_clock clock;
+  boot_events events(clock_ref(clock), boot_sinks(log::recording_sink<16>{}));
+  web_host::boot_steps boot;
+  address_changed(clock, events, boot, instant{} + seconds(3), addr(4));
+  address_changed(clock, events, boot, instant{} + seconds(60), addr(4)); // renewed
+  address_changed(clock, events, boot, instant{} + seconds(90), io::ipv4_address{});
+  address_changed(clock, events, boot, instant{} + seconds(95), addr(5));
+  const std::vector<std::string> said = boot_records(events);
+  CHECK_EQ(said.size(), std::size_t{1});
+  REQUIRE(said.size() == 1u);
+  CHECK_EQ(said[0], "address 10.0.0.4 at 3000000000");
+}
+
+TEST_CASE("hello-web events twin: a lease lost before the first address records no step until "
+          "an address is bound") {
+  set_clock clock;
+  boot_events events(clock_ref(clock), boot_sinks(log::recording_sink<16>{}));
+  web_host::boot_steps boot;
+  address_changed(clock, events, boot, instant{} + seconds(2), io::ipv4_address{});
+  CHECK(boot_records(events).empty());
+  address_changed(clock, events, boot, instant{} + seconds(9), addr(6));
+  address_changed(clock, events, boot, instant{} + seconds(70), addr(6)); // renewed
+  const std::vector<std::string> said = boot_records(events);
+  CHECK_EQ(said.size(), std::size_t{1});
+  REQUIRE(said.size() == 1u);
+  CHECK_EQ(said[0], "address 10.0.0.6 at 9000000000");
+}
+
+TEST_CASE("hello-web events twin: the clock's boot step is recorded once, at its first "
+          "synchronization") {
+  set_clock clock;
+  boot_events events(clock_ref(clock), boot_sinks(log::recording_sink<16>{}));
+  web_host::boot_steps boot;
+  // The UEFI host's refresh sees the clock synchronized each second (host_log.hpp).
+  boot.clock(events.logger(), instant{} + seconds(4), 2);
+  boot.clock(events.logger(), instant{} + seconds(4), 2);
+  boot.clock(events.logger(), instant{} + seconds(68), 3); // a later adjustment
+  const std::vector<std::string> said = boot_records(events);
+  CHECK_EQ(said.size(), std::size_t{1});
+  REQUIRE(said.size() == 1u);
+  CHECK_EQ(said[0], "clock synchronized by NTP, stratum 2 at 4000000000");
+}
 
 TEST_CASE("hello-web events twin: the lines about the time before NTP's name the source that the "
           "host found at boot") {

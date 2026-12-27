@@ -321,6 +321,9 @@ Claude's reading, the protocol both leads follow:
       "+18.3" and got a scroll bar, at widths that depend on the letters.
       `website_curves_test_runner` "waited in vain for the picture" once here, cause
       unknown; when it fails again, its message names what did not arrive.
+  - Linux lead's note (2026-12-27): `net_linux_links_netns` failed in an outer tier at load
+    16 (passes alone); filed under 12m's slice 7 with a reading of the cause (counts before
+    the kernel reports carrier). Yours, as net-linux is.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

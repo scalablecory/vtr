@@ -16,9 +16,11 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/canvas/zoned_layout.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
+#include <vtr/io/address.hpp>
 #include <vtr/log/text.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/qr/qr.hpp>
@@ -37,7 +39,9 @@ public:
 
 // The display drawn as the zoned sink over the firmware's framebuffer; open sets it, once,
 // while the event log's part is built. The RTC's mark (`~` before a UTC time) is the
-// sink's own (set_approximate_utc_offset), so one type serves both.
+// sink's own (set_approximate_utc_offset), so one type serves both. `V6` (web::ipv6): the
+// scan code holds the IPv6 address when there is no IPv4 one (show_code).
+template <bool V6>
 class zoned_screen {
 public:
   using sink_type = canvas::zoned_sink;
@@ -79,6 +83,7 @@ public:
     const std::span<canvas::color> back(reinterpret_cast<canvas::color*>(memory->data()), pixels);
     sink_ = ::new (static_cast<void*>(room->data()))
         sink_type(canvas::surface(back, view->width, view->height, view->width), *view, config);
+    sink_->scan_code(&corner_); // with the config's scan_code, the corner show_code fills
     // The layout's inputs, which tools/test-runner/screen_text.py's zoned_shape reads: the
     // lanes' count and the zones' weights, a zone beside the one before it after "|"
     // instead of ":".
@@ -147,20 +152,44 @@ public:
     name_ = name;
     name_from_ = from;
   }
-  // Gives the sink the scan code of `http://` and `address`, encoded again when the address
-  // changed (none without one), and the name mDNS answers with ".local" under it. Called
-  // with the status, each second; the sink draws only what changed.
-  void show_code(io::ipv4_address address) noexcept {
-    if (address != code_address_ || !code_) {
+  // Gives the sink's corner the scan code of `http://` and `address`, the interface's IPv4
+  // one; with web::ipv6, when that is none or a link-local one (169.254/16, web::link_local's
+  // when no lease came), of `http://[` and `global` (the view's global: never link-local)
+  // `]/` when there is one; none without either. Encoded again when an address changed, and
+  // under it the name mDNS answers with ".local". Called with the status, each second; the
+  // sink draws only what changed.
+  void show_code(io::ipv4_address address, const io::ipv6_address& global) noexcept {
+    if constexpr (!V6)
+      (void)global;
+    if (address != code_address_ || code6_ != global || first_) {
+      first_ = false;
       code_address_ = address;
       code_.reset();
-      if (address != io::ipv4_address{}) {
+      if constexpr (V6)
+        code6_ = global;
+      constexpr std::uint32_t link_local = 0xa9fe; // 169.254/16 (RFC 3927)
+      const bool leased = address != io::ipv4_address{} && (address.value >> 16) != link_local;
+      const bool six = V6 && !leased && global != io::ipv6_address{};
+      if (address != io::ipv4_address{} && !six) {
         char url[32] = "http://"; // and "255.255.255.255", 15 characters at most
         const std::size_t used = 7 + io::format(address, url + 7);
-        // Every such URL fits version 2 at M (22 bytes of its 26): one size, which the
-        // layout's corner holds.
-        code_ = qr::encode<2>(std::string_view(url, used), {.min_version = 2});
+        // Every such URL fits version 2 at M (22 bytes of its 26): the size the layout's
+        // corner holds.
+        code_ = qr::encode<bound>(std::string_view(url, used),
+                                  {.min_version = canvas::scan_base_version});
+      } else if constexpr (V6) {
+        if (six) {
+          // "http://[", 39 characters at most and "]/": 49 bytes, which version 3 holds at L
+          // (53), the one size of an IPv6 code: the corner grows to it while it is shown.
+          char url[64] = "http://[";
+          std::size_t used = 8 + io::format(global, url + 8);
+          url[used++] = ']';
+          url[used++] = '/';
+          code_ = qr::encode<bound>(std::string_view(url, used),
+                                    {.level = qr::ecc::low, .min_version = bound});
+        }
       }
+      corner_.code(code_ ? code_->view() : qr::modules{});
     }
     char caption[canvas::code_caption_bytes];
     log::buffer_out text(caption);
@@ -168,7 +197,7 @@ public:
       text.write(name_(name_from_));
       text.write(".local");
     }
-    sink_->scan_code(code_ ? &*code_ : nullptr, text.text());
+    corner_.caption(text.text());
   }
   // The paint task over the sink (with a display), its status from `status`.
   template <class Status>
@@ -188,19 +217,29 @@ private:
   std::span<std::byte> sink_room_; // the sink's pages, while sink_ is set
   std::span<std::byte> back_;      // the back buffer's pages, likewise
   web_host::busy_share busy_;      // the busy share's last reading (show_busy)
-  // With scan_code: the address the code holds and the code (none without an address),
-  // set by show_code; the name's source, set once by name_from.
+  // The largest code: version 3 for an IPv6 one with web::ipv6, else 2.
+  static constexpr int bound = V6 ? canvas::scan_max_version : canvas::scan_base_version;
+  struct no_code6 {
+    constexpr bool operator!=(const io::ipv6_address&) const noexcept { return false; }
+    constexpr no_code6& operator=(const io::ipv6_address&) noexcept { return *this; }
+  };
+  // With scan_code: the addresses the code holds and the code (none without an address),
+  // set by show_code (first_: not yet set), which gives the corner its modules; the name's
+  // source, set once by name_from. The corner outlives the sink, which holds it.
   io::ipv4_address code_address_{};
-  std::optional<canvas::scan_symbol> code_;
+  [[no_unique_address]] std::conditional_t<V6, io::ipv6_address, no_code6> code6_{};
+  bool first_ = true;
+  std::optional<qr::symbol<bound>> code_;
+  canvas::scan_corner corner_;
   const char* (*name_)(const void*) = nullptr;
   const void* name_from_ = nullptr;
 };
 
 // With web::zoned_display, the event log's part draws the zoned screen.
-template <class GridSink>
-struct display_of<true, GridSink> {
+template <class GridSink, bool V6>
+struct display_of<true, GridSink, V6> {
   using sink_type = canvas::zoned_sink;
-  using screen_type = zoned_screen;
+  using screen_type = zoned_screen<V6>;
 };
 
 } // namespace vtr::web::uefi_host

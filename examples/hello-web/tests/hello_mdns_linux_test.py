@@ -29,7 +29,8 @@ when the host sends it by its interface (IPV6_MULTICAST_IF). In order:
    eth0's through the host's join) arrived by eth0, with hop limit 255, and at least one did;
 7. SIGTERM: the process exits 0, nothing on stderr says a socket could not be opened or
    a group joined, and stdout has no ready line after those of step 1 (the move's probes
-   named the same name).
+   named the same name), and one certificate fingerprint, the served leaf's: the leaf
+   issued at the start named vtr.local, so the name watch never reissued it.
 
 With --conflict (ctest hello_web_mdns_linux_conflict), after step 1 another responder holds
 vtr.local on eth0 (mdns_rival.py, from RIVAL, a second IPv4 address on eth0: the host reads the
@@ -62,6 +63,7 @@ sys.path.insert(0, HERE)
 import mdns_rival  # noqa: E402
 import netns  # noqa: E402
 import run_dir  # noqa: E402
+import self_signed_check  # noqa: E402
 import tcp_control  # noqa: E402
 
 ADDR = '192.168.100.1'
@@ -378,8 +380,11 @@ def main():
                 lambda s: print('hello_mdns_linux: ' + s))
         else:
             listener = netns.MdnsListener('eth0', 'vtr')
-            problem = (check_names(avahi) or check_move(listener) or
-                       check_ipv6_multicast(listener6))
+            problem = check_names(avahi)
+            if not problem:  # the leaf served, before the move takes ADDR away
+                served = self_signed_check.fingerprint_of(
+                    self_signed_check.served_certificate(ADDR, 8443))
+            problem = problem or check_move(listener) or check_ipv6_multicast(listener6)
         if not problem:
             proc.send_signal(signal.SIGTERM)
             code = proc.wait(timeout=10)
@@ -390,13 +395,24 @@ def main():
             # Each probe and announcement after the first named the name served already
             # (the address move; with --conflict, the route's return then vtr-2): no
             # further ready line.
-            again = [line for line in proc.stdout.read().splitlines() if 'serving on' in line]
+            rest = proc.stdout.read()
+            again = [line for line in rest.splitlines() if 'serving on' in line]
+            # Without a conflict the leaf is issued once, at the start, naming vtr.local
+            # already (the name watch reissues only for a name it does not cover): one
+            # fingerprint printed, and it is the leaf served (which names vtr.local).
+            printed = self_signed_check.FINGERPRINT.findall('\n'.join(seen) + '\n' + rest)
             if code != 0:
                 problem = 'exit status %d after SIGTERM, wanted 0' % code
             elif errors:
                 problem = 'stderr: %r' % errors
             elif again:
                 problem = 'ready lines after the first by that name: %r' % again
+            elif not conflict and printed != [served]:
+                problem = 'the leaf\'s fingerprints printed %r, wanted the one served, %s, ' \
+                    'alone: the first issue did not name vtr.local' % (printed, served)
+            elif not conflict:
+                print('hello_mdns_linux: the leaf issued at the start, naming vtr.local, is '
+                      'the one served: one fingerprint printed')
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         problem = str(e) + (' [%s]' % e.vtr_tcp if hasattr(e, 'vtr_tcp') else '')
     finally:

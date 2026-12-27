@@ -19,7 +19,7 @@
 namespace vtr::web_host {
 
 // What timed_idle counts: the waits' total length, and whether a timed loop runs at all (a
-// NIC with a run loop of its own, Hyper-V's, leaves it unstarted: its share is unknown).
+// host whose loop is not timed leaves it unstarted: its share is unknown).
 struct busy_meter {
   std::uint64_t idle_ns = 0;
   bool started = false;
