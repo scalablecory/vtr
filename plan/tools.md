@@ -2317,11 +2317,11 @@ Done:
   largest differences, the time. And `precheck` compiles the changed `.cpp` files with
   Clang (`-fsyntax-only`): a gate of 12 minutes failed on a warning that GCC lacks. (From
   the 12o wide-themes self-review, 2026-12-25.)
-- [ ] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
+- [x] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
   prints each benchmark as it is counted. At the limit it stops valgrind and names the case
   it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
   `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000 times.
-  (From the 12l usage-formats self-review, 2026-12-24.)
+  (From the 12l usage-formats self-review, 2026-12-24; tools batch 22, 2026-12-27.)
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
@@ -3034,9 +3034,22 @@ Done:
   a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
   build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed
   OFF in `linux-gcc`, `linux-clang` and `linux-asan` of three worktrees (2026-12-27).
-  `check.py`'s `ensure_configured` compares the preset's `cacheVariables`, inherited ones
-  too, with `CMakeCache.txt`, and configures again where they differ; `ci.sh` (the Linux
-  lead's) does the same. Until then: `cmake --preset NAME` after such a merge.
+  - [x] `check.py`'s `ensure_configured` compares what the preset gives, inherited and
+    included values too, with `CMakeCache.txt` (`tools/preset_cache.py`, 2 ms a call), and
+    configures again where they differ, with a line that names each variable. A variable
+    that the preset no longer gives goes; one that no preset names stays. Two processes
+    never configure one folder at once. `build`, `test`, `gate`, `precheck`, `warm`,
+    `lint`'s clang-tidy, `insn.py`, `probe.py`, `size_table.py`, `footprint.py`,
+    `frames.py try`, `readme_image.py --build` and `mutate.py` go through it.
+    (`tools/tests/test_preset_cache.py`; tools batch 22, 2026-12-27.)
+  - [ ] `ci.sh` and `tools/ci/run.py` (the Linux lead's) do not. A stage that builds runs
+    `cmake --preset` each time and is right. What takes a folder as it is: `run.py`'s
+    tidy stage (`if configured(preset)`: `--target build.ninja` alone), and `ci.sh`'s
+    `[ -f build/... ] || cmake --preset` in the release, compliance and tidy stages. Each
+    can ask `check.ensure_configured(preset)`; `run.py` imports `check` there already.
+  - [ ] What only reads a build folder says nothing of an old one: `check.py list`,
+    `includers`, `affected-tests`, `sweep.py --alone` and `commit_checks.py`'s compile of
+    new mutants. Each builds nothing and passes no test.
 - [ ] **N146.** `check_release.py` compares the titles of the hazards in a README and its
   CHANGELOG below 0.4.0 too, where the CHANGELOG lists them. (Self-review of
   `service_browser`, 2026-12-27.)
