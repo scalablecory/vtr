@@ -426,6 +426,10 @@ A benchmark of a state machine asserts the state that its name says ("locked", "
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
 
+A page test reads what a timer draws only after waiting for that drawing (the row it
+checks), not for an earlier event of the same update: on a loaded machine the earlier
+event comes first.
+
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
 its margin there, so what loads "when near" gets `root: document` and a test at the margin's
 edge; and one frame shows one page for the whole test (after a second one Tab stops working).

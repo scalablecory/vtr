@@ -13,11 +13,36 @@ drawn for 20 moves: 1
 the address while dragging: true
 dragged: hue 209, true
 the field while the strength moves, and at rest: 100, 300
+typed "": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "purpel": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "#6d28": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "#6d28d980": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "transparent": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "109,40,217": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "color:": 0x123456, said: Not a color yet: try #6d28d9 or sky blue.
+typed "PURPLE": 0x800080, said: nothing
+typed "sky blue": 0x87ceeb, said: nothing
+typed "rgb(109, 40, 217)": 0x6d28d9, said: nothing
+typed "hsl(263 70% 50%)": 0x6b26d9, said: nothing
+typed " --accent : #6d28d9 ;": 0x6d28d9, said: nothing
+typed "--accent: #6d28d9;": 0x6d28d9, said: nothing
+typed "color:oklch(0.5 0.1 200)": theme::oklch(0.5, 0.1, 200), said: Beyond this screen: P3 has it, and you see the nearest
+typed "theme::oklch(0.5, 0.1, 200)": theme::oklch(0.5, 0.1, 200), said: Beyond this screen: P3 has it, and you see the nearest
+Enter leaves it to be mended: purpel, said: Not a color yet: try #6d28d9 or sky blue.
+mended: said: nothing
+gray: Any color goes with gray. Here is a start. Said: At strength 0 all is gray. Raise it for colors. The knob over what is outside: false, over the words: false
+white: Any color goes with gray. Here is a start. Said: At strength 0 all is gray. Raise it for colors. The knob over what is outside: false, over the words: false
+black: Any color goes with gray. Here is a start. Said: At strength 0 all is gray. Raise it for colors. The knob over what is outside: false, over the words: false
+a gray that leans: Any color goes with gray. Here is a start. Said: nothing The knob over what is outside: false, over the words: false
+a color: The two beside the opposite: strong, but softer. Said: nothing The knob over what is outside: false, over the words: false
+a gray with a color of one's own: A second color of your own.
+its strength raised: said: nothing
 a link without a third: Your color, Second colorfound for you, Add a third color; in the code: false, in the address: false, its parts: 0
 choice 0: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
 choice 1: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
 choice 2: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
 taken away: Your color, Second colorfound for you, Add a third color; in the code: false, in the address: false, its parts: 0
+the arrow keys go past its part to: They get a link by mail.
 the choice pressed again: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2
 added: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2
 the opposite: Your color, Second colorfound for you; in the code: false, in the address: false, its parts: 0, its second dot: false
@@ -39,6 +64,9 @@ fault: One thing to mend before this compiles, Does not compile yet: true, still
 it says: Quiet text is hard to read on the page.
 mended: Everything here can be read and told apart, does not compile: false, true
 chart: 5 lines, in the theme: false
+dashboard: 3 lanes, lines: true, the choice of colors: true, their colors: 3
+a line of it chosen: Your color, Second colorfound for you, Third colorfound for you, Main buttondark, Quiet textlight, Danger as textlight, follows, chosen: ✕ refused
+from the first part back to the last line that is seen: true, some have no room: true
 added: 3 lines, true
 pinned: true
 high: true

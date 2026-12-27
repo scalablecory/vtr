@@ -37,12 +37,14 @@ class PictureTest(unittest.TestCase):
     def test_the_words_after_them(self):
         got = look.picture('a / 1x1 bars dark click=#b click=.c[d="e"] at=h2 wait=2.5')
         self.assertEqual((got['looks'], got['clicks'], got['at'], got['wait']),
-                         (['dark', 'bars'], ['#b', '.c[d="e"]'], 'h2', 2.5))
+                         (['dark', 'bars'], [('#b', None), ('.c[d="e"]', None)], 'h2', 2.5))
+        got = look.picture('a / 1x1 type=[d="e"]=two%20words click=#b type=#c=')
+        self.assertEqual(got['clicks'], [('[d="e"]', 'two words'), ('#b', None), ('#c', '')])
         self.assertIn('"runner": true', look.frame(look.picture('a / 1x1 runner')))
 
     def test_what_is_no_picture_is_refused(self):
         for text in ('a /', 'a / 390', 'a / x844', 'a/b / 1x1', 'a / 0x1', 'a / 1x1 drak',
-                     'a / 1x1 at=', 'a / 1x1 wait=long'):
+                     'a / 1x1 at=', 'a / 1x1 wait=long', 'a / 1x1 type=#b'):
             with self.assertRaises(look.Bad, msg=text):
                 look.picture(text)
 

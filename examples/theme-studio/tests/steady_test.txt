@@ -2,6 +2,8 @@ pressing and turning moves: none
 beyond the window, or cut off: none
 below the first window: none
 the field is not the largest, or a fourth column: none
+the dashboard askew: none
 the title and the work have other edges: none
 light and dark: beside each other in a wide window: true, over each other in a narrow one: true
 words too faint: none, of more than 500: true
+too faint in the dashboard: none, of more than 500: true

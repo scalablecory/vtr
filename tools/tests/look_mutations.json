@@ -1,4 +1,6 @@
 [
+ {"file": "tools/browser/look.py", "from": "urllib.parse.unquote(typed)", "to": "typed", "why": "a text with a space cannot be typed", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "where, _, typed = value.rpartition('=')", "to": "where, _, typed = value.partition('=')", "why": "a selector with an = in it takes no text", "cmd": "python3 -m unittest -q tools.tests.test_look"},
  {"file": "tools/browser/look.py", "from": "    path.unlink(missing_ok=True)", "to": "    path.exists()", "why": "a picture of an earlier run is taken for the new one", "cmd": "python3 -m unittest -q tools.tests.test_look"},
  {"file": "tools/browser/look.py", "from": "max(want['size'][0], LEAST)", "to": "want['size'][0]", "why": "a telephone's page is cut by the browser's window", "cmd": "python3 -m unittest -q tools.tests.test_look"},
  {"file": "tools/browser/look.py", "from": "path + 'index.html' if path.endswith('/') else path", "to": "path", "why": "a folder's address gives nothing", "cmd": "python3 -m unittest -q tools.tests.test_look"},
