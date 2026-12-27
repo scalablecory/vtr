@@ -92,10 +92,13 @@ that is still there. `find` and `find_services` have a socket for each link and 
 `run`.
 
 A browser keeps what it finds in the memory that it is given, the default pool unless
-told, while memory lasts, or up to `most`. One that finds no place is counted
-(`left_out()`), and is there once another has gone. Memory that was refused is asked for
-again after a second. A change among n services costs about log2(n) steps; a long list is
-worked through in pieces of 64, with turns for the program's other tasks between them.
+told, while memory lasts, or up to `most` devices. One that finds no place is counted
+(`left_out()`), and is asked for again when another has gone. What the list shows loses
+nothing to a newcomer, neither its place nor a better address, but for the sender with
+more than half of the places ("Known hazards"). What found no memory is asked for again
+after a second, then ever more seldom while there is none. A change among n services costs
+about log2(n) steps; a long list is worked through in pieces of 64, with turns for the
+program's other tasks between them.
 
 Services of one name are one when they are of one type on one link, at one host's name, or
 at one address on one link. The address given is of a network of this computer where there
@@ -160,13 +163,14 @@ the same name, which makes them one for the others.
   wakes; another address; a name taken on one link, and every name taken; two links that
   are one network; a port that another program keeps; the computer's own name; nobody's
   name; an answer from elsewhere; no network at first.
-- `neighbors_services_test` (54 cases): on the made-up network, printers that come, move,
+- `neighbors_services_test` (63 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a
   look, sockets that throw or fail among it; what a browser knows, with messages made by
   hand: which services are one, memory that is refused, places that are taken, and 200
-  random evenings from a fixed seed; 16,000 services, and other tasks' turns meanwhile;
-  and the connection and the web page of a service that was found.
+  random evenings from a fixed seed; a model of random networks on three links, with and
+  without `most` and memory (`tests/neighbors_model.hpp`); 16,000 services, and other
+  tasks' turns meanwhile; and the connection and the web page of a service that was found.
 - `neighbors_services_fuzz`: messages of strangers, links that go, and memory that
   refuses.
 - The names contract also runs on a machine without an operating system, in `net-config`'s

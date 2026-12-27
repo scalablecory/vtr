@@ -173,12 +173,13 @@ what to send, what is new and when to look again. A responder's observer with
   twice the pause each time, up to an hour.
 - A host is asked for once, however many services are there. One that said only an address
   which it gave itself (169.254.x.x, `fe80::`) is asked twice whether it has others.
-- A service is told of once it is whole: name, host, port and an address. A goodbye
-  counts after a second (10.1). Another host or port replaces the one known only with the
-  cache-flush bit, and only when that is older than a second; addresses with that bit end
-  the older ones of their family in a second, and without it join them (10.2). A port of 0
-  is no service, and ends one that was there: a printer without LPR keeps its name so (RFC
-  6763 8). Nothing about such a name is asked for.
+- A service is told of once it is whole: name, host, port and an address. A goodbye counts
+  after a second (10.1). Another host or port replaces the one known only with the
+  cache-flush bit, and only when that is older than a second or the same neighbor says it,
+  so that one which takes another host name is there all the time; addresses with that bit
+  end the older ones of their family in a second, and without it join them (10.2). A port
+  of 0 is no service, and ends one that was there: a printer without LPR keeps its name so
+  (RFC 6763 8). Nothing about such a name is asked for.
 - All addresses of a host are kept, each with its own life; one is enough. With
   `browse_config::ipv6` the IPv6 ones are among them. `take_news` gives the first of each
   kind (IPv4, IPv6, link-local), `view` all of them. With `browse_config::texts` a service
@@ -192,7 +193,11 @@ what to send, what is new and when to look again. A responder's observer with
   has no bound but the memory, unless the program sets `browse_config::most`; then half of
   them may come from one source address. When all are taken, the one that has been
   incomplete the longest goes, but no whole one, and none whose end the program has yet to
-  hear of. `stats()` counts what found no place.
+  hear of. `stats()` counts what found no place, and the table asks for its type again
+  within a second and a quarter of when one is free. A driver of several tables says with
+  `keep()` which names it has shown: they take no place, and no other comes in theirs.
+- What found no memory is asked for again: a service after a second, then after twice as
+  long each time, an hour at most; a host, an address or a text like one that is missing.
 - Questions about incomplete services and hosts go out for six of them a second at most,
   whatever comes. First questions go before repeated ones, and the senders of the services
   take turns, so a stranger's many names do not hold back a printer's.
@@ -318,7 +323,8 @@ constructor and `set_services` do not throw.
   floods, no memory, hostile names, cut messages, IPv6 addresses, texts, a time away
   (`tests/mdns_browse_all_test.cpp`); hosts, several types, whose question comes first
   (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
-  (`tests/mdns_text_test.cpp`) (69 cases).
+  (`tests/mdns_text_test.cpp`); who gets a place or memory that is free again, and what
+  many addresses cost (`tests/mdns_browse_places_test.cpp`) (78 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

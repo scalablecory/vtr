@@ -203,11 +203,14 @@ can take that long to be found.
 **In a network of strangers, say how many you want.** What is found is kept for as long as
 it is there, a printer that speaks four ways in 5,856 bytes. In a café somebody can
 announce a million printers, and they are kept until memory is out. There, write
-`net::service_browser printers(net, net::kind::printers, {.most = 100})`. When all places
-are taken and one computer has more than half of them, it gives them up to others.
-`left_out()` says how often something found no place since the browser was made: when it
-is not 0, the list may lack somebody. `find_services` takes `.most` too, and does not say
-that it left somebody out.
+`net::service_browser printers(net, net::kind::printers, {.most = 100})`. A printer that
+is in the list stays there, however many come after it; when it goes, the browser asks who
+else is there. Only a computer that has more than half of all places gives some up to
+others. A print server is such a computer: with four printers and `.most = 6`, one of the
+four leaves the list when a seventh printer comes from elsewhere. Set `most` to more than
+twice what your largest server has, and it keeps them all. `left_out()` says how often
+something found no place since the browser was made: when it is not 0, the list may lack
+somebody. `find_services` takes `.most` too, and does not say that it left somebody out.
 
 A look or a browser has one task for each network that the computer is in, and allocates
 their coroutine frames, the largest of 3 KiB with GCC and 8 KiB with Clang.

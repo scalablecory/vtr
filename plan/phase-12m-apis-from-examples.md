@@ -359,6 +359,10 @@ stack) go together.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
       - [ ] `find_services` with `most` does not say that it left somebody out.
+      - [ ] `partial`, RFC 6762 6.1: the browser passes an NSEC over, and so asks for an
+            address or a text whose owner has said that there is none.
+      - [ ] A host that has many services and many addresses costs their product when it
+            changes them: one that offers 4,000 services was not looked at further.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
           the port too; 9, step 3 ("recommended"): a name found after a conflict is kept
           for the run and not on disk; 15.4 ("encourages"): it is not the one

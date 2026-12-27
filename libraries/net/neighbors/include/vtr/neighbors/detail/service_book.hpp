@@ -15,8 +15,14 @@
 //
 // Who has the sockets opens a link, gives what it hears there to heard(), and sends what
 // write_question() writes. Everything heard comes from strangers. It costs memory for each
-// service, up to `most` if the program says so, and about log2(n) steps for each change among n
-// services. A group has 128 members at the most: a link has a name once for each type and family.
+// service, and about log2(n) steps for each change among n services. A group has 128 members at
+// the most: a link has a name once for each type and family.
+//
+// `most` counts what a person sees, and is decided here alone. The tables have room for whatever
+// is said under the name of a service that the program has, and besides for `most` of each type
+// that wait for a place or are not complete. So nothing that a new one says takes from a known
+// one a type, a link or an address. Whom a table had no room for is asked for when a place
+// becomes free, and when a service becomes known: it may have been left out itself, elsewhere.
 #pragma once
 
 #include <array>
@@ -144,8 +150,12 @@ private:
   struct group : mdns::hash_node, in_dirty, in_waiting {
     sight* sights = nullptr;
     entry* entries = nullptr; // the oldest first
+    bool known = false;       // keep_known(): one of them is there
     std::uint8_t label_size = 0;
-    std::array<char, 63> label{};
+    std::array<std::uint8_t, 63> label{};
+    [[nodiscard]] std::span<const std::uint8_t> name() const noexcept {
+      return std::span(label).first(label_size);
+    }
   };
   // One service, as the program sees it.
   struct entry : in_all, in_news, time::timer_node {
@@ -153,7 +163,7 @@ private:
     group* in = nullptr;
     service now{};
     unsigned link = 0;       // the number of the one where `now` was seen
-    io::ipv6_address from{}; // who announced it first
+    io::ipv6_address from{}; // who announced the way that `now` is
     std::uint8_t part = 0;   // for one arrange(): which part of the group it is
     bool there = false;      // else it has gone, which the program is still to be told
     bool told = false;       // the program knows that it is there
@@ -164,6 +174,8 @@ private:
 
   // Services: which group they are in.
   void visit(talk& of, sight& s, bool there, time::instant now) noexcept;
+  [[nodiscard]] std::uint64_t hash_of(std::span<const std::uint8_t> label) const noexcept;
+  group* find_group(std::span<const std::uint8_t> label, std::uint64_t hash) const noexcept;
   group* group_of(const mdns::service_view& view) noexcept;
   void take_out(sight& s) noexcept;
   void mark(group& g) noexcept {
@@ -191,7 +203,9 @@ private:
   void forget(entry& e) noexcept;
   // Takes the place of one of a sender that has more than half of them. False when there is none.
   bool make_room(const io::ipv6_address& from, time::instant now) noexcept;
-  void place_is_free() noexcept;
+  // With `most` set: a name of which the program has a service has a place in every table.
+  void keep_known(group& g, time::instant now) noexcept;
+  void ask_who_was_left_out(time::instant now) noexcept;
   void refused(time::instant now) noexcept { // memory
     ++past_.no_memory;
     retry_at_ = std::min(retry_at_, now + retry_after);

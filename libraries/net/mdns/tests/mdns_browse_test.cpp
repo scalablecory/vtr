@@ -300,11 +300,11 @@ TEST_CASE("mdns-browse: a goodbye is believed after a second, unless the service
 TEST_CASE("mdns-browse: another host, port or address replaces the old one with the cache-flush "
           "bit alone, and is told of once (RFC 6762 10.2)") {
   const auto name = instance("Laser");
-  const auto after = [&](message m, duration wait = seconds(5)) {
+  const auto after = [&](message m, duration wait = seconds(5), std::uint32_t from = 11) {
     follower f;
     f.hear(message().printer("Laser", "printer.local", laser));
     f.run(wait);
-    f.hear(m);
+    f.hear(m, from);
     f.run(seconds(3));
     f.news.erase(f.news.begin());
     return f.news;
@@ -325,8 +325,9 @@ TEST_CASE("mdns-browse: another host, port or address replaces the old one with 
 
   CHECK_EQ(after(message().srv(name, "printer.local", 632, 120, shared)).size(), 0u);
   CHECK_EQ(after(message().a("printer.local", other, 120, shared)).size(), 0u);
-  // One of the same second belongs to the same set of records.
-  CHECK_EQ(after(message().srv(name, "printer.local", 632), milliseconds(900)).size(), 0u);
+  // One of the same second belongs to the same set of records, unless the neighbor itself says it.
+  CHECK_EQ(after(message().srv(name, "printer.local", 632), milliseconds(900), 12).size(), 0u);
+  CHECK_EQ(after(message().srv(name, "printer.local", 632), milliseconds(900), 11).size(), 1u);
   CHECK_EQ(after(message().a("printer.local", other), milliseconds(900)).size(), 0u);
   // The end of a record that we do not hold is not the end of ours.
   CHECK_EQ(after(message().srv(name, "printer.local", 632, 0)).size(), 0u);

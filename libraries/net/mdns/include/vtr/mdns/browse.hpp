@@ -20,9 +20,11 @@
 //    for config::most services if the program says so. When all those places are taken, a new
 //    service gets that of one that has been incomplete the longest, if the program was never
 //    told of it. If a single source address has more than half of the places, one of its
-//    services makes room for another source's. What finds none is counted (left_out);
-//  - time: a message costs about log2(n) steps for each of its records, among n services; one
-//    that changes a host's addresses, a step for each service there;
+//    services makes room for another source's. What finds none is counted (left_out), and its
+//    type is asked for again as at the start when a place becomes free;
+//  - time: a message costs about log2(n) steps for each of its records, among n services and
+//    addresses; one about a host's addresses also a few steps for each that the host has, and
+//    one for each service there. Whoever takes the news looks at all addresses of its host;
 //  - packets: questions about incomplete services, for six services or hosts in a second at
 //    most. First questions go before repeated ones, and the sources of the services take turns.
 //    A record is asked for again four times in its life, once if that is under a minute, and
@@ -129,7 +131,7 @@ struct service_view {
   std::uint16_t port;
   std::uint8_t type;            // which of browse_config::type
   std::string_view text;        // TXT data (text_entries.hpp); empty without one
-  const io::ipv6_address& from; // who announced it first
+  const io::ipv6_address& from; // who announced it, the first since it was last silent
   const detail::host_address* addresses;
   time::instant now;
 
@@ -153,7 +155,7 @@ struct browse_config {
   // entropy source; no default.
   random::key seed;
   service_types type{};          // "_ipp._tcp", or a few; copied
-  std::uint32_t most = no_limit; // services known at once
+  std::uint32_t most = no_limit; // services known at once, but for those that keep() holds
   bool ipv6 = false;             // also asks for IPv6 addresses, and takes a service with one alone
   // Also asks for what a service says of itself, and tells of it once that is known, or was
   // asked for twice: one without a text says that it has none (RFC 6763 6.1).
@@ -194,9 +196,16 @@ public:
 
   // A message that came on port 5353 of this network, from `from` (an IPv4 source as its
   // mapped address). A response's sender must have port 5353 (6), which the caller checks,
-  // as it drops what this host sent itself. Anything may be in it.
+  // as it drops what this host sent itself. Anything may be in it. A driver that uses keep()
+  // tells by `kept(label)`, of the name as in service_view, whether a new service is one of
+  // those; it calls nothing of the table.
   void heard(std::span<const std::byte> message, const io::ipv6_address& from,
-             time::instant now) noexcept;
+             time::instant now) noexcept {
+    heard(message, from, now, [](std::span<const std::uint8_t>) { return false; });
+  }
+  template <class Kept>
+  void heard(std::span<const std::byte> message, const io::ipv6_address& from, time::instant now,
+             Kept kept) noexcept;
 
   // Writes the next message due by `now` for the group, and returns its size; 0 when none
   // is due. Call it until it returns 0. `out` has room for 600 bytes at least; known answers
@@ -226,6 +235,15 @@ public:
     for (service* s = first_; s != nullptr; s = s->after)
       visit(s->note);
   }
+
+  // For a driver that decides itself which services its program has, and how many: those of this
+  // name, of all types, are among them from now on, or no more. What is kept takes no place of
+  // browse_config::most and makes room for nobody. One that is kept no more and finds no place
+  // ends.
+  void keep(std::span<const std::uint8_t> label, bool kept, time::instant now) noexcept;
+  // Each type of which somebody found no place is asked for as at the start: there may be room
+  // now. The table does it by itself when one of its own places becomes free.
+  void ask_who_was_left_out(time::instant now) noexcept;
 
   // The earliest time at which write_question() or take_news() can have something that they
   // do not have at `now`.
@@ -288,7 +306,13 @@ private:
   // A host that a service is at.
   struct host : subject {
     dns::name name{};
-    host_address* addresses = nullptr;
+    host_address *addresses = nullptr, *last = nullptr; // in the order in which they were heard
+    hash_tree<host_address> by_address;                 // the same
+    std::uint32_t count = 0;                            // of them
+    std::uint8_t done = 0;        // what after_addresses() did for the message `done_for`
+    std::uint64_t done_for = 0;   // one of browse_table::messages_
+    std::uint64_t refused_in = 0; // the last in which there was no memory for an address
+    bool refused = false;         // that was the last which told its addresses
     intrusive_list<service, in_host> services;
     std::uint32_t wanted = 0; // services that are there but for its addresses
     // When its addresses are asked for again: the IPv4 ones, and those of IPv6.
@@ -323,6 +347,7 @@ private:
     bool was_whole = false;   // at the last arrange()
     bool wants_host = false;  // it counts in host::wanted
     bool ended = false;       // it does not count in sender::services any more
+    bool kept = false;        // keep(): it counts neither there nor in places_
     std::uint8_t label[64]{}; // its size, then its bytes: as in a name
 
     [[nodiscard]] bool keeps_name() const noexcept { return srv.ttl != 0 && port == 0; }
@@ -341,6 +366,8 @@ private:
     time::duration wait = time::seconds(1);        // the pause after it
     time::instant again_at = time::instant::max(); // one for a pointer whose time runs out
     time::instant asked = time::instant::min();    // the last one
+    time::duration retry = time::seconds(1);       // until the one after memory was refused
+    bool left_out = false;                         // one found no place since that was asked for
     [[nodiscard]] time::instant due() const noexcept {
       return again_at == time::instant::max() // twice in a second never (5.2)
                  ? ask_at
@@ -365,15 +392,20 @@ private:
   }
 
   // detail/browse_heard.hpp: what others say.
+  template <class Kept>
   void heard_response(dns::reader r, const dns::header& h, std::span<const std::byte> message,
-                      const io::ipv6_address& from, time::instant now) noexcept;
+                      const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
   void heard_query(dns::reader r, const dns::header& h, std::span<const std::byte> message,
                    time::instant now) noexcept;
+  template <class Kept>
   void on_pointer(std::span<const std::byte> message, const dns::reader::record& rr,
-                  const io::ipv6_address& from, time::instant now) noexcept;
+                  const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
   void on_service(std::span<const std::byte> message, const dns::reader::record& rr,
-                  time::instant now) noexcept;
-  void on_text(const dns::reader::record& rr, time::instant now) noexcept;
+                  const io::ipv6_address& from, time::instant now) noexcept;
+  // The service says this of itself now. False without memory for it: then the old text stays.
+  bool keep_text(service& of, std::span<const std::byte> text) noexcept;
+  void on_text(const dns::reader::record& rr, const io::ipv6_address& from,
+               time::instant now) noexcept;
   void on_address(const dns::reader::record& rr, time::instant now) noexcept;
   // The message is over for the host that this address record is of.
   void after_addresses(const dns::reader::record& rr, time::instant now) noexcept;
@@ -426,20 +458,34 @@ private:
   [[nodiscard]] std::size_t type_of(std::span<const std::uint8_t> name) const noexcept;
   [[nodiscard]] std::size_t type_of_instance(const dns::name& name) const noexcept;
   service* new_service(const dns::name& name, std::size_t type, const io::ipv6_address& from,
-                       time::instant now) noexcept;
+                       bool kept, time::instant now) noexcept;
+  // Without memory for it its type is asked for again: after a second, then ever more rarely.
+  service* no_memory_for(std::size_t type, time::instant now) noexcept;
   // Finds a place for one of `from` when all are taken. False when there is none.
   bool make_room(const detail::sender& from, time::instant now) noexcept;
+  // It ends, as if its time were over.
+  void push_out(service& s, time::instant now) noexcept;
   // Moves the service to this host. False without memory for it.
   bool move_to(service& s, const dns::name& name) noexcept;
   void leave_host(service& s) noexcept;
-  void leave_sender(subject& what) noexcept;
+  // The sender with this address, with one more that points to it; null without memory.
+  detail::sender* enter_sender(const io::ipv6_address& from) noexcept;
+  void leave_sender(detail::sender* who) noexcept;
+  // It is `from` that has the service, and not who had its name before.
+  void offered_by(service& s, const io::ipv6_address& from) noexcept;
   // It does not count among its sender's any more.
   static void end(service& s) noexcept {
-    if (!s.ended)
+    if (!s.ended && !s.kept)
       --s.from->services;
     s.ended = true;
   }
   void drop(service* s) noexcept;
+  // The same for one whose time is over: its place is free.
+  void drop_ended(service* s, time::instant now) noexcept {
+    drop(s);
+    if (places_ < most_)
+      ask_who_was_left_out(now);
+  }
   void report(service& s) noexcept {
     if (!s.in_changed::linked())
       changed_.push_back(s);
@@ -448,8 +494,11 @@ private:
   static service_news news_of(const service& s, service_change what, time::instant now) noexcept;
 
   service *first_ = nullptr, *last_ = nullptr;
-  std::uint32_t count_ = 0, most_;
+  std::uint32_t count_ = 0;  // of services
+  std::uint32_t places_ = 0; // that are taken: of services that are not kept
+  std::uint32_t most_;       // of places. More are taken only by what ends as it is kept no more
   bool ipv6_, texts_;
+  std::uint64_t messages_ = 0;    // responses that came
   std::uint8_t known_types_ = 0;  // bit n: of type n are the known answers that are still to go
   service* known_next_ = nullptr; // the first of them; null: none
   std::array<type_state, service_types::max_types> types_{};

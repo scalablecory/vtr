@@ -67,13 +67,14 @@ struct reader {
       : book(kind, most, {1, 2}, counting_memory{&blocks, &refuse}) {}
 
   std::size_t open(const net::link_info& there) { return book.open(there, now); }
-  // It comes from 10.0.0.x of the link, or from fe80::x.
-  void hear(std::size_t at, message what, const net::link_info& from, bool six = false) {
+  // It comes from `host` on the link, or from fe80::7.
+  void hear(std::size_t at, message what, const net::link_info& from, bool six = false,
+            std::uint8_t host = 7) {
     const auto view = what.bytes();
     const auto copy = std::make_unique<std::byte[]>(view.size()); // of that size, for ASan
     std::memcpy(copy.get(), view.data(), view.size());
     book.heard(at, {copy.get(), view.size()},
-               six ? fe80_7 : io::ipv6_address::mapped(on_link(from.number, 7)), now);
+               six ? fe80_7 : io::ipv6_address::mapped(on_link(from.number, host)), now);
   }
   // Up to now, in pieces.
   void work() {
@@ -147,7 +148,7 @@ TEST_CASE("book: one name at one host on two links is one service, at two hosts 
   r.hear(one, printer("Laser", "laser.local", on_link(1, 9)), link(1));
   r.hear(two, printer("LASER", "Laser.local", on_link(2, 9)), link(2)); // (RFC 6762 16)
   CHECK(r.news() == lines{"found Laser 10.0.1.9:631"});
-  r.hear(two, printer("Laser", "attic.local", on_link(2, 8)), link(2));
+  r.hear(two, printer("Laser", "attic.local", on_link(2, 8)), link(2), false, 8);
   CHECK_EQ(r.there(), 1u); // on that link the name is the one that it knows already
 
   reader other;
@@ -557,6 +558,102 @@ TEST_CASE("book: a source with more than half of the places on several links mak
   r.hear(two, message().ptr(instance("Laser"), 0), link(2)); // it goes: the place is D's again
   r.now = r.now + time::seconds(2);
   CHECK(r.news() == (lines{"gone Laser 10.0.2.9:631", "found D 10.0.1.9:631"}));
+}
+
+TEST_CASE("book: a free place goes to whoever is there, also when the first that waits has gone") {
+  reader r("_ipp._tcp", 1);
+  const auto one = r.open(link(1)), two = r.open(link(2)), three = r.open(link(3));
+  r.hear(one, printer("A", "a.local", on_link(1, 9)), link(1));
+  CHECK_EQ(r.news().size(), 1u);
+  r.hear(two, printer("B", "b.local", on_link(2, 9)), link(2));
+  r.hear(three, printer("C", "c.local", on_link(3, 9)), link(3));
+  CHECK(r.news().empty());
+  r.hear(one, message().ptr(instance("A"), 0), link(1));
+  r.hear(two, message().ptr(instance("B"), 0), link(2));
+  r.now = r.now + time::seconds(2);
+  CHECK(r.news() == (lines{"gone A 10.0.1.9:631", "found C 10.0.3.9:631"}));
+}
+
+TEST_CASE("book: a printer that the program knows keeps its better service when others fill the "
+          "places") {
+  reader r(net::service_kind{{"_ipp._tcp", "_printer._tcp"}}, 1);
+  const auto at = r.open(link(1));
+  const auto says = [&](const char* label, const char* type, std::uint16_t port,
+                        std::uint8_t host) {
+    const auto name = instance(label, type);
+    const std::string its = std::string(label) + ".local";
+    r.hear(at,
+           message()
+               .ptr(name, 4500, type)
+               .srv(name, its.c_str(), port)
+               .txt(name, no_text)
+               .a(its.c_str(), on_link(1, host)),
+           link(1));
+    r.work();
+  };
+  says("Known", "_printer._tcp.local", 515, 9);
+  CHECK(r.settled() == lines{"found Known 10.0.1.9:515"});
+  for (int i = 0; i < 20; ++i)
+    says(("New" + std::to_string(i)).c_str(), "_ipp._tcp.local", 631, 10);
+  CHECK(r.settled().empty());
+  CHECK(r.book.stats().left_out > 0); // the tables are full
+  says("Known", "_ipp._tcp.local", 631, 9);
+  CHECK(r.settled() == lines{"changed Known 10.0.1.9:631"});
+}
+
+TEST_CASE("book: a service counts for who announces it now, not for who did before") {
+  reader r("_ipp._tcp", 2);
+  const auto one = r.open(link(1)), two = r.open(link(2)), three = r.open(link(3));
+  r.hear(one, printer("A", "a.local", on_link(1, 9)), link(1));
+  r.hear(two, printer("A", "a.local", on_link(2, 9)), link(2));
+  r.hear(one, printer("B", "b.local", on_link(1, 10)), link(1));
+  CHECK_EQ(r.news().size(), 2u);
+  r.hear(one, message().ptr(instance("A"), 0), link(1));
+  r.now = r.now + time::seconds(2);
+  CHECK(r.news() == lines{"changed A 10.0.2.9:631"});
+  // Each of two senders has one place of two: nobody has too many.
+  r.hear(three, printer("C", "c.local", on_link(3, 9)), link(3));
+  CHECK(r.news().empty());
+  CHECK_EQ(r.there(), 2u);
+}
+
+TEST_CASE(
+    "book: a printer whose host gets another name keeps its place, however fresh the old name "
+    "is") {
+  reader r("_ipp._tcp", 1);
+  const auto at = r.open(link(1));
+  r.hear(at, printer("Laser", "old.local", on_link(1, 9)), link(1));
+  r.hear(at, printer("Hall", "hall.local", on_link(1, 10)), link(1), false, 10);
+  CHECK(r.news() == lines{"found Laser 10.0.1.9:631"});
+  r.now = r.now + time::milliseconds(500);
+  r.hear(at, message().a("old.local", on_link(1, 9), 0), link(1)); // (RFC 6762 10.1)
+  r.hear(at, printer("Laser", "new.local", on_link(1, 9)), link(1));
+  CHECK(r.news() == lines{"changed Laser 10.0.1.9:631"});
+  r.now = r.now + time::seconds(2);
+  CHECK(r.news().empty());
+}
+
+TEST_CASE("book: a printer that found no memory is asked for within two seconds, whichever block "
+          "was refused") {
+  int refused = 0;
+  for (int nth = 1; nth <= 9; ++nth) {
+    reader r;
+    const auto at = r.open(link(1));
+    (void)r.run(at, time::minutes(20)); // the next question for the type is minutes away
+    const auto asked = r.book.stats().questions;
+    r.refuse = nth;
+    r.hear(at, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+    const auto told = r.run(at, time::seconds(2));
+    if (r.refuse != 0)
+      break; // it takes no more blocks than that
+    ++refused;
+    if (told.empty())
+      CHECK(r.book.stats().questions > asked);
+    r.hear(at, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+    (void)r.run(at, time::seconds(2));
+    CHECK_EQ(r.there(), 1u);
+  }
+  CHECK(refused >= 6); // sender, service, host, address, text, group, entry
 }
 
 TEST_CASE("book: a text's entry whose key is none is there neither to read nor raw") {

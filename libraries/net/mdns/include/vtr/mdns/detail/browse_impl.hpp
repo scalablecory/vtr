@@ -112,7 +112,7 @@ bool browse_table<Memory, Note>::make_room(const detail::sender& from, time::ins
   const bool share_used = from.services >= (std::size_t{most_} + 1) / 2;
   service *oldest = nullptr, *oldest_of_crowd = nullptr, *newest_of_crowd = nullptr;
   for (service* s = first_; s != nullptr; s = s->after) {
-    if (s->ended)
+    if (s->ended || s->kept)
       continue;
     const bool crowd = s->from->services > most_ / 2 && s->from->services >= from.services + 2;
     if (!s->told && !s->whole(now)) {
@@ -129,46 +129,131 @@ bool browse_table<Memory, Note>::make_room(const detail::sender& from, time::ins
   if (!share_used && oldest_of_crowd != nullptr)
     oldest = oldest_of_crowd;
   if (oldest != nullptr) {
+    types_[oldest->type].left_out = true;
     drop(oldest);
+    ++stats_.pushed_out;
   } else if (!share_used && newest_of_crowd != nullptr) {
-    newest_of_crowd->ptr.until = now;
-    (void)arrange(*newest_of_crowd, now); // it is over, and goes when that was told
+    push_out(*newest_of_crowd, now);
   } else {
     return false;
   }
-  ++stats_.pushed_out;
   return true;
 }
 
 template <alloc::allocator Memory, class Note>
-auto browse_table<Memory, Note>::new_service(const dns::name& name, std::size_t type,
-                                             const io::ipv6_address& from,
-                                             time::instant now) noexcept -> service* {
-  const std::uint64_t from_hash = detail::hash_of(names_key_, from.bytes);
+void browse_table<Memory, Note>::push_out(service& s, time::instant now) noexcept {
+  types_[s.type].left_out = true;
+  ++stats_.pushed_out;
+  s.ptr.until = now;
+  (void)arrange(s, now); // it is over, and goes when that was told
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::keep(std::span<const std::uint8_t> label, bool kept,
+                                      time::instant now) noexcept {
+  for (const type_state& type : types_) {
+    if (type.size == 0)
+      break;
+    dns::name name;
+    name.bytes[0] = static_cast<std::uint8_t>(label.size());
+    std::memcpy(name.bytes + 1, label.data(), label.size());
+    std::memcpy(name.bytes + 1 + label.size(), type.wire.data(), type.size);
+    name.size = 1 + label.size() + type.size;
+    service* const s = find(name);
+    if (s == nullptr || s->kept == kept)
+      continue;
+    s->kept = kept;
+    const std::uint32_t change = kept ? std::uint32_t(-1) : 1u;
+    places_ += change;
+    s->from->services += s->ended ? 0 : change;
+    if (places_ > most_)
+      push_out(*s, now);
+  }
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::ask_who_was_left_out(time::instant now) noexcept {
+  for (type_state& t : types_)
+    if (std::exchange(t.left_out, false)) {
+      const time::instant ask =
+          std::max(now + between_ms(20, 120), t.asked + time::seconds(1)); // (5.2)
+      t.ask_at = std::min(t.ask_at, ask);
+      t.wait = time::seconds(1);
+    }
+}
+
+template <alloc::allocator Memory, class Note>
+auto browse_table<Memory, Note>::no_memory_for(std::size_t type, time::instant now) noexcept
+    -> service* {
+  type_state& t = types_[type];
+  ++stats_.left_out;
+  t.again_at = std::min(t.again_at, now + t.retry);
+  t.retry = std::min(t.retry * 2, time::seconds(3600));
+  return nullptr;
+}
+
+template <alloc::allocator Memory, class Note>
+auto browse_table<Memory, Note>::enter_sender(const io::ipv6_address& from) noexcept
+    -> detail::sender* {
+  const std::uint64_t hash = detail::hash_of(names_key_, from);
   detail::sender* who =
-      senders_.find(from_hash, [&](const detail::sender& s) { return s.address == from; });
+      senders_.find(hash, [&](const detail::sender& s) { return s.address == from; });
   if (who == nullptr) {
     who = make<detail::sender>();
-    if (who == nullptr) {
-      ++stats_.left_out;
+    if (who == nullptr)
       return nullptr;
-    }
     who->address = from;
-    who->hash = from_hash;
+    who->hash = hash;
     senders_.insert(*who);
   }
-  ++who->users; // it stays, whoever makes room
-  service* const s = count_ >= most_ && !make_room(*who, now) ? nullptr : make<service>();
+  ++who->users;
+  return who;
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::leave_sender(detail::sender* who) noexcept {
+  if (--who->users != 0)
+    return;
+  senders_.erase(*who);
+  give_back(who);
+}
+
+template <alloc::allocator Memory, class Note>
+void browse_table<Memory, Note>::offered_by(service& s, const io::ipv6_address& from) noexcept {
+  if (s.from->address == from)
+    return;
+  detail::sender* const who = enter_sender(from);
+  if (who == nullptr)
+    return; // it stays with the one before
+  if (!s.ended && !s.kept) {
+    --s.from->services;
+    ++who->services;
+  }
+  leave_sender(std::exchange(s.from, who));
+}
+
+template <alloc::allocator Memory, class Note>
+auto browse_table<Memory, Note>::new_service(const dns::name& name, std::size_t type,
+                                             const io::ipv6_address& from, bool kept,
+                                             time::instant now) noexcept -> service* {
+  detail::sender* const who = enter_sender(from); // it stays, whoever makes room
+  if (who == nullptr)
+    return no_memory_for(type, now);
+  const bool no_place = !kept && places_ >= most_ && !make_room(*who, now);
+  service* const s = no_place ? nullptr : make<service>();
   if (s == nullptr) {
+    leave_sender(who);
+    if (!no_place)
+      return no_memory_for(type, now);
     ++stats_.left_out;
-    if (--who->users == 0) {
-      senders_.erase(*who);
-      give_back(who);
-    }
+    types_[type].left_out = true;
     return nullptr;
   }
+  types_[type].retry = time::seconds(1);
   s->from = who;
-  ++who->services;
+  s->kept = kept;
+  who->services += kept ? 0 : 1;
+  places_ += kept ? 0 : 1;
   s->hash = detail::hash_of(names_key_, {name.bytes, name.size});
   s->type = static_cast<std::uint8_t>(type);
   s->text_by = texts_ ? time::instant::max() : time::instant{};
@@ -180,15 +265,6 @@ auto browse_table<Memory, Note>::new_service(const dns::name& name, std::size_t 
   last_ = s;
   ++count_;
   return s;
-}
-
-template <alloc::allocator Memory, class Note>
-void browse_table<Memory, Note>::leave_sender(subject& what) noexcept {
-  detail::sender* const who = what.from;
-  if (--who->users != 0)
-    return;
-  senders_.erase(*who);
-  give_back(who);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -230,7 +306,7 @@ void browse_table<Memory, Note>::leave_host(service& s) noexcept {
   while (h->addresses != nullptr)
     give_back(std::exchange(h->addresses, h->addresses->next));
   hosts_.erase(*h);
-  leave_sender(*h);
+  leave_sender(h->from);
   give_back(h);
 }
 
@@ -247,10 +323,11 @@ void browse_table<Memory, Note>::drop(service* s) noexcept {
   services_.erase(*s);
   leave_host(*s);
   end(*s);
-  leave_sender(*s);
+  leave_sender(s->from);
   (s->before == nullptr ? first_ : s->before->after) = s->after;
   (s->after == nullptr ? last_ : s->after->before) = s->before;
   --count_;
+  places_ -= s->kept ? 0 : 1;
   if (s->text_data != nullptr)
     memory_.deallocate(s->text_data, s->text_size, 1);
   give_back(s);
@@ -293,7 +370,7 @@ bool browse_table<Memory, Note>::take_change(time::instant now, Visit visit) noe
   s.told = s.whole(now);
   visit(s.note, s.told);
   if (!s.told && !s.ptr.alive(now))
-    drop(&s);
+    drop_ended(&s, now);
   return true;
 }
 
@@ -323,7 +400,7 @@ std::optional<service_news> browse_table<Memory, Note>::take_news(time::instant 
       if (knew)
         news = news_of(*s, service_change::gone, now);
       if (!s->ptr.alive(now))
-        drop(s);
+        drop_ended(s, now);
       if (news)
         return news;
       continue;

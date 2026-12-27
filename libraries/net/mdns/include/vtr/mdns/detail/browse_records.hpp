@@ -96,10 +96,15 @@ inline std::uint64_t hash_of(const random::key& key, std::span<const std::uint8_
   return random::siphash13(key, std::as_bytes(std::span(lower, size)));
 }
 
+// The hash of an address, in which every bit counts.
+inline std::uint64_t hash_of(const random::key& key, const io::ipv6_address& address) noexcept {
+  return random::siphash13(key, std::as_bytes(std::span(address.bytes)));
+}
+
 // Who sent records, for as long as something is known from there.
 struct sender : hash_node {
   io::ipv6_address address{};
-  std::uint32_t services = 0; // that have not ended
+  std::uint32_t services = 0; // that have not ended, and count for browse_config::most
   std::uint32_t users = 0;    // services and hosts that point here
   std::int64_t turn = 0;      // of its last first question
 };
@@ -138,7 +143,7 @@ struct subject : hash_node, by_time, by_order {
 };
 
 // An address of a host, an IPv4 one mapped.
-struct host_address {
+struct host_address : hash_node {
   host_address* next = nullptr;
   io::ipv6_address address{};
   record_life life{};

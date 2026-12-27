@@ -67,7 +67,7 @@ bool browse_table<Memory, Note>::arrange(service& s, time::instant now) noexcept
   if (!there) {
     end(s);
     if (!s.told) {
-      drop(&s);
+      drop_ended(&s, now);
       return false;
     }
   }
@@ -75,7 +75,8 @@ bool browse_table<Memory, Note>::arrange(service& s, time::instant now) noexcept
   if (offered != s.wants_host) {
     s.wants_host = offered;
     s.at->wanted += offered ? 1u : std::uint32_t(-1);
-    arrange(*s.at, now);
+    if (s.at->wanted == (offered ? 1u : 0u)) // the others change nothing for it
+      arrange(*s.at, now);
   }
   const bool lacks = there && !s.keeps_name() && (!s.srv.alive(now) || lacks_text(s, now));
   if (lacks != (s.ask_missing != never))
@@ -105,23 +106,28 @@ void browse_table<Memory, Note>::arrange(host& h, time::instant now) noexcept {
   const time::instant never = time::instant::max();
   bool ended = false, near_alone = true;
   time::instant next = never;
+  h.last = nullptr;
   for (host_address** at = &h.addresses; *at != nullptr;) {
     host_address* const a = *at;
     if (!a->life.alive(now)) {
       *at = a->next;
+      h.by_address.erase(*a);
+      --h.count;
       give_back(a);
       ended = true;
       continue;
     }
     next = std::min(next, a->life.until);
     near_alone = near_alone && detail::of_link_alone(a->address);
+    h.last = a;
     at = &a->next;
   }
   if (ended)
     for (const std::size_t kind : {0, 1})
       plan_host(h, kind, now);
   // One that has only addresses that it gave itself may have others: it is asked for them twice.
-  const bool lacks = h.wanted != 0 && (h.addresses == nullptr || (near_alone && h.rest_asked < 2));
+  const bool lacks =
+      h.wanted != 0 && (h.addresses == nullptr || h.refused || (near_alone && h.rest_asked < 2));
   if (lacks != (h.ask_missing != never))
     h.lack(lacks, now + between_ms(20, 120));
   put(h, next, h.wanted == 0 ? never : std::min(h.ask_at[0], h.ask_at[1]), now);
@@ -133,15 +139,21 @@ template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::plan_host(host& h, std::size_t kind, time::instant now) noexcept {
   // One question brings all addresses of a kind: it is planned for the one that ends first.
   host_address* first = nullptr;
-  for (host_address* a = h.addresses; a != nullptr; a = a->next)
-    if (a->address.is_v4_mapped() == (kind == 0) && a->life.alive(now) && !a->life.leaving &&
-        !a->life.doubted && (first == nullptr || a->life.until < first->life.until))
+  bool doubted = false;
+  for (host_address* a = h.addresses; a != nullptr; a = a->next) {
+    if (a->address.is_v4_mapped() != (kind == 0) || !a->life.alive(now) || a->life.leaving)
+      continue;
+    if (a->life.doubted)
+      doubted = true;
+    else if (first == nullptr || a->life.until < first->life.until)
       first = a;
-  h.ask_at[kind] = time::instant::max();
+  }
+  if (!doubted) // else doubt() has planned one, which stays
+    h.ask_at[kind] = time::instant::max();
   if (first == nullptr)
     return;
   plan(first->life, now);
-  h.ask_at[kind] = first->life.ask_at;
+  h.ask_at[kind] = std::min(h.ask_at[kind], first->life.ask_at);
 }
 
 template <alloc::allocator Memory, class Note>
@@ -249,8 +261,10 @@ void browse_table<Memory, Note>::ask_about(host& h, Ask ask, bool missing,
         !ask(h.name, kind == 0 ? dns::type_a : dns::type_aaaa))
       continue;
     asked = true;
-    if (soon)
+    if (soon) {
+      h.ask_at[kind] = time::instant::max();
       plan_host(h, kind, now);
+    }
   }
   if (!missing || !asked)
     return;

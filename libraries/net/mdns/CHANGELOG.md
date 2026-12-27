@@ -16,7 +16,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   both by a hash (`hash_tree.hpp`): an address is asked for once whoever needs it, and a
   message costs about log2(n) steps for each record, in the place of n. First questions go
   before repeated ones, and the senders take turns. With `most`, a source may have more
-  than half of the places until another needs one.
+  than half of the places until another needs one, and who found none is asked for when
+  one is free; `keep()` names what a driver has shown, which takes no place. What found no
+  memory is asked for again after a second, then ever more seldom.
+- Fixed: a neighbor that takes another host name within a second of its last word stays
+  there, and a name counts for whoever announces it once the one before fell silent.
 - Fixed: a known service that is announced with port 0 has gone; a name that is only kept
   is not asked for; a record is asked for once after a jump of time; a host with a
   link-local address alone is asked for its others.

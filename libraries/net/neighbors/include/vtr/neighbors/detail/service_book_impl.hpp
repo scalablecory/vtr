@@ -175,9 +175,15 @@ void service_book<Memory>::drop_closed(time::instant now) noexcept {
 template <alloc::allocator Memory>
 void service_book<Memory>::heard(std::size_t at, std::span<const std::byte> message,
                                  const io::ipv6_address& from, time::instant now) noexcept {
+  const auto kept = [this](std::span<const std::uint8_t> label) {
+    if (most_ == mdns::no_limit)
+      return false;
+    const group* const g = find_group(label, hash_of(label));
+    return g != nullptr && g->known;
+  };
   for (talk* t = talks_; t != nullptr; t = t->next)
     if (t->zone == at && t->ipv6 != from.is_v4_mapped())
-      t->found.heard(message, from, now);
+      t->found.heard(message, from, now, kept);
 }
 
 template <alloc::allocator Memory>
@@ -210,11 +216,18 @@ bool service_book<Memory>::work(time::instant now, unsigned steps) noexcept {
     for (talk* t = talks_; t != nullptr; t = t->next)
       t->found.each_note([&](sight& s) { t->found.look_again(s); });
   }
-  for (talk* t = talks_; t != nullptr; t = t->next)
-    while (t->found.take_change(now, [&](sight& s, bool there) { visit(*t, s, there, now); }))
-      if (--steps == 0)
-        return false;
-  while (group* const g = dirty_.pop_front()) {
+  while (true) {
+    for (talk* t = talks_; t != nullptr; t = t->next)
+      while (t->found.take_change(now, [&](sight& s, bool there) { visit(*t, s, there, now); }))
+        if (--steps == 0)
+          return false;
+    // One group after the other, since each can end services in the tables. While there is a free
+    // place, whoever waits for one has a turn.
+    group* g = dirty_.pop_front();
+    if (g == nullptr && count_ < most_)
+      g = waiting_.pop_front();
+    if (g == nullptr)
+      break;
     arrange(*g, now);
     if (--steps == 0)
       return false;

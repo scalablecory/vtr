@@ -731,10 +731,12 @@ As built (`neighbors`), with what the sketch did not say:
   over TLS, port 9100 and LPD, in this order. The first that a printer has is given, and
   one at port 0, which only keeps a name, is none. It is the only kind that ships.
 - **No bound that nobody set.** `most` is unset unless the program says a number, and
-  `left_out()` then counts who found no place; one is taken up when another has gone. A
-  place is for whoever comes, until a sender that has more than half of them is in the way
-  of another. The
-  table's 32 places of decision 0248 are no more.
+  `left_out()` then counts who found no place. It counts devices, and the list over all
+  links alone decides who has a place: the tables of the links keep whatever a listed
+  device says, remember of all others only that somebody found no place, and ask again
+  when one is free. So nobody in the list loses anything to a newcomer, but for a sender
+  that has more than half of the places when another needs one. The table's 32 places of
+  decision 0248 are no more.
 - **Text of strangers.** `name`, `host` and `text["..."]` have a question mark for what
   steers a display. `label()` and `text.raw()` have the bytes. HTML is escaped by who
   writes the page.

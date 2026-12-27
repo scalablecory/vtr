@@ -27,17 +27,27 @@ constexpr bool same_name(std::string_view a, std::string_view b) noexcept {
 // ---------------------------------------------------------------- groups
 
 template <alloc::allocator Memory>
+std::uint64_t service_book<Memory>::hash_of(std::span<const std::uint8_t> label) const noexcept {
+  std::array<std::uint8_t, 63> lower{};
+  std::ranges::transform(label, lower.begin(),
+                         [](std::uint8_t c) { return lower_case(static_cast<char>(c)); });
+  return random::siphash13(names_key_, std::as_bytes(std::span(lower).first(label.size())));
+}
+
+template <alloc::allocator Memory>
+auto service_book<Memory>::find_group(std::span<const std::uint8_t> label,
+                                      std::uint64_t hash) const noexcept -> group* {
+  const std::string_view name(reinterpret_cast<const char*>(label.data()), label.size());
+  return groups_.find(hash, [&](const group& one) {
+    const std::span<const std::uint8_t> its = one.name();
+    return same_name({reinterpret_cast<const char*>(its.data()), its.size()}, name);
+  });
+}
+
+template <alloc::allocator Memory>
 auto service_book<Memory>::group_of(const mdns::service_view& view) noexcept -> group* {
-  std::array<char, 63> label{};
-  const std::size_t size = std::min(view.label.size(), label.size());
-  std::memcpy(label.data(), view.label.data(), size);
-  const std::string_view name(label.data(), size);
-  std::array<char, 63> lower{};
-  std::ranges::transform(name, lower.begin(), lower_case);
-  const std::uint64_t hash =
-      random::siphash13(names_key_, std::as_bytes(std::span(lower.data(), size)));
-  group* g = groups_.find(
-      hash, [&](const group& one) { return same_name({one.label.data(), one.label_size}, name); });
+  const std::uint64_t hash = hash_of(view.label);
+  group* g = find_group(view.label, hash);
   if (g != nullptr)
     return g;
   void* const block = memory_.allocate(sizeof(group), alignof(group));
@@ -45,8 +55,8 @@ auto service_book<Memory>::group_of(const mdns::service_view& view) noexcept -> 
     return nullptr;
   g = ::new (block) group{};
   g->hash = hash;
-  g->label = label;
-  g->label_size = static_cast<std::uint8_t>(size);
+  std::ranges::copy(view.label, g->label.begin());
+  g->label_size = static_cast<std::uint8_t>(view.label.size());
   groups_.insert(*g);
   return g;
 }
@@ -225,7 +235,7 @@ void service_book<Memory>::arrange(group& g, time::instant now) noexcept {
     entry* const next = e->next;
     if (e->part == 0 && e->there) {
       goes(*e, now);
-      place_is_free();
+      ask_who_was_left_out(now); // a place is free
     }
     e = next;
   }
@@ -251,10 +261,12 @@ void service_book<Memory>::arrange(group& g, time::instant now) noexcept {
   bool left_out = false; // also one whose place a later one of this very group has taken
   for (const sight* s = g.sights; s != nullptr; s = s->next)
     left_out = left_out || (s->part != 0 && s->belongs == nullptr);
-  if (left_out && !g.in_waiting::linked())
+  const bool waits = left_out && count_ >= most_; // else it was memory, which is asked for again
+  if (waits && !g.in_waiting::linked())
     waiting_.push_back(g);
-  else if (!left_out && g.in_waiting::linked())
+  else if (!waits && g.in_waiting::linked())
     waiting_.erase(g);
+  keep_known(g, now);
   // Who keeps a list by names loses this one with the other that went: it is told again after that.
   bool one_went = false;
   for (const entry* e = g.entries; e != nullptr; e = e->next)
@@ -320,7 +332,6 @@ auto service_book<Memory>::new_entry(group& g, std::uint8_t part, time::instant 
   one.name[mdns::shown_text(view->label, one.name)] = '\0';
   one.label_size = static_cast<std::uint8_t>(view->label.size());
   std::memcpy(one.label_bytes.data(), view->label.data(), view->label.size());
-  e->from = view->from;
   e->in = &g;
   e->part = part;
   e->there = true;
@@ -349,6 +360,7 @@ void service_book<Memory>::settle(entry& e, sight& best, time::instant now) noex
     changed = true;
   }
   e.link = link.number;
+  e.from = view->from;
   char host[dns::max_name + 1]{};
   mdns::shown_name(view->host, host);
   if (std::string_view(host) != e.now.host) {
@@ -401,9 +413,25 @@ void service_book<Memory>::goes(entry& e, time::instant now) noexcept {
 }
 
 template <alloc::allocator Memory>
-void service_book<Memory>::place_is_free() noexcept {
-  if (group* const g = waiting_.pop_front())
-    mark(*g);
+void service_book<Memory>::ask_who_was_left_out(time::instant now) noexcept {
+  for (talk* t = talks_; t != nullptr; t = t->next)
+    t->found.ask_who_was_left_out(now);
+}
+
+template <alloc::allocator Memory>
+void service_book<Memory>::keep_known(group& g, time::instant now) noexcept {
+  if (most_ == mdns::no_limit)
+    return;
+  bool known = false;
+  for (const entry* e = g.entries; e != nullptr; e = e->next)
+    known = known || e->there;
+  if (known == g.known)
+    return;
+  g.known = known;
+  for (talk* t = talks_; t != nullptr; t = t->next)
+    t->found.keep(g.name(), known, now);
+  if (known) // it may have been left out itself, over another way
+    ask_who_was_left_out(now);
 }
 
 template <alloc::allocator Memory>

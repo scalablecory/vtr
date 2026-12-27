@@ -153,8 +153,12 @@ TEST_CASE("mdns-browse-text: a service is told of with what it says about itself
   f.hear(message().txt(service, "\x08ty=Laser"));
   f.hear(message().txt(service, "\x05ty=No", 4500, shared));
   CHECK_EQ(f.news.size(), 1u);
-  f.hear(message().txt(service, "\x05ty=No"));
-  CHECK_EQ(f.news.size(), 1u); // of the same second: of the same set
+  f.hear(message().txt(service, "\x05ty=No"), 12);
+  CHECK_EQ(f.news.size(), 1u); // another neighbor, in the same second: of the same set
+  follower same(with({.texts = true}));
+  same.hear(message().printer("Laser", host, laser).txt(service, "\x08ty=Laser"));
+  same.hear(message().txt(service, "\x05ty=No"));
+  CHECK_EQ(same.news.size(), 2u); // the neighbor itself
   f.run(seconds(2));
   f.hear(message().txt(service, "\x05ty=No"));
   REQUIRE(f.news.size() == 2);
