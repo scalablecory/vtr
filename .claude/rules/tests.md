@@ -259,6 +259,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
   object with the implementation that does not do the same by itself, or its mutant lives.
 - Before you explain a survivor, print the input that should reach its line: the test may
   never pass it.
+- When two paths have the same effect (an event and a timer), a case for one looks at a
+  moment at which the other cannot act yet, and says so.
 - A mutant on a defensive line no test can reach stays with `"expect": "survives"` and
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`

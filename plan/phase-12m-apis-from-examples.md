@@ -283,9 +283,14 @@ stack) go together.
           `net_linux_beside_avahi_*`).
       - [ ] Beside systemd-resolved it is not tested.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
-      - [ ] On a real link: sockets bound to every address there, Windows' own responder
-            answering beside the program, and two links at once. It needs the owner's yes,
-            since it sends to the home network.
+      - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
+            `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
+            `lamp.local`, and showed "on" after it was switched on the computer. The first
+            start found port 8080 in use by another program: its message names no port and
+            speaks to the programmer (decision 0266 takes that up).
+      - [ ] Not looked at there: whether Windows' own responder answered too, a conflict,
+            and two links at once. A second trial needs the owner's yes, since it sends to
+            the home network.
     - [x] `web::found_as{"lamp"}`: `web::serve` has a name for as long as it lets anybody
           in, on Linux, Windows, a `net::machine` and in a test (`web_server_name_test`,
           `web_server_machine_test`, `porch_lamp_name_runs`).
