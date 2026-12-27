@@ -11,7 +11,11 @@ when the page says so.
 - Colors of sRGB, of Display P3 or of Rec. 2020, as far as the person wants to go: the
   field shows where each narrower gamut ends, and the theme holds the color that was
   picked. The previews can be seen as on a screen with fewer colors. A color is typed as
-  six digits, also of P3 or Rec. 2020, or as a style sheet writes it.
+  six digits, also of P3 or Rec. 2020, or as a style sheet writes it: its name, `rgb()`,
+  or a whole line such as `--accent: #6d28d9;`. What is not a color yet is said beside the
+  field, with an example.
+- It can start from a gray: other colors that go with it are there at once, and the page
+  says how to give the gray itself a color.
 - The theme worn by a form, a page of text and a chart, light and dark side by side. A
   click on a part gives it a color of its own, in one form or in both, and what depends on
   it follows.
@@ -30,14 +34,14 @@ when the page says so.
 ## Build and open it
 
 ```sh
-tools/check.py build -p wasm theme_studio_site
+tools/check.py build -p wasm theme_studio
 python3 -m http.server --directory build/wasm/vtr/theme-studio/site
 ```
 
 The folder `site` is the whole page (580 KB, 120 when a server compresses it). A browser
 does not load a module from `file:`, so it needs a server, and any server of plain files
-will do. After every change, build `theme_studio_site` again: the target `theme_studio` is
-the module alone, and leaves the page in `site` as it was.
+will do. After every change, build `theme_studio` again. The module alone is the target
+`theme_studio_module`, which leaves `site` as it was.
 
 ## How it is made
 
@@ -151,7 +155,9 @@ sees it has P3.
 - `studio_refused_1` and `studio_refused_2`: the compiler refuses each of the others for
   as many reasons as the page gives.
 - `theme_studio_page_test` (preset `wasm`, in a headless browser): the page as a person
-  uses it, with the keyboard too; that every snippet of `tests/snippets.txt` is what
+  uses it, with the keyboard too; what people type for a color, and what they are told; a
+  gray, white and black, and that the knob covers nothing outside the field; that every
+  snippet of `tests/snippets.txt` is what
   "Copy" gives; that 20 moves within a frame draw once; addresses that a stranger wrote;
   that nothing moves when the page outgrows the window, a fault appears, another second
   color is chosen, or "Copy" answers; the third color brought by each choice, taken away,

@@ -173,11 +173,20 @@ Claude's reading:
     (`theme_studio_page_test`). Claude's reading: Opposite has no third; a third of the
     person's own stays whatever is chosen; the x takes it away, and "Add a third color" or
     the choice pressed again brings it back.
-  - [ ] Seen by a fresh reader and left as it is:
-    - [ ] a wrong color code gets a red edge and no words;
-    - [ ] at the ends of lightness the knob covers a part of the colors above the field;
-    - [ ] a gray has no hue to turn, so its partners are the same gray (the library's);
-    - [ ] "Take back" and "Split" are not clear to everybody.
+  - [x] Seen by a fresh reader, and mended (2026-12-26):
+    - [x] a wrong color code gets words with an example beside the field, where nothing
+      moves; names, `rgb()` and a whole line of a style sheet are taken;
+    - [x] at the ends of lightness the knob ends with the field, and covers nothing of the
+      page above or below it;
+    - [x] a start from gray: the library lends it hues (250 degrees and those beside it), so
+      its partners are colors and not the same gray, and it stays as it was, to the bit. The
+      page says that any color goes with it, and at strength 0, where the whole field is
+      gray, how to get colors;
+    - [x] "Split" is "Near opposite", "Take back" is "Reset color" (the small x says
+      "Remove"), "Colors up to sRGB" is "Colors for every screen". Three fresh readers of
+      pictures alone: 3 of 10 sure of "Split" and 6 of "Near opposite", 5 of "Take back" and
+      6 to 7 of the new words. "Triad" beside "Near opposite" stays the least clear pair,
+      and what a P3 screen is a stranger does not know.
   - [x] The tests in which the compiler only reads a source (`theme_refused_*`,
     `theme_wide_refused_*` and those of 30 other components) run where they can say
     something new: once with Clang and once with GCC (`VTR_COMPILE_TESTS`,
@@ -227,8 +236,8 @@ Claude's reading:
     - [ ] a person with a screen reader has not used it: how one reads it aloud, and whether
       the order makes sense to who only hears it, no test here can say;
   - [x] a short guide on the page ("How this works").
-  - [ ] the target `theme_studio` builds the whole page, not the module alone: the obvious
-    command left an old page in `site/`, and it was served (2026-12-25).
+  - [x] the target `theme_studio` builds the whole page, and `theme_studio_module` the module
+    alone (2026-12-26).
 - [ ] The hard edge at blue in the field (`research/blue-edge-in-oklch.md`, a paper the owner
   asked for):
   - [x] the paper, with its script and figures (2026-12-24);
@@ -239,10 +248,13 @@ Claude's reading:
     gamut has, also in sRGB's, P3's and Rec. 2020's decimals; behind the gap beside blue it
     goes on to what a screen shows without a visible difference, as the picker does. Themes
     of nearly pure blues have purer hover and pressed colors (2026-12-25);
-  - [ ] the way over that gap is tried for every color that is cut, whatever its hue: `derive`
-    with `check` takes about 8 % longer (1.15 s before and 1.23 s now for 4,000 themes, GCC
-    14 -O2, three runs each, on a machine in use). `theme_bench`'s table in the README is
-    from before: measure it in a quiet window, and look for a cheap test for a gap;
+  - [x] the way over that gap is tried only at the hues where one can be (236 to 270 degrees:
+    found from 261.2 to 264.2 in sRGB, 241.8 to 245.2 in Rec. 2020, none in P3), with the
+    same colors to the bit for 4,000 themes. Tried at every hue it took 7 % more of `derive`
+    with GCC and 11 % with Clang, and 0.3 and 0.4 s of a theme's compile time (2.1 and 3.9 s);
+    now neither differs from a library without the way (within 2 %; 4,000 themes with a third
+    color, -O2, the fastest of three, on a machine in use, 2026-12-26). So `theme_bench`'s
+    table in the README, from before the gap was crossed, still holds;
   - [ ] `max_chroma` (`vtr/color/gamut_edge.hpp`) is named for the largest chroma and returns
     the first exit, as its comments say now: `first_exit_chroma` would be true. The Linux
     lead has claimed the header.

@@ -43,7 +43,7 @@
          aria-valuemin="0" aria-valuemax="360"></div>
   </div>
   <div class="tune">
-    <label class="hex"><span class="unseen">Color</span><textarea id="hex" rows="3" spellcheck="false" autocomplete="off" maxlength="60"></textarea></label>
+    <label class="hex"><span class="unseen">Color</span><textarea id="hex" aria-describedby="outside" rows="3" spellcheck="false" autocomplete="off" maxlength="60"></textarea></label>
     <div class="sliders">
       <label class="in-field"><span>Hue</span><input type="range" id="hue" min="0" max="100" step="0.01"></label>
       <label class="in-field"><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
@@ -55,7 +55,7 @@
     <fieldset class="switch harmonies" id="harmony"><legend>Goes with it</legend><p class="about" id="about-harmony"></p><div class="positions">
       <label><input type="radio" name="harmony" value="0"><b class="partners"><i></i><i></i></b><span>Neighbor</span></label>
       <label><input type="radio" name="harmony" value="1"><b class="partners"><i></i><i></i></b><span>Triad</span></label>
-      <label><input type="radio" name="harmony" value="2"><b class="partners"><i></i><i></i></b><span>Split</span></label>
+      <label><input type="radio" name="harmony" value="2"><b class="partners"><i></i><i></i></b><span>Near opposite</span></label>
       <label><input type="radio" name="harmony" value="3"><b class="partners"><i></i><i></i></b><span>Opposite</span></label>
       <label><input type="radio" name="harmony" value="4"><b class="partners"><i></i><i></i></b><span>My own</span></label>
     </div></fieldset>
@@ -64,7 +64,7 @@
       <label><input type="radio" name="contrast" value="0"><span>Standard</span></label>
       <label><input type="radio" name="contrast" value="1"><span>High</span></label>
     </div></fieldset>
-    <label class="range">Colors up to <select id="range"><option value="0">sRGB</option><option value="1">P3</option><option value="2">Rec. 2020</option></select></label>
+    <label class="range">Colors for <select id="range"><option value="0">every screen</option><option value="1">P3 screens</option><option value="2">Rec. 2020 screens</option></select></label>
     </div>
     <p class="proof"><i aria-hidden="true"></i> Your screen has P3 when you see a square in this one.</p>
   </div>
@@ -98,7 +98,7 @@
       <label><input type="radio" name="where" value="1"><span>Dark</span></label>
       <label><input type="radio" name="where" value="2"><span>Both</span></label>
     </div></fieldset>
-    <button type="button" class="quiet of-role" id="take-back">Take back</button>
+    <button type="button" class="quiet of-role" id="take-back">Reset color</button>
     <button type="button" class="go of-role" id="part-done">Done</button>
   </div>
   <div class="pair" id="shown" role="tabpanel"></div>
@@ -142,7 +142,7 @@
   <h2 id="guide-title" tabindex="-1" autofocus>How this works</h2>
   <p><b>Start with one color.</b> Drag in the field, or type a color that you have, like <code>#6d28d9</code>. The rest of the theme follows: backgrounds, text, buttons and status colors, in light and in dark. To give a part a color of its own, click it in the preview.</p>
   <p><b>Look at the marks.</b> A &ldquo;!&rdquo; stands where something is hard to read or to tell apart, an &ldquo;i&rdquo; where something is good to know. Click a mark: it shows the two colors and ways to fix it.</p>
-  <p><b>Take it with you.</b> The C++ tab: copy it into your program, and <code>colors[theme::roles::accent]</code> is then the color of your main button, light and dark. The CSS tab has the same theme for a web page. The address of this page holds your theme, too: keep it or send it.</p>
+  <p><b>Take it with you.</b> The C++ tab: copy it into your program, and <code>colors[theme::roles::accent]</code> is then the color of your main button, light and dark. The CSS tab has the same theme for a web page, as <code>var(--accent)</code>. The address of this page holds your theme, too: keep it or send it.</p>
 </div>
 <div id="say" class="over" popover role="dialog" aria-labelledby="say-words"></div>
 <div id="paste-box" class="over" popover role="dialog" aria-labelledby="paste-title">

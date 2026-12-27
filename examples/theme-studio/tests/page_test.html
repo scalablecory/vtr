@@ -103,6 +103,50 @@ send(find("#strength"), "Event", "change");
 await drawn();
 say("the field while the strength moves, and at rest", `${moving}, ${find("#canvas").width}`);
 
+// What people type for a color, as they type it: before it is left.
+const write = async (value) => {
+  find("#hex").focus();
+  find("#hex").value = value;
+  send(find("#hex"), "Event", "input");
+  await drawn();
+};
+const said = () => (isSeen("#outside") ? find("#outside").textContent : "nothing");
+await go("#seed=6d28d9");
+for (const each of ["", "purpel", "#6d28", "#6d28d980", "transparent", "109,40,217", "color:", "PURPLE", "sky blue",
+  "rgb(109, 40, 217)", "hsl(263 70% 50%)", " --accent : #6d28d9 ;", "--accent: #6d28d9;", "color:oklch(0.5 0.1 200)", "theme::oklch(0.5, 0.1, 200)"]) {
+  await write("#123456");
+  await write(each);
+  say(`typed "${each}"`, `${(await snippet()).match(/from\((.*)\)/)[1]}, said: ${said()}`);
+}
+await write("purpel");
+press("Enter");
+await drawn();
+say("Enter leaves it to be mended", `${find("#hex").value}, said: ${said()}`);
+await type("#hex", "#6d28d9");
+say("mended", `said: ${said()}`);
+
+// Without a hue: what is said, and that the knob at an end of the field covers nothing outside it.
+const meaning = () => [...page.document.querySelectorAll("#about-harmony .now")].map((each) => each.textContent).join();
+for (const [name, value] of [["gray", "#808080"], ["white", "#ffffff"], ["black", "#000000"], ["a gray that leans", "#6b7280"], ["a color", "#6d28d9"]]) {
+  await type("#hex", value);
+  const knob = find("#knob").getBoundingClientRect(), box = find("#field").getBoundingClientRect();
+  const over = [box.top - 6, box.bottom + 6].some((y) => page.document.elementFromPoint(knob.left + 18, y) === find("#knob"));
+  const words = find("#outside").getBoundingClientRect();
+  const apart = !isSeen("#outside") || words.bottom < knob.top || words.top > knob.bottom;
+  say(name, `${meaning()} Said: ${said()} The knob over what is outside: ${over}, over the words: ${!apart}`);
+}
+await type("#hex", "#808080");
+await choose('#harmony [value="4"]');
+say("a gray with a color of one's own", meaning());
+await choose('#harmony [value="2"]');
+find("#chips button").click();
+await drawn();
+find("#strength").value = 40;
+send(find("#strength"), "Event", "input");
+send(find("#strength"), "Event", "change");
+await drawn();
+say("its strength raised", `said: ${said()}`);
+
 // A third color. A link without one has two, and each choice that finds two partners brings both,
 // the ones of its dots.
 const chipNames = () => [...page.document.querySelectorAll(".chip > button:not(.off)")].map((each) => each.textContent).join(", ");
@@ -117,7 +161,7 @@ for (const which of [0, 1, 2]) {
   const dots = [...find(`#harmony [value="${which}"]`).closest("label").querySelectorAll(".partners i")].map((each) => page.getComputedStyle(each).backgroundColor).join(" ");
   say(`choice ${which}`, `${await hasThird()}, the colors of its dots: ${dots === partners()}, both others: ${new Set(dots.split(") ")).size}`);
 }
-const offThird = '[aria-label^="Take back: Third"]';
+const offThird = '[aria-label^="Remove: Third"]';
 await choose(offThird);
 say("taken away", await hasThird());
 await choose("#harmony :checked");

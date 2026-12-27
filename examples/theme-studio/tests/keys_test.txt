@@ -13,12 +13,12 @@ at first: every control is there: true, without a name or a state: 0
   slider "Strength" = 79 percent
   radio "Neighbor"
   radio "Triad" (checked)
-  radio "Split"
+  radio "Near opposite"
   radio "Opposite"
   radio "My own"
   radio "Standard" (checked)
   radio "High"
-  combobox "Colors up to" = sRGB (expanded false, hasPopup menu)
+  combobox "Colors for" = every screen (expanded false, hasPopup menu)
   button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
   tab "A form" (selected)
   tab "A page to read"
@@ -71,9 +71,9 @@ at first: every control is there: true, without a name or a state: 0
   tab "CSS"
   button "Paste" (hasPopup dialog)
   button "Copy"
-  button "Take back: .partner(theme::harmony::triad);"
+  button "Remove: .partner(theme::harmony::triad);"
   checkbox "Keep exactly these colors"
-the Tab key stops at: how | page-look | Your color | Second colorfound for you | Add a third color | Hue and lightness | hex | hue | lightness | strength |  |  | range | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0. | tab-form | eyes | Page | Card | Field or menu | Invite your team: Text | Page | Card | Field or menu | Invite your team: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Take back: .partner(theme::harmony::triad); | pin
+the Tab key stops at: how | page-look | Your color | Second colorfound for you | Add a third color | Hue and lightness | hex | hue | lightness | strength |  |  | range | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0. | tab-form | eyes | Page | Card | Field or menu | Invite your team: Text | Page | Card | Field or menu | Invite your team: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Remove: .partner(theme::harmony::triad); | pin
 without a ring: 0
 the guide: open: true, at: guide-title
 with the guide: every control is there: true, without a name or a state: 0
@@ -90,17 +90,17 @@ the strength has the keyboard: every control is there: true, without a name or a
   textbox "Color" = #1e7873
   slider "Hue" = 189 degrees
   slider "Lightness" = 52 percent
-the second color: Split
+the second color: Near opposite
 all undone: #seed=6d28d9&, at: redo
 all done again: at: undo
 a part: Send invite: Main button. Main button, light: the color field and the sliders change it now.
 a part is chosen: every control is there: true, without a name or a state: 0
   button "Your color"
   button "Third color found for you"
-  button "Take back: Third color found for you"
+  button "Remove: Third color found for you"
   button "Main button light, follows" (pressed)
   radio "Triad"
-  radio "Split" (checked)
+  radio "Near opposite" (checked)
   button "Main button" (pressed)
   button "Its text"
   button "Under the pointer"
@@ -108,14 +108,14 @@ a part is chosen: every control is there: true, without a name or a state: 0
   radio "Light" (checked)
   radio "Dark"
   radio "Both"
-  button "Take back" (disabled)
-  button "Team plan: Third button"
+  button "Reset color" (disabled)
+  button "Team plan: Badge"
   button "Send invite: Main button" (pressed)
-  button "Team plan: Third button"
-  button "Take back: .third();"
+  button "Team plan: Badge"
+  button "Remove: .third();"
 changed: true
 taken back: true, at: Main button
-taken back at its line: true, at: Take back: .third();
+taken back at its line: true, at: Remove: .third();
 the last line that can be taken back: true, at: output
 a mark: The main button is hard to see on a field or menu. Open: true, at: Make the main button lighter#8044f2
 a note is open: every control is there: true, without a name or a state: 0
@@ -125,10 +125,10 @@ a note is open: every control is there: true, without a name or a state: 0
   slider "Hue" = 293 degrees
   slider "Lightness" = 49 percent
   radio "Triad" (checked)
-  radio "Split"
+  radio "Near opposite"
   button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
   button "The main button is hard to see on a field or menu." (hasPopup dialog)
-  button "Take back: .partner(theme::harmony::triad);"
+  button "Remove: .partner(theme::harmony::triad);"
   button "Make the main button lighter #8044f2"
   button "Leave it as it is"
 Tab from the note: tab-cpp
@@ -136,12 +136,12 @@ Escape: open: false, at the mark: true
 mended: Done: Make the main button lighter. Everything here can be read and told apart. At: notes-title
 to paste: every control is there: true, without a name or a state: 0
   button "Main button dark"
-  button "Take back: Main button dark"
-  button "Take back: .partner(theme::harmony::triad)"
-  button "Take back: .with(theme::dark, accent, 0x8044f2);"
+  button "Remove: Main button dark"
+  button "Remove: .partner(theme::harmony::triad)"
+  button "Remove: .with(theme::dark, accent, 0x8044f2);"
   textbox "The snippet"
   button "Use this theme"
-refused: Line 1: The studio writes no 'no'. At: The snippet
+refused: Line 1: The studio's C++ has no 'no' here. At: The snippet
 refused: every control is there: true, without a name or a state: 0
   textbox "The snippet" = no snippet (invalid)
 Escape: at: paste

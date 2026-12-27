@@ -8,7 +8,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_site.py --out ${root}/vtr
       --studio ${CMAKE_BINARY_DIR}/vtr/theme-studio/site
       --contour ${CMAKE_BINARY_DIR}/vtr/contour-wav/site
-    DEPENDS theme_studio_site contour_page_site)
+    DEPENDS theme_studio contour_page_site)
   if(VTR_BUILD_TESTS)
     # A folder's address gives its index.html, as on GitHub Pages. With ?runner the page has the
     # letters of GitHub's runner (tools/browser/page.js).

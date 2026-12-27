@@ -75,7 +75,8 @@ main select { font: inherit; color: var(--text); background: var(--raised); bord
 .chip [aria-pressed=true] i, .harmonies :checked + .partners i { outline: 2px solid var(--on-accent); }
 .chip :focus-visible { outline-offset: -1px; }
 
-.field { position: relative; touch-action: none; cursor: crosshair; }
+/* At the ends of lightness the knob is cut there: it covers nothing above the field or below it. */
+.field { position: relative; touch-action: none; cursor: crosshair; clip-path: inset(-3px -30px); }
 .field canvas { display: block; width: 100%; height: var(--canvas-high, 126px); }
 /* Where a gamut ends in a field of more: light and dark beside each other, seen on any color. */
 .gamut-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -83,6 +84,7 @@ main select { font: inherit; color: var(--text); background: var(--raised); bord
 .gamut-line path + path { stroke: #fffb; stroke-width: 1; }
 .gamut-word { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; padding: 0 6px; background: #000a; color: #fff; font-size: 12px; line-height: 17px; }
 .outside { position: absolute; left: 8px; bottom: 7px; pointer-events: none; padding: 1px 8px; background: #000b; color: #fff; font-size: 13px; }
+.outside.up { inset: 7px auto auto 8px; }
 .knob { position: absolute; width: 36px; height: 36px; margin: -18px; border: 4px solid #fff; box-shadow: 0 0 0 2px #000b; }
 .knob:focus-visible { outline: 3px solid #000; outline-offset: 2px; box-shadow: 0 0 0 2px #000b, 0 0 0 8px #fff; }
 .tune { display: flex; align-items: center; gap: 1rem; margin-top: 0.6rem; }
@@ -114,7 +116,7 @@ main input[type=range]::-moz-range-thumb { box-sizing: border-box; height: 26px;
 .harmonies { --cells: 5; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.9rem; }
 .harmonies legend { float: left; padding: 0; font-weight: 600; color: var(--text); }
 .harmonies .positions { grid-column: 1 / -1; }
-.harmonies label { display: grid; justify-items: center; gap: 2px; padding: 0.35rem 1px 0.2rem; font-size: var(--small); }
+.harmonies label { display: grid; justify-items: center; align-content: start; text-align: center; line-height: 1.25; gap: 4px; padding: 0.35rem 1px 0.2rem; font-size: var(--small); }
 .harmonies label span { color: inherit; }
 .harmonies .partners { display: flex; gap: 0.375rem; font-size: inherit; }
 .harmonies i.none { box-shadow: inset 0 0 0 2px var(--outline); background: none; }
@@ -427,6 +429,10 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
   .recipe { margin: 0; }
   .output { flex: none; height: 22em; }
   .mover .role-row { margin: 9px 0 0; }
+  .mover:not(.stays) .role-row { display: none; }
+  /* Over what it speaks of; when it has nothing to say, its room stays. */
+  .previews > .hint { margin-bottom: 0.5rem; }
+  .previews > .hint[hidden] { display: block !important; visibility: hidden; }
   .mover.stays { position: sticky; top: 0; z-index: 3; margin: 0 calc(-1 * var(--tool)); padding: 10px var(--tool); background: var(--ground); border-bottom: 2px solid var(--outline); }
   .stays .chips { display: none; }
   /* A screen reader moves a slider in one direction, so the field alone is not enough for it:

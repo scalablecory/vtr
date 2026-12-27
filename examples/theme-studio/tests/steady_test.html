@@ -45,6 +45,12 @@ const press = (what) => () => find(what).click();
 const colored = "#told, .below, .chips, .field, #hex, .ends, .partners, #output, #notes, .mark";
 const acts = [
   ...["#hue", "#lightness", "#strength"].flatMap((what) => [0, 100].map((at) => [`${what} at ${at}`, colored, put(what, at)])),
+  ["a gray typed", colored, put("#hex", "#808080")],
+  ["what is no color", colored, () => {
+    find("#hex").focus({ preventScroll: true });
+    find("#hex").value = "purpel, or what else a person may type here";
+    find("#hex").dispatchEvent(new page.Event("input", { bubbles: true }));
+  }],
   ["a color typed", colored, put("#hex", "#6d5dfc")],
   ...["harmony", "contrast"].flatMap((what) => all(`#${what} input`).reverse().map((each) => [`${what} ${each.value}`, colored, () => each.click()])),
   ["Undo", colored, press("#undo")], ["Redo", colored, press("#redo")],
