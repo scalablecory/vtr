@@ -338,7 +338,7 @@ On the Windows PC (`uname -r` says `microsoft`):
   code) has that way as its first commit, with random inputs through both; the core comes
   after it. A model that has to be made milder to pass says what it now forgives, and a
   test bounds that. What keeps the sayings of many others and tells their sum has such a
-  model before its first reader, who gets it too: it found 10 of one reader's 26 faults.
+  model before its first reader, who gets it too.
 - After a merge of main, build the users of each interface that your branch changed
   (`check.py list --users`): main may hold a new one.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
