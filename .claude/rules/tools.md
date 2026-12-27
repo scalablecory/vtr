@@ -69,6 +69,12 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
 - **A tool's mutation entries run as each test is written**, in a batch too: a second each.
 - **A stand-in for a function of the tool gives all that the real one gives,** also what the
   test does not need: one that filtered more than the real one hid a mutant.
+- **A runner of tests or mutants records its results** through
+  `tools/ci/history/record.py` (`from_check`, `from_junit`, `from_ctest_output`,
+  `Mutations`), never failing on the store, and runs a mutant's oracle with
+  `VTR_HISTORY=0`. A test that drives a runner as a subprocess sets `VTR_HISTORY_DB` to a
+  file of its own: in-process unit tests record nothing without it, and a subprocess would
+  write into the shared store.
 - **Its mutation spec** (`tools/tests/<tool>_mutations.json`) runs the tool's tests under
   `mutate.py` (`--cmd`). Run new entries alone (`--only new`, `--match`, or `--only
   branch` once committed): `--since main` on a spec whose oracles share one test glob

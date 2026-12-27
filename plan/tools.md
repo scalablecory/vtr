@@ -1167,6 +1167,52 @@ Done:
   run, statistics over it, and `ci.sh sample 5m`, a budgeted run of what the history says
   is most worth running, mutation entries included. Linux lead, building it in
   `tools/ci/` and `tools/mutate/`.
+  - [x] **The record:** `tools/ci/history/` (`store.py`, `record.py`, `snapshot.py`), one
+    SQLite store (WAL) in `<git common dir>/vtr-history/history.db` for the checkout and
+    its worktrees. It records from `check.py test` (no FILTER runs), run.py's
+    `stage_preset` (its JUnit, stopped and unstarted tests as not run) and `run.py ctest`
+    (ctest's lines), and from mutate.py's `verdicts.Book` with the entry's key and its
+    proof's digest. Mutate's oracles run with `VTR_HISTORY=0`. A broken or locked store
+    is warned about once and skipped (`tools/tests/test_history.py`). Measured on the
+    recording functions: 16 to 19 ms per `check.py test` call whose build and tests take
+    0.3 s or more (the snapshot's git commands run in a thread meanwhile), 72 ms when
+    nothing comes between; 101 to 104 ms for a stage of 2,509 JUnit cases.
+  - [x] **The fingerprint** (`fingerprint.py`, `graph.py`, `pydeps.py`): from git blob
+    ids of the source inputs, computed later from each run's snapshot at the tree's
+    current input sets. A compiled test takes its targets' edges in build.ninja, the
+    headers ninja recorded, the commands' text (flags, defines) and its component's
+    tests/. A script takes its imports. A target never built takes its component's
+    include/ and is marked coarse. The misses are in the module's docstring: the compiler
+    and system files, run-time libraries, QEMU and its firmware, the environment, files
+    named at run time, and a CMake change that alters no edge. 2,509 linux-gcc tests
+    and 17,173 entries took 3.9 s with the closures cached (22 s before its two slow
+    loops were fixed).
+  - [x] **Decision, not the owner's:** a mutation result's fingerprint is this tool's,
+    which can be computed for every entry at once (about 4 s). mutate's proven.py digest
+    is kept beside it in `proven`. That digest takes minutes over all entries (ninja three
+    times per oracle), and for a "cmd" entry it covers every file of the checkout, so it
+    differs at every commit. The alternative, comparing proven digests, would leave every
+    "cmd" entry always unrun.
+  - [x] **The import** (`importer.py`): the JUnit files, `build-test` logs, verdict files,
+    proven.json and tools/mutate/history.json of every worktree, each file once.
+    times.json is read where it is, as prices. A trial into a scratch store read 18,463
+    results from 294 files.
+  - [x] **Statistics** (`history.py stats`), and **the sample** (`ci.sh sample`;
+    `score.py`, `pack.py`). The sample prices each pick with cost.py and
+    dependents.choose. Mutation entries run through mutate.py, one run per spec, and it
+    stops at the budget by SIGTERM, then SIGKILL. History spec:
+    `tools/tests/history_mutations.json`, 25 entries, 25 killed.
+  - [x] **The outer verdict** names `ci.sh sample 20m --preset linux-gcc --tests-only
+    --unreached` beside the dependents it did not reach. runs.json keeps them.
+  - [ ] **The real sample** on this checkout's linux-gcc: not run yet (the build slot).
+  - [ ] **A preset with no tree** has no fingerprints for its tests (they count as never
+    run at their code) and prices a configure and 60 s a target where linux-gcc's tree
+    lacks the target. A coarse fingerprint from `cmake_tests.test_sources` would let such
+    tests be told apart.
+  - [ ] **Not recorded:** `check.py test --repeat` runs, `run.py`'s "passed alone"
+    reruns of QEMU timeouts, and imported results before a snapshot existed (they count
+    as runs and times, not as runs at a known code).
+  - [ ] **Wiring into the tiers** is the lead's choice (proposal in the batch's report).
 
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
