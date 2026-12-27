@@ -2846,6 +2846,10 @@ Done:
   - [ ] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
     part.
   - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
+  - [ ] `merge.py tests` and the gate also run the examples that print sizes
+    (`*_cost_runs`, `*_frames`) of the components that use a changed one, on each preset
+    that has them: `dns-windows`' resolver grew by 152 bytes, and `net-windows`'
+    `net_windows_guide_cost_runs` failed on main for hours. (Lead, 2026-12-26.)
   - [ ] A gate that refuses by its price and names its parts can run them one after the
     other with one `deps` and one lint (about 4 minutes). (12m's names, 2026-12-26.)
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
