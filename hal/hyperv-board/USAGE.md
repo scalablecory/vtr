@@ -270,7 +270,8 @@ is the same, and `clipboard_day.cpp` above is such a test.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 All of it works on the simulated host, and the clipboard on one real Hyper-V. Nobody has
-yet tried "Shut Down" there, opened `clip.local` by its name, or had two visitors at once.
+yet tried "Shut Down" or `off()` there, opened `clip.local` by its name, or had two
+visitors at once.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

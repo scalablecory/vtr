@@ -152,6 +152,16 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
     name, says the words and gives all that it says until it hangs up, or nothing after
     two seconds. It knows no protocol above TCP: what a browser would send stands in the
     test.
+12. **"Shut Down" is also a token, `board.off()`** (why, and what else was possible:
+    decision 0271 item 11). What listens is a device of the machine (item 1) that the
+    first call makes. So it listens again by itself after a leave and a join, and a board
+    without it has a null pointer. Beside a `shutdown_requested` of the program's own one
+    of the two hears of the wish late, as two waits for it always did.
+13. **The board tells the person at the machine why there is no adapter**, with the place
+    in Hyper-V Manager that cures it: once for each cause, and once when there is one
+    again. While the adapter is being started, it says nothing. Each board pays some
+    0.9 KB of an image for it; the alternative, an option, would be off for those who need
+    it, since whoever looks at a machine without a network has not read of the option.
 
 ### The three questions
 

@@ -117,7 +117,7 @@ the pages of `shutdown_requested`. Sending and receiving allocates nothing.
 
 ## Limits and frames
 
-The objects on x86-64 with Clang 20: `board` 3,368 bytes, `network_adapter` 32, and a
+The objects on x86-64 with Clang 20: `board` 3,392 bytes, `network_adapter` 32, and a
 `net::machine` on it 7,704. The coroutines that stay while the machine is on the bus have
 72 and 152 bytes in the image `clipboard_uefi`, besides `hyperv`'s own.
 
@@ -152,11 +152,11 @@ inside a program. `hyperv_board_silence_test` (9 cases): what one network leaves
 next when the host does not answer, coroutines that nobody waits for, two machines before
 one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
 `hyperv_board_random_test` (2 cases): 200 random machines from fixed seeds, and 200 whose
-programs also read a disk and the clock and wait for a shutdown; 50 of each in a build
-without optimization. `hyperv_board_off_test` (10 cases): `off()` in one time on the bus,
-across two and between them, without memory, and in a program that ends by itself; what
-the board says of its adapter. `clipboard_day_runs`: the clipboard by its name, across a
-change of the adapter.
+programs also read a disk and the clock, wait for a shutdown and ask for `off()`; 50 of
+each in a build without optimization. `hyperv_board_off_test` (10 cases): `off()` in one
+time on the bus, across two and between them, without memory, and in a program that ends
+by itself; what the board says of its adapter. `clipboard_day_runs`: the clipboard by its
+name, across a change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,
