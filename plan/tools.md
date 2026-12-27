@@ -2851,6 +2851,11 @@ Done:
   - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
     `else`, in front of another await: both are in the program, and Clang keeps a frame for
     each.
+  - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
+    reads. (Self-review of tools batch 18, 2026-12-26.)
+  - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
+    while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
+    and keep the pass when the merge base is the same. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
