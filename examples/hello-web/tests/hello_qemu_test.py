@@ -1220,7 +1220,14 @@ def check_boot_log(watch, addr, out):
     nic = re.search(r'^virtio-net .* at (\d+) ms since power-on$', console, re.M)
     if not total or not nic:
         return 'the console has no boot timing or NIC line to compare /log\'s boot lines with'
-    for key, printed, slack, what in ((keys[0], float(total.group(1)) / 1000, 0.002, 'ready'),
+    # On Hyper-V's clock (decision 0208) the "boot:" total is the CPU's, the rest Hyper-V's: the
+    # machine's line says how far apart the two read.
+    ready = float(total.group(1)) / 1000
+    apart = re.search(r'^machine: Hyper-V\'s clock and timer, reading the CPU\'s clock '
+                      r'([+-]\d+\.\d{3}) ms$', console, re.M)
+    if apart:
+        ready += float(apart.group(1)) / 1000
+    for key, printed, slack, what in ((keys[0], ready, 0.002, 'ready'),
                                       (keys[1], int(nic.group(1)) / 1000, 0.01, 'NIC')):
         if key[0] != 0 or not -0.001 <= key[1] - printed <= slack:  # each cut to ms
             return 'the %s boot line at %r, the console\'s at %.3f s' % (

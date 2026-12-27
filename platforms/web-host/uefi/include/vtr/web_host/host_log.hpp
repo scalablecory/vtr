@@ -260,7 +260,7 @@ private:
   // ready, with its memory, and the NIC, each at its own instant (host_boot.hpp).
   void record_early_boot() noexcept {
     auto& lg = events_.logger();
-    if (const auto ready = platform_ready())
+    if (const auto ready = platform_ready(detail::stack_clock()))
       lg.template aside_at<log::level::info, log::cat::boot,
                            "platform ready, {mib} MiB of memory in {regions} regions">(
           *ready, static_cast<std::uint64_t>(platform::memory().capacity() >> 20),
