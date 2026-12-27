@@ -223,7 +223,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [x] Adversarial review (fresh session)... (done: plan/done/phase-11-http2-http3.md)
   - [x] Fixes for that review, each with the... (done: plan/done/phase-11-http2-http3.md)
 - [ ] HTTP/3 with QPACK. It and the pool (phase 11e since 2026-12-17) start after
-      [phase 11b](phase-11b-io-model.md)'s prototype has its verdict (the owner,
+      [phase 11b](done/phase-11b-io-model.md)'s prototype has its verdict (the owner,
       2026-12-13), so that they are written once, on the stream contract that stands.
       Decision 0125.
   - [x] `field-coding`: HPACK's prefix integers, string literals and Huffman code moved

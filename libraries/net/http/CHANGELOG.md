@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Tests: `http_accept_integration_test` drives the accept loop through EMFILE with a
+  connection whose descriptor closes after the connection's end (the loop wakes at the
+  listener's `descriptor_freed()`), and over a listener without that token (it wakes at
+  the connection's end, `accept_gate::connection_ended`).
 - `pipelined_client` has the member type `lives_on_network`, by which `net::run` refuses a
   program that returns one (decision 0261).
   Usage guide unchanged: nobody returns one in it.

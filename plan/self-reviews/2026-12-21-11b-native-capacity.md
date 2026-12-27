@@ -3,7 +3,7 @@
 - Date: 2026-12-21
 - Author: Codex, implementation worker
 - Task: automatic selected native operation-slot/SQE recovery without source polling
-- Plan: [phase11b capacity sub-item](../phase-11b-io-model.md),
+- Plan: [phase11b capacity sub-item](../done/phase-11b-io-model.md),
   [current proof and costs](../adhoc/m5-native-capacity-cost.md)
 - Branch: codex/m5-native-capacity
 - Final worker source/proof: 19211882445b00560649060c5d7b47d10bf51d0d
