@@ -1,7 +1,7 @@
-"""What each picked item costs, build included, and the choice of what fits a sample's
-budget. The prices are tools/ci/cost.py's (ninja's log) and the choice is
-tools/ci/dependents.py's `choose`, as the outer tier's dependents stage prices build plus
-test: a build step that several picks share counts once.
+"""What each picked item costs, build included, and what fits a sample's budget (Packer;
+sampler.py says in which order). The prices are tools/ci/cost.py's (ninja's log) and the
+prediction tools/ci/dependents.py's `predict`, as the outer tier's dependents stage prices
+build plus test: a build step that several picks share counts once.
 
 An item's work is (steps, run seconds):
   steps        the build commands of its targets that ninja would run now (`ninja -n`),
@@ -116,14 +116,62 @@ def run_seconds(median, ctest_mean, preset_median):
     return 2.0
 
 
-def choose(order, work, available, jobs=cost.JOBS):
-    """(taken, passed over) of `order` (keys), WORK[key] = ({step: seconds}, [run
-    seconds]): dependents.choose over them, every step's price from WORK."""
-    prices = {}
+def floors(work, jobs=cost.JOBS):
+    """{key: the least an item adds to any prediction}: the steps no other item of WORK
+    has, which it builds whatever else is taken."""
+    count = {}
     for steps, _ in work.values():
-        prices.update(steps)
-    plain = {k: (set(steps), secs) for k, (steps, secs) in work.items()}
-    return dependents.choose(order, plain, prices, available, jobs)
+        for s in steps:
+            count[s] = count.get(s, 0) + 1
+    return {k: dependents.MARGIN * sum(p for s, p in steps.items() if count[s] == 1) / jobs
+            for k, (steps, _) in work.items()}
+
+
+class Packer:
+    """What a sample holds, taken one item at a time: WORK[key] = ({step: seconds}, [run
+    seconds]). Its prediction is dependents.predict's, with the round's fixed cost, kept
+    as running sums so that each trial costs the item's own steps."""
+
+    def __init__(self, work, jobs=cost.JOBS, floors=None):
+        self.work, self.jobs, self.floors = work, jobs, floors or {}
+        self.steps, self.build, self.tsum, self.tmax, self.keys = set(), 0.0, 0.0, 0.0, []
+
+    def with_(self, key):
+        """The predicted wall seconds of what it holds and `key`, the round included."""
+        steps, secs = self.work[key]
+        build = self.build + sum(p for s, p in steps.items() if s not in self.steps)
+        run = max((self.tsum + sum(secs)) / self.jobs, max(self.tmax, max(secs, default=0)))
+        return dependents.ROUND + dependents.MARGIN * (build / self.jobs + run)
+
+    def used(self):
+        if not self.keys:
+            return 0.0
+        return dependents.ROUND + dependents.MARGIN * (
+            self.build / self.jobs + max(self.tsum / self.jobs, self.tmax))
+
+    def room(self, limit):
+        """What `limit` leaves for the next item's own work: the round's cost counts as
+        used before the first."""
+        return limit - (self.used() if self.keys else dependents.ROUND)
+
+    def take(self, key):
+        steps, secs = self.work[key]
+        self.build += sum(p for s, p in steps.items() if s not in self.steps)
+        self.steps.update(steps)
+        self.tsum += sum(secs)
+        self.tmax = max(self.tmax, max(secs, default=0))
+        self.keys.append(key)
+
+    def fits(self, key, limit):
+        """Takes `key` when what it holds with it is predicted to fit in `limit` seconds;
+        an item with nothing to do is never taken."""
+        if self.room(limit) < self.floors.get(key, 0.0):
+            return False  # its own steps alone do not fit
+        steps, secs = self.work[key]
+        if (not steps and not secs) or self.with_(key) > limit:
+            return False
+        self.take(key)
+        return True
 
 
 def predicted(keys, work, jobs=cost.JOBS):

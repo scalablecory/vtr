@@ -2,8 +2,8 @@
  {
   "file": "tools/ci/history/score.py",
   "why": "an item that has not run at its code weighs most",
-  "from": "        value += WEIGHTS['never']",
-  "to": "        value += 0",
+  "from": "    v = 0.0 if f.at_current else WEIGHTS['never']",
+  "to": "    v = 0.0",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
  },
  {
@@ -16,8 +16,8 @@
  {
   "file": "tools/ci/history/score.py",
   "why": "a failure whose code changed since is a fix to verify",
-  "from": "        value += WEIGHTS['fixed']",
-  "to": "        value += 0",
+  "from": "        v += WEIGHTS['fixed']",
+  "to": "        v += 0",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
  },
  {
@@ -30,8 +30,8 @@
  {
   "file": "tools/ci/history/score.py",
   "why": "a flaky item gets a rerun's weight",
-  "from": "        value += WEIGHTS['flaky']",
-  "to": "        value += 0",
+  "from": "        v += WEIGHTS['flaky']",
+  "to": "        v += 0",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
  },
  {
@@ -51,29 +51,120 @@
  {
   "file": "tools/ci/history/score.py",
   "why": "the score is weighed against the expected seconds: cheap items first",
-  "from": "value / max(cost, 0.05) * jitter",
-  "to": "value * jitter",
+  "from": "v / max(cost, 0.05) * jitter * wait_factor(f)",
+  "to": "v * jitter * wait_factor(f)",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "a priority grows with the wait: a 60 s test pending a day goes before a 0.1 s one pending a minute",
+  "from": "v / max(cost, 0.05) * jitter * wait_factor(f)",
+  "to": "v / max(cost, 0.05) * jitter",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py -k waited_a_day"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the wait's growth is enough for a day to beat 600 times the cost and the jitter",
+  "from": "WAIT_PER_HOUR = 120.0",
+  "to": "WAIT_PER_HOUR = 60.0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py -k waited_a_day"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the wait runs from the last run at any code: an item whose code changes before every sample keeps its clock",
+  "from": "        self.since = self.last_at if self.last_at is not None else (",
+  "to": "        self.since = now if self.last_at is not None else (",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k code_changes_before_every"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the wait of one never run starts at its first record",
+  "from": "rows[0]['at'] if rows else seen if seen is not None else now)",
+  "to": "now if rows else seen if seen is not None else now)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py -k first_record"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the wait of one with no result starts when the store first listed it",
+  "from": "rows[0]['at'] if rows else seen if seen is not None else now)",
+  "to": "rows[0]['at'] if rows else now)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py -k first_record"
+ },
+ {
+  "file": "tools/ci/history/history.py",
+  "why": "the store keeps when it first listed an item with no result, so its wait goes on from one sample to the next",
+  "from": "self.db.executemany('INSERT OR IGNORE INTO seen VALUES (?, ?)', new)",
+  "to": "self.db.executemany('INSERT OR IGNORE INTO seen VALUES (?, ?)', [])",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k real_sampler"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "the longest waiting take a fifth of the budget, after the first",
+  "from": "WAIT_SHARE = 0.20",
+  "to": "WAIT_SHARE = 0.0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k their_fifth"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "the longest waiting goes in its wait's order, not by priority",
+  "from": "part(ordered([(f.since, k) for k, f in reach if f.pending]), WAIT_SHARE",
+  "to": "part(ordered([(-f.since, k) for k, f in reach if f.pending]), WAIT_SHARE",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k their_fifth"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "the longest waiting is taken whenever it fits the whole budget, at 60 % of it too",
+  "from": "'waited', first_limit=available)",
+  "to": "'waited', first_limit=None)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k three_fifths"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "settled items take a tenth of the budget",
+  "from": "SETTLED_SHARE = 0.10",
+  "to": "SETTLED_SHARE = 0.0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k settled_items"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "settled items go the longest unrun first",
+  "from": "part(ordered([(f.last_at, k) for k, f in reach if f.settled]),",
+  "to": "part(ordered([(-f.last_at, k) for k, f in reach if f.settled]),",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k settled_items"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "an item that costs more than the whole sample is left out, and counted so",
+  "from": "reach = [(k, f) for k, f in items if costs.alone[k][1] <= available]",
+  "to": "reach = [(k, f) for k, f in items if True]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k three_fifths"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "the rotation chooses each sample with the seed the sampler would have",
+  "from": "ch = choose(order, work, available, seed + n, jobs, costs)",
+  "to": "ch = choose(order, work, available, seed, jobs, costs)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k real_sampler"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "the rotation's clock moves a sample's interval at a time",
+  "from": "        now += interval",
+  "to": "        now += interval / 2",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k real_sampler"
+ },
+ {
+  "file": "tools/ci/history/sampler.py",
+  "why": "the rotation runs each pick at its current code",
+  "from": "            f.ran(now)",
+  "to": "            pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k real_sampler"
  },
  {
   "file": "tools/ci/history/score.py",
   "why": "equal scores rotate with the seed",
-  "from": "jitter = 1 + JITTER * rng.random()",
-  "to": "jitter = 1",
-  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
- },
- {
-  "file": "tools/ci/history/score.py",
-  "why": "a settled item waits while another has not run at its code",
-  "from": "if pending and f.settled:",
-  "to": "if False:",
-  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
- },
- {
-  "file": "tools/ci/history/score.py",
-  "why": "an item no sample can reach does not keep the settled ones waiting for ever",
-  "from": "not f.at_current and reachable(k)",
-  "to": "not f.at_current",
+  "from": "priority(f, cost, 1 + JITTER * rng.random())",
+  "to": "priority(f, cost, 1)",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
  },
  {
@@ -86,9 +177,30 @@
  {
   "file": "tools/ci/history/pack.py",
   "why": "what is taken is predicted to fit the time available",
-  "from": "return dependents.choose(order, plain, prices, available, jobs)",
-  "to": "return dependents.choose(order, plain, prices, available * 2, jobs)",
+  "from": "if (not steps and not secs) or self.with_(key) > limit:",
+  "to": "if (not steps and not secs) or self.with_(key) > limit * 2:",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/pack.py",
+  "why": "an item's floor is the steps no other has: a shared step does not keep it out",
+  "from": "sum(p for s, p in steps.items() if count[s] == 1)",
+  "to": "sum(p for s, p in steps.items() if count[s] >= 1)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history_sampler.py -k neither_s_own"
+ },
+ {
+  "file": "tools/ci/history/pack.py",
+  "why": "a step that two picks share counts once",
+  "from": "build = self.build + sum(p for s, p in steps.items() if s not in self.steps)",
+  "to": "build = self.build + sum(steps.values())",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py -k share_counts_once"
+ },
+ {
+  "file": "tools/ci/history/pack.py",
+  "why": "runs go in parallel over the jobs until the longest bounds them",
+  "from": "run = max((self.tsum + sum(secs)) / self.jobs, max(self.tmax, max(secs, default=0)))",
+  "to": "run = (self.tsum + sum(secs)) / self.jobs",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py -k longest_bounds"
  },
  {
   "file": "tools/ci/history/pack.py",
@@ -102,13 +214,6 @@
   "why": "a built tree pays only the steps ninja would run",
   "from": "if c is not None and (cold or c in dirty):",
   "to": "if c is not None:",
-  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
- },
- {
-  "file": "tools/ci/history/history.py",
-  "why": "an item that costs more than the whole sample is left out, and counted so",
-  "from": "order = [k for k, *_ in ranked if reachable(k)]",
-  "to": "order = [k for k, *_ in ranked]",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
  },
  {

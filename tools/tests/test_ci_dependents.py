@@ -263,6 +263,8 @@ class Stage(unittest.TestCase):
                       self.out)
         self.assertIn('every stage has passed at this tree; not reached in the budget, for '
                       'the last line: 1 dependents (libraries/net/http)', last)
+        # Its sample is as long as http's 295.5 s and the 10 s stop: 6 minutes.
+        self.assertIn('a sample reaches them: tools/ci.sh sample 6m --preset linux-gcc', last)
         # The base advances: http is the last line's, not the next outer run's backlog.
         self.assertEqual(self.bases, 1)
 
@@ -300,6 +302,7 @@ class Stage(unittest.TestCase):
         self.assertIn('1 stages failed: linux-gcc-dependents', last)
         self.assertEqual(self.bases, 0)  # a failure is tested again at the next run
         self.assertIn('not reached in the budget, for the last line: 1 dependents', last)
+        self.assertIn('tools/ci.sh sample 20m --preset', last)  # not priced: the longest
 
     def test_a_round_stopped_short_of_the_deadline_is_not_reached_not_over_budget(self):
         self.state = 'left'
@@ -308,6 +311,13 @@ class Stage(unittest.TestCase):
         self.assertIn('every stage has passed at this tree; not reached in the budget, for '
                       'the last line: 3 dependents (libraries/net/tcp, examples/web, '
                       'libraries/net/http)', last)
+        # All three: 15 + 1.5 * (242 + 20) = 408 s, and the stop: 7 minutes.
+        self.assertIn('tools/ci.sh sample 7m --preset', last)
+
+    def test_a_sample_s_length_is_whole_minutes_up_to_twenty(self):
+        self.assertEqual([run.sample_minutes(s) for s in (0, 50, 50.5, 295.5, 1190, 1191,
+                                                          5000, None)],
+                         [1, 1, 2, 6, 20, 20, 20, 20])
 
     def test_nothing_starts_before_the_changed_components_own_tests_passed(self):
         # And the tier fails: it tested nothing of the change.

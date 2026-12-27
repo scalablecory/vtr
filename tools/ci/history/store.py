@@ -16,12 +16,14 @@ SQLite's write lock (BEGIN IMMEDIATE) and waits at most BUSY seconds for it.
   entries    item, spec, entry: a mutation entry's spec and text (JSON), as last recorded
   imports    source, at: the files import.py has read, so a second import adds nothing
   fp_cache   state, item, fingerprint, coarse: the current fingerprints at one state of
-             the tree and its build trees (fingerprint.State.key)"""
+             the tree and its build trees (fingerprint.State.key)
+  seen       item, at: when the history first listed an item that had no result, the
+             start of its wait (score.Facts.since) until it runs"""
 import os
 import sqlite3
 import subprocess
 
-VERSION = 1
+VERSION = 2  # 2 added `seen`
 BUSY = 2.0  # seconds a writer waits for another's lock before it gives up
 GOOD = ('passed', 'killed', 'expected')
 BAD = ('failed', 'crashed', 'timeout', 'survived', 'unexpected', 'invalid')
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS entries(item TEXT PRIMARY KEY, spec TEXT, entry TEXT 
 CREATE TABLE IF NOT EXISTS imports(source TEXT PRIMARY KEY, at REAL);
 CREATE TABLE IF NOT EXISTS fp_cache(state TEXT NOT NULL, item TEXT NOT NULL,
   fingerprint TEXT, coarse INTEGER, PRIMARY KEY(state, item));
+CREATE TABLE IF NOT EXISTS seen(item TEXT PRIMARY KEY, at REAL NOT NULL);
 """
 COLUMNS = ('kind', 'item', 'preset', 'name', 'outcome', 'seconds', 'at', 'commit_id',
            'worktree', 'load1', 'snapshot', 'fingerprint', 'coarse', 'proven', 'source',
@@ -94,9 +97,9 @@ def connect(path, busy=BUSY):
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA synchronous=NORMAL')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if version not in (0, VERSION):
+        if version > VERSION:
             raise Broken('%s is version %d, this tool knows %d' % (path, version, VERSION))
-        if version == 0:
+        if version < VERSION:  # made, or given the tables a later version added
             with Write(db):  # not executescript, which would commit first
                 for statement in SCHEMA.split(';'):
                     if statement.strip():

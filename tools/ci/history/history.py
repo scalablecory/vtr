@@ -4,17 +4,22 @@ statistics, and a sample: a run of what the history says is most worth running, 
 budget of wall time, builds included.
 
   history.py stats [--test REGEX] [--preset P] [--mutations] [--length 5m] [--per-day N]
+                   [--samples N]
                    every test of the preset (linux-gcc) and every mutation entry: a summary
                    (how many have not run at their current code, the oldest unrun, the
                    flakiest ten, the hours a full run takes, how many samples of LENGTH
-                   reach everything and in how many days at N a day); with --test, a line
+                   reach everything and in how many days at N a day, and the longest any
+                   item waits: the sampler run on a simulated clock, for at most --samples
+                   samples, 300 by default: 47 s for 15,693 entries, fingerprints included); with
+                   --test, a line
                    for each item whose name the REGEX finds: runs, passes and failures,
                    the last result and when, whether it ran at its current code, its median
                    seconds, flaky, failed and changed since. --mutations: entries only
   history.py sample LENGTH [--preset P] [--tests-only|--mutations-only] [--seed N]
                    [--dry-run] [--unreached] [--under DIR[,DIR]]
-                   (`tools/ci.sh sample`) picks by score.py what fits LENGTH (5m, 300s,
-                   1h) by pack.py, prints each pick and why, builds exactly the picks'
+                   (`tools/ci.sh sample`) picks what fits LENGTH (5m, 300s, 1h) as
+                   sampler.py says (the longest waiting, the settled, the rest by
+                   score.py), prints each pick, its part and why, builds exactly the picks'
                    targets and runs them (check.py test), then the entries (mutate.py,
                    one run a spec), stops at the budget, and prints the verdicts. Exit 1
                    when one failed or a mutant survived, naming them. --dry-run: the
@@ -46,7 +51,7 @@ if TOOLS not in sys.path:
     sys.path.insert(0, TOOLS)
 
 from ci.history import fingerprint as fps  # noqa: E402
-from ci.history import pack, score, store  # noqa: E402
+from ci.history import pack, sampler, score, store  # noqa: E402
 from ci.history import snapshot as snapshots  # noqa: E402
 
 DEFAULT_PRESET = 'linux-gcc'
@@ -195,8 +200,17 @@ class History:
                                  'ORDER BY at, id'):
             by.setdefault(r[0], []).append({'outcome': r[1], 'at': r[2], 'seconds': r[3],
                                             'fingerprint': r[4] or None})
+        seen = dict(self.db.execute('SELECT item, at FROM seen'))
+        new = [(it.key, self.now) for it in items if it.key not in by and it.key not in seen]
+        if new:
+            try:  # the start of the wait of what has no result yet
+                with store.Write(self.db):
+                    self.db.executemany('INSERT OR IGNORE INTO seen VALUES (?, ?)', new)
+            except store.sqlite3.Error:
+                pass  # its wait starts again at the next call
         for it in items:
-            it.facts = score.Facts(by.get(it.key, []), it.current, self.now)
+            it.facts = score.Facts(by.get(it.key, []), it.current, self.now,
+                                   seen.get(it.key, self.now))
 
     def load(self, kinds=('ctest', 'mutation'), under=None):
         items = (self.tests(under) if 'ctest' in kinds else []) + (
@@ -269,26 +283,15 @@ def ago(seconds):
         seconds / 3600) if d < 2 else '%.0f d ago' % d
 
 
-def rotation(items, work, budget, jobs=pack.cost.JOBS):
-    """(samples of `budget` seconds that reach every item, the items none can reach): the
-    items in turn, a sample filled while what it holds is predicted to fit."""
-    usable = budget - pack.dependents.ROUND
-    count, steps, secs, prices = 0, set(), [], {}
-    out = []
-    for it in items:
-        s, t = work[it.key]
-        if pack.dependents.predict(set(s), list(t), dict(s), jobs) > usable:
-            out.append(it)
-            continue
-        prices.update(s)
-        trial = pack.dependents.predict(steps | set(s), secs + list(t), prices, jobs)
-        if count == 0 or trial > usable:
-            count += 1
-            steps, secs = set(s), list(t)
-        else:
-            steps |= set(s)
-            secs += list(t)
-    return count, out
+ROTATION_CAP = 300  # samples stats simulates by default (25 days at 12 a day)
+
+
+def rotation(h, items, work, budget, per_day, seed=0, cap=ROTATION_CAP):
+    """sampler.Rotation of samples of `budget` seconds, `per_day` a day from now, each as
+    `plan` would choose it; `work` is h.work(items)."""
+    return sampler.rotation([(it.key, it.facts) for it in items], work,
+                            budget - pack.dependents.STOP, seed, h.now,
+                            score.DAY / max(per_day, 1), cap)
 
 
 def stats(h, a, out=sys.stdout):
@@ -335,13 +338,22 @@ def stats(h, a, out=sys.stdout):
         whole = pack.predicted([it.key for it in these], work) / pack.dependents.MARGIN
         out.write('    a full run: %.1f h (builds included, each step once, %d jobs)\n'
                   % (whole / 3600, pack.cost.JOBS))
-        order = [it for it in sorted(these, key=lambda it: it.key)]
-        count, unreachable = rotation(order, work, budget)
-        line = '    samples of %s that reach every one: %d (%.1f days at %d a day)' % (
-            a.length, count, count / max(a.per_day, 1), a.per_day)
-        if unreachable:
+        r = rotation(h, these, work, budget, a.per_day, cap=a.samples)
+        names = {it.key: it.name for it in these}
+        if r.samples is None:
+            line = '    samples of %s that reach every one: more than %d (%.1f days at %d a ' \
+                   'day; %d still not run at their code then)' % (
+                       a.length, len(r.runs), len(r.runs) / max(a.per_day, 1), a.per_day,
+                       r.pending)
+        else:
+            line = '    samples of %s that reach every one: %d (%.1f days at %d a day)' % (
+                a.length, r.samples, r.samples / max(a.per_day, 1), a.per_day)
+        if r.longest[1] is not None:
+            line += '; the longest wait %.1f days (%s)' % (r.longest[0] / score.DAY,
+                                                          names[r.longest[1]])
+        if r.unreachable:
             line += '; %d cost more than one sample: %s' % (
-                len(unreachable), ', '.join(it.name for it in unreachable[:5]))
+                len(r.unreachable), ', '.join(names[k] for k in r.unreachable[:5]))
         out.write(line + '\n')
     return 0
 
@@ -359,26 +371,12 @@ def unreached_dirs(root):
 
 
 def plan(h, items, budget, seed):
-    """(picked items in order, [(item, priority, value, why)] ranked, work, left out
-    {reason: count})."""
+    """(picked items in order, sampler.Choice, work) of a sample of `budget` seconds."""
     work = h.work(items)
     by = {it.key: it for it in items}
-    available = budget - pack.dependents.STOP
-
-    def cost_of(key):
-        return pack.predicted([key], work)
-
-    def reachable(key):
-        return pack.alone(key, work) <= available
-    ranked = score.rank([(it.key, it.facts, cost_of(it.key)) for it in items], seed,
-                        reachable)
-    order = [k for k, *_ in ranked if reachable(k)]
-    taken, over = pack.choose(order, work, available)
-    left = {'settled (passed at its code; others have not run at theirs)':
-            len(items) - len(ranked),
-            'costs more than the whole sample': len(ranked) - len(order),
-            'did not fit beside the picks': len(over)}
-    return [by[k] for k in taken], ranked, work, left
+    ch = sampler.choose([(it.key, it.facts) for it in items], work,
+                        budget - pack.dependents.STOP, seed)
+    return [by[k] for k in ch.keys()], ch, work
 
 
 def run_until(cmd, deadline, env, log):
@@ -419,19 +417,19 @@ def sample(h, a, out=sys.stdout):
     items = h.load(kinds, under)
     seed = a.seed if a.seed is not None else int(time.time()) // 60
     # The time spent choosing comes out of the budget.
-    picks, ranked, work, left = plan(h, items, budget - (time.monotonic() - began), seed)
-    why = {k: (v, w) for k, _, v, w in ranked}
+    picks, ch, work = plan(h, items, budget - (time.monotonic() - began), seed)
+    share = dict(ch.picks)
     out.write('sample: %s on %s, seed %d: %d of %d items picked, predicted %.0f s\n' % (
         a.length, h.preset, seed, len(picks), len(items),
         pack.dependents.ROUND + pack.predicted([p.key for p in picks], work)))
     for it in picks:
-        v, w = why[it.key]
+        v, w = score.score(it.facts)
         steps = len([s for s in work[it.key][0] if not s.startswith(('mutant ', 'mutate ',
                                                                       'baseline '))])
-        out.write('  pick %-8s %s: %s (score %.1f, %.0f s%s)\n' % (
-            'test' if it.kind == 'ctest' else 'entry', it.name, '; '.join(w), v,
-            pack.predicted([it.key], work), ', %d build steps' % steps if steps else ''))
-    for reason, n in left.items():
+        out.write('  pick %-8s %s: %s: %s (score %.1f, %.0f s%s)\n' % (
+            'test' if it.kind == 'ctest' else 'entry', it.name, share[it.key], '; '.join(w),
+            v, pack.predicted([it.key], work), ', %d build steps' % steps if steps else ''))
+    for reason, n in ch.left.items():
         if n:
             out.write('  left out: %d, %s\n' % (n, reason))
     out.flush()
@@ -509,6 +507,7 @@ def parse(argv):
     s.add_argument('--mutations', action='store_true')
     s.add_argument('--length', default='5m')
     s.add_argument('--per-day', type=int, default=12)
+    s.add_argument('--samples', type=int, default=ROTATION_CAP)
     p = sub.add_parser('sample')
     p.add_argument('length')
     p.add_argument('--preset', default=DEFAULT_PRESET)

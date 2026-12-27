@@ -21,7 +21,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 from ci.history import fingerprint, graph, history, importer, pack, record  # noqa: E402
-from ci.history import score, snapshot, store  # noqa: E402
+from ci.history import sampler, score, snapshot, store  # noqa: E402
 
 assert Path(history.__file__).resolve() == ROOT / 'tools/ci/history/history.py'
 
@@ -142,13 +142,22 @@ class TempStore(unittest.TestCase):
 # ---- the record
 
 class RecordTest(TempStore):
+    def setUp(self):
+        super().setUp()
+        self.tree = os.path.join(self.tmp.name, 'tree')  # a fixture checkout, a dirty .md
+        write(self.tree, 'README.md', 'one\n')
+        git(self.tree, 'init', '-q')
+        git(self.tree, 'add', '-A')
+        git(self.tree, 'commit', '-qm', 'one')
+        write(self.tree, 'README.md', 'two\n')
+
     def test_a_check_result_is_recorded_with_its_tree(self):
-        record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'ok', 0, '', 1.25)
+        record.from_check(self.tree, 'linux-gcc', 'x_test', 'ok', 0, '', 1.25)
         [r] = self.rows()
         self.assertEqual((r['kind'], r['item'], r['outcome'], r['seconds'], r['source']),
                          ('ctest', 'linux-gcc x_test', 'passed', 1.25, 'check.py'))
         self.assertTrue(r['commit_id'] and r['snapshot'])
-        self.assertEqual(r['worktree'], str(ROOT))
+        self.assertEqual(r['worktree'], self.tree)
 
     def test_outcomes_of_check_s_words(self):
         table = [('ok', 0, '', 'passed'), ('skip', 0, '', 'skipped'),
@@ -161,12 +170,12 @@ class RecordTest(TempStore):
 
     def test_the_source_variable_names_who_records(self):
         os.environ['VTR_HISTORY_SOURCE'] = 'sample'
-        record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'fail', 1, '', 1)
+        record.from_check(self.tree, 'linux-gcc', 'x_test', 'fail', 1, '', 1)
         self.assertEqual(self.rows()[0]['source'], 'sample')
 
     def test_nothing_is_recorded_under_a_mutant_s_oracle(self):
         os.environ['VTR_HISTORY'] = '0'
-        record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'ok', 0, '', 1)
+        record.from_check(self.tree, 'linux-gcc', 'x_test', 'ok', 0, '', 1)
         self.assertFalse(os.path.exists(self.db_path))
 
     def test_a_unit_test_records_nothing_without_a_store_of_its_own(self):
@@ -187,10 +196,10 @@ class RecordTest(TempStore):
             os.environ['VTR_HISTORY_DB'] = path
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
-                record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'ok', 0, '', 1)
-                record.from_check(str(ROOT), 'linux-gcc', 'y_test', 'ok', 0, '', 1)
+                record.from_check(self.tree, 'linux-gcc', 'x_test', 'ok', 0, '', 1)
+                record.from_check(self.tree, 'linux-gcc', 'y_test', 'ok', 0, '', 1)
                 # Another recorder of the process (run.py's) says it no more.
-                record.from_ctest_output(str(ROOT), 'linux-gcc',
+                record.from_ctest_output(self.tree, 'linux-gcc',
                                          '  1/1 Test  #1: a ....   Passed    0.29 sec\n')
             self.assertEqual(err.getvalue().count('history: not recorded'), 1, broken)
 
@@ -200,13 +209,13 @@ class RecordTest(TempStore):
         err = io.StringIO()
         try:
             with patch.object(store, 'BUSY', 0.2), contextlib.redirect_stderr(err):
-                record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'ok', 0, '', 1)
+                record.from_check(self.tree, 'linux-gcc', 'x_test', 'ok', 0, '', 1)
         finally:
             db.execute('ROLLBACK')
         self.assertIn('history: not recorded', err.getvalue())
         self.assertIn('locked', err.getvalue())
         record._recorders.clear()
-        record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'ok', 0, '', 1)
+        record.from_check(self.tree, 'linux-gcc', 'x_test', 'ok', 0, '', 1)
         self.assertEqual(len(self.rows()), 1)  # the control: unlocked, it records
 
     def test_the_store_is_in_wal_mode_under_git_s_common_dir(self):
@@ -220,6 +229,23 @@ class RecordTest(TempStore):
         self.assertEqual(store.default_path(str(ROOT)),
                          os.path.join(common, 'vtr-history', 'history.db'))
         self.assertEqual(store.common_dir(str(ROOT)), common)
+
+    def test_an_older_store_gains_the_tables_and_a_newer_one_is_refused(self):
+        old = store.connect(self.db_path)  # as version 1 made it: no `seen`
+        with store.Write(old):
+            store.add_results(old, [dict(kind='ctest', item='kept', outcome='passed', at=1.0,
+                                         source='check.py')])
+        old.execute('DROP TABLE seen')
+        old.execute('PRAGMA user_version=1')
+        old.close()
+        db = store.connect(self.db_path)
+        self.assertEqual(db.execute('SELECT item FROM results').fetchall(), [('kept',)])
+        self.assertEqual(db.execute('SELECT count(*) FROM seen').fetchone(), (0,))
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (store.VERSION,))
+        db.execute('PRAGMA user_version=%d' % (store.VERSION + 1))
+        db.close()
+        with self.assertRaisesRegex(store.Broken, 'this tool knows %d' % store.VERSION):
+            store.connect(self.db_path)
 
     def test_ctest_output_and_junit_are_read_case_by_case(self):
         out = ('  1/4 Test  #1: a_test .........   Passed    0.29 sec\n'
@@ -236,7 +262,7 @@ class RecordTest(TempStore):
             '<testcase name="c" time="9" status="fail"><failure message="Timeout"/>'
             '</testcase><testcase name="d" status="notrun"><skipped/></testcase>'
             '</testsuite>')
-        record.from_junit(str(ROOT), 'linux-gcc', junit, pending=['a', 'b', 'c', 'd', 'e'],
+        record.from_junit(self.tree, 'linux-gcc', junit, pending=['a', 'b', 'c', 'd', 'e'],
                           stopped=['c'])
         got = {r['name']: r['outcome'] for r in self.rows()}
         self.assertEqual(got, {'a': 'passed', 'b': 'failed', 'c': 'notrun', 'd': 'skipped',
@@ -246,7 +272,7 @@ class RecordTest(TempStore):
         import check
         args = types.SimpleNamespace(filter=None, show=None)
         Path(self.tmp.name, 'l.log').write_text('boom\n')  # a failure's log is kept beside it
-        with contextlib.redirect_stdout(io.StringIO()):
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(check, 'ROOT', self.tree):
             check.tell_test(args, 'linux-gcc', 'x_test', (0, 'all good\n', 0.5, '/n', None))
             check.tell_test(args, 'linux-gcc', 'y_test', (1, 'boom\n', 0.5,
                                                            os.path.join(self.tmp.name,
@@ -267,7 +293,8 @@ class RecordTest(TempStore):
         out = ('  1/2 Test  #1: a_test .....   Passed    0.29 sec\n'
                '  2/2 Test  #2: b_test .....***Failed    1.50 sec\n'
                'The following tests FAILED:\n\t  2 - b_test (Failed)\n')
-        with patch.object(run, 'ctest_streamed', lambda cmd: (8, out)):
+        with patch.object(run, 'ctest_streamed', lambda cmd: (8, out)), \
+                patch.object(run, 'ROOT', self.tree):
             self.assertEqual(run.run_selected('linux-gcc', [], []), 8)
         self.assertEqual({r['name']: (r['outcome'], r['source']) for r in self.rows()},
                          {'a_test': ('passed', 'run.py'), 'b_test': ('failed', 'run.py')})
@@ -278,7 +305,7 @@ class RecordTest(TempStore):
         m = {'file': 'tools/x.py', 'from': 'a', 'to': 'b', 'cmd': 'true'}
         book = verdicts.Book(tree, ['--spec', 's'], 'linux-gcc', None,
                              {id(m): ('tools/tests/s_mutations.json', 3)}, [m])
-        book.history = record.Mutations(str(ROOT), 'linux-gcc', lambda e: 'KEY',
+        book.history = record.Mutations(self.tree, 'linux-gcc', lambda e: 'KEY',
                                         lambda e: 'DIGEST')
         book.add(m, 'survived', 'why', 1.5, 'output')
         book.close()
@@ -433,7 +460,8 @@ class ScoreTest(unittest.TestCase):
             ([{'outcome': 'passed', 'at': NOW}], None, 8 + 0,
              ['its code is not known', 'last ran 0.0 d ago']),
             ([{'outcome': 'failed', 'at': old, 'fingerprint': 'E'}], 'F', 8 + 4 + 1,
-             ['never at its code', 'failed, changed since', 'last ran 30.0 d ago']),
+             ['never at its code', 'failed, changed since', 'last ran 30.0 d ago',
+              'waited 720.0 h']),
             ([{'outcome': 'passed', 'at': old, 'fingerprint': 'F'},
               {'outcome': 'crashed', 'at': old + 1, 'fingerprint': 'E'}], 'F', 4 + 1,
              ['failed, changed since', 'last ran 30.0 d ago']),
@@ -484,21 +512,36 @@ class ScoreTest(unittest.TestCase):
         first = {score.rank(items, seed)[0][0] for seed in range(40)}
         self.assertGreater(len(first), 4)  # each comes first for some seed
 
-    def test_a_settled_item_waits_while_another_has_not_run_at_its_code(self):
+    def test_a_settled_item_ranks_by_its_age_alone(self):
         settled = facts([{'outcome': 'passed', 'at': NOW - 30 * DAY}])
-        pending = facts([], 'F')
-        ranked = score.rank([('settled', settled, 0.1), ('pending', pending, 500.0)], 1)
-        self.assertEqual([k for k, *_ in ranked], ['pending'])
-        # Once nothing is pending, it is taken again, longest unrun first.
         fresh = facts([{'outcome': 'passed', 'at': NOW - 1 * DAY}])
         ranked = score.rank([('fresh', fresh, 1.0), ('settled', settled, 1.0)], 1)
         self.assertEqual([k for k, *_ in ranked], ['settled', 'fresh'])
+        self.assertEqual((settled.waited_hours, score.wait_factor(settled)), (0.0, 1.0))
 
-    def test_a_pending_item_no_sample_can_reach_does_not_starve_the_rest(self):
-        settled = facts([{'outcome': 'passed', 'at': NOW - 30 * DAY}])
-        ranked = score.rank([('settled', settled, 1.0), ('huge', facts([]), 1e6)], 1,
-                            reachable=lambda k: k != 'huge')
-        self.assertEqual({k for k, *_ in ranked}, {'settled', 'huge'})
+    def test_the_wait_runs_from_the_last_run_at_any_code_or_the_first_record(self):
+        changed = facts([{'outcome': 'passed', 'at': NOW - 2 * DAY, 'fingerprint': 'D'},
+                         {'outcome': 'passed', 'at': NOW - DAY, 'fingerprint': 'E'}])
+        self.assertEqual((changed.since, changed.waited_hours), (NOW - DAY, 24.0))
+        listed = facts([{'outcome': 'notrun', 'at': NOW - 3 * DAY},
+                        {'outcome': 'notrun', 'at': NOW - DAY}])
+        self.assertEqual(listed.since, NOW - 3 * DAY)
+        self.assertEqual(score.Facts([], 'F', NOW, seen=NOW - 3600).waited_hours, 1.0)
+        self.assertEqual(score.Facts([], 'F', NOW).waited_hours, 0.0)
+        self.assertAlmostEqual(score.wait_factor(changed), 1 + 24 * score.WAIT_PER_HOUR)
+
+    def test_a_dear_pending_item_goes_first_once_it_has_waited_a_day(self):
+        # A 60 s test pending for a day, a 0.1 s one pending for a minute: for every
+        # seed the dear one goes first, the jitter at its most included.
+        dear = facts([{'outcome': 'passed', 'at': NOW - DAY, 'fingerprint': 'E'}])
+        cheap = facts([{'outcome': 'passed', 'at': NOW - 60, 'fingerprint': 'E'}])
+        firsts = {score.rank([('dear', dear, 60.0), ('cheap', cheap, 0.1)], seed)[0][0]
+                  for seed in range(40)}
+        self.assertEqual(firsts, {'dear'})
+        # The control: waited as briefly as the cheap one, it goes after it.
+        brief = facts([{'outcome': 'passed', 'at': NOW - 60, 'fingerprint': 'E'}])
+        self.assertEqual(score.rank([('dear', brief, 60.0), ('cheap', cheap, 0.1)], 1)[0][0],
+                         'cheap')
 
     def test_age_grows_until_it_is_full(self):
         values = [score.score(facts([{'outcome': 'passed', 'at': NOW - d * DAY}]))[0]
@@ -516,25 +559,44 @@ class ScoreTest(unittest.TestCase):
 
 # ---- the packing
 
+def packed(order, work, available, jobs=8):
+    p = pack.Packer(work, jobs)
+    taken = [k for k in order if p.fits(k, available)]
+    return taken, [k for k in order if k not in taken], p
+
+
 class PackTest(unittest.TestCase):
     def test_what_is_taken_is_predicted_to_fit_and_the_rest_is_named(self):
         work = {'a': ({'s1': 400.0}, [10.0]), 'b': ({'s2': 800.0}, [5.0]),
                 'c': ({}, [30.0]), 'd': ({'s3': 4000.0}, [1.0])}
         for available in (40, 100, 200, 600):
-            taken, over = pack.choose(['a', 'b', 'c', 'd'], work, available, jobs=8)
-            self.assertLessEqual(pack.dependents.ROUND + pack.predicted(taken, work, 8),
-                                 available, available)
+            taken, over, p = packed(['a', 'b', 'c', 'd'], work, available)
+            got = pack.dependents.ROUND + pack.predicted(taken, work, 8) if taken else 0
+            self.assertLessEqual(got, available, available)
+            self.assertAlmostEqual(p.used(), got)
             self.assertEqual(sorted(taken + over), ['a', 'b', 'c', 'd'])
         # The bound itself: 15 + 1.5 * (50 + 10) = 105 fits 105, not 104.9.
-        self.assertEqual(pack.choose(['a'], work, 105, jobs=8)[0], ['a'])
-        self.assertEqual(pack.choose(['a'], work, 104.9, jobs=8)[0], [])
+        self.assertEqual(packed(['a'], work, 105)[0], ['a'])
+        self.assertEqual(packed(['a'], work, 104.9)[0], [])
+        self.assertEqual(packed(['e'], {'e': ({}, [])}, 1000)[0], [])  # nothing to do
 
     def test_a_step_two_picks_share_counts_once(self):
         work = {'x': ({'shared': 800.0}, [1.0]), 'y': ({'shared': 800.0}, [1.0])}
         # Alone each is 15 + 1.5 * (100 + 1) = 166.5; both, the step once: 166.5 too.
-        self.assertEqual(pack.choose(['x', 'y'], work, 170, jobs=8)[0], ['x', 'y'])
+        self.assertEqual(packed(['x', 'y'], work, 170)[0], ['x', 'y'])
         apart = {'x': ({'one': 800.0}, [1.0]), 'y': ({'two': 800.0}, [1.0])}
-        self.assertEqual(pack.choose(['x', 'y'], apart, 170, jobs=8)[0], ['x'])
+        self.assertEqual(packed(['x', 'y'], apart, 170)[0], ['x'])
+
+    def test_runs_in_parallel_until_the_longest_bounds_them(self):
+        # Eight 10 s runs on 8 jobs take 10 s, nine 11.25 s; one 40 s run, 40 s.
+        work = {'t%d' % i: ({}, [10.0]) for i in range(9)}
+        work['long'] = ({}, [40.0])
+        p = pack.Packer(work, 8)
+        for i in range(8):
+            p.take('t%d' % i)
+        self.assertAlmostEqual(p.used(), 15 + 1.5 * 10)
+        self.assertAlmostEqual(p.with_('t8'), 15 + 1.5 * 11.25)
+        self.assertAlmostEqual(p.with_('long'), 15 + 1.5 * 40)
 
     def test_the_run_time_falls_back_in_order(self):
         self.assertEqual(pack.run_seconds(3.0, 9.0, 1.0), 3.0)
@@ -588,14 +650,15 @@ class SampleTest(TempStore):
         items = [item('new'), item('settled', rows=[{'outcome': 'passed', 'at': NOW}]),
                  item('huge'), item('second')]
         # new alone: 15 + 1.5 * (100 + 5) = 172.5; second alone 247.5; both 397.5, over
-        # the 290 s the budget leaves; settled waits; huge fits no sample.
+        # the 290 s the budget leaves; settled adds nothing to new's 172.5, in its share;
+        # huge fits no sample.
         work = {'new': ({'s': 800.0}, [5.0]), 'settled': ({}, [1.0]),
                 'huge': ({'big': 1e6}, [1.0]), 'second': ({'t': 1200.0}, [5.0])}
-        picks, ranked, w, left = history.plan(self.history(work), items, 300, seed=1)
-        self.assertEqual([p.key for p in picks], ['new'])
-        self.assertEqual(left['settled (passed at its code; others have not run at theirs)'], 1)
-        self.assertEqual(left['costs more than the whole sample'], 1)
-        self.assertEqual(left['did not fit beside the picks'], 1)
+        picks, ch, w = history.plan(self.history(work), items, 300, seed=1)
+        self.assertEqual(ch.picks, [('new', 'waited'), ('settled', 'settled')])
+        self.assertEqual([p.key for p in picks], ['new', 'settled'])
+        self.assertEqual(ch.left, {'costs more than the whole sample': 1,
+                                   'did not fit beside the picks': 1})
         self.assertLessEqual(pack.dependents.ROUND + pack.predicted([p.key for p in picks], w),
                              300 - pack.dependents.STOP)
 
@@ -685,10 +748,13 @@ class SampleTest(TempStore):
         items = [item('a'), item('b'), item('c'), item('d')]
         work = {'a': ({'sa': 800.0}, [1.0]), 'b': ({'sb': 800.0}, [1.0]),
                 'c': ({'sc': 800.0}, [1.0]), 'd': ({'x': 1e6}, [1.0])}
-        count, none = history.rotation(items, work, 300)
-        # 1.5 * (100 + 1) fits the 285 s a 300 s sample leaves once, not twice: a, b and c
-        # take three, d none.
-        self.assertEqual((count, [it.key for it in none]), (3, ['d']))
+        h = self.history(work)
+        r = history.rotation(h, items, h.work(items), 300, per_day=12)
+        # 15 + 1.5 * (100 + 1) fits the 290 s a 300 s sample leaves once, not twice: a, b
+        # and c take three, d none; the last, run third, waited two samples of 2 h.
+        self.assertEqual((r.samples, r.unreachable), (3, ['d']))
+        self.assertEqual(sorted(k for run in r.runs for k in run), ['a', 'b', 'c'])
+        self.assertEqual(r.longest, (2 * DAY / 12, r.runs[2][0]))
 
 
 class StatsTest(TempStore):
@@ -713,7 +779,8 @@ class StatsTest(TempStore):
         h = history.History(self.f.root, db, state=self.f.state(), specs=[], now=NOW)
         h.work = lambda items: {it.key: ({}, [1.0]) for it in items}
         out = io.StringIO()
-        a = types.SimpleNamespace(test='_test$', mutations=False, length='5m', per_day=12)
+        a = types.SimpleNamespace(test='_test$', mutations=False, length='5m', per_day=12,
+                                  samples=history.ROTATION_CAP)
         self.assertEqual(history.stats(h, a, out), 0)
         text = out.getvalue()
         lines = {l.split()[0]: l for l in text.splitlines() if l.endswith(('since', 's'))
@@ -726,7 +793,8 @@ class StatsTest(TempStore):
         self.assertIn('history: tests of linux-gcc: 3; 2 have run, 1 never; 2 not at their '
                       'current code (0 of them never known)\n', text)
         self.assertIn('oldest unrun at its code: a_test (last ran 2 d ago)', text)
-        self.assertIn('samples of 5m that reach every one: 1 (0.1 days at 12 a day)', text)
+        self.assertIn('samples of 5m that reach every one: 1 (0.1 days at 12 a day); the '
+                      'longest wait 2.0 days (a_test)\n', text)
         # The fingerprints were stored: a second call reads them.
         stored = [r['fingerprint'] for r in store.results(db)]
         self.assertTrue(all(stored))

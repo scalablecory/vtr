@@ -1198,12 +1198,26 @@ Done:
     times.json is read where it is, as prices. A trial into a scratch store read 18,463
     results from 294 files.
   - [x] **Statistics** (`history.py stats`), and **the sample** (`ci.sh sample`;
-    `score.py`, `pack.py`). The sample prices each pick with cost.py and
-    dependents.choose. Mutation entries run through mutate.py, one run per spec, and it
-    stops at the budget by SIGTERM, then SIGKILL. History spec:
-    `tools/tests/history_mutations.json`, 25 entries, 25 killed.
-  - [x] **The outer verdict** names `ci.sh sample 20m --preset linux-gcc --tests-only
-    --unreached` beside the dependents it did not reach. runs.json keeps them.
+    `score.py`, `sampler.py`, `pack.py`). The sample prices each pick with cost.py and
+    dependents.predict. Mutation entries run through mutate.py, one run per spec, and it
+    stops at the budget by SIGTERM, then SIGKILL.
+  - [x] **No starvation under churn** (the intent review, through the lead): a pending
+    item's priority grows by 120 an hour of its wait, counted from its last run at any
+    fingerprint or its first record (the store's `seen` table), so an item whose inputs
+    change before every sample keeps its clock. A sample takes the longest-waiting item
+    whenever it fits the whole budget and more in waiting order up to a fifth; a tenth
+    goes to items passed at their code, longest unrun first (what the fingerprint misses:
+    the compiler, flags, firmware); the rest by priority. `stats` counts samples by
+    running the sampler on a simulated clock (at most `--samples`, 300 by default) and
+    gives the longest wait (`tools/tests/test_history_sampler.py`).
+  - [ ] **The rotation's cost:** `stats --mutations` with 300 simulated samples (25 days
+    at 12 a day) took 47 s over 15,693 entries, fingerprints included, and says "more
+    than 300 (... 10438 still not run at their code then)"; the longest wait it found was
+    27.7 days. A ranking that is kept from sample to sample (only the picks' facts change,
+    apart from the clock and the jitter) would let it run to the end.
+  - [x] **The outer verdict** names `ci.sh sample Nm --preset linux-gcc --tests-only
+    --unreached` beside the dependents it did not reach, N the predicted minutes of
+    reaching them, at most 20. runs.json keeps them.
   - [ ] **The real sample** on this checkout's linux-gcc: not run yet (the build slot).
   - [ ] **A preset with no tree** has no fingerprints for its tests (they count as never
     run at their code) and prices a configure and 60 s a target where linux-gcc's tree

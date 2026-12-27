@@ -318,11 +318,14 @@ def excerpt(log, n=15):
 class Result:
     """ok: work done and passed; clean: nothing to do; FAIL; left: the deadline came first.
     UNREACHED: what a stage that fills the budget's remainder did not reach (named in the
-    tier's verdict; not work left of the tier)."""
+    tier's verdict; not work left of the tier), and UNREACHED_SECONDS, the predicted wall
+    seconds of reaching them (None: not known)."""
 
-    def __init__(self, state, note='', log=None, detail=(), unreached=()):
+    def __init__(self, state, note='', log=None, detail=(), unreached=(),
+                 unreached_seconds=None):
         self.state, self.note, self.log, self.detail = state, note, log, list(detail)
         self.unreached = list(unreached)
+        self.unreached_seconds = unreached_seconds
 
 
 def fresh_log(name):
@@ -1226,6 +1229,11 @@ def stage_dependents(dl, dry):
         # them did not test the change, whatever it passed before (the lead, 2026-12-24).
         return Result('FAIL', '%s: a tree-wide change, and no dependent fit what the '
                       'budget left: none of its tests ran' % ch.head, unreached=left)
+    reach = None
+    if left and all(g in work for g in left):  # what a round of them all would take
+        reach = dependents.ROUND + dependents.predict(
+            {c for g in left for c in work[g][0]}, [s for g in left for s in work[g][1]],
+            priced, JOBS)
     # Advanced whatever was reached (the lead, 2026-12-24): what this run did not reach is
     # the last line's, never a backlog for the next outer run.
     record_tidy_base(ch.stages, DEPENDENTS_BASES)
@@ -1234,7 +1242,7 @@ def stage_dependents(dl, dry):
         ' (%s)' % '; '.join(timing) if timing else '',
         '' if not left else '; not reached in the budget, left to the last line: %d (%s)' % (
             len(left), ', '.join(left[:6]) + (' and more' if len(left) > 6 else '')))
-    return Result('ok' if rounds else 'clean', note, unreached=left)
+    return Result('ok' if rounds else 'clean', note, unreached=left, unreached_seconds=reach)
 
 
 def object_headers(bdir):
@@ -2167,6 +2175,7 @@ def main():
     start = time.monotonic()
     dl = Deadline(budget)
     failed, left, unreached = [], [], []
+    reach_seconds, reach_unknown = None, False  # what reaching outer's unreached takes
     for i, (name, fn) in enumerate(stages):
         AHEAD[:] = [n for n, _ in stages[i:]]
         if dl.left() < MIN_START:
@@ -2189,6 +2198,10 @@ def main():
         elif r.state == 'left':
             left.append(name)
         unreached += r.unreached
+        if r.unreached and r.unreached_seconds is not None:
+            reach_seconds = (reach_seconds or 0) + r.unreached_seconds
+        elif r.unreached and any(':' not in u for u in r.unreached):
+            reach_unknown = True
     with open('/proc/loadavg') as f:
         load = ' '.join(f.read().split()[:3])
     secs = time.monotonic() - start
@@ -2196,7 +2209,7 @@ def main():
                       [u for u in unreached if ':' not in u])
     print('ci: %s (%.0f s of %d s, load %s)' % (
         verdict(failed, left, None if names == TIERS[tier][0] else names, limit, over,
-                unreached),
+                unreached, None if reach_unknown else reach_seconds),
         secs, limit, load))
     return 1 if failed else 3 if left else 0
 
@@ -2248,15 +2261,26 @@ def last_run_lines(tier):
 
 
 # The command that runs, by their history, the tests of the dependents the last outer run
-# did not reach (runs.json keeps them: record_run).
-SAMPLE_UNREACHED = 'tools/ci.sh sample 20m --preset linux-gcc --tests-only --unreached'
+# did not reach (runs.json keeps them: record_run), for so many minutes.
+SAMPLE_UNREACHED = 'tools/ci.sh sample %dm --preset linux-gcc --tests-only --unreached'
+SAMPLE_MINUTES = 20  # at most, and when what reaching them takes is not known
 
 
-def verdict(failed, left, selected=None, limit=None, over=None, unreached=()):
+def sample_minutes(seconds):
+    """The length of a sample that reaches what is predicted to take SECONDS (None: not
+    known), its stop margin included: whole minutes, at most SAMPLE_MINUTES."""
+    if seconds is None:
+        return SAMPLE_MINUTES
+    return max(1, min(SAMPLE_MINUTES, int(-(-(seconds + dependents.STOP) // 60))))
+
+
+def verdict(failed, left, selected=None, limit=None, over=None, unreached=(),
+            unreached_seconds=None):
     """A tier's last line: the stages that failed and those left at the deadline, by name;
     or that every one passed (of a tier's, or only those --only SELECTED). A run left
     unfinished at its deadline is a failure of the tier, not work for a next run. Then
-    what a stage filling the budget's remainder did not reach (UNREACHED)."""
+    what a stage filling the budget's remainder did not reach (UNREACHED), with the sample
+    that reaches outer's, as long as UNREACHED_SECONDS (predicted) asks."""
     said = []
     if failed:
         said.append('%d stages failed: %s' % (len(failed), ', '.join(failed)))
@@ -2277,7 +2301,9 @@ def verdict(failed, left, selected=None, limit=None, over=None, unreached=()):
     outer = [u for u in unreached if ':' not in u]  # linux-gcc-dependents'
     if outer:
         said.append('not reached in the budget, for the last line: %d dependents (%s); '
-                    'a sample reaches them: %s' % (len(outer), listed(outer), SAMPLE_UNREACHED))
+                    'a sample reaches them: %s' % (
+                        len(outer), listed(outer),
+                        SAMPLE_UNREACHED % sample_minutes(unreached_seconds)))
     shares = {}  # the last line's: PRESET:GROUP, from stage_shared
     for u in unreached:
         if ':' in u:
