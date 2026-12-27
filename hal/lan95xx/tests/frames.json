@@ -29,6 +29,34 @@
    "vtr::lan95xx::device<>::start": 4096,
    "vtr::lan95xx::device<>::update_link": 1216,
    "vtr::lan95xx::device<>::write": 640
+  },
+  "GNU-Debug-async": {
+   "vtr::lan95xx::device<>::clear_notify_halt": 320,
+   "vtr::lan95xx::device<>::detach": 384,
+   "vtr::lan95xx::device<>::handle_phy": 320,
+   "vtr::lan95xx::device<>::mdio_read": 384,
+   "vtr::lan95xx::device<>::mdio_write": 384,
+   "vtr::lan95xx::device<>::mii_wait": 256,
+   "vtr::lan95xx::device<>::read": 384,
+   "vtr::lan95xx::device<>::reset_until_clear": 512,
+   "vtr::lan95xx::device<>::run": 768,
+   "vtr::lan95xx::device<>::start": 1536,
+   "vtr::lan95xx::device<>::update_link": 384,
+   "vtr::lan95xx::device<>::write": 384
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::lan95xx::device<>::clear_notify_halt": 640,
+   "vtr::lan95xx::device<>::detach": 320,
+   "vtr::lan95xx::device<>::handle_phy": 1984,
+   "vtr::lan95xx::device<>::mdio_read": 448,
+   "vtr::lan95xx::device<>::mdio_write": 448,
+   "vtr::lan95xx::device<>::mii_wait": 192,
+   "vtr::lan95xx::device<>::read": 704,
+   "vtr::lan95xx::device<>::reset_until_clear": 320,
+   "vtr::lan95xx::device<>::run": 512,
+   "vtr::lan95xx::device<>::start": 4928,
+   "vtr::lan95xx::device<>::update_link": 1536,
+   "vtr::lan95xx::device<>::write": 640
   }
  }
 }

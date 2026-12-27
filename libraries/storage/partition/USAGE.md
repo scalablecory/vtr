@@ -393,8 +393,8 @@ with Clang, optimized:
 ```text
                      bytes of   reads
                      frames
-an MBR                 8656        1
-a GPT                  9552       67
+an MBR                 8720        1
+a GPT                  9744       67
 a table: 2224 bytes
 ```
 

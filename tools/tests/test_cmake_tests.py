@@ -245,6 +245,34 @@ class Commands(unittest.TestCase):
             self.assertEqual(ct.test_names('p', d), ['top', 'of_low', 'low'])
 
 
+class Inherits(unittest.TestCase):
+    """A preset's variables from every parent its `inherits` list names."""
+
+    def test_each_parent_counts_and_the_first_wins(self):
+        text = json.dumps({'configurePresets': [
+            {'name': 'base', 'cacheVariables': {'A': '1', 'B': 'base'}},
+            {'name': 'more', 'cacheVariables': {'B': 'more', 'C': {'type': 'BOOL',
+                                                                  'value': 'ON'}}},
+            {'name': 'p', 'inherits': ['base', 'more'], 'cacheVariables': {'D': 'own'}},
+            {'name': 'q', 'inherits': 'p', 'cacheVariables': {'A': 'q'}}]})
+        self.assertEqual(ct.preset_of(text, 'p', '')[0],
+                         {'A': '1', 'B': 'base', 'C': 'ON', 'D': 'own'})
+        self.assertEqual(ct.preset_of(text, 'q', '')[0],
+                         {'A': 'q', 'B': 'base', 'C': 'ON', 'D': 'own'})
+
+    def test_an_option_a_second_parent_sets_selects_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+                {'name': 'base'}, {'name': 'on', 'cacheVariables': {'X': 'ON'}},
+                {'name': 'p', 'inherits': ['base', 'on']}, {'name': 'plain',
+                                                            'inherits': 'base'}]}))
+            Path(d, 'CMakeLists.txt').write_text(
+                'option(X "x" OFF)\nif(X)\n  add_test(NAME with COMMAND x)\nendif()\n'
+                'add_test(NAME always COMMAND x)\n')
+            self.assertEqual(ct.test_names('p', d), ['with', 'always'])
+            self.assertEqual(ct.test_names('plain', d), ['always'])
+
+
 class WindowsPreset(unittest.TestCase):
     """A preset whose toolchain file targets Windows."""
 

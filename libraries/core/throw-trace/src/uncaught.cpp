@@ -43,6 +43,10 @@ void print_current() noexcept {
     detail::write_line(heading);
     detail::print_to(thrown);
   }
+#elif VTR_ASYNC_FRAMES && __STDC_HOSTED__
+  // No exception: the coroutines that called it (decision 0107 item 4). An image's panic,
+  // which std::terminate ends in, prints them.
+  detail::print_current_tasks("terminate, in these tasks (the running one first):");
 #endif
 }
 

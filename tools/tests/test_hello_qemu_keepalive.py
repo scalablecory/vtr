@@ -124,9 +124,12 @@ class HelloKeepalive(unittest.TestCase):
     def test_pages_and_each_required_fragment_and_frame(self):
         with peer(body=PAGES):
             self.assertIsNone(hello.check_fail('fixture', True))
+        # An image built with VTR_ASYNC_FRAMES shows where fail waits: these pages do not.
+        with peer(body=PAGES):
+            self.assertIn('waiting at', hello.check_fail('fixture', True, True))
         for path in PAGES:
             fragments = list(hello.PAGE_PARTS[path])
-            for expression in (hello.PAGE_IMAGE, *hello.PAGE_NAMED[path]):
+            for expression in (hello.PAGE_IMAGE, *hello.page_named(False)[path]):
                 fragments.append(expression.search(PAGES[path]).group())
             for fragment in fragments:
                 pages = dict(PAGES)

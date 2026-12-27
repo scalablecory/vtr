@@ -167,6 +167,47 @@ void put_place(void* to, const place& at) noexcept {
   out.end();
 }
 
+#if VTR_ASYNC_FRAMES
+// The last place handed for an address, copied: the function itself, without the calls
+// inlined there.
+struct last_place {
+  char function[256];
+  char file[256];
+  place at;
+};
+std::string_view copy_into(std::string_view text, std::span<char> out) noexcept {
+  const std::size_t size = std::min(text.size(), out.size());
+  std::copy_n(text.begin(), size, out.begin());
+  return {out.data(), size};
+}
+void keep_last(void* to, const place& at) noexcept {
+  last_place& last = *static_cast<last_place*>(to);
+  last.at = at;
+  last.at.function = copy_into(at.function, last.function);
+  last.at.file = copy_into(at.file, last.file);
+}
+
+// A waiting task's line. `awaiter` is its frame's function (awaited.cpp), or with the full
+// tier the place in it that waits, one byte into the call: looked up as the return address one
+// byte on, the second has its call's line, and the first none, since no call returns to a
+// function's second byte (no call instruction is one byte long). The functions inlined at the call
+// (the awaiter's) are left out: the line is the task's own.
+void put_task(frames& f, std::uintptr_t awaiter) noexcept {
+  last_place last;
+  places_at(awaiter + 1, true, {keep_last, &last});
+  if (!last.at.module.empty())
+    last.at.offset -= 1;
+  f.pc = awaiter;
+  put_place(&f, last.at);
+}
+#else
+// A waiting task's line: `awaiter` is its frame's function (awaited.cpp).
+void put_task(frames& f, std::uintptr_t awaiter) noexcept {
+  f.pc = awaiter;
+  places_at(f.pc, false, {put_place, &f});
+}
+#endif
+
 // "TYPE: what()", its further lines indented further than a frame is.
 void put_heading(writer& out, const view& thrown) noexcept {
   char name[256];
@@ -223,10 +264,8 @@ void put_trace(writer& out, const void* object, bool& image_said) noexcept {
     put_note(out, ")");
   }
   calls.task = true;
-  for (std::size_t i = 0; i < trace->awaited; ++i) {
-    calls.pc = trace->awaiters[i];
-    places_at(calls.pc, false, {put_place, &calls});
-  }
+  for (std::size_t i = 0; i < trace->awaited; ++i)
+    put_task(calls, trace->awaiters[i]);
   if (trace->awaited_truncated)
     put_note(out, "  (and the tasks that wait for these)");
 }
@@ -267,6 +306,17 @@ constexpr line_sink standard{[](void*, std::string_view text) noexcept {
 } // namespace
 
 void print_to(const view& thrown) noexcept { print_view(thrown, standard); }
+void print_tasks(std::string_view heading, const std::uintptr_t* frames, std::size_t count,
+                 bool more) noexcept {
+  writer out(standard);
+  put_note(out, heading);
+  bool image_said = false;
+  struct frames calls{.out = out, .image_said = image_said, .task = true};
+  for (std::size_t i = 0; i < count; ++i)
+    put_task(calls, frames[i]);
+  if (more)
+    put_note(out, "  (and the tasks that wait for these)");
+}
 void print_to(const std::exception& thrown, line_sink sink) noexcept {
   print_view(view_of(thrown), sink);
 }

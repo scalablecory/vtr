@@ -408,7 +408,7 @@ With GCC 14 in this repository's debug build, and with Clang 20 in its optimized
 
 <!-- output: examples/executor_cost.gcc.out -->
 ```text
-to start 1000 tasks:   2000 allocations, 232 bytes for each task
+to start 1000 tasks:   2000 allocations, 264 bytes for each task
 to wake them 100 times: 0 allocations
 within, of a sleep:    0 allocations
 within, of a task:     1 allocations
@@ -419,7 +419,7 @@ the executor itself:   176 bytes
 
 <!-- output: examples/executor_cost.clang.out -->
 ```text
-to start 1000 tasks:   2000 allocations, 176 bytes for each task
+to start 1000 tasks:   2000 allocations, 208 bytes for each task
 to wake them 100 times: 0 allocations
 within, of a sleep:    0 allocations
 within, of a task:     1 allocations

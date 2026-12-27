@@ -43,6 +43,48 @@
    "vtr::sd::high_speed_card<>::read": 2112,
    "vtr::sd::high_speed_card<>::settle": 4480,
    "vtr::sd::high_speed_card<>::write": 2112
+  },
+  "GNU-Debug-async": {
+   "vtr::sd::card<>::app_command": 320,
+   "vtr::sd::card<>::check_idle": 320,
+   "vtr::sd::card<>::command": 256,
+   "vtr::sd::card<>::find_card": 256,
+   "vtr::sd::card<>::finish_transfer": 576,
+   "vtr::sd::card<>::identify": 512,
+   "vtr::sd::card<>::init": 256,
+   "vtr::sd::card<>::read": 448,
+   "vtr::sd::card<>::read_cid": 512,
+   "vtr::sd::card<>::run": 384,
+   "vtr::sd::card<>::send_status": 256,
+   "vtr::sd::card<>::write": 448,
+   "vtr::sd::high_speed_card<>::bring_up": 320,
+   "vtr::sd::high_speed_card<>::check_idle": 256,
+   "vtr::sd::high_speed_card<>::init": 256,
+   "vtr::sd::high_speed_card<>::raise": 448,
+   "vtr::sd::high_speed_card<>::read": 512,
+   "vtr::sd::high_speed_card<>::settle": 320,
+   "vtr::sd::high_speed_card<>::write": 512
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::sd::card<>::app_command": 832,
+   "vtr::sd::card<>::check_idle": 640,
+   "vtr::sd::card<>::command": 448,
+   "vtr::sd::card<>::find_card": 4736,
+   "vtr::sd::card<>::finish_transfer": 1664,
+   "vtr::sd::card<>::identify": 4352,
+   "vtr::sd::card<>::init": 4416,
+   "vtr::sd::card<>::read": 2240,
+   "vtr::sd::card<>::read_cid": 2112,
+   "vtr::sd::card<>::run": 320,
+   "vtr::sd::card<>::send_status": 512,
+   "vtr::sd::card<>::write": 2176,
+   "vtr::sd::high_speed_card<>::bring_up": 4864,
+   "vtr::sd::high_speed_card<>::check_idle": 704,
+   "vtr::sd::high_speed_card<>::init": 4992,
+   "vtr::sd::high_speed_card<>::raise": 512,
+   "vtr::sd::high_speed_card<>::read": 2496,
+   "vtr::sd::high_speed_card<>::settle": 5312,
+   "vtr::sd::high_speed_card<>::write": 2432
   }
  }
 }

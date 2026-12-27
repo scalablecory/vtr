@@ -21,6 +21,26 @@
    "vtr::usb::root_watcher<>::serve": 320,
    "vtr::usb::root_watcher<>::tell_gone": 320,
    "vtr::usb::root_watcher<>::try_device": 256
+  },
+  "GNU-Debug-async": {
+   "vtr::usb::enumerate_root<>": 384,
+   "vtr::usb::reset_root_port<>": 1024,
+   "vtr::usb::root_watcher<>::look_beside": 320,
+   "vtr::usb::root_watcher<>::meet": 384,
+   "vtr::usb::root_watcher<>::run": 384,
+   "vtr::usb::root_watcher<>::serve": 512,
+   "vtr::usb::root_watcher<>::tell_gone": 192,
+   "vtr::usb::root_watcher<>::try_device": 320
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::usb::enumerate_root<>": 512,
+   "vtr::usb::reset_root_port<>": 320,
+   "vtr::usb::root_watcher<>::look_beside": 256,
+   "vtr::usb::root_watcher<>::meet": 320,
+   "vtr::usb::root_watcher<>::run": 320,
+   "vtr::usb::root_watcher<>::serve": 384,
+   "vtr::usb::root_watcher<>::tell_gone": 384,
+   "vtr::usb::root_watcher<>::try_device": 256
   }
  }
 }

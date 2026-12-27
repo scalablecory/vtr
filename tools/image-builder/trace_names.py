@@ -466,14 +466,27 @@ def return_addresses(path):
             for m in CALL.finditer(text)]
 
 
+# What Clang names the function it makes of an await's await_suspend, `f.__await_suspend_wrapper__
+# await`: inlined into the coroutine, it holds the call of a task's await (VTR_ASYNC_FRAMES'
+# site, coro's vtr_async_await), and is no function of the program's own.
+AWAIT_WRAPPER = '.__await_suspend_wrapper__'
+
+
+def unwrapped(chain):
+    """`chain` (symbolized's) without the await wrappers inlined in it: the function they are
+    inlined into then holds the call, at the line of the await."""
+    return [s for s in chain[:-1] if AWAIT_WRAPPER not in s.get('FunctionName', '')] + chain[-1:]
+
+
 def symbolized(path, addresses):
     """What the debug information of the ELF at `path` says of each address: a list of the
-    functions inlined there, innermost first, and the function that holds it last."""
+    functions inlined there, innermost first, and the function that holds it last; an await's
+    wrapper left out (unwrapped)."""
     needs(SYMBOLIZER)
     found = subprocess.run([SYMBOLIZER, '--obj=' + path, '--output-style=JSON', '--no-demangle'],
                            input=''.join('%#x\n' % a for a in addresses), text=True,
                            capture_output=True, check=True, env=offline_env()).stdout
-    return [json.loads(line).get('Symbol') or [] for line in found.splitlines()]
+    return [unwrapped(json.loads(line).get('Symbol') or []) for line in found.splitlines()]
 
 
 def application_places(path, application, functions, mine):

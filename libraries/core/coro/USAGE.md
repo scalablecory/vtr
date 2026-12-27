@@ -145,26 +145,28 @@ vtr::task<void> buffer_outside(std::allocator_arg_t, counting_frames&, event_loo
 
 [`coro_cost.cpp`](examples/coro_cost.cpp) starts each with
 `vtr::start(one_question(std::allocator_arg, frames, loop))` and prints `frames.largest`
-and the allocations of the default pool. With GCC 14 in this repository's debug build:
+and the allocations of the default pool. Both builds below have `VTR_ASYNC_FRAMES` on, as
+a Linux build has by default, so that a trace names the tasks that wait: it adds 16 to 80
+bytes to each of these frames. With GCC 14 in this repository's debug build:
 
 <!-- output: examples/coro_cost.gcc.out -->
 ```text
-one_question      168 bytes, 2 allocations
-product_page      264 bytes, 6 allocations
-buffer_inside    4336 bytes, 2 allocations
-buffer_scoped    4344 bytes, 2 allocations
-buffer_outside    248 bytes, 2 allocations
+one_question      200 bytes, 2 allocations
+product_page      312 bytes, 6 allocations
+buffer_inside    4376 bytes, 2 allocations
+buffer_scoped    4384 bytes, 2 allocations
+buffer_outside    288 bytes, 2 allocations
 ```
 
 Clang 20 in its optimized one:
 
 <!-- output: examples/coro_cost.clang.out -->
 ```text
-one_question      160 bytes, 2 allocations
-product_page      520 bytes, 4 allocations
-buffer_inside    4288 bytes, 2 allocations
-buffer_scoped     192 bytes, 2 allocations
-buffer_outside    192 bytes, 2 allocations
+one_question      192 bytes, 2 allocations
+product_page      600 bytes, 4 allocations
+buffer_inside    4304 bytes, 2 allocations
+buffer_scoped     208 bytes, 2 allocations
+buffer_outside    208 bytes, 2 allocations
 ```
 
 - **How large is a frame?** Here some hundred bytes, and what you declare in it. The 4 KiB

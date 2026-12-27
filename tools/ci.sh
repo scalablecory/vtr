@@ -209,7 +209,9 @@ stage_standalone() {
     if [ -f "$b/CMakeCache.txt" ] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$(cd "$d" && pwd -P)" "$b/CMakeCache.txt"; then
       rm -f "$b/CMakeCache.txt"
     fi
-    cmake -S "$d" -B "$b" -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++-14 -DVTR_WERROR=ON >/dev/null
+    # VTR_ASYNC_FRAMES as linux-gcc has it: the tests compare that preset's outputs.
+    cmake -S "$d" -B "$b" -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++-14 -DVTR_WERROR=ON \
+      -DVTR_ASYNC_FRAMES=ON >/dev/null
     cmake --build "$b" >/dev/null
     (cd "$b" && ctest --output-on-failure -j8 -LE '^(netns|qemu)$' >/dev/null) || { echo "standalone $name: tests failed"; exit 1; }
   done

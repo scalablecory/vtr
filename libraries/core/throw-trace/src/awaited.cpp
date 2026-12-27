@@ -56,3 +56,13 @@ extern "C" void __wrap_vtr_coro_keep_exception(std::exception_ptr* slot) noexcep
                                              vtr::throw_trace::walk_from);
 }
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
+
+#if VTR_ASYNC_FRAMES
+// The full tier (decision 0107 item 4): the throw's wrap (capture.cpp) walks from the frame that
+// runs on this core, which throws, before any boundary does. None when no coroutine runs.
+extern "C" std::uint8_t vtr_throw_trace_walk_current(std::uintptr_t* out, bool& out_more) noexcept {
+  out_more = false;
+  vtr::async_frame* const current = vtr::detail::current_frame();
+  return current != nullptr ? vtr::throw_trace::walk_from(current, out, out_more) : 0;
+}
+#endif
