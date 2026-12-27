@@ -3073,8 +3073,10 @@ Done:
   - [ ] No tool's search of the tree follows a link: `glob` with `**` does. A link in
     `build/scratch` to its own worktree kept `gate.py`'s `cmake_dep_names` busy for 80
     minutes in a commit (that one is repaired with the batch "a disk in one line").
-  - [ ] `commit_checks.py` ends a tool test that takes ten times its usual time, and names
-    it: nobody was told for those 80 minutes.
+  - [x] `commit_checks.py`, and `merge.py check` with it, ends a tool test that takes ten
+    times its usual time, and names it with what it was doing (`tools/tool_tests.py`;
+    nobody was told for those 80 minutes).
+  - [ ] `ci.sh deps` runs `tools/ci/unit_tests.py` without that limit.
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with
@@ -3093,7 +3095,7 @@ Done:
     match, and prints what it could not place.
   - [ ] `check.py warm` gives the jobs of a finished preset to the others: linux-asan
     built alone on one job for eight minutes.
-  - [ ] `commit_checks.py --commit` refuses a message file that is older than the last
+  - [x] `commit_checks.py --commit` refuses a message file that is older than the last
     commit.
 - [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
   - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
