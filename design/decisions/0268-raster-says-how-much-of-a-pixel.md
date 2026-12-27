@@ -64,7 +64,7 @@ program that writes a picture. All choices below are Claude's.
 ## Consequences
 
 A program that does not know its size draws twice, once to count: about a tenth of the
-work. The website's module is 12.7 KB larger than with the drawing that it had before, for
+work. The website's module is 13.9 KB larger than with the drawing that it had before, for
 items 3, 4 and 7 and for what was drawn wrong at sharp bends.
 
 ## Evidence

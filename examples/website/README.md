@@ -60,7 +60,7 @@ Sizes as the files are, in KB of 1,000 bytes:
   requests, up to the first frame that stands for a second. It starts once it has come;
   until then the recording's last frame stands there (16). Two modules come when a visitor
   is within 200 pixels of their place: the studio's for the slider (523, 106 of its 519 of
-  WebAssembly when compressed) and those for Contour's curves (133, 38 of their 94):
+  WebAssembly when compressed) and those for Contour's curves (134, 39 of their 95):
   Contour's own, and the one that draws.
 - The page of hello-web is 912, 835 of them the whole recording. The server's error page
   (6) comes when it is scrolled to.

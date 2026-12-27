@@ -502,10 +502,43 @@ Claude's reading:
     componentization part." The site's 392 compared pictures are the same to the bit. The
     module is 32.8 KB, where it was 26.3: any number of crossings, gaps, far places, and
     sharp bends, whose outer side was cut off.
-    - [ ] Faster, in WebAssembly and native (the owner, 2026-12-26): "then, once
-      componentization is done and pushed, start an optimization path testing both wasm and
-      native to make it run faster." `tools/perf/browser_bench.py raster_bench` and
-      `website_ink_bench` measure it; no number is from a quiet machine yet.
+    - [x] Faster, in WebAssembly and native. The owner (2026-12-26): "then, once
+      componentization is done and pushed, start an optimization path testing both wasm
+      and native to make it run faster." On a quiet machine (Ryzen 9 5950X, Edge headless,
+      2026-12-27), the page's script for a step of the bass knob: 3.2 ms before and 1.6
+      now at 1163 wide, 6.8 and 2.3 at 2343; with the line moving too 3.9 and 2.0, 8.5 and
+      3.3; the moving line alone 1.0 and 0.9, 2.3 and 1.5. What draws
+      (`website_ink_bench`), in ms, before and now:
+
+      | | native | browser |
+      |---|---|---|
+      | knob, 2326 x 864 | 7.71, 1.40 | 5.43, 1.91 |
+      | knob, 1163 x 432 | 1.59, 0.64 | 1.94, 0.96 |
+      | moving line, 2326 x 864 | 0.54, 0.21 | 0.55, 0.29 |
+      | moving line, 1163 x 432 | 0.19, 0.12 | 0.23, 0.17 |
+
+      The aim was a third for the knob and half for the line (Claude's, not the owner's).
+      The large picture is there or nearly; the small one is at 40 and 50 % for the knob and
+      66 and 76 % for the line, where the call and the mixing of what changed are most of
+      what is left, and a quarter of a millisecond is nothing that a person feels. The
+      changes: only the rows that change are drawn anew, colors are mixed by table, and a
+      column between two sides is worked out at once and not by slices. The module has 40.2
+      KB, where it had 32.8.
+      - Tried and dropped: fewer slices for thousands of edges (up to 3 times as fast, and
+        a dense wave off by up to 0.24 of a pixel); a coarser look at crossings (0.4 %);
+        keeping the page's computed styles (0.2 to 0.3 ms, but old colors can stay); an
+        edge's heights kept from one look to the next (nothing in the browser).
+      - [ ] SIMD was not tried. Of a knob's step at 2343 wide, 2.6 ms with its parts
+        timed, the module's drawing is 1.1, laying the picture in place 0.4 and
+        `putImageData` 0.3. So it would bring a few tenths of a millisecond, for bytes
+        that a visitor loads, and the module is near the 40 KB of 1,024 bytes that were
+        set for it.
+      - [ ] A program that does not know its shape's size draws it twice, once to count,
+        about a tenth of the work. A call of `shape` could take the drawing as a function,
+        draw into the memory that there is, and only when that is too small ask the
+        program's function for `bytes()` and draw again. An agent's idea, for when a
+        second program needs it: the drawing has to do the same both times, which cannot
+        be checked.
     - [x] An exactly upright side, of a line, a flat end or an area, lies where it is
       told, to 0.001 of a pixel (`raster_input_test`).
     - [ ] A column with over 64 edges is looked at in 16 places, so the dense wave of a
