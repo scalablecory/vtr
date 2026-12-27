@@ -4,8 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- A card may say `keeps_timers`, for a driver with timers on the board's loop: `machine`
-  hands that on to `net::run`.
+- Fixed: a `machine` made before its card had an address asked DHCPv6 servers as the
+  client of address zero, as every other such machine did. `any_address6::new_mac` tells
+  it the first.
 - `changing_card`: a card that says `mac_may_change` may have another hardware address
   when its adapter was replaced. `machine` takes it and sends nothing from the old one,
   ends what is open, and asks for addresses as another client; a `machine_name` goes on

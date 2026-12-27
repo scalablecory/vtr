@@ -74,7 +74,7 @@ public:
     host.add(power.device);
     if (how.has_adapter)
       add_adapter();
-    time_.join(*this);
+    time_.join(events_);
     carrying_ = true;
     carried_.on_done = [](vtr::detached_hook* hook) noexcept {
       static_cast<carried*>(hook)->of->carrying_ = false;
@@ -87,9 +87,9 @@ public:
   board& operator=(const board&) = delete;
   // Leaves the bus. Panics when the machine broke a rule of the host's.
   ~board() {
-    time_.leave(*this);
+    time_.leave(events_);
     no_more_.request_cancel();
-    vtr::exec::event_loop(vm_.loop(), [this] { return !carrying_; }, *this);
+    vtr::exec::event_loop(vm_.loop(), [this] { return !carrying_; }, events_);
     if (!host.violations.empty())
       vtr::panic(host.violations.front().c_str());
   }
@@ -123,31 +123,18 @@ public:
   [[nodiscard]] const kept_adapter& card() const noexcept { return time_.card; }
 
   // --- net::board -------------------------------------------------------------------------
-  [[nodiscard]] vtr::exec::executor& loop() noexcept { return vm_.loop(); }
+  [[nodiscard]] vtr::exec::executor& loop() noexcept { return time_.program_loop(); }
   [[nodiscard]] vtr::random::seeded_source& entropy() noexcept { return chance_; }
   network_adapter make_card(vtr::buffer_pool& frames) {
-    time_.join(*this);
+    time_.begin_network(events_);
     return {time_.card, frames, this, [](void* self, vtr::buffer_pool& its) noexcept {
               auto& on = *static_cast<board*>(self);
-              on.time_.let_go(on, its);
+              on.time_.let_go(on.events_, its);
             }};
   }
-  // The machine's events, the host's and the office's, which have one time.
-  bool poll() noexcept {
-    clock_.follow(office_->network.w.now());
-    bool any = office_->network.pass();
-    any |= vm_.poll();
-    any |= carry_out();
-    return any;
-  }
+  bool poll() noexcept { return time_.poll(events_); }
   // A program that is still there after a day of the office's time ends the test with a panic.
-  void wait(vtr::time::instant deadline) noexcept {
-    if (office_->network.w.now() > give_up_)
-      vtr::panic("hv::testing::board: the program has not ended after a day");
-    office_->network.w.wait(std::min(
-        {deadline, vm_.bus().next_deadline(), clock_.next_event(), office_->network.deadline()}));
-    clock_.follow(office_->network.w.now());
-  }
+  void wait(vtr::time::instant deadline) noexcept { time_.wait(events_, deadline); }
   // The lines of net::machine::tell, for the test.
   void tell(std::string_view line) noexcept { told_.emplace_back(line); }
   [[nodiscard]] const std::vector<std::string>& told() const noexcept { return told_; }
@@ -155,6 +142,26 @@ public:
 private:
   struct carried : vtr::detached_hook {
     board* of = nullptr;
+  };
+  // The machine's events, the host's and the office's, which have one time.
+  struct all_events {
+    board* of;
+    bool poll() noexcept {
+      auto& network = of->office_->network;
+      of->clock_.follow(network.w.now());
+      bool any = network.pass();
+      any |= of->vm_.poll();
+      any |= of->carry_out();
+      return any;
+    }
+    void wait(vtr::time::instant deadline) noexcept {
+      auto& network = of->office_->network;
+      if (network.w.now() > of->give_up_)
+        vtr::panic("hv::testing::board: the program has not ended after a day");
+      network.w.wait(std::min(
+          {deadline, of->vm_.bus().next_deadline(), of->clock_.next_event(), network.deadline()}));
+      of->clock_.follow(network.w.now());
+    }
   };
   // What the adapter sent, to the cable.
   bool carry_out() noexcept {
@@ -204,6 +211,7 @@ private:
   vtr::io::cancel_source no_more_; // ends carry_in()
   carried carried_;
   bool carrying_ = false;
+  all_events events_{this};
   detail::time_on_bus time_;
 };
 

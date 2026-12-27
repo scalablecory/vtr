@@ -177,6 +177,8 @@ public:
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
         name_(net, named, at_), guard_(guarding) {
     all_.for_everybody = everybody || !has_loopback<Network>();
+    if constexpr (has_name)
+      all_.refuses_name = Name::refuses_name;
   }
   server(const server&) = delete;
   server& operator=(const server&) = delete;

@@ -214,11 +214,6 @@ struct busy_network : net::system_network {
     working = false;
   }
 };
-// One on a machine that has timers of its own.
-struct on_a_board : busy_network {
-  static constexpr bool keeps_timers = true;
-  void tell(std::string_view line) { what_happened += line; }
-};
 task<void> leaves_a_task(busy_network& net, bool throws) {
   net.loop().spawn([](busy_network& on) -> task<void> {
     (void)co_await on.loop().sleep_for(time::milliseconds(5));
@@ -256,21 +251,6 @@ TEST_CASE("network: a network that works too starts before the program and leave
   }
   CHECK(thrown);
   CHECK_EQ(broken.what_happened, "");
-}
-
-TEST_CASE("network: a network whose machine keeps a timer is not waited for, nor told of") {
-  on_a_board net;
-  io::cancel_source board_ends;
-  start_detached([](exec::executor& loop, io::cancel_token stop) -> task<void> {
-    (void)co_await loop.sleep_for(time::seconds(1000), stop);
-  }(net.loop(), board_ends.token()));
-  const auto began = net.loop().now();
-  net::run(net, [](auto& on) { return leaves_a_task(on, false); });
-  CHECK(net.loop().now() - began < time::seconds(5)); // ten is what run waits for a sleeper
-  CHECK_EQ(net.loop().armed_timers(), std::size_t{1});
-  CHECK_EQ(net.what_happened, "start program task leave gone");
-  board_ends.request_cancel();
-  net::run(net, [](auto& on) { return leaves_a_task(on, false); });
 }
 
 TEST_CASE("network: what needs its network is told from what may leave the program") {

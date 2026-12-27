@@ -149,15 +149,15 @@ the machine: serving on http://clip.local/
 
 Everybody in the network can read the text and change it, for there is no password, and it
 travels as it is, without https. So it is for a link or a number, and not for a secret.
-The guests of a Wi-Fi network are in it too, unless the router keeps them apart, and so is
-a hostile website that somebody in the network has open: with some effort
-[it can read the text](../../libraries/net/web-server/README.md#known-hazards). When the
-machine goes off, the text is gone.
+The guests of a Wi-Fi network are in it too, unless the router keeps them apart. A website
+that somebody there has open is not: the server answers to its own name and to addresses,
+and to no website's name that points to it. When the machine goes off, the text is gone.
 
 A text comes from anybody and is shown to all, so the page treats it as one and never as
 HTML. `<script>` is eight letters there. Links are made of what begins with `http://` or
-`https://`, and of nothing else. A text has at most `clipboard::most` bytes, and a longer
-one is refused.
+`https://`, and of nothing else, and only where the address can be read: one with letters
+from other alphabets or signs that turn the line around stays text. A text has at most
+`clipboard::most` bytes, and a longer one is refused.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.

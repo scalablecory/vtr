@@ -4,7 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `dhcp_server::client`: the hardware address of who asked last.
+- `dhcp_server::client`: the hardware address of who asked last. `dhcp6_server::clients`:
+  the DUIDs of all who asked.
 Usage guide unchanged: only a test of a card that is replaced needs it.
 - `testing/office.hpp` (decision 0248): a network in the program, with a DHCP server, a
   DHCPv6 server, an IPv6 router and a name server of good or bad manners, and neighbors with

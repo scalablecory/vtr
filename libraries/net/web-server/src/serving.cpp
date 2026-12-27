@@ -95,11 +95,15 @@ visit::~visit() {
 const refusal* visit::refuses(const http::request_head& head) const noexcept {
   // A page of any website can have its own name point to this machine, and then reads what is
   // served here as its own (DNS rebinding). It cannot do so with an address or `localhost`. One
-  // for everybody cannot tell such a name from one that its owner gave it.
+  // for everybody can tell such a name from its own only when it has one, by web::found_as.
   const std::string_view host = host_of(head.host);
-  if (!all->for_everybody && !is_address(host) && !same_name(host, "localhost") &&
-      !is_called(host, *all))
-    return &for_another_name;
+  if (!is_address(host) && !same_name(host, "localhost") && !is_called(host, *all)) {
+    if (!all->for_everybody)
+      return &for_another_name;
+    const refusal* const no = all->refuses_name != nullptr ? all->refuses_name(host) : nullptr;
+    if (no != nullptr)
+      return no;
+  }
   // Such a page may also send a request here without seeing the answer. A browser names the
   // page's origin then (RFC 6454 7), but for a GET.
   const std::string_view origin = head.find("Origin");

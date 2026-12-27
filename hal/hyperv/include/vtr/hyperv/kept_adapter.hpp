@@ -56,9 +56,9 @@ struct adapter_options {
 // adapter, fewer with smaller options, and one coroutine beside the program.
 //
 // A host that takes an adapter away, or falls silent, may never say that it is done with the
-// memory. The host keeps it then, and the frames under way with it: their leases do not come
-// back, so a pool that they are from has that many fewer. The next adapter gets other memory, for
-// as long as the machine has some (withheld_pages).
+// memory. The host keeps it then, and the frames under way with it: a pool that they are from has
+// that many fewer until the host answers after all or the machine has left the bus, and lives until
+// then. The next adapter gets other memory, for as long as the machine has some (withheld_pages).
 class kept_adapter final : public device {
 public:
   class receive_awaiter;
@@ -107,6 +107,14 @@ public:
   }
   // False once receive() throws.
   [[nodiscard]] bool ready() const noexcept { return !lost_; }
+  // Whether what the adapter does leads somewhere: there is one that works, or none that the host
+  // offers, or it is tried again. For who has the machine's time on the bus (hyperv-board).
+  enum class standing : std::uint8_t {
+    settled,
+    under_way, // it is being started or stopped, for as long as the host takes to answer
+    in_vain,   // the host owes an answer, and no adapter starts before the bus is left
+  };
+  [[nodiscard]] standing stands() const noexcept;
   // Why there is no network, for the person who runs the program: what ended the last adapter.
   [[nodiscard]] const char* why_gone() const noexcept;
 
@@ -156,6 +164,7 @@ private:
   bool silent_ = false; // the last adapter ended, or did not start, because the host was silent
   bool lost_ = false;   // the driver cannot be started again before the bus is left
   bool kept_ = false;   // keep_going() is at work
+  bool asking_ = false; // it starts or stops an adapter, or has one
   std::uint64_t adapters_ = 0, frames_lost_ = 0;
   std::size_t pages_gone_ = 0; // that the adapters of this run() had, when they ended
 };

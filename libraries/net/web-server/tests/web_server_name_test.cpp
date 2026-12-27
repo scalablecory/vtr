@@ -85,6 +85,32 @@ task<void> is_listed(at_home& on) {
   on.stop();
 }
 
+// A website that points its name here reads nothing and changes nothing; every name that only this
+// network can have is answered.
+task<void> tells_foreign_names(at_home& on) {
+  co_await on.sleep(3_s);
+  for (const char* host :
+       {"evil.example", "evil.example:8080", "lamp.local.evil.example", "xlocal.example",
+        "lamp.internal.example", "notlocalhost.example", "evil.fritz.box", "evil.xlan"}) {
+    const std::string name(host);
+    const std::string read = co_await answer_to(on.net, get("/porch", name));
+    CHECK(read.starts_with("HTTP/1.1 421"));
+    CHECK(has(read, "under .local") && has(read, "web::called"));
+    const std::string changed =
+        co_await answer_to(on.net, "PUT /porch/on HTTP/1.1\r\nHost: " + name +
+                                       "\r\nOrigin: http://" + name + "\r\n\r\n");
+    CHECK(changed.starts_with("HTTP/1.1 421"));
+  }
+  CHECK(!on.home.lamp);
+  for (const char* host : {"lamp.local", "Lamp.LOCAL.:8080", "lamp-12.local", "desk.local", "lamp",
+                           "desk:8080", "lamp.home.arpa", "lamp.internal", "lamp.lan", "localhost",
+                           "192.0.2.7:8080", "[fe80::1]:8080", "house.example"}) {
+    const std::string read = co_await answer_to(on.net, get("/porch", host));
+    CHECK(read.starts_with("HTTP/1.1 200"));
+  }
+  on.stop();
+}
+
 task<void> another_is_lamp(at_home& on) {
   co_await on.sleep(5_s);
   CHECK_EQ(on.last(), "serving on http://lamp-2.local:8080/porch (another machine is called lamp)");
@@ -243,6 +269,11 @@ TEST_CASE("web server name: it goes when nobody is let in any more, before the l
 TEST_CASE("web server name: it is in the list of the web servers around") {
   at_home at;
   play(at, is_listed, everybody, lamp);
+}
+
+TEST_CASE("web server name: with one it tells a website's name that points here from its own") {
+  at_home at;
+  play(at, tells_foreign_names, everybody, lamp, web::called{"house.example"});
 }
 
 TEST_CASE("web server name: a name that another machine has becomes the next one, and is told") {

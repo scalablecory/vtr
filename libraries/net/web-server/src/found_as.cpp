@@ -11,11 +11,18 @@ namespace vtr::web {
 namespace {
 
 constexpr std::string_view local = ".local";
+constexpr detail::refusal for_a_foreign_name{
+    421, "This server answers to addresses, to names under .local and to names without a dot.\n"
+         "The name in this request only points here. Its program can allow the name, with\n"
+         "web::called.\n"};
+
+bool ends_in(std::string_view name, std::string_view end) noexcept {
+  return name.size() > end.size() && detail::same_name(name.substr(name.size() - end.size()), end);
+}
 
 // "lamp.local" for "lamp", and for "lamp.local".
 detail::own_text with_local(std::string_view name) {
-  if (name.size() > local.size() &&
-      detail::same_name(name.substr(name.size() - local.size()), local))
+  if (ends_in(name, local))
     name.remove_suffix(local.size());
   // One that is too long stays that, and net::machine_name refuses it.
   std::array<char, mdns::max_hostname + 1 + local.size()> text;
@@ -31,6 +38,16 @@ found_as::found_as(std::string_view name, net::link_choice where)
     : text(with_local(name)), links(where) {}
 
 namespace detail {
+
+// The names that no website can have: under .local (RFC 6762 3), .home.arpa (RFC 8375) and
+// .internal (ICANN, 2024), .lan, which OpenWrt's routers use and the root zone has not, and those
+// of one label, which routers and Windows know in a network. Not .box, where anybody can have a
+// name.
+const refusal* refuses_foreign(std::string_view host) noexcept {
+  const bool ours = !host.contains('.') || ends_in(host, local) || ends_in(host, ".home.arpa") ||
+                    ends_in(host, ".internal") || ends_in(host, ".lan");
+  return ours ? nullptr : &for_a_foreign_name;
+}
 
 local_names::local_names(std::string_view whole) noexcept {
   all[0] = whole;

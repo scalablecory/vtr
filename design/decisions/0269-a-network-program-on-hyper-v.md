@@ -103,15 +103,22 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
    which can be moved. When the handle ends, the frames that it was given are back in the
    network's pool. The handle waits a second for the host to send them; then the board
    leaves the bus, so that the host forgets them. A host that keeps them even so is a
-   panic that says so. The next network joins the bus again, and also when the host was
-   silent and kept the adapter's own memory, which only a leave gives back.
+   panic that says so.
+
+   What must be true before a network begins: the machine is on the bus, and its adapter
+   and the host owe each other nothing, or the host may still answer in time. So
+   `kept_adapter` says how it stands with the host: settled, under way, or in vain, which
+   is an answer that did not come or memory that the host kept. An adapter under way since
+   the last network gets a second. What is in vain ends with a leave alone, and then the
+   machine joins again. The first network waits for nothing: its host has just been met.
 7. **A card's hardware address may change.** The next adapter has another one, and a
    switch drops frames from an address that is not the adapter's. `net::machine` looks at
    it with the cable: the stack, the DHCP client and the machine's way to itself take the
-   new address, and until that look nothing goes out. The DUID of the DHCPv6 client stays
-   (RFC 8415 11), and a name is asked for again and announced, as after a cable that was
-   put in (RFC 6762 8.4). A card says at compile time that this can happen
-   (`changing_card`), and a board without such a card has not a byte of it.
+   new address, and until that look nothing goes out. The DUID of the DHCPv6 client is
+   made from the first address and stays (RFC 8415 11), and a name is asked for again and
+   announced, as after a cable that was put in (RFC 6762 8.4). A card says at compile time
+   that this can happen (`changing_card`), and a board without such a card has not a byte
+   of it.
    - With the same address, and within `cable_patience`, open connections go on, as with a
      cable that was out. With another one the machine is another computer to the DHCP
      server: what is open ends with `connection_aborted`, and the name and the listeners
@@ -123,11 +130,15 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
    <vtr/hyperv_board/board.hpp> and, for a desk and for tests, `hv::testing::board` on a
    simulated host whose switch is on the cable of `net::testing::office`. `hyperv` alone
    stays without a network stack.
-10. **`keeps_timers`.** `net::run` waits up to 10 s for detached coroutines that sleep,
-    and tells of them. On this board the driver's keepalive and the stay on the bus always
-    do. The card says so at compile time, `net::machine` hands it on, and `run` then
-    neither waits for them nor tells. The price: what a program detached itself is not
-    told of either. For every other network `run` is as it was.
+10. **Two loops.** The bus and the drivers have the machine's executor, the network and
+    its program the board's, and a poll of the board turns the other. `net::run` waits up
+    to 10 s for detached coroutines that sleep, and tells of them; the driver's keepalive
+    and the stay on the bus always sleep, and on one loop it could not tell them apart.
+    What the board waits for when a network or the board itself ends turns the machine's
+    loop alone, so no coroutine of the program goes on when its network is gone. A
+    coroutine that waits for the bus itself (a disk, `shutdown_requested`) and was
+    detached can still go on then: it has to be spawned, and the header says so. The
+    price: an executor in the board, 176 bytes with what goes with it, and its turn.
 
 ### The three questions
 
@@ -151,6 +162,9 @@ Sizes in bytes are in the README of `hyperv-board` ("Limits and frames").
   mistake at run time, and the list stays.
 - **The registration in `storvsc` itself.** Some 32 bytes in each controller and a branch
   in its destructor, also for a program that has no machine.
+- **One loop, and a card that says that its timers never end.** `net::run` then waits for
+  no detached coroutine and tells of none, and one that sleeps goes on in the board's
+  destructor, when its network is gone.
 - **The first adapter's address kept for all**: Hyper-V lets it pass only with "Enable MAC
   address spoofing", which is off.
 
@@ -173,7 +187,8 @@ Sizes in bytes are in the README of `hyperv-board` ("Limits and frames").
 
 ## Evidence
 
-On the simulated host: `hyperv_board_test`, `clipboard_day_runs` and
+On the simulated host: `hyperv_board_test`, `hyperv_board_silence_test`,
+`hyperv_board_random_test`, `clipboard_day_runs` and
 `hyperv_board_clipboard_test`; the page in a headless browser:
 `hyperv_board_clipboard_page_test`; the image in QEMU, whose own Hyper-V interfaces have
 no network adapter: `clipboard_qemu`, and `clipboard_elsewhere_qemu` without them. No real

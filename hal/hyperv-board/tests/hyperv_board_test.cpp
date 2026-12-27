@@ -31,7 +31,7 @@ namespace {
 
 using machine_type = net::machine<hv::network_adapter>;
 static_assert(net::board<hv::board> && net::board<hv::testing::board>);
-static_assert(net::changing_card<hv::network_adapter> && machine_type::keeps_timers);
+static_assert(net::changing_card<hv::network_adapter>);
 
 struct pc {
   net::testing::office office;

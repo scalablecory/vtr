@@ -461,7 +461,7 @@ TEST_CASE("kept_adapter: the frames under way when an adapter is taken away are 
     on.first.hold_sends = true;
     on.host.add(on.first.device);
     on.at(5, [&] { on.host.rescind(on.first.device); });
-    const auto send = [](net& at, int& out_back) -> vtr::task<void> {
+    const auto send = [](net& at, int& out_back) -> vtr::task<int> {
       static std::array<std::byte, 64> bytes;
       (void)co_await at.vm.loop().sleep_for(seconds(1));
       for (int i = 0; i < 20; ++i) {
@@ -472,9 +472,11 @@ TEST_CASE("kept_adapter: the frames under way when an adapter is taken away are 
         CHECK(at.card.try_transmit(std::move(frame)).has_value());
       }
       (void)co_await at.vm.loop().sleep_for(seconds(60));
+      co_return out_back;
     };
-    on.vm.run(send(on, back));
-    CHECK_EQ(back, answers ? 20 : 0); // a silent host keeps them
+    const int before = on.vm.run(send(on, back));
+    CHECK_EQ(before, answers ? 20 : 0); // a silent host keeps them
+    CHECK_EQ(back, 20);                 // until the machine leaves
     CHECK_EQ(on.card.frames_lost(), std::uint64_t{20});
   }
 }

@@ -1,6 +1,6 @@
 // The page of clipboard.hpp. The text on it comes from anybody in the network, so nothing of it is
 // ever read as HTML: the page makes text nodes of it, and links of what begins with http:// or
-// https:// and nothing else. examples/clipboard/tests/page_test.html opens it in a browser.
+// https:// and nothing else. tests/browser/clipboard_test.html opens it in a browser.
 #pragma once
 
 #include <string_view>
@@ -36,15 +36,29 @@ const at = (id) => document.getElementById(id);
 const say = (text) => { if (at("state").textContent !== text) at("state").textContent = text; };
 let text = null, away = false;
 
+// An address without what the sentence around it put at its end.
+function address(found) {
+  for (;;) {
+    const last = found.at(-1);
+    const opened = last === ")" && found.split("(").length >= found.split(")").length;
+    if (opened || !/(?![/_#%&@*-])\p{P}$/u.test(found)) return found;
+    found = found.slice(0, -1);
+  }
+}
+// A link shows where it goes: one with letters that look like others or turn the line around, or
+// with a name before an @, stays text.
+const honest = /^https?:\/\/[\w.:[\]-]+([/?#][!-~]*)?$/;
+
 function show(now) {
   if (now === text) return;
   text = now;
-  const parts = now.split(/(\bhttps?:\/\/[^\s<>"]+)/); // each second one is a link
-  at("shown").replaceChildren(...parts.map((part, i) => {
-    if (i % 2 === 0) return part;
+  const parts = now.split(/(\bhttps?:\/\/[^\s<>"]+)/); // each second one may be a link
+  at("shown").replaceChildren(...parts.flatMap((part, i) => {
+    const to = i % 2 === 0 ? "" : address(part);
+    if (!honest.test(to)) return [part];
     const link = document.createElement("a");
-    [link.href, link.textContent, link.rel, link.target] = [part, part, "noreferrer", "_blank"];
-    return link;
+    [link.href, link.textContent, link.rel, link.target, link.dir] = [to, to, "noreferrer", "_blank", "ltr"];
+    return [link, part.slice(to.length)];
   }));
 }
 
@@ -62,12 +76,12 @@ async function look() {
 }
 
 async function put() {
-  const body = JSON.stringify({ text: at("mine").value.toWellFormed() });
+  const mine = at("mine").value, body = JSON.stringify({ text: mine.toWellFormed() });
   try {
     const answer = await fetch("/text", { method: "PUT", body, headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(10000) });
     say(answer.ok ? "It is there." : answer.status === 413 ? "That text is too long." : `It was refused (${answer.status}).`);
-    if (answer.ok) at("mine").value = "";
+    if (answer.ok && at("mine").value === mine) at("mine").value = ""; // not what was typed since
   } catch {
     say("The clipboard does not answer. Your text is not there.");
   }

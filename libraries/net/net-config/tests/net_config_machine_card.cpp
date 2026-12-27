@@ -205,6 +205,29 @@ TEST_CASE("machine: its first adapter may come after it was made") {
   CHECK_EQ(in.net.card().strange(), 0u);
 }
 
+TEST_CASE("machine: a DHCPv6 server knows it by its first adapter's address, also after another") {
+  // The first is there when the machine is made, or comes later.
+  for (const auto at_first : {first_mac, io::mac_address{}}) {
+    office_with_slot in(1, at_first);
+    in.office.router6 = net::testing::office::router::managed;
+    const bool there = at_first == first_mac;
+    if (!there)
+      in.net.card().unplug();
+    net::run(in.net, [&](auto& on) { return pause(on, 5_s); });
+    CHECK_EQ(in.office.dhcp6.clients.size(), there ? 1u : 0u);
+    for (const auto each : {second_mac, io::mac_address{{0x02, 0, 0, 0, 0, 0x33}}}) {
+      net::run(in.net, [&](auto& on) { return exchange(on, each, 15_s); });
+      const auto gets_one = [](slot_machine& on) -> task<bool> {
+        co_await pause(on, 65_s); // the router speaks once a minute
+        co_return !on.ipv6().now().address.is_any();
+      };
+      CHECK(net::run(in.net, gets_one));
+    }
+    REQUIRE(in.office.dhcp6.clients.size() == 1u);
+    CHECK(in.office.dhcp6.clients.front() == dhcp6::duid::from_mac(there ? first_mac : second_mac));
+  }
+}
+
 TEST_CASE("machine: an adapter replaced between two runs is seen by the second") {
   office_with_slot in;
   net::run(in.net, [](auto& on) { return pause(on, 10_s); });

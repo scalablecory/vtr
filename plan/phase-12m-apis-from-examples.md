@@ -416,6 +416,12 @@ stack) go together.
           item 19): `stream_request` stays out of the connection's frame, and `mixed`
           takes a handler that is not awaited; then `guarded_handler`'s call returns
           nothing for a table of plain functions.
+      - [x] With `web::found_as` a server for everybody refuses the names of websites that
+        only point to it, 421 (decision 0261; `web_server_name_test`).
+      - [ ] "serving on" is told before `web::serve` hears of Ctrl-C: a signal in between
+        ends the program without its last lines. `porch_lamp_home_runs` failed so once on
+        linux-asan beside other builds (2026-12-27: "it ended with status -2"), and passed
+        12 times after it. Wanted: the line comes after `watch_ctrl_c` has begun.
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.
@@ -3812,11 +3818,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] A real Hyper-V has run `machine` and `kept_adapter`: Windows 11's, on
             2026-12-26, two images, one run each. After 47 MB of writes without a flush
             `run` came back 0 ms after the program's end, with no trouble. The adapter was
-            taken away at 20 s; its memory was settled after 1026 ms, and no page stayed
-            with the host. In the 3 s after it the host changed 0 bytes of the 464 pages,
-            and 0 again after a stop under heavy sending. The adapter came back at 45 s
-            and the network with it, and so it did in the second run after the stop. The
-            guide's image kept its diary on the boot disk.
+            taken away at 20 s; its memory was settled after 1026 ms, of which our own
+            `rescind_linger` is 1000, and no page stayed with the host. In the 3 s after
+            it the host changed 0 bytes of the 464 pages, and 0 again after a stop under
+            heavy sending. The adapter came back at 45 s and the network with it, and so
+            it did in the second run after the stop. The guide's image kept its diary on
+            the boot disk.
             - [ ] `shutdown_requested` has not run there: the runner of the Windows PC has
                   no polite stop, and the owner decides about a change to it. To look at:
                   a stop and a restart that Hyper-V asks for, whether the wish comes again
@@ -3824,6 +3831,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
                   not kept.
             - [ ] Whether the host sends out memory that it gave back: that needs a
                   capture on the host after a stop under heavy sending.
+            - [ ] How long after a withdrawal the host still writes to an adapter's
+                  memory. `rescind_linger` (1 s) assumes that it has stopped by then; a
+                  simulated device that takes up to 3 s wrote to pages given back in 88 of
+                  1,500 random machines. To measure: when the pages last change, under
+                  heavy receiving, with the adapter taken away.
             - [ ] A second start of the guide's diary, which tells the time before.
       - [x] `vm.run(write_diary(vm, controller, where, say))`: a device tells its machine
             that it is there, and `run` has no list (decision 0269, items 1 to 4;
@@ -3845,8 +3857,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
             - [ ] A visitor for tests, who asks a server by its name from another computer
                   of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
                   Wanted in `net-config-testing`.
-            - [ ] `hyperv_board_bench` on a quiet machine: its numbers were taken beside
-                  other work.
+            - [ ] `hyperv_board_bench` on a quiet machine: 41.6 ns on 2026-12-27, for a
+                  turn without the drivers' own loop, which it has now.
+            - [ ] A host that falls silent in the middle of one network's life: the
+                  program waits, and only the next `net::machine` joins the bus again.
+            - [ ] Names that a router ends otherwise (`clip.fritz.box`) get a 421, and
+                  `web::called` is the program's to say, not the person's at home.
       - [ ] hello-web's adapter has a recovery of its own beside `kept_adapter`
             (`platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp`, 274
             lines, with the pause, the memory and the restart that `kept_adapter` has

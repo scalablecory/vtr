@@ -206,10 +206,11 @@ pieces of memory `start` takes until `stop` returns them. `stop` waits for frame
 way out for `drain_timeout`; closing the channel gets back the rest, after a rescind once
 `rescind_linger` has passed. If the host does not close the channel, `stop` throws, and
 returns the memory when it is called again after a `disconnect`. If the host has withdrawn
-the channel, `stop` returns what did come back, empty leases for the rest, and the device
-can be started on another offer. What the host still has then, or when a running `netvsc`
-is destroyed, is the bus's, which releases it once the host has let go; but the leases of
-frames being sent are dropped, never released. After a `start` that was
+the channel and does not answer about it, `stop` returns empty leases for what the host
+still has, and the device can be started on another offer. That memory and the frames
+being sent are then the bus's, which releases them once the host has let go, at the latest
+when the bus is left. When a running `netvsc` is destroyed the memory goes the same way,
+but the leases of frames being sent are dropped, never released. After a `start` that was
 canceled or threw, `stop` returns the memory too, but for a receive buffer whose sharing
 did not succeed: the bus releases that one itself. If the channel was not opened, all
 three pieces are released, and `stop` has nothing to do. A received frame is copied, once,
@@ -236,7 +237,8 @@ the packets. Canceling it or destroying its coroutine closes the channel.
 **`kept_adapter`** has the memory of one adapter at a time, from the machine. A `receive`
 waits across adapters, and can be canceled or destroyed at any moment. A frame's lease
 goes back when the host has sent it, or was given a chance to; one that a silent host had
-is lost, and counted.
+is counted as lost, and goes back when the host answers after all or the machine has left
+the bus.
 
 **`shutdown_requested`** has five pages of the machine's while it waits. The host's wish
 is kept in the `guest` before the yes is sent, so a wait that is canceled in between does
@@ -374,8 +376,10 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   costs what was shared. Size the slots and pools for a `close` that fails.
 - **After a rescind the host's word is not proof on every host.** OpenVMM answers a
   teardown without asking the device, which it closes after the rescind, and no message
-  says when. The bus takes no answer for 1 s: a device still writing then would write to
-  memory the guest uses again (decision 0201, item 4).
+  says when. The bus takes no answer for 1 s (`rescind_linger`). That a device has stopped
+  by then is an assumption: one that still writes would write to memory the guest uses
+  again (decision 0201, item 4). How long Hyper-V's needs has not been measured; it wrote
+  nothing in the 3 s after that second.
 - **A completion's transaction id is the host's word.** The channel checks only that some
   request is outstanding. Look the id up in an `io::op_table`; never index with it.
 - **A `page` in a coroutine's frame is not on a page.** Frames are aligned to 64 at most,
@@ -433,11 +437,12 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   is refused; and following the host's time after the first reading (decision 0209).
 - `machine` and `kept_adapter` have run on a real Hyper-V once (Windows 11, 2026-12-26). A
   leave after 47 MB of unflushed writes took no measurable time. An adapter that was taken
-  away let go of its memory after 1026 ms, and the network came back with the next
-  adapter. In 3 s the host changed no byte of the 464 pages returned, neither then nor
-  after a stop while frames were being sent. Not tried there: `shutdown_requested`, that
-  is a stop or a restart that Hyper-V asks for; whether the host still sends out memory
-  that it gave back; a second start of the guide's diary.
+  away had its memory settled after 1026 ms, of which the bus's own wait is 1000, and the
+  network came back with the next adapter. In the 3 s after that the host changed no byte
+  of the 464 pages returned, neither then nor after a stop while frames were being sent.
+  Not tried there: `shutdown_requested`, that is a stop or a restart that Hyper-V asks
+  for; whether the host still sends out memory that it gave back; a second start of the
+  guide's diary.
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers

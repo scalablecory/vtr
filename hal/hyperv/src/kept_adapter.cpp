@@ -51,6 +51,12 @@ bool kept_adapter::waits_in_vain() const noexcept {
   return silent_ && !lost_ && (!nic_.idle() || vm_->bus().find_offer(network_class));
 }
 
+kept_adapter::standing kept_adapter::stands() const noexcept {
+  if (lost_ || waits_in_vain())
+    return standing::in_vain;
+  return asking_ && !nic_.running() ? standing::under_way : standing::settled;
+}
+
 // Counts what an adapter that is no more had, and `back` does not have.
 void kept_adapter::count_gone(const netvsc_memory& back) noexcept {
   pages_gone_ += shared_pages() -
@@ -106,6 +112,7 @@ task<void> kept_adapter::keep_going(io::cancel_token stop) {
   time::duration pause = first_pause;
   unsigned next = 0; // which of the offers to try
   kept_ = true;
+  silent_ = false; // a new time on the bus: the host owes nothing
   pages_gone_ = 0; // the machine left the bus since, or run() did not get here
   while (!stop.requested()) {
     const time::instant began = loop.now();
@@ -113,6 +120,7 @@ task<void> kept_adapter::keep_going(io::cancel_token stop) {
       auto offer = vm_->bus().find_offer(network_class, next);
       if (!offer)
         offer = co_await vm_->bus().wait_offer(network_class, 0, time::instant::max(), stop);
+      asking_ = true;
       if (offer)
         co_await serve(*offer, stop);
     } catch (const vtr::failure& why) {
@@ -135,6 +143,7 @@ task<void> kept_adapter::keep_going(io::cancel_token stop) {
       if (!nic_.idle() && !lost_)
         (void)co_await loop.sleep_for(first_pause, stop);
     }
+    asking_ = false;
     if (lost_) {
       vm_->heard(false);
       break;

@@ -5,6 +5,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## 0.1.0
 
 - `shutdown_requested` has 25 KB less code in an image (Clang 20, x86-64).
+- The frames that a withdrawn network adapter was sending go to the bus when the host does
+  not answer, and are released when the machine leaves; before, they were lost.
+  `kept_adapter::stands()` tells whether an adapter and the host owe each other anything.
+  Usage guide unchanged: a program sees neither.
 - `guest::on_bus(program)`: `run` as a task, for who has the loop already, as
   `hyperv-board` has. A second program on a machine that runs one panics.
 - A machine knows its devices (decision 0269): `vm.run(program)` takes no list, as each

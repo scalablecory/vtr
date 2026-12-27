@@ -1,7 +1,12 @@
-// What the two boards have in common (board.hpp, testing/board.hpp): the adapter of a machine, and
-// the machine's time on the bus, from the board's constructor to its destructor.
+// What the two boards have in common (board.hpp, testing/board.hpp): the adapter of a machine, the
+// machine's time on the bus, from the board's constructor to its destructor, and the two loops.
+//
+// The bus and the drivers have the machine's own loop, the network and its program another: so
+// net::run can tell a sleeping coroutine of the program's from the driver's timers, and what a
+// board does at an end, when the network may be gone, resumes nothing that slept on its loop.
 #pragma once
 
+#include <cstddef>
 #include <exception>
 #include <optional>
 #include <utility>
@@ -21,27 +26,25 @@
 
 namespace vtr::hyperv::detail {
 
-// How long an adapter that ends waits for frames that are being sent. The host takes them within a
-// millisecond when it works.
-inline constexpr time::duration frames_back_within = time::seconds(1);
+// How long an adapter that ends waits for frames that are being sent, and the next network for one
+// that is being started or stopped. The host takes a frame within a millisecond when it works.
+inline constexpr time::duration host_answers_within = time::seconds(1);
 
-// `Events` is the board: the machine's events and what else goes on beside it.
+// `Events` is the board without its loops: the machine's events and what else goes on beside it.
 class time_on_bus {
 public:
   // `vm` outlives this.
-  explicit time_on_bus(guest& vm, adapter_options options) noexcept : vm_(&vm), card(vm, options) {}
+  explicit time_on_bus(guest& vm, adapter_options options) noexcept
+      : vm_(&vm), card(vm, options), program_loop_(time::clock_ref(vm.loop())) {}
   time_on_bus(const time_on_bus&) = delete;
   time_on_bus& operator=(const time_on_bus&) = delete;
 
-  // Runs the loop until the machine is on the bus, and stays there. It leaves first when the host
-  // keeps the memory of the adapter, which only the leave gives back. Throws: as guest::run.
+  // Runs the bus's loop until the machine is on the bus, and stays there. Throws: as guest::run.
   template <io::blocking_event_source Events>
   void join(Events& events) {
-    if (!card.ready())
-      leave(events);
     if (under_way_)
       return;
-    joined_ = false;
+    joined_ = served_ = false;
     end_.emplace();
     ended_.of = this;
     ended_.on_done = [](detached_hook* hook) noexcept {
@@ -66,18 +69,32 @@ public:
     exec::event_loop(vm_->loop(), [this] { return !under_way_; }, events);
   }
 
+  // Before a network has the card. A machine whose adapter owes nothing to the host, nor the host
+  // to it, stays on the bus; what the host left unanswered only a leave ends. Throws: as join().
+  // Panics when the last network is still there.
+  template <io::blocking_event_source Events>
+  void begin_network(Events& events) {
+    if (has_network_)
+      panic("hv::board: a net::machine is made on it while the last one lives: a board has one "
+            "network at a time");
+    using enum kept_adapter::standing;
+    // At its first network an adapter is often being started, and the host has had no time.
+    if (under_way_ && served_ && card.stands() == under_way)
+      wait_for([this] { return card.stands() != under_way; }, events);
+    if (under_way_ && (card.stands() == in_vain || (served_ && card.stands() == under_way)))
+      leave(events);
+    join(events);
+    has_network_ = served_ = true;
+  }
+
   // What the end of a network_adapter does. The board may join again afterwards.
   template <io::blocking_event_source Events>
   void let_go(Events& events, const buffer_pool& frames) noexcept {
+    has_network_ = false;
     const auto back = [&] { return frames.in_use() == 0; };
     if (back())
       return;
-    {
-      io::cancel_source late;
-      const exec::executor::deadline limit(vm_->loop(), late,
-                                           vm_->loop().now() + frames_back_within);
-      exec::event_loop(vm_->loop(), [&] { return back() || late.requested(); }, events);
-    }
+    wait_for(back, events);
     if (!back())
       leave(events);
     if (!back())
@@ -85,10 +102,34 @@ public:
             "did not let go of them when the machine left");
   }
 
+  // The loop of the network and its program, which turns the bus's with each of its polls.
+  [[nodiscard]] exec::executor& program_loop() noexcept { return program_loop_; }
+  template <io::blocking_event_source Events>
+  bool poll(Events& events) noexcept {
+    exec::executor& loop = vm_->loop();
+    bool any = loop.fire_timers() != 0;
+    any |= loop.run_ready(exec::loop_config{}.ready_budget) != 0;
+    any |= events.poll();
+    return any || loop.has_ready();
+  }
+  template <io::blocking_event_source Events>
+  void wait(Events& events, time::instant deadline) noexcept {
+    const time::instant own = vm_->loop().next_timer();
+    events.wait(own < deadline ? own : deadline);
+  }
+
 private:
   struct ended : detached_hook {
     time_on_bus* of = nullptr;
   };
+  // Until `done()`, or for as long as a host that works takes.
+  template <class Done, io::blocking_event_source Events>
+  void wait_for(Done done, Events& events) noexcept {
+    exec::executor& loop = vm_->loop();
+    io::cancel_source late;
+    const exec::executor::deadline limit(loop, late, loop.now() + host_answers_within);
+    exec::event_loop(loop, [&] { return done() || late.requested(); }, events);
+  }
   task<void> stay() {
     joined_ = true;
     (void)co_await vm_->loop().sleep_until(time::instant::max(), end_->token());
@@ -108,11 +149,14 @@ public:
   kept_adapter card;
 
 private:
+  exec::executor program_loop_;
   std::optional<io::cancel_source> end_; // of stay(): made by each join()
   ended ended_;
   std::exception_ptr failure_;
   bool under_way_ = false; // from join()'s start to the end of the leave
   bool joined_ = false;
+  bool served_ = false;      // a network has had the card since the last join()
+  bool has_network_ = false; // one has it now
 };
 
 } // namespace vtr::hyperv::detail

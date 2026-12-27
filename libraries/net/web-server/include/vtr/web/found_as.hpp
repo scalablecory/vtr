@@ -11,6 +11,11 @@
 // never ends a server. What it cannot see is a guest network that keeps its devices apart, and a
 // firewall.
 //
+// A server that has a name of its own refuses requests for a website's (421): a website can point
+// its name here to read and use the server (DNS rebinding). It answers to addresses, `localhost`,
+// names under .local, .lan, .home.arpa and .internal, names without a dot, and those in
+// web::called. One that people reach by another name, as `lamp.example`, is told it there.
+//
 // With web::https the certificate is for this name too, and for lamp-2.local to lamp-9.local. After
 // that it has no such name, and the line says that browsers warn.
 //
@@ -67,6 +72,9 @@ struct found_as {
 };
 
 namespace detail {
+
+// Why such a server does not answer to this host, which is no address: null when it does.
+const refusal* refuses_foreign(std::string_view host) noexcept;
 
 // The names that the certificate of a server with web::https is for: "lamp.local", which was
 // asked for, and those that it may get when others are called lamp, "lamp-2.local" to
@@ -137,6 +145,7 @@ public:
   }
 
   using certified = local_names;
+  static constexpr auto refuses_name = &refuses_foreign; // serving::refuses_name
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>

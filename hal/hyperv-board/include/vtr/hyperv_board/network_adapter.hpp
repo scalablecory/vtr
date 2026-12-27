@@ -21,7 +21,6 @@ namespace vtr::hyperv {
 class network_adapter {
 public:
   static constexpr bool mac_may_change = true; // net::changing_card: the next adapter's is another
-  static constexpr bool keeps_timers = true;   // for net::run: the bus and the driver have some
 
   // For a board. `frames`: whose buffers the frames have, and nobody else's when this ends.
   // `let_go` gets them back.

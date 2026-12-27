@@ -58,8 +58,8 @@
 namespace vtr::net {
 
 // A network card that knows whether its cable is in: `link_up()` as of the last look. It may have
-// `poll()` and `next_deadline()`, which the machine calls then. One whose driver has timers on the
-// board's loop says so with `static constexpr bool keeps_timers = true`: net::run asks for it.
+// `poll()` and `next_deadline()`, which the machine calls then. A driver whose timers do not end
+// has them on a loop of its own: net::run takes each on the board's for a coroutine that sleeps.
 template <class C>
 concept machine_card = io::packet_device<C> && io::link_device<C> && requires(const C& card) {
   { card.link_up() } -> std::convertible_to<bool>;
@@ -98,7 +98,6 @@ public:
 
   // Nobody else is on this machine: a server that listens only for programs beside it has none.
   static constexpr bool has_loopback = false;
-  static constexpr bool keeps_timers = requires { requires Card::keeps_timers; }; // for net::run
 
   // Starts the card. `on` must outlive this. Throws: `invalid_argument` with the
   // machine_config_error that names the field of a config that is not valid, `io_failure` when the

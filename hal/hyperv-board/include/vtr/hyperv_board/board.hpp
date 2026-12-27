@@ -11,6 +11,12 @@
 // host's time (read_host_time), its wish to switch off (shutdown_requested), and disks
 // (disk_controller).
 //
+// A network that ends while the host does not answer has the machine leave the bus, and the next
+// net::machine has it join again. In between `vm().running()` is false, and the host's devices and
+// functions are not there. A coroutine that waits for one of them in place of sleeping goes on
+// whenever the host answers, also while the network or the board ends: spawn it on `loop()`, so
+// that net::run waits for it.
+//
 // For an image. On a desk and in tests: hv::testing::board (testing/board.hpp).
 #pragma once
 
@@ -52,25 +58,25 @@ public:
       tell(trouble);
   }
 
-  // The machine. Its run() panics, as it is on the bus already.
+  // The machine. Its run() panics, as it is on the bus already. Its loop is the drivers' alone.
   [[nodiscard]] guest& vm() noexcept { return vm_; }
   // The network's card, for its counts and for why there is none.
   [[nodiscard]] const kept_adapter& adapter() const noexcept { return time_.card; }
 
   // --- net::board ------------------------------------------------------------------------
-  [[nodiscard]] exec::executor& loop() noexcept { return vm_.loop(); }
+  [[nodiscard]] exec::executor& loop() noexcept { return time_.program_loop(); }
   [[nodiscard]] x86_64::cpu_entropy& entropy() noexcept { return entropy_; }
-  // Throws: as the constructor, when the last network ended with a host that kept its frames, and
-  // the machine has to join the bus again.
+  // Panics while the last card lives. Throws: as the constructor, when the host left something of
+  // the last network's unanswered, and the machine has to join the bus again.
   network_adapter make_card(buffer_pool& frames) {
-    time_.join(vm_);
+    time_.begin_network(vm_);
     return {time_.card, frames, this, [](void* self, buffer_pool& its) noexcept {
               auto& on = *static_cast<board*>(self);
               on.time_.let_go(on.vm_, its);
             }};
   }
-  bool poll() noexcept { return vm_.poll(); }
-  void wait(time::instant deadline) noexcept { vm_.wait(deadline); }
+  bool poll() noexcept { return time_.poll(vm_); }
+  void wait(time::instant deadline) noexcept { time_.wait(vm_, deadline); }
   void tell(std::string_view line) noexcept {
     if (print_ != nullptr)
       print_(line);

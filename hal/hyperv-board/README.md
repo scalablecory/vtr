@@ -58,9 +58,20 @@ program that sleeps until the destructor.
 
 When a network ends, the frames that it was still sending lie in its buffers, whose memory
 goes with it. The card therefore waits a second for the host to give them back. When some
-are still out, the machine leaves the bus, since the host then forgets them, and the next
-`net::machine` on the board joins it again. When they are not back even then, the program
-panics: memory that a host may still read is about to be somebody else's.
+are still out, the machine leaves the bus, since the host then forgets them. When they are
+not back even then, the program panics: memory that a host may still read is about to be
+somebody else's.
+
+The next `net::machine` joins the bus again after such a leave. When the host had left
+something of the last network's unanswered, an opening or the return of memory, it leaves
+first: nothing but the leave ends that. An answer that may still come is given a second.
+
+The bus and the drivers run on the machine's own loop, and the network and the program on
+the board's, `loop()`, which turns the other with each of its polls. The end of a network
+and that of the board turn the machine's alone, so nothing that sleeps on `loop()` goes on
+when its network is gone. A coroutine that the program started by itself and left is
+waited for and told of, as on every machine; one that waits for the host goes on when that
+answers, also at these ends, so `spawn` it.
 
 A device of the program's own, such as a `disk_controller`, is made with `board.vm()` and
 destroyed before the board. `hyperv`'s README says what a device owes to its machine.
@@ -75,6 +86,7 @@ joins, and the adapter's pages, as `hyperv` says. Sending and receiving allocate
   `io_failure`). The machine has left the bus then.
 - `make_card`, which `net::machine`'s constructor calls, throws the latter when the
   machine has to join again. Otherwise it does not throw.
+- A second `net::machine` while the first lives panics.
 - The destructor throws nothing. What went wrong at the end is `vm().trouble()`, and it is
   printed.
 - Without an adapter nothing fails: `link_up()` is false, and `net::machine` says so.
@@ -83,14 +95,9 @@ joins, and the adapter's pages, as `hyperv` says. Sending and receiving allocate
 
 ## Limits and frames
 
-The objects on x86-64 with Clang 20: `board` 3,192 bytes, `network_adapter` 32, and a
+The objects on x86-64 with Clang 20: `board` 3,368 bytes, `network_adapter` 32, and a
 `net::machine` on it 7,704. The coroutines that stay while the machine is on the bus have
 72 and 152 bytes in the image `clipboard_uefi`, besides `hyperv`'s own.
-
-`net::run` waits at its end for detached coroutines that sleep, and names them. The
-driver's keepalive and the board's own sleep have no end, so the card says `keeps_timers`:
-on this board `net::run` waits for its `spawn`ed tasks and for nothing else, and what a
-program started by itself and left is not told of.
 
 ## Known hazards
 
@@ -100,6 +107,9 @@ program started by itself and left is not told of.
 - **A host that falls silent is no failure of the program's.** The network goes, and the
   program waits for it. The machine joins the bus anew only when the next `net::machine`
   is made on the board.
+- **Between two networks the machine may be off the bus**, after a network that ended
+  while the host did not answer. `vm().running()` says so; `vm().first(...)` finds nothing
+  until the next `net::machine` is made.
 
 ## Not supported
 
@@ -114,8 +124,11 @@ board; an adapter that is taken away and replaced, with another hardware address
 the same; none at first; a shutdown; two networks one after the other with a disk
 controller beside them; a host that is silent from the start, and one that later keeps the
 adapter's memory; frames that the host keeps, until the leave and beyond it; and a program
-inside a program. `clipboard_day_runs`: the clipboard by its name, across a change of the
-adapter.
+inside a program. `hyperv_board_silence_test` (6 cases): what one network leaves to the
+next when the host does not answer, coroutines that nobody waits for, two machines before
+one DHCPv6 server, and a second network beside the first. `hyperv_board_random_test`: 200
+random machines from fixed seeds. `clipboard_day_runs`: the clipboard by its name, across
+a change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,

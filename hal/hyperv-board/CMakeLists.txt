@@ -12,6 +12,12 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     DEPS ${hyperv_board_deps} x86_64 simulation net-config-testing)
   vtr_test(NAME hyperv_board_test SOURCES tests/hyperv_board_test.cpp DEPS hyperv-board network
     TIMEOUT 60)
+  vtr_test(NAME hyperv_board_silence_test SOURCES tests/hyperv_board_silence_test.cpp
+    DEPS hyperv-board network dhcp6 TIMEOUT 60)
+  if(NOT WIN32) # a process for each machine, which Windows starts the whole test for
+    vtr_test(NAME hyperv_board_random_test SOURCES tests/hyperv_board_random_test.cpp
+      DEPS hyperv-board network TIMEOUT 60)
+  endif()
   vtr_benchmark(NAME hyperv_board_bench SOURCES benchmarks/hyperv_board_bench.cpp
     DEPS hyperv-board network)
   set(clipboard_deps hyperv-board network web-server web-json)
