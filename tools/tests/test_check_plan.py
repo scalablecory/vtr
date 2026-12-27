@@ -69,7 +69,7 @@ class Plan(unittest.TestCase):
         tests = {'t2': ([os.path.join(build, 't2')], {})}
         with patch.object(check, 'ROOT', root), \
                 patch.object(check, 'ensure_configured', return_value=True), \
-                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
+                patch.object(check, 'test_names', return_value=list(tests)), \
                 patch.object(check, 'find_tests', return_value=tests), \
                 patch.object(check, 'build', side_effect=AssertionError('built')), \
                 patch.object(check, 'run_one_test', side_effect=AssertionError('ran')), \
