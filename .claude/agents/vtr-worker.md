@@ -156,6 +156,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   design or decision record.
 - Rules load from the main checkout, so they can name a tool your branch lacks: when one
   does, merge main before the work it applies to.
+- This file changes while you work, and you have the text you were started with: after each
+  merge of main read `git diff ORIG_HEAD -- .claude/agents/vtr-worker.md`.
 - Code work starts with `tools/lint/source_lint.py` and `tools/size/size_check.py` on the
   component's headers and the test files you will add to, to see which limits are tight;
   split a file at its limit first, as a move. Start `cmake --preset linux-clang` in the

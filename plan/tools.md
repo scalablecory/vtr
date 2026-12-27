@@ -2903,6 +2903,8 @@ Done:
     listen beyond loopback, and writes only into its own folder. (The same.)
   - [ ] No program of `winvm.py link` has run in the machine yet: that its guard lets it
     through there was seen only on another computer, given that computer's name and maker.
+    With it a small windows-clang test that runs `only_here.cpp`, which nothing in the tree
+    does. (Self-review of tools batch 19, 2026-12-27.)
   - [x] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
     chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
   - [x] `rewrap.py --fix` leaves out what `plan.py write`, `indexes.py write` and the other
