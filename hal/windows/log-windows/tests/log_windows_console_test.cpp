@@ -3,6 +3,7 @@
 // hidden, in which text can be selected as a user does.
 #include "outputs.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <memory>
@@ -40,10 +41,10 @@ PROCESS_INFORMATION start_part(std::string line, const char* part, STARTUPINFOA&
   return child;
 }
 
-// The status of a process that has to end within 8 s; STILL_ACTIVE, and its end, if not.
-DWORD status_of(HANDLE process) {
+// The status of a process that has to end within `most_ms`; STILL_ACTIVE, and its end, if not.
+DWORD status_of(HANDLE process, DWORD most_ms = 8000) {
   DWORD status = STILL_ACTIVE;
-  if (::WaitForSingleObject(process, 8000) == WAIT_TIMEOUT)
+  if (::WaitForSingleObject(process, most_ms) == WAIT_TIMEOUT)
     ::TerminateProcess(process, STILL_ACTIVE);
   ::GetExitCodeProcess(process, &status);
   return status;
@@ -54,38 +55,69 @@ struct console_child {
   std::string shown; // what the console drew, escape sequences included
 };
 
-// Runs this program's case `name` as the only process of a new pseudoconsole. Its output is
-// read only with `reads`.
+// This program's case `name` as the only process of a new pseudoconsole, started here and
+// ended by finish(), which is called once. Its output is read only with `reads`.
+class console_run {
+public:
+  console_run(const char* name, bool reads, const char* part) {
+    REQUIRE(::CreatePseudoConsole({120, 30}, in_.read_end, out_.write_end, 0, &console_) == S_OK);
+    out_.close_writer(); // the console has its own
+    STARTUPINFOEXA start{};
+    start.StartupInfo.cb = sizeof start;
+    start.StartupInfo.dwFlags = STARTF_USESTDHANDLES; // none of ours: the console's
+    SIZE_T size = 0;
+    ::InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    const auto memory = std::make_unique<std::byte[]>(size);
+    start.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(memory.get());
+    REQUIRE(::InitializeProcThreadAttributeList(start.lpAttributeList, 1, 0, &size) != 0);
+    REQUIRE(::UpdateProcThreadAttribute(start.lpAttributeList, 0,
+                                        PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console_,
+                                        sizeof(HPCON), nullptr, nullptr) != 0);
+    child_ = start_part(this_program() + " \"" + name + "\"", part, start.StartupInfo,
+                        EXTENDED_STARTUPINFO_PRESENT);
+    ::DeleteProcThreadAttributeList(start.lpAttributeList);
+    if (reads)
+      from_ = std::make_unique<reader>(out_.read_end);
+  }
+  console_run(const console_run&) = delete;
+  console_run& operator=(const console_run&) = delete;
+
+  console_child finish(DWORD most_ms = 8000) {
+    console_child end;
+    end.status = status_of(child_.hProcess, most_ms);
+    ::CloseHandle(child_.hProcess);
+    ::CloseHandle(child_.hThread);
+    if (!from_) // or closing the console waits for a reader
+      from_ = std::make_unique<reader>(out_.read_end);
+    ::ClosePseudoConsole(console_);
+    end.shown = from_->finish();
+    return end;
+  }
+
+private:
+  pipe in_, out_;
+  HPCON console_ = nullptr;
+  PROCESS_INFORMATION child_{};
+  std::unique_ptr<reader> from_;
+};
+
 console_child run_on_console(const char* name, bool reads, const char* part = "it") {
-  pipe in, out;
-  HPCON console = nullptr;
-  REQUIRE(::CreatePseudoConsole({120, 30}, in.read_end, out.write_end, 0, &console) == S_OK);
-  out.close_writer(); // the console has its own
-  STARTUPINFOEXA start{};
-  start.StartupInfo.cb = sizeof start;
-  start.StartupInfo.dwFlags = STARTF_USESTDHANDLES; // none of ours: the console's
-  SIZE_T size = 0;
-  ::InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-  const auto memory = std::make_unique<std::byte[]>(size);
-  start.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(memory.get());
-  REQUIRE(::InitializeProcThreadAttributeList(start.lpAttributeList, 1, 0, &size) != 0);
-  REQUIRE(::UpdateProcThreadAttribute(start.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-                                      console, sizeof(HPCON), nullptr, nullptr) != 0);
-  const auto child = start_part(this_program() + " \"" + name + "\"", part, start.StartupInfo,
-                                EXTENDED_STARTUPINFO_PRESENT);
-  std::unique_ptr<reader> from;
-  if (reads)
-    from = std::make_unique<reader>(out.read_end);
-  console_child end;
-  end.status = status_of(child.hProcess);
-  ::CloseHandle(child.hProcess);
-  ::CloseHandle(child.hThread);
-  if (!reads) // or closing the console waits for a reader
-    from = std::make_unique<reader>(out.read_end);
-  ::ClosePseudoConsole(console);
-  ::DeleteProcThreadAttributeList(start.lpAttributeList);
-  end.shown = from->finish();
-  return end;
+  return console_run(name, reads, part).finish();
+}
+
+unsigned open_handles() {
+  DWORD count = 0;
+  ::GetProcessHandleCount(::GetCurrentProcess(), &count);
+  return count;
+}
+
+// Keeps this process on one processor, with this thread behind its others. When it cancels
+// the writer's call, the writer then makes its next one before CancelSynchronousIo returns.
+void behind_the_writer() {
+  // The one it is on, so that several such processes are not all on the same.
+  REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(),
+                                   DWORD_PTR{1} << ::GetCurrentProcessorNumber()) != 0);
+  REQUIRE(::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) != 0);
 }
 
 // What a child in a console window tells the test, in memory they share.
@@ -173,9 +205,15 @@ TEST_CASE("log-windows console: UTF-8 and colours, with the console's settings g
 }
 
 TEST_CASE("log-windows console: one that nobody reads holds neither the log nor the end") {
-  if (!part_here().empty()) {
+  if (const std::string part = part_here(); !part.empty()) {
+    if (part == "behind")
+      behind_the_writer();
+    {
+      const console_out first;
+    } // what Windows opens for a first thread is open after this
     without_escapes(); // so the end has a mode to give back
     int wrong = 0;
+    const unsigned before = open_handles();
     const ULONGLONG start = ::GetTickCount64();
     {
       console_out out({.end_wait = time::milliseconds(100)});
@@ -184,11 +222,50 @@ TEST_CASE("log-windows console: one that nobody reads holds neither the log nor 
       wrong |= out.dropped_lines() > 0 ? 0 : 2;
     }
     wrong |= ::GetTickCount64() - start < 3000 ? 0 : 4;
+    if (part == "alone")
+      wrong |= open_handles() == before ? 0 : 8; // the thread has ended
     vtr::testing::exit_child(wrong);
   }
-  const auto end = run_on_console(
-      "log-windows console: one that nobody reads holds neither the log nor the end", false);
-  CHECK_EQ(end.status, 0u);
+  // Several at once, as a busy machine runs them, and half with the order of the threads that
+  // an end which waits for a cancelled writer's next call does not survive.
+  std::vector<std::unique_ptr<console_run>> runs;
+  for (int i = 0; i < 8; ++i)
+    runs.push_back(std::make_unique<console_run>(
+        "log-windows console: one that nobody reads holds neither the log nor the end", false,
+        i % 2 == 0 ? "behind" : "it"));
+  constexpr ULONGLONG most_ms = 20'000; // for all: a hang is for good, a busy machine only slow
+  const ULONGLONG start = ::GetTickCount64();
+  for (const auto& run : runs) {
+    const ULONGLONG spent = std::min(::GetTickCount64() - start, most_ms);
+    CHECK_EQ(run->finish(static_cast<DWORD>(most_ms - spent)).status, 0u);
+  }
+  CHECK_EQ(
+      run_on_console("log-windows console: one that nobody reads holds neither the log nor the end",
+                     false, "alone")
+          .status,
+      0u);
+}
+
+TEST_CASE("log-windows console: an end that cuts the log short gives the console its mode back") {
+  if (const std::string part = part_here(); !part.empty()) {
+    if (part == "behind")
+      behind_the_writer();
+    const DWORD before = without_escapes();
+    int wrong = 0;
+    {
+      console_out out({.end_wait = time::duration{}});
+      wrong |= mode_of_stderr() != before ? 0 : 1;
+      overfill(out);
+    }
+    wrong |= mode_of_stderr() == before ? 0 : 2;
+    vtr::testing::exit_child(wrong);
+  }
+  for (const char* const part : {"it", "behind"})
+    CHECK_EQ(run_on_console("log-windows console: an end that cuts the log short gives the "
+                            "console its mode back",
+                            true, part)
+                 .status,
+             0u);
 }
 
 TEST_CASE("log-windows console: a panic on one that nobody reads ends the process") {
@@ -205,14 +282,18 @@ TEST_CASE("log-windows console: a panic on one that nobody reads ends the proces
 
 TEST_CASE("log-windows console: one that nobody reads holds no exit of the program") {
   if (const std::string part = part_here(); !part.empty()) {
+    std::atomic<bool> started = false;
     std::atomic<bool> filled = false;
-    std::thread other([&filled, exits = part == "another thread exits"] {
+    std::thread other([&started, &filled, exits = part == "another thread exits"] {
+      started = true;
       while (!filled)
         ::Sleep(1);
       if (exits)
         std::exit(7);
       ::Sleep(INFINITE);
     });
+    while (!started) // a thread that starts once the console is stuck does hold an exit
+      ::Sleep(1);
     if (part == "a static output") {
       static console_out out;
       overfill(out);

@@ -259,6 +259,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
   object with the implementation that does not do the same by itself, or its mutant lives.
 - Before you explain a survivor, print the input that should reach its line: the test may
   never pass it.
+- When two paths have the same effect (an event and a timer), a case for one looks at a
+  moment at which the other cannot act yet, and says so.
 - A mutant on a defensive line no test can reach stays with `"expect": "survives"` and
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
@@ -324,9 +326,9 @@ Verification names the file. Where a composition's spec holds a library's mutati
   both.
 - Each run first compiles each mutant's file alone (`[INVALID]` in seconds, and the others
   run; `--no-compile` skips it; `--spec F --check --compile` does only that), then runs
-  each oracle on the unmodified tree and refuses to go on if one fails. A script mutant
-  runs at most five times its oracle's baseline (at least 20 s; `--timeout S` or an
-  entry's `timeout` changes it).
+  each oracle on the unmodified tree and leaves out, by name, the entries of one that
+  fails there (exit 1). A script mutant runs at most five times its oracle's baseline (at
+  least 20 s; `--timeout S` or an entry's `timeout` changes it).
 - After a run, rebuild before running a test by hand (`check.py test` does): the last
   mutant's binary is still built, as the run's last lines say.
 - One run at a time per tree: a second refuses and names the running one's PID.

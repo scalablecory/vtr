@@ -232,10 +232,13 @@ def unresolved_names(d, text, tree):
 
 def matrix_scopes(components, directory=ROOT / 'research/protocols/compliance'):
     """{component name: [matrix stem]} from each compliance matrix's "Scope:" line: the
-    component names, `libraries/...` paths and `ns::name`s it backticks."""
+    component names, `libraries/...` paths and `ns::name`s it backticks. A namespace that
+    several components open is that of the one the others share it with (registry.json)."""
     names = {c['name']: pathlib.Path(c['dir']) for c in components}
     by_ns = {}
     for n, d in names.items():
+        if n in registry.SHARED:
+            continue
         rx = registry.namespace_of(d)
         if rx and '(' not in rx:
             by_ns.setdefault(rx[5:-2], n)

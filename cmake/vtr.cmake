@@ -30,6 +30,15 @@ option(VTR_WERROR "Treat warnings as errors" OFF)
 option(VTR_FUZZ "Build libFuzzer targets (clang only)" OFF)
 # Set by the freestanding toolchain files.
 option(VTR_FREESTANDING "Freestanding (native) profile" OFF)
+# VTR_COMPILE_TESTS: whether the tests are registered in which the compiler only reads a
+# source, and refuses it (<name>_refused_<n>). They are given neither the target nor the
+# preset's flags, so a sanitizer's or a cross preset would repeat what linux-clang said. A
+# test that does pass a flag or the target does not ask this variable.
+set(VTR_COMPILE_TESTS ${VTR_BUILD_TESTS})
+if(VTR_FREESTANDING OR WIN32 OR CMAKE_CROSSCOMPILING OR
+   (CMAKE_CXX_FLAGS AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
+  set(VTR_COMPILE_TESTS OFF)
+endif()
 
 # How the files of vtr's own directories compile. A project that includes this file keeps
 # its settings: these are not set in its directories.
@@ -588,6 +597,29 @@ function(vtr_benchmark)
   endif()
 endfunction()
 
+# The programs whose sizes a README's table compares: SOURCE built once for each of PARTS, as
+# <NAME>_<part> with PART defined. Nothing builds them but tools/footprint/size_table.py, or their
+# name.
+function(vtr_size_programs)
+  cmake_parse_arguments(A "" "NAME;SOURCE" "PARTS;DEPS" ${ARGN})
+  _vtr_unavailable(unavailable ${A_DEPS})
+  if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS OR unavailable)
+    return()
+  endif()
+  set(deps "")
+  foreach(d IN LISTS A_DEPS)
+    vtr_require(${d})
+    vtr_target_name(${d} dt)
+    list(APPEND deps ${dt})
+  endforeach()
+  foreach(part IN LISTS A_PARTS)
+    add_executable(${A_NAME}_${part} EXCLUDE_FROM_ALL ${A_SOURCE})
+    target_compile_definitions(${A_NAME}_${part} PRIVATE PART=${part})
+    target_link_libraries(${A_NAME}_${part} PRIVATE ${deps})
+    _vtr_link_common(${A_NAME}_${part})
+  endforeach()
+endfunction()
+
 # Hosted example executable.
 # A standalone example. RUN: also a test (exit status 0, with ARGS). OUTPUT <file>: that
 # test also compares what the program prints with the file (tools/usage/run_example.py);
@@ -815,6 +847,10 @@ function(vtr_fuzz)
       file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
     endif()
     add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
+    # Most replays end within a second and the longest takes 17 (netstack_input, on Windows).
+    # One that hangs must not hold a gate for an hour.
+    math(EXPR limit "60 * ${VTR_TEST_TIME_SCALE}")
+    set_tests_properties(${A_NAME}_replay PROPERTIES TIMEOUT ${limit})
     _vtr_build_target(${A_NAME}_replay ${A_NAME})
   endif()
 endfunction()

@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME random KIND portable HEADER_ONLY DEPS core)
 vtr_test(NAME random_test SOURCES tests/random_test.cpp DEPS random)
 # A dropped `fill` draws a warning: tests/random_dropped.cpp.
-if(TARGET random_test)
+if(TARGET random_test AND VTR_COMPILE_TESTS)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/random_dropped.rsp)
   file(GENERATE OUTPUT ${dropped_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:random_test,INCLUDE_DIRECTORIES>,\n-I>\n")

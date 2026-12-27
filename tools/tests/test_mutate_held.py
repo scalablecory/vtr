@@ -141,7 +141,8 @@ class Callers(Checkout):
 
     def test_check_py(self):
         check = load('vtr_check', 'check.py')
-        for args in (['build', 'x'], ['test', 'x'], ['gate', 'x'], ['precheck', 'x']):
+        for args in (['build', 'x'], ['test', 'x'], ['gate', 'x'], ['precheck', 'x'],
+                     ['warm', 'x']):
             with patch.object(check, 'ROOT', str(self.root)), \
                     patch.object(sys, 'argv', ['check.py', *args]):
                 self.refused(check.main)

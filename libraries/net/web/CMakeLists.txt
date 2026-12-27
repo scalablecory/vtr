@@ -99,7 +99,7 @@ vtr_test(NAME web_accept_reference_test SOURCES tests/web_accept_reference_test.
 # A table that breaks a rule must not compile: each case is compiled and must fail with
 # the table's own diagnostic for that rule (case 0, a table every rule allows, must
 # compile). routes.hpp needs no http: the compiler and three include directories.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(web_refused_expect
     "compiles" # 0: no diagnostic expected (a list item is never empty: tools read it too)
     "match the same requests" "match the same requests" "match the same requests"

@@ -26,6 +26,8 @@ if(TARGET x509_crypto_test)
     target_link_libraries(x509_crypto_test PRIVATE ${VTR_X509_CRYPTO_LIBCRYPTO})
     target_compile_definitions(x509_crypto_test PRIVATE VTR_X509_HAVE_OPENSSL=1)
   endif()
+endif()
+if(TARGET x509_crypto_test AND VTR_COMPILE_TESTS)
   # A dropped answer about a certificate draws a warning: tests/x509_crypto_dropped.cpp.
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/x509_crypto_dropped.rsp)
   file(GENERATE OUTPUT ${dropped_flags} CONTENT

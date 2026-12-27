@@ -11,7 +11,7 @@ vtr_test(NAME audio_effect_threads_test SOURCES tests/audio_effect_threads_test.
 vtr_test(NAME audio_effect_wave_format_test SOURCES tests/audio_effect_wave_format_test.cpp
   DEPS audio-effect)
 # What must not compile, and what the compiler says (tests/audio_effect_refused.cpp).
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(audio_effect_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/audio_effect_refused_flags.rsp)
   file(GENERATE OUTPUT ${audio_effect_refused_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:audio_effect_running_test,INCLUDE_DIRECTORIES>,\n-I>\n")

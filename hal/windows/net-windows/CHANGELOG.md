@@ -12,6 +12,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   for its user, the system and administrators, replaced whole. `lock_secret` lets one
   writer at a time look at it and replace it. A file in a directory that is missing is no
   file.
+- `system_network::neighborhood`: the links on which neighbors are, and sockets for
+  multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
+  beside Windows' responder. Tried on the computer's own link alone.
+Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
+- Known hazard (README): A VPN can count as a link.
+- Known hazard (README): A neighbor's direct answer can miss the program.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A refusal takes two seconds.
 - Known hazard (README): A good https server can be refused.

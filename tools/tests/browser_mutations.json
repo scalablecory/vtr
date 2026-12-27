@@ -55,8 +55,8 @@
    "why": "the ends of an expected text are not compared",
    "cmd": "python3 -m unittest -q tools.tests.test_browser.JudgeTest"},
   {"file": "tools/browser/run_page.py",
-   "from": "    if report is None:",
-   "to": "    if report is None and missing:",
+   "from": "    if report is None or 'said' in report:",
+   "to": "    if report is None and missing or 'said' in (report or {}):",
    "why": "no report from the page is not a failure of its own",
    "cmd": "python3 -m unittest -q tools.tests.test_browser.JudgeTest"},
   {"file": "tools/browser/run_page.py",
@@ -130,5 +130,15 @@
  {"file": "tools/browser/run_page.py", "from": "        if not isinstance(sys.exception(), ConnectionError):", "to": "        if True:", "why": "a browser that ended with a connection open stands as a trace above what failed", "cmd": "python3 -m unittest -q tools.tests.test_browser"},
  {"file": "tools/browser/run_page.py", "from": "        if not isinstance(sys.exception(), ConnectionError):", "to": "        if False:", "why": "a fault of the server's own says nothing", "cmd": "python3 -m unittest -q tools.tests.test_browser"},
  {"file": "tools/browser/run_page.py", "from": "('calm',) if args.calm else ()", "to": "()", "why": "the option --calm is dropped", "cmd": "python3 -m unittest -q tools.tests.test_browser.MainTest"},
- {"file": "tools/browser/browser.py", "from": "    if 'calm' in looks:", "to": "    if 'calm' in looks and shot:", "why": "a test for less motion runs with all of it", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"}
+ {"file": "tools/browser/browser.py", "from": "    if 'calm' in looks:", "to": "    if 'calm' in looks and shot:", "why": "a test for less motion runs with all of it", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
+ {"file": "tools/browser/browser.py", "from": ", '--disable-features=TcpPortRandomizationWin')", "to": ")", "why": "one new connection in 14,000 fails on Windows, and a page lacks a file", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
+ {"file": "tools/browser/run_page.py", "from": "with_said(body) if found == site.source else body)", "to": "body)", "why": "a page that does not parse says nothing for a minute", "cmd": "python3 -m unittest -q tools.tests.test_browser.ServerTest"},
+ {"file": "tools/browser/run_page.py", "from": "with_said(body) if found == site.source else body)", "to": "with_said(body))", "why": "the pages under test, not the test page alone, are changed", "cmd": "python3 -m unittest -q tools.tests.test_browser.ServerTest"},
+ {"file": "tools/browser/run_page.py", "from": "begin = re.match(rb'\\s*(<!doctype[^>]*>)?', page, re.I).end()", "to": "begin = 0", "why": "a page with the script before its doctype is laid out as an old one", "cmd": "python3 -m unittest -q tools.tests.test_browser.ServerTest"},
+ {"file": "tools/browser/run_page.py", "from": "[*site.said, str(body)][:MOST_SAID]", "to": "[*site.said, str(body)]", "why": "a page that writes without end fills the log", "cmd": "python3 -m unittest -q tools.tests.test_browser.ServerTest"},
+ {"file": "tools/browser/run_page.py", "from": "return site.report or ({'said': site.said} if site.said else None), site.missing", "to": "return site.report, site.missing", "why": "the console's errors are not shown when no report comes", "cmd": "python3 -m unittest -q tools.tests.test_browser.ServerTest"},
+ {"file": "tools/browser/said.js", "from": "/^(Uncaught)?\\s*$/.test(message) ? \"an error\" : message} (${filename}:${lineno})\\n${told(error)}`", "to": "message} (${filename}:${lineno})`", "why": "an error of a frame without scripts is told as \"Uncaught\" and no more", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"},
+ {"file": "tools/browser/said.js", "from": "    if (target instanceof HTMLScriptElement)", "to": "    if (false)", "why": "a script that is not there is told after a minute", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"},
+ {"file": "tools/browser/letters.js", "from": "    throw new Error(`the style sheet", "to": "    throw error;\n    throw new Error(`the style sheet", "why": "a style sheet that did not arrive is not named", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"},
+ {"file": "tools/browser/look.py", "from": "        self.source = None  # the", "to": "        # the", "why": "the first page of a site is not shown as it is", "cmd": "python3 -m unittest -q tools.tests.test_look"}
 ]

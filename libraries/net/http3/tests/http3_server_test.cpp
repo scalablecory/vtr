@@ -769,6 +769,42 @@ TEST_CASE("http3 server: its stop ends every running handler, then serve returns
   CHECK_EQ(sc.server.sessions(), 0u);
 }
 
+namespace {
+
+// Writes its path, then answers "/304" with 304: the body a GET's handler writes, which a
+// HEAD's response and a 304 carry none of.
+struct head_or_304_handler {
+  void operator()(const http::request& rq, http::response& rs) {
+    (void)rs.write(rq.target());
+    if (rq.path() == "/304")
+      rs.status = 304;
+  }
+};
+
+} // namespace
+
+// A response without content (a HEAD's, a 304) is its head alone, whatever the handler
+// wrote: the head ends the stream, and the body is dropped, never a reset.
+TEST_CASE("http3 server: a HEAD answered by a handler that writes a body, and a 304 with "
+          "one, are their heads alone, never a reset") {
+  head_or_304_handler h;
+  scenario<head_or_304_handler> sc(h);
+  h3::testing::exchange head = get("/page");
+  head.method = "HEAD";
+  sc.app.requests.push_back(head);
+  sc.app.requests.push_back(get("/304"));
+  REQUIRE(sc.run());
+  for (const auto& x : sc.app.requests) {
+    CHECK(x.done);
+    CHECK(!x.reset);
+    CHECK_EQ(x.reset_code, 0u);
+    CHECK_EQ(x.response_body, std::string());
+  }
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.app.requests[0].field("content-length"), std::string("5"));
+  CHECK_EQ(sc.app.requests[1].status, 304u);
+}
+
 TEST_CASE("http3 server: pages over a lossy, reordering link, fixed seeds") {
   for (std::uint64_t seed : {2u, 5u, 9u}) {
     streaming_handler h{.pieces = 8, .size = 1000};

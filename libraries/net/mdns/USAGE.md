@@ -649,20 +649,20 @@ With GCC 14 in this repository's debug build:
 <!-- output: examples/mdns_cost.gcc.out -->
 ```text
 a name
-the responder: 1328 bytes
-frames:        at most 3712 bytes at once
+the responder: 1336 bytes
+frames:        at most 3704 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 a name and a service
-the responder: 2560 bytes
-frames:        at most 3896 bytes at once
+the responder: 2568 bytes
+frames:        at most 3872 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 the same, with .address_poll = zero
-the responder: 2560 bytes
-frames:        at most 3896 bytes at once
+the responder: 2568 bytes
+frames:        at most 3872 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
@@ -673,20 +673,20 @@ Clang 20 in its optimized one:
 <!-- output: examples/mdns_cost.clang.out -->
 ```text
 a name
-the responder: 1328 bytes
-frames:        at most 2384 bytes at once
+the responder: 1336 bytes
+frames:        at most 2392 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 a name and a service
-the responder: 2560 bytes
-frames:        at most 2536 bytes at once
+the responder: 2568 bytes
+frames:        at most 2456 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 the same, with .address_poll = zero
-the responder: 2560 bytes
-frames:        at most 2536 bytes at once
+the responder: 2568 bytes
+frames:        at most 2456 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37

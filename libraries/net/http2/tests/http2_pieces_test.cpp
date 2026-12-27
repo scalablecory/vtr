@@ -226,7 +226,7 @@ TEST_CASE("h2 pieces: a field block over HEADERS and a CONTINUATION, each longer
 
 TEST_CASE("h2 pieces: a field block over the block storage is a COMPRESSION_ERROR at its "
           "header") {
-  endpoint<connection_storage<8, 4096, 0, 1024>> small; // a block of 1024 octets
+  endpoint<connection_storage<8, 0, 1024>> small; // a block of 1024 octets
   peer client;
   client.preface();
   client.settings();

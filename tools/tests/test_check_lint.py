@@ -177,5 +177,54 @@ class TouchedSpecs(unittest.TestCase):
         self.assertEqual((code, calls), (0, []))
 
 
+class Embedded(unittest.TestCase):
+    """What a source takes in by #embed is built before clang-tidy reads it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        tree = self.root / 'build/win'
+        for name, text in (('carry.cpp', '  #embed "x.dll"\n#embed "here.bin"\n'), ('here.bin', ''),
+                           ('plain.cpp', '// #embed "y.dll"\n'), ('far.cpp', '#embed "z.dll"\n')):
+            path = self.root / 'lib' / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text)
+        tree.mkdir(parents=True)
+        (tree / 'compile_commands.json').write_text(json.dumps([
+            {'directory': str(tree), 'file': '../../lib/' + name, 'command': 'c++ --embed-dir=%s -c'
+             % at} for name, at in (('carry.cpp', tree / 'vtr/x'), ('plain.cpp', tree / 'vtr/y'),
+                                    ('far.cpp', self.root / 'lib/made'))]))
+
+    def tidy(self, units, builds=True):
+        """(lint_tidy's result, the targets built, whether clang-tidy ran)."""
+        built = []
+
+        def build(preset, targets):
+            built.append(targets)
+            return builds or targets == ['build.ninja']
+        with patch.object(check, 'ROOT', str(self.root)), \
+                patch.object(check, 'tidy_units', side_effect=list), \
+                patch.object(check, 'tidy_groups', side_effect=lambda units: {'win': units}), \
+                patch.object(check, 'absent_here', return_value=False), \
+                patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'gcc_cross_tidy_args', return_value=[]), \
+                patch.object(check, 'log_path', return_value='log'), \
+                patch.object(check, 'build', side_effect=build), \
+                patch.object(check, 'run_parallel', return_value=(0, '', 1.0)) as ran, \
+                contextlib.redirect_stdout(io.StringIO()):
+            return check.lint_tidy(units), built[1:], ran.called
+
+    def test_the_product_is_built_first(self):
+        self.assertEqual(self.tidy(['lib/carry.cpp', 'lib/plain.cpp']),
+                         (True, [['vtr/x/x.dll']], True))
+        self.assertEqual(self.tidy(['lib/carry.cpp'], builds=False),
+                         (False, [['vtr/x/x.dll']], False))
+
+    def test_nothing_is_built_for_a_source_without_one(self):
+        self.assertEqual(self.tidy(['lib/plain.cpp']), (True, [], True))
+        self.assertEqual(self.tidy(['lib/far.cpp']), (True, [], True))  # not a build product
+
+
 if __name__ == '__main__':
     unittest.main()

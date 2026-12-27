@@ -40,7 +40,7 @@ foreach(t der der_writer certificate hostname issue path pem limbo distrust)
   endif()
 endforeach()
 # What must not compile: tests/x509_distrust_refused.cpp.
-if(TARGET x509_distrust_test)
+if(TARGET x509_distrust_test AND VTR_COMPILE_TESTS)
   set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/x509_distrust_refused.rsp)
   file(GENERATE OUTPUT ${refused_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:x509_distrust_test,INCLUDE_DIRECTORIES>,\n-I>\n")

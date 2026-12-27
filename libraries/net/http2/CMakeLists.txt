@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-http2 VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME http2 KIND portable DEPS http charconv field-coding
+vtr_library(NAME http2 KIND portable DEPS http arena charconv field-coding
   SOURCES src/hpack.cpp src/connection.cpp src/connection_receive.cpp src/connection_pieces.cpp
   src/connection_headers.cpp src/connection_send.cpp)
 vtr_test(NAME http2_hpack_test SOURCES tests/http2_hpack_test.cpp DEPS http2)
@@ -82,7 +82,7 @@ endif()
 vtr_test(NAME http2_prepared_test SOURCES tests/http2_prepared_test.cpp DEPS http2)
 # A prepared set with a refused field must not compile, failing with prepare's own
 # diagnostic (case 0, a valid set, must compile).
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   foreach(n 0 1 2 3 4)
     add_test(NAME http2_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include

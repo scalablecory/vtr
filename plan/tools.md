@@ -516,6 +516,13 @@ Done:
   oracle's path rather than its included files: web-host headers every twin includes made
   most of hello-web's spec count as affected (3.7 to 23.6 h). (12g j display,
   2026-12-26.)
+- [ ] **A51.** A closing selection that fits the tier: `mutate.py --spec F --near-hunks N
+  --since BASE` (entries the branch did not add whose quoted line lies within N lines of a
+  changed hunk) and `--only never-ran`, each ending "M of N" with the reason for every entry
+  left out. `--since origin/main --skip-proven` selected all 307 of http2's entries (27 to
+  112 min), since per-item runs had proven entries at uncommitted code; a scratch script's
+  near-hunk selection took 68 over three specs and found the one survivor. (Phase 11 review
+  fixes, 2026-12-26.)
 
 ## B. check.py test, build and list
 
@@ -687,6 +694,12 @@ Done:
   "ninja: error: unknown target 'acpi_example'"; the PC lead the same day; tools batch 12.)
 
 ## C. check.py gate and lint
+
+- [ ] **C24.** `check.py gate`'s estimate prices a step with no time in this worktree from
+  another worktree's time for the same step (the freestanding probes and a sanitizer build
+  are the same work everywhere), and the deps step from the last `ci.sh deps` when a commit
+  followed it. The http2 gate said 10 min 01 s and took 20 min 21 s. (Phase 11 review
+  fixes, 2026-12-26.)
 
 - [x] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
   recorded time, and else names those without: it had said 34 s for a gate of 4 min 45 s.
@@ -2795,7 +2808,9 @@ Done:
 - [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
   sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
   an example links: both were found by hand, five rebuilds of one example. (12l usage7,
-  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.)
+  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.) With
+  `--base REV`, the members with offset and size before and after: where a class grew was
+  found by guessing. (12m's names on every network, 2026-12-26.)
 - [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
   exhaustion check of a server example in three lines; and `usage.py status` shows the
   `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
@@ -2823,33 +2838,82 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
+  - [ ] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
+    minutes, not 30 s (about ten harmless notes in `drive`'s gate).
+  - [ ] A gate that runs `ci.sh deps` again although a pass is on record says why
+    ("linux-asan was configured since").
+  - [ ] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
+    part.
+  - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
+  - [ ] `merge.py tests` and the gate also run the examples that print sizes
+    (`*_cost_runs`, `*_frames`) of the components that use a changed one, on each preset
+    that has them: `dns-windows`' resolver grew by 152 bytes, and `net-windows`'
+    `net_windows_guide_cost_runs` failed on main for hours. (Lead, 2026-12-26.)
+  - [ ] A gate that refuses by its price and names its parts can run them one after the
+    other with one `deps` and one lint (about 4 minutes). (12m's names, 2026-12-26.)
+- [ ] **N133.** The windows-clang tidy of a source that embeds a build product
+  (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first: it failed the
+  lint step of a tree in which the DLL was never built. (The drives' follow-up,
+  2026-12-26.)
+  - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
+    beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
+  - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
 - [ ] **N131.** `careless.py` says in its last line when it tried nothing, and
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)
+  - [x] `careless.py`: "nothing was tried", and why, in place of "0 bad".
+  - [ ] `check.py test`.
+- [ ] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
+  component whose README has bench numbers keeps a counts.json beside its benches (case,
+  iterations, instructions on linux-clang), and a test of its own compares it by
+  `insn.py`. Over 5 % more fails, and the commit that wants it raises the count with its
+  reason; over 5 % fewer asks for the lower count. It takes about 1.4 s a case, with no
+  base to build, and runs where the component is gated. To find out first: whether another
+  processor counts the same, since `memset` and `memcpy` are chosen by it. `drive`'s calls
+  became 10 to 29 % dearer through a gate, a reader and a round of checks. (Self-review of
+  `any-drive`'s follow-ups, 2026-12-26.)
 - [ ] **N130.** `winvm.py run`: `--again PART` also for a part that has no result yet; a line
   with the minutes when each start of the machine ends; `--short`, the 20 minutes that a
   batch needs (installed and removed, the card taken out, one place of the movement). And
   a program in the tree that plays a WAV file through `contour_effect` and prints the
   levels that `installer.py` expects, which a scratch program computed. (Self-review of
   Contour's movement for Windows, 2026-12-26.)
-- [ ] **N121.** `tools/repeat.py TEST_FILE`: one test file eight at a time for N rounds, with
-  the first failures printed: how a test that fails 4 times of 200 is found and proven
-  repaired. (Self-review of tools batch 16, 2026-12-26.) `tools/repeat.py N -- COMMAND`
-  too, with the spread of the times and the log of the slowest run and of each failure.
-  (12m careless-gate, 2026-12-26.)
+- [x] **N121.** `tools/repeat.py TEST_FILE [N]`: one test file eight at a time for N rounds,
+  each kind of failure once with its count: how a test that fails 4 times of 200 is found
+  and proven repaired. `tools/repeat.py N -- COMMAND` too, with the spread of the times and
+  the log of the slowest run and of each failure. (Self-review of tools batch 16; 12m
+  careless-gate, 2026-12-26; tools batch 17.)
 - [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
   price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
   of tools batch 16; the open sub-items of N109.)
-- [ ] **N129.** `merge.py tests` and the gate know the tests that read a changed file of
-  another directory: hello-web's pictures were retaken, `website_hello_test` reads their
-  rows, and nothing named it, so that it failed on main. And a preset in which no changed
-  component has a test is no failure of `merge.py tests --run` when the others ran. (The
-  PC's lead, 2026-12-26.)
-- [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
-  the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
-  a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was
-  given two conflicted specs, where it ends in a traceback. (12o studio-redesign,
-  2026-12-26.)
+  - [x] The load and the jobs are kept (`build/gate/beside.json`), and the gate says when it
+    has passed 20 minutes, with how many steps are left (`tools/gate_watch.py`).
+  - [ ] The price uses neither yet: no record of a time with its load existed to fit a
+    formula to.
+- [x] **N129.** `merge.py tests` runs, and the gate names, the tests of a component whose
+  script, page or CMake file names a changed file of another (`tools/named_files.py`):
+  hello-web's pictures were retaken, `website_hello_test` reads their rows, and nothing
+  had named it. `merge.py tests` also runs the page tests, which only wasm has and no
+  merge ran. And a preset in which no changed component has a test is no failure of
+  `merge.py tests --run` when the others ran. (The PC's lead, 2026-12-26; tools batch 17.)
+  - [ ] A name that a script puts together from parts, as `DOCS + 'README.md'`, is not
+        found.
+- [x] **N132.** A page test on Windows no longer lacks a file now and then
+  (`website_bare_test_runner` failed once with "Uncaught" and no more). Edge asks Windows
+  for a random port for each connection (`TcpPortRandomizationWin`), and 14 of 200,000 new
+  connections ended with "no buffer space" (10055) before anything was sent, about one in
+  14,000: a style sheet did not arrive, and `letters.js` could not read its rules. The
+  feature is off (`tools/browser/browser.py`): none of 120,000. An error that belongs to a
+  frame without scripts is told by its own words, and a style sheet that cannot be read by
+  its address. (The PC's lead, 2026-12-26; tools batch 17.)
+- [x] **N128.** Three tools say more of what stops them. (12o studio-redesign, 2026-12-26.)
+  - [x] `run_page.py` says at once that a test page does not parse, or lacks a script, where
+    it said "no report from the page" after a minute.
+  - [x] `mutate.py` leaves out the entries of a test that fails without a mutant, names them
+    and runs the others (exit status 1), where it refused the whole run.
+  - [x] `mutate.py --union` says that it was given two conflicted specs, and the calls that
+    resolve them, where it ended in a traceback.
 - [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
   base revision too, and says whether the machine code is the same. (12o third color,
   2026-12-26.)
@@ -2862,39 +2926,66 @@ Done:
   names and prints the README's size table, or says that the table is old; and a gate
   says when a test is far past its usual time ("still running, usually 1 s"). (12m
   any-drive, 2026-12-26.)
-- [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
-  one sheet; and a gate's note on changed files names the exact mutation entries to run.
-  (12q runner-letters, 2026-12-26.)
-- [ ] **N125.** `tools/fuzz/campaign.py --merge` keeps the committed seeds that have names (it
-  deleted them and brought about 900 files), and its text says what it deletes. (12o
-  third color, 2026-12-26.)
-- [ ] **N123.** A `*_fuzz_replay` test has a limit near its usual time (most end within a
-  second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
-  `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a
-  whole preset. (12m, files on a card of any kind, 2026-12-26.)
-- [ ] **N115.** The gate of a component with a new public header runs
-  `consumer_every_library` (half a minute): two libraries had one name in one namespace,
-  and only the outer tier's dependents saw it, after 16 minutes. (The PC's lead, at the
-  merge of `web::serve`, 2026-12-26.)
-- [ ] **N114.** `tools/check.py test A,B -p P` ends with a count, `6 of 13 passed, 7 not in
-  this preset`; and `gate --presets P --only tests` leaves out, with a line, a component
-  that has no test there, where it fails today. (From the self-review of 12l's
-  careless.py, 2026-12-26.)
-- [ ] **N113.** `tools/check.py warm NAME[,NAME]` builds side by side what a gate of these
-  components will need, and the gate's estimate says when the tree is cold: a gate of eight
-  took 29 minutes, 17 of them builds one after another, and 9 min 26 s once built. (From
-  the self-review of `web::serve`, 2026-12-26.)
-- [ ] **N112.** `tools/check.py affected-tests -p all`: every preset that has a test of the
-  header, and the gate runs those of a `testing/` header, the images' included. A changed
-  contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of
-  coro's second batch, 2026-12-26.)
+  - [x] The gate's half: from five times the usual time and half a minute, and again each
+    time that has doubled (`tools/gate_watch.py`).
+  - [x] The size table: `tests/sizes.json` has the rows, `vtr_size_programs` the programs.
+    `drive` has one, of which three rows of five differed from its README by 144 or 208
+    bytes of code.
+  - [ ] [fat](../libraries/storage/fat/README.md)'s table, which has the same form, and a
+    check of the tables that nobody has to start.
+- [x] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
+  one sheet; and a gate's note on entries without a verdict names exactly those in its
+  command. (12q runner-letters, 2026-12-26.)
+  - [x] The note: a command for each spec, `--only 1-2,80`. The one before took what a later
+    change can affect too, 62 entries where the gate had named two.
+  - [x] `look.py --sheet FILE.png`, with `--before DIR` for the pictures of an earlier run
+    and `--scale N`; the browser draws it.
+- [x] **N125.** `tools/fuzz/campaign.py --merge` says how many files it added and deleted, and
+  how many with names of their own stay. That it deleted named seeds too was not found
+  again: they have stayed since 2026-12-23, and a merge of `studio_link_fuzz` (30 s, 158
+  seeds) deleted 36 files, all with libFuzzer's names, and added 477. (12o third color,
+  2026-12-26; tools batch 17.)
+- [x] **N123.** A `*_fuzz_replay` test has a limit near its usual time, 60 s times the
+  preset's scale (`vtr_fuzz`; most end within a second, the longest recorded one took 17 s
+  on Windows, and 37 s under an emulator, whose limit is 1200 s): when Clang's code for
+  `exec::run` looped, `any_drive_fuzz_replay` held the gate for the 3600 s after which
+  `tools/gate.py` stops a whole preset. (12m, files on a card of any kind, 2026-12-26;
+  tools batch 17.)
+- [x] **N115.** The gate of a component with a new public header runs
+  `consumer_every_library` as its step `consumer` (22 s from ccache; 84 to 92 s with a header
+  that ccache does not know, at a load of 16, so its limit is 240 s and no longer 60). Two
+  libraries had one name in one namespace, and only the outer tier's dependents saw it,
+  after 16 minutes. On a failure the test prints the compiler's first errors alone. (The
+  PC's lead, at the merge of `web::serve`, 2026-12-26; tools batch 17.)
+- [x] **N114.** `tools/check.py test A,B -p P` ends with a count, `6 of 13 passed, 7 not in
+  this preset`, when it left some out; and `gate --presets P --only tests` leaves out, with
+  a line, a component that has no test there, whose verdict is then `NOT TESTED`. It still
+  fails when none of its components has one. (From the self-review of 12l's careless.py,
+  2026-12-26; tools batch 17.)
+- [x] **N113.** `tools/check.py warm NAME[,NAME]` builds side by side what the tests and the
+  probe of a gate of these components need (`tools/warm.py`), and a gate names it beside its
+  estimate when two presets or more never tested its components here: a gate of eight took
+  29 minutes, 17 of them builds one after another, and 9 min 26 s once built. (From the
+  self-review of `web::serve`, 2026-12-26; tools batch 17.)
+- [x] **N112.** `tools/check.py affected-tests -p all`: every preset that has a test of the
+  header, configured or not, in half a minute (`tools/preset_reach.py`); and the gate's step
+  `models` runs those that a changed `testing/` header reaches and only other presets have,
+  six at most, the others named with their command. A changed contract had broken
+  `kernel_gem_zcu102_qemu`, and no gate booted it. (From the self-review of coro's second
+  batch, 2026-12-26; tools batch 17.)
 - [ ] **N111.** Small ones for pages. (From the self-review of Contour's movement,
   2026-12-26.)
   - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
     the controls and what each is about, it says what else moved.
-  - [ ] `website_contour_looks_test` still has a comparison of its own.
-  - [ ] `run_page.py` prints the console's errors when a page gives no report.
-  - [ ] `precheck` names every component that the branch changed.
+  - [ ] `website_contour_looks_test` still has two comparisons of its own, and `pushes` as it
+    is would weaken both (tools batch 17 looked, and changed nothing): one goes through 36
+    settings at each of ten widths, heights included, without drawing a frame between them,
+    where `pushes` draws two frames a press and looks at no height; the other compares all
+    widths before and after one press that takes a while, and `pushes` waits for none. It
+    needs an `await` of the press and the heights as an option first.
+  - [x] `run_page.py` prints the console's errors when a page gives no report.
+  - [x] `precheck` names the other components that the branch changed, with the command
+    that checks them all.
 - [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
   of careless.py's second part, 2026-12-26.)
   - [x] It runs the tests that a test's fixtures require and builds what is missing (five

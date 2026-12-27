@@ -2,10 +2,19 @@
 // frame and the body as a DATA frame (RFC 9114 4.1), the answers made here (413, 431,
 // 503), stream errors, and the queues that hold what a QUIC stream cannot take yet.
 #include <utility>
+#include <vtr/core/panic.hpp>
 #include <vtr/http3/detail/fields.hpp>
 #include <vtr/http3/detail/stream_record.hpp>
 
 namespace vtr::http3 {
+
+namespace {
+// A final status, the only kind respond and respond_head send (RFC 9114 4.1: interim
+// responses are not offered; RFC 9110 15: three digits, 1xx to 5xx).
+constexpr bool final_status(std::uint16_t status) noexcept {
+  return status >= 200 && status <= 599;
+}
+} // namespace
 
 bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
                               std::span<const std::byte> bytes, bool fin) noexcept {
@@ -78,14 +87,11 @@ void server_connection::write_decoder_stream(std::span<const std::byte> bytes) n
 
 void server_connection::stream_error(stream_record& s, error_code e) noexcept {
   ++stats_.stream_errors;
-  if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
-    std::byte out[qpack::decoder::max_instruction_size];
-    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
-  }
   if (!s.fin_read)
     (void)quic_->stop_sending(s.id, code(e));
   (void)quic_->reset_stream(s.id, code(e));
   if (s.claimed) { // the caller's still: kept, gone, until release()
+    abandon_reading(s);
     s.out.release();
     s.out_fin = false;
     s.stopped = true;
@@ -106,11 +112,6 @@ bool server_connection::answer_here(stream_record& s, std::uint16_t status) noex
     return false;
   }
   ++stats_.answered_here;
-  if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
-    std::byte out[qpack::decoder::max_instruction_size];
-    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
-    s.section_unread = false;
-  }
   if (!encode_response(s, status, {}, {}, false)) {
     stream_error(s, error_code::internal_error);
     return false;
@@ -241,6 +242,7 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
 bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
                                 std::span<const http::field> fields,
                                 std::span<const std::byte> body) noexcept {
+  VTR_ASSERT(final_status(status)); // a contract: a 1xx would end the stream unanswered
   stream_record* s = find(stream);
   if (s == nullptr || !s->unanswered() || s->gone || closed_)
     return false;
@@ -257,12 +259,15 @@ bool server_connection::respond(quic::stream_id stream, std::uint16_t status,
 bool server_connection::respond_head(quic::stream_id stream, std::uint16_t status,
                                      std::span<const http::field> fields,
                                      std::uint64_t content_length, bool end) noexcept {
+  VTR_ASSERT(final_status(status)); // a contract: a 1xx would end the stream unanswered
   stream_record* s = find(stream);
   if (s == nullptr || !s->unanswered() || s->gone || closed_)
     return false;
   if (!encode_head(*s, status, fields, content_length, 0))
     return false;
   ++stats_.responses;
+  // A response without content (RFC 9110 6.4.1): mirrored in http2's
+  // `detail/server_answer.hpp` (server_connection::answer's `end`): change both.
   s->no_content = s->head_request || status < 200 || status == 204 || status == 304;
   if (end || s->no_content) {
     s->out_fin = true;
@@ -399,6 +404,7 @@ void server_connection::reset(quic::stream_id stream, error_code e) noexcept {
   }
   if (!s->gone && !closed_)
     (void)quic_->reset_stream(s->id, code(e));
+  abandon_reading(*s); // kept for the caller, its input no longer read
   s->out.release();
   s->out_fin = false;
   s->gone = true;

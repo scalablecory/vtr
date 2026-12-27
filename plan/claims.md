@@ -240,15 +240,15 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 5**,
+  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 5 and 7**,
   the network and `web::client` on Linux, on Windows and in a test, and `web::serve` with
   `web::https{}` over HTTP/1.1: `network`, `net-linux`, `net-windows`, `network-testing`,
   `web-client`, `web-server`, `tls-connect`, the redirect rules in `uri` and `x509`'s
   `issue_for_names`; the PC keeps these for corrections, with `hal/windows/x509-windows` and
   `x509`'s lists of authorities and of distrusted certificates. `net::machine` is in
-  `libraries/net/net-config`, its program in `examples/fridge/`. **Now: slice 7**, a name
-  such as `coffee.local` for a program on Linux and Windows: `libraries/net/mdns`,
-  `net-config` and a new component `neighbors`.
+  `libraries/net/net-config`, its program in `examples/fridge/`. Slice 7, a name such as
+  `coffee.local` for a program on Linux and Windows, is in `libraries/net/neighbors` and
+  `mdns`: `net::machine_name`, and `web::found_as` for a server. Slice 6 is not begun.
   `platform::pc` and `platforms/` stay yours.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
@@ -289,7 +289,7 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0264.
+  the README. The PC's next free decision number is 0266 (0265: the drivers below).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -316,11 +316,27 @@ Claude's reading, the protocol both leads follow:
   and `random-linux`, `dns-windows`' use of the watch, and `from(source)` in
   `libraries/core/random`: has landed; what stays is the open items and later corrections.
   `libraries/core/log`, `iocp`, `uring` and `async-io` are called as they are.
-- **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
-  `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
-  `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new
-  tool that repeats a command, and where compile-only tests are registered. Not `tools/ci/`,
-  `tools/hooks/`, `tools/interop/` or `tools/screenshots/`, yours.
+- **PC lead, 12m: firmware and hypervisor drivers** (2026-12-26): `hal/virtio`, `hal/hyperv`
+  and `hal/uefi`, for the calls that their guides ask for: a disk, a card or a machine that
+  starts in one call, a file read from the boot stick, `hv::shutdown_requested`. New calls
+  beside the ones that your platforms use, which stay as they are; hello-web grows by
+  nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
+- **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
+  composing some libraries together. in a UI it can be configurable probably."): decision
+  0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
+  `examples/contour-windows`.
+- **PC lead, tools batch 18** (2026-12-26; batch 17 is on its way to main): N134, a limit on
+  counted instructions, then the rest of N122, N126 and N131, N135, N118 and N110 in
+  `plan/tools.md`: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+  `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
+  `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
+  `tools/screenshots/`, yours.
+- **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
+  decision 0266. Now: a page at `/`, start lines that print its address, a taken port that
+  is named, a certificate that survives a rename. A password, and a short way to trust the
+  certificate, only after a trial on a phone. No limit that nobody configured.
+  `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
+  they lack goes into the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

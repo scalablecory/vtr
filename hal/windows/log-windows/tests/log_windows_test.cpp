@@ -236,6 +236,25 @@ TEST_CASE("log-windows: a thread that nothing ends keeps its memory and frees it
   ::CloseHandle(by.go);
 }
 
+TEST_CASE("log-windows: a write that takes a part is not continued once the end gives up") {
+  struct slow {
+    std::atomic<int> calls = 0;
+    static std::size_t write(void* self, const char*, std::size_t) noexcept {
+      ++static_cast<slow*>(self)->calls;
+      ::Sleep(1);
+      return 1;
+    }
+  } by;
+  const unsigned before = open_handles();
+  {
+    console_out out({.handle = &by, .end_wait = time::milliseconds(20), .write = &slow::write});
+    for (int i = 0; i < 50; ++i) // 3 s and more at this pace
+      out.write(numbered(i));
+  }
+  CHECK(by.calls.load() > 0);
+  CHECK_EQ(open_handles(), before); // the thread has ended, in the middle of a line
+}
+
 TEST_CASE("log-windows: a line from a second thread panics") {
   CHECK(vtr::testing::panics([] {
     script by;

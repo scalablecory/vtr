@@ -362,6 +362,23 @@ class Estimate(unittest.TestCase):
             self.took(('deps', secs))
         self.assertEqual(self.sum('deps'), (4, 8, 6, []))
 
+    def test_the_load_and_the_jobs_lie_beside_each_time(self):
+        def beside():
+            return gate_record.load(self.root, 'beside.json')['deps']
+        gate_record.took(self.root, [('deps', 1)], {'deps': 3.24},
+                         {'CMAKE_BUILD_PARALLEL_LEVEL': '2'})
+        self.assertEqual(beside(), [[3.2, '2']])
+        gate_record.took(self.root, [('deps', 2)], env={})
+        self.assertEqual(beside(), [[3.2, '2'], [0, os.cpu_count()]])
+        for secs in range(9):
+            self.took(('deps', secs))
+        self.assertEqual(len(beside()), len(gate_record.load(self.root, 'times.json')['deps']))
+        # A time that an older tool noted alone keeps its place.
+        gate_record.save(self.root, 'times.json', {'deps': [5, 6]})
+        gate_record.save(self.root, 'beside.json', {'deps': [[1, 1]]})
+        self.took(('deps', 7))
+        self.assertEqual(beside()[:2], [None, [1, 1]])
+
     def test_the_line(self):
         self.assertIn('none, no step like these', self.line('deps'))
         self.took(('deps', 1100), ('lint', 100))

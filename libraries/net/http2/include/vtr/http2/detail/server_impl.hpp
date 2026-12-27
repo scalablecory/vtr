@@ -100,7 +100,8 @@ void server_connection<Stream, Timers, Handler, Storage>::told_written() noexcep
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::needs_room(const event& ev) noexcept {
-  return (ev.kind == event_kind::headers || ev.kind == event_kind::data) && ev.end_stream;
+  // Any may be answered: a handler's head at its END_STREAM, a 413, 431 or 503 before it.
+  return ev.kind == event_kind::headers || ev.kind == event_kind::data;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -141,6 +142,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       const bool full = in_.headroom() == 0 && in_.tailroom() == 0;
       const receive_result r = c.receive(in_.bytes(), full);
       if (r.ev.kind == event_kind::none) {
+        // Nothing complete, or owed answers at a bound (control_due): those are written and
+        // flushed below, and the loop then reads on from in_.
         in_.trim_front(static_cast<std::uint32_t>(r.consumed));
         break;
       }
@@ -180,7 +183,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     }
     if (stop.requested() && !stopping) {
       stopping = true;
-      c.shutdown(); // GOAWAY: no new streams; the open ones finish
+      c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
       continue;
     }
     if (c.going_away() && c.active_streams() == 0) {
@@ -209,8 +212,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       goaway = false; // nothing to write it with
       break;
     }
-    if (rr == read_result::timeout)
-      ++stats_->timeouts;
+    if (rr == read_result::timeout && !(stopping && c.active_streams() == 0))
+      ++stats_->timeouts; // not the bounded wait for a stopping server's PING ACK
     goaway = rr != read_result::eof && rr != read_result::failed;
     break;
   }
@@ -278,6 +281,11 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::on_request(const event& ev) noexcept {
+  if (c_->shutting_down()) [[unlikely]] { // opened after the stop: its handler would be too
+    ++stats_->refused_stopping;
+    c_->reset(ev.stream, error_code::refused_stream); // not processed: the client may retry
+    return;
+  }
   ++stats_->requests;
   if constexpr (alt_svc_handler<Handler>)
     announce(ev.authority); // before the response's HEADERS
@@ -746,7 +754,10 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   }
   // Once stopping, `stop` no longer cancels reads (it already has been requested).
   io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
-  const time::duration limit = c_->active_streams() == 0 ? cfg_->idle_timeout : cfg_->read_timeout;
+  // Stopping with no stream open, only the PING's ACK after the first GOAWAY is due (RFC
+  // 9113 6.8): linger at most, then the final GOAWAY goes without it.
+  const time::duration quiet = stopping ? cfg_->linger : cfg_->idle_timeout;
+  const time::duration limit = c_->active_streams() == 0 ? quiet : cfg_->read_timeout;
   // No deadline while an awaited handler runs: the peer waits for its answer. A request's
   // deadline (request_timeout) bounds the read in any case.
   std::optional<typename Timers::deadline> dl;
@@ -783,8 +794,8 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
 // shut down writing, drain input briefly, close.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::finish(bool goaway) {
-  if (goaway)
-    c_->shutdown();
+  for (int i = 0; goaway && i < 2 && !c_->going_away(); ++i)
+    c_->shutdown(); // closing now: the final GOAWAY at once, not the first of a server's two
   if (out_.empty())
     out_ = conn_pool_->try_acquire(); // given back while it read; without one, no GOAWAY
   if (!out_.empty()) {

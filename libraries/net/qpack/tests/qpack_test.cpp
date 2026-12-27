@@ -4,6 +4,7 @@
 #include "../fuzz/qpack_fuzz_check.hpp"
 #include "qpack_fixture.hpp"
 
+#include <array>
 #include <vtr/testing/testing.hpp>
 
 using namespace qpack_fixture;
@@ -190,6 +191,56 @@ TEST_CASE("qpack decoder: a literal with a post-base name reference decodes") {
   CHECK(refused(d.section("0381 00 0161"))); // entry 0 only: the count is one too many
 }
 
+TEST_CASE("qpack decoder: each literal form's never-indexed bit is reported, an indexed line's "
+          "as false, and only where the caller gave room") {
+  decoding d(220);
+  REQUIRE(d.instructions(b2_instructions)); // entries 0 :authority and 1 :path
+  std::array<bool, 8> never{};
+  auto marked = [&](std::string_view hex, std::size_t room) {
+    never.fill(true); // what the decoder must overwrite with false where it writes
+    return d.dec.decode(unhex(hex), {.bytes = d.out_bytes,
+                                     .fields = d.fields,
+                                     .max_list_size = ~std::uint64_t{0},
+                                     .never_indexed = std::span(never).first(room)});
+  };
+  // No dynamic table: 01NT with a static name (N, then not), 001NH (N, then not), 1T.
+  auto got = marked("0000 71022f78 51022f78 31610162 21610162 c1", 8);
+  REQUIRE(got.has_value());
+  REQUIRE(got->count == 5u);
+  CHECK_EQ(d.line(0), std::string(":path: /x"));
+  CHECK_EQ(d.line(2), std::string("a: b"));
+  CHECK(never[0]);
+  CHECK(!never[1]);
+  CHECK(never[2]);
+  CHECK(!never[3]);
+  CHECK(!never[4]); // indexed: there is no bit
+  CHECK(never[5]);  // past the lines: untouched
+  // 01N0 with a relative dynamic name (Base 2), N then not.
+  got = marked("0300 60022f79 40022f79", 8);
+  REQUIRE(got.has_value());
+  REQUIRE(got->count == 2u);
+  CHECK_EQ(d.line(0), std::string(":path: /y"));
+  CHECK(never[0]);
+  CHECK(!never[1]);
+  // 0000N with a post-base name (Base 0), not then N.
+  got = marked("0280 000161 080161", 8);
+  REQUIRE(got.has_value());
+  REQUIRE(got->count == 2u);
+  CHECK_EQ(d.line(1), std::string(":authority: a"));
+  CHECK(!never[0]);
+  CHECK(never[1]);
+  // Room for one: the second line is decoded, its bit not written.
+  got = marked("0000 51022f78 51022f78", 1);
+  REQUIRE(got.has_value());
+  CHECK_EQ(got->count, 2u);
+  CHECK(!never[0]);
+  CHECK(never[1]);
+  // None asked for: the default decodes as before.
+  got = d.section("0000 71022f78");
+  REQUIRE(got.has_value());
+  CHECK_EQ(d.line(0), std::string(":path: /x"));
+}
+
 TEST_CASE("qpack table: an entry inserted lowercased holds its name in lowercase") {
   std::vector<char> bytes(128);
   std::vector<qp::dynamic_table::slot> slots(4);
@@ -353,6 +404,57 @@ TEST_CASE("qpack encoder: an entry an unacknowledged section references is never
   CHECK(!e.take_stream().empty());
   CHECK_EQ(e.table.first(), 1u); // "a" evicted now
   (void)e.end();
+}
+
+// RFC 9204 2.1.1: an acknowledged insertion does not free an entry that a section still
+// unacknowledged references; the Known Received Count alone would allow the eviction.
+TEST_CASE("qpack encoder: an acknowledged entry an unacknowledged section references is never "
+          "evicted") {
+  encoding e(100, 4);
+  std::byte cap[16];
+  e.enc.configure(cap, 100, 100);
+  e.enc.set_max_insert(100);
+  const std::string value(27, 'v'); // 1 + 27 + 32 = 60: two do not fit in 100
+  e.enc.begin_section(0);
+  e.add("a", value);
+  (void)e.end();
+  CHECK(!e.take_stream().empty());
+  REQUIRE(e.enc.on_decoder_stream(unhex("01")).has_value()); // the insertion acknowledged
+  REQUIRE(e.enc.known_received_count() == 1u);
+  REQUIRE(e.enc.unacknowledged() == 1u); // section 0 is not
+  e.enc.begin_section(4);
+  e.add("b", value); // would evict "a", which section 0 pins
+  CHECK(e.take_stream().empty());
+  CHECK_EQ(e.table.count(), 1u);
+  CHECK_EQ(e.table.first(), 0u);
+  (void)e.end();
+  REQUIRE(e.enc.on_decoder_stream(unhex("80")).has_value()); // section 0 acknowledged
+  e.enc.begin_section(8);
+  e.add("b", value);
+  CHECK(!e.take_stream().empty());
+  CHECK_EQ(e.table.first(), 1u); // "a" evicted now
+  (void)e.end();
+}
+
+// RFC 9204 2.1.1: an entry is evictable only once its insertion is acknowledged, whether a
+// section references it or not.
+TEST_CASE("qpack encoder: an entry whose insertion is not acknowledged is never evicted") {
+  encoding e(100, 4);
+  std::byte cap[16];
+  e.enc.configure(cap, 100, 0); // no blocked stream: inserts are never referenced at once
+  e.enc.set_max_insert(100);
+  const std::string value(27, 'v'); // 1 + 27 + 32 = 60: two do not fit in 100
+  e.enc.begin_section(0);
+  e.add("a", value);
+  (void)e.end();
+  CHECK(!e.take_stream().empty()); // inserted, not referenced, not acknowledged
+  REQUIRE(e.table.count() == 1u);
+  REQUIRE(e.enc.known_received_count() == 0u);
+  e.enc.begin_section(4);
+  e.add("b", value); // would evict "a", whose insertion the decoder has not acknowledged
+  (void)e.end();
+  CHECK_EQ(e.table.first(), 0u);
+  CHECK(e.table.first() <= e.enc.known_received_count());
 }
 
 TEST_CASE("qpack encoder: with its section records full it writes static references only") {

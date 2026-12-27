@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import preset_reach  # noqa: E402  the same over every preset, without a build tree
 from mutate import includes  # noqa: E402
 
 EDGE = re.compile(r'^build (.*?)(?<!\$): (\S+)(.*)$')
@@ -339,9 +340,41 @@ def users_tests(check, preset, dirs):
     return judged[0]
 
 
+def every_preset(args, check):
+    """`check.py affected-tests HEADER -p all [--names]`: a line for each preset that has a test
+    built from it, with the tests that no preset before it has."""
+    files = subprocess.run(['git', 'ls-files', '-co', '--exclude-standard', '-z'],
+                           cwd=check.ROOT, capture_output=True, text=True, check=True).stdout
+    tracked = set(files.split('\0')) - {''}
+    try:
+        headers = [header_of(check.ROOT, tracked, n) for n in words(args.header)]
+    except ValueError as e:
+        print('[FAIL] %s' % e, file=sys.stderr)
+        return check.DID_NOT_RUN
+    presets = check.preset_names()
+    found, unknown = preset_reach.of(headers, presets, check.ROOT, tracked)
+    seen, having = set(), [p for p in presets if found.get(p)]
+    print('affected-tests: %d of %d presets have a test built from %s%s' % (
+        len(having), len(presets), some(headers, 3), ':' if having else ''))
+    for preset in having:
+        new = [t for t in found[preset] if t not in seen]
+        seen.update(new)
+        shown = new if args.names else new[:12]
+        print('  %s: %d%s%s%s' % (
+            preset, len(found[preset]),
+            ', %d of them on no preset above' % len(new) if len(new) != len(found[preset]) else '',
+            ': ' + ','.join(shown) if new else '',
+            ' and %d more (--names)' % (len(new) - len(shown)) if new[len(shown):] else ''))
+    tell(['which tests %s has is not known: %s' % one for one in unknown.items()])
+    return check.DID_NOT_RUN if unknown else 0
+
+
 def cmd_affected_tests(args, check):
     """`check.py affected-tests HEADER[,HEADER] [-p PRESET[,PRESET]] [--names]`: the ctest
-    tests that are built from one of the headers, or compile it when they run."""
+    tests that are built from one of the headers, or compile it when they run. `-p all`: those of
+    every preset, read from the sources and the CMake files."""
+    if args.preset == 'all':
+        return every_preset(args, check)
     status = 0
     for preset in words(args.preset):
         found = opened(check, preset, words(args.header))

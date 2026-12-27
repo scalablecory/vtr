@@ -16,7 +16,7 @@ vtr_example(NAME telemetry_names SOURCES examples/telemetry_names.cpp DEPS telem
 vtr_example(NAME telemetry_cinema_test SOURCES examples/telemetry_cinema_test.cpp
   DEPS telemetry OUTPUT examples/telemetry_cinema_test.out)
 vtr_test(NAME telemetry_test SOURCES tests/telemetry_test.cpp DEPS telemetry)
-if(TARGET telemetry_test AND NOT VTR_FREESTANDING)
+if(TARGET telemetry_test AND VTR_COMPILE_TESTS)
   # What does not compile, or warns: tests/telemetry_refused.cpp. The texts are GCC's and
   # Clang's words for a number that is not constant, a deleted function (twice), the
   # header's own text and a dropped answer.

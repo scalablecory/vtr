@@ -718,6 +718,7 @@ enum message_rule {
   rule_ttl_refresh,
   rule_off_subnet,
   rule_truncated_merge,
+  rule_truncated_relinked,
   rule_truncated_qu
 };
 task<void> message_rules(net3& t, message_rule rule, bool* ok) {
@@ -754,7 +755,7 @@ task<void> message_rules(net3& t, message_rule rule, bool* ok) {
     co_await send_raw(*q, g, dns::flag_qr | dns::flag_aa, 0, "vtr.local", addr(2), 30);
     co_await t.n.ex.sleep_for(milliseconds(50));
     *ok = st.refreshed == base.refreshed + 1 &&
-          st.answered_multicast == base.answered_multicast + 1; // is announced again
+          st.announcements == base.announcements + 1; // is announced again
     break;
   case rule_off_subnet: { // a unicast query from off the subnet is ignored
     t.n.hosts[2]->net.configure({io::ipv4_address::from_octets(192, 168, 5, 5), 24, addr(2)});
@@ -771,6 +772,17 @@ task<void> message_rules(net3& t, message_rule rule, bool* ok) {
     co_await t.n.ex.sleep_for(milliseconds(700));
     *ok = st.deferred == base.deferred + 2 && st.answered_multicast == base.answered_multicast + 1;
     break;
+  case rule_truncated_relinked: { // the link was away in the wait: the name is not told as ours
+    co_await send_raw(*q, g, 0x0200, 1, "vtr.local");
+    co_await t.n.ex.sleep_for(milliseconds(100));
+    a.r->link_changed(true);
+    co_await t.n.ex.sleep_for(milliseconds(500));
+    const bool asks = a.r->current() == mdns::state::probing && st.deferred == base.deferred + 1;
+    co_await t.n.ex.sleep_for(seconds(4));
+    *ok = asks && a.r->current() == mdns::state::serving &&
+          st.answered_multicast == base.answered_multicast;
+    break;
+  }
   case rule_truncated_qu: { // a truncated QU question: unicast, after the same wait
     co_await send_raw(*q, g, 0x0200, 1, "vtr.local", {}, 120, dns::class_in | 0x8000);
     co_await t.n.ex.sleep_for(milliseconds(300));
@@ -851,6 +863,9 @@ TEST_CASE("mdns: a unicast query from off the subnet is ignored (RFC 6762 11)") 
 }
 TEST_CASE("mdns: two truncated queries in one wait get one answer (RFC 6762 7.2)") {
   CHECK(message_rule_holds(rule_truncated_merge));
+}
+TEST_CASE("mdns: a planned answer is dropped when the name is asked for again (RFC 6762 8)") {
+  CHECK(message_rule_holds(rule_truncated_relinked));
 }
 TEST_CASE("mdns: a truncated QU question is answered by unicast after the wait (RFC 6762 7.2)") {
   CHECK(message_rule_holds(rule_truncated_qu));

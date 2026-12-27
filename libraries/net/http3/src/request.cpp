@@ -177,6 +177,31 @@ bool server_connection::headers_payload(stream_record& s, std::span<const std::b
 // request's head, or its trailers (keep_trailers).
 bool server_connection::decode_section(stream_record& s) noexcept {
   const std::span<const std::byte> section = s.section.bytes();
+  // Blocked (RFC 9204 2.1.2) while the decoder's table lacks the section's inserts: known
+  // from the prefix, before any scratch is taken, and retried only once they arrived.
+  const auto required = decoder_.required_insert_count(section);
+  if (!required) {
+    fail(error_code::qpack_decompression_failed);
+    return false;
+  }
+  if (*required > decoder_.insert_count()) {
+    if (!s.blocked) {
+      if (blocked_ >= cfg_.qpack_blocked_streams) {
+        fail(error_code::qpack_decompression_failed); // RFC 9204 2.1.2
+        return false;
+      }
+      s.blocked = true;
+      s.section_unread = true;
+      ++blocked_;
+      ++stats_.blocked;
+    }
+    s.required_inserts = *required;
+    return true;
+  }
+  if (s.blocked) {
+    s.blocked = false;
+    --blocked_;
+  }
   // A line takes at least one octet and its decoded size at least 32; a literal grows at
   // most 8/5 when Huffman decoded (5-bit codes are the shortest).
   const auto lines = static_cast<std::size_t>(
@@ -194,23 +219,7 @@ bool server_connection::decode_section(stream_record& s) noexcept {
     fail(error_code::qpack_decompression_failed);
     return false;
   }
-  if (decoded->blocked) {
-    if (!s.blocked) {
-      if (blocked_ >= cfg_.qpack_blocked_streams) {
-        fail(error_code::qpack_decompression_failed); // RFC 9204 2.1.2
-        return false;
-      }
-      s.blocked = true;
-      s.section_unread = true;
-      ++blocked_;
-      ++stats_.blocked;
-    }
-    return true;
-  }
-  if (s.blocked) {
-    s.blocked = false;
-    --blocked_;
-  }
+  VTR_ASSERT(!decoded->blocked); // its inserts are in the table (above)
   if (decoded->required_insert_count != 0) {
     std::byte out[qpack::decoder::max_instruction_size];
     write_decoder_stream(
@@ -257,11 +266,12 @@ bool server_connection::decode_section(stream_record& s) noexcept {
 void server_connection::retry_blocked() noexcept {
   for (stream_record* s = streams_; s != nullptr && !closed_;) {
     stream_record* next = s->next;
-    if (s->blocked && s->kind == stream_record::role::request) {
+    if (s->blocked && s->kind == stream_record::role::request &&
+        decoder_.insert_count() >= s->required_inserts) {
+      // Its inserts are in: decoded now. False: the connection failed (the loop ends) or
+      // the record went (a stream error, an answer here); the other records are retried.
       const quic::stream_id id = s->id;
-      if (!decode_section(*s))
-        return; // the connection failed, or a stream error removed it
-      if (!s->blocked && find(id) == s)
+      if (decode_section(*s) && find(id) == s)
         read_request(*s);
     }
     s = next;
@@ -327,7 +337,7 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
       s.has_content_length = true;
       s.content_length = v;
     } else if (x.name == "host") {
-      if (has_host && host != x.value)
+      if (has_host && !detail::same_authority(host, x.value, scheme))
         return head_result::malformed;
       has_host = true;
       host = x.value;
@@ -339,8 +349,9 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
     }
     fields[count++] = {x.name, x.value};
   }
-  if (has_authority && has_host && host != authority)
-    return head_result::malformed; // 8.3.1 of RFC 9113, as 4.3.1 here: they must agree
+  // 8.3.1 of RFC 9113, as 4.3.1 here: they name one entity, after RFC 3986 6.2.
+  if (has_authority && has_host && !detail::same_authority(host, authority, scheme))
+    return head_result::malformed;
   // 4.3.1: a scheme whose authority is mandatory (http, https) names it by :authority or
   // Host, and whichever is present is not empty.
   if (web && ((!has_authority && !has_host) || (has_authority && authority.empty()) ||

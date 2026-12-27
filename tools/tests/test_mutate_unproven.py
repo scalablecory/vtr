@@ -64,8 +64,8 @@ class Branch(unittest.TestCase):
         self.assertEqual(self.lines(), [
             "[note] 3 of the branch's 3 mutation entries have no verdict that proves them:",
             '    a_mutations.json: 1-2: never ran', '    b_mutations.json: 0: never ran',
-            '    tools/mutate.py --spec a_mutations.json,b_mutations.json --only branch '
-            '--skip-proven'])
+            '    tools/mutate.py --spec a_mutations.json --only 1-2',
+            '    tools/mutate.py --spec b_mutations.json --only 0'])
 
     def test_one_that_was_killed_is_not_named_also_after_the_code_moved_on(self):
         self.specs(a=[entry('old'), entry('one', to='beta'), entry('two', to='gamma')])

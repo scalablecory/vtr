@@ -2,6 +2,7 @@
 needs, those that a gate passed already, and the run of the rest."""
 from concurrent.futures import ThreadPoolExecutor
 import fcntl
+import functools
 import os
 import re
 import shlex
@@ -18,12 +19,14 @@ import merge_cost
 from merge_state import (GOOD, MAIN, REFUSED, base_of, changed, code_of, content, load, out, save,
                          say, state_path)
 from mutate import proven
-import own_tests  # which tests are a component's
+import named_files  # which components name a file of another
+import own_tests # which tests are a component's
 import registry
 from tidy_profiles import absent_here
 
 # The presets a merge is tested on, started in this order; linux-gcc is the outer tier's.
 PRESETS = 'windows-clang,linux-clang,linux-asan,linux-aarch64'
+PAGES = 'wasm'  # where the pages' tests are, which run in a browser here
 # How many tests of other components a name may be in before it says too little.
 MANY = 40
 
@@ -46,12 +49,12 @@ def tests_of(preset, dirs, name, directory, notes, known):
     return options, own | hits
 
 
-def plan_tests(root, components, words, presets, every=False):
+def plan_tests(root, components, words, presets, every=False, read=None):
     """([(preset, word, the options of `check.py test`, its tests)], lines to say).
     `components`: {name: directory}. `every`: an application too on each of the presets, with
-    all its tests."""
+    all its tests. `read`: cmake_tests.test_dirs, or it with what it read kept."""
     commands, notes = [], []
-    dirs = {p: cmake_tests.test_dirs(p, root) for p in presets}
+    dirs = {p: (read or cmake_tests.test_dirs)(p, root) for p in presets}
     left_out = merge_cost.labelled(root)
     # A header set has no test: those of the component that covers it are its.
     covered = {n: registry.header_set(n) for n in components}
@@ -93,6 +96,30 @@ def plan_tests(root, components, words, presets, every=False):
         notes.append('[note] nothing runs on %s: no test of %s is there' % (
             ', '.join(empty), ', '.join([*components, *words])))
     return commands, list(dict.fromkeys(notes))
+
+
+def plan_pages(root, components, readers, presets, read=None):
+    """What plan_tests leaves out of the usual run: (commands as its own, lines to say). The tests
+    of `components` that only PAGES has, a page's in a browser; and those of `readers`
+    (named_files.readers' answer), on the first of `presets` that has some and on PAGES."""
+    dirs = {p: (read or cmake_tests.test_dirs)(p, root) for p in [*presets, PAGES]}
+    left_out, known, commands, notes = merge_cost.labelled(root), own_tests.components(root), [], []
+    first = sorted(presets, key=lambda p: p != merge_cost.HOME)
+    for name, directory in {**components, **{n: known[n] for n in readers}}.items():
+        own = {p: own_tests.of(dirs[p], name, directory, known) for p in dirs}
+        runs = {PAGES: own[PAGES] - set().union(*(own[p] for p in presets))}
+        if name not in components:
+            home = next((p for p in first if own[p]), PAGES)
+            runs[home] = own[home]
+            notes.append('[note] %s, changed: %s' % (
+                named_files.said(name, readers[name]), 'its own tests run too'
+                if any(runs.values()) else 'none of its tests is on these presets'))
+        for preset, tests in runs.items():
+            kept = tests - left_out(preset) if tests else tests
+            if kept:
+                commands.append((preset, name.replace('-', '_'), [
+                    '--component-set', name, '--without', ','.join(merge_cost.WITHOUT)], kept))
+    return commands, notes
 
 
 def components_of(root):
@@ -239,17 +266,25 @@ def tests(root, args):
         print('[note] %s: its headers are not on this machine, so it is left out' % p)
     presets = [p for p in presets if not absent_here(p)]
     words = [w for w in (args.words or '').split(',') if w]
-    components = {}
+    components, readers = {}, {}
     if not words:
-        found = [gate.component_of(f, root)
-                 for f in code_of(changed(root, base_of(root)))]
+        files = changed(root, base_of(root))
+        found = [gate.component_of(f, root) for f in code_of(files)]
         components = dict(sorted({f for f in found if f}))
-        if not components:
+        if not args.preset:
+            readers = named_files.readers(root, files, own_tests.components(root))
+            readers = {n: named for n, named in readers.items() if n not in components}
+        if not components and not readers:
             print('tests: no code of a component differs from %s' % MAIN)
             return 0
         print('%d components differ from %s: %s' % (len(components), MAIN,
-                                                    ', '.join(components)))
-    commands, notes = plan_tests(root, components, words, presets, every=bool(args.preset))
+                                                    ', '.join(components) or 'none'))
+    read = functools.cache(cmake_tests.test_dirs)
+    commands, notes = plan_tests(root, components, words, presets, bool(args.preset), read) \
+        if components or words else ([], [])
+    if not args.preset and not words:
+        more, lines = plan_pages(root, components, readers, presets, read)
+        commands, notes = commands + more, notes + lines
     for line in notes:
         print(line)
     code = content(root, code=True)
@@ -263,10 +298,9 @@ def tests(root, args):
             print('%s  # %d' % (shlex.join(command_line(preset, options)), len(chosen)))
         return 0
     ran = {c[0] for c in commands} | {c[0] for c, _ in gated}
-    # Of the usual presets some have no test of a component; one asked for by name should.
-    empty = [p for p in presets if p not in ran] if args.preset or not ran else []
+    # A preset without a test, beside one that has some, is said above and no failure.
     if not ran:
-        print('[FAIL] nothing ran on %s: that is no pass' % (', '.join(empty) or 'any preset'))
+        print('[FAIL] nothing ran on %s: that is no pass' % (', '.join(presets) or 'any preset'))
         return REFUSED
     locks, taken = hold(root, dict.fromkeys(c[0] for c in commands))
     if taken:
@@ -277,10 +311,8 @@ def tests(root, args):
     try:
         for line in merge_cost.estimate(root, commands, args.jobs):
             print(line, flush=True)
-        status = run_tests(root, code, commands, gated, presets, args.jobs)
-        if empty:
-            print('[FAIL] nothing ran on %s: that is no pass' % ', '.join(empty))
-        return status or (REFUSED if empty else 0)
+        return run_tests(root, code, commands, gated, list(dict.fromkeys(
+            c[0] for c in commands)), args.jobs)
     finally:
         for f in locks:
             f.close()

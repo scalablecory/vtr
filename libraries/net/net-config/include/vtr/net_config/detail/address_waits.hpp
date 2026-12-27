@@ -6,7 +6,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/within.hpp>
-#include <vtr/net_config/detail/run_waits.hpp>
+#include <vtr/neighbors/run_waits.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::net::detail {

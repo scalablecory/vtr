@@ -25,7 +25,7 @@ server_connection::server_connection(quic::connection& quic, alloc::arena_memory
 
 server_connection::~server_connection() {
   while (streams_ != nullptr)
-    remove(streams_);
+    free_record(streams_);
   if (tables_ != nullptr)
     memory_->give(memory_->ctx, tables_, tables_size_, alignof(std::max_align_t));
 }
@@ -125,6 +125,28 @@ server_connection::stream_record* server_connection::add(quic::stream_id id) noe
 }
 
 void server_connection::remove(stream_record* s) noexcept {
+  abandon_reading(*s);
+  free_record(s);
+}
+
+void server_connection::abandon_reading(stream_record& s) noexcept {
+  if (s.kind != stream_record::role::request || s.reading_abandoned)
+    return;
+  s.reading_abandoned = true;
+  if (s.blocked) {
+    s.blocked = false;
+    --blocked_;
+  }
+  s.section.release();
+  const bool undecoded = s.section_unread || !s.fin_read || !s.held.empty();
+  s.section_unread = false;
+  if (undecoded && cfg_.qpack_max_table_capacity != 0 && !closed_) {
+    std::byte out[qpack::decoder::max_instruction_size];
+    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
+  }
+}
+
+void server_connection::free_record(stream_record* s) noexcept {
   for (stream_record** p = &streams_; *p != nullptr; p = &(*p)->next)
     if (*p == s) {
       *p = s->next;
@@ -220,8 +242,13 @@ void server_connection::on_quic_event(const quic::event& happened) noexcept {
       else if (s->at == stream_record::phase::offered || s->at == stream_record::phase::answered ||
                s->pulled)
         remove(s); // offered (a pulled one at its head) and not yet taken: gone with it
-      else
-        s->at = stream_record::phase::answered; // the response can no longer go
+      else {
+        // The response can no longer go: nor is the request offered, a section waiting on
+        // the encoder stream dropped with its references (abandon_reading); the rest of the
+        // input is read to its end and dropped, and the record goes with it (maybe_retire).
+        abandon_reading(*s);
+        s->at = stream_record::phase::answered;
+      }
     }
     break;
   case quic::event_kind::closed:
@@ -273,6 +300,7 @@ void server_connection::drop_claimed(stream_record& s) noexcept {
   const bool sent = s.at == stream_record::phase::answered && s.out.empty() && s.out_fin;
   if (!sent)
     (void)quic_->reset_stream(s.id, code(error_code::request_cancelled));
+  abandon_reading(s); // kept for the caller, its input no longer read
   s.out.release();
   s.out_fin = false;
   s.gone = true;
@@ -538,12 +566,8 @@ void server_connection::on_peer_reset(quic::stream_id id) noexcept {
   if (s->kind == stream_record::role::control || s->kind == stream_record::role::encoder ||
       s->kind == stream_record::role::decoder)
     return critical_closed();
-  // RFC 9204 4.4.2: a section the decoder will never acknowledge is cancelled.
-  if (s->kind == stream_record::role::request && s->section_unread &&
-      cfg_.qpack_max_table_capacity != 0) {
-    std::byte out[qpack::decoder::max_instruction_size];
-    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, id)});
-  }
+  // RFC 9204 2.2.2.2: a reset before the stream's end or its sections' decoding is cancelled
+  // (abandon_reading, from drop_claimed or remove).
   if (s->claimed) {
     drop_claimed(*s);
     return;
