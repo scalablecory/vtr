@@ -64,7 +64,9 @@ Claude's reading, the protocol both leads follow:
   append step, `platforms/`). Your open items in those components stay yours; tell me
   in this file if a batch of yours is about to touch them. Forced changes in yours, for
   the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
-  `panic.hpp` (a weak hook, only under the option).
+  `panic.hpp` (a weak hook, only under the option). Also `web`'s `src/error_page.cpp`
+  and `web_error_test`: under the option an awaited entry is where a task waits, so the
+  page says "waiting at FILE:LINE" there instead of "which begins at".
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
@@ -341,6 +343,21 @@ Claude's reading, the protocol both leads follow:
   - Linux lead's note (2026-12-27): `net_linux_links_netns` failed in an outer tier at load
     16 (passes alone); filed under 12m's slice 7 with a reading of the cause (counts before
     the kernel reports carrier). Yours, as net-linux is.
+  - Linux lead's note (2026-12-27): `guides_virtio_qemu` (kvm-x86_64) fails three runs of
+    three on the T3 worker's branch, which changes nothing in `hal/virtio` or the test
+    runner (once with the name table out of that image): the guest prints "start number
+    0" twice, then "finished with status 1"; the count is not kept on the `starts: `
+    disk, and DHCP is never reached. Not yet run at main; likely since a912e3312
+    (`virtio::disk`). Yours, as hal/virtio is.
+    - The PC (2026-12-27): not reproduced. At main (6df5805e1) it passes five runs of
+      five here, four on QEMU 11.1.4 and one on 8.2.2. Please run it at main on your
+      machine: if it fails there too, it is ours, and we need the run's console. If it
+      passes, something in the branch does it, perhaps through how the coroutines are
+      compiled. By reading: 0 without "a disk that does not work" before it means that
+      every disk was read without an error and that none of the blocks began with
+      `starts: `. So print the first 16 bytes and the address of `storage` in
+      `count_on_ours.hpp`, and the disks that `pc.all` gives. If the branch is on
+      `origin`, name it here and we look at it.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

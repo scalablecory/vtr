@@ -173,16 +173,17 @@ There is no window with knobs. A window is a later item.
   after silence, and without the third knob.
 - Mutations: `mutations.json`.
 
-What the effect takes of the thread that plays, for 10 ms of stereo (2026-12-26, AMD Ryzen
-9 5950X, windows-clang, under the measurement lock at a load of 0.7, not pinned, the
-middle of three runs of `contour_effect_bench`):
+What the effect takes of the thread that plays, for 10 ms of stereo (2026-12-27, AMD Ryzen
+9 5950X, windows-clang, under the measurement lock at a load of 0.97 to 1.67, not pinned,
+the middle of three runs of `contour_effect_bench`):
 
 | µs | 48 kHz | 192 kHz |
 |---|---|---|
-| still | 10.6 | 43.2 |
-| movement at 1 | 27.6 | 80.9 |
-| movement at 1, a beat and 20 s of silence | 27.7 | 81.8 |
-| the same effect without a third knob | 9.3 | 38.1 |
+| still | 9.8 | 40.1 |
+| still, at a loud level that has come to rest | 9.9 | 40.1 |
+| movement at 1 | 25.9 | 71.4 |
+| movement at 1, a beat and 20 s of silence | 25.8 | 73.2 |
+| the gain and the enhancer alone | 8.5 | 34.7 |
 
 That is under a hundredth of the 10 ms.
 
