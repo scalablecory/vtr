@@ -416,7 +416,7 @@ TEST_CASE("web server sign in: a browser gets a page, and a program a text") {
     CHECK(has(asked(program, given::wrong), "|That is not the password.\n"));
   }
   // The page says so when it leads elsewhere, and not again with its answer to a form.
-  const std::string_view away = "After it comes the first page, and not the address that you";
+  const std::string_view away = "It leads to the first page here, and not to the address that you";
   CHECK(!has(first, away));
   CHECK(has(asked(browser, given::nothing, given::nothing, "/"), away));
   const request sent(browser, form_line);

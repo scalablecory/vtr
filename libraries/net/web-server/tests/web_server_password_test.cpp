@@ -291,12 +291,12 @@ TEST_CASE("web server password: signing in leads to the longest address, or to t
       web::password{});
   REQUIRE(at.got.size() == 4u);
   CHECK(has(at.got[0], "name=to value='" + longest + "'>"));
-  CHECK(!has(at.got[0], "After it comes the first page"));
+  CHECK(!has(at.got[0], "It leads to the first page here"));
   CHECK(at.got[1].starts_with("HTTP/1.1 303 "));
   CHECK_EQ(field_of(at.got[1], "Location"), longest);
   CHECK(cookie_of(at.got[1]).starts_with("vtr-8080="));
   CHECK(has(at.got[2], "name=to value='/'>"));
-  CHECK(has(at.got[2], "After it comes the first page"));
+  CHECK(has(at.got[2], "It leads to the first page here"));
   CHECK(at.got[3].starts_with("HTTP/1.1 303 "));
   CHECK_EQ(field_of(at.got[3], "Location"), "/");
   CHECK(cookie_of(at.got[3]).starts_with("vtr-8080="));

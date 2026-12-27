@@ -134,7 +134,7 @@ constexpr std::string_view page_says_wrong =
     "<p class=wrong role=alert>That is not the password. Capitals or small letters are the same, "
     "and the hyphens may be left out.</p>";
 constexpr std::string_view page_leads_away =
-    "<p>After it comes the first page, and not the address that you opened.</p>";
+    "<p>It leads to the first page here, and not to the address that you opened.</p>";
 // Its action is sign_in::form_target.
 constexpr std::string_view page_form =
     "<form method=post action='/?vtr-password-form-8d2f41c6'><input type=hidden name=to value='";

@@ -374,7 +374,7 @@ enough for you, say `web::password_over_http` in place of `web::password`.
 **On Windows** the firewall asks at the first start whether others may reach the program.
 "Allow" is the right answer. After "Cancel" the server runs, this computer opens it, and
 nobody else does; Windows does not ask again. To undo that, open "Allow an app through
-Windows Firewall" in the settings, and tick the program.
+Windows Firewall" in the settings, press "Change settings", and tick the program.
 
 ## Go on with your own work meanwhile
 

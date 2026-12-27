@@ -429,6 +429,15 @@ of plain functions and for one with a coroutine and a stream:
     while the program and the computer's own browser notice nothing.
   - Not tried: a phone, another browser, and whether another machine gets in, of which
     only the firewall's rules were read.
+- **The same machine and Edge with `porch_lamp_home` itself** (2026-12-26). Two tabs asked
+  for the password, one at an address of 150 characters and one at 151, whose page said
+  that it leads to the first page. After the sign-in in one tab the page in the other,
+  sent all the same, went on too, and "Back" showed the lamp and not the form. With
+  another password after a restart the page asked anew, the old one was told to be wrong,
+  and one sign-in was good for both tabs. Edge offered to save the password, but did not
+  fill it in again: the field stayed empty, also after a click into it. After "Cancel" in
+  the firewall's window, a tick at "Allow an app through Windows Firewall" turned both
+  rules from block to allow.
 - The RFC sentences were read in the texts of rfc-editor.org. That a browser opens some
   six connections is general knowledge, not a measurement.
 - [code-server](https://coder.com/docs/code-server/FAQ),
