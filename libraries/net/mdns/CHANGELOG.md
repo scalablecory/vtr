@@ -16,8 +16,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   answer with a TTL of 0, which tells all others that it has gone. Only one announced for
   a single second could be.
 - Added: `name_hash` and `same_name` (`hash_tree.hpp`), `take_block` and `give_block`, and
-  a sum of `browse_stats`, for a driver of several tables. Usage guide unchanged: it is
-  the responder's.
+  a sum of `browse_stats`, for a driver of several tables.
+  Usage guide unchanged: it is the responder's.
 - Changed: `browse_config::most` is no bound unless a program sets one (it was 32): the
   table grows while there is memory. `write_question` needs room for 600 bytes, not 512.
 - Added: `browse_table` follows IPv6 addresses (`browse_config::ipv6`) and what services
