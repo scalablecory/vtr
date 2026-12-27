@@ -12,7 +12,7 @@ openings so far: 4
 -- a program lies on the first copy of the table
 $ partition_door card.img
 not repaired: something else lies where the damaged copy of the partition table was, perhaps a boot loader: nothing was written. The other copy is sound, and read_table() finds the partitions
-the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
+the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them
 $ partition_door card.img --read
 openings so far: 4
 -- a card with photos

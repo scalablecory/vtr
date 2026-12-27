@@ -22,28 +22,38 @@
 //      is written again. A disk that was in use and whose first sector has gone bad has more on it
 //      than that, at the places that are looked at.
 //   5. The same, or a block 0 as in 3, and the table's second copy is sound and is just the wanted
-//      table: the steps A to C below were cut off, or the first sector of a finished table has gone
+//      table: the last steps below were cut off, or the first sector of a finished table has gone
 //      bad. **Then no partition is written to**, only the first copy, as repair() does it, and
-//      block 0. A disk that once had this table, was given one of the old kind since, and has now
-//      a first sector that cannot be read would be given the first one back.
+//      block 0. When block 0 cannot be read, neither can block 1, or it has the first copy's
+//      header: each step after which block 0 can be torn leaves it so. A card that once had this
+//      table and was given a table or a volume of the old kind since still has the second copy. It
+//      is refused as long as one of the two blocks can be read; when both have gone bad, it would
+//      be given the first table back.
+//
+// What rests on a block that cannot be read is judged a second time, from the beginning, before
+// anything is written: a loose contact fails once and not again.
 //
 // **The order**, each step safe before the next one begins:
 //
 //   begin_format()   the mark in block 0, which ends the old table or volume; the old marks go.
-//                    Not when block 0 is just that already: a cut there could make it unreadable
-//   the partitions   zeros over the first MiB of each, where an old volume could begin; then what
-//                    `prepare` writes into it
+//                    Not when block 0 has the mark: a cut there could make it unreadable, and it is
+//                    all that says that the rest of the disk may go
+//   the partitions   zeros over the first copy's place, from the second sector of the disk on, and
+//                    over the first MiB of each partition, where an old volume could begin; then
+//                    what `prepare` writes into it
 //   the second copy  with the mark still in block 0, so nobody looks at it
 //   the first copy   likewise. It may share a sector with block 0
+//   block 0          the mark and nothing else, when a volume's head was beside it
 //   block 0, A       the entry of a GPT and no 55AAh. The mark's first part stays
 //   block 0, B       the 55AAh: from here on it is the table
 //   block 0, C       the mark's first part goes
 //
 // A cut within A leaves 2 or 3, within B leaves 3 or the table, within C the table; then the next
-// call does C again. Where a torn sector cannot be read, a cut in begin_format() leaves 4, one in
-// the first copy or later 5, and one between them 2: behind the mark an unreadable block is taken
-// for one with nothing to lose. So 5 may say that the partitions are prepared: the second copy is
-// written after them.
+// call does C again. Where a torn sector cannot be read, a cut in begin_format() leaves 4 on a disk
+// that was blank, one in the first copy or later 5, and one between them 2: behind the mark an
+// unreadable block is taken for one with nothing to lose. So 5 may say that the partitions are
+// prepared: the second copy is written after them. After erase_whole_disk() of a disk with more on
+// it, a cut in begin_format() can leave none of the lines: then the person has to say it again.
 #pragma once
 
 #include <algorithm>
@@ -245,19 +255,49 @@ enum class finding : std::uint8_t {
   all_but_start // write the first copy from the second one, and block 0: line 5
 };
 
-// Whether the table's second copy is there, whole. When it is, it has to be the wanted one.
+// The blocks of the disk's first sector, which a drive may lose together.
+constexpr std::uint64_t first_sector(const io::block_geometry& shape) noexcept {
+  return std::max<std::uint64_t>(largest_sector / shape.block_size, 1);
+}
+
+// Reads one block into `out`, in two tries, and says whether it could.
+// Throws: what the disk throws when it is not a block that is bad.
+template <io::block_device D>
+[[gnu::noinline]] task<bool> can_read(copied_disk<D>& disk, std::uint64_t at,
+                                      std::span<std::byte> out) {
+  for (int left = 2; left != 0; --left) {
+    const auto got = co_await disk.read_blocks(at, 1, lease::borrow(out));
+    if (got.status)
+      co_return true;
+    if (!disk.failed_at_a_block())
+      disk.raise_failure();
+  }
+  disk.forgive();
+  co_return false;
+}
+
+// Whether the table's second copy is there, whole, and nothing speaks against the first one having
+// been there: `block_0_is_bad` when block 0 cannot be read, and then block 1 has to be bad too, or
+// that copy's header. `block`: memory of one block. The table has to be the wanted one.
 // Throws: `state_conflict` for another table.
 template <io::block_device D>
 [[gnu::noinline]] task<bool> has_second_copy(copied_disk<D>& disk, lease& scratch,
-                                             const table_plan& wanted) {
+                                             std::span<std::byte> block, const table_plan& wanted,
+                                             bool block_0_is_bad) {
   table<most_partitions> found;
-  const std::uint64_t last = disk.geometry().block_count - 1;
-  const auto header = co_await read_gpt(disk, scratch, last, found, true);
+  const std::uint64_t blocks = disk.geometry().block_count;
+  const auto header = co_await read_gpt(disk, scratch, blocks - 1, found, true);
   if (!header || header->alternate_lba != 1)
     co_return false;
   if (const auto other = difference(found, wanted))
     raise<state_conflict>(*other);
-  co_return true;
+  if (!block_0_is_bad)
+    co_return true;
+  const bool readable = co_await can_read(disk, 1, block);
+  if (!readable)
+    co_return true;
+  const auto first = parse_gpt_header(block, 1, blocks);
+  co_return first && first->entries_crc == header->entries_crc;
 }
 
 // The five lines at the top of this file, and the table that is there already. `block`: memory of
@@ -266,19 +306,10 @@ template <io::block_device D>
 [[gnu::noinline]] task<finding> judge(copied_disk<D>& disk, lease& scratch,
                                       std::span<std::byte> block, const table_plan& wanted) {
   const io::block_geometry shape = disk.geometry();
-  const std::uint64_t sector = std::max<std::uint64_t>(largest_sector / shape.block_size, 1);
-  bool readable = false;
-  for (int left = 2; left != 0 && !readable; --left) {
-    const auto first = co_await disk.read_blocks(0, 1, lease::borrow(block));
-    readable = first.status.has_value();
-    if (!readable && !disk.failed_at_a_block())
-      disk.raise_failure();
-  }
-  if (!readable)
-    std::ranges::fill(block, std::byte{0});
-
-  const bool marked = has_format_mark(block);
-  const bool begun = !marked && is_begun_table(block, shape.block_count);
+  disk.take_unreadable_for_blank(0);
+  const bool readable = co_await can_read(disk, 0, block);
+  const bool marked = readable && has_format_mark(block);
+  const bool begun = readable && !marked && is_begun_table(block, shape.block_count);
   if (readable && !marked && !begun) {
     const auto found = co_await read_table<most_partitions>(disk, scratch);
     if (!found)
@@ -294,7 +325,9 @@ template <io::block_device D>
       raise<state_conflict>(disk_error::has_data);
   }
   if (!readable || begun) {
-    const bool there = co_await has_second_copy(disk, scratch, wanted);
+    const bool there = co_await has_second_copy(disk, scratch, block, wanted, !readable);
+    if (!readable)
+      std::ranges::fill(block, std::byte{0});
     if (there)
       co_return finding::all_but_start;
   }
@@ -308,7 +341,7 @@ template <io::block_device D>
     co_return finding::free;
   }
   if (!readable)
-    disk.take_unreadable_for_blank(sector);
+    disk.take_unreadable_for_blank(first_sector(shape));
   const auto data = co_await find_data(disk, scratch, 1);
   if (!data)
     disk.raise_error(data.error());
@@ -330,14 +363,19 @@ template <io::block_device D, class Prepare>
   }
 }
 
-// Writes zeros over the first MiB of each partition.
+// Writes zeros over the first copy's place, but for the disk's first sector, and over the first MiB
+// of each partition.
 template <io::block_device D>
-[[gnu::noinline]] task<void> empty_partitions(D& disk, std::span<std::byte> zeros,
-                                              const table_plan& plan) {
-  const std::uint32_t size = disk.geometry().block_size;
+[[gnu::noinline]] task<void> empty_places(D& disk, std::span<std::byte> zeros,
+                                          const table_plan& plan) {
+  const io::block_geometry shape = disk.geometry();
+  const std::uint32_t size = shape.block_size;
   std::ranges::fill(zeros, std::byte{0});
-  for (std::size_t number = 0; number < plan.parts.size(); ++number) {
-    const block_range place = plan.places[number];
+  for (std::size_t number = 0; number <= plan.parts.size(); ++number) {
+    const block_range place =
+        number == plan.parts.size()
+            ? block_range{first_sector(shape), std::uint64_t{2} + plan.layout.array_blocks}
+            : plan.places[number];
     std::uint64_t left = std::min<std::uint64_t>((place.end - place.first) * size,
                                                  std::max<std::uint64_t>(1u << 20, size));
     for (std::uint64_t at = place.first; left != 0;) {
@@ -383,11 +421,18 @@ template <io::block_device D>
   }
 }
 
-// The steps A, B and C of the order above.
+// The steps for block 0 at the end of the order above. `block` holds it, or zeros.
 template <io::block_device D>
 [[gnu::noinline]] task<void> write_block_0(D& disk, std::span<std::byte> block) {
-  put_begun_table(block, disk.geometry().block_count);
-  for (int step = 0; step < 3; ++step) {
+  // With a head beside the mark, a part of the step A would be nobody's block 0.
+  const bool has_head = has_format_mark(block) && !is_ready_for_table(block);
+  for (int step = has_head ? -1 : 0; step < 3; ++step) {
+    if (step == -1) {
+      std::ranges::fill(block, std::byte{0});
+      put_format_mark(block);
+    }
+    if (step == 0)
+      put_begun_table(block, disk.geometry().block_count);
     if (step == 1) {
       block[510] = std::byte{0x55};
       block[511] = std::byte{0xaa};
@@ -428,8 +473,11 @@ template <io::block_device D, class Prepare>
   const std::span<std::byte> block = small.append(shape.block_size);
 
   finding found = finding::free;
-  if (!may_erase)
+  for (int left = may_erase ? 0 : 2; left != 0; --left) {
     found = co_await judge(disk, large, block, plan);
+    if (!disk.has_forgiven())
+      break;
+  }
   if (found == finding::there) {
     if (!shape.read_only && take_mark_away(block)) {
       co_await block::write(device, 0, block);
@@ -444,14 +492,14 @@ template <io::block_device D, class Prepare>
     for (std::size_t number = 0; number < parts.size(); ++number)
       plan.numbers[number] = draw_guid(chance);
 
-    if (may_erase || !is_ready_for_table(block)) {
+    if (may_erase || !has_format_mark(block)) {
       const auto begun = co_await begin_format(disk, block, format_head{});
       if (!begun)
         disk.raise_error(begun.error());
     }
     large.clear();
     const std::span<std::byte> memory = large.append(large.capacity());
-    co_await empty_partitions(device, memory, plan);
+    co_await empty_places(device, memory, plan);
     if constexpr (!std::same_as<Prepare, leave_empty>)
       co_await prepare_partitions(device, plan, prepare);
     co_await block::flush(device);

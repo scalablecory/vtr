@@ -43,6 +43,11 @@ public:
   // the right to write over it, and knows that a power cut can have left it so.
   void take_unreadable_for_blank(std::uint64_t end) noexcept { blank_before_ = end; }
 
+  // Whether an answer rests on a block that could not be read. A loose contact looks the same, so
+  // whoever writes by it asks again first.
+  [[nodiscard]] bool has_forgiven() const noexcept { return has_forgiven_; }
+  void forgive() noexcept { has_forgiven_ = true; }
+
   // Whether the last failure was a block that the disk could not read, and not a disk that is gone.
   [[nodiscard]] bool failed_at_a_block() const noexcept { return why_ == errc::io_failure; }
 
@@ -74,6 +79,7 @@ private:
           continue;
         }
         std::ranges::fill(part, std::byte{0});
+        forgive();
         good = true;
       }
       at += piece;
@@ -110,6 +116,7 @@ private:
   D* inner_;
   errc why_ = errc::io_failure;
   std::uint64_t blank_before_ = 0; // take_unreadable_for_blank()
+  bool has_forgiven_ = false;      // forgive()
 };
 
 // Whether a request says that the device has no medium, or lost it: then find_medium() may help.
@@ -118,7 +125,7 @@ constexpr bool says_no_medium(errc why) noexcept {
 }
 
 // Lets a device that has no medium yet look for one, also one that knows a card's size and could
-// not start it.
+// not start it. A partition of the medium before then writes to the new one: disk.hpp says so.
 // Throws: `io_failure` with its code when there is none, and what the device throws.
 template <io::block_device D>
 [[gnu::noinline]] task<void> have_medium(D& disk) {

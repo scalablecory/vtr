@@ -43,20 +43,25 @@ person's press of a button, and this call is made at every start.
   a format or of a table that was begun, when no other system has left its mark since. A
   first sector that cannot be read counts as blank when nothing is behind it; and when the
   table's second copy is sound and is the wanted table, the start of the disk is written
-  anew from it, and no partition. All else is refused with nothing written. The list, and
-  who else leaves such a disk, stands beside the code (`detail/make_table.hpp`).
+  anew from it, and no partition. That needs block 1 to be bad too, or to have the first
+  copy's header: an old second copy also lies on a card that was given another table
+  since. What rests on a block that cannot be read is judged twice before the first write,
+  since a loose contact looks the same. All else is refused with nothing written. The
+  list, and who else leaves such a disk, stands beside the code (`detail/make_table.hpp`).
 - **2. A table that is there already is left alone** when it has the names, the sizes, the
   order and the types that were asked for. The numbers of the partitions are not compared,
   nor the size of a last one for which none was asked. Any difference is refused, and the
   text says which. A new version of a program that wants another size does not take the
   settings away.
 - **3. The order of the writes**: the mark of a format in block 0; zeros over the first
-  MiB of each partition; the program's contents (item 7); the second copy; the first one;
-  block 0 with the entry and without 55AAh; the 55AAh; and the mark's rest goes. Each step
-  is flushed before the next. A cut at any byte leaves the old disk, one that the same
-  call knows as its own, or the finished table, also where a torn sector of up to 4096
-  bytes cannot be read. The first copy comes last of the two because it can share such a
-  sector with block 0; and a block 0 that has just the mark is not written again.
+  copy's place, but for the disk's first sector, and over the first MiB of each partition;
+  the program's contents (item 7); the second copy; the first one; block 0 with the entry
+  and without 55AAh; the 55AAh; and the mark's rest goes. Each step is flushed before the
+  next. A cut at any byte leaves the old disk, one that the same call knows as its own, or
+  the finished table, also where a torn sector of up to 4096 bytes cannot be read. The
+  first copy comes last of the two because it can share such a sector with block 0; and a
+  block 0 that has the mark is not written before the copies are there, since the mark is
+  all that says that the rest may go.
 - **4. `repair()` writes a damaged copy from the sound one**, which it never writes to,
   and a block that cannot be read, twice, is damaged. It refuses when both are sound and
   differ, when the place of one lies on the other, and when a block in the damaged one's
@@ -95,16 +100,27 @@ A disk with something on it whose format was cut within its first two writes, on
 that cannot read the torn sector, is refused by `make_table()`: nothing on it says that it
 may go. Who formatted or erased it does so again.
 
+A former card of the device whose blocks 0 and 1 have both gone bad gets the device's
+table back, whatever was written to it since. A block 0 that can be read and is wrong is
+left alone, even when both copies are sound: a person may have wiped it.
+
+Each call may look for a new card. A partition that was opened on the card before then
+writes to the new one, since a `block::slice` has no room for the card's identity, and
+every program would pay for one. The header, the README and the guide say so.
+
 A later version could move or enlarge partitions. This one refuses, and the guide says what
 a program does then.
 
 ## Evidence
 
-`partition_disk_test`, with `partition_repair_test.cpp` and `partition_prepare_test.cpp`
+`partition_disk_test` and `partition_prepare_test`
 (2026-12-27): a cut at each write and flush, with lost, reordered and torn writes, on four
 kinds of new disks and with blocks of 512 and 4096 bytes; a second cut at each write of
 the call that goes on; and each step of block 0 torn at bytes chosen by hand. After each,
 the same call finishes and the partition opens. The same with sectors of one block and of
 eight that cannot be read once they were torn, on one disk for both cuts. A fresh reader
-had shown that the first version threw for ever after 44 of 180 such cuts.
+had shown that the first version threw for ever after 44 of 180 such cuts, and the second
+one after 13 of 1640 on a disk whose format was begun before; that program finds none now
+in 16,360. `partition_disk_fuzz` bends disks byte by byte, and holds each against what the
+call does without the failed reads.
 `sfdisk --verify`, `sgdisk -v` and `blkid -p` accept the table that was made.

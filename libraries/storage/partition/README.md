@@ -46,7 +46,7 @@ For a program that lists disks, writes images, or is a file system:
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
 
-Untrusted input: disk contents (MBR, EBR, GPT), fuzzed by `partition_fuzz`.
+Untrusted input: disk contents (MBR, EBR, GPT), fuzzed by `partition_fuzz` and `partition_disk_fuzz`.
 
 Footprint gate: `partition_footprint`, `m1_footprint_uefi`.
 
@@ -153,9 +153,12 @@ that this library's readers want, and `raise_failure` makes them exceptions agai
 - In `repair`: the sound copy as it was, and the other one damaged or mended.
 
 Many a drive cannot read a sector that was being written when the power went, until it is
-written again. All of this holds there too. When that sector is the first one, `open` and
-`repair` throw what the drive throws; `make_table` with the same partitions writes it
-anew, and the first copy, from the second one, and touches no partition.
+written again. `make_table` and `repair` finish there too, when the drive says
+`io_failure` for that sector; one that never answers (`timed_out`) is not taken for torn,
+and the call throws it. When that sector is the first one, `open` and `repair` throw what
+the drive throws; `make_table` with the same partitions writes it anew, and the first
+copy, from the second one, and touches no partition. A program that wants other sizes than
+the card has gets `other_sizes` and then does not open such a card.
 
 ### What other systems show of a partition for a program's data
 
@@ -183,8 +186,19 @@ is from documents and sources, and **none of it was tried**:
   disk was under way. What a tool has written since behind block 0, and that is in no list
   of `foreign_marks.hpp`, is lost: a start program at 8 KiB, for one.
 - **What was on the disk before can still be read** in a new partition, behind its first
-  MiB. A program does not take the bytes that it finds for its own without a look
-  (`vtr::kept` has that look).
+  MiB, also after `erase_whole_disk`. A log that looks for its own end finds its records
+  from before. Give each record the partition's number (`partition_info::unique`, another
+  one in each new table), or write over the whole partition in `prepare`.
+- **A partition stays open when the card is exchanged.** What `open` gave has no mark of
+  its card. A device refuses each request after an exchange until somebody looks for the
+  new card, and every call of `disk.hpp` does. From then on the old partition writes to
+  the new card. Drop it when a request fails with `not_found`, `closed` or
+  `not_connected`.
+- **An old second copy can come back.** On a card that had this program's table and was
+  given an MBR or a volume since, the second copy may still be there. While block 0 or
+  block 1 can be read, `make_table` refuses such a card. When both have gone bad, the card
+  looks like one of the program's own whose first sector was torn, and gets the old table
+  back.
 - **No table found does not mean an empty disk.** `kind::none` is also the answer for a
   file system without a table, and for a disk with a whole GPT of which only block 0 was
   erased. Never format a disk because of it. `identify` tells these apart, but its
@@ -215,8 +229,9 @@ is from documents and sources, and **none of it was tried**:
 ## Not supported
 
 Changing a table that is there (a partition more, another size); making or repairing an
-MBR on a disk (`build_mbr` writes into memory); bringing back a GPT whose block 0 is gone,
-but for the program's own table, by `make_table`; a `repair` that puts right a copy in
+MBR on a disk (`build_mbr` writes into memory); bringing back a GPT whose block 0 can be
+read and is wrong, since a person may have wiped it (`read_table` does not find the
+partitions then); a `repair` that puts right a copy in
 which more than 8 bytes of a block are wrong (`read_table` finds the partitions); tables
 with over 32 partitions in `open` and `make_table`; BSD disklabels, Apple partition maps,
 hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 and later.
@@ -227,15 +242,17 @@ hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 and lat
   sgdisk and sfdisk as peers (a skip without the tools).
 - `partition_format_test` (31 cases): `find_data`, `look`, whole volumes, foreign marks,
   and the first two writes of a format torn at each byte.
-- `partition_disk_test` (38 cases): what `make_table` and `repair` refuse, with nothing
-  written; a cut at each write, and a second one at each write of the next call, also
-  where a torn sector cannot be read; what `open` finds and says.
+- `partition_disk_test` (33 cases): what `make_table` and `repair` refuse; a cut at each
+  write, and a second one at each write of the next call; what `open` finds and says.
+- `partition_prepare_test` (7 cases): the same cuts where a torn sector cannot be read.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.
 - `partition_fuzz`: random disks; every partition returned lies inside the disk, and
   `identify`, `first_block_says` and `read_table` agree on what is there. A disk that
   `find_data` calls blank is; after `begin_format` its mark is there, and no other one.
+- `partition_disk_fuzz`: `make_table` and `repair` on bent disks refuse without a write or
+  do what they say. `partition_fuzz_check_test` (2 cases) plants the faults that it finds.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

@@ -370,7 +370,8 @@ TEST_CASE("partition: a block that no longer begins a volume is judged as such w
   CHECK(is_whole(begun, contents::fat) == true);
 }
 
-TEST_CASE("partition: a disk that has another size after a look was exchanged, and nothing is known") {
+TEST_CASE(
+    "partition: a disk that has another size after a look was exchanged, and nothing is known") {
   for (const std::uint64_t blocks : {39999u, 80000u})
     for (const std::size_t number : {1u, 2u, 3u}) {
       sparse_disk d{.blocks = 40000};

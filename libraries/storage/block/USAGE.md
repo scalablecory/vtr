@@ -141,7 +141,11 @@ means nothing without a flush between them.
 
 After a cut with flushes the disk has the old system, the new one, or none that starts.
 Then the installer has to run again. If the old one must go on working until the new one
-is there, write the new one to another place, and change last what points to it.
+is there, write the new one to another place, flush, and change last what points to it. A
+value of [kept](../kept/USAGE.md) can be what points: it is the old one or the new one
+after a cut, never a half. One thing is easy to miss: after a cut within its `save`, a
+start can read the new value and the next start the old one. So an installer first saves
+once more what it has read, and only then writes over the other place.
 
 Link `vtr::block`. `at_every_cut` and the disk in memory are for tests on a PC;
 `block::write`, `read` and `flush` run everywhere.
@@ -329,7 +333,10 @@ them for a test of your own:
 
 Many real disks cannot read a sector that a cut tore until it is written again. The last
 argument `{.unreadable_sector = 1}` makes this one do the same: then `look` has to catch
-the `vtr::io_failure`, as your program has to at its next start.
+the `vtr::io_failure`, as your program has to at its next start. Such a sector often has
+4096 bytes, and a disk whose blocks have 512 loses eight of them together, also those that
+your program did not write. `{.unreadable_sector = 8}` tries that. A log that puts a small
+record behind the last one can lose seven old ones: give what you add a sector of its own.
 
 This disk takes any number of requests at once, and never flushes by itself, which would
 hide a flush that you forgot. For a target without `std::vector`, `block::memory_device`

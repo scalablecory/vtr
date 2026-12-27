@@ -158,6 +158,64 @@ TEST_CASE("make_table: a table whose first sector has gone bad is whole again, a
     }
 }
 
+namespace {
+// Small disks whose format was begun: the whole mark is in block 0, and something is left behind.
+std::vector<image> marked_disks() {
+  const std::string_view head = "\xeb\x58\x90MSDOS5.0";
+  image old_volume(small_disk);
+  partition::put_format_mark(std::span(old_volume).first(512));
+  image start_program = old_volume;
+  for (std::size_t at = 8192; at < 40000; ++at)
+    start_program[at] = static_cast<std::byte>(at * 7 + 1);
+  put(old_volume, 0, head);
+  put(old_volume, mib + 300, "left of the old volume");
+  // A table of another program, whose second copy is still whole.
+  constexpr partition::new_partition photos[] = {{.name = "photos"}};
+  simulated_disk disk(image(small_disk, std::byte{0}));
+  REQUIRE(make(disk, photos).good());
+  image old_table = bytes_of(disk);
+  std::ranges::copy(std::span(old_volume).first(512), old_table.begin());
+  return {std::move(old_volume), std::move(start_program), std::move(old_table)};
+}
+} // namespace
+
+TEST_CASE(
+    "make_table: two cuts on a disk that was not blank when a format of it was begun, and the "
+    "third call finishes") {
+  random::seeded_source source(10);
+  const random::entropy_ref chance(source);
+  const auto work = [&](simulated_disk& disk) { return prepared(disk, chance); };
+  std::uint64_t seed = 0;
+  for (const drive_kind kind : drives)
+    for (const image& on : marked_disks()) {
+      const tried seen = cut_twice(
+          on, kind, seed += 100000, [](auto&) {}, work, [](auto& disk) { return is_right(disk); });
+      CHECK(seen.cuts > 60);
+      CHECK_EQ(seen.wrong, 0u);
+    }
+}
+
+TEST_CASE("make_table: a card that has another table since is refused, also when its first block "
+          "cannot be read") {
+  // The second copy of the first table is still there, behind the image that was written since.
+  image card = made(512, 16);
+  std::ranges::fill(std::span(card).first(mib), std::byte{0});
+  const partition::mbr_entry photos{.type = 0x0c, .first = 8192, .count = 16384};
+  REQUIRE(partition::build_mbr(std::span(card).first(512), {&photos, 1}, 1, card.size() / 512));
+  put(card, 4 * mib, "a photo");
+  for (std::uint32_t failed = 0; failed <= 4; ++failed) {
+    simulated_disk disk(card);
+    disk.fail_next(failed); // a loose contact
+    const auto ended = make(disk);
+    CHECK(ended.kind == thrown::state_conflict || ended.threw(disk_error::start_unreadable));
+    CHECK_EQ(disk.stats().writes, 0u);
+  }
+  simulated_disk worn(card);
+  worn.fail_reads(0, 1); // and one that is bad for good
+  CHECK(make(worn).threw(disk_error::start_unreadable));
+  CHECK_EQ(worn.stats().writes, 0u);
+}
+
 TEST_CASE("make_table: a first sector that cannot be read permits nothing where there is more") {
   const auto refused = [](const image& on, std::span<const partition::new_partition> parts = door) {
     simulated_disk disk(on);

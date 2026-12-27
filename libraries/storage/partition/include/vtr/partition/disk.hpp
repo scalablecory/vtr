@@ -8,20 +8,23 @@
 //   co_await block::write(settings, 0, bytes);                     // block/read_write.hpp
 //
 // `card` is any io::block_device. When it has no medium and has a find_medium(), as an SD card
-// before its first use, that is called first. `chance` is a random::entropy_source: a table and its
-// partitions have numbers that no other disk has.
+// before its first use, that is called first, by each call of this header. **A partition that was
+// opened before is then one of the card before, and writes to the new one:** drop what open() gave
+// when a request says that the card is gone, and open again. `chance` is a random::entropy_source:
+// a table and its partitions have numbers that no other disk has.
 //
 // **What may be written over.** make_table() makes a table on a disk on which nothing is, and goes
-// on with one that it had begun. It finds that out by itself, and every doubt is a no. Only
+// on with one that it had begun. It finds that out by itself, and refuses the others. Only
 // erase_whole_disk() writes over what somebody has, and by calling it the program says that a
 // person wants that. repair() writes one of a table's two copies anew, from the other. What each
 // condition is, and who else leaves a disk in which it is true, is in detail/make_table.hpp and
 // detail/repair_table.hpp, beside the code.
 //
 // **When the power goes** in one of them, call it again, also when the disk cannot read the sector
-// that was being written. Until a new table is whole, block 0 says that it is not: no program takes
-// the disk for one with partitions, or for one with a volume. Then all of it is there at once.
-// Before the first write, the old one is.
+// that was being written and says io_failure for it. (After erase_whole_disk(), make_table() may
+// refuse: then a person has to say it again.) Until a new table is whole, block 0 says that it is
+// not: no program takes the disk for one with partitions, or for one with a volume. Then all of it
+// is there at once. Before the first write, the old one is.
 //
 // The disk never gets the program's memory, so a task may be destroyed on its way. Each call takes
 // up to 132 KiB of pages in three pieces and gives them back, and goes on with one page for each
@@ -80,12 +83,12 @@ constexpr auto errors_of(disk_error) noexcept {
        {disk_error::too_many, "this disk has more partitions than this program can look through"},
        {disk_error::first_copy_damaged,
         "the first copy of the partition table is damaged and the second one is sound: repair() "
-        "writes the first anew. What is in the partitions is still there, and read_table() finds "
-        "them"},
+        "writes the first anew, or says why not. What is in the partitions is still there, and "
+        "read_table() finds them"},
        {disk_error::first_copy_unreadable,
         "the first copy of the partition table cannot be read, and the second one is sound: "
-        "repair() writes the first anew. What is in the partitions is still there, and "
-        "read_table() finds them"},
+        "repair() writes the first anew, or says why not. What is in the partitions is still "
+        "there, and read_table() finds them"},
        {disk_error::has_data,
         "this disk is not blank: something is on it, or was, and a table is made only on a new "
         "one"},

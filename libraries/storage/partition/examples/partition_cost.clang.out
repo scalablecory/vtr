@@ -1,7 +1,7 @@
                      bytes of   reads  writes
                        frames
-make_table, blank       20720     186      41
-make_table, there       19056      68       0
+make_table, blank       20720     186      42
+make_table, there       19216      68       0
 repair, not needed      22640      67       0
 open                    26736      67       0
 read_table              22640      67       0

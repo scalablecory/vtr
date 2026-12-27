@@ -66,12 +66,23 @@ and 256 entries; a cut at each write. A block that cannot be read, each of seven
 written anew; a disk that reads nothing from any request on is not written to; a sound
 copy whose array lies where the other one belongs stays.
 
+## partition_prepare_test
+
 `tests/partition_prepare_test.cpp`: two cuts on one disk, the first at each write and the
 second at each write of the next call, where a torn sector of one block or of eight cannot
 be read until it is written: after the third call the partition is there with what the
 program wrote into it. The same on a finished table whose first sector has gone bad: the
-disk is again what it was, byte for byte, with what was saved since. What a first sector
-that cannot be read does not permit, with no write.
+disk is again what it was, byte for byte, with what was saved since. The same on disks
+whose format was begun and that have an old volume, a start program or another table
+behind the mark. What a first sector that cannot be read does not permit, with no write; a
+card that has another table since, with 0 to 4 failed requests and with a bad block 0.
+
+## partition_disk_fuzz
+
+`fuzz/disk_check.hpp` has the input's form and what is asked: a refusal writes nothing;
+bytes in the partition stay unless block 0 or a blank disk permits; what returns has done
+its work; and a failed read permits nothing that a disk without one refuses.
+`partition_fuzz_check_test` plants a call for each of these that is wrong.
 
 ## partition_fuzz
 

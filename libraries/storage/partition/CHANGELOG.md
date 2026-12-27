@@ -11,7 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `type_guid::program_data`. `make_table(disk, parts, chance, prepare)` writes what each
   partition has to hold before the table shows it. Hazards named: "A phone may offer to
   erase the card", "Most cards that are sold are not blank", "`make_table` takes a disk
-  that a cut format left", "What was on the disk before can still be read".
+  that a cut format left", "What was on the disk before can still be read", "A partition
+  stays open when the card is exchanged", "An old second copy can come back".
 - Fixed: `look()` and what is built on it say `error::io`, nothing is known, of a disk that
   has another size at the end than at the beginning, and `is_whole_volume()` judges block 0
   as it was read by `volume_in()` again.

@@ -86,7 +86,7 @@ auto kept_in(vtr::io::block_device auto& part) {
   return vtr::kept::value<settings>(part, {.at = 0, .name = "door"});
 }
 
-// Writes what a new partition has to hold at first.
+// Writes what a new partition has to hold at first. The log needs nothing.
 vtr::task<void> prepare(vtr::io::block_device auto& part, std::string_view name) {
   if (name == "settings")
     co_await kept_in(part).claim(); // this place is ours
@@ -117,29 +117,40 @@ vtr::task<std::uint32_t> count_opening(vtr::io::block_device auto& card) {
 openings so far: 1
 openings so far: 2
 openings so far: 3
-138 power cuts, and the next start was wrong after 0 of them
+141 power cuts, and the next start was wrong after 0 of them
 ```
 
 The first three lines are the three days, and the last one is the test. `make_table` makes
-the partitions on a blank card. Where just these are there already, it
-changes nothing, so the door calls it at each start. `open` gives the partition with that
-name as a disk of its own: it begins at 0, ends where the partition does, and nothing
-written to it can land outside. The card must outlive it.
+the partitions on a blank card. Where partitions with just these names, sizes and types
+are there already, it changes nothing, so the door calls it at each start. Every other
+card is refused, also one with these partitions and one more. `open` gives the partition
+with that name as a disk of its own: it begins at 0, ends where the partition does, and
+nothing written to it can land outside. The card must outlive it.
 
 **The function at the end of `make_table` writes what a new partition holds at first.** It
 runs before anybody can find the partition. So there is never a card with a partition and
 nothing in it, wherever the power goes: the next start does all of it again. Here it
 [claims the place](../kept/USAGE.md#keep-it-on-a-card-or-in-a-disk-image) for the
 settings, since `kept` writes only to a place that is its own. Without such a function
-each partition begins with 1 MiB of zeros.
+each partition begins with 1 MiB of zeros. Write it as a coroutine with `co_await` in it,
+as here: a `return kept_in(part).claim();` would hand out a task of something that is
+gone.
+
+**Behind its first MiB a partition holds whatever the card held before**, also after
+`erase_whole_disk`. The log of a door that looks for its own end would find the records
+from before the erase, and go on behind them. Write zeros over all of it in `prepare`, or
+write the number of the partition into each record: `table.find("log")->unique` is another
+one after each erase.
 
 `chance` gives the random numbers that tell one card from another. A real door takes
-`vtr::random::system_source`; the seeded one makes the same card each time, for a test.
+`vtr::random::system_source` from `<vtr/random/system.hpp>`, as the next program does; the
+seeded one makes the same card each time, for a test.
 The card in memory and the power cuts come from [block](../block/USAGE.md), where the last
 lines are explained.
 
 A partition has a name of up to 36 letters. Its size is in bytes, and only the last one
-may be without: it gets the rest. Link `vtr::partition`, and here `vtr::kept`,
+may be without: it gets the rest. The partitions begin at whole MiB, so a card needs about
+2 MiB more than all sizes together. Link `vtr::partition`, and here `vtr::kept`,
 `vtr::block`, `vtr::executor` and `vtr::random`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
@@ -171,9 +182,10 @@ vtr::task<void> start(vtr::io::block_device auto& card, vtr::random::entropy_sou
 }
 ```
 
-A table is on the card twice. `repair` writes a damaged copy anew from the sound one, and
-does nothing on a healthy card. Call it before `open`, which refuses a card whose first
-copy is damaged: such a card is one accident away from losing everything.
+A table is on the card twice, and `make_table` is content when one copy is sound. Then
+`repair` writes the damaged one anew, and does nothing on a healthy card. Call it before
+`open`, which refuses a card whose first copy is damaged: such a card is one accident away
+from losing everything.
 
 For cards that are not blank, and for a damage that `repair` refuses, the door has two
 options for a person:
@@ -223,7 +235,7 @@ openings so far: 4
 -- a program lies on the first copy of the table
 $ partition_door card.img
 not repaired: something else lies where the damaged copy of the partition table was, perhaps a boot loader: nothing was written. The other copy is sound, and read_table() finds the partitions
-the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
+the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them
 $ partition_door card.img --read
 openings so far: 4
 -- a card with photos
@@ -251,8 +263,19 @@ nowhere.img: I/O failure
 - **The next version of the door wants other sizes.** `make_table` then throws
   `disk_error::other_sizes` and leaves the card alone. The start above goes on with the
   old partitions, which `open` finds by their names as before. A table cannot be changed
-  here: for new sizes, copy the settings out, erase, and write them back.
-- **After an `io_failure`, call the same function again.** It goes on where it was.
+  here. For new sizes, copy the settings to some other place, erase, and write them back;
+  until they are, that other place has the only ones.
+- **After a power cut or an `io_failure`, call the same function again.** `make_table` and
+  `repair` go on where they were. After `erase_whole_disk`, `make_table` may say that the
+  card is not blank: then the person has to press the button once more.
+- **The card is taken out while a partition is open.** Its next request throws. Drop what
+  `open` gave, and start again from the top with the new card. Any call of this library
+  that looks for the new card makes the old partition work again, and it would then write
+  to the card that is in now.
+- **The start of the table is wrong and not only damaged**: block 0, where every reader
+  begins, can be read and has something else in it. Then all of this says `no partition
+  table`, `--read` too, although the settings are there. Tools for a PC such as `gdisk`
+  can bring such a table back.
 
 A partition of this library has a type of its own, unless you name another one in
 `new_partition`. By their documents Windows gives it no letter and Linux mounts nothing.
@@ -458,7 +481,7 @@ list and `open` say of a disk that was damaged or copied:
 type                         first      blocks  name
 Linux data                      64         960  data
 the first copy of the table is damaged
-open: the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
+open: the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them
 -- and one in the second
 no list: the partition table is damaged: its checksum does not match
 open: the partition table is damaged: its checksum does not match
@@ -485,7 +508,7 @@ open: I/O failure
 type                         first      blocks  name
 Linux data                      64         960  data
 the first copy of the table could not be read, and may be sound
-open: the first copy of the partition table cannot be read, and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
+open: the first copy of the partition table cannot be read, and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them
 ```
 
 - **Copied to a larger disk**: the second copy is then in the middle. The list does not
@@ -512,7 +535,7 @@ The memory of the coroutines on the heap while a call runs, and the requests to 
 ```text
                      bytes of   reads  writes
                        frames
-make_table, blank       20176     186      41
+make_table, blank       20176     186      42
 make_table, there       20240      68       0
 repair, not needed      28432      67       0
 open                    28512      67       0
@@ -524,8 +547,8 @@ read_table<4>            6336      67       0
 ```text
                      bytes of   reads  writes
                        frames
-make_table, blank       20720     186      41
-make_table, there       19056      68       0
+make_table, blank       20720     186      42
+make_table, there       19216      68       0
 repair, not needed      22640      67       0
 open                    26736      67       0
 read_table              22640      67       0
@@ -545,9 +568,9 @@ large and slow, the look at it and the zeros are the time that the first start t
 
 `vtr::block::simulated_disk` is a disk in memory for a test, and `at_every_cut` tries each
 power cut, as the first program does. `disk.fail_reads(block, 1)` makes one block
-unreadable once. For tables that you did not make, take a file and the tools of Linux:
-`truncate -s 64M card.img`, then `sfdisk card.img` or `sgdisk`. Both write into a file
-without root.
+unreadable until you call `disk.fail_reads(0, 0)`. For tables that you did not make, take
+a file and the tools of Linux: `truncate -s 64M card.img`, then `sfdisk card.img` or
+`sgdisk`. Both write into a file without root.
 
 ## Where it stands
 

@@ -2,7 +2,7 @@
 type                         first      blocks  name
 Linux data                      64         960  data
 the first copy of the table is damaged
-open: the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
+open: the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them
 -- and one in the second
 no list: the partition table is damaged: its checksum does not match
 open: the partition table is damaged: its checksum does not match
@@ -29,4 +29,4 @@ open: I/O failure
 type                         first      blocks  name
 Linux data                      64         960  data
 the first copy of the table could not be read, and may be sound
-open: the first copy of the partition table cannot be read, and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
+open: the first copy of the partition table cannot be read, and the second one is sound: repair() writes the first anew, or says why not. What is in the partitions is still there, and read_table() finds them

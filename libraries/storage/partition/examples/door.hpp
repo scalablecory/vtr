@@ -23,7 +23,7 @@ auto kept_in(vtr::io::block_device auto& part) {
   return vtr::kept::value<settings>(part, {.at = 0, .name = "door"});
 }
 
-// Writes what a new partition has to hold at first.
+// Writes what a new partition has to hold at first. The log needs nothing.
 vtr::task<void> prepare(vtr::io::block_device auto& part, std::string_view name) {
   if (name == "settings")
     co_await kept_in(part).claim(); // this place is ours
