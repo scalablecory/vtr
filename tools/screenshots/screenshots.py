@@ -51,7 +51,7 @@ waterfall and three zones with room for a dozen lines in the Web zone; an image 
 there has 50 rows). The live log's /log stream is held open through the traffic (HeldStream), an
 operation in flight beside the requests, and with a browser the dashboard is open through the
 traffic (held_dashboard), so the display marks its requests "you". From the display's first picture
-it takes a QMP screendump every --interval seconds (0.33) during TRAFFIC, every --boot-interval (1)
+it takes a QMP screendump every --interval seconds (0.4) during TRAFFIC, every --boot-interval (1)
 before it and every --settle-interval (5) after it, while NTP converges (pacing: MAX_GIF_BYTES holds
 about 50 frames). It waits for NTP's first adjustment, logged as the clock moving from the RTC's
 time to NTP's (by a step or a slew: QEMU's RTC follows the host's clock, so it is usually a slew).
@@ -292,9 +292,9 @@ def parse_args(argv):
     ap.add_argument('--out', default=OUT, help='where the PNGs go (default: %(default)s)')
     ap.add_argument('--display', type=parse_size, default=(1280, 800),
                     help='the QEMU display, WxH (default: 1280x800)')
-    ap.add_argument('--interval', type=float, default=0.33,
+    ap.add_argument('--interval', type=float, default=0.4,
                     help='seconds between the animation\'s screendumps during the traffic '
-                    '(default: 0.33)')
+                    '(default: 0.4)')
     ap.add_argument('--boot-interval', type=float, default=1.0,
                     help='seconds between them before the traffic (default: 1)')
     ap.add_argument('--settle-interval', type=float, default=5.0,
