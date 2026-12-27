@@ -142,7 +142,7 @@ So that the two bodies do not drift apart:
 
 | Who | May cause | Bound |
 |---|---|---|
-| anybody on the link who defends the name | another name | one rename a second (8.1); after a minute `all_taken` is said, and the tries go on every five seconds |
+| anybody on the link who defends the name | another name | one rename a second (8.1); after a minute `all_taken` is said, and the tries go on, one a second at the most |
 | who sends goodbyes for our records | that we announce again, twice | once a second for each record (6) |
 | who announces ten thousand printers | a full table | `most`, 32; the rest counted |
 | who names somebody else as the asker | an answer to a third party | unicast only on the link (11) |
@@ -233,7 +233,13 @@ for each row, with a Python stand-in for the program:
 | is a guest: a service on that name, no address | 60 | 59 | keeps it |
 | was there first, and hands over when avahi probes (once) | 60 | 59 | keeps it |
 
-To do before the report: the same with the real program.
+**The same with the real program** is a test that stays
+(`net_linux_beside_avahi_same-first`, `_same-later` and `_other`), on two links, with a
+neighbor on each. While both run it asks six times on each link for A and for AAAA, and
+each time gets the addresses that whoever holds the name gives there. avahi keeps its name
+and logs no conflict, the program's service is found, and after its end all is as before.
+Without the rule below the first two fail. It is shorter than the runs above: some
+seconds, not a minute.
 
 So the rule: *who answers for this computer's name is one, or they say the same.*
 

@@ -31,10 +31,13 @@ const auto grinder = co_await name.find("grinder.local");   // its address
 On a machine without an operating system the same lines work with `net-config`'s
 `name_on_machine.hpp`, on a `net::machine`.
 
+Example: `examples/coffee_at_home.cpp` (a name, and a neighbor's address, in three
+networks).
+
 Standards: RFC 6762, RFC 6763, by `mdns`.
 
 Untrusted input: none (`mdns` and `dns` parse; this reads their results).
-Footprint gate: none (a program that includes it uses it).
+Footprint gate: `neighbors_footprint`
 
 ## Files
 - `include/vtr/neighbors/machine_name.hpp`: `machine_name` over a network with links, its
@@ -90,4 +93,5 @@ them one for the others.
   expected to survive: the made-up network ends a socket's wait too fast for it.
 
 ## Benchmarks
-None: it sends a few messages a minute.
+`neighbors_bench`: `now()` of a name on two links, which a page may ask for with each
+visitor. What it sends is a few messages a minute. No numbers from a quiet machine yet.

@@ -21,4 +21,9 @@ Usage guide unchanged: `web::kept_in` is how a program uses them.
 - `system_network::ctrl_c`, which waits for Ctrl-C or `kill`, and `tell`, which prints a line
   for the person at the console. A line for a pipe whose reader has gone is lost, and does not
   end the program.
+- `system_network::neighborhood`: the links on which neighbors are, and sockets for
+  multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
+  beside the system's responder.
+Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
 - Known hazard (README): Two networks in one program are two loops.
+- Known hazard (README): A container's link does not count by itself.
