@@ -1,0 +1,12 @@
+[
+ {"file": "tools/repeat.py", "why": "a run with a status other than 0 has passed", "from": "why = None if p.returncode == 0 else", "to": "why = None if True else", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "a call whose runs failed passes", "from": "    return 1 if any(r[1] for r in ended) else 0", "to": "    return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "it goes on after as many failures as were asked for", "from": "and not (a.stop and failed >= a.stop):", "to": "and True:", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "one failure with other numbers is another kind", "from": "re.sub(r'0x[0-9a-f]+|\\d+', '#', '\\n'.join(lines))", "to": "'\\n'.join(lines)", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "the commonest failure does not come first", "from": "key=lambda same: -len(same)", "to": "key=len", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "every run that passed leaves its log", "from": "            os.remove(r[3])", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "the slowest run's log is deleted", "from": "        if not r[1] and r is not slowest:", "to": "        if not r[1]:", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "runs go one at a time whatever was asked for", "from": "    pool = ThreadPoolExecutor(a.jobs)", "to": "    pool = ThreadPoolExecutor(1)", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "a test file runs one at a time", "from": "        a.jobs = a.jobs or TEST_JOBS", "to": "        pass", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"},
+ {"file": "tools/repeat.py", "why": "a program that does not exist counts as failed runs", "from": "    if not shutil.which(command[0]):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_repeat.py"}
+]

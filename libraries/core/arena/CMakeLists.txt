@@ -11,7 +11,7 @@ vtr_test(NAME arena_late_test SOURCES tests/arena_late_test.cpp DEPS arena)
 # failing with their own diagnostic (tests/arena_make_refused.cpp; case 0, a trivially
 # destructible type, must compile). The include directories and definitions are the test's,
 # in a response file.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND TARGET arena_test)
+if(TARGET arena_test AND VTR_COMPILE_TESTS)
   set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/arena_make_refused_flags.rsp)
   set(refused_includes "$<TARGET_PROPERTY:arena_test,INCLUDE_DIRECTORIES>")
   set(refused_definitions "$<TARGET_PROPERTY:arena_test,COMPILE_DEFINITIONS>")

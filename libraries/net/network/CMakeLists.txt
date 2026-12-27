@@ -10,8 +10,8 @@ vtr_test(NAME network_test SOURCES tests/network_test.cpp
   DEPS network net-system http mdns ntp sync)
 # A program that returns a part of a network that net::run made must not compile
 # (tests/network_run_refused.cpp): case 0 compiles, the others fail with the static_assert's message.
-# The flags are network_test's, in a response file. On Linux alone: the check is the same code.
-if(TARGET network_test AND VTR_BUILD_TESTS AND NOT WIN32)
+# The flags are network_test's, in a response file.
+if(TARGET network_test AND VTR_COMPILE_TESTS)
   set(run_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/run_refused_flags.rsp)
   set(run_includes "$<TARGET_PROPERTY:network_test,INCLUDE_DIRECTORIES>")
   set(run_definitions "$<TARGET_PROPERTY:network_test,COMPILE_DEFINITIONS>")

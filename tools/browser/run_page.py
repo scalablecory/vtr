@@ -6,16 +6,17 @@
                 [--case WORDS] [--write-expected] PAGE
 
 Serves the mounted folders on localhost (a mount can also name one file), opens PAGE in a frame and
-waits for its report. The page imports `report` from /_test/page.js (page.js here), and an error
-that it does not catch is a report that failed. A page that imports /_test/tree.js, too, can ask the
-browser what a screen reader gets, and press real keys; it gives no picture. At the address
-PAGE?runner a page that calls `letters` (page.js) has the letters of GitHub's runner, and one that
-never calls it fails. --calm is a person whose system asks for less motion. --case runs the parts of
-the page (`part` in page.js) whose name has WORDS, and looks for their text in FILE.
---write-expected makes what the page reports the text of FILE and prints what that changes. For a
-run by check.py both are in the environment: VTR_PAGE_CASE="a fault" and VTR_PAGE_WRITE=1. Exit
-status: 0 the page passed, and with --expect its text is FILE's; 1 not; 77 no browser on this
-machine, a skip for ctest. Tests: tools/tests/test_browser.py; mutations:
+waits for its report. The page imports `report` from /_test/page.js (page.js here). An error that it
+does not catch, a script that does not parse too, is a report that failed (said.js, which the server
+puts into PAGE), and when no report comes, what it wrote with console.error is printed. A page that
+imports /_test/tree.js, too, can ask the browser what a screen reader gets, and press real keys; it
+gives no picture. At the address PAGE?runner a page that calls `letters` (page.js) has the letters
+of GitHub's runner, and one that never calls it fails. --calm is a person whose system asks for less
+motion. --case runs the parts of the page (`part` in page.js) whose name has WORDS, and looks for
+their text in FILE. --write-expected makes what the page reports the text of FILE and prints what
+that changes. For a run by check.py both are in the environment: VTR_PAGE_CASE="a fault" and
+VTR_PAGE_WRITE=1. Exit status: 0 the page passed, and with --expect its text is FILE's; 1 not; 77 no
+browser on this machine, a skip for ctest. Tests: tools/tests/test_browser.py; mutations:
 tools/tests/browser_mutations.json."""
 import argparse
 import contextlib
@@ -23,6 +24,7 @@ import difflib
 import http.server
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -36,10 +38,12 @@ TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=u
          '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
          '.txt': 'text/plain; charset=utf-8'}
 TREE = '/_test/tree.js'
-OURS = ('/_test/page.js', '/_test/letters.js', TREE)  # beside this file
+SAID = '/_test/said.js'
+OURS = ('/_test/page.js', '/_test/letters.js', SAID, TREE)  # beside this file
 # The letters of this system that letters.js asks for as /_test/letters/NAME.
 FONTS = '/usr/share/fonts/truetype/dejavu'
 MOST_REPORT = 16 << 20
+MOST_SAID = 20  # lines of console.error that are kept
 NO_BROWSER = 77  # ctest's SKIP_RETURN_CODE (cmake/vtr-wasm.cmake)
 
 # The browser ends when this page has loaded, and /_test/hold, a picture to it, does not
@@ -62,7 +66,8 @@ class Site(http.server.ThreadingHTTPServer):
         self.reported = threading.Event()
         self.report = None
         self.missing = []  # paths that were asked for and are not there
-        source = self.file_of('/' + page.split('?')[0])
+        self.said = []  # what the page wrote with console.error
+        self.source = source = self.file_of('/' + page.split('?')[0])
         self.tools = None  # the browser's, for a page that names tree.js
         if source and TREE.encode() in Path(source).read_bytes():
             self.tools = browser.Tools(lambda: self.reached, self.reported.is_set)
@@ -88,10 +93,17 @@ class Site(http.server.ThreadingHTTPServer):
         return None
 
 
+def with_said(page):
+    """The bytes of a test page with said.js as its first script, in a line that it has already:
+    the browser's line numbers are the file's."""
+    begin = re.match(rb'\s*(<!doctype[^>]*>)?', page, re.I).end()
+    return page[:begin] + b'<script src="%s"></script>' % SAID.encode() + page[begin:]
+
+
 class Request(http.server.BaseHTTPRequestHandler):
-    """GET of a file, of the frame or of `hold`; POST of the report."""
-    # Connections are used again: between a browser on Windows and this server in WSL, about one new
-    # connection in 15,000 fails, and a page's test makes a hundred requests.
+    """GET of a file, of the frame or of `hold`; POST of the report and of what the page says."""
+    # Connections are used again: a page's test makes a hundred requests, and on Windows some of the
+    # new connections failed (OPTIONS in browser.py).
     protocol_version = 'HTTP/1.1'
     disable_nagle_algorithm = True  # or the body waits 40 ms for the head to be acknowledged
 
@@ -130,18 +142,22 @@ class Request(http.server.BaseHTTPRequestHandler):
                 site.missing.append(path)
             self.answer(404)
             return
-        with open(found, 'rb') as f:
-            self.answer(200, TYPES.get(os.path.splitext(found)[1], 'application/octet-stream'),
-                        f.read())
+        body = Path(found).read_bytes()
+        self.answer(200, TYPES.get(os.path.splitext(found)[1], 'application/octet-stream'),
+                    with_said(body) if found == site.source else body)
 
     def do_POST(self):
         site = self.server
         length = int(self.headers.get('Content-Length', 0))
-        if self.path != '/_test/report' or length > MOST_REPORT:
+        if self.path not in ('/_test/report', '/_test/said') or length > MOST_REPORT:
             self.close_connection = True  # what was not read is no next request
             self.answer(404)
             return
         body = json.loads(self.rfile.read(length))
+        if self.path == '/_test/said':
+            site.said = [*site.said, str(body)][:MOST_SAID]
+            self.answer(204)
+            return
         if site.report is None:
             site.report = body
         site.reported.set()  # before the answer: whoever has that may ask whether it is done
@@ -149,10 +165,11 @@ class Request(http.server.BaseHTTPRequestHandler):
 
 
 def run(mounts, page, timeout, visit, attempts=6):
-    """(report, missing): the page's report, a dict, or None when none came, and the paths that
-    were not there. VISIT(url, seconds, tools) opens a page, TOOLS a browser.Tools or None.
-    Windows learns of a new port in WSL a moment after it is opened, and until then a browser
-    there finds nobody: it tries again."""
+    """(report, missing): the page's report, a dict, and the paths that were not there. When no
+    report came it is None, or {'said': the lines that the page wrote with console.error}.
+    VISIT(url, seconds, tools) opens a page, TOOLS a browser.Tools or None. Windows learns of a new
+    port in WSL a moment after it is opened, and until then a browser there finds nobody: it tries
+    again."""
     site = Site(mounts, page, timeout)
     threading.Thread(target=site.serve_forever, args=(0.05,), daemon=True).start()
     try:
@@ -162,7 +179,7 @@ def run(mounts, page, timeout, visit, attempts=6):
                 break
         else:
             site.missing.append('the server itself, in %d attempts' % attempts)
-        return site.report, site.missing
+        return site.report or ({'said': site.said} if site.said else None), site.missing
     finally:
         site.shutdown()
         site.server_close()
@@ -171,8 +188,10 @@ def run(mounts, page, timeout, visit, attempts=6):
 def judge(report, missing, expected):
     """(exit status, lines to print) for a REPORT; EXPECTED is a text, or None for any."""
     not_there = ['not found: ' + path for path in missing]
-    if report is None:
-        return 1, ['no report from the page', *not_there]
+    if report is None or 'said' in report:
+        said = (report or {}).get('said', [])
+        return 1, ['no report from the page', *not_there, *(
+            'it wrote an error: ' + line for line in said)]
     text = str(report.get('text', ''))
     if report.get('passed') is not True:
         return 1, ['the page reports a failure:', text, *not_there]

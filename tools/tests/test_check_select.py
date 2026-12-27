@@ -174,10 +174,12 @@ class Select(unittest.TestCase):
         status, out, ran, configures = self.run_cmd(test='tls_qemu,tcp_test,new_test',
                                                     configured_known=KNOWN + ['new_test'])
         self.assertEqual((status, ran, len(configures)), (0, ['tcp_test', 'new_test'], 1), out)
-        self.assertEqual(out.splitlines()[-1],
-                         '[skip] not run, no test of linux-gcc: tls_qemu (of kvm, uefi)')
+        self.assertEqual(out.splitlines()[-2:],
+                         ['[skip] not run, no test of linux-gcc: tls_qemu (of kvm, uefi)',
+                          '2 of 3 passed, 1 not in this preset'])
         status, out, ran, configures = self.run_cmd(test='tcp_test')
         self.assertEqual((status, ran, configures), (0, ['tcp_test'], []))
+        self.assertNotIn(' of 1 passed', out)  # nothing was left out
         _, out, _, _ = self.run_cmd(test='tcp_test,needs_program')
         self.assertIn('needs_program (added on a condition that this build does not meet)\n', out)
 

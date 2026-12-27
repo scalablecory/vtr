@@ -25,7 +25,7 @@ vtr_test(NAME coro_refuse_nth_test SOURCES tests/coro_refuse_nth_test.cpp DEPS c
 # Something that is no allocator, named for a coroutine's frame, must not compile, and the
 # message says what it lacks (tests/coro_frames_refused.cpp; case 0, allocators, compiles).
 # The include directories and definitions are coro_test's, in a response file.
-if(TARGET coro_test)
+if(TARGET coro_test AND VTR_COMPILE_TESTS)
   set(coro_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/coro_frames_refused_flags.rsp)
   set(coro_refused_includes "$<TARGET_PROPERTY:coro_test,INCLUDE_DIRECTORIES>")
   set(coro_refused_definitions "$<TARGET_PROPERTY:coro_test,COMPILE_DEFINITIONS>")

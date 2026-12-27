@@ -7,7 +7,7 @@ vtr_test(NAME async_io_test SOURCES tests/async_io_test.cpp tests/async_io_legac
 # What io::within cannot give a limit does not compile (tests/async_io_within_refused.cpp):
 # case 0 must compile, each other fails with its static_assert's message. The include
 # directories and definitions are async_io_test's, in a response file.
-if(TARGET async_io_test AND NOT VTR_FREESTANDING)
+if(TARGET async_io_test AND VTR_COMPILE_TESTS)
   set(within_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/within_refused_flags.rsp)
   set(within_includes "$<TARGET_PROPERTY:async_io_test,INCLUDE_DIRECTORIES>")
   set(within_definitions "$<TARGET_PROPERTY:async_io_test,COMPILE_DEFINITIONS>")

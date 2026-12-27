@@ -85,11 +85,11 @@ class ServerTest(Tree):
         self.assertEqual(self.run_with(visit), ({'passed': True, 'text': 'é'}, []))
 
     def test_files_have_the_types_that_a_browser_needs(self):
-        for name in ('a.html', 'a.js', 'a.wasm', 'a.bin'):
+        for name in ('b.html', 'a.js', 'a.wasm', 'a.bin'):
             self.file(name, name)
-        got, missing = self.seen(['/a.html', '/a.js', '/a.wasm', '/a.bin?x=1'])
+        got, missing = self.seen(['/b.html', '/a.js', '/a.wasm', '/a.bin?x=1'])
         self.assertEqual(got, [
-            (200, 'text/html; charset=utf-8', 'a.html'),
+            (200, 'text/html; charset=utf-8', 'b.html'),
             (200, 'text/javascript; charset=utf-8', 'a.js'),
             (200, 'application/wasm', 'a.wasm'), (200, 'application/octet-stream', 'a.bin')])
         self.assertEqual(missing, [])
@@ -227,6 +227,91 @@ class ServerTest(Tree):
         self.assertEqual(self.visits, 2)
 
 
+    def test_the_test_page_alone_has_said_js_in_a_line_of_its_own_text(self):
+        page = '<!DOCTYPE html>\n<p>é\n'
+        self.file('a.html', page)
+        self.file('b.html', page)
+        got, _ = self.seen(['/a.html?runner', '/b.html', '/_test/said.js'])
+        said = '<script src="/_test/said.js"></script>'
+        self.assertEqual(got[0][2], page.replace('html>', 'html>' + said))
+        self.assertEqual(got[1][2], page)
+        self.assertIn('unhandledrejection', got[2][2])
+        self.assertEqual(run_page.with_said(b'<p>'), said.encode() + b'<p>')
+
+    def test_what_the_page_wrote_is_told_when_no_report_comes(self):
+        def visit(site):
+            get(site + '/_test/frame')
+            for i in range(run_page.MOST_SAID + 5):
+                post(site + '/_test/said', 'error %d' % i)
+        report, missing = self.run_with(visit)
+        self.assertEqual(len(report['said']), run_page.MOST_SAID)
+        self.assertEqual(run_page.judge({'said': ['error 0']}, ['/x'], 'text'), (1, [
+            'no report from the page', 'not found: /x', 'it wrote an error: error 0']))
+        self.assertEqual(missing, [])
+
+        def reports(site):
+            visit(site)
+            post(site + '/_test/report', {'passed': True, 'text': 'é'})
+        self.assertEqual(self.run_with(reports)[0], {'passed': True, 'text': 'é'})
+
+
+# A frame in which no script runs, and a style sheet in it that may not be read: its error has
+# no text in the browser's event.
+MUTE = '''<!DOCTYPE html><iframe sandbox="allow-same-origin" src="in.html"></iframe>
+<script type="module">
+await new Promise((done) => { document.querySelector("iframe").onload = done; });
+const inside = document.querySelector("iframe").contentDocument;
+const link = inside.createElement("link");
+Object.assign(link, { rel: "stylesheet", href: `//127.0.0.1:${location.port}/x.css` });
+await new Promise((done) => { link.onload = link.onerror = done; inside.head.append(link); });
+%s
+</script>'''
+
+
+@unittest.skipUnless(browser.find(), 'no headless browser on this machine')
+class SaidTest(Tree):
+    """What pages that fail report, in a browser."""
+
+    def says(self, page, mode='', timeout='20'):
+        self.file('a.html', page)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = run_page.main(['--mount', '/', self.dir, '--timeout', timeout,
+                                    'a.html' + mode])
+        self.assertEqual(status, 1, out.getvalue())
+        return out.getvalue()
+
+    def test_a_page_that_does_not_parse_says_so_at_once(self):
+        said = self.says('<!DOCTYPE html>\n<script type="module">\nlet a = ;\n</script>')
+        self.assertIn("Uncaught SyntaxError: Unexpected token ';'", said)
+        self.assertIn('/a.html:3)', said)
+
+    def test_a_script_that_is_not_there_is_told(self):
+        said = self.says('<!DOCTYPE html><script type="module">import "/no.js";</script>')
+        self.assertIn('the script of the page, or one that it imports, did not load', said)
+        self.assertIn('not found: /no.js', said)
+
+    def test_an_error_without_a_text_is_told_by_its_own_words(self):
+        self.file('in.html', '<!DOCTYPE html>')
+        self.file('x.css', 'p { color: red }')
+        said = self.says(MUTE % 'inside.styleSheets[0].cssRules;')
+        self.assertIn('an error (', said)
+        self.assertIn('SecurityError: Failed to read', said)
+
+    def test_a_style_sheet_that_did_not_arrive_is_named(self):
+        self.file('in.html', '<!DOCTYPE html>')
+        self.file('x.css', 'p { color: red }')
+        said = self.says(MUTE % 'const { letters } = await import("/_test/page.js");'
+                         'await letters(document.querySelector("iframe").contentWindow);',
+                         '?runner')
+        self.assertRegex(said, r'the style sheet http://127\.0\.0\.1:\d+/x\.css cannot be read')
+
+    def test_an_error_on_the_console_is_shown_when_no_report_comes(self):
+        said = self.says('<!DOCTYPE html><script>console.error(new TypeError("bad"), 3)</script>',
+                         timeout='1')
+        self.assertIn('no report from the page\nit wrote an error: TypeError: bad', said)
+
+
 class JudgeTest(unittest.TestCase):
     def judge(self, report, expected=None, missing=()):
         status, lines = run_page.judge(report, list(missing), expected)
@@ -275,6 +360,8 @@ class BrowserTest(Tree):
             for shot in (None, 'a.png'):
                 words = browser.command(name, inside, 'http://x/', shot, (10, 20))
                 self.assertIn('--headless=new', words)
+                # With it one new connection in 14,000 fails on Windows.
+                self.assertIn('--disable-features=TcpPortRandomizationWin', words)
                 own = [w for w in words if w.startswith('--user-data-dir=')]
                 self.assertEqual(own, ['--user-data-dir=' + inside + inside[2 if name == 'edge'
                                                                            else 0] + 'profile'])

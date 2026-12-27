@@ -353,6 +353,11 @@ def run_main(doc, argv, root, held):
                            [os.path.relpath(os.path.abspath(s), root) for s in spec_list]
                            or None)
     if a.union:
+        held = specs.conflicted(a.union[1:])
+        if held:
+            ap.error('--union resolves the conflict of the first spec and adds the entries of the '
+                     'others to it, and %s holds a conflict too: one call for each, --union %s'
+                     % (' and '.join(held), ', --union '.join(a.union)))
         n = specs.union(a.union[0], a.union[1:])
         print('mutate: union: %d entr%s added to %s' % (n, 'y' if n == 1 else 'ies',
                                                          a.union[0]))
@@ -753,16 +758,26 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
         sys.stdout.flush()
     # One spec at a time, its summary printed when it finishes, so a run cut short (a
     # timeout) keeps the verdicts of the specs it finished.
-    refused, seen, took = [], {}, {}
+    refused, left_out, seen, took = [], 0, {}, {}
     for name, sel, early in ready:
         if sel and not a.no_baseline and oracle.baseline([m for _, m in sel], a.preset,
                                                          a.timeout, tree.root, seen, took,
                                                          log, in_time):
-            print('mutate: refused%s: an oracle fails without any mutation, so every mutant '
-                  'would count as killed (fix it, or --no-baseline if it is known)'
-                  % (' ' + name if many else ''))
-            refused.append(name)
-            continue
+            sound = [(i, m) for i, m in sel if seen[oracle.oracle_key(
+                m, a.preset, a.timeout)] in ('survived', oracle.SKIPS)]
+            if not sound:
+                print('mutate: refused%s: an oracle fails without any mutation, so every mutant '
+                      'would count as killed (fix it, or --no-baseline if it is known)'
+                      % (' ' + name if many else ''))
+                refused.append(name)
+                continue
+            broken = [e for e in sel if e not in sound]
+            print('mutate: %s: %d of %d entries NOT RUN (%s): their oracle fails without any '
+                  'mutation, so each would count as killed (fix it, or --no-baseline if it is '
+                  'known); the others run, and the exit status is 1' % (
+                      name, len(broken), len(sel), specs.ranges(index_of(i) for i, _ in broken)))
+            left_out += len(broken)
+            sel = sound
         here = [(i, m) for i, m in sel if seen.get(
             oracle.oracle_key(m, a.preset, a.timeout)) == oracle.SKIPS]
         if here:
@@ -795,8 +810,11 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
               'before you run one by hand (check.py test does)')
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
+    if left_out:
+        print('mutate: %d entries did not run (their oracle fails without a mutation, above)'
+              % left_out)
     return oracle.summarize(results, None, left, skipped, a.here) or (
-        1 if whole or refused else SKIPPED_HERE if a.here else 0)
+        1 if whole or refused or left_out else SKIPPED_HERE if a.here else 0)
 
 
 def append_refused(a, spec_list):

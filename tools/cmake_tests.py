@@ -257,6 +257,7 @@ class Interp:
         self.links = {}  # target -> what target_link_libraries names for it
         self.disabled = set()  # tests registered and never run: the property DISABLED
         self.labels = {}  # test name -> its LABELS
+        self.limits = {}  # test name -> its TIMEOUT, as set_tests_properties gives it
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
@@ -892,6 +893,8 @@ class Interp:
         properties = dict(zip(a[at + 1::2], a[at + 2::2]))
         if _truthy(properties.get('DISABLED', 'OFF')):
             self.disabled |= set(a[:at])
+        if 'TIMEOUT' in properties:
+            self.limits.update(dict.fromkeys(a[:at], properties['TIMEOUT']))
         if 'LABELS' in properties:
             for test in a[:at]:
                 self.labels[test] = split_list(properties['LABELS'])

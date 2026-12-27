@@ -61,8 +61,22 @@ def run(cmd, cwd):
     p = subprocess.run([str(c) for c in cmd], cwd=cwd, text=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT)
     if p.returncode:
-        raise Failed('%s\n%s' % (' '.join(str(c) for c in cmd), p.stdout))
+        raise Failed('%s\n%s' % (' '.join(str(c) for c in cmd), first_errors(p.stdout)))
     return p.stdout
+
+
+def first_errors(out, most=6):
+    """The first errors of a compiler, each with the notes that follow it: what comes after them
+    is mostly their consequence, thousands of lines of it. All of `out` when it has none."""
+    kept, errors = [], 0
+    for line in out.splitlines():
+        if ' error: ' in line:
+            errors += 1
+        if errors > most:
+            return '\n'.join(kept + ['(and more errors)'])
+        if errors and (' error: ' in line or ' note: ' in line):
+            kept.append(line)
+    return '\n'.join(kept) if errors else out
 
 
 def configure(source, build, cxx, *options):

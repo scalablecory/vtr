@@ -198,7 +198,7 @@ if(TARGET hello_web_events_sim)
   # (tests/events_refused.cpp): case 0, sinks it accepts, must compile; each other case must
   # fail with its static_assert's message. The include directories and definitions are the
   # simulated host's, in a response file.
-  if(VTR_BUILD_TESTS)
+  if(VTR_COMPILE_TESTS)
     set(events_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/events_refused_flags.rsp)
     set(events_includes "$<TARGET_PROPERTY:hello_web_events_sim,INCLUDE_DIRECTORIES>")
     set(events_definitions "$<TARGET_PROPERTY:hello_web_events_sim,COMPILE_DEFINITIONS>")

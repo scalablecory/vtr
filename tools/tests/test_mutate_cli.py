@@ -493,6 +493,7 @@ class CommandLine(unittest.TestCase):
         self.assertIn('mutate: refused spec.json: an oracle fails', p.stdout)
         self.assertIn('[killed] second.json#0 ', p.stdout)
         self.assertIn('the specs spec.json did not run', p.stdout)
+        self.assertNotIn('NOT RUN', p.stdout)  # said once, of the whole spec
         self.assertIn('\nmutate: 1 of 1 killed\n', p.stdout)
 
     def test_list_and_estimate_run_nothing(self):
@@ -578,6 +579,25 @@ class CommandLine(unittest.TestCase):
         p = self.run_tool('--spec', self.spec, '--no-baseline')
         self.assertIn('2 of 2 killed', p.stdout)
         self.assertEqual(Path(self.file).read_text(), 'keep alpha here\n')
+
+    def test_the_entries_of_a_failing_oracle_are_left_out_and_the_others_run(self):
+        good = 'grep -q alpha %s' % self.file
+        for extra, summary in (([], 'mutate: 2 of 2 killed\n'),
+                               # A survivor beside them still shows as one.
+                               ([entry(file=self.file, cmd='true')], 'mutate: 2 of 3 killed (1 ')):
+            self.spec_of(entry(file=self.file, cmd=good), entry(file=self.file, cmd='false'),
+                         entry(file=self.file, cmd='false'), entry(file=self.file, cmd=good),
+                         *extra)
+            p = self.run_tool('--spec', self.spec)
+            self.assertEqual(p.returncode, 1, p.stdout)
+            self.assertRegex(p.stdout, r'2 of %d entries NOT RUN \(1-2\): their oracle fails'
+                             % (4 + len(extra)))
+            self.assertIn('mutate: 2 entries did not run (their oracle fails', p.stdout)
+            self.assertIn(summary, p.stdout)
+            self.assertNotIn(' #1 ', p.stdout)
+        p = self.run_tool('--spec', self.spec, '--only', '0,3')
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertNotIn('NOT RUN', p.stdout)
 
     def test_a_mutant_that_cannot_be_written_never_reaches_an_oracle(self):
         log = Path(self.dir.name, 'log')
@@ -842,6 +862,20 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(json.loads(Path(self.spec).read_text()),
                          [a, b, c, entry(why='d')])
         self.assertTrue(Path(self.spec).read_text().startswith(common + ',\n ' + json.dumps(b)))
+
+
+    def test_union_of_two_conflicted_specs_changes_neither_and_says_how(self):
+        text = '[\n<<<<<<< HEAD\n %s\n=======\n %s\n>>>>>>> other\n]\n' % (
+            json.dumps(entry(why='a')), json.dumps(entry(why='b')))
+        other = os.path.join(self.dir.name, 'other.json')
+        for path in (self.spec, other):
+            Path(path).write_text(text)
+        p = self.run_tool('--union', self.spec, other)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertNotIn('Traceback', p.stderr)
+        self.assertIn('%s holds a conflict too: one call for each, --union %s, --union %s\n' % (
+            other, self.spec, other), p.stderr)
+        self.assertEqual((Path(self.spec).read_text(), Path(other).read_text()), (text, text))
 
 
 class At(unittest.TestCase):

@@ -324,9 +324,9 @@ Verification names the file. Where a composition's spec holds a library's mutati
   both.
 - Each run first compiles each mutant's file alone (`[INVALID]` in seconds, and the others
   run; `--no-compile` skips it; `--spec F --check --compile` does only that), then runs
-  each oracle on the unmodified tree and refuses to go on if one fails. A script mutant
-  runs at most five times its oracle's baseline (at least 20 s; `--timeout S` or an
-  entry's `timeout` changes it).
+  each oracle on the unmodified tree and leaves out, by name, the entries of one that
+  fails there (exit 1). A script mutant runs at most five times its oracle's baseline (at
+  least 20 s; `--timeout S` or an entry's `timeout` changes it).
 - After a run, rebuild before running a test by hand (`check.py test` does): the last
   mutant's binary is still built, as the run's last lines say.
 - One run at a time per tree: a second refuses and names the running one's PID.

@@ -1,0 +1,122 @@
+"""tools/warm.py, `check.py warm`: which presets it builds, how it shares the jobs, what a failed
+one gives, and when a gate names it. The builds are stand-ins."""
+import argparse
+import contextlib
+import io
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check  # noqa: E402
+import gate  # noqa: E402
+import warm  # noqa: E402
+
+DIRS = {'a': 'libraries/x/a', 'b': 'libraries/x/b', 'app': 'examples/app'}
+STEPS = {'a': [('tests', 'p'), ('tests', 'q')], 'b': [('tests', 'q')], 'app': [('tests', 'p')]}
+
+
+class Warm(unittest.TestCase):
+    def saved(self, _root, name, data):
+        self.record = (name, data)
+
+    def warm(self, component, presets=None, fails=(), **kw):
+        """(status, what it prints, [the words of each command, with its jobs])."""
+        self.ran = []
+
+        def run(cmd, env, **_):
+            preset = cmd[cmd.index('--one') + 1]
+            self.ran.append((cmd[3:], env['CMAKE_BUILD_PARALLEL_LEVEL']))
+            return subprocess.CompletedProcess(cmd, int(preset in fails), 'said %s\n' % preset, '')
+        out = io.StringIO()
+        with patch.object(gate, 'gated_dirs',
+                          side_effect=lambda names: {n: DIRS.get(n) for n in names}), \
+                patch.object(gate, 'component_steps', side_effect=lambda n, d, given, _: [
+                    ('tests', p) for p in given.split(',')] if given else STEPS[n]), \
+                patch.object(warm.gate_record, 'save', side_effect=self.saved), \
+                patch.object(warm.gate_record, 'load', return_value={'z': ['old']}), \
+                patch.object(gate, 'presets_with_tests', side_effect=lambda ns, _, given: {
+                    n: ','.join(p for _, p in STEPS[n] if p in given.split(','))
+                    for n in ns} if given else {}), \
+                patch.object(gate, 'PROBE_PRESETS', ('k', 'q')), \
+                patch.object(check, 'hosted_components', return_value=set()), \
+                patch.object(warm.subprocess, 'run', side_effect=run), \
+                patch.dict(warm.os.environ, {'CMAKE_BUILD_PARALLEL_LEVEL': '6'}), \
+                contextlib.redirect_stdout(out):
+            status = warm.cmd_warm(argparse.Namespace(component=component, presets=presets, **kw))
+        return status, out.getvalue(), sorted(self.ran)
+
+    def test_each_preset_is_built_once_with_its_components_and_the_probes(self):
+        status, out, ran = self.warm('a,b')
+        self.assertEqual((status, ran), (0, [
+            (['a', '--one', 'p'], '2'),
+            (['a,b', '--one', 'k', '--presets', 'none', '--probe'], '2'),
+            (['a,b', '--one', 'q', '--probe'], '2')]))
+        self.assertIn('warm: 3 presets, 3 at a time with 2 job(s) each: p, q, k\n', out)
+        self.assertIn('[ok] warm k: the probe (', out)
+        self.assertTrue(out.endswith('warm a,b: built; tools/check.py gate a,b\n'))
+
+    def test_no_probe_for_an_application_or_for_given_presets(self):
+        self.assertEqual(self.warm('app')[2], [(['app', '--one', 'p'], '6')])
+        self.assertEqual(self.warm('a,b', presets='q')[2], [(['a,b', '--one', 'q'], '6')])
+
+    def test_a_component_without_a_test_on_a_given_preset_is_left_out_there(self):
+        _, out, ran = self.warm('a,b', presets='p')
+        self.assertEqual(ran, [(['a', '--one', 'p'], '6')])
+        self.assertIn('[skip] warm b: it has no test on p\n', out)
+        self.assertEqual(self.warm('a,b', presets='p,q')[2], [
+            (['a', '--one', 'p'], '3'), (['a,b', '--one', 'q'], '3')])
+
+    def test_a_failed_preset_is_shown_and_fails_the_call_after_the_others(self):
+        status, out, ran = self.warm('a', fails=('q',))
+        self.assertEqual((status, len(ran)), (1, 3))
+        self.assertIn('said q\n[FAIL] warm q: a (', out)
+        self.assertNotIn('said p', out)
+        self.assertEqual(self.record, ('warm.json', {'z': ['old'], 'p': ['a'], 'k': []}))
+        self.assertTrue(out.endswith('warm a: FAILED on q\n'))
+
+    def test_an_unknown_component_builds_nothing(self):
+        status, out, ran = self.warm('a,nosuch')
+        self.assertEqual((status, ran), (check.DID_NOT_RUN, []))
+        self.assertIn("no component 'nosuch'", out)
+
+    def test_the_jobs_are_shared(self):
+        self.assertEqual(warm.shares(8, {'CMAKE_BUILD_PARALLEL_LEVEL': '12'}), (4, 3))
+        self.assertEqual(warm.shares(8, {'CMAKE_BUILD_PARALLEL_LEVEL': '2'}), (2, 1))
+        self.assertEqual(warm.shares(1, {'CMAKE_BUILD_PARALLEL_LEVEL': '2'}), (1, 2))
+        self.assertGreaterEqual(warm.shares(1, {})[1], 1)
+
+    def one(self, tests=('t',), built=True, probes=True, probe=False, names=('a', 'b')):
+        with patch.object(gate, 'build_tests', return_value=(tests, built)) as build, \
+                patch.object(check, 'build', return_value=probes) as other:
+            ok = warm.one('p', list(names), probe)
+        return ok, [c.args[1] for c in build.call_args_list], other.call_count
+
+    def test_one_preset(self):
+        self.assertEqual(self.one(), (True, ['a', 'b'], 0))
+        self.assertEqual(self.one(tests=None), (False, ['a', 'b'], 0))
+        self.assertEqual(self.one(built=False), (False, ['a', 'b'], 0))
+        self.assertEqual(self.one(probe=True, names=()), (True, [], 1))
+        self.assertEqual(self.one(probe=True, probes=False), (False, ['a', 'b'], 1))
+
+    def test_a_gate_names_it_when_two_presets_were_never_tested_here(self):
+        each = {'a': ['tests p a', 'tests q a', 'release a'], 'b': ['tests q b']}
+        times, built = SimpleNamespace(own={}), {}
+        with patch.object(warm.gate_record, 'load', side_effect=lambda *_: built):
+            self.assertEqual(warm.note(times, each), (
+                '[note] p, q may still have to be built, one after another: side by side with '
+                'tools/check.py warm a,b'))
+            built['q'] = ['a']  # not b
+            self.assertIn(' p, q may ', warm.note(times, each))
+            built['q'] = ['a', 'b']
+            self.assertIsNone(warm.note(times, each))
+            built.clear()
+            times.own = {'tests q a': [1], 'tests q b': [1]}
+            self.assertIsNone(warm.note(times, each))
+
+
+if __name__ == '__main__':
+    unittest.main()

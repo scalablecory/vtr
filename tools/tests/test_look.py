@@ -79,8 +79,9 @@ class TakeTest(unittest.TestCase):
         return look.take(self.dir / 'site', self.shot.parent, look.picture(text), 'x', visit)
 
     def test_a_picture_is_made_as_asked(self):
-        self.assertEqual(self.take(asks=['/sub/']), [])
-        self.assertEqual(self.got, ['the page'])
+        (self.dir / 'site/index.html').write_text('the first', encoding='utf-8')
+        self.assertEqual(self.take(asks=['/sub/', '/']), [])
+        self.assertEqual(self.got, ['the page', 'the first'])
         self.assertIn('src="/sub/"', self.frame)
         self.assertEqual(self.visits, [('x', (500, 844), ['dark'], False)])
         self.take('a sub/ 1200x700')
