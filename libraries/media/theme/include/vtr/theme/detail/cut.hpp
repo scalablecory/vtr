@@ -40,6 +40,13 @@ struct shown_tone {
   }
 };
 
+// Whether no gap begins at this hue: they are found from 261.2 to 264.2 degrees in sRGB and from
+// 241.8 to 245.2 in Rec. 2020, and P3 has none. Without this question every cut color of a theme
+// would be tried. Of a hue beyond one turn it says no, and then the way is tried.
+constexpr bool has_no_gap(double hue) noexcept {
+  return (hue >= 0 && hue < 236) || (hue > 270 && hue < 360 + 236);
+}
+
 // `cut` is `wanted` with the chroma of the first exit. When a gap begins there, this is the tone
 // in the gap or behind it with the most chroma that a screen shows without a difference to the
 // eye, up to what is wanted, and as the screen shows it; else `cut`. The studio's color field
@@ -80,7 +87,7 @@ cut_to(color::color<color::oklch, double> wanted) noexcept {
   constexpr double rounding = 3e-5;
   if (cut[1] == wanted[1] || shown_tone<Gamut>(wanted).is_in(rounding))
     return wanted;
-  return over_the_gap<Gamut>(wanted, cut);
+  return has_no_gap(wanted[2]) ? cut : over_the_gap<Gamut>(wanted, cut);
 }
 
 } // namespace vtr::theme::detail

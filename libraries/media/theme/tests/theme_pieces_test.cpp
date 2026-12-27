@@ -118,6 +118,36 @@ TEST_CASE("more chroma asked for beside blue gives no less") {
     }
 }
 
+// The way over the gap at every hue, tenth by tenth, and how many of them it leads on from.
+template <class Gamut>
+int gaps_found(bool where_none_is_said) {
+  int out = 0;
+  for (int h = 0; h < 3600; ++h)
+    for (int l = 1; l < 50; ++l) {
+      const theme::tone wanted{l * 0.02, 0.6, h * 0.1};
+      auto cut = wanted;
+      cut[1] = vtr::color::max_chroma<Gamut>(wanted[0], wanted[2], wanted[1]);
+      if (theme::detail::has_no_gap(wanted[2]) == where_none_is_said)
+        out += theme::detail::over_the_gap<Gamut>(wanted, cut)[1] != cut[1];
+    }
+  return out;
+}
+
+TEST_CASE("where no gap is said to be beside the gamut, none is found") {
+  CHECK_EQ(gaps_found<vtr::color::srgb>(true), 0);
+  CHECK_EQ(gaps_found<vtr::color::display_p3>(true), 0);
+  CHECK_EQ(gaps_found<vtr::color::rec2020>(true), 0);
+  CHECK(gaps_found<vtr::color::srgb>(false) > 0);
+  CHECK(gaps_found<vtr::color::rec2020>(false) > 0);
+}
+
+TEST_CASE("most hues are not asked for a gap, and blue is, a turn on too") {
+  for (const double hue : {0.0, 29.0, 142.0, 235.0, 271.0, 359.0, 264.0 + 360 - 30})
+    CHECK(theme::detail::has_no_gap(hue));
+  for (const double hue : {242.0, 264.0, 264.0 + 360, 264.0 - 360, no_number})
+    CHECK(!theme::detail::has_no_gap(hue));
+}
+
 TEST_CASE("a color given with numbers that are none, or endless, is still a color") {
   for (const double bad : {no_number, infinity, -infinity, 1e300})
     for (int at = 0; at < 3; ++at) {

@@ -112,28 +112,28 @@ the time from the RTC and the move from it to NTP's (by how much), the lease and
 carrier, at info and above (NTP's from debug). On Linux they go to stderr, coloured on a
 terminal and plain otherwise (or with `NO_COLOR`); on the image to the serial console in
 colour, and when the firmware has a display, to the screen too, as zones
-(`web::zoned_display`, canvas's zoned sink): a waterfall of the last four seconds with a
-lane per category that grows while its operations overlap, and the zones Web, then Network
-and Time side by side, where each operation is a line with an activity ring while it runs
-and a check or a cross when it ends, its start time (in Web), label, state and ticking
-duration, a live line pinned at its zone's foot until it ends, a connection's state its
-version and requests so far; the first screen's Web zone is the boot's timeline (a BOOT
-lane: the platform ready with its memory, the NIC up, the listeners, the address, the
-clock synchronized, each at the instant it happened), which the first requests push out;
-in
-the colours of one theme (`colors.cpp`, checked when it compiles for contrast and colour
-blindness), whose style sheet the dashboard takes from `/theme.css`, so the screen and the
-browser match. Above them a status bar (the address, the time, requests served, and "ntp
-not synchronized" or the clock's offset after the last adjustment, with the stratum, its
-age and the server it was made from, or "past holdover"; then a kiss-o'-death, while not
-synchronized or for ten minutes after it came, as the display's columns allow). On the
-image the clock starts at the firmware's RTC and gives its time at once: `/now` answers it
-with `"quality":"rtc"`, and every line is stamped with it marked `~HH:MM:SS.cc`, then with
-NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the RTC's error, not years (the
-uptime `+S.mmm` only on a host with neither). With `web::https` each TLS handshake is a
-line too (its ALPN), and a request over HTTP/1.1 on that port says `HTTP/1.1 TLS`.
-`hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an
-application that does not pass `web::event_log` links none of the log, and its parts'
+(`web::zoned_display`, canvas's zoned sink): a waterfall of the last four seconds with
+four lanes that grow while their operations overlap, HTTP, TLS, NET and OTHER (DNS, mDNS,
+DHCP, NTP and the boot, each bar in its own category's colour), and the zones Web, then
+Network and Time side by side, where each operation is a line with an activity ring while
+it runs and a check or a cross when it ends, its start time (in Web), label, state and
+ticking duration, a live line pinned at its zone's foot until it ends, a connection's
+state its version and requests so far; the first screen's Web zone is the boot's timeline
+(BOOT rows: the platform ready with its memory, the NIC up, the listeners, the address,
+the clock synchronized, each at the instant it happened), which the first requests push
+out; in the colours of one theme (`colors.cpp`, checked when it compiles for contrast and
+colour blindness), whose style sheet the dashboard takes from `/theme.css`, so the screen
+and the browser match. Above them a status bar (the address, the time, requests served,
+and "ntp not synchronized" or the clock's offset after the last adjustment, with the
+stratum, its age and the server it was made from, or "past holdover"; then a
+kiss-o'-death, while not synchronized or for ten minutes after it came, as the display's
+columns allow). On the image the clock starts at the firmware's RTC and gives its time at
+once: `/now` answers it with `"quality":"rtc"`, and every line is stamped with it marked
+`~HH:MM:SS.cc`, then with NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the
+RTC's error, not years (the uptime `+S.mmm` only on a host with neither). With
+`web::https` each TLS handshake is a line too (its ALPN), and a request over HTTP/1.1 on
+that port says `HTTP/1.1 TLS`. `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`;
+an application that does not pass `web::event_log` links none of the log, and its parts'
 report calls cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
 The display's animation is at the top of the [showcase](../../showcases/hello-web.md).

@@ -95,8 +95,14 @@ def finale_rows():
     return rows
 
 
-# A QUIC connection of the traffic before FINALE that the Network zone still shows: web::h3's too.
-EARLIER_QUIC = re.compile(r'NET QUIC client CLIENT: closed after \d+ requests?')
+# What the traffic before FINALE left that the zones still show, now that four lanes leave
+# them a dozen rows: a request of the line's own protocol that ended with its status, and
+# web::h3's QUIC connections, closed.
+EARLIER = {
+    'web::https{}': re.compile(r'HTTP CLIENT [A-Z]+ /\S* HTTP/1\.1 TLS: \d{3}'),
+    'web::h2{}': re.compile(r'HTTP CLIENT [A-Z]+ /\S* HTTP/2: \d{3}'),
+    'web::h3{}': re.compile(r'HTTP CLIENT [A-Z]+ /\S* HTTP/3: \d{3}'
+                            r'|NET QUIC client CLIENT: closed after \d+ requests?')}
 
 
 class FromTheTree(unittest.TestCase):
@@ -207,14 +213,36 @@ class FromTheTree(unittest.TestCase):
         quic = next(place for text, place in rows.items() if 'QUIC handshake' in text)
         self.assertEqual(screen.places({'rows': 'QUIC handshake'}), [quic])
         self.assertEqual((quic[0], quic[2:]), (28, (1224, 21)))
-        weights = [weight for _, weight in make_site.ZONES]
-        zones, _, _ = make_site.screen_reader().zoned_layout(1280, 800, make_site.LANES, weights)
+        # The lanes, weights and code corner the recording's display line names (four
+        # lanes: HTTP, TLS, NET and OTHER), found on the picture as many.
+        reader = make_site.screen_reader()
+        line = (make_site.ROOT / make_site.DOCS / make_site.DISPLAY_LINE).read_text()
+        shape = reader.zoned_shape(line)
+        self.assertEqual(shape[3], 4)
+        zones, _, _ = reader.zoned_layout(1280, 800, shape[3], shape[4],
+                                          code=reader.zoned_code(line))
         self.assertEqual(screen.rows[0][1][:2], zones[0][:2])
         self.assertIn('vtr', screen.text.split('\n')[0])
         lanes = [lane[1] for lane in screen.lanes]
-        self.assertEqual(len(lanes), make_site.LANES)
+        self.assertEqual(len(lanes), 4)
         self.assertEqual(lanes, sorted(lanes))
         self.assertLess(lanes[-1], quic[1])
+
+    def test_a_screen_without_its_display_line_or_with_another_is_refused(self):
+        picture = (make_site.ROOT / make_site.DOCS / 'event-log.png').read_bytes()
+        line = (make_site.ROOT / make_site.DOCS / make_site.DISPLAY_LINE).read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'event-log.png'
+            path.write_bytes(picture)
+            with self.assertRaisesRegex(Stale, 'no display line of a 1280x800 screen'):
+                make_site.Screen(path)
+            for other in (line.replace('1280x800', '800x600'),
+                          re.sub(r'zones \S+,', 'zones 9:9,', line)):
+                (Path(tmp) / make_site.DISPLAY_LINE).write_text(other)
+                with self.assertRaisesRegex(Stale, 'no display line'):
+                    make_site.Screen(path)
+            (Path(tmp) / make_site.DISPLAY_LINE).write_text(line)
+            self.assertEqual(make_site.Screen(path).lane_count, 4)
 
     def test_each_protocols_line_shows_its_own_rows_and_no_others(self):
         screen = make_site.Screen(make_site.ROOT / make_site.DOCS / 'event-log.png')
@@ -235,8 +263,7 @@ class FromTheTree(unittest.TestCase):
                     else:
                         missing.append(text)
                 self.assertEqual(missing, [])
-                others = [text for text in rest
-                          if not (name == 'web::h3{}' and EARLIER_QUIC.fullmatch(text))]
+                others = [text for text in rest if not EARLIER[name].fullmatch(text)]
                 self.assertEqual(others, [])
                 self.assertEqual(len(screen.places(lines[name])), len(found))  # and no lane
         # HTTP/1.1 without TLS is on the screen (its open connection), and is no protocol's row

@@ -1060,14 +1060,15 @@ def check_chain(zones):
 
 
 def check_scan_code(st, serial, rgb, width, height, shown):
-    """With the display line's scan code corner: the QR code there reads as `http://` and the
-    address the status bar shows, and its caption is the name mDNS answers for. Why not, or
-    None (none without a corner)."""
+    """With the display line's scan code corner (in the last zone's, or beside the last
+    row's): the QR code there reads as `http://` and the address the status bar shows, and
+    its caption is the name mDNS answers for. Why not, or None (none without a corner)."""
     corner = st.zoned_code(serial)
     if not corner:
         return None
     address = re.search(r'\b(\d{1,3}(?:\.\d{1,3}){3})\b', shown)
-    text, caption = st.read_code(rgb, width, height, corner)
+    shape = st.zoned_shape(serial)
+    text, caption = st.read_code(rgb, width, height, corner, shape[3], shape[4])
     if not address:
         return None if text is None else 'a code %r with no address in the status bar' % text
     if text != 'http://' + address.group(1):
@@ -1096,7 +1097,7 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
     problem = check_scan_code(st, serial, rgb, width, height, shown)
     if problem:
         return problem
-    zones = st.read_zones(rgb, width, height, shape[3], shape[4])
+    zones = st.read_zones(rgb, width, height, shape[3], shape[4], code=st.zoned_code(serial))
     print('hello_qemu: the status bar is %r, %r; the zones:\n%s'
           % (shown, counts, st.zones_text(zones, ['Web', 'Network', 'Time'])))
     problem = check_chain(zones)
@@ -1137,7 +1138,7 @@ def check_boot_screen(st, serial, ppm, addr):
     a zone too short for all shows the newest of them. Why not, or None."""
     width, height, rgb = st.read_ppm(ppm)
     shape = st.zoned_shape(serial)
-    zones = st.read_zones(rgb, width, height, shape[3], shape[4])
+    zones = st.read_zones(rgb, width, height, shape[3], shape[4], code=st.zoned_code(serial))
     print('hello_qemu: the first screen\'s zones:\n%s'
           % st.zones_text(zones, ['Web', 'Network', 'Time']))
     rows = [row for row in zones[0] if row and row['category'] == 'BOOT']
