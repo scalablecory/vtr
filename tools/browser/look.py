@@ -11,6 +11,7 @@ the site, with its ? and #; the words are any of
     at=SELECTOR       scrolled to that element
     click=SELECTOR    that element is clicked first; more than one, in their order
     type=SELECTOR=TEXT  that field gets this text, in the same order; %20 is a space
+    script=FILE       that file of JavaScript runs in the page, in the same order; it may await
     wait=SECONDS      before the picture (1)
 
 It writes OUT/NAME.png and prints each path. --build builds first, through check.py; --from
@@ -52,13 +53,19 @@ const rest = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (passed, text) =>
   fetch("/_test/report", { method: "POST", body: JSON.stringify({ passed, text }) });
 const none = (what) => { throw Error(`nothing is ${what}`); };
+// Runs a script among the names of the page's window. Not by an element of the page: its policy may
+// refuse one.
+const Async = (async () => {}).constructor;
+const put = (text) => new Async("page", `with (page) {${text}\n}`)(page.contentWindow)
+  .catch((error) => { throw Error(`the script put into the page: ${error}`); });
 page.onload = async () => {
   const find = (what) => page.contentDocument.querySelector(what) ?? none(what);
   try {
     await rest(300);
     if (runner) await (await import("/_test/letters.js")).dress(page.contentWindow);
     for (const [what, text] of clicks) {
-      if (text === null) find(what).click();
+      if (what === null) await put(text);
+      else if (text === null) find(what).click();
       else {
         find(what).focus();
         find(what).value = text;
@@ -68,7 +75,8 @@ page.onload = async () => {
     }
     if (at) find(at).scrollIntoView();
     await rest(wait * 1000);
-    await say(true, "");
+    const lost = (await import("/_test/page.js")).lacks(window);
+    await say(lost.length === 0, lost.join("\\n"));
   } catch (error) { await say(false, error.message); }
 };
 </script>"""
@@ -114,6 +122,10 @@ def picture(text):
         elif key == 'type' and value.rpartition('=')[0]:
             where, _, typed = value.rpartition('=')
             out['clicks'].append((where, urllib.parse.unquote(typed)))
+        elif key == 'script' and value:
+            if not os.path.isfile(value):
+                raise Bad('no such file: %s' % value)
+            out['clicks'].append((None, Path(value).read_text(encoding='utf-8')))
         elif key == 'wait' and value.replace('.', '', 1).isdigit():
             out['wait'] = float(value)
         else:
@@ -148,6 +160,12 @@ class Site(run_page.Site):
     def file_of(self, path):
         return super().file_of(path + 'index.html' if path.endswith('/') else path)
 
+    def new(self, text):
+        """The lines of TEXT, but for what page.js says did not arrive because the site does not
+        have it: the server names that itself. What is left was lost on its way."""
+        return [line for line in text.splitlines()
+                if urllib.parse.unquote(line.partition(' did not arrive (')[0]) not in self.missing]
+
 
 def take(folder, out, want, found, visit=browser.visit):
     """Makes the picture WANT; returns what went wrong, lines, none when it is there."""
@@ -167,7 +185,7 @@ def take(folder, out, want, found, visit=browser.visit):
         site.server_close()
     wrong = ['not found: ' + urllib.parse.quote(name) for name in site.missing]
     if site.report and not site.report.get('passed'):
-        wrong.append(str(site.report.get('text')))
+        wrong += site.new(str(site.report.get('text')))
     if not path.exists():
         wrong.append('no picture')
     return wrong

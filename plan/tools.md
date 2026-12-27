@@ -3341,9 +3341,11 @@ Done:
   programs that link or compile something in one tree and not in the other, by two
   configures and no build (78 s for windows-clang). Programs had lost a guard in a change
   of `cmake/vtr.cmake`: its first line names them. (The same; tools batch 15.)
-- [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
-  picture without its style sheet came once in some 50, unexplained. (From the self-review of
-  the website's three previews, 2026-12-26.)
+- [x] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived,
+  the one with every failure of a page and the other with the picture (exit 1). A picture
+  without its style sheet had come once in some 50: Windows' lack of room for a random
+  port, which `browser.py` no longer asks for since 2026-12-26. (From the self-review of
+  the website's three previews, 2026-12-26; tools batch 20.)
 - [x] **N99.** `commit_checks.py --message FILE` looks at the message file first and fails
   at once, and `check.py test` offers the nearest names (`_runs` first) for one that it
   does not know. (From the self-review of `web::client`, 2026-12-26; tools batch 15.)
@@ -3378,19 +3380,26 @@ Done:
   changed between the two is not tested again when its record is stale. The changed stage
   should take those tests in. The tier run in another checkout gets past it. (The PC's
   lead, a round that failed twice with no failing test, 2026-12-25.)
-- [ ] **N91.** `tools/browser/look.py` takes a script to put into the page; `check.py test`
-  takes a pattern that names several tests; and the check for words cut off or on each
-  other, written for the page of Contour, runs over every page of the site. (From the
-  self-review of the page of Contour, 2026-12-25.)
+- [ ] **N91.** Three from the self-review of the page of Contour. (2026-12-25; tools batch
+  20.)
+  - [x] `tools/browser/look.py` takes a script to put into the page: `script=FILE`.
+  - [x] `check.py test` takes a word that names several tests: `--like WORD`.
+  - [x] The check for words cut off or on each other runs over every page of a site:
+    `tools/browser/words.py --site DIR`. It found none on the site's 7 pages.
+  - [ ] No test of the website runs it yet (`examples/website` belonged to another
+    worker). `contour_looks_test.html` has checks of its own for its pictures, which
+    `words` of `tools/browser/words.js` could replace.
 - [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands in
   both modes: how many changed, in which roles and by how much, and any new finding of
   `check`; and `tools/probe.py --base-rev REV`, a probe against the headers of a revision, as
   `insn.py` has it. (From the self-review of the blue gap, 2026-12-25.)
-- [ ] **N89.** `tools/browser/look.py` types text into a field (a word `type=SELECTOR=TEXT`);
-  the page tests' runner shows what differs from an expected text and writes the new one
-  when asked (`--accept`); the hook on shell edits lets a relative path under a checkout's
-  build folder through, as its message says. (From the self-review of the website's
-  routes, 2026-12-25.)
+- [ ] **N89.** Three from the self-review of the website's routes. (2026-12-25.)
+  - [x] `tools/browser/look.py` types text into a field: `type=SELECTOR=TEXT`.
+  - [x] The page tests' runner shows what differs from an expected text, and writes the
+    new one when asked: `run_page.py --write-expected`, for a test
+    `VTR_PAGE_WRITE=1 tools/check.py test NAME -p wasm`.
+  - [ ] The hook on shell edits lets a relative path under a checkout's build folder
+    through, as its message says.
 - [ ] **N88.** `tools/netns/example_net.py` types an example's session, the commands of its
   `.out` file, into a shell on a pseudo-terminal and compares: `nc -ul ... &` passed in the
   driver and stops for a person. And `commit_checks.py` asks about tracked files that a

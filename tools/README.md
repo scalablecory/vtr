@@ -107,8 +107,8 @@ Components:
   (Edge under WSL, or Playwright's Chromium shell; `browser.py`) and checks what it
   reports through `page.js`. A page that fails says so at once, with the error's own
   words, also when its script does not parse (`said.js`, which the server puts into the
-  page), and one that never reports is shown with what it wrote by `console.error`. A wait
-  in vain (`until` of `page.js`) names the files that the page's frames did not get.
+  page), and one that never reports is shown with what it wrote by `console.error`. A
+  failure of any kind names the files that the page's frames did not get.
   `PAGE?runner` gives the pages that a test opens the letters of GitHub's runner
   (`letters.js`: which font Chrome takes there for each name, with what of it is known and
   what assumed); `--screen` is what the browser takes its screen for (`color-gamut`);
@@ -121,13 +121,21 @@ Components:
   `--write-expected` shows how the report differs from the `--expect` file and writes it
   there. Tests: `tools/tests/test_browser.py`; mutations:
   `tools/tests/browser_mutations.json`.
-  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] [--both-letters] "NAME PATH WxH [dark] [runner] [at=SELECTOR] [click=SELECTOR] [type=SELECTOR=TEXT]"...`
-  takes pictures of a site's pages while they are made, down to a telephone's width;
+  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] [--both-letters] "NAME PATH WxH [dark] [runner] [at=SELECTOR] [click=SELECTOR] [type=SELECTOR=TEXT] [script=FILE]"...`
+  takes pictures of a site's pages while they are made, down to a telephone's width, after
+  clicks, typed text and scripts of your own in the page, and names each file of the page
+  that did not arrive;
   `--both-letters` makes each twice, in the system's letters and beside it in the wider ones
   of GitHub's runner, where words may be cut off;
   `--sheet FILE.png [--before DIR] [--scale N]` puts them beside each other on one picture,
   those of an earlier run above them.
   Tests: `tools/tests/test_look.py`; mutations: `tools/tests/look_mutations.json`.
+  `words.py --site DIR [--widths W[,W]] [--letters both|system|runner] [PATH...]` looks at
+  every page of a site, at six widths and in both kinds of letters, for words that are cut
+  off, beyond the window or their box, or on each other (14 s for the website's 7 pages).
+  What a click brings about is for a page test, which imports `words` from
+  "/_test/words.js". Tests: `tools/tests/test_words.py`; mutations:
+  `tools/tests/words_mutations.json`.
 - `check-deps/`: dependency-rule checker (`rules.json`) over linux-gcc's components and the
   Windows backends, and the ratchet of includes of
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`
