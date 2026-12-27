@@ -1125,7 +1125,11 @@ line), each part's absence still proven by a footprint gate.
                 DhcpWatchTest and StartBeforeDiscoverTest; a dhcp mutant sending the
                 REQUEST from the bound address, with `hello_web_qemu_no_rtc` as its
                 oracle.
-            - [ ] The test takes 44 to 50 s against its 60 s limit. Claude's reading (the
+            - [x] Closed without the change (the lead, 2026-12-27): the test keeps the
+                  shipped link-local timing, since a lab-only delay would test a timing
+                  no image ships; 44 to 50 s is under the minute. The alternative was a
+                  web-host field for the lab build. The finding: the test takes 44 to 50 s
+                  against its 60 s limit. Claude's reading (the
                   worker's self-review): a shorter `link_local::after` in this image's
                   lab build would bind before the third DISCOVER and bring it to about
                   30 s with the race kept; it changes web-host's defaults, which the
@@ -1973,7 +1977,11 @@ line), each part's absence still proven by a footprint gate.
               and the counters (and the connectors to their references, settings and
               counters), and an image passing `web::event_log` without EVENT_LOG does not
               compile. The Linux and simulated hosts keep the hooked type.
-      - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
+      - [x] The fetch's end line is its status alone ("200"), tied to its start by id:
+            met before it was checked (`event_log.hpp`'s `fetch_ended` ends with
+            `{status}`, the console prints `< #41 (43 ms) 200`). Found by the lead's intent
+            review, 2026-12-27; a request's end, which repeats its request line, stays as
+            it is.
       - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
             announcing) is an operation.
       - [x] mdns's `probe_sent` is tested for a probe whose send fails (the responder's
@@ -2052,7 +2060,11 @@ line), each part's absence still proven by a footprint gate.
             an unlocked trial first. The traffic's frames come every 0.4 s, not 0.33: four
             takes at 0.33 made 966,868 to 1,038,844 bytes against `MAX_GIF_BYTES`
             (1,000,000).
-      - [ ] An OTHER lane busy beside three idle ones gets two sub-rows, not three: the
+      - [x] Closed without the change (the lead, 2026-12-27): a third overlapping OTHER bar
+            goes to "+N", the overflow the lanes were designed with; idle lanes of 17
+            pixels would cramp the waterfall to show a third sub-row, against (j8)'s "to
+            save some space". The alternative was the 17-pixel idle lane. The finding: an
+            OTHER lane busy beside three idle ones gets two sub-rows, not three: the
             waterfall's height is four lanes of 24 pixels (96), an idle lane takes 18, and
             three sub-rows want 44 (54 + 44 = 98). A third overlapping OTHER bar goes to
             "+N". An idle lane of 17 pixels would fit it.
@@ -3021,8 +3033,9 @@ line), each part's absence still proven by a footprint gate.
             left for a piece the page is replaced by its title and a line saying it was
             left out, never sent cut ("a page with no buffer left for the rest says it
             was left out").
-      - [ ] `examples/hello-web/docs/error-page-fail.png` and its alt text show the
-            page before causes: retake it in a quiet window.
+      - [x] `examples/hello-web/docs/error-page-fail.png` and its alt text show the page
+            with its causes (`order_failed` and the raise under it) and, with the async
+            frames, `fail` waiting at its await: retaken in the T3 batch (99d6a484c).
   - [x] (c) names in an image (decision 0107 item 10; 13j's T9): every image carries
     a build id, and `tools/` gains an offline symbolizer that names a page's, a serial
     log's or a panic's addresses from the image's ELF (function and line); hello_web,
@@ -3460,9 +3473,13 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               cases), `coro_off_frames` and `coro_off_none` keep coro without the option
               running in linux-gcc's and linux-clang's lists. The header is 16 bytes off
               and 32 on (64-bit).
-        - [ ] A standing footprint gate of byte identity: the check above is one run of
-              two configured trees. A gate in ctest needs a second configure of the
-              preset; `coro_off_none` holds the absence of the code, not the identity.
+        - [x] Closed without the change (the lead, 2026-12-27): a standing gate of byte
+              identity has no reference to compare with, since the only build without
+              the option's code is an older commit; stored digests would change with any
+              change to coro. `coro_off_none` holds the absence of the option's code and
+              `coro_off_test` runs the off path; the identity was shown once (`.text` and
+              `.rodata` equal at dbba2eb0c). The alternative was digests refreshed by
+              hand. The finding: the check above is one run of two configured trees.
         - [ ] Measured regression, M6 performance work (phase 13's perf milestone): every
               task await costs 29 instructions more with the option on, the default on
               Linux and on the kvm-x86_64, kvm-x86_64-1core, qemu-aarch64 and
