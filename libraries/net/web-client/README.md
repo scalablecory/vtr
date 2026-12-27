@@ -23,7 +23,7 @@ no cookies and unpacks nothing. It runs on Linux and Windows.
 - A connection, plain or secure, is kept for the next request to the same server.
 
 API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `fields`),
-`vtr/web/answer.hpp` (`answer`), `vtr/web/body.hpp` (`body`, `piece_source`),
+`vtr/web/answer.hpp` (`answer`), `vtr/web/body.hpp` (`piece_source`),
 `vtr/web/file.hpp` (`file`, `file_error`), `vtr/web/client_error.hpp` (`error`).
 
 Examples: `examples/trains.cpp` (a web service that speaks JSON), `examples/fetch.cpp` (a

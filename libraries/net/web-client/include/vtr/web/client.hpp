@@ -146,30 +146,68 @@ public:
     return request("GET", address, {}, options, stop);
   }
 
-  // Sends `body` there: a text, or a web::file or another source that gives it in pieces
-  // (vtr/web/body.hpp). Say what it is with a field, as {{"Content-Type", "text/plain"}}. It is
-  // never sent a second time by itself. A connection_failure or out_of_space other than maybe_done
-  // and timed_out says that no server has got it. After these two and a protocol_failure nobody
-  // here knows whether the server did what it says; nor after a failure at another host(), to
-  // which it has sent the client on. A server that says no before it has all of a large body is
-  // sent no more of it, and that is its answer. One that says yes and then does not take the rest
-  // is a maybe_done.
+  // Sends `with` there: a text, or a web::file or another source that gives it in pieces
+  // (vtr/web/body.hpp), which only a program that sends one has the code for. Say what it is with a
+  // field, as {{"Content-Type", "text/plain"}}. It is never sent a second time by itself. A
+  // connection_failure or out_of_space other than maybe_done and timed_out says that no server has
+  // got it. After these two and a protocol_failure nobody here knows whether the server did what it
+  // says; nor after a failure at another host(), to which it has sent the client on. A server that
+  // says no before it has all of a large body is sent no more of it, and that is its answer. One
+  // that says yes and then does not take the rest is a maybe_done.
+  //
   // Throws, beside the client's: io_failure (body_too_short), and what the source throws.
-  task<answer> post(std::string_view address, body with, request_options options = {}) {
+  task<answer> post(std::string_view address, std::string_view with, request_options options = {}) {
     return request("POST", address, with, options);
   }
-  task<std::optional<answer>> post(std::string_view address, body with, request_options options,
+  task<std::optional<answer>> post(std::string_view address, std::string_view with,
+                                   request_options options, io::cancel_token stop) {
+    return request("POST", address, with, options, stop);
+  }
+  template <class Source>
+    requires piece_source<std::remove_reference_t<Source>>
+  task<answer> post(std::string_view address, Source&& with, request_options options = {}) {
+    return request("POST", address, with, options);
+  }
+  template <class Source>
+    requires piece_source<std::remove_reference_t<Source>>
+  task<std::optional<answer>> post(std::string_view address, Source&& with, request_options options,
                                    io::cancel_token stop) {
     return request("POST", address, with, options, stop);
   }
 
   // With any other method: "PUT", "DELETE", "HEAD". CONNECT and TRACE are not sent.
-  task<answer> request(std::string_view method, std::string_view address, body with,
+  task<answer> request(std::string_view method, std::string_view address, std::string_view with,
                        request_options options = {}) {
     return never_stopped(request(method, address, with, options, {}));
   }
-  task<std::optional<answer>> request(std::string_view method, std::string_view address, body with,
-                                      request_options options, io::cancel_token stop) {
+  task<std::optional<answer>> request(std::string_view method, std::string_view address,
+                                      std::string_view with, request_options options,
+                                      io::cancel_token stop) {
+    return send(method, address, detail::body(with), nullptr, options, stop);
+  }
+  template <class Source>
+    requires piece_source<std::remove_reference_t<Source>>
+  task<answer> request(std::string_view method, std::string_view address, Source&& with,
+                       request_options options = {}) {
+    return never_stopped(request(method, address, with, options, {}));
+  }
+  template <class Source>
+    requires piece_source<std::remove_reference_t<Source>>
+  task<std::optional<answer>> request(std::string_view method, std::string_view address,
+                                      Source&& with, request_options options,
+                                      io::cancel_token stop) {
+    return send(method, address, detail::body(with), &exchange_type::for_pieces, options, stop);
+  }
+
+  // The name of the server that the last request was at, after its redirects: the one to name
+  // beside what a failure says. Empty when the address had none. Good until the next request.
+  [[nodiscard]] std::string_view host() const noexcept { return common_.host.view(); }
+
+private:
+  // `how` goes with a body in pieces, as exchange::ask has it.
+  task<std::optional<answer>> send(std::string_view method, std::string_view address,
+                                   detail::body with, const typename exchange_type::steps* how,
+                                   request_options options, io::cancel_token stop) {
     detail::progress so_far;
     try {
       auto* const made = exchange_type::make(common_, options.within, options.silence);
@@ -179,7 +217,7 @@ public:
       const auto limit = with.in_pieces() ? time::duration::max() : options.within;
       const bool answered =
           co_await io::within(common_.net->loop(), limit, stop,
-                              [&](io::cancel_token end) { return made->ask(what, end); });
+                              [&](io::cancel_token end) { return made->ask(what, how, end); });
       if (answered)
         co_return std::move(out);
       if (!stop.requested())
@@ -194,11 +232,6 @@ public:
     }
   }
 
-  // The name of the server that the last request was at, after its redirects: the one to name
-  // beside what a failure says. Empty when the address had none. Good until the next request.
-  [[nodiscard]] std::string_view host() const noexcept { return common_.host.view(); }
-
-private:
   client(Network& net, Names* names, const client_options& with) noexcept
       : common_{.net = &net,
                 .names = names,

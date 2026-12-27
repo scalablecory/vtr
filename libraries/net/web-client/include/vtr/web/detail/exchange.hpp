@@ -80,7 +80,7 @@ struct progress {
 // What the program asks for. Its views live until the answer's head is there.
 struct asked_for {
   std::string_view method, address;
-  web::body body;
+  detail::body body;
   std::span<const http::field> fields;
   progress* so_far;
 };
@@ -123,9 +123,19 @@ public:
     return ::new (room) exchange(shared, limit, silence);
   }
 
+  // What a body in pieces needs beside the rest: only a program that sends one names `for_pieces`,
+  // and no other has its code.
+  struct steps {
+    task<bool> (*send)(exchange&, const asked_for&);
+    task<bool> (*reach)(exchange&, io::cancel_token);
+    task<void> (*skip)(exchange&, io::cancel_token);
+  };
+  static const steps for_pieces;
+
   // Asks, and asks again where the server says, until there is the head of an answer. False
-  // when `stop` came first. Throws: web::error, and what `reach` throws.
-  task<bool> ask(asked_for what, io::cancel_token stop) {
+  // when `stop` came first. `how` is `for_pieces` for a body in pieces, else null. Throws:
+  // web::error, and what `reach` throws.
+  task<bool> ask(asked_for what, const steps* how, io::cancel_token stop) {
     if (!is_method(what.method))
       raise_error(error::bad_method);
     const auto copied = words.copy(what.address);
@@ -135,7 +145,7 @@ public:
     shared_->host.clear();
     going_along fields;
     // Before the address of a file that was sent before; one that cannot goes on where it stands.
-    in_steps_ = what.body.in_pieces();
+    in_steps_ = how;
     if (in_steps_)
       (void)from_program(what, [&] { return what.body.rewind(); });
     for (int redirects = 0;; ++redirects) {
@@ -291,11 +301,11 @@ private:
   task<void> skip_in_time(io::cancel_token stop) {
     if (!in_steps_)
       return skip_body(stop);
-    return skip_within(stop);
+    return in_steps_->skip(*this, stop);
   }
-  [[gnu::noinline]] task<void> skip_within(io::cancel_token stop) {
-    co_await io::within(*loop, within, stop,
-                        [this](io::cancel_token end) { return skip_body(end); });
+  static task<void> skip_within(exchange& self, io::cancel_token stop) {
+    co_await io::within(*self.loop, self.within, stop,
+                        [&](io::cancel_token end) { return self.skip_body(end); });
   }
 
   // One request to one server, over a connection that was kept if there is one. False when
@@ -312,7 +322,7 @@ private:
       if (!wire_.is_open()) {
         bool open = false;
         if (in_steps_)
-          open = co_await reach_in_time(stop);
+          open = co_await in_steps_->reach(*this, stop);
         else
           open = co_await reach(stop);
         if (!open)
@@ -393,9 +403,9 @@ private:
   }
 
   // `reach` for a request that has no limit as a whole. Throws also timed_out.
-  [[gnu::noinline]] task<bool> reach_in_time(io::cancel_token stop) {
-    const bool open = co_await io::within(*loop, within, stop,
-                                          [this](io::cancel_token end) { return reach(end); });
+  static task<bool> reach_in_time(exchange& self, io::cancel_token stop) {
+    const bool open = co_await io::within(*self.loop, self.within, stop,
+                                          [&](io::cancel_token end) { return self.reach(end); });
     if (!open && !stop.requested())
       raise_error(error::timed_out);
     co_return open;
@@ -547,7 +557,7 @@ private:
     return got;
   }
   // Sends a body from its source, each piece in a buffer that http puts its framing into.
-  [[gnu::noinline]] task<bool> send_pieces(const asked_for& what) {
+  task<bool> send_pieces(const asked_for& what) {
     const auto size = from_program(what, [&] { return what.body.size(); });
     if (size)
       http_->set_content_length(*size);
@@ -587,6 +597,10 @@ private:
     }
     const bool ended = co_await http_->finish();
     co_return ended;
+  }
+
+  static task<bool> pieces_sent(exchange& self, const asked_for& what) {
+    return self.send_pieces(what);
   }
 
   // Sends a large body, and listens meanwhile: a server may say no before it has all, and hang
@@ -632,7 +646,7 @@ private:
       ~at_the_end() { source->request_cancel(); }
     } end{&listening};
     if (what.body.in_pieces())
-      sent = co_await send_pieces(what);
+      sent = co_await in_steps_->send(*this, what);
     else
       sent = co_await send_text(request, what.body.text());
     // A server that hung up may have said why.
@@ -703,8 +717,14 @@ private:
   moment asked_;                // when its last request began to go out
   bool nothing_behind_ = false; // when the answer's head was read nothing had come behind it
   bool cut_short_ = false;      // the server answered, and did not take the request whole
-  bool in_steps_ = false;       // the call has no limit as a whole, so each of its steps has one
+  // When the call has no limit as a whole, so that each of its steps has one; else null.
+  const steps* in_steps_ = nullptr;
   std::optional<http_type> http_;
 };
+
+template <net::network Network, class Names, bool WithTls>
+constexpr
+    typename exchange<Network, Names, WithTls>::steps exchange<Network, Names, WithTls>::for_pieces{
+        &pieces_sent, &reach_in_time, &skip_within};
 
 } // namespace vtr::web::detail

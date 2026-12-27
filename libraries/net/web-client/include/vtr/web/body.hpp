@@ -60,26 +60,23 @@ template <class Source>
 concept piece_source = detail::reads_at_once<Source> || detail::reads_later<Source> ||
                        detail::reads_until_told<Source>;
 
-// A body, as a function's argument: it looks into what it is made from, which outlives the call.
+namespace detail {
+// A text or a source, for web::client: it looks into what it is made from, which outlives it.
 class body {
 public:
   body() noexcept = default;
-  template <class Text>
-    requires std::convertible_to<const Text&, std::string_view>
-  body(const Text& text) : text_(text) {} // NOLINT(google-explicit-constructor)
-  template <class Source>
-    requires(!std::same_as<std::remove_cvref_t<Source>, body> &&
-             piece_source<std::remove_reference_t<Source>>)
-  body(Source&& source) noexcept // NOLINT(google-explicit-constructor)
+  explicit body(std::string_view text) noexcept : text_(text) {}
+  template <piece_source Source>
+  explicit body(Source& source) noexcept
       : source_(const_cast<void*>(static_cast<const void*>(__builtin_addressof(source)))),
-        acts_(&acts_of<std::remove_reference_t<Source>>::own) {}
+        acts_(&acts_of<Source>::own) {}
 
   // Whether it comes in pieces; `text` is all of it if not.
   [[nodiscard]] bool in_pieces() const noexcept { return source_ != nullptr; }
   [[nodiscard]] std::string_view text() const noexcept { return text_; }
   [[nodiscard]] bool empty() const noexcept { return !in_pieces() && text_.empty(); }
 
-  // For web::client, of a body in pieces: what its three functions do.
+  // Of a body in pieces: what its three functions do.
   task<std::size_t> read(std::span<std::byte> room, io::cancel_token stop) const {
     return acts_->read(source_, room, stop);
   }
@@ -122,5 +119,6 @@ private:
   void* source_ = nullptr; // `acts_` knows its type, and whether it is const
   const acts* acts_ = nullptr;
 };
+} // namespace detail
 
 } // namespace vtr::web

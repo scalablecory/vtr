@@ -40,7 +40,10 @@ if(VTR_FREESTANDING)
       --max-text "${search}=${search_bytes_${VTR_UEFI_ARCH}}")
     add_test(NAME fridge_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fridge_uefi>
-      --require "web::client" --forbid "${search}" --forbid "vtr::ip::igmp")
+      --require "web::client" --forbid "${search}" --forbid "vtr::ip::igmp"
+      # It sends a text: what a web::client needs for a body in pieces is not there.
+      --require "web::detail::exchange.*::send_text"
+      --forbid "::send_pieces|::reach_in_time|::skip_within|write_lease")
     set_tests_properties(fridge_home_footprint PROPERTIES
       LABELS "footprint;build-target:fridge_home_uefi" TIMEOUT 60)
     set_tests_properties(fridge_footprint PROPERTIES
