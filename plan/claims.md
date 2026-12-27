@@ -417,6 +417,11 @@ Claude's reading, the protocol both leads follow:
   decision 0269 has landed, `hal/hyperv-board` with `examples/clipboard`. What stays: what
   the real Hyper-V answers ("Shut Down", two clients), the open items in 12m, corrections.
   `platforms/` and hello-web are as they were; the notes to you say what they could use.
+- **PC lead, a device that joins a real network, in the guides** (2026-12-27, 12l "First
+  programs that meet something real", 12m's `hv::run_machine`): examples and guides of
+  `net-config`, `dhcp` and `dhcp6` (no source of `dhcp`'s), a visitor in
+  `libraries/net/net-config-testing`, `hal/hyperv-board` and `examples/clipboard`,
+  `tools/netns/`.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
   over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
   (`browse.hpp` and `detail/browse_*`).
