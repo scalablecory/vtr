@@ -188,6 +188,8 @@ task<void> says_that_it_fails(made_up_network& on) {
     diary printers(on, net);
     co_await on.loop().sleep_for(10_s);
     CHECK(printers.browser.trouble() == mdns::trouble::not_sent);
+    CHECK_EQ(std::string_view(describe(printers.browser.trouble())),
+             "this machine's network stack fails to send or to receive"); // whichever it is
     CHECK(printers.told.empty()); // it announced itself before
     // Once it goes again, so does the browser, and says so.
     net.how = fault::none;

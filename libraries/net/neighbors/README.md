@@ -167,14 +167,14 @@ the same name, which makes them one for the others.
 - Links that are tunnels or containers' bridges, unless `link_choice` names them.
 
 ## Verification
-- `neighbors_test` (20 cases), on `network-testing`'s made-up network: the names contract;
+- `neighbors_test` (21 cases), on `network-testing`'s made-up network: the names contract;
   the computer's own name, when nobody answers for it and when somebody does, and when it
   is given later; a second run; two programs with one name of which one ends; two networks
   of which one goes, comes back, and does so in a moment; a computer that slept, with and
   without a question as it wakes; another address; a name taken on one link, and every
   name taken; two links that are one network; a port that another program keeps; a
-  computer that finds itself; nobody's name; an answer from elsewhere; no network at
-  first.
+  computer that finds itself; nobody's name; a name that is read when its network has
+  gone; an answer from elsewhere; no network at first.
 - `neighbors_services_test` (63 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a

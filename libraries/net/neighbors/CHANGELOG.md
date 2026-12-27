@@ -28,3 +28,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   within a second.
 - Fixed: a `run` that begins right after another has ended has its name again at once,
   not after ten seconds.
+- `machine_name::name`, `service_name` and `wait_for_name` give a text that lies in the
+  name itself, and can be read when the link that had it has gone. It was the link's.

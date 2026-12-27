@@ -288,13 +288,18 @@ without a cable:
 `web::found_as` gives a server its name in one word.
 
 Somebody next door had the name `coffee`, so it is `coffee-2` there. Show the name that
-`wait_for_name` gave, not the one that you wished for. Show or copy it at once: the
-pointer is good only until the next `co_await`, and the name can change when the computer
-comes into another network. `name.now()` has the one of today.
+`wait_for_name` gave, not the one that you wished for. The name can change when the
+computer comes into another network: `name.now()` has the one of today.
 
 The name is there while `run` runs, on every network of the computer, and beside the
 responder that the system has itself. Two programs of one computer that take the same name
 are one computer for the others.
+
+The program can take the name that the computer itself has. Where the system answers for
+that name, the program offers its services under it at once. Where it does not, the
+program has the name after seven seconds, in which it asks whether somebody does, and
+`name.now().trouble` is `mdns::trouble::own_name` meanwhile. Give a wait of your own ten
+seconds or more. Any other name is there after about one.
 
 ## When it goes wrong
 
