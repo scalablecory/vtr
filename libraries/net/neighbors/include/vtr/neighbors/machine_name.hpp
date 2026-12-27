@@ -54,6 +54,9 @@
 
 namespace vtr::net {
 
+template <class Source>
+struct service_source;
+
 // name_state, and on how many of its links the machine can be found.
 struct network_name_state : name_state {
   std::uint8_t links = 0;         // with an address now
@@ -178,7 +181,8 @@ public:
   auto wait_for_name(io::cancel_token stop = {}) { return wait_for_name(name_limit, stop); }
 
   // The address of a neighbor, "grinder.local", or of this computer by its own name, from who
-  // answers first on any link; `timed_out` after `limit`. It needs no run(). Awaited at once.
+  // answers first on any link; `timed_out` after `limit`. An IPv4 one if it has one; a link-local
+  // one, with its link, for a machine without another. It needs no run(). Awaited at once.
   // Throws: `invalid_argument` for what is no name under .local, `out_of_space` when there is no
   // memory for the wait, `io_failure` (neighborhood_error::not_allowed) when the system shows the
   // program no links.
@@ -204,6 +208,9 @@ public:
   }
 
 private:
+  template <class>
+  friend struct service_source; // service_browser.hpp: one that is made of this name
+
   struct link_work;
   // A link that there is, or whose work has not ended yet.
   struct place {
