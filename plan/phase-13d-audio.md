@@ -477,11 +477,20 @@ the owner.
         no turning of the volume, and it gives least where somebody wants most.
       - Claude would try A with C as its way down: nothing goes over at first, the voices
         stay where they are within a song, and only the added bass of a rare song shrinks.
-      - The price: first the three ways over the two songs and some louder ones as files
-        to listen to, by a program outside of the tree (half a batch); then the one that
-        is liked, a part of its own beside `contour` (a batch), and the hour in the
-        machine with real music. To settle before: when a pause is one (songs without a
-        gap never let it come up), and what a turn of a knob does to what was learned.
+      - The owner heard of the ways and of a tighter room for the movement, has a page to
+        listen to them, and named none as the best yet. Their words: "in vtr this can
+        hopefully be done by composing some libraries together. in a UI it can be
+        configurable probably." (2026-12-26) Claude's reading: no one way is baked into
+        Contour's effect. How much room to leave is a part that any effect in a chain can
+        use, and which way it works is a setting that a UI shows.
+      - [x] The design, as a proposal: decision 0264, `with_room(effect, way)` in `audio`.
+      - [ ] The part with its ways and tests, a shelf as its second user (a batch), once
+        the design was read by somebody else and the owner has chosen.
+      - [ ] The ways as a setting of `contour-windows`, with the room of now in
+        `contour status`, and what was learned kept for each output (half a batch and a
+        round in the machine, with the hour of real music).
+      - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
+        item 8): waits for the owner. The other places of the knobs are to be measured.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights and a certificate of ours that the whole PC then trusts, and is only for
