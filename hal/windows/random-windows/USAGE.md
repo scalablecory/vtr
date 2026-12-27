@@ -19,9 +19,9 @@ from `<vtr/random/system.hpp>`. On Windows, that is this one.
 encryption, or one that is kept for long. `fill` writes into your buffer. The generator is
 for the many small numbers, such as the codes below.
 
-**Look at the answer.** `seed_from`, `make_key` and `fill` are `false` when Windows
-refuses, and throw nothing. A program that goes on regardless has numbers that everybody
-can guess.
+**If Windows refuses,** `generator::from` throws `vtr::io_failure`, and there is no
+generator. `fill` answers `false`: look at it, for the buffer then holds nothing that is
+secret.
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
@@ -36,15 +36,13 @@ this library.
 #include <vtr/random/bcrypt.hpp>
 #include <vtr/random/generator.hpp>
 
-int main() {
-  vtr::random::bcrypt_source windows;
-  vtr::random::generator codes(vtr::random::key{0, 0}); // the same codes for all, until seeded
-  if (!vtr::random::seed_from(windows, codes)) {
-    std::puts("Windows gives no random numbers, so there are no vouchers today");
-    return 1;
-  }
+int main() try {
+  auto codes = vtr::random::generator::from(vtr::random::bcrypt_source{});
   for (int i = 0; i < 3; ++i)
     std::printf("voucher %016llx\n", static_cast<unsigned long long>(codes.next()));
+} catch (const vtr::io_failure&) {
+  std::puts("Windows gives no random numbers, so there are no vouchers today");
+  return 1;
 }
 ```
 
@@ -62,12 +60,6 @@ repeats itself.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It does its one task. What is missing is that a failure cannot be overlooked.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `vtr::random::generator codes(vtr::random::key{0, 0}); // the same codes for all, until seeded`
-  breaks 2: a generator can be used before it has a secret, and nothing says so. Wanted:
-  `auto codes = vtr::random::generator::from(windows);`, which throws when Windows refuses.
+It does its one task, in one line. Its tests ran on one Windows 11 machine.

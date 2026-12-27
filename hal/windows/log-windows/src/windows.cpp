@@ -363,6 +363,11 @@ bool console_out::state::on_panic(const char* message, const char* file, unsigne
 
 // --- the output ----------------------------------------------------------------------------
 
+void* standard_output() noexcept {
+  void* const output = ::GetStdHandle(STD_OUTPUT_HANDLE);
+  return output != nullptr ? output : INVALID_HANDLE_VALUE;
+}
+
 console_out::state::state(const output_options& options)
     : handle(options.handle != nullptr ? options.handle : ::GetStdHandle(STD_ERROR_HANDLE)),
       write_some(options.write), error_stream(handle == ::GetStdHandle(STD_ERROR_HANDLE)),

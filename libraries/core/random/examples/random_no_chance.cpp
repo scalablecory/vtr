@@ -21,7 +21,7 @@ struct broken_chip {
 int main() {
   broken_chip chance;
   try {
-    random::generator dice(random::make_key(chance));
+    auto dice = random::generator::from(chance);
     three_throws("nobody", dice);
   } catch (const io_failure&) {
     std::printf("no chance to be had, so no game\n");

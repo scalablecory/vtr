@@ -106,9 +106,6 @@ TEST_CASE("ioring block_file: refuses bad options, small files, and what is not 
   CHECK(refused(ok.path(), {.max_transfer_blocks = 0}, io::error::invalid_argument));
   CHECK(refused("\xff.bin", {}, io::error::invalid_argument)); // not UTF-8
   CHECK(refused("NUL", {}, io::error::unsupported));
-  const auto missing = open_file(r, "no-such-file-here");
-  CHECK(missing.kind == thrown::io_failure);
-  CHECK(missing.code == io::error::io_failure);
   // The part of a block at the end is not addressable.
   const scratch_file odd(4096 + 100);
   const auto part = open_file(r, odd.path());

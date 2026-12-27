@@ -18,6 +18,8 @@
 // print to a console that is stuck, where it would never end (panic_hook,
 // vtr/core/panic.hpp). A crash of another kind loses the lines still in the ring, and so does
 // an end that skips the destructor: std::exit, or Ctrl+C where the program has no handler.
+//
+// A program that wants a log and no parts takes `console_logger` (vtr/log/system.hpp).
 #pragma once
 
 #include <cstddef>
@@ -32,6 +34,10 @@ namespace vtr::log::windows_console {
 // Writes up to `size` bytes to `handle` and returns how many it took; 0 for a failure. Runs
 // on the writer thread.
 using write_function = std::size_t (*)(void* handle, const char* bytes, std::size_t size) noexcept;
+
+// This process's standard output, for output_options::handle. When it has none, a handle that
+// takes nothing: each line is then dropped and counted, and none goes to standard error.
+[[nodiscard]] void* standard_output() noexcept;
 
 // How a console_out writes.
 struct output_options {

@@ -3,7 +3,7 @@ project(vtr-random-linux VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME random-linux KIND hosted HEADER_ONLY DEPS random)
-vtr_test(NAME random_linux_test SOURCES tests/getrandom_test.cpp DEPS random-linux)
+vtr_test(NAME random_linux_test SOURCES tests/random_linux_test.cpp DEPS random-linux)
 # A dropped `fill` draws a warning: tests/random_linux_dropped.cpp.
 if(TARGET random_linux_test)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/random_linux_dropped.rsp)
