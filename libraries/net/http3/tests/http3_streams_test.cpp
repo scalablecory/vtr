@@ -760,3 +760,50 @@ TEST_CASE("http3 server: a second shutdown sends no second GOAWAY") {
   fx.settle();
   CHECK_EQ(goaways_sent(fx), 1u);
 }
+
+TEST_CASE("http3 server: Host and :authority are compared after RFC 3986 6.2's normalization "
+          "(4.3.1)") {
+  // The twin of http2_edges_test's table: mirrored in `detail/fields.hpp` of both.
+  struct row {
+    std::string_view scheme, authority, host; // host "": none
+    bool accepted;
+  };
+  const row rows[] = {
+      {"https", "a.example", "A.Example", true},
+      {"https", "a.example", "a.example:443", true},
+      {"https", "a.example:", "a.example", true},
+      {"https", "a.example:0443", "a.example", true},
+      {"https", "a.example", "%61.example", true},
+      {"https", "a%2Cb", "a%2cb", true},
+      {"https", "[2001:db8::1]", "[2001:DB8::1]:443", true},
+      {"http", "a.example:80", "a.example", true},
+      {"https", "a.example", "b.example", false},
+      {"https", "a.example", "a.example:80", false},
+      {"http", "a.example", "a.example:443", false},
+      {"https", "a.example:8443", "a.example", false},
+      {"https", "a,b", "a%2Cb", false},
+      {"https", "[2001:db8::1]", "[2001:db8::2]", false},
+      {"x", "U@h", "u@h", false},
+      {"x", "u@h", "h", false},
+      {"x", "@h", "h", false},
+      {"https", "a.example", "a.example.org", false},
+  };
+  for (const row& w : rows) {
+    fixture fx;
+    REQUIRE(fx.start());
+    fx.handler = [&](stream_id id) { CHECK(fx.server->respond(id, 204, {}, text(""))); };
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    fx.send(id,
+            fx.headers(id, {{":method", "GET"},
+                            {":scheme", w.scheme},
+                            {":authority", w.authority},
+                            {":path", "/"},
+                            {"host", w.host}}),
+            true);
+    REQUIRE(fx.run([&] { return fx.fin[id] || fx.reset_code.count(id) != 0; }));
+    CHECK_EQ(fx.reset_code.count(id) == 0, w.accepted);
+    CHECK_EQ(fx.offered.size(), w.accepted ? 1u : 0u);
+    if (!w.accepted)
+      CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
+  }
+}

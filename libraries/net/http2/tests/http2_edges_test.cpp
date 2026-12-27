@@ -450,6 +450,54 @@ TEST_CASE("h2 hpack: a decoder table refused its storage ends the connection wit
   }
 }
 
+TEST_CASE("h2 requests: Host and :authority are compared after RFC 3986 6.2's normalization, "
+          "and an http or https :path is path-absolute or *") {
+  struct row {
+    const char* scheme;
+    const char* authority;
+    const char* host; // "" for none
+    const char* path;
+    bool accepted;
+  };
+  const row rows[] = {
+      {"https", "a.example", "A.Example", "/", true},      // the host in any case
+      {"https", "a.example", "a.example:443", "/", true},  // the default port
+      {"https", "a.example:", "a.example", "/", true},     // an empty port
+      {"https", "a.example:0443", "a.example", "/", true}, // leading zeros
+      {"https", "a.example", "%61.example", "/", true},    // an unreserved octet encoded
+      {"https", "a%2Cb", "a%2cb", "/", true},              // hex digits in either case
+      {"https", "[2001:db8::1]", "[2001:DB8::1]:443", "/", true},
+      {"http", "a.example:80", "a.example", "/", true},
+      {"https", "a.example", "b.example", "/", false},    // another host
+      {"https", "a.example", "a.example:80", "/", false}, // http's port, not https's
+      {"http", "a.example", "a.example:443", "/", false},
+      {"https", "a.example:8443", "a.example", "/", false}, // another port
+      {"https", "a,b", "a%2Cb", "/", false},                // a reserved octet encoded
+      {"https", "[2001:db8::1]", "[2001:db8::2]", "/", false},
+      {"x", "U@h", "u@h", "/", false}, // userinfo keeps its case
+      {"x", "u@h", "h", "/", false},
+      {"x", "@h", "h", "/", false},                        // an empty userinfo is one
+      {"https", "a.example", "a.example.org", "/", false}, // a longer host
+      {"https", "a.example", "", "x", false},              // not path-absolute
+      {"http", "a.example", "", "?q", false},
+      {"https", "a.example", "", "//x", true}, // an empty first segment
+      {"x", "a.example", "", "x", true},       // another scheme's path
+  };
+  for (const row& w : rows) {
+    ready r;
+    std::vector<field> f = {
+        {":method", "GET"}, {":scheme", w.scheme}, {":path", w.path}, {":authority", w.authority}};
+    if (*w.host != '\0')
+      f.push_back({"host", w.host});
+    r.from.headers(1, std::span<const field>(f));
+    const outcome o = run(r);
+    CHECK_EQ(o.kind == event_kind::none, w.accepted);
+    CHECK_EQ(r.srv.heads.size(), w.accepted ? 1u : 0u);
+    if (!w.accepted)
+      CHECK(o.kind == event_kind::stream_error && o.code == error_code::protocol_error);
+  }
+}
+
 TEST_CASE("h2 storage: a view with fewer resets than its streams and resets_owed_bound starts "
           "failed, one with as many runs") {
   for (const std::size_t cut : {std::size_t{1}, std::size_t{0}}) {

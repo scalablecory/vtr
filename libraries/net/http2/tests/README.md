@@ -31,9 +31,12 @@ What each test checks; the README's Verification is the summary.
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
-- `http2_edges_test` (17 cases): survey rows other suites test: HEADERS too short for its
-  pad length or priority fields, an unknown frame inside a field block, a zero-length
-  Huffman value, a RST_STREAM never answered with one; in the client role a server's
+- `http2_edges_test` (18 cases): Host against :authority after RFC 3986 6.2's
+  normalization (case, percent-encoding, default and zero-led ports, IP literals,
+  userinfo) and an http or https `:path` that is not path-absolute, in 22 rows of accepted
+  and refused requests; survey rows other suites test: HEADERS too short for its pad
+  length or priority fields, an unknown frame inside a field block, a zero-length Huffman
+  value, a RST_STREAM never answered with one; in the client role a server's
   SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames, HEADERS after a response
   ended, DATA after a 1xx, and frames read after the client's GOAWAY. The owed answers:
   `receive()` stopping before the frame past each bound, once, and a caller that never

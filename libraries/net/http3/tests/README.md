@@ -23,16 +23,17 @@ What each test checks; the README's Verification is the summary.
   requests over a lossy, reordering link at three seeds; `config::valid` and the
   constructor's panic.
 - `http3_streams_test` (the survey's rows,
-  `research/protocols/compliance/surveys/rfc9114.md`): SETTINGS, GOAWAY, MAX_PUSH_ID and a
-  stream type read an octet at a time; 2000 unknown SETTINGS pairs; one-integer frames
-  with no payload; streams ended, reset or refused before or at their type, and request
-  streams reset, each more often than the stream limit, their credit given back; the QPACK
-  streams reset; MAX_PUSH_ID on a request stream; zero-length DATA; trailers straight
-  after the head and an empty trailer section; DATA short of the Content-Length before
-  trailers; a Content-Length in the trailers; two Content-Lengths with one value, and two
-  values with a body matching either; a blocked head with DATA and the stream's end behind
-  it; one insert unblocking three streams; no Section Acknowledgment for a cancelled
-  section; a second shutdown; a response section at and one past the peer's
+  `research/protocols/compliance/surveys/rfc9114.md`, and Host against :authority after
+  RFC 3986 6.2's normalization, http2_edges_test's table): SETTINGS, GOAWAY, MAX_PUSH_ID
+  and a stream type read an octet at a time; 2000 unknown SETTINGS pairs; one-integer
+  frames with no payload; streams ended, reset or refused before or at their type, and
+  request streams reset, each more often than the stream limit, their credit given back;
+  the QPACK streams reset; MAX_PUSH_ID on a request stream; zero-length DATA; trailers
+  straight after the head and an empty trailer section; DATA short of the Content-Length
+  before trailers; a Content-Length in the trailers; two Content-Lengths with one value,
+  and two values with a body matching either; a blocked head with DATA and the stream's
+  end behind it; one insert unblocking three streams; no Section Acknowledgment for a
+  cancelled section; a second shutdown; a response section at and one past the peer's
   SETTINGS_MAX_FIELD_SECTION_SIZE; a decoder stream given no credit, Stream Cancellations
   piling up until H3_EXCESSIVE_LOAD (and its twin read, never closed); no insert while the
   encoder stream lacks credit, one again once it is read; a 100-continue expectation

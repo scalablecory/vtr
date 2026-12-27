@@ -21,6 +21,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: a blocked section is decoded again only once the decoder's insert count reached
   its Required Insert Count, read from its prefix before any scratch is taken; each
   encoder-stream read took a scratch block per blocked stream.
+- Fixed: a request's Host is compared with its `:authority` after RFC 3986 6.2's
+  normalization (RFC 9113 8.3.1, as 4.3.1 asks): the host in any case, percent-encoded
+  unreserved octets decoded, the scheme's default port the same as none; byte for byte,
+  `Host: A` against `:authority: a` was refused.
 - Changed: `server_connection::respond` and `respond_head` take a final status, 200 to
   599, and panic on any other (a contract violation): a 1xx ended the stream after an
   interim head (RFC 9114 4.1), and a status past 999 was written cut to three digits.

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a request's Host is compared with its `:authority` after RFC 3986 6.2's
+  normalization (RFC 9113 8.3.1): `Host: A.Example:443` and `:authority: a.example`
+  over https name one entity and are served; byte for byte they were refused. An http or
+  https `:path` that is neither path-absolute nor "*" is now malformed, as in `http3`.
 - Fixed: the bounds on owed answers (4 PING and 4 SETTINGS acknowledgements, 16 RST_STREAM
   frames) counted the answers one read caused, so a healthy burst (five PINGs, or 21
   uploads of which 17 are refused) ended the connection with ENHANCE_YOUR_CALM. At a bound

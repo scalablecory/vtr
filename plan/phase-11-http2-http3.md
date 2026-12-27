@@ -56,12 +56,15 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         in "h2 requests: TE's trailers in any case, and every character RFC 3986 lets a
         :scheme or :authority hold, are accepted", and "h2 requests: a percent-encoded
         octet cut off by an authority's end is refused".
-    - [ ] Two checks `http3` has and `http2` still lacks, not asked here: a `:path` for
-          http or https that is neither path-absolute nor "*" is malformed in `http3`
-          (`request.cpp`), accepted by `http2`; and Host is compared with `:authority`
-          byte for byte in both, where RFC 9113 8.3.1 asks an origin server to compare
-          them after scheme-based normalization (RFC 3986 6.2.3), so `Host: A` against
-          `:authority: a` is refused.
+    - [x] An http or https `:path` that is neither path-absolute nor "*" is malformed in
+          `http2` too, and both compare Host with `:authority` after RFC 3986 6.2's
+          normalization (RFC 9113 8.3.1): the host in any case, percent-encoded unreserved
+          octets decoded, the port without leading zeros and the scheme's default the same
+          as none, userinfo in its case (`detail::same_authority`, mirrored in both
+          `detail/fields.hpp`). `http2_edges_test` "h2 requests: Host and :authority are
+          compared after RFC 3986 6.2's normalization, and an http or https :path is
+          path-absolute or *" and its twin in `http3_streams_test`. Matrix rfc9113 #57 and
+          #58, rfc9114 #16.
   - [x] Adversarial review (fresh session), 2026-12-26: `plan/reviews/2026-12-26-http2.md`,
         with its repro cases in `2026-12-26-http2.patch`. The library stays `partial`
         until H2R-1 to H2R-3 are fixed. The matrix rows the report names (rfc9113 #14 and

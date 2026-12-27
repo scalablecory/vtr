@@ -206,7 +206,7 @@ answered, and nothing waits on memory.
 What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
-- `http3_connection_test` (34 cases), `http3_streams_test` (26 cases), `http3_steps_test`
+- `http3_connection_test` (34 cases), `http3_streams_test` (27 cases), `http3_steps_test`
   (13 cases), `http3_pulled_test` (12 cases) and `http3_blocked_test` (5 cases), over
   quic's in-memory harness: streams, sections blocked on QPACK and their cancellation,
   frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
