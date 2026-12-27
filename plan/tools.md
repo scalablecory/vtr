@@ -1218,7 +1218,16 @@ Done:
   - [x] **The outer verdict** names `ci.sh sample Nm --preset linux-gcc --tests-only
     --unreached` beside the dependents it did not reach, N the predicted minutes of
     reaching them, at most 20. runs.json keeps them.
-  - [ ] **The real sample** on this checkout's linux-gcc: not run yet (the build slot).
+  - [x] **The real sample:** `ci.sh sample 5m --preset linux-gcc --seed 42` in a worktree
+    with no linux-gcc tree picked 117 of 18,752 items, predicted 285 s: one test in the
+    waited part (aarch64_bench_smoke, 180 s predicted, 302.9 h waiting), 6 tests and 110
+    entries by priority, none settled (nothing was at its code). All 117 ran and passed
+    or were killed (one expected survivor) in 81 s of the 300; the store holds 117 rows
+    from it, each with its snapshot.
+  - [ ] **Cold prices are high:** with no tree, every target is priced at 60 s and a
+    configure at 60 s, but the configure took 5.7 s and the builds came from ccache
+    (aarch64_bench, 41 steps, 2.2 s), so the sample used 81 s of its 300. Prices taken
+    from another worktree's `.ninja_log`, or a ccache hit rate, would fill it.
   - [ ] **A preset with no tree** has no fingerprints for its tests (they count as never
     run at their code) and prices a configure and 60 s a target where linux-gcc's tree
     lacks the target. A coarse fingerprint from `cmake_tests.test_sources` would let such
