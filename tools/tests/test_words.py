@@ -199,8 +199,11 @@ class PagesTest(Folder):
         self.page('a.html', '<p id="b">nnnnnnnnnnnnnnnnnnnn',
                   '#b{font:16px system-ui;width:50%;overflow:hidden}')
         status, lines = self.main('--widths', '900,380')
-        self.assertEqual((status, lines[:-1]), (1, [
-            '/a.html  380, letters of the runner: cut off: "nnnnnnnnnnnnnnnnnnnn" by #b']))
+        cut = ': cut off: "nnnnnnnnnnnnnnnnnnnn" by #b'
+        self.assertEqual((status, len(lines[:-1])), (1, 1))
+        # A machine whose own letters are as wide has the fault without the runner's.
+        self.assertIn(lines[0], ('/a.html  380, letters of the runner' + cut,
+                                 '/a.html  380' + cut))
 
 
 if __name__ == '__main__':
