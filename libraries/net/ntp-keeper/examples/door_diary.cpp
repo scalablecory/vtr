@@ -24,7 +24,7 @@ task<void> keep_diary(auto& net) {
       std::println("no time yet: {}", e.what());
     }
     if (!clock)
-      (void)co_await net.loop().sleep_for(60_s);
+      (void)co_await net.loop().sleep_for(5_min);
   }
   for (const time::duration until_next : {7_min, 3_h, 45_s}) {
     (void)co_await net.loop().sleep_for(until_next); // somebody opens the door

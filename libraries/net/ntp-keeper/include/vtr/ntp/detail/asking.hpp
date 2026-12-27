@@ -1,9 +1,9 @@
 // Whom to ask for the time, when, and what to believe: ntp::ask without its network. The time is
 // an argument, so all of it can be tested by itself.
 //
-// `next` says what to do now. What happens meanwhile is told to the others: `found` and
-// `not_found` once for each of the two lookups, `not_sent` when a question could not leave,
-// `heard` for each datagram.
+// `next` says what to do now. What happens meanwhile is told to the others: `found` for each
+// address, `looked_up` once for each of the two lookups, `not_sent` when a question could not
+// leave, `heard` for each datagram.
 #pragma once
 
 #include <array>
@@ -88,7 +88,8 @@ private:
   [[nodiscard]] place* fresh_one() noexcept;
   [[nodiscard]] order ask(place& whom, time::instant now) noexcept;
   void refused(place& by, ask_error why, time::instant now) noexcept;
-  void believe(place& whom, const packet& said, duration offset, duration round_trip,
+  // `wait`: from the question to its answer, the server's own time included.
+  void believe(place& whom, const packet& said, duration offset, duration round_trip, duration wait,
                time::instant now) noexcept;
   void finish() noexcept;
   void give_up() noexcept;

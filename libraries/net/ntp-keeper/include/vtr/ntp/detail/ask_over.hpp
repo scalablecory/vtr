@@ -89,13 +89,22 @@ public:
         nap_.reset();
         continue;
       }
-      socket& from = socket_for(now.to.address(), scope);
-      vtr::lease out = vtr::lease::borrow(now.question);
-      out.commit(static_cast<std::uint32_t>(now.question.size()));
-      const auto sent = co_await io::within(
-          net_->loop(), now.until - net_->loop().now(), stop,
-          [&](io::cancel_token either) { return from.send_to(std::move(out), now.to, either); });
-      if (!sent.status)
+      // A system throws for an address that it has no route for, or whose family it has turned off,
+      // or that a firewall of its own forbids. Another address may do.
+      bool left = false;
+      try {
+        socket& from = socket_for(now.to.address(), scope);
+        vtr::lease out = vtr::lease::borrow(now.question);
+        out.commit(static_cast<std::uint32_t>(now.question.size()));
+        const auto sent = co_await io::within(
+            net_->loop(), now.until - net_->loop().now(), stop,
+            [&](io::cancel_token either) { return from.send_to(std::move(out), now.to, either); });
+        left = sent.status.has_value();
+      } catch (const connection_failure&) { // `left` says it, for all three
+      } catch (const invalid_argument&) {
+      } catch (const io_failure&) {
+      }
+      if (!left)
         plan_.not_sent(net_->loop().now());
     }
     scope.cancel(); // the lookups and the listeners
@@ -107,13 +116,14 @@ public:
 private:
   using socket = typename Network::socket_type;
 
-  // One socket for all, but one of its own for each loopback address: a system then does not ask
+  // One socket for all, but one of its own for each family's loopback: a system then does not ask
   // its user whether the program may be reached from outside.
   socket& socket_for(const io::ipv6_address& to, exec::open_scope& scope) {
     const bool four = to.is_v4_mapped() && to.v4().is_loopback();
     std::optional<socket>& one = sockets_[four ? 1 : to.is_loopback() ? 2 : 0];
     if (!one) {
-      const io::ipv6_address own = four               ? to
+      constexpr auto here = io::ipv4_address::from_octets(127, 0, 0, 1);
+      const io::ipv6_address own = four               ? io::ipv6_address::mapped(here)
                                    : to.is_loopback() ? io::ipv6_address::loopback()
                                                       : io::ipv6_address::any();
       one.emplace(net_->bind({own, 0}));
@@ -137,14 +147,20 @@ private:
   task<void> listen(socket& on, io::cancel_token stop) {
     std::array<std::byte, 2 * packet_size> room;
     while (!stop.requested()) {
-      const auto got = co_await on.receive_from(vtr::lease::borrow(room), stop);
-      const time::instant now = net_->loop().now();
-      if (got.status) {
-        plan_.heard(got.buffer.bytes(), got.status->source, now);
-        wake();
-      } else { // an address that refuses, for one, which anybody can say
-        co_await io::pause_until(net_->loop(), now + failure_pause, stop);
+      bool heard = false;
+      try {
+        const auto got = co_await on.receive_from(vtr::lease::borrow(room), stop);
+        heard = got.status.has_value();
+        if (heard) {
+          plan_.heard(got.buffer.bytes(), got.status->source, net_->loop().now());
+          wake();
+        }
+      } catch (const connection_failure&) { // `heard` says it, for all three
+      } catch (const invalid_argument&) {
+      } catch (const io_failure&) {
       }
+      if (!heard) // an address that refuses, for one, which anybody can say
+        co_await io::pause_until(net_->loop(), net_->loop().now() + failure_pause, stop);
     }
   }
   static constexpr time::duration failure_pause = time::milliseconds(10);

@@ -1,5 +1,6 @@
 // detail::asking by itself: whom it asks and when, what it believes, and what its answer says.
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -370,7 +371,8 @@ TEST_CASE("ntp-keeper asking: a server that refuses is not asked again, and says
     const auto next = t.next_question();
     REQUIRE(next.has_value());
     CHECK(next->to.address() == four_a);
-    CHECK(next->at == heard); // the other address at once
+    // The other address at once, or later when it may be the same server, which wants fewer.
+    CHECK(next->at == (why == asked_too_often ? heard + 2_s : heard));
     t.now = t.now + 20_ms;
     packet says = t.honest(*next);
     edit(says);
@@ -516,6 +518,22 @@ TEST_CASE("ntp-keeper asking: a lost exchange is not made up for, and the time l
   CHECK(cut.plan.result().has_value());
 }
 
+TEST_CASE("ntp-keeper asking: the last answer is waited for when an earlier one comes late") {
+  talk t({.exchanges = 2});
+  const auto lost = t.next_question();
+  t.exchange(); // the second question to a server that was slow with the first
+  const auto last = t.next_question();
+  REQUIRE(last.has_value());
+  t.now = t.now + 1_ms;
+  t.hear(t.honest(*lost), lost->to);
+  CHECK(!t.over());
+  t.now = t.now + 9_ms;
+  t.hear(t.honest(*last, 5_ms), last->to);
+  CHECK(t.over());
+  REQUIRE(t.plan.result().has_value());
+  CHECK_EQ(t.plan.result()->round_trip.ns, 10'000'000);
+}
+
 TEST_CASE("ntp-keeper asking: a refusal after an answer ends the call with the answer") {
   talk t({.exchanges = 4}, {six_a, four_a});
   t.exchange();
@@ -538,6 +556,20 @@ TEST_CASE("ntp-keeper asking: a clock that is set while it is asked is not belie
   REQUIRE(t.plan.result().has_value());
   CHECK(t.plan.result()->server == four_b);
   CHECK_EQ(t.asked.size(), 4u);
+
+  // What the first server's clock did is not in the second one's error.
+  talk uneasy({.exchanges = 3}, {six_a, four_b});
+  uneasy.exchange();
+  const auto later = [](packet& p) {
+    p.receive.fraction += 1u << 28, p.transmit.fraction += 1u << 28; // 62.5 ms
+  };
+  uneasy.exchange(later);
+  uneasy.clock.date += 1;
+  for (int i = 0; i < 4; ++i)
+    uneasy.exchange();
+  CHECK(uneasy.over());
+  REQUIRE(uneasy.plan.result().has_value());
+  CHECK(uneasy.plan.result()->error < 12_ms);
 
   talk alone({.exchanges = 2});
   alone.exchange();
@@ -563,13 +595,68 @@ TEST_CASE("ntp-keeper asking: a clock that is being adjusted makes the error lar
 }
 
 TEST_CASE("ntp-keeper asking: a clock that was set forward between two stamps is in the error") {
-  talk t;
-  t.exchange([](packet& p) { p.transmit.fraction += 0x8000'0000; }); // half a second
+  // The way there and back is 20 ms. The clock is right after the step, or it was before.
+  for (const double step : {0.021, 0.03, 0.1, 0.5, 0.9}) {
+    talk t;
+    t.exchange(
+        [&](packet& p) { p.transmit.fraction += static_cast<std::uint32_t>(step * 0x1p32); });
+    REQUIRE(t.plan.result().has_value());
+    const answer& told = *t.plan.result();
+    const double error = static_cast<double>(told.error.ns) / 1e9;
+    CHECK(size(wrong_by(told, july)) < error);
+    CHECK(size(wrong_by(told, july) - step) < error);
+    CHECK(error < step / 2 + 0.012); // and is no larger than that takes
+    CHECK_EQ(told.round_trip.ns, 20'000'000);
+  }
+}
+
+TEST_CASE("ntp-keeper asking: once one address has answered, the others count no more") {
+  talk t({.exchanges = 2}, {six_a, four_b});
+  const auto slow = t.next_question();
+  const auto other = t.next_question();
+  REQUIRE(other.has_value());
+  t.now = t.now + 20_ms;
+  t.hear(t.honest(*other), other->to);
+  packet differs = t.honest(*slow);
+  differs.receive.seconds += 5, differs.transmit.seconds += 5; // two clocks, neither of them set
+  t.hear(differs, slow->to);
+  packet refuses = differs;
+  refuses.stratum = 0;
+  refuses.reference_id = ntp::rate_code;
+  t.hear(refuses, slow->to);
+  CHECK(!t.over());
+  t.exchange();
+  CHECK(t.over());
   REQUIRE(t.plan.result().has_value());
-  const answer& told = *t.plan.result();
-  const double before = size(wrong_by(told, july));
-  CHECK(static_cast<double>(told.error.ns) / 1e9 + 0.011 > before);
-  CHECK(told.error > 240_ms && told.error < 245_ms);
+  CHECK(t.plan.result()->server == four_b);
+  CHECK(t.plan.result()->error < 12_ms);
+  CHECK_EQ(t.asked.size(), 3u);
+
+  talk refused({.exchanges = 2}, {six_a, four_b});
+  const auto first = refused.next_question();
+  const auto second = refused.next_question();
+  refused.now = refused.now + 20_ms;
+  refused.hear(refused.honest(*second), second->to);
+  packet no = refused.honest(*first);
+  no.stratum = 0;
+  refused.hear(no, first->to);
+  CHECK(!refused.over()); // the second exchange is still to come
+}
+
+TEST_CASE("ntp-keeper asking: a server gets eight questions at most, unanswered ones included") {
+  talk t({.within = 60_s, .exchanges = 8});
+  REQUIRE(t.next_question().has_value()); // 0, 2 and 6 s: no answer to the first two
+  REQUIRE(t.next_question().has_value());
+  for (int i = 0; i < 6; ++i)
+    t.exchange();
+  CHECK(t.over());
+  CHECK_EQ(t.asked.size(), 8u);
+
+  talk whole({.within = 15_s, .exchanges = 8});
+  for (int i = 0; i < 8; ++i)
+    whole.exchange();
+  CHECK(whole.over());
+  CHECK_EQ(whole.asked.back().at.ns, (14_s).ns);
 }
 
 // --- the answer as a clock --------------------------------------------------------------------
@@ -588,6 +675,11 @@ TEST_CASE("ntp-keeper asking: the answer goes on as a clock, less and less sure"
   const ntp::reading before = told.at(told.when - 1_h);
   CHECK_EQ(before.utc().posix, soon.utc().posix - 3600);
   CHECK(before.error() - told.error >= 54_ms);
+  answer at_begin = told;
+  at_begin.when = {};
+  constexpr time::instant ages_ago{std::numeric_limits<std::int64_t>::min()};
+  const time::duration after_292_years = at_begin.at(ages_ago).error();
+  CHECK(after_292_years > 38_h && after_292_years < 39_h);
 }
 
 TEST_CASE("ntp-keeper asking: a leap second that may come is in the error after midnight") {

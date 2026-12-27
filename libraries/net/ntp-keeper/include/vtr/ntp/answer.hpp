@@ -17,7 +17,7 @@ struct ask_options {
   time::duration within = time::seconds(10);
   // How many times the server that answered is asked. Two seconds lie between two questions, and
   // the shortest round trip counts. One is right for a program that a person waits for; more
-  // give a smaller error where the way there is busy.
+  // give a smaller error where the way there is busy. `within` cuts them short: eight need 15 s.
   unsigned exchanges = 1;
   std::uint16_t port = ntp::port;
 

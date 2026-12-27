@@ -9,5 +9,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   answer for a device without a clock. `ask_error` says why there is none.
 - A usage guide, `USAGE.md`, and its examples.
 - Hazards named: "One server is believed", "Nothing proves who answered", "The clock of a
-  computer that sleeps stands still", "Who asks too often is refused", "Some servers
-  spread a leap second".
+  computer that sleeps stands still", "Who asks too often is refused", "A server whose
+  clock is set in the moment of its answer", "Some servers spread a leap second".

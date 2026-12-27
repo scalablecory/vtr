@@ -44,9 +44,10 @@ The time server for a program's own tests is `network-testing`'s
 ## Ownership, cancellation, allocation
 The network, a resolver that is passed, and the text of the name outlive the task. All
 else is in its coroutine frames, which it takes from the frames' default resource; there
-is no buffer pool. The call has one UDP socket (another one for a server on this computer)
-and closes it before it ends. With a token, `ask` gives an empty `std::optional` at once
-when it is stopped. The answer refers to nothing.
+is no buffer pool. The call has one UDP socket (another one for each family's loopback
+address, when the name has one), besides the resolver's, and closes it before it ends.
+With a token, `ask` gives an empty `std::optional` at once when it is stopped. The answer
+refers to nothing.
 
 ### Errors
 `ask` throws a kind of `vtr/core/failure.hpp` with an `ask_error`:
@@ -59,15 +60,21 @@ when it is stopped. The answer refers to nothing.
 | `io_failure` | `no_random_numbers` |
 | `out_of_space` | `no_memory` |
 
-What the network's `bind`, its sockets and its resolver throw passes through. Nothing is
-left behind by a call that failed. When several addresses failed, the last refusal is
-told, before silence. A datagram that answers no question of the call is dropped without a
-word: anybody can send one.
+What the network's resolver throws passes through, and so does what its `bind` and its
+sockets throw, `out_of_space` for one; but a `connection_failure`, an `invalid_argument`
+or an `io_failure` of theirs costs only the address its turn, as another may be reached.
+Nothing is left behind by a call that failed. When several addresses failed, the last
+refusal is told, before silence. A datagram that answers no question of the call is
+dropped without a word: anybody can send one.
 
 ## Limits and frames
 - `within`: 10 s, unless told, for all of it.
-- Eight addresses of a name, a second apart; the same one again after 2, 4 and 8 s.
-- `exchanges`: 1, up to 8, two seconds apart; the shortest round trip counts.
+- Eight addresses of a name, a second apart, and at once after one that refused or could
+  not be asked (two seconds after one that wants to be asked less often); a silent one
+  again after 2, 4 and 8 s.
+- `exchanges`: 1, up to 8, two seconds apart; the shortest round trip counts. All are with
+  the address that answered first, which gets no ninth question. Eight need a `within` of
+  15 s: what does not fit is left out.
 - A server that may be off by more than a second, by its own word, is refused.
 - The error grows by 15 parts in a million, 1.3 s in a day, and by a second at the end of
   a day for which the server announced a leap second.
@@ -85,13 +92,17 @@ word: anybody can send one.
   clock, which on Linux does not go on during a suspend. Ask again after one.
 - **Who asks too often is refused.** Every call is a new question. A program that needs
   the time all the time asks once and uses `at`, and asks again after hours, not seconds.
+- **A server whose clock is set in the moment of its answer**, between its two stamps,
+  looks like one that took its time or had a shorter way. When it went forward by more
+  than the way took, `error` covers it, and over a second it is refused; by less, nothing
+  shows it, and the time is wrong by up to half of the way.
 - **Some servers spread a leap second** over a day, and are up to half a second from UTC
   then. They do not say so.
 
 ## Not supported
 - NTS (RFC 8915): an answer that proves who gave it.
 - A clock that is kept right while the program runs, from several servers: `ntp`'s full
-  client does it for addresses, not names.
+  client does it, with sockets, buffers and names that the program puts together.
 - Setting the computer's clock. That is an administrator's decision, and needs their
   rights.
 - A default server: each one belongs to somebody.
@@ -99,9 +110,12 @@ word: anybody can send one.
   `compared_answer`.
 
 ## Verification
-- `ntp_keeper_asking_test` (29 cases): the plan without I/O: who is asked when, each field
+- `ntp_keeper_asking_test` (32 cases): the plan without I/O: who is asked when, each field
   that a server can send at its last good value and its first bad one, answers late, twice
-  and from elsewhere, clocks that jump, the years 1972 and 2108, leap seconds.
+  and from elsewhere, clocks that jump, years from 1973 to 2107, leap seconds.
+- `ntp_keeper_trouble_test` (9 cases): sockets that fail every time or throw for one
+  address, no random numbers, no memory, each way in which a lookup ends, and the
+  machine's own trouble.
 - `ntp_keeper_test` (14 cases): the call on `network-testing`'s made-up network: servers
   that are right, wrong, slow, silent, lossy or broken, each error, the time limit, a
   stop, and ten calls at once.

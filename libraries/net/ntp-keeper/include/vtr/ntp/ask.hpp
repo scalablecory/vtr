@@ -1,7 +1,8 @@
 // What time it is, by a time server's name (decision 0261, F):
 //
 //   const auto told = co_await ntp::ask(net, "time.lab.example");
-//   std::println("this computer's clock is {:.3f} s behind", told.offset.behind().seconds());
+//   if (!told.clock_is_right())
+//     std::println("this computer's clock is {}", timebase::format(told.offset).c_str());
 //
 // It looks the name up, asks its addresses in turn until one answers, and asks again when a
 // datagram was lost. On a network whose computer has a clock (`net.wall_clock()`) the answer says
@@ -39,8 +40,9 @@ using answer_on = std::conditional_t<detail::has_wall_clock<Network>, compared_a
 // name up there and not with the network's own resolver.
 // Throws: ask_error: connection_failure for the name, the way there and what the server says of
 // itself, protocol_failure (broken_answer), invalid_argument (bad_options), io_failure
-// (no_random_numbers), out_of_space (no_memory); what the network's `bind`, its sockets and its
-// resolver throw.
+// (no_random_numbers), out_of_space (no_memory); what the network's resolver throws, and its
+// `bind` and sockets but for connection_failure, invalid_argument and io_failure, which cost an
+// address its turn.
 template <net::network Network>
 task<answer_on<Network>> ask(Network& net, std::string_view server, ask_options how = {}) {
   return detail::never_stopped(detail::ask_or_stop<answer_on<Network>>(

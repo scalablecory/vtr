@@ -90,7 +90,7 @@ task<void> keep_diary(auto& net) {
       std::println("no time yet: {}", e.what());
     }
     if (!clock)
-      (void)co_await net.loop().sleep_for(60_s);
+      (void)co_await net.loop().sleep_for(5_min);
   }
   for (const time::duration until_next : {7_min, 3_h, 45_s}) {
     (void)co_await net.loop().sleep_for(until_next); // somebody opens the door
@@ -103,9 +103,9 @@ task<void> keep_diary(auto& net) {
 <!-- output: examples/door_diary.out -->
 ```text
 no time yet: nobody there says the time
-2026-12-24 00:08:10  the door opens
-2026-12-24 03:08:10  the door opens
-2026-12-24 03:08:55  the door opens
+2026-12-24 00:12:10  the door opens
+2026-12-24 03:12:10  the door opens
+2026-12-24 03:12:55  the door opens
 ```
 
 `at` costs no packet. Its `error()` grows by 1.3 seconds a day, as much as a cheap crystal
@@ -134,13 +134,14 @@ const auto told = co_await ntp::ask(net, "time.example", {.exchanges = questions
 ```
 
 With several exchanges the shortest way counts. There are two seconds between two
-questions, so four take six seconds. One is enough when a person waits, or when `error` is
-small enough for what you do. Ask for more over a line that others fill too, a mobile one
-for example, or when you need a few milliseconds.
+questions, so four take six seconds. Eight, the most, take 14 and need `.within = 15_s`.
+One is enough when a person waits, or when `error` is small enough for what you do. Ask
+for more over a line that others fill too, a mobile one for example, or when you need a
+few milliseconds.
 
 ## When it goes wrong
 
-No answer is a `vtr::failure`, thrown before the 10 s of `.within` are over. Its text
+No answer is a `vtr::failure`, thrown at the latest after the 10 s of `.within`. Its text
 reads well behind the server's name, as in the first program:
 
 | You see | What to do |
@@ -152,8 +153,9 @@ reads well behind the server's name, as in the first program:
 | it does not tell this machine the time | ask whoever runs it, or take another one |
 | its own clock is not set | try again later, or take another one |
 
-The others are in `vtr/ntp/ask_error.hpp`, and `e.is(ntp::ask_error::nobody_answers)` asks
-for one. A program that tries again waits between two tries, as the device above does.
+`ask`'s other reasons are in `vtr/ntp/ask_error.hpp`, and
+`e.is(ntp::ask_error::nobody_answers)` asks for one. A program that tries again waits
+between two tries, as the device above does.
 
 What no error tells you: **a server that lies is believed**, and so is anybody on the way
 who answers in its place, for nothing in NTP as it is used here proves who spoke. Do not

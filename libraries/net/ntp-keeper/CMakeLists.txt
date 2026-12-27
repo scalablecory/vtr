@@ -7,6 +7,8 @@ vtr_library(NAME ntp-keeper KIND portable
   SOURCES src/ask.cpp src/asking.cpp)
 vtr_test(NAME ntp_keeper_asking_test SOURCES tests/ntp_keeper_asking_test.cpp DEPS ntp-keeper)
 vtr_test(NAME ntp_keeper_test SOURCES tests/ntp_keeper_test.cpp DEPS ntp-keeper network-testing)
+vtr_test(NAME ntp_keeper_trouble_test SOURCES tests/ntp_keeper_trouble_test.cpp
+  DEPS ntp-keeper network-testing)
 # The frames of a call, as linux-gcc and linux-clang build them, against tests/frames.json.
 set(ntp_keeper_frames_key "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)

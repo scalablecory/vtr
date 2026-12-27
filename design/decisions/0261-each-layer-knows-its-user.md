@@ -645,8 +645,9 @@ std::println("{}", timebase::format(told.offset).c_str()); // 1.250 s behind
   (RFC 5905's burst), and the shortest round trip counts. A second question by default
   would make everybody wait two seconds for what `error` tells already.
 - **Every address** of the name, up to 8, IPv6 and IPv4 in turn a second apart, until one
-  answers; the next at once after a refusal; a silent one again after 2, 4 and 8 s. The
-  limit is `.within`, 10 s.
+  answers; the next at once after a refusal, or after 2 s when the server wants to be
+  asked less often, for it may be the same one; a silent one again after 2, 4 and 8 s. An
+  address that the system throws for costs only its turn. The limit is `.within`, 10 s.
 - **The answer** has the offset with its direction, `clock_is_right()`, the error (half of
   the way, and the server's own root delay and dispersion), the round trip, the server's
   stratum and address, and `at(now)`, a clock for a device that has none: a `reading` with

@@ -27,9 +27,8 @@ constexpr time::duration rounded_up(duration length) noexcept {
   return time::nanoseconds(length.ns_floor() + 1);
 }
 constexpr time::duration drift_in(time::duration passed) noexcept {
-  return time::nanoseconds((passed.ns < 0 ? -passed.ns : passed.ns) / 1'000'000 *
-                               answer::drift_per_million +
-                           answer::drift_per_million);
+  const std::int64_t millions = passed.ns / 1'000'000; // divided first: the least has no opposite
+  return time::nanoseconds(((millions < 0 ? -millions : millions) + 1) * answer::drift_per_million);
 }
 // How fine the server reads its clock, 2^exponent seconds; one that is far under a nanosecond
 // makes no difference.
@@ -186,7 +185,7 @@ void asking::heard(std::span<const std::byte> datagram, const io::ipv6_endpoint&
   const auto by = std::ranges::find_if(places_, [&](const place& each) {
     return each.is == place::asked && each.at == from.address();
   });
-  if (by == places_.end())
+  if (by == places_.end() || (chosen_ && &*by != chosen_)) // two servers' clocks are not compared
     return;
   const auto asks = std::ranges::find_if(by->waiting, [&](const question& each) {
     return !each.number.zero() && each.number == said->origin;
@@ -221,13 +220,17 @@ void asking::heard(std::span<const std::byte> datagram, const io::ipv6_endpoint&
   const duration round_trip = (t4 - t1) - there;
   if (round_trip < duration::seconds(-1))
     return refused(*by, ask_error::clock_jumped, now);
-  believe(*by, *said, judged.s.offset, round_trip, now);
+  believe(*by, *said, judged.s.offset, round_trip, t4 - t1, now);
 }
 
 void asking::believe(place& whom, const packet& said, duration offset, duration round_trip,
-                     time::instant now) noexcept {
-  const duration way = size_of(round_trip);
-  const duration by_way = half(way) + precision_of(said.precision);
+                     duration wait, time::instant now) noexcept {
+  // Under zero, the server's clock went forward between its two stamps, by at least so much more
+  // than the way took: all that is known of the way is that it is not longer than the wait.
+  const bool stepped = round_trip < duration{};
+  const duration way = stepped ? wait : round_trip;
+  const duration by_way =
+      (stepped ? wait - half(round_trip) : half(round_trip)) + precision_of(said.precision);
   const instant told = stopwatch(now) + offset;
   if (best_) {
     const answer& before = best_->said;
@@ -242,7 +245,9 @@ void asking::believe(place& whom, const packet& said, duration offset, duration 
   }
   const bool first = !best_;
   chosen_ = &whom;
-  if (first || rounded_up(way) < best_->said.round_trip)
+  if (first) // no more to one server than a burst has, those that it did not answer included
+    more_ = std::min(more_, ask_options::most_exchanges - std::min<unsigned>(whom.times, 8));
+  if (first || by_way < best_->by_way)
     best_ = best_answer{{.error = {},
                          .round_trip = rounded_up(way),
                          .stratum = said.stratum,
@@ -265,7 +270,8 @@ void asking::refused(place& by, ask_error why, time::instant now) noexcept {
   chosen_ = nullptr;
   more_ = how_.exchanges - 1;
   wandered_ = {};
-  first_after_ = now;
+  // The next address is asked at once, but it may be the same server's.
+  first_after_ = why == ask_error::asked_too_often ? now + spacing : now;
 }
 
 void asking::finish() noexcept {
