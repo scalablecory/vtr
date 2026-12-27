@@ -27,6 +27,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/hyperv/detail/guest_run.hpp>
 #include <vtr/hyperv/guest_error.hpp>
 #include <vtr/hyperv/time_sync.hpp>
@@ -35,10 +36,6 @@
 #include <vtr/hyperv/vmbus_message.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/time/time.hpp>
-
-namespace vtr::exec {
-class open_scope;
-}
 
 namespace vtr::hyperv {
 
