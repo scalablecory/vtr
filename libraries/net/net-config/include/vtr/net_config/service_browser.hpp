@@ -70,21 +70,33 @@ public:
         time::instant now = loop_->now();
         while (browser_->book().next_question(*at_, now) <= now) {
           vtr::lease message = buffers().try_acquire();
+          if (message.empty()) {
+            failing_ = mdns::trouble::no_buffer;
+            break;
+          }
+          const std::size_t room = std::min(message.spare().size(), largest_question);
           const std::size_t size =
-              message.empty() ? 0
-                              : browser_->book().write_question(*at_, message.spare(), now).size;
+              browser_->book().write_question(*at_, message.spare().first(room), now).size;
+          // From a question on a service may be whole without what nobody answers: who waits for
+          // news has another time to wait for.
+          browser_->has_news();
           if (size == 0)
             break;
           message.commit(static_cast<std::uint32_t>(size));
-          (void)co_await send(std::move(message)); // one that is lost is followed by the next
+          const auto sent = co_await send(std::move(message));
+          // One that is lost is followed by the next.
+          failing_ = sent.status ? mdns::trouble::none : mdns::trouble::not_sent;
           now = loop_->now();
         }
+        browser_->trouble_is(failing_);
         wake = std::min(wake, browser_->book().next_question(*at_, now));
         if (wake <= now) // no buffer
           wake = now + time::seconds(1);
       }
       if (link_changed_) // while it sent
         continue;
+      if (!ready)
+        browser_->trouble_is(mdns::trouble::no_buffer);
       io::linked_cancel_source late(stop);
       std::optional<exec::executor::deadline> timer;
       if (wake != time::instant::max())
@@ -111,10 +123,10 @@ private:
       browser_->trouble_is(mdns::trouble::no_buffer);
       return false;
     }
-    browser_->trouble_is(mdns::trouble::none);
-    return true;
+    return true; // run() says how it goes
   }
   void leave() noexcept {
+    failing_ = mdns::trouble::none;
     if (at_)
       browser_->book().close(*at_, loop_->now());
     at_.reset();
@@ -136,9 +148,11 @@ private:
     ears.browser_->has_news();
   }
   static constexpr mdns_listener::calls told{&heard, &moved};
+  static constexpr std::size_t largest_question = 1440; // goes out in one piece (RFC 6762 17)
 
   Browser* browser_;
   exec::executor* loop_;
+  mdns::trouble failing_ = mdns::trouble::none; // what became of the last question
   std::optional<std::size_t> at_; // the link's place in the book, while there is an address
   std::uint32_t returns_ = 0;     // link_info's
   bool link_changed_ = false;     // since the last match_link()

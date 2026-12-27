@@ -33,7 +33,10 @@ message half() {
 }
 std::string text_of(follower& f) {
   std::string out = "(no service)";
-  f.table.each_view(f.now, [&](const mdns::service_view& s) { out = std::string(s.text); });
+  f.table.each_note([&](const mdns::no_note& note) {
+    if (const auto s = f.table.view(note, f.now))
+      out = std::string(s->text);
+  });
   return out;
 }
 
@@ -142,7 +145,7 @@ TEST_CASE("mdns-browse-text: a service is told of with what it says about itself
   f.hear(message().txt(service, "\x08ty=Laser"));
   REQUIRE(f.news.size() == 1);
   CHECK_EQ(text_of(f), "\x08ty=Laser");
-  CHECK_EQ(f.blocks, 2);
+  CHECK_EQ(f.blocks, 5); // the service, its text, its host, the address and the source
   const instant whole = f.now;
   f.run(seconds(60));
   CHECK_EQ(f.times(service, dns::type_txt, whole).size(), 0u);
@@ -157,7 +160,7 @@ TEST_CASE("mdns-browse-text: a service is told of with what it says about itself
   REQUIRE(f.news.size() == 2);
   CHECK(f.news[1].what == service_change::moved);
   CHECK_EQ(text_of(f), "\x05ty=No");
-  CHECK_EQ(f.blocks, 2);
+  CHECK_EQ(f.blocks, 5);
 }
 
 TEST_CASE("mdns-browse-text: one that never says a text is told of without, after it was asked "
@@ -203,10 +206,10 @@ TEST_CASE("mdns-browse-text: a text of a service that is not known, or of an emp
   CHECK_EQ(f.blocks, 0);
   f.hear(half().a(host, laser).txt(service, ""));
   CHECK_EQ(f.news.size(), 1u);
-  CHECK_EQ(f.blocks, 1);
+  CHECK_EQ(f.blocks, 4); // the service, its host, the address and the source
   follower without;
   without.hear(message().printer("Laser", host, laser).txt(service, "\x01x"));
-  CHECK_EQ(without.blocks, 1);
+  CHECK_EQ(without.blocks, 4);
 }
 
 TEST_CASE("mdns-browse-text: a text that finds no memory is asked for again") {
@@ -288,36 +291,49 @@ TEST_CASE("mdns-browse: a doubt does not lengthen a life") {
   CHECK_EQ((f.news_at[1] - f.news_at[0]).count_ms(), 5000);
 }
 
-TEST_CASE("mdns-browse: a driver of several tables looks at what is there, and marks it") {
-  follower f;
-  auto one = message().printer("Laser", host, laser);
-  f.table.heard(one.bytes(), source(1), f.now);
-  auto two = message().ptr(instance("Half"));
-  f.table.heard(two.bytes(), source(1), f.now);
-  CHECK(f.table.take_all_news(f.now));
-  CHECK(!f.table.take_all_news(f.now)); // it counts as told
-  int mine = 0, seen = 0;
-  f.table.each_view(f.now, [&](const mdns::service_view& s) {
-    ++seen;
-    CHECK(s.mark == nullptr);
-    CHECK_EQ(std::string(s.label.begin(), s.label.end()), "Laser");
-    CHECK(equal(s.host, named(host)));
-    CHECK_EQ(s.port, 631);
-    s.mark = &mine;
-  });
-  CHECK_EQ(seen, 1);
-  const auto marked = [&] {
-    int n = 0;
-    f.table.each_view(f.now, [&](const mdns::service_view& s) { n += s.mark == &mine ? 1 : 0; });
-    return n;
+TEST_CASE("mdns-browse: a driver of several tables visits what changed, and keeps a note with it") {
+  struct note {
+    int visits = 0;
   };
-  CHECK_EQ(marked(), 1);
-  f.table.clear_mark(&seen); // another's
-  CHECK_EQ(marked(), 1);
-  f.table.clear_mark(&mine);
-  CHECK_EQ(marked(), 0);
-  // The end of it is news too.
-  f.now = f.now + seconds(121);
-  CHECK(f.table.take_all_news(f.now));
-  CHECK(!f.table.take_all_news(f.now));
+  instant now = instant{} + seconds(1000);
+  mdns::browse_table<alloc::default_pool, note> table({.seed = {1, 2}, .type = "_ipp._tcp"}, now);
+  auto one = message().printer("Laser", host, laser);
+  table.heard(one.bytes(), source(1), now);
+  auto two = message().ptr(instance("Half"));
+  table.heard(two.bytes(), source(1), now);
+  int there = 0, away = 0;
+  const auto visit = [&](note& n, bool is_there) {
+    ++n.visits;
+    ++(is_there ? there : away);
+    const auto s = table.view(n, now);
+    CHECK_EQ(s.has_value(), is_there);
+    if (!s)
+      return;
+    CHECK_EQ(std::string(s->label.begin(), s->label.end()), "Laser");
+    CHECK(equal(s->host, named(host)));
+    CHECK_EQ(s->port, 631);
+    CHECK_EQ(int{s->type}, 0);
+    CHECK(s->from == source(1));
+  };
+  CHECK(table.take_change(now, visit));
+  CHECK(!table.take_change(now, visit)); // "Half" is not there yet
+  CHECK_EQ(there, 1);
+  CHECK_EQ(away, 0);
+  table.each_note([&](note& n) {
+    if (n.visits == 1)
+      table.look_again(n);
+  });
+  CHECK(table.take_change(now, visit));
+  CHECK_EQ(there, 2);
+  // Its end is visited too, with the same note; then it is forgotten.
+  CHECK_EQ(table.known(), 2u);
+  now = now + seconds(4501);
+  int visits = 0;
+  CHECK(table.take_change(now, [&](note& n, bool is_there) {
+    CHECK(!is_there);
+    visits = n.visits;
+  }));
+  CHECK_EQ(visits, 2);
+  CHECK(!table.take_change(now, visit));
+  CHECK_EQ(table.known(), 0u);
 }

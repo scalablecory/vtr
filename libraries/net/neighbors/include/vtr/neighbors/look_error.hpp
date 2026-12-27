@@ -23,7 +23,8 @@ constexpr error_list<look_error, 6> errors_of(look_error) noexcept {
                         "it has no address there"},
            {port_taken, "another program on this machine keeps UDP port 5353 for itself"},
            {not_allowed, "this system does not let the program look for its neighbors"},
-           {not_heard, "this machine's network stack fails"},
+           {not_heard, "this machine cannot ask its neighbors, or cannot hear them: a firewall may "
+                       "forbid UDP port 5353"},
            {no_memory, "there is no memory or socket left to look for the neighbors"},
            {bad_options, "one of the options cannot be: `within` and `most` are over zero"}}};
 }

@@ -2,6 +2,8 @@
 // and the test writes what the neighbors say. And service.hpp: texts and web addresses.
 #include <vtr/neighbors/detail/service_book.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -73,9 +75,15 @@ struct reader {
     book.heard(at, {copy.get(), view.size()},
                six ? fe80_7 : io::ipv6_address::mapped(on_link(from.number, 7)), now);
   }
+  // Up to now, in pieces.
+  void work() {
+    for (int pieces = 0; !book.work(now, 3); ++pieces)
+      REQUIRE(pieces < 100000);
+  }
   lines news(bool all = false) {
     lines out;
-    while (const auto one = book.take_news(now, all)) {
+    work();
+    while (const auto one = book.take_news(all)) {
       out.push_back(std::string(describe(one->what)) + " " + one->name + " " +
                     io::text(one->address).c_str());
       REQUIRE(out.size() < 100);
@@ -87,9 +95,31 @@ struct reader {
     now = now + time::milliseconds(500);
     return news();
   }
+  // What the program is told in that time. It looks when next_news() says so, and nobody answers
+  // the questions of that link.
+  lines run(std::size_t at, time::duration how_long) {
+    lines told;
+    const time::instant end = now + how_long;
+    std::byte room[1472];
+    for (int wakes = 0;; ++wakes) {
+      REQUIRE(wakes < 10000);
+      const time::instant due = std::min(book.next_question(at, now), book.next_news(now));
+      if (due > end)
+        break;
+      now = std::max(now, due);
+      while (book.write_question(at, room, now).size != 0) {
+      }
+      if (book.next_news(now) <= now)
+        for (std::string& line : news())
+          told.push_back(std::move(line));
+    }
+    now = end;
+    return told;
+  }
   std::size_t there() {
     std::size_t count = 0;
-    book.each(now, [&](const net::service&) { ++count; });
+    work();
+    book.each([&](const net::service&) { ++count; });
     return count;
   }
 };
@@ -210,7 +240,7 @@ TEST_CASE("book: a service that says something else of itself has changed, and o
   r.hear(at, says(strings({"ty=Model 5", "bad=\x1b[2J"})), link(1));
   CHECK_EQ(r.news().size(), 1u);
   std::optional<net::service> kept;
-  r.book.each(r.now, [&](const net::service& one) { kept = one; });
+  r.book.each([&](const net::service& one) { kept = one; });
   REQUIRE(kept);
   CHECK(kept->text["TY"] == "Model 5");
   CHECK(kept->text["bad"] == "?[2J");
@@ -223,7 +253,7 @@ TEST_CASE("book: a service that says something else of itself has changed, and o
   r.hear(at, says(strings({"ty=Model 6"})), link(1));
   CHECK(r.news() == lines{"changed Laser 10.0.1.9:631"});
   CHECK(kept->text["ty"] == "Model 5"); // what the program holds stays as it was
-  r.book.each(r.now, [&](const net::service& one) { CHECK(one.text["ty"] == "Model 6"); });
+  r.book.each([&](const net::service& one) { CHECK(one.text["ty"] == "Model 6"); });
 }
 
 TEST_CASE("book: who found no place is found when one goes") {
@@ -295,11 +325,318 @@ TEST_CASE("book: each block of memory that is refused is asked for again, and no
       r.hear(*at, printer("Laser", "laser.local", on_link(1, 9)), one);
       (void)r.settled();
     }
+    r.now = r.now + time::seconds(1); // what was refused is asked for again
     CHECK_EQ(r.there(), 1u);
     if (nth == 1)
       left = r.blocks;
     CHECK_EQ(r.blocks, left);
   }
+}
+
+TEST_CASE("book: a service without a text is told when that was asked for twice, and next_news says "
+          "when") {
+  reader r;
+  const auto at = r.open(link(1));
+  r.hear(at, message().printer("Laser", "laser.local", on_link(1, 9)), link(1));
+  CHECK(r.news().empty());
+  CHECK(r.run(at, time::seconds(5)) == lines{"found Laser 10.0.1.9:631"});
+}
+
+TEST_CASE("book: memory that was refused is asked for again a second later, with nobody's help") {
+  int refused = 0;
+  for (int nth = 1; nth <= 4; ++nth) {
+    reader r;
+    const auto at = r.open(link(1));
+    r.hear(at, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+    r.refuse = nth;
+    if (!r.news().empty())
+      continue;
+    ++refused;
+    CHECK(r.book.next_news(r.now) <= r.now + time::seconds(1));
+    CHECK(r.run(at, time::seconds(2)) == lines{"found Laser 10.0.1.9:631"});
+  }
+  CHECK_EQ(refused, 2); // the group, and the service
+}
+
+TEST_CASE("book: of a host's addresses the one is taken that is in this computer's network") {
+  const auto docker = io::ipv4_address::from_octets(172, 17, 0, 1);
+  const auto by_itself = io::ipv4_address::from_octets(169, 254, 9, 9);
+  const auto name = instance("Laser");
+  const auto place = [&] {
+    return message().ptr(name).srv(name, "laser.local", 631).txt(name, no_text);
+  };
+  net::link_info six = link(1, true);
+  six.ipv6[1] = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 1);
+  six.ipv6_prefix[1] = 64;
+  six.ipv6_count = 2;
+  net::link_info six_alone = six;
+  six_alone.ipv4 = {};
+  const auto elsewhere = io::ipv6_address::from_groups(0xfd00, 0x99, 1, 0, 0, 0, 0, 9);
+  const auto near = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 9);
+  const struct {
+    net::link_info link;
+    message said;
+    const char* found;
+  } cases[] = {
+      {link(1), place().a("laser.local", docker).a("laser.local", on_link(1, 9)), "10.0.1.9:631"},
+      {link(1), place().a("laser.local", by_itself).a("laser.local", docker), "172.17.0.1:631"},
+      {six_alone, place().aaaa("laser.local", elsewhere).aaaa("laser.local", near),
+       "[2001:db8:1::9]:631"},
+      {six, place().a("laser.local", docker).aaaa("laser.local", near), "[2001:db8:1::9]:631"},
+      // Good on a link alone: IPv6's is good on this one.
+      {six, place().a("laser.local", by_itself).aaaa("laser.local", fe80_7), "[fe80::7%1]:631"},
+      {link(1), place().a("laser.local", by_itself), "169.254.9.9:631"},
+  };
+  for (const auto& one : cases) {
+    reader r;
+    const auto at = r.open(one.link);
+    r.hear(at, one.said, one.link, one.link.ipv6_count != 0);
+    CHECK(r.news(true) == lines{std::string("found Laser ") + one.found});
+  }
+}
+
+TEST_CASE("book: the address that is taken goes, and another of the host takes its place at once") {
+  reader r;
+  const auto at = r.open(link(1));
+  r.hear(at, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+  CHECK_EQ(r.news().size(), 1u);
+  r.now = r.now + time::seconds(2);
+  r.hear(at, message().a("laser.local", on_link(1, 10)), link(1)); // that is all it has now
+  CHECK(r.news() == lines{"changed Laser 10.0.1.10:631"});
+  CHECK(r.run(at, time::seconds(5)).empty());
+  // One that is as good beside it changes nothing, whichever is said first.
+  r.hear(at,
+         message()
+             .a("laser.local", on_link(1, 11), 120, mdns::testing::shared)
+             .a("laser.local", on_link(1, 10), 120, mdns::testing::shared),
+         link(1));
+  CHECK(r.news().empty());
+}
+
+TEST_CASE("book: two machines of one name on a link are two when neither host nor address is the "
+          "same") {
+  const auto of = [](const char* type, const char* host, io::ipv4_address a, std::uint16_t port) {
+    const auto name = instance("HP LaserJet", type);
+    return message().ptr(name, 4500, type).srv(name, host, port).txt(name, no_text).a(host, a);
+  };
+  const auto ipp = [&](const char* host, io::ipv4_address a) {
+    return of("_ipp._tcp.local", host, a, 631);
+  };
+  const auto raw = [&](const char* host, io::ipv4_address a) {
+    return of("_pdl-datastream._tcp.local", host, a, 9100);
+  };
+  reader r(net::kind::printers);
+  const auto at = r.open(link(1));
+  r.hear(at, ipp("mac.local", on_link(1, 20)), link(1));
+  r.hear(at, raw("npi1234.local", on_link(1, 9)), link(1));
+  CHECK(r.news(true) ==
+        (lines{"found HP LaserJet 10.0.1.20:631", "found HP LaserJet 10.0.1.9:9100"}));
+
+  reader address(net::kind::printers);
+  const auto there = address.open(link(1));
+  address.hear(there, ipp("laser.local", on_link(1, 9)), link(1));
+  address.hear(there, raw("npi1234.local", on_link(1, 9)), link(1));
+  CHECK(address.news(true) == lines{"found HP LaserJet 10.0.1.9:631"});
+}
+
+TEST_CASE("book: one service becomes two when its host on one link gets a name of its own") {
+  reader r;
+  const auto one = r.open(link(1)), two = r.open(link(2));
+  r.hear(one, printer("Laser", "printer.local", on_link(1, 9)), link(1));
+  r.hear(two, printer("Laser", "printer.local", on_link(2, 9)), link(2));
+  CHECK(r.news() == lines{"found Laser 10.0.1.9:631"});
+  r.now = r.now + time::seconds(2);
+  r.hear(two, message().srv(instance("Laser"), "attic.local", 631).a("attic.local", on_link(2, 9)),
+         link(2));
+  CHECK(r.news(true) == lines{"found Laser 10.0.2.9:631"});
+  CHECK_EQ(r.there(), 2u);
+}
+
+TEST_CASE("book: a printer that turns out to be one the program knows is not told of as found") {
+  reader r;
+  const auto six = link(1, true), four = link(2);
+  net::link_info six_alone = six;
+  six_alone.ipv4 = {};
+  const auto one = r.open(six_alone), two = r.open(four);
+  const auto name = instance("Laser");
+  r.hear(one,
+         message().ptr(name).srv(name, "laser-2.local", 631).txt(name, no_text).aaaa(
+             "laser-2.local", fe80_7),
+         six, true);
+  CHECK(r.news().empty()); // it may get a better address: the program is not told yet
+  r.now = r.now + time::milliseconds(50);
+  r.hear(two, printer("Laser", "laser.local", on_link(2, 9)), four);
+  CHECK(r.news() == lines{"found Laser 10.0.2.9:631"});
+  r.now = r.now + time::milliseconds(300);
+  r.hear(two, message().srv(name, "laser-2.local", 631, 120, mdns::testing::shared), four);
+  // The first gets the name of the second: the older one has not been told of, and is no more.
+  r.now = r.now + time::milliseconds(900);
+  r.hear(one, message().srv(name, "laser.local", 631).aaaa("laser.local", fe80_7), six, true);
+  const auto told = r.news(true);
+  CHECK_EQ(std::ranges::count_if(told, [](const auto& s) { return s.starts_with("gone"); }),
+           std::ranges::count_if(told, [](const auto& s) { return s.starts_with("found"); }));
+  CHECK_EQ(r.there(), 1u);
+  CHECK(told.empty() || !told.back().starts_with("gone"));
+}
+
+TEST_CASE("book: of two that become one, the end of one is told before what is left") {
+  reader r;
+  const auto one = r.open(link(1)), two = r.open(link(2));
+  r.hear(one, printer("Laser", "laser-2.local", on_link(1, 9)), link(1));
+  r.hear(two, printer("Laser", "laser.local", on_link(2, 9)), link(2));
+  CHECK_EQ(r.news().size(), 2u);
+  r.now = r.now + time::seconds(2);
+  r.hear(one, message().srv(instance("Laser"), "laser.local", 631).a("laser.local", on_link(1, 9)),
+         link(1));
+  // Who keeps a list by names has one Laser after this, and not none.
+  CHECK(r.news() == (lines{"gone Laser 10.0.2.9:631", "changed Laser 10.0.1.9:631"}));
+}
+
+TEST_CASE("book: another network's printer of the same name is another one") {
+  reader r;
+  const auto home = r.open(link(1));
+  r.hear(home, printer("Laser", "home.local", on_link(1, 9)), link(1));
+  CHECK_EQ(r.news().size(), 1u);
+  r.book.close(home, r.now);
+  r.now = r.now + time::seconds(11); // nobody has looked meanwhile
+  const auto office = r.open(link(2));
+  r.hear(office, printer("Laser", "office.local", on_link(2, 9)), link(2));
+  CHECK(r.news() == (lines{"gone Laser 10.0.1.9:631", "found Laser 10.0.2.9:631"}));
+}
+
+TEST_CASE("book: the most services are printers, whatever each has, and one server can have all") {
+  reader r(net::kind::printers, 4);
+  const auto at = r.open(link(1));
+  for (const char* label : {"A", "B", "C", "D"})
+    for (const char* type : {"_printer._tcp.local", "_pdl-datastream._tcp.local",
+                             "_ipps._tcp.local", "_ipp._tcp.local"}) {
+      const auto name = instance(label, type);
+      r.hear(at,
+             message().ptr(name, 4500, type).srv(name, "cups.local", 631).txt(name, no_text).a(
+                 "cups.local", on_link(1, 9)),
+             link(1));
+    }
+  CHECK_EQ(r.news(true).size(), 4u);
+  CHECK_EQ(r.book.stats().left_out, 0u);
+}
+
+TEST_CASE("book: a service that found no place is counted once, however often one looks") {
+  reader r("_ipp._tcp", 1);
+  const auto one = r.open(link(1)), two = r.open(link(2));
+  r.hear(one, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+  r.hear(two, printer("Inkjet", "inkjet.local", on_link(2, 9)), link(2));
+  CHECK_EQ(r.news().size(), 1u);
+  CHECK_EQ(r.book.stats().left_out, 1u);
+  for (int i = 0; i < 100; ++i) {
+    r.now = r.now + time::seconds(2);
+    const std::string text = strings({i % 2 == 0 ? "a=1" : "a=2"});
+    r.hear(one, printer("Laser", "laser.local", on_link(1, 9), text), link(1));
+    r.hear(two, printer("Inkjet", "inkjet.local", on_link(2, 9), text), link(2));
+    CHECK_EQ(r.news().size(), 1u);
+  }
+  CHECK_EQ(r.book.stats().left_out, 1u);
+}
+
+TEST_CASE("book: a source with more than half of the places on several links makes room for "
+          "another") {
+  reader r("_ipp._tcp", 4);
+  const auto one = r.open(link(1)), two = r.open(link(2));
+  for (const char* label : {"A", "B", "C", "D"})
+    r.hear(one, printer(label, "cups.local", on_link(1, 9)), link(1));
+  CHECK_EQ(r.news().size(), 4u);
+  r.hear(two, printer("Laser", "laser.local", on_link(2, 9)), link(2));
+  CHECK(r.news() == (lines{"gone D 10.0.1.9:631", "found Laser 10.0.2.9:631"}));
+  CHECK_EQ(r.there(), 4u);
+  r.hear(two, message().ptr(instance("Laser"), 0), link(2)); // it goes: the place is D's again
+  r.now = r.now + time::seconds(2);
+  CHECK(r.news() == (lines{"gone Laser 10.0.2.9:631", "found D 10.0.1.9:631"}));
+}
+
+TEST_CASE("book: a text's entry whose key is none is there neither to read nor raw") {
+  const auto text = net::service_text::keep(strings({"a\x01=1", "a?=2", "b"}));
+  REQUIRE(text);
+  CHECK((*text)["a?"] == "2");
+  CHECK(text->raw("a?") == "2");
+  int entries = 0;
+  text->each([&](const mdns::text_entry&) { ++entries; });
+  CHECK_EQ(entries, 2);
+}
+
+TEST_CASE("book: messages in any order leave what a book has that hears them at once") {
+  // Names, hosts, addresses and types of a small world, said by its links in a random order; at the
+  // end everybody says all again. The list is that of who heard only the end.
+  std::uint32_t luck = 7;
+  const auto pick = [&](std::uint32_t below) {
+    luck = luck * 1103515245u + 12345u;
+    return (luck >> 16) % below;
+  };
+  const char* const labels[] = {"Laser", "Ink"};
+  const char* const hosts[] = {"a.local", "b.local", "c.local"};
+  const char* const types[] = {"_ipp._tcp.local", "_ipps._tcp.local"};
+  std::size_t most_there = 0;
+  for (int round = 0; round < 200; ++round) {
+    const net::service_kind kind{{"_ipp._tcp", "_ipps._tcp"}};
+    reader r(kind), fresh(kind);
+    std::array<std::size_t, 2> at{}, fresh_at{};
+    for (unsigned n : {0u, 1u}) {
+      at[n] = r.open(link(n + 1));
+      fresh_at[n] = fresh.open(link(n + 1));
+    }
+    int told = 0;
+    const auto look = [&] {
+      r.work();
+      while (const auto news = r.book.take_news(true)) {
+        told += news->what == net::service_change::found  ? 1
+                : news->what == net::service_change::gone ? -1
+                                                          : 0;
+        REQUIRE(told >= 0);
+      }
+      REQUIRE(static_cast<std::size_t>(told) == r.there());
+      REQUIRE(r.book.next_news(r.now) > r.now);
+    };
+    struct offer {
+      std::uint32_t host = 0;
+      bool there = false;
+    };
+    offer offers[2][2][2]{};
+    const auto say = [&](unsigned n, unsigned label, unsigned type, bool again) {
+      const offer& one = offers[n][label][type];
+      const auto name = instance(labels[label], types[type]);
+      message m;
+      if (one.there) {
+        const auto last = static_cast<std::uint8_t>(10 + one.host % 2); // two hosts share one
+        m.ptr(name, 4500, types[type])
+            .srv(name, hosts[one.host], static_cast<std::uint16_t>(631 + type))
+            .txt(name, no_text)
+            .a(hosts[one.host], on_link(n + 1, last));
+      } else {
+        m.ptr(name, 0, types[type]);
+      }
+      r.hear(at[n], m, link(n + 1));
+      if (again && one.there)
+        fresh.hear(fresh_at[n], m, link(n + 1));
+    };
+    for (int step = 0; step < 30; ++step) {
+      const unsigned n = pick(2), label = pick(2), type = pick(2);
+      offers[n][label][type] = {pick(3), pick(3) != 0};
+      say(n, label, type, false);
+      r.now = r.now + time::milliseconds(200 + 400 * pick(5));
+      if (pick(3) == 0)
+        look();
+    }
+    r.now = r.now + time::seconds(3);
+    for (unsigned n : {0u, 1u})
+      for (unsigned label : {0u, 1u})
+        for (unsigned type : {0u, 1u})
+          say(n, label, type, true);
+    r.now = r.now + time::seconds(3); // what was replaced has ended
+    fresh.now = r.now;
+    look();
+    fresh.work();
+    REQUIRE(r.there() == fresh.there());
+    most_there = std::max(most_there, r.there());
+  }
+  CHECK(most_there >= 4);
 }
 
 TEST_CASE("service: a web address for each family and type, and a path that is none is refused") {

@@ -383,27 +383,29 @@ TEST_CASE("mdns-browse: records of other names, classes and addresses that no ho
   CHECK_EQ(f.news.size(), 1u);
 }
 
-TEST_CASE("mdns-browse: one source can take half of the places, and a known service stays") {
+TEST_CASE("mdns-browse: a flood from one source takes its own places again, and a known service "
+          "stays") {
   follower f(8);
   f.hear(message().printer("Laser", "printer.local", laser));
   for (std::uint32_t i = 0; i < 10000; ++i) {
     f.hear(message().ptr(instance("Fake " + std::to_string(i))), 66);
-    REQUIRE(f.table.known() <= 5);
-    REQUIRE(f.blocks <= 5);
+    REQUIRE(f.table.known() <= 8);
+    REQUIRE(f.blocks <= 8 + 4); // a host with its address, and two sources
   }
-  f.hear(message().printer("Fax", "fax.local", other), 12); // there is still room for another
+  f.hear(message().printer("Fax", "fax.local", other), 12); // there is room for another
   REQUIRE(f.news.size() == 2);
   CHECK_EQ(std::string(f.news[1].name), "Fax");
-  CHECK_EQ(f.table.stats().pushed_out, 9996u); // its own older inventions
+  CHECK_EQ(f.table.known(), 8u);
+  CHECK_EQ(f.table.stats().pushed_out, 9994u); // its own older inventions, and one for the fax
 
-  // Complete ones are not pushed out, by their own source neither.
+  // Complete ones are not pushed out by their own source.
   follower g(8);
   for (std::uint32_t i = 0; i < 100; ++i) {
     const std::string n = std::to_string(i);
     g.hear(message().printer("Real " + n, "printer.local", laser), 66);
   }
-  CHECK_EQ(g.news.size(), 4u);
-  CHECK_EQ(g.table.stats().left_out, 96u);
+  CHECK_EQ(g.news.size(), 8u);
+  CHECK_EQ(g.table.stats().left_out, 92u);
 }
 
 TEST_CASE("mdns-browse: when many sources fill the places, a new service takes that of the one "
@@ -494,7 +496,7 @@ TEST_CASE("mdns-browse: without memory a service is left out, and found later") 
   f.refuse = false;
   f.hear(message().printer("Laser", "printer.local", laser));
   CHECK_EQ(f.news.size(), 1u);
-  CHECK_EQ(f.blocks, 1);
+  CHECK_EQ(f.blocks, 4); // the service, its host, the address and the source
 }
 
 TEST_CASE("mdns-browse: the places go back when the table does") {
@@ -505,7 +507,7 @@ TEST_CASE("mdns-browse: the places go back when the table does") {
                                           counting_memory{&blocks, &refuse});
     for (std::uint32_t i = 0; i < 5; ++i)
       t.heard(message().ptr(instance(std::to_string(i))).bytes(), source(i), instant{});
-    CHECK_EQ(blocks, 5);
+    CHECK_EQ(blocks, 10); // each with its source
   }
   CHECK_EQ(blocks, 0);
 }
@@ -527,10 +529,24 @@ TEST_CASE("mdns-browse: a name keeps its letters, and loses what would steer a d
            "\xe5\x8d\xb0\xe5\x88\xb7 \xf0\x9f\x96\xa8");
   CHECK_EQ(shown("\x1b[2J\n\x7f\0x"sv), "?[2J???x");
   CHECK_EQ(shown("a\xc2\x80z\xc2\x9fz\xc2\xa0z"), "a?z?z\xc2\xa0z"); // U+0080 to U+009F
-  // U+2027 to U+202F, then U+2065 to U+206A.
+  // U+2027 to U+202F, then U+205F to U+2070.
   CHECK_EQ(shown("\xe2\x80\xa7\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa\xe2\x80\xae\xe2\x80\xaf"),
            "\xe2\x80\xa7????\xe2\x80\xaf");
-  CHECK_EQ(shown("\xe2\x81\xa5\xe2\x81\xa6\xe2\x81\xa9\xe2\x81\xaa"), "\xe2\x81\xa5??\xe2\x81\xaa");
+  CHECK_EQ(shown("\xe2\x81\x9f\xe2\x81\xa0\xe2\x81\xa6\xe2\x81\xaf\xe2\x81\xb0"),
+           "\xe2\x81\x9f???\xe2\x81\xb0");
+  // U+200A to U+2010: the joiners between them are letters' own.
+  CHECK_EQ(shown("\xe2\x80\x8a\xe2\x80\x8b\xe2\x80\x8c\xe2\x80\x8d\xe2\x80\x8e\xe2\x80\x8f\xe2"
+                 "\x80\x90"),
+           "\xe2\x80\x8a?\xe2\x80\x8c\xe2\x80\x8d??\xe2\x80\x90");
+  // One each, with its neighbor: U+00AD, U+061C, U+180E, U+FEFF, U+FFF9 and U+FFFB, U+E0061.
+  CHECK_EQ(shown("\xc2\xad\xc2\xae"), "?\xc2\xae");
+  CHECK_EQ(shown("\xd8\x9b\xd8\x9c\xd8\x9d"), "\xd8\x9b?\xd8\x9d");
+  CHECK_EQ(shown("\xe1\xa0\x8d\xe1\xa0\x8e\xe1\xa0\x90"), "\xe1\xa0\x8d?\xe1\xa0\x90");
+  CHECK_EQ(shown("\xef\xbb\xbe\xef\xbb\xbf\xef\xbc\x80"), "\xef\xbb\xbe?\xef\xbc\x80");
+  CHECK_EQ(shown("\xef\xbf\xb8\xef\xbf\xb9\xef\xbf\xbb\xef\xbf\xbc"),
+           "\xef\xbf\xb8??\xef\xbf\xbc");
+  CHECK_EQ(shown("\xf3\x9f\xbf\xbf\xf3\xa0\x80\x80\xf3\xa0\xbf\xbf\xf3\xa1\x80\x80"),
+           "\xf3\x9f\xbf\xbf??\xf3\xa1\x80\x80");
   // Cut short, a lone second byte, too long a form, a surrogate, over U+10FFFF.
   CHECK_EQ(shown("a\xc3"), "a?");
   CHECK_EQ(shown("a\xe5\x8d"), "a??");

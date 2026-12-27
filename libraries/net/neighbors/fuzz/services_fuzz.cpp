@@ -77,29 +77,40 @@ void check(const net::service& one) {
   require(std::string_view(page).starts_with(one.type[4] == 's' ? "https://" : "http://"));
 }
 
+// Looks when it was woken, or at the time that the book gave when it looked last.
 struct program {
   book_type& book;
   std::size_t there = 0; // found and not gone
+  time::instant wakes{};
 
+  void work(time::instant now) {
+    for (int pieces = 0; !book.work(now, 2); ++pieces)
+      require(pieces < 100000);
+  }
   void look(time::instant now, bool all) {
-    while (const auto news = book.take_news(now, all)) {
+    work(now);
+    while (const auto news = book.take_news(all)) {
       check(*news);
       there += news->what == net::service_change::found ? 1u : 0u;
       require(there > 0);
       there -= news->what == net::service_change::gone ? 1u : 0u;
     }
-    require(book.next_news(now) > now); // else who waits for news spins
+    wakes = book.next_news(now);
+    require(wakes > now); // else who waits for news spins
   }
 };
 
-// Sends all that is due there; what went must be a question that can be read to its end.
-void ask(book_type& book, std::size_t at, std::size_t room, time::instant now) {
+// Sends all that is due there; what went must be a question that can be read to its end. True when
+// one went: the program is to look.
+bool ask(book_type& book, std::size_t at, std::size_t room, time::instant now) {
   const auto out = std::make_unique<std::byte[]>(room);
+  bool one_went = false;
   for (int i = 0;; ++i) {
-    require(i < 256);
+    require(i < 1000);
     const auto question = book.write_question(at, {out.get(), room}, now);
     if (question.size == 0)
       break;
+    one_went = true;
     dns::reader r(std::span(out.get(), question.size));
     const auto h = r.read_header();
     require(h && !h->is_response() && (h->qdcount > 0 || h->ancount > 0));
@@ -112,6 +123,7 @@ void ask(book_type& book, std::size_t at, std::size_t room, time::instant now) {
     require(r.offset() == question.size);
   }
   require(book.next_question(at, now) > now); // else who sends spins
+  return one_went;
 }
 
 struct place {
@@ -171,17 +183,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       const std::size_t length =
           std::min<std::size_t>((std::size_t{in[2]} << 8) | in[3], in.size() - 4);
       while (true) { // what a driver does until then, each time that the book says
-        time::instant due = book.next_news(now);
+        time::instant due = someone.wakes;
         for (const place& on : places)
           if (on.at)
             due = std::min(due, book.next_question(*on.at, now));
         if (due > until || ++wakes >= 20000)
           break;
         now = std::max(now, due);
-        someone.look(now, false);
+        bool woken = someone.wakes <= now;
         for (const place& on : places)
           if (on.at)
-            ask(book, *on.at, room, now);
+            woken = ask(book, *on.at, room, now) || woken;
+        // Nobody else wakes the program: it must not sleep past anything.
+        require(woken || book.next_news(now) >= someone.wakes);
+        if (woken)
+          someone.look(now, false);
       }
       now = until;
       if ((flags & 16) != 0)
@@ -205,18 +221,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                            : io::ipv6_address::mapped(io::ipv4_address{on.link.ipv4.value + 10});
       if (on.at)
         book.heard(*on.at, {message.get(), length}, from, now);
+      someone.wakes = now;
       if ((flags & 8) != 0) {
         someone.look(now, true);
         std::size_t known = 0;
-        book.each(now, [&](const net::service& one) {
+        book.each([&](const net::service& one) {
           check(one);
           ++known;
         });
         require(known == someone.there && known <= most);
       }
-      // A link has a block, four conversations, and in each the services with their texts; and
-      // there is the list of them all.
-      require(blocks <= 3 * (1 + 4 * (1 + 2 * std::size_t{most})) + most);
+      // A link has a block and two conversations; in each are the services of both types, each at
+      // the most with a text, a sender, a host and its 16 addresses, and a group. And there is the
+      // list of them all, with those of which the program is still to be told that they went.
+      const std::size_t in_one = 2 * std::size_t{most};
+      require(blocks <= 3 * (1 + 2 * (1 + in_one * (4 + 16 + 1))) + 2 * (2 * std::size_t{most}));
       in = in.subspan(4 + length);
     }
   }

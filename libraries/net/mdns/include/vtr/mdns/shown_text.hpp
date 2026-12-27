@@ -37,10 +37,16 @@ constexpr utf8_character utf8_at(std::span<const std::uint8_t> raw) noexcept {
 } // namespace detail
 
 // Whether a character does something to a display other than to show itself: a control
-// character, the end of a line or paragraph, or a change of the direction of writing.
+// character, the end of a line or paragraph, a change of the direction of writing, or one that
+// cannot be seen, with which two names look like one. The joiners U+200C and U+200D are not among
+// them: Persian, the scripts of India and pictures of several parts are written with them.
 constexpr bool steers_display(std::uint32_t code) noexcept {
-  return code < 0x20 || (code >= 0x7f && code < 0xa0) || code == 0x2028 || code == 0x2029 ||
-         (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
+  if (code < 0xa0)
+    return code < 0x20 || code >= 0x7f;
+  return code == 0xad || code == 0x61c || code == 0x180e || code == 0x200b || code == 0x200e ||
+         code == 0x200f || (code >= 0x2028 && code <= 0x202e) ||
+         (code >= 0x2060 && code <= 0x206f) || code == 0xfeff ||
+         (code >= 0xfff9 && code <= 0xfffb) || (code >= 0xe0000 && code <= 0xe0fff);
 }
 
 // Writes `raw` to `out` with one question mark for each character that steers_display() and

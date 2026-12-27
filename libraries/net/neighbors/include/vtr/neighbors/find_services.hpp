@@ -92,8 +92,10 @@ public:
   // The first one; there is one.
   [[nodiscard]] const service& front() const noexcept { return first_->here; }
 
-  // Puts it in its place. Throws: `out_of_space` when there is no memory for it.
+  // Puts it in front of the others. Throws: `out_of_space` when there is no memory for it.
   void add(const service& one);
+  // By their names; those of one name stay in the order in which they are.
+  void sort() noexcept;
 
 private:
   node* first_ = nullptr;

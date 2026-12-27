@@ -139,10 +139,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       table.heard({message.get(), length},
                   io::ipv6_address::mapped(io::ipv4_address{0x0a000000u + (flags & 7u)}), now);
       require(table.known() <= most && blocks >= table.known());
-      require(blocks <= table.known() * (all ? 2u : 1u)); // a service, and its text
-      table.each_view(now, [&](const mdns::service_view& s) {
-        require(s.port != 0 && s.label.size() == s.label.size_bytes() && !s.label.empty());
-        require(all || s.text.empty());
+      // Each service at the most with a sender, a host and its addresses, and a text.
+      require(blocks <= table.known() * (3 + table_type::most_addresses + (all ? 1 : 0)));
+      table.each(now, [&](const mdns::service_news& s) {
+        require(s.port != 0 && s.label_size != 0 && s.label().size() == s.label_size);
       });
       dns::name host;
       require(host.assign("printer.local"));

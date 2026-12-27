@@ -8,6 +8,7 @@ vtr_test(NAME neighbors_test SOURCES tests/neighbors_names.cpp tests/neighbors_c
   DEPS neighbors network-testing TIMEOUT 60)
 vtr_test(NAME neighbors_services_test
   SOURCES tests/neighbors_services.cpp tests/neighbors_book.cpp tests/neighbors_connect.cpp
+          tests/neighbors_ears.cpp
   DEPS neighbors network-testing web-client TIMEOUT 60)
 vtr_fuzz(NAME neighbors_services_fuzz SOURCES fuzz/services_fuzz.cpp DEPS neighbors
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

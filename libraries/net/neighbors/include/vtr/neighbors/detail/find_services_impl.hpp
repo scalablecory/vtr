@@ -24,11 +24,34 @@ inline void service_list::add(const service& one) {
   void* const block = alloc::default_pool{}.allocate(sizeof(node), alignof(node));
   if (block == nullptr)
     vtr::raise<vtr::out_of_space>(look_error::no_memory);
-  node** at = &first_;
-  while (*at != nullptr && std::string_view((*at)->here.name) <= one.name)
-    at = &(*at)->next;
-  *at = ::new (block) node{*at, one};
+  first_ = ::new (block) node{first_, one};
   ++size_;
+}
+
+// Sorted runs of 1, 2, 4 ... are merged two by two.
+inline void service_list::sort() noexcept {
+  const auto cut = [](node* from, std::size_t after) { // gives what follows
+    for (; from != nullptr && after > 1; --after)
+      from = from->next;
+    return from == nullptr ? nullptr : std::exchange(from->next, nullptr);
+  };
+  for (std::size_t run = 1; run < size_; run *= 2) {
+    node* rest = std::exchange(first_, nullptr);
+    node** end = &first_;
+    while (rest != nullptr) {
+      node *a = rest, *b = cut(a, run);
+      rest = cut(b, run);
+      while (a != nullptr || b != nullptr) {
+        const bool from_b =
+            a == nullptr ||
+            (b != nullptr && std::string_view(b->here.name) < std::string_view(a->here.name));
+        node*& taken = from_b ? b : a;
+        *end = taken;
+        end = &taken->next;
+        taken = taken->next;
+      }
+    }
+  }
 }
 
 namespace detail {
@@ -81,7 +104,10 @@ task<void> look_and_stop(Source& net, time::duration within, service_browser& fo
     (void)co_await loop.sleep_for(within, stop);
   if (stop.requested())
     co_return;
+  while (!found.book().work(loop.now(), one_piece)) // a long list leaves others their turn
+    co_await loop.yield();
   found.each([&](const service& one) { out.add(one); });
+  out.sort();
   why = found.trouble();
   scope.cancel();
 }

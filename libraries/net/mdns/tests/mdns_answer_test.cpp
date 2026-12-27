@@ -110,7 +110,18 @@ TEST_CASE("mdns-browse: news that nobody takes is due, and the next question is 
   CHECK(table.next_question(now) > now);
   CHECK(table.next_due(now) == now);
   REQUIRE(table.take_news(now).has_value());
-  CHECK(table.next_news(now) == now + seconds(60)); // when its address runs out
+  // Nobody has to look for the first half of its address' time, and then before that runs out.
+  CHECK(table.next_news(now) > now + seconds(30));
+  const instant end = now + seconds(60);
+  std::optional<mdns::service_news> gone;
+  for (int looks = 0; !gone; ++looks) {
+    REQUIRE(looks < 5);
+    REQUIRE(table.next_news(now) > now);
+    now = table.next_news(now);
+    gone = table.take_news(now);
+  }
+  CHECK(now == end);
+  CHECK(gone->what == mdns::service_change::gone);
 }
 
 TEST_CASE("mdns-browse: asked anew, the type is asked for as at the start") {

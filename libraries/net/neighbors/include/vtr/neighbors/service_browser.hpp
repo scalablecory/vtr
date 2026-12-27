@@ -23,6 +23,7 @@
 #include <concepts>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vtr/allocators/allocator.hpp>
@@ -69,6 +70,11 @@ concept browsable = requires(Source& net) {
   { service_source<Source>::key(net) } -> std::same_as<random::key>;
 };
 
+namespace detail {
+// So many services are looked at before others in the program have their turn.
+inline constexpr unsigned one_piece = 64;
+} // namespace detail
+
 // `Memory`: where what it finds is kept; the texts are in the default pool.
 template <alloc::allocator Memory = alloc::default_pool>
 class basic_service_browser : public run_waits {
@@ -99,11 +105,17 @@ public:
   // Throws: `out_of_space` when there is no memory for the wait.
   task<io::outcome<service_news>> next(io::cancel_token stop = {}) {
     const run_mark before = mark();
+    if (++calls_ % detail::one_piece == 0) // a long list is told with pauses for others
+      co_await loop().yield();
     while (true) {
       if (stop.requested())
         co_return std::unexpected(io::error::canceled);
       const time::instant now = loop().now();
-      if (auto news = book_.take_news(now, !is_running()))
+      if (!book_.work(now, detail::one_piece)) {
+        co_await loop().yield();
+        continue;
+      }
+      if (auto news = book_.take_news(!is_running()))
         co_return std::move(*news);
       if (ended_since(before))
         co_return std::unexpected(io::error::canceled);
@@ -123,17 +135,20 @@ public:
   }
 
   // Calls `visit(const service&)` for each that is there, whether next() has told of it or not:
-  // for who draws the whole list anew.
+  // for who draws the whole list anew. `visit` must not call the browser.
   template <class Visit>
   void each(Visit visit) {
-    book_.each(loop().now(), std::move(visit));
+    (void)book_.work(loop().now(), std::numeric_limits<unsigned>::max());
+    book_.each(std::move(visit));
   }
 
-  // What stands in the way: `none` while it listens on one link at least.
+  // What stands in the way: `none` while it hears on one link at least, and the last question went
+  // out there. next() does not end for it.
   [[nodiscard]] mdns::trouble trouble() const noexcept {
     return is_running() ? trouble_ : mdns::trouble::not_running;
   }
-  // How often a service was announced that found no place, or no memory.
+  // Over zero: something was announced that found no place, or no memory. How often, since this
+  // was made: one that says so again counts again.
   [[nodiscard]] std::uint64_t left_out() const noexcept { return stats().left_out; }
   // Of all its links together.
   [[nodiscard]] mdns::browse_stats stats() const noexcept { return book_.stats(); }
@@ -156,6 +171,7 @@ private:
   task<void> (*listen_)(basic_service_browser&, void*, link_choice, io::cancel_token);
   link_choice links_;
   mdns::trouble trouble_ = mdns::trouble::no_address;
+  unsigned calls_ = 0; // of next()
   detail::service_book<Memory> book_;
 };
 using service_browser = basic_service_browser<>;

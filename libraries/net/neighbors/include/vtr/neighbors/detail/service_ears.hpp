@@ -39,10 +39,12 @@ public:
   // After so long a link is tried again that could not be used. Less than what is known there is
   // believed without being heard.
   static constexpr time::duration retry_after = time::seconds(5);
+  // What a neighbor may send, and what a question may have to go out in one piece (17).
+  static constexpr std::size_t largest_message = 9000, largest_question = 1440;
 
   service_ears(Browser& browser, Network& net)
       : browser_(&browser), net_(&net), loop_(&net.loop()), own_(random::make_key(net.entropy())),
-        pool_(2048) {}
+        pool_(largest_message) {}
 
   task<void> listen(link_choice links, io::cancel_token stop) {
     while (!stop.requested()) {
@@ -76,8 +78,9 @@ private:
     bool gone = false; // the link is no more, and on_link() is to end
     bool poked = false;
     io::cancel_source* waiting = nullptr; // on_link() waits for a message
-    mdns::trouble why = mdns::trouble::none;
-    time::instant again{}; // not busy: when it is tried next
+    mdns::trouble why = mdns::trouble::none; // busy: of the last message, sent or received
+    std::array<bool, 2> asks{}; // busy: the last question over IPv4, and over IPv6, went out
+    time::instant again{};      // not busy: when it is tried next
   };
   // on_link() looks at its place anew.
   static void poke(place& at) noexcept {
@@ -170,13 +173,27 @@ private:
     at.why = why;
     at.again = loop_->now() + retry_after;
   }
-  // The trouble of a link counts while there is none without.
+  // The trouble of a link counts while there is none without; that of one that is used before that
+  // of one that could not be.
   void say_trouble() noexcept {
     mdns::trouble why = mdns::trouble::no_address;
-    for (const place& at : places_)
-      if (at.link.number != 0 && (why == mdns::trouble::no_address || at.busy))
-        why = at.busy ? mdns::trouble::none : at.why;
+    bool used = false;
+    for (const place& at : places_) {
+      if (at.link.number == 0)
+        continue;
+      if (at.busy && at.why == mdns::trouble::none) {
+        why = mdns::trouble::none;
+        break;
+      }
+      if (why == mdns::trouble::no_address || (at.busy && !used))
+        why = at.why;
+      used = used || at.busy;
+    }
     browser_->trouble_is(why);
+  }
+  void now_is(place& at, mdns::trouble why) noexcept {
+    if (std::exchange(at.why, why) != why)
+      say_trouble();
   }
 
   // One link, until `stop` or until it goes.
@@ -184,6 +201,8 @@ private:
     using enum mdns::trouble;
     at.busy = true;
     at.gone = false;
+    at.why = none;
+    at.asks = {true, true}; // until one does not
     mdns::trouble why = none;
     try {
       auto socket = around.join(at.link.number);
@@ -225,25 +244,37 @@ private:
   template <class Socket>
   task<void> converse(place& at, std::size_t index, Socket& socket, io::cancel_token stop) {
     auto& book = browser_->book();
+    bool deaf = false; // the last message could not be received
     while (!stop.requested() && !at.gone) {
       at.poked = false;
       time::instant now = loop_->now();
       book.update(index, at.link, now);
       vtr::lease buffer = pool_.try_acquire();
       while (!buffer.empty() && book.next_question(index, now) <= now) {
-        const auto question = book.write_question(index, buffer.spare(), now);
+        const auto question =
+            book.write_question(index, buffer.spare().first(largest_question), now);
+        // From a question on a service may be whole without what nobody answers: who waits for news
+        // has another time to wait for.
+        browser_->has_news();
         if (question.size == 0)
           break;
         buffer.commit(static_cast<std::uint32_t>(question.size));
         own_.sent(buffer.bytes(), index_of(at), now);
-        co_await send(socket, std::move(buffer), question.ipv6, stop);
+        const bool sent = co_await send(socket, std::move(buffer), question.ipv6, stop);
+        if (!stop.requested() && !deaf) {
+          at.asks[question.ipv6 ? 1 : 0] = sent;
+          now_is(at, can_ask(at) ? mdns::trouble::none : mdns::trouble::not_sent);
+        }
         buffer = pool_.try_acquire();
         now = loop_->now();
       }
       if (buffer.empty()) { // the messages wait in the socket
+        now_is(at, mdns::trouble::no_buffer);
         (void)co_await loop_->sleep_for(time::seconds(1), stop);
         continue;
       }
+      if (!deaf)
+        now_is(at, can_ask(at) ? mdns::trouble::none : mdns::trouble::not_sent);
       if (at.poked)
         continue;
       bool failed = false;
@@ -260,22 +291,31 @@ private:
         else
           failed = got.status.error() != io::error::canceled;
       }
-      if (failed)
+      deaf = failed;
+      if (failed) {
+        now_is(at, mdns::trouble::not_sent);
         (void)co_await loop_->sleep_for(time::seconds(1), stop);
+      }
     }
+  }
+  // Whether a question goes out over one of the families that the link has.
+  static bool can_ask(const place& at) noexcept {
+    return (at.asks[0] && !at.link.ipv4.is_any()) || (at.asks[1] && at.link.ipv6_count != 0);
   }
   struct waiting_ends {
     place* at;
     ~waiting_ends() { at->waiting = nullptr; }
   };
 
+  // False when it did not go out: as one that was lost, the next question follows it (5.2).
   template <class Socket>
-  task<void> send(Socket& socket, vtr::lease message, bool ipv6, io::cancel_token stop) {
+  task<bool> send(Socket& socket, vtr::lease message, bool ipv6, io::cancel_token stop) {
     const io::ipv6_address group = ipv6 ? mdns::group6 : io::ipv6_address::mapped(mdns::group);
     try {
-      (void)co_await socket.send_to(std::move(message), {group, mdns::port}, stop);
+      const auto sent = co_await socket.send_to(std::move(message), {group, mdns::port}, stop);
+      co_return sent.status.has_value();
     } catch (const vtr::failure&) {
-      // As one that was lost: the next question follows it (5.2).
+      co_return false;
     }
   }
 

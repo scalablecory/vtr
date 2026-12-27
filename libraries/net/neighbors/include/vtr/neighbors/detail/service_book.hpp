@@ -1,19 +1,22 @@
 // What a service_browser knows, without sockets, timers or tasks: the services of one kind on all
 // links, each once, with the address at which a program reaches it best.
 //
-// IPv4 and IPv6 multicast DNS are two conversations on a link (RFC 6762 20), and each type of a
-// kind is a question of its own. So there is a mdns::browse_table for each (link, family, type),
-// which follows what is said there; merge() makes one list of them all. Two announcements are one
-// service when they have the same name for a person and
-//  - come on the same link, where nobody else may have that name (RFC 6763 4.1.1, RFC 6762 9), or
-//  - are at the same host's name.
+// IPv4 and IPv6 multicast DNS are two conversations on a link (RFC 6762 20). So there is a
+// mdns::browse_table for each (link, family), which follows what is said there about all types of
+// the kind; and one list, made of them all. Its services of one name for a person are a group.
+// When one of them changes, its group alone is looked at again, and two in it are one service when
+// they
+//  - are of one type on one link, where nobody else may have that name (RFC 6763 4.1.1, RFC 6762
+//    9), or
+//  - are at the same host's name, or
+//  - are at the same address on one link.
 // So a printer in two networks of this machine is one, and goes when it has gone from both; and
-// two machines called "Printer", each in a network of its own, are two.
+// two machines called "Printer", with names of their own, are two.
 //
 // Who has the sockets opens a link, gives what it hears there to heard(), and sends what
 // write_question() writes. Everything heard comes from strangers. It costs memory for each
-// service, up to `most` if the program says so, and for each message time that grows with the
-// number of services known.
+// service, up to `most` if the program says so, and about log2(n) steps for each change among n
+// services. A group has 128 members at the most: a link has a name once for each type and family.
 #pragma once
 
 #include <array>
@@ -24,12 +27,16 @@
 #include <string_view>
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/mdns/browse.hpp>
+#include <vtr/mdns/hash_tree.hpp>
 #include <vtr/neighbors/service.hpp>
 #include <vtr/net/neighborhood.hpp>
 #include <vtr/random/generator.hpp>
+#include <vtr/random/siphash.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/time/timer_heap.hpp>
 
 namespace vtr::net::detail {
 
@@ -42,6 +49,8 @@ public:
   // For so long a service waits to be told whose best address or type may still be on its way:
   // the answers to one question take 120 ms (6), and those to the others come beside them.
   static constexpr time::duration settles_in = time::milliseconds(500);
+  // After so long memory is asked for again that was refused.
+  static constexpr time::duration retry_after = time::seconds(1);
 
   // Throws: `invalid_argument` (mdns::text_error::service_type) for a type that is none and for a
   // kind without any, and for `most` 0.
@@ -66,7 +75,8 @@ public:
   // network (6, 11), and that this program did not send.
   void heard(std::size_t at, std::span<const std::byte> message, const io::ipv6_address& from,
              time::instant now) noexcept;
-  // The next question to send there, for which group, or size 0. As browse_table's.
+  // The next question to send there, for which group, or size 0. As browse_table's: it can bring
+  // next_news() nearer.
   struct question {
     std::size_t size = 0;
     bool ipv6 = false;
@@ -74,29 +84,51 @@ public:
   question write_question(std::size_t at, std::span<std::byte> out, time::instant now) noexcept;
   [[nodiscard]] time::instant next_question(std::size_t at, time::instant now) const noexcept;
 
-  // The next thing that the program has not been told of; `all`: also what has not settled yet.
-  std::optional<service_news> take_news(time::instant now, bool all) noexcept;
+  // Brings the list up to `now`, about `steps` services of it. False when there is more to do: a
+  // long list is made in pieces, between which others have their turn.
+  bool work(time::instant now, unsigned steps) noexcept;
+  // The next thing that the program has not been told of, after work(); `all`: also what has not
+  // settled yet.
+  std::optional<service_news> take_news(bool all) noexcept;
   // When there may be more, after a call that gave nothing.
   [[nodiscard]] time::instant next_news(time::instant now) const noexcept;
-  // Calls `visit(const service&)` for each that is there.
+  // Calls `visit(const service&)` for each that is there, after work().
   template <class Visit>
-  void each(time::instant now, Visit visit) {
-    merge(now);
-    for (const entry* e = first_; e != nullptr; e = e->next)
-      if (e->there)
-        visit(e->now);
+  void each(Visit visit) {
+    for (entry& e : entries_)
+      if (e.there)
+        visit(e.now);
   }
 
   [[nodiscard]] mdns::browse_stats stats() const noexcept; // of all tables that there were
 
 private:
+  struct talk;
+  struct group;
   struct entry;
-  // One conversation about one type.
-  struct table {
-    table* next;
-    std::uint8_t zone, type; // indexes
+  // A service of one conversation, as this list sees it: the table's note.
+  struct sight {
+    static constexpr std::uint32_t none = 0xffffffff;
+    talk* from = nullptr;
+    group* in = nullptr;      // null: nobody has looked at it yet
+    sight* next = nullptr;    // in the group
+    entry* belongs = nullptr; // which service it is to the program; null: one that found no place
+    // For one arrange():
+    sight* queue = nullptr;          // whose neighbors are still to be found
+    const dns::name* host = nullptr; // the table's
+    std::uint32_t rank = none;       // how good it is: less is better
+    std::uint8_t part = 0;           // which part of the group it is in; 0: it has no address
+    std::uint8_t type = 0;
+    std::uint16_t port = 0;
+    bool left_out = false; // it was counted as that
+    io::ipv6_address address{};
+  };
+  // One conversation.
+  struct talk {
+    talk* next;
+    std::uint8_t zone; // an index
     bool ipv6;
-    mdns::browse_table<Memory> found;
+    mdns::browse_table<Memory, sight> found;
   };
   // A link, or one that went a short time ago.
   struct zone {
@@ -104,42 +136,68 @@ private:
     bool open = false;
     time::instant until{}; // not open: then nothing of it is believed any more
   };
-  // Where a service was seen, and how good that is: less is better.
-  struct sight {
-    static constexpr std::uint32_t none = 0xffffffff;
-    std::uint32_t rank = none;
-    std::uint8_t zone = 0, type = 0;
-    std::uint16_t port = 0;
-    io::ipv6_address address{};
-    const dns::name* host = nullptr; // this and the text are the table's, for one merge()
-    std::string_view text{};
+  struct in_dirty : list_hook {};
+  struct in_waiting : list_hook {};
+  struct in_all : list_hook {};
+  struct in_news : list_hook {};
+  // The services that have one name for a person.
+  struct group : mdns::hash_node, in_dirty, in_waiting {
+    sight* sights = nullptr;
+    entry* entries = nullptr; // the oldest first
+    std::uint8_t label_size = 0;
+    std::array<char, 63> label{};
   };
   // One service, as the program sees it.
-  struct entry {
-    entry* next = nullptr;
+  struct entry : in_all, in_news, time::timer_node {
+    entry* next = nullptr; // in the group
+    group* in = nullptr;
     service now{};
-    sight best{};
-    std::uint8_t zone = 0;             // where `now` was seen
-    std::uint16_t zones = 0, seen = 0; // bit n: in zone n, at the last merge and at this one
-    bool there = false;                // else it has gone, which the program is still to be told
-    bool told = false;                 // the program knows that it is there
-    bool changed = false;              // since it was told
-    bool moved = false;                // it has another host since the last fold()
-    bool folded = false;               // another entry is what it was: it is only told as gone
-    time::instant settled{};           // it is not told before
-    [[nodiscard]] bool news() const noexcept { return told ? !there || changed : there; }
+    unsigned link = 0;         // the number of the one where `now` was seen
+    io::ipv6_address from{};   // who announced it first
+    std::uint8_t part = 0;     // for one arrange(): which part of the group it is
+    bool there = false;        // else it has gone, which the program is still to be told
+    bool told = false;         // the program knows that it is there
+    bool changed = false;      // since it was told
+    bool pushed_out = false;   // it gave its place to another: it does not come back
+    time::instant settled{};   // it is not told before
   };
 
-  void merge(time::instant now) noexcept;
-  void see(const table& from, const mdns::service_view& view) noexcept;
-  [[nodiscard]] sight look(const table& from, const mdns::service_view& view) const noexcept;
-  entry* entry_for(const table& from, const mdns::service_view& view) noexcept;
-  // What the sights of this merge make of the entry.
-  void settle(entry& e, time::instant now) noexcept;
-  // Two entries that turned out to be one, as a host has another name now. Whether there were any.
-  bool fold() noexcept;
-  void forget(entry* e) noexcept;
-  void drop_table(table** at) noexcept;
+  // Services: which group they are in.
+  void visit(talk& of, sight& s, bool there, time::instant now) noexcept;
+  group* group_of(const mdns::service_view& view) noexcept;
+  void take_out(sight& s) noexcept;
+  void mark(group& g) noexcept {
+    if (!g.in_dirty::linked())
+      dirty_.push_back(g);
+  }
+  void drop_if_empty(group& g) noexcept;
+
+  // A group: which of its services are the same, and what became of each.
+  void arrange(group& g, time::instant now) noexcept;
+  void look(sight& s, time::instant now) const noexcept;
+  [[nodiscard]] static bool related(const sight& a, const sight& b) noexcept;
+  static unsigned divide(group& g) noexcept; // how many parts
+  // The part of it that `e` goes on as; 0: none.
+  [[nodiscard]] std::uint8_t part_for(const group& g, const entry& e) const noexcept;
+  [[nodiscard]] static bool taken(const group& g, std::uint8_t part) noexcept;
+  [[nodiscard]] static sight* best_of(const group& g, std::uint8_t part) noexcept;
+  entry* new_entry(group& g, std::uint8_t part, time::instant now) noexcept;
+  void settle(entry& e, sight& best, time::instant now) noexcept;
+
+  // The program's list.
+  void tell(entry& e, time::instant now) noexcept;
+  // It has gone. One that the program was never told of is forgotten.
+  void goes(entry& e, time::instant now) noexcept;
+  void forget(entry& e) noexcept;
+  // Takes the place of one of a sender that has more than half of them. False when there is none.
+  bool make_room(const io::ipv6_address& from, time::instant now) noexcept;
+  void place_is_free() noexcept;
+  void refused(time::instant now) noexcept { // memory
+    ++past_.no_memory;
+    retry_at_ = std::min(retry_at_, now + retry_after);
+  }
+
+  void drop_talk(talk** at) noexcept;
   void drop_closed(time::instant now) noexcept;
   void drop_zone(std::size_t at) noexcept;
   // Tables for the families that the link has.
@@ -154,21 +212,42 @@ private:
     }
     return block;
   }
+  template <class T>
+  void give_back(T* gone) noexcept {
+    gone->~T();
+    memory_.deallocate(gone, sizeof(T), alignof(T));
+  }
   template <class Do>
   void in_zone(std::size_t at, Do call) noexcept {
-    for (table* t = tables_; t != nullptr; t = t->next)
+    for (talk* t = talks_; t != nullptr; t = t->next)
       if (t->zone == at)
         call(t->found);
   }
+  // What is good to reach has changed there.
+  void look_anew(std::size_t at) noexcept {
+    in_zone(at, [&](auto& found) {
+      found.each_note([&](sight& s) {
+        if (s.in != nullptr)
+          mark(*s.in);
+      });
+    });
+  }
 
   std::array<std::array<char, 24>, service_kind::max_types> types_{};
-  std::size_t type_count_ = 0;
-  std::uint32_t most_, count_ = 0;
+  mdns::service_types asked_{}; // the same, for the tables
+  std::uint32_t most_;
+  std::uint32_t count_ = 0;              // of entries that are there
   std::array<zone*, max_links> zones_{}; // null: the place is free
-  table* tables_ = nullptr;
-  entry* first_ = nullptr;
-  bool dirty_ = false; // merge() has something to do
+  talk* talks_ = nullptr;
+  mdns::hash_tree<group> groups_;
+  intrusive_list<group, in_dirty> dirty_;     // something in them changed
+  intrusive_list<group, in_waiting> waiting_; // something in them found no place
+  intrusive_list<entry, in_all> entries_;     // the oldest first
+  intrusive_list<entry, in_news> news_;       // that the program may be told of now
+  time::timer_heap settling_;                 // and those that may not yet
+  time::instant retry_at_ = time::instant::max(); // memory was refused: all is looked at again
   random::generator seeds_;
+  random::key names_key_;
   mdns::browse_stats past_{}; // of the tables that are no more, and what this list left out
   [[no_unique_address]] Memory memory_;
 };
@@ -176,3 +255,4 @@ private:
 } // namespace vtr::net::detail
 
 #include <vtr/neighbors/detail/service_book_impl.hpp> // IWYU pragma: keep
+#include <vtr/neighbors/detail/service_group_impl.hpp> // IWYU pragma: keep
