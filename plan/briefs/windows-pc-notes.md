@@ -31,7 +31,12 @@ Since a596484f9:
   - A password and a cookie stay unwiped in the receive buffer, the arena and the
     response's buffer.
   - A response cannot be asked in public which fields its prepared set holds.
-  - Awaiting a handler and its stream puts both frames into the connection's with Clang.
+  - With a password a connection's largest frame is 13,448 bytes with Clang against 7,520:
+    `http`'s `stream_request` goes into it, also for who never streams. Measured with changed
+    copies of your headers: `stream_request` with `[[gnu::noinline]]` 8,784;
+    `respond_awaited` as well 7,912; `mixed` in `http/server.hpp` taking handlers that are
+    not awaited 7,712. The program's text shrinks too, by 6 KB with Clang and 49 KB with
+    GCC. Every server with one streaming route may gain. Will you, or shall we?
 - **The library `raster` is on its way** (2026-12-26, decision 0268): how much of each pixel
   a smooth curve or an area covers. It uses nothing of your `canvas`.
 - **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command

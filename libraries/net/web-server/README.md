@@ -146,6 +146,10 @@ more once it has had a request. Its address space is the 16 KiB buffer more. Up 
 connections over `limits::connections` are read for a second, so that they get their 503;
 the ones after that are closed.
 
+With `web::password` the frame of a connection over https has 13,448 bytes with Clang, and
+7,520 without; GCC keeps such frames in the pool, and only while a request needs them. The
+page that asks for the password takes another 5,344 from the pool while it is answered.
+
 ## Known hazards
 
 - **`web::from_everywhere` is everybody.** Without `web::password` and `web::https` there

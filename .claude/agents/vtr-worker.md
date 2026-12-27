@@ -180,6 +180,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   at run time, or the promise needs a reading of all code there is, send that page to the
   lead for a reader first: a type that closes the set is usually the answer. In a mixed
   batch such an item comes after the small ones.
+- Code that answers before the program's own (a guard, a filter, a sign-in): before its
+  cases, list what the server holds for a request (a place, a buffer, a frame, its own
+  end) and try each with a client that never finishes. The frame of who does not need the
+  costly part is measured at the first build; a number far over the record's is taken
+  apart at once, in a changed copy of the headers when the cause is another lead's.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
   moment, and is tested with two at once before it is reported.
 - A library that gets an option, or a public class that gets a data member, runs the
