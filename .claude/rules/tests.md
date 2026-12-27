@@ -366,11 +366,13 @@ Search this list before writing a fake, a run loop or an RNG:
   failure's kind as a value to check after the handler), `vtr/allocators/testing/`,
   `vtr/random/testing/`, and `vtr/<bus>/testing/contract.hpp` for gpio, i2c, i2s, pwm and
   spi.
-- A contract violation's panic, checked in a forked child: `vtr/testing/panics.hpp`. A
-  repro that may crash its binary (a use-after-free) runs in a child too, through the same
-  header's `holds_in_child` (the call returns what it saw), so the rest of the binary's
-  cases still run until it is fixed. A panic test's path reaches only the panic it checks:
-  list the others its path can hit (an intrusive hook's own), or a mutant survives masked.
+- A contract violation's panic, checked in a forked child: `vtr/testing/panics.hpp`. A new
+  test asks for its message with `panics_with`: any panic passes `panics(` (ratcheted:
+  `any-panic`). A repro that may crash its binary (a use-after-free) runs in a child too,
+  through the same header's `holds_in_child` (the call returns what it saw), so the rest
+  of the binary's cases still run until it is fixed. A panic test's path reaches only the
+  panic it checks: list the others its path can hit (an intrusive hook's own), or a mutant
+  survives masked.
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
@@ -450,6 +452,11 @@ event comes first.
 
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
+
+A check that every wait or every window size of a page test repeats is timed first, with
+and without it: 27 ms each were 15 s in one test. A change of a style sheet begins with
+pictures of the page, which a script compares afterwards. Room for a finger needs no
+larger button: a `::before` over it moves nothing.
 
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root`
 ignores its margin there, so what loads "when near" gets `root: document` and a test at

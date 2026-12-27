@@ -5,8 +5,9 @@
 <iframe id="page" src="/vtr/" style="height: 600px"></iframe>
 <iframe id="other"></iframe>
 <script type="module">
-import { letters, pushes, report, until } from "/_test/page.js";
+import { letters, pushes, reached, report, until } from "/_test/page.js";
 import { contrast, looks, numbers, texts, under } from "./contrast.js";
+import { reader } from "/_test/words.js";
 import { drawer, has } from "./inked.js";
 
 const lines = [];
@@ -16,7 +17,11 @@ await until(() => frame.contentDocument?.getElementById("pause")?.hidden === fal
 const page = frame.contentWindow, doc = page.document;
 await letters(page);
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
-const drawnIn = (where) => new Promise((done) => where.requestAnimationFrame(() => where.requestAnimationFrame(done)));
+const eyes = reader(); // looks at the words after each change, here and on the other pages
+const drawnIn = async (where) => {
+  await new Promise((done) => where.requestAnimationFrame(() => where.requestAnimationFrame(done)));
+  eyes.look(where);
+};
 const drawn = () => drawnIn(page);
 const picture = () => find("#screen").getAttribute("src");
 const box = (at) => at.getBoundingClientRect();
@@ -33,6 +38,7 @@ await until(() => picture() === "opening.gif", "the recording");
 await until(() => find("#screen").complete, "its picture");
 say("then", `${picture()}, as large as the still one: ${find("#screen").naturalWidth}x${find("#screen").naturalHeight}`);
 find("#pause").click();
+eyes.look(page);
 say("paused", `${picture()}, ${find("#pause").textContent}`);
 find("#pause").click();
 say("played", `${picture()}, ${find("#pause").textContent}`);
@@ -124,6 +130,8 @@ for (const wide of [...Array.from({ length: 28 }, (_, i) => 320 + 40 * i), 1920]
     [shot.height > 900 * 0.6, "the screen is too high"],
     [Math.abs(shot.width / shot.height - 1.6) > 0.01, "the screen is distorted"],
     [wide > 1200 && box(sample).height > (written + 0.5) * parseFloat(page.getComputedStyle(sample).lineHeight), "a line of the code takes two"],
+    // The audit cannot tell: the mark data-kept, which is for telephones, is there at every width.
+    [wide >= 440 && parseFloat(page.getComputedStyle(sample).fontSize) < 12, "the code's letters are too small"],
     [wide > 800 && box(find(".sample")).bottom > box(find(".on")).bottom + 60, "the code goes on far below what is beside it"],
     [Math.abs(find("#curves").viewBox.baseVal.width - curve.width) > 1, "the curve is drawn for another size"],
     [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],
@@ -210,10 +218,7 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
     const most = wide > 1216 ? 1 : wide > 392 ? 2 : 3;
     if (rows > most || links.some((each) => box(each).right > wide || box(each).left < 0)) torn.push(`${wide}: ${rows}`);
     // A finger that lands 14 pixels over or under the middle of a link still presses it.
-    for (const each of links) {
-      const { left, right, top, bottom } = box(each), at = (y) => other.contentDocument.elementFromPoint((left + right) / 2, (top + bottom) / 2 + y);
-      if (wide < 480 && ![-14, 14].every((y) => each.contains(at(y)))) slim.push(`${wide} ${each.textContent.trim()}`);
-    }
+    if (wide < 480) slim.push(...links.filter((each) => !reached(each)).map((each) => `${wide} ${each.textContent.trim()}`));
   }
   // The wordmark and the source, in windows from a laptop's to a large one's. The links between
   // make room for the bold one.
@@ -257,5 +262,6 @@ say("links of its own that are broken", broken.join(" "));
 say("links elsewhere", [...new Set(all("a[href]").map(({ href }) => new URL(href)).filter(({ origin }) => origin !== page.location.origin).map(({ origin, pathname }) => origin + pathname.split("/").slice(0, 3).join("/")))].join(" "));
 say("kept in the browser", `cookies: "${doc.cookie}", storage: ${page.localStorage.length + page.sessionStorage.length}`);
 
+say("words that cannot be read, in any of these states", eyes.told());
 report(true, lines.join("\n") + "\n");
 </script>

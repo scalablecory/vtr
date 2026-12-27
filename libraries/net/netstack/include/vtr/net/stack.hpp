@@ -953,14 +953,13 @@ private:
                                 tables* out) noexcept;
   void destroy_tables() noexcept;
 
-  // A reply from `from` (mapped for ICMP), or with `failed` an error quoting (`msg`) a request
-  // to it: true if it ended a ping. echo_input's body is in detail/stack_awaiters.hpp.
-  static bool deliver_echo(stack& s, const io::ipv6_address& from, std::span<const std::byte> msg,
-                           io::error failed) noexcept;
+  // The echo's input (stack_echo.cpp), reached only through a waiting ping's detail::echo_hooks.
+  friend struct echo_code;
   io::error send_echo(const io::ipv6_address& to, std::uint16_t id, std::uint16_t seq,
                       std::span<const std::byte> data) noexcept;
-  bool echo_input(const io::ipv6_address& from, std::span<const std::byte> msg,
-                  io::error failed = {}) noexcept;
+  // A reply from `from`, through the first waiting ping's hooks: true if it ended a ping
+  // (detail/stack_awaiters.hpp). on_icmp_error and on_icmp6_error call the error hooks.
+  bool echo_input(const io::ipv6_address& from, std::span<const std::byte> msg) noexcept;
   // The pings waiting for replies: the one field a composition that never pings pays for.
   ping_awaiter* echo_waiters_ = nullptr;
 

@@ -727,14 +727,18 @@ class CommandLine(unittest.TestCase):
     def test_as_many_mutants_compile_at_once_as_was_said(self):
         class Asked(Exception):
             pass
-        for given, jobs in ((3, 3), (0, 1)):
-            a = mock.Mock(no_compile=False, jobs=given)
+        for given, jobs, check in ((3, 3, False), (0, 1, True)):
+            a = mock.Mock(no_compile=False, jobs=given, check=check)
             with mock.patch.object(cli.compile_, 'compile_pass', side_effect=Asked) as asked, \
                     mock.patch.object(cli.apply, 'applicable', return_value=([], 0)), \
                     self.assertRaises(Asked):
                 cli.run_groups(a, [('s', [])], mock.Mock(), 1, 1, [], None, 0, 0, None, None,
                                None)
             self.assertEqual(asked.call_args.args[-1], jobs)
+            # Before a run the pass has a limit; --check --compile is the pass alone.
+            until = asked.call_args.kwargs['until']
+            self.assertEqual(until == float('inf'), check)
+            self.assertLessEqual(check or until - time.monotonic(), cli.compile_.LIMIT)
 
     def test_a_refused_run_names_a_part_that_fits(self):
         spec = self.slow('a', *[130] * 6)  # 14 min; each fits alone at any load of a test run

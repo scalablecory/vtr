@@ -277,6 +277,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`readme_image.py measure`) runs `make_site_test` and `website_hello_test` too:
   `make_site.py` reads them. A change to code the 32-bit presets build (canvas, qr,
   web-host) builds their freestanding probe at the first build, not first at `warm`.
+  Before changing a binary format, grep every language, tests and fuzz targets included,
+  for its magic, version byte and header size, and list each reader in the brief's first
+  report; a benchmark that compares two formats reads its input path from the environment
+  from its first commit.
   Before the first trial, a GIF's byte budget is worked out from the last GIF's bytes per
   frame and the frames the run needs. After changing a guide's example,
   `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the
@@ -627,7 +631,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   checks first meet the branch.
 - Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
   commits what is staged, or the changes of the paths alone, when all its checks pass.
-  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)
+  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps;
+  `--commit FILE --amend [PATH...]` makes your last commit again.)
   Ten seconds after a first failure it ends the checks that still run and names them; `-k`
   waits for all, to see every failure in one run. It looks at the message first, then runs
   the plan, document, index, decision, Python and mutation-spec checks that the change

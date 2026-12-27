@@ -48,31 +48,6 @@ std::optional<line_table> line_table::open_at(const std::byte* at) noexcept {
   return open({at, std::max<std::size_t>(word(header, 4), header_bytes)});
 }
 
-// A number of at most five bytes, seven bits each, the lowest first. Never inlined, as `block`
-// and `inlined`, and the callers are cold (built for size): a failure's page or log has time,
-// and an image pays for every copy.
-[[gnu::noinline]] std::uint32_t line_table::reader::number() noexcept {
-  std::uint32_t value = 0;
-  for (unsigned shift = 0; shift < 35; shift += 7) {
-    if (bytes.empty()) {
-      past = true;
-      return 0;
-    }
-    const auto c = static_cast<std::uint32_t>(bytes.front());
-    bytes = bytes.subspan(1);
-    value |= (c & 127U) << shift;
-    if (c < 128)
-      break;
-  }
-  return value;
-}
-
-// A difference: 0, -1, 1, -2 as 0, 1, 2, 3.
-std::int32_t line_table::reader::difference() noexcept {
-  const std::uint32_t folded = number();
-  return static_cast<std::int32_t>((folded >> 1) ^ (0U - (folded & 1U)));
-}
-
 // The rows of block `index` of a part, to the part's end; past the end when it has none.
 [[gnu::noinline]] line_table::reader line_table::block(part_name from,
                                                        std::uint32_t index) const noexcept {

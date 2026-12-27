@@ -1,6 +1,7 @@
 // The stack's echo requests (stack::ping; RFC 1122 3.2.2.6, RFC 4443 4.1): sending, the waiters,
 // and the replies and errors handed to them. Only a composition that pings links this file's code:
-// the stack's input reaches deliver_echo through a pointer the first ping sets.
+// the stack's input reaches echo_code's reply and error hooks through the table a waiting
+// ping holds (echo_code::table).
 #include <cstring>
 #include <vtr/net/detail/stack_internal.hpp>
 
@@ -89,8 +90,19 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
   return {};
 }
 
-bool stack::deliver_echo(stack& s, const io::ipv6_address& from, std::span<const std::byte> msg,
-                         io::error failed) noexcept {
+// The echo's input, a friend of the stack and of its awaiter, reached only through
+// detail::echo_hooks (table), which a waiting ping holds.
+struct echo_code {
+  static bool deliver(stack& s, const io::ipv6_address& from, std::span<const std::byte> msg,
+                      io::error failed) noexcept;
+  static bool icmp_error(stack& s, const ip::icmp::error_info& e, io::error err) noexcept;
+  static bool icmp6_error(stack& s, const ip::icmp6::error_info& e) noexcept;
+  static const echo_hooks table;
+};
+
+bool echo_code::deliver(stack& s, const io::ipv6_address& from, std::span<const std::byte> msg,
+                        io::error failed) noexcept {
+  using ping_awaiter = stack::ping_awaiter;
   if (msg.size() < 8)
     return false;
   const std::uint16_t id = load_be16(msg.data() + 4), seq = load_be16(msg.data() + 6);
@@ -132,6 +144,27 @@ bool stack::deliver_echo(stack& s, const io::ipv6_address& from, std::span<const
   return true;
 }
 
+bool echo_code::icmp_error(stack& s, const ip::icmp::error_info& e, io::error err) noexcept {
+  if (e.protocol != ip::proto::icmp ||
+      std::to_integer<std::uint8_t>(e.transport[0]) != ip::icmp::echo_request)
+    return false;
+  // Its quote holds the identifier and sequence where a reply has them.
+  return deliver(s, io::ipv6_address::mapped(e.original_destination), e.transport, err);
+}
+
+bool echo_code::icmp6_error(stack& s, const ip::icmp6::error_info& e) noexcept {
+  if (e.protocol != ip::v6::next::icmp6 || e.type == ip::icmp6::type::packet_too_big ||
+      std::to_integer<std::uint8_t>(e.transport[0]) != ip::icmp6::type::echo_request)
+    return false;
+  // The error as tcp6's hook names it.
+  const bool no_route =
+      e.type == ip::icmp6::type::dest_unreachable && e.code == ip::icmp6::unreachable::no_route;
+  return deliver(s, e.original_destination, e.transport,
+                 no_route ? io::error::network_unreachable : io::error::host_unreachable);
+}
+
+constinit const echo_hooks echo_code::table{&deliver, &icmp_error, &icmp6_error};
+
 std::size_t stack::pings_waiting() const noexcept {
   std::size_t n = 0;
   for (const ping_awaiter* p = echo_waiters_; p; p = p->next_)
@@ -168,7 +201,7 @@ bool stack::ping_awaiter::await_ready() noexcept {
     return true;
   }
   sent_ = s_->clock_.now();
-  input_ = &deliver_echo;
+  hooks_ = &echo_code::table;
   next_ = s_->echo_waiters_;
   s_->echo_waiters_ = this;
   listed_ = true;

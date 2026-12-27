@@ -4,6 +4,7 @@
 <style>iframe { border: 0; width: 1366px; height: 540px }</style>
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
+import * as test from "/_test/page.js";
 import { letters, report, until } from "/_test/page.js";
 import { sliders } from "/sliders.js";
 
@@ -44,8 +45,7 @@ const words = () => find("#say-words")?.textContent;
 const isOpen = () => find("#say").matches(":popover-open");
 const lightButton = '[data-form="0"] .view:not([hidden]) .btn.accent';
 const darkButton = '[data-form="1"] .view:not([hidden]) .btn.accent';
-const isSeen = (what) => find(what).checkVisibility({ visibilityProperty: true });
-const inSight = (what) => { const box = find(what).getBoundingClientRect(); return box.top >= 0 && box.bottom <= page.innerHeight; };
+const isSeen = (what) => test.isSeen(find(what)), inSight = (what) => test.inSight(find(what));
 
 // As it was loaded, in a window so low that the field gives up some of its height.
 const fieldHigh = () => find("#canvas").offsetHeight;

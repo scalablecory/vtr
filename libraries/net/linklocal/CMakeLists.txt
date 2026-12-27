@@ -10,8 +10,8 @@ vtr_test(NAME linklocal_stack_test SOURCES tests/linklocal_stack.cpp tests/linkl
 vtr_example(NAME linklocal_example SOURCES examples/linklocal_example.cpp DEPS linklocal
             OUTPUT examples/linklocal_example.out FOOTPRINT linklocal)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device
-  vtr_example(NAME linklocal_first SOURCES examples/linklocal_first.cpp examples/tap_machine.hpp
-              DEPS linklocal netstack executor uring random-linux
+  vtr_example(NAME linklocal_first SOURCES examples/linklocal_first.cpp
+              DEPS linklocal netstack executor desk-board
               OUTPUT examples/linklocal_first.out DRIVER examples/linklocal_first.py)
   if(TEST linklocal_first_runs) # tools/netns/example_net.py skips it where Linux gives no such
     set_tests_properties(linklocal_first_runs PROPERTIES SKIP_RETURN_CODE 77) # network

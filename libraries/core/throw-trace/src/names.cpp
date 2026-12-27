@@ -6,18 +6,18 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/throw_trace/detail/numbers.hpp>
 #include <vtr/throw_trace/names.hpp>
 
 namespace vtr::throw_trace {
 namespace {
 
-constexpr std::size_t header_bytes = 24;
-constexpr std::uint16_t version = 2;
+constexpr std::uint16_t version = 3;
 // The header's flag for a classed table, and a function row's name bit for an application's
-// function.
+// function (the lowest: the name's number is the rest).
 constexpr unsigned classed_flag = 1;
-constexpr std::uint32_t application_bit = 0x80000000U;
-constexpr std::size_t function_row = 12;
+constexpr std::uint32_t application_bit = 1;
+constexpr std::uint32_t rows_per_block = 16; // of functions
 constexpr std::size_t type_row = 8;
 // A name's longest length (one length byte).
 constexpr std::size_t max_name = 255;
@@ -45,12 +45,15 @@ std::optional<name_table> name_table::open(std::span<const std::byte> bytes) noe
   t.functions_ = load32(bytes, 12);
   t.types_ = load32(bytes, 16);
   t.names_ = load32(bytes, 20);
+  t.rows_bytes_ = load32(bytes, 24);
   if (load16(4) != version || t.block_ == 0 || total > bytes.size() || total < header_bytes)
     return std::nullopt;
   const std::uint64_t blocks = (std::uint64_t{t.names_} + t.block_ - 1) / t.block_;
-  const std::uint64_t names_at = header_bytes + std::uint64_t{t.functions_} * function_row +
-                                 std::uint64_t{t.types_} * type_row + blocks * 4;
-  if (names_at > total)
+  const std::uint64_t row_blocks =
+      (std::uint64_t{t.functions_} + rows_per_block - 1) / rows_per_block;
+  const std::uint64_t names_at =
+      header_bytes + std::uint64_t{t.rows_bytes_} + std::uint64_t{t.types_} * type_row + blocks * 4;
+  if (names_at > total || row_blocks * 4 > t.rows_bytes_)
     return std::nullopt;
   t.bytes_ = bytes.first(total);
   t.restarts_at_ = static_cast<std::size_t>(names_at - blocks * 4);
@@ -113,41 +116,65 @@ std::string_view name_table::name(std::uint32_t index, std::span<char> out) cons
   return {out.data(), size};
 }
 
-std::size_t name_table::row_at(std::uint32_t offset) const noexcept {
-  // The last function starting at or before `offset`.
+// The rows of function block `index` (open checked that the part has its word), to the part's
+// end; none when the block starts past it.
+detail::number_reader name_table::rows(std::uint32_t index) const noexcept {
+  const auto part = bytes_.subspan(header_bytes, rows_bytes_);
+  const std::uint32_t start = word(header_bytes + std::size_t{index} * 4);
+  return {.bytes = part.subspan(std::min<std::size_t>(start, part.size()))};
+}
+
+std::optional<name_table::row> name_table::row_at(std::uint32_t offset) const noexcept {
+  // The last block whose first function starts at or before `offset`. A block whose first
+  // start cannot be read ends the lookup: the search cannot tell where to go on.
   std::uint32_t low = 0;
-  std::uint32_t high = functions_;
+  std::uint32_t high = functions_ / rows_per_block + (functions_ % rows_per_block != 0 ? 1U : 0U);
   while (low < high) {
     const std::uint32_t mid = low + (high - low) / 2;
-    if (word(header_bytes + std::size_t{mid} * function_row) <= offset)
+    detail::number_reader first = rows(mid);
+    const std::uint32_t start = first.number();
+    if (first.past)
+      return std::nullopt;
+    if (start <= offset)
       low = mid + 1;
     else
       high = mid;
   }
   if (low == 0)
-    return 0;
-  const std::size_t row = header_bytes + std::size_t{low - 1} * function_row;
-  if (offset - word(row) >= word(row + 4))
-    return 0;
-  return row;
+    return std::nullopt;
+  // A block's first row is written out; each other starts its difference past the end of the
+  // one before. The last that starts at or before `offset` is the one that may hold it. Past
+  // the part's end (after the last block's rows, or in a damaged one) every number reads 0: a
+  // row there starts where the one before ends and is empty, so it holds no offset.
+  detail::number_reader in = rows(low - 1);
+  row r{.start = in.number(), .size = in.number(), .name = in.number()};
+  for (std::uint32_t i = 1; i < rows_per_block; ++i) {
+    const std::uint32_t start = r.start + r.size + static_cast<std::uint32_t>(in.difference());
+    if (start > offset)
+      break;
+    r = {.start = start, .size = in.number(), .name = in.number()};
+  }
+  if (offset - r.start >= r.size)
+    return std::nullopt;
+  return r;
 }
 
 std::string_view name_table::function_at(std::uint32_t offset, std::span<char> out,
                                          std::uint32_t& out_into) const noexcept {
-  const std::size_t row = row_at(offset);
-  if (row == 0)
+  const std::optional<row> r = row_at(offset);
+  if (!r)
     return {};
-  out_into = offset - word(row);
-  return name(word(row + 8) & ~application_bit, out);
+  out_into = offset - r->start;
+  return name(r->name >> 1, out);
 }
 
 bool name_table::application_at(std::uint32_t offset) const noexcept {
-  const std::size_t row = row_at(offset);
-  return classed_ && row != 0 && (word(row + 8) & application_bit) != 0;
+  const std::optional<row> r = row_at(offset);
+  return classed_ && r && (r->name & application_bit) != 0;
 }
 
 std::string_view name_table::type_at(std::uint32_t offset, std::span<char> out) const noexcept {
-  const std::size_t rows = header_bytes + std::size_t{functions_} * function_row;
+  const std::size_t rows = header_bytes + rows_bytes_;
   std::uint32_t low = 0;
   std::uint32_t high = types_;
   while (low < high) {

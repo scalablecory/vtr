@@ -1,18 +1,19 @@
-// The zoned display's scan code (zoned_config::scan_code, zoned_sink::scan_code): the QR
-// code drawn at the bottom right of the last row of zones, a module a square of
-// layout::code_module pixels, dark on light with its quiet zone, read back from the
-// framebuffer module by module; its caption; in the Time zone's band with the zones side by
-// side (1280 by 800), in a column beside the stacked Network and Time (800 by 600), its
-// caption alone on a screen too short for it (640 by 400); no zone's text under it; drawn
-// again only when the code or the caption changes; an IPv6 address's version 3 code, for
-// which the corner grows and then shrinks back, and none past scan_max_version; none
-// without the config's corner; the config's refusal of a last row too short for it.
+// The zoned display's scan code (zoned_config::scan_code, the corner zoned_sink::paint takes): the
+// QR code drawn at the bottom right of the last row of zones, a module a square of
+// layout::code_module pixels, dark on light with its quiet zone, read back from the framebuffer
+// module by module; its caption; in the Time zone's band with the zones side by side (1280 by 800),
+// in a column beside the stacked Network and Time (800 by 600), its caption alone on a screen too
+// short for it (640 by 400); no zone's text under it; drawn again only when the code or the caption
+// changes; an IPv6 address's version 3 code, for which the corner grows and then shrinks back, and
+// none past scan_max_version; none without the config's corner; the config's refusal of a last row
+// too short for it.
 #include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
 #include <vtr/canvas/zoned_layout.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/log/logger.hpp>
 #include <vtr/qr/qr.hpp>
 #include <vtr/testing/testing.hpp>
@@ -44,19 +45,17 @@ constexpr zoned_config without_code{.lanes = lanes, .zones = zones};
 
 using zoned_logger = log::logger<log::config, log::sinks<zoned_sink&>>;
 
-// A screen `wide` by `high` (BGR, as QEMU's), its sink over `config` with the scan code's
-// corner, and a logger.
+// A screen `wide` by `high` (BGR, as QEMU's), its sink over `config`, the scan code's corner
+// each paint gives it, and a logger.
 struct screen {
   screen(const zoned_config& config, std::uint32_t w = 1280, std::uint32_t h = 800)
       : wide(w), high(h), back(std::size_t(w) * std::size_t(h)),
         front(std::size_t(w) * std::size_t(h) * 4),
-        sink{surface(back, w, h, w), {front.data(), w, h, w, text_grid::bgrx_8888}, config} {
-    sink.scan_code(&corner);
-  }
+        sink{surface(back, w, h, w), {front.data(), w, h, w, text_grid::bgrx_8888}, config} {}
   std::uint32_t wide, high;
   std::vector<std::uint32_t> back;
   std::vector<std::byte> front;
-  scan_corner corner; // before the sink, which holds it
+  scan_corner corner;
   zoned_sink sink;
   manual_clock clock;
   zoned_logger lg{time::clock_ref(clock), log::sinks<zoned_sink&>(sink)};
@@ -77,7 +76,7 @@ struct screen {
 
   bool paint() {
     lg.drain_some(256);
-    return sink.paint(clock.at);
+    return sink.paint(clock.at, &corner);
   }
   // The framebuffer's pixel (x, y) as 0xRRGGBB.
   [[nodiscard]] std::uint32_t pixel(std::int32_t x, std::int32_t y) const {
@@ -303,25 +302,26 @@ TEST_CASE("zoned display: a scan code asked for again draws nothing, and a new o
   s.paint();
   const std::uint64_t pixels = s.sink.stats().pixels_presented;
   s.show(&first, "vtr.local"); // each second, the same
-  CHECK(!s.sink.dirty());
+  CHECK(!s.sink.dirty(&s.corner));
   s.show(&second, "vtr.local");
-  CHECK(s.sink.dirty());
+  CHECK(s.sink.dirty(&s.corner));
+  CHECK(!s.sink.dirty()); // only the corner changed
   CHECK(s.paint());
   CHECK(s.sink.stats().pixels_presented > pixels);
   CHECK_EQ(differing(s, second, beside), 0);
   // A new caption alone is drawn too, of another length or of the same.
   s.show(&second, "vtr-2.local");
-  CHECK(s.sink.dirty());
+  CHECK(s.sink.dirty(&s.corner));
   s.paint();
   s.show(&second, "vtr-3.local");
-  CHECK(s.sink.dirty());
+  CHECK(s.sink.dirty(&s.corner));
   s.paint();
   // No code, given twice: the second draws nothing.
   s.show(nullptr, "vtr-3.local");
-  CHECK(s.sink.dirty());
+  CHECK(s.sink.dirty(&s.corner));
   s.paint();
   s.show(nullptr, "vtr-3.local");
-  CHECK(!s.sink.dirty());
+  CHECK(!s.sink.dirty(&s.corner));
 }
 
 TEST_CASE("zoned display: without a code the corner is blank but for its caption") {
@@ -458,6 +458,20 @@ TEST_CASE("zoned display: a config without scan_code draws no code, and the Time
   CHECK(s.pixel(beside.square_left() + centre(-1), beside.top + centre(-1)) != colors.text);
   // The rows' durations at the body's right end, inside where the corner would be.
   CHECK(count(s, colors.text_faint, beside.left, beside.top, layout::code_width, corner_high) > 0);
+  // A corner that changes makes such a sink no work: it is not read, so a version 3 code lays
+  // nothing out again either.
+  // A sink with nothing moving shows it.
+  screen still(without_code);
+  still.paint();
+  REQUIRE(!still.sink.dirty());
+  const symbol code6 = code6_of(url6);
+  REQUIRE(code6.version() == 3);
+  still.show(&code6, "vtr-2.local");
+  CHECK(still.corner.dirty());
+  CHECK(!still.sink.dirty(&still.corner));
+  const std::uint64_t pixels = still.sink.stats().pixels_presented;
+  CHECK(!still.paint());
+  CHECK_EQ(still.sink.stats().pixels_presented, pixels);
   // Stacked, the zones run to the margin too.
   screen narrow(without_code, 800, 600);
   narrow.paint();
@@ -484,4 +498,43 @@ TEST_CASE("zoned display: scan_code needs a last row of zones that holds the cod
   short_by_one.zones = under;
   CHECK(fits.valid());
   CHECK(!short_by_one.valid());
+}
+
+namespace {
+struct quiet_status {
+  void refresh(zoned_sink&, time::instant) noexcept {}
+};
+void settle(exec::executor& ex) {
+  for (int i = 0; i < 1000; ++i) {
+    std::size_t n = ex.fire_timers();
+    n += ex.run_ready(1);
+    if (n == 0 && !ex.has_ready())
+      return;
+  }
+  const bool settled = false;
+  CHECK(settled);
+}
+} // namespace
+
+TEST_CASE("zoned display: the paint task draws a corner given a new code after a frame, before "
+          "the status is due") {
+  screen s(with_code);
+  exec::executor ex{time::clock_ref(s.clock)};
+  io::cancel_source stop;
+  quiet_status status;
+  const symbol first = code_of("http://192.168.100.31");
+  const symbol second = code_of("http://10.0.2.15");
+  s.show(&first, "vtr.local");
+  ex.spawn(paint(s.sink, ex, status, stop.token(), &s.corner), "paint");
+  settle(ex);
+  CHECK_EQ(s.sink.stats().frames, 1u);
+  CHECK_EQ(differing(s, first, beside), 0);
+  s.show(&second, "vtr.local"); // while the task waits out the frame
+  s.clock.at = s.clock.at + frame_interval;
+  settle(ex);
+  CHECK(s.clock.at < time::instant{} + zoned_status_period);
+  CHECK_EQ(s.sink.stats().frames, 2u);
+  CHECK_EQ(differing(s, second, beside), 0);
+  stop.request_cancel();
+  settle(ex);
 }

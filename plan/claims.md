@@ -471,11 +471,9 @@ Claude's reading, the protocol both leads follow:
   corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`,
   `tools/probe.py`, `tools/probe_build.py`, `tools/frames/`, and in `tools/mutate/` the
   choosing and the warnings.
-- **PC lead, tools batch 22** (2026-12-27): N147 in `tools/check.py` (a build folder that
-  exists follows its preset), H62, E67 with D30 in `tools/footprint/`, N143 in
-  `tools/browser/` with the page tests of `examples/website/`, N144's rest in
-  `tools/lint/`, N145's `--amend`, N146. A62 and A76 in `tools/mutate/`: choosing and
-  compiling only, not the verdicts' recording.
+- **PC lead, tools batch 22** (2026-12-27): has landed (N143, N144, N146, N147, N151, H62,
+  E67, A62, A76). What stays: corrections of it. What it asks of your next merge is in
+  the notes.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
@@ -492,10 +490,9 @@ Claude's reading, the protocol both leads follow:
   `libraries/storage/block` and `partition`, and their users in `libraries/storage/`.
   Nothing in `hal/linux/uring`.
 - **PC lead, a device's program on your own Linux computer** (2026-12-27, 12m's
-  `net-config` item "The PC as a board on a TAP device"): a new component, desk-board
-  under `hal/linux`, over your `uring::tap_device` as it is; and with it the TAP headers
-  in the examples of `linklocal`, `mdns`, `dhcp`, `dhcp6` and `net-config` go. Nothing in
-  `hal/linux/uring` or `platforms/`. `netstack`'s first program, yours, could take it.
+  `net-config` item "The PC as a board on a TAP device"): has landed, decision 0271. What
+  stays: corrections and open sub-items of `hal/linux/desk-board` and
+  `examples/plant-pot`. `netstack`'s first program, yours, could take it.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

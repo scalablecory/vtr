@@ -70,6 +70,9 @@ Checks (the name is the key in ratchet.json and in --checks):
                     Also a `co_await` after `&&`, `||` or `?:` in a `co_return`, or after `?:`
                     in an `if`, which GCC awaits always, and one that is the range of a `for`
                     (`task`'s parameters end at another time on Windows).
+  any-panic         A test (`tests/`, `testing/`) that says `panics(` and not `panics_with(`,
+                    but for `!panics(`: any panic passes it, so a test was green whose panic
+                    came from a check before the one it is about.
 
 ratchet.json holds the findings of the day each check landed (2026-12-13), per check and
 file, as items without line numbers (a multiset: an item found twice is listed twice). A
@@ -96,10 +99,11 @@ SOURCE_DIRS = size_check.SOURCE_DIRS
 CXX_SUFFIXES = ('.cpp', '.hpp', '.h', '.c')
 CHECKS = ('size', 'history', 'header-comment', 'type-comment', 'header-bodies',
           'stranded-comment', 'short-name', 'out-name', 'heavy-include', 'find-python',
-          'value-call', 'noreturn-nothrow', 'fixed-pool', 'await-operand')
+          'value-call', 'noreturn-nothrow', 'fixed-pool', 'await-operand', 'any-panic')
 # The checks an edit hook runs on one file (B13): fast and local to the file.
 EDIT_CHECKS = ('size', 'history', 'header-bodies', 'stranded-comment', 'heavy-include',
-               'find-python', 'value-call', 'noreturn-nothrow', 'fixed-pool', 'await-operand')
+               'find-python', 'value-call', 'noreturn-nothrow', 'fixed-pool', 'await-operand',
+               'any-panic')
 
 HEADER_LINES, HEADER_BODY_SHARE = 400, 0.5
 LOCAL_REACH = 30
@@ -157,6 +161,11 @@ REMEDY = {
                      'loop, await in the body. Example: `const bool shaken = co_await '
                      'handshake_ended(ts); if (shaken && conn.alpn() == "h2")` in '
                      'examples/https/sim.cpp',
+    'any-panic': 'ask for the message of the panic that is meant: `const auto [died, said] = '
+                 'testing::panics_with([&] { ... }); CHECK(died); '
+                 'CHECK(said.contains("its words"));`, and write the new test, not its entry in '
+                 'ratchet.json. That something does not panic is `CHECK(!panics(...))`. '
+                 'Example: hal/hyperv-board/tests/hyperv_board_test.cpp',
 }
 
 # ---- B4 ----------------------------------------------------------------------------------
@@ -561,6 +570,20 @@ def check_fixed_pool(path, src, decls):
             for m in _FIXED_POOL.finditer(src.code)]
 
 
+# ---- any-panic ---------------------------------------------------------------------------
+
+_PANICS = re.compile(r'(?P<no>!\s*)?(?:\b(?:vtr::)?testing::|(?<![\w:.>]))panics\s*\(')
+
+
+def check_any_panic(path, src, decls):
+    if '/tests/' not in '/' + path and '/testing/' not in path or \
+            path.endswith('vtr/testing/panics.hpp'):  # which defines it
+        return []
+    return [(src.line_of(m.start()), 'panics(',
+             '`panics(` passes for any panic, also one before the check that is meant')
+            for m in _PANICS.finditer(src.code) if not m['no']]
+
+
 # ---- await-operand -----------------------------------------------------------------------
 
 # GCC 13 and 14 build a class-type object of an operand sequenced after a co_await before
@@ -831,7 +854,7 @@ DECL_CHECKS = {'header-comment': check_header_comment, 'type-comment': check_typ
                'out-name': check_out_name, 'heavy-include': check_heavy_include,
                'value-call': check_value_call,
                'noreturn-nothrow': check_noreturn_nothrow,
-               'fixed-pool': check_fixed_pool,
+               'fixed-pool': check_fixed_pool, 'any-panic': check_any_panic,
                'await-operand': check_await_operand}
 PUBLIC_HEADER_ONLY = ('header-comment', 'type-comment')
 INCLUDE_HEADER_ONLY = ('heavy-include',)

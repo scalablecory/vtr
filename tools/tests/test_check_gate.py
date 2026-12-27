@@ -82,6 +82,17 @@ class StandaloneInputs(Fixture):
                          {'b', 'core', 'a', 'e'})
         self.assertEqual(gate.cmake_dep_names('libraries/core/b', self.root), {'c'})
 
+    def test_a_link_to_the_tree_it_lies_in_is_not_followed_nor_a_build_folder_read(self):
+        a = Path(self.root, 'libraries/core/a')
+        a.joinpath('up').symlink_to(self.root, target_is_directory=True)
+        self.write('libraries/core/a/examples/CMakeLists.txt', 'vtr_require(d)\n')
+        for name in ('build', '.git'):
+            self.write('libraries/core/a/%s/x/CMakeLists.txt' % name, 'vtr_require(stale)\n')
+        found = sorted(gate.cmake_lists(a))
+        self.assertEqual(found, [str(a / 'CMakeLists.txt'), str(a / 'examples/CMakeLists.txt')])
+        self.assertEqual(gate.cmake_dep_names('libraries/core/a', self.root),
+                         {'b', 'core', 'a', 'e', 'd'})
+
     def test_required_components_count_transitively(self):
         self.assertEqual(gate.standalone_inputs('libraries/core/a', self.root),
                          {'libraries/core/' + n for n in ('a', 'b', 'c', 'core', 'e')})
@@ -730,7 +741,8 @@ class Precheck(unittest.TestCase):
         status, out, ran = self.precheck(changed=['libraries/net/tcp/src/a.cpp',
                                                   'libraries/net/ip/src/a.cpp', 'a.md'])
         self.assertEqual((status, ran), (0, self.ALL))
-        self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`)', out)
+        self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`; nor '
+                      'clang-tidy: `check.py lint`)\n', out)
 
     def test_it_names_the_other_components_that_the_branch_changed(self):
         changed = ['libraries/net/tcp/src/a.cpp', 'tools/check.py', 'hal/linux/uring/README.md',

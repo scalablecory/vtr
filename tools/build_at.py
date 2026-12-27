@@ -165,6 +165,18 @@ def worktree(rev, root, base=None):
         signal.signal(signal.SIGTERM, before)
 
 
+@contextlib.contextmanager
+def patched(rev, patch, root, base=None):
+    """`worktree`, with the file PATCH (what `git diff` prints) applied to it. Failed when it does
+    not apply."""
+    with worktree(rev, root, base) as (sha, tree):
+        done = git(tree, 'apply', '--index', '--whitespace=nowarn', os.path.abspath(patch))
+        if done.returncode != 0:
+            raise Failed('%s does not apply to %s' % (patch, sha[:12]), None,
+                         done.stderr.strip().splitlines()[:6])
+        yield sha, tree
+
+
 def program(rev, preset, target, out, root):
     """The path of the program TARGET at REV, built for another tool into OUT; exits when it
     cannot be."""
@@ -211,6 +223,15 @@ def in_worktree(check, sha, preset, targets, out, tree):
     return found
 
 
+def keep_log(failed, root, prefix):
+    """Copies the log of a Failed, if it has one, to ROOT/build/logs/PREFIX<name>."""
+    if failed.log:
+        logs = os.path.join(root, 'build', 'logs')
+        os.makedirs(logs, exist_ok=True)
+        failed.log = shutil.copy(failed.log, os.path.join(
+            logs, prefix + os.path.basename(failed.log)))
+
+
 def toolchain():
     """Eight characters that change when a compiler or the linker is replaced."""
     text = ''
@@ -233,11 +254,7 @@ def cached(check, sha, preset, targets, root, base=None):
             try:
                 found = build_each(check, sha, preset, missing, out, root, base)
             except Failed as e:
-                if e.log:  # it is in OUT, which goes
-                    logs = os.path.join(root, 'build', 'logs')
-                    os.makedirs(logs, exist_ok=True)
-                    e.log = shutil.copy(e.log, os.path.join(logs, 'base-' +
-                                                            os.path.basename(e.log)))
+                keep_log(e, root, 'base-')  # it is in OUT, which goes
                 raise
             for t in missing:
                 os.makedirs(os.path.dirname(dirs[t]), exist_ok=True)

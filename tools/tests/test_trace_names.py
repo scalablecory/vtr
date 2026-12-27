@@ -4,6 +4,7 @@ test links (its functions' offsets from __image_start, its type names)."""
 import importlib.util
 import json
 import os
+import random
 import shutil
 import struct
 import subprocess
@@ -24,17 +25,41 @@ def decode(table, application=None):
     """(functions [(start, size, name)], types [(at, name)]) of a table, read as
     names.hpp's reader does; `application`, a list given, gets the starts of the functions
     classed as the application's, and None appended when the table is unclassed."""
-    magic, version, block, flags, total, nfun, ntype, nname = struct.unpack_from(
-        '<4sHBBIIII', table)
-    assert magic == b'VTRN' and version == 2 and total == len(table)
-    at = 24
-    rows = [struct.unpack_from('<III', table, at + 12 * i) for i in range(nfun)]
-    funcs = [(s, z, n & ~trace_names.APPLICATION) for s, z, n in rows]
+    magic, version, block, flags, total, nfun, ntype, nname, rows_bytes = struct.unpack_from(
+        '<4sHBBIIIII', table)
+    assert magic == b'VTRN' and version == 3 and total == len(table)
+    at = 28
+    part = table[at:at + rows_bytes]
+    pos, rows, end = 0, [], 0
+
+    def number():
+        nonlocal pos
+        value = shift = 0
+        while True:
+            byte = part[pos]
+            pos += 1
+            value |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                return value
+
+    for i in range(nfun):
+        if i % 16 == 0:
+            pos = struct.unpack_from('<I', part, 4 * (i // 16))[0]
+            start = number()
+        else:
+            folded = number()
+            start = end + (folded // 2 if folded % 2 == 0 else -(folded + 1) // 2)
+        size = number()
+        rows.append((start, size, number()))
+        end = start + size
+    assert pos == len(part)
+    funcs = [(s, z, n >> 1) for s, z, n in rows]
     if application is not None:
         application.extend(s for s, _, n in rows if n & trace_names.APPLICATION)
         if not flags & trace_names.CLASSED:
             application.append(None)
-    at += 12 * nfun
+    at += rows_bytes
     types = [struct.unpack_from('<II', table, at + 8 * i) for i in range(ntype)]
     at += 8 * ntype
     blocks = (nname + block - 1) // block
@@ -281,8 +306,24 @@ class Layout(unittest.TestCase):
         funcs, got_types = decode(table)
         self.assertTrue(funcs == sorted(functions))
         self.assertEqual(got_types, sorted(types))
-        _, _, _, _, _, _, _, names = struct.unpack_from('<4sHBBIIII', table)
+        _, _, _, _, _, _, _, names, _ = struct.unpack_from('<4sHBBIIIII', table)
         self.assertEqual(names, 42)  # 40 function names, ns::f07() once, two types
+
+    def test_random_rows_round_trip_with_shared_starts_overlaps_and_wide_numbers(self):
+        for seed in range(20):
+            rng = random.Random(seed)
+            functions, mine = [], set()
+            for _ in range(rng.randrange(1, 90)):
+                # Starts on a coarse grid, so that some are equal; sizes up to 2**31.
+                start = rng.choice([rng.randrange(0, 64) * 16, rng.randrange(0, 2**32)])
+                size = rng.choice([0, 1, rng.randrange(1, 300), rng.randrange(1, 2**31)])
+                functions.append((start, size, b'f%d' % rng.randrange(0, 30)))
+                if rng.random() < 0.3:
+                    mine.add(start)
+            application = []
+            funcs, _ = decode(trace_names.encode(functions, [], mine), application)
+            self.assertTrue(funcs == sorted(functions), seed)
+            self.assertEqual(sorted(application), sorted(s for s, _, _ in functions if s in mine))
 
     def test_an_unclassed_table_has_no_classes(self):
         application = []
@@ -312,10 +353,19 @@ class Layout(unittest.TestCase):
         application = []
         funcs, types = decode(trace_names.fixture(), application)
         self.assertEqual(application, [0x200, 0x2700])  # ns::f01() and ns::f38()
-        self.assertEqual(len(funcs), 41)
+        self.assertEqual(len(funcs), 42)
         self.assertEqual(funcs[0], (0x100, 0x80, b'ns::f00()'))
+        self.assertEqual(funcs[39:41], [(0x2800, 0x40, b'ns::alias()'),
+                                        (0x2800, 0x80, b'ns::f39()')])
         self.assertEqual(funcs[-1], (0x3000, 0x10, b'n' * 255))
         self.assertEqual(types, [(0x5000, b'vtr::state_conflict'), (0x5010, b'oops')])
+
+    def test_the_appended_seed_is_the_fixture_behind_a_header_and_before_its_footer(self):
+        seed, table = trace_names.appended_fixture(), trace_names.fixture()
+        self.assertEqual(seed[:4], b'\x7fELF')
+        self.assertTrue(seed[64:-8] == table)
+        self.assertEqual(trace_names.FOOTER.unpack(seed[-8:]), (len(table), b'VTRN'))
+        self.assertTrue(trace_names.without_appended(seed) == seed[:64])
 
 
 @unittest.skipUnless(os.path.exists(GXX), 'needs g++-14')
@@ -1076,7 +1126,7 @@ class Image(unittest.TestCase):
                 elf2efi.main(elf, efi, lines=lines)
                 with open(efi, 'rb') as f:
                     data = f.read()
-                at = data.index(b'VTRN\x02\x00')
+                at = data.index(b'VTRN' + struct.pack('<H', trace_names.VERSION))
                 total = struct.unpack_from('<I', data, at + 8)[0]
                 found[lines] = data[at:at + total], data[at + 7], data[at + total:]
         self.assertEqual((found[False][1], found[True][1]), (0, 2))

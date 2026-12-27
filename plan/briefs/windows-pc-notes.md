@@ -20,6 +20,26 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`netstack` keeps its IPv4 neighbors over a short cable outage** (2026-12-27; yours,
+  not repaired). When another machine has the same address after the cable is back, as a
+  router that was exchanged, the first answer takes 5.12 s, since the old hardware address
+  is asked first. IPv6 marks its neighbors as old there. Seen with `plant_pot_first` on a
+  TAP device that was deleted and made again, asked a second later; the open item is under
+  `desk-board` in phase 12m.
+- **`hal/linux/desk-board` is a board that is your own Linux computer** (2026-12-27,
+  decision 0271): `desk::board board("tap0");` fits `net::machine net(board)`, and says in
+  words what is wrong with the device and what cures it. The five TAP headers of examples
+  are gone. It does not use `uring::tap_device`, so your repair of that one touches
+  nothing of it. `examples/fridge/pc_board.hpp` has an `off()` now.
+- **Tools that may stop your next merge** (2026-12-27, tools batch 22). A test that is new
+  asks for a panic's message, `panics_with(`, and lint refuses `panics(` (what was there
+  is in the ratchet; `tools/lint/source_lint.py --checks any-panic --record FILE` for a
+  move). The release check wants each hazard of a README in a CHANGELOG that lists
+  hazards, below 0.4.0 too. `check.py` configures a build folder again whose cache is not
+  what its preset gives, and names the variables; `ci.sh` and `tools/ci/run.py` do not yet
+  (N147, yours: `preset_cache.differing(ROOT, preset)` says it in 2 ms). New and handy:
+  `footprint.py diff --symbols --patch FILE` prices a patch in 20 to 40 s without touching
+  your checkout, `commit_checks.py --commit FILE --amend`, `mutate.py --unproven`.
 - **Where `hello_web` may lose code cheaply** (2026-12-27, read from its symbols on
   `kvm-x86_64`, nothing tried; yours). A browser of the network lost 16 KB by three steps
   (the `measure` skill, section 3). The same steps here: `[[gnu::cold]]` on

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Known hazards (README): `arbitration_lost` leaves the transaction undone or partly done.
 - `vtr/i2c/immediate.hpp`: `immediate` makes a controller for tasks out of a driver that
   waits for its bus, such as the RP2350's or `serial-bus`'s simulated one (decision 0243).
 - The guide gives the Pi 3's controller its two wires, so that a short is `bus_stuck`.

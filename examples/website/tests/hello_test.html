@@ -4,7 +4,8 @@
 <style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
 <iframe id="page" src="/vtr/hello-web.html"></iframe>
 <script type="module">
-import { letters, pushes, report, until } from "/_test/page.js";
+import { letters, pushes, reached, report, until } from "/_test/page.js";
+import { reader } from "/_test/words.js";
 import { looks, texts } from "./contrast.js";
 
 const lines = [];
@@ -14,7 +15,12 @@ await until(() => frame.contentDocument?.getElementById("hint")?.hidden === fals
 const page = frame.contentWindow, doc = page.document;
 await letters(page);
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
-const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const eyes = reader(); // looks at the words after each change
+const settled = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const drawn = async () => {
+  await settled();
+  eyes.look(page); // 27 ms
+};
 const picture = () => find("#screen").getAttribute("src");
 const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").length - 2;
 
@@ -102,10 +108,7 @@ for (const wide of [390, 320]) {
   const low = [...doc.querySelectorAll("button.option")].filter((each) => each.getBoundingClientRect().height < 25);
   find("#pause").scrollIntoView({ block: "center" });
   await drawn();
-  const under = [...doc.querySelectorAll(".screen figcaption :is(a, button)")], missed = under.filter((each) => {
-    const { left, right, top, bottom } = each.getBoundingClientRect(), at = (y) => doc.elementFromPoint((left + right) / 2, (top + bottom) / 2 + y);
-    return ![-14, 14].every((y) => at(y) === each);
-  });
+  const under = [...doc.querySelectorAll(".screen figcaption :is(a, button)")], missed = under.filter((each) => !reached(each));
   say(`${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, lines too low for a finger: ${low.length}, missed under the screen: ${missed.map((each) => each.textContent).join(" ") || "none"} of ${under.length}`);
 }
 option("web::h3{}").click();
@@ -174,16 +177,30 @@ if (find("#answer").textContent) doc.dispatchEvent(new page.KeyboardEvent("keydo
 page.scrollBy = ({ top }) => page.scrollTo({ top: page.scrollY + top, behavior: "instant" }); // no wait for a glide
 const bad = [], forms_seen = new Set();
 let windows = 0;
+// The words are looked at once for each width, with the longest answer there: the other states of
+// the 108 windows differ in where the page is scrolled to.
+const long = options.map((line) => {
+  line.click();
+  const many = find("#answer").textContent.length;
+  line.click();
+  return [many, line];
+}).reduce((a, b) => b[0] > a[0] ? b : a)[1];
 for (const high of [600, 700, 900, 1100])
   for (let wide = 360; wide <= 1400; wide += 40) {
     frame.style.width = `${wide}px`;
     frame.style.height = `${high}px`;
-    await drawn();
+    await settled();
+    if (high === 900) {
+      long.click();
+      await drawn();
+      long.click();
+      await settled();
+    }
     windows += 1;
     for (const [line, block] of [[options[0], "center"], [option("web::h3{}"), "end"], [options.at(-1), "center"]]) {
       line.scrollIntoView({ block });
       line.click();
-      await drawn();
+      await settled();
       const glass = find("#glass").getBoundingClientRect(), at = line.getBoundingClientRect();
       const stacked = page.getComputedStyle(find("#say")).position === "fixed", words = find("#answer .part, #answer").getBoundingClientRect();
       forms_seen.add(stacked ? "one column" : "two columns");
@@ -252,5 +269,6 @@ const far = new Set(all("a[href]").map((each) => new URL(each.href)).filter(({ o
 say("links elsewhere", [...far].join(" "));
 say("kept in the browser", `cookies: "${doc.cookie}", storage: ${page.localStorage.length + page.sessionStorage.length}`);
 
+say("words that cannot be read, in any of these states", eyes.told());
 report(true, lines.join("\n") + "\n");
 </script>

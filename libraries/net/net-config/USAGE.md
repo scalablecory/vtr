@@ -33,20 +33,18 @@ You can run the fridge on a Linux PC now, in a real network with a real DHCP ser
 // The fridge on your PC, until Ctrl-C. Its network is Linux, at the other end of the TAP device
 // tap0.
 #include "fridge.hpp"
-#include "tap_board.hpp"
 
-#include <exception>
+#include <vtr/desk/board.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net_config/machine.hpp>
 
 int main() try {
-  static tap_board board("tap0");
-  static net::machine net(board, {.hostname = "fridge-3"});
-  net::run(net, [](auto& on) { return keep_cold(on, board.off()); });
+  desk::board board("tap0"); // your PC; the fridge itself has another board
+  net::machine net(board, {.hostname = "fridge-3"});
+  net::run(net, [&](auto& on) { return keep_cold(on, board.off()); });
   std::println("the fridge is off");
-} catch (const std::exception& e) { // no such device, or it is not up
-  std::println("{}", e.what());
-  return 1;
+} catch (const failure&) {
+  return 1; // no such device, or it is not up: the board has said so
 }
 ```
 
@@ -105,10 +103,10 @@ task<void> keep_cold(Network& net, io::cancel_token off) {
 A `page` or a `text` is empty when `off` came first. Everything else that goes wrong is a
 `failure`, also a page of more than the 100 bytes. `within` is how long one look may take.
 
-[`tap_board.hpp`](examples/tap_board.hpp) is your PC in the part of the device. Its
-network card is a TAP device: Linux has one end of the cable, as `tap0`, and the program
-the other. Four days of the fridge, each in a network of its own. `...` stands for the
-first lines again, up to the one that follows:
+[`desk::board`](../../../hal/linux/desk-board/USAGE.md) is your PC in the part of the
+device. Its network card is a TAP device: Linux has one end of the cable, as `tap0`, and
+the program the other. Four days of the fridge, each in a network of its own. `...` stands
+for the first lines again, up to the one that follows:
 
 <!-- output: examples/fridge_first.out -->
 ```text
@@ -124,7 +122,7 @@ $ unshare -rn
 # ./fridge_first &
 display: 4 degrees
 # dig +short @10.0.0.1 fridge-3
-10.0.0.65
+10.0.0.94
 # echo 3 > degrees
 display: 3 degrees
 # rm degrees
@@ -134,7 +132,7 @@ display: nobody answers there
 # kill %3
 the fridge is off
 # grep -o DHCPRELEASE.* server.log
-DHCPRELEASE(tap0) 10.0.0.65 02:00:00:00:00:03
+DHCPRELEASE(tap0) 10.0.0.94 02:d0:ac:07:ef:fc
 $ unshare -rn
 ...
 # ./fridge_first &
@@ -179,8 +177,7 @@ repository `tools/check.py build -p linux-gcc fridge_first` builds the program, 
 `build/linux-gcc/vtr/net-config`; go there first. `-C /dev/null` and `-hR` keep `dnsmasq`
 from your system's settings, and with the `5` of `-hR5` it leaves out a check of its own
 that takes three seconds. It runs until you type `kill %1`, also after you have left the
-shell. Do not type `ip link set tap0 down` where `carrier off` stands: the program may
-then lose its TAP device for good.
+shell.
 
 On a real device only the board is another one, and `main` has the same two lines:
 `net::machine net(board, {.hostname = "fridge-3"})` and `net::run(net, ...)`. The board is
@@ -202,8 +199,7 @@ for a PC with an Intel card, in 50 lines to copy, and an image that boots on it.
   A request takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and
   96 of them stay in the pools for the next one.
 
-Link `vtr::net-config` and `vtr::web-client`, and for the TAP device `vtr::uring` and
-`vtr::random-linux`.
+Link `vtr::net-config` and `vtr::web-client`, and for the PC `vtr::desk-board`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

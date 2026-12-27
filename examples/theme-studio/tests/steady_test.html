@@ -4,7 +4,7 @@
 <style>iframe { border: 0; width: 1366px; height: 800px }</style>
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
-import { letters, pushes, report, until } from "/_test/page.js";
+import { inSight, isSeen, letters, pushes, report, until } from "/_test/page.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`);
@@ -29,8 +29,6 @@ const go = async (hash) => {
   await came;
   await drawn();
 };
-const isSeen = (each) => each.checkVisibility({ visibilityProperty: true });
-const inSight = (each) => { const box = each.getBoundingClientRect(); return isSeen(each) && box.top >= 0 && box.bottom <= page.innerHeight; };
 const nameOf = (each) => `${each.id || each.className || each.localName} "${each.textContent.trim().slice(0, 16)}"`;
 
 // Whatever is pressed or turned, the rest of the page stays where it is. On a telephone the colors

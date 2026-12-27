@@ -7,6 +7,8 @@
     tools/mutate.py --since REV [--all-inputs] [--ignore-added]   what the changes since REV
                                                may affect, in every spec (or the --spec ones)
     tools/mutate.py ... --skip-proven          not what an earlier run proved at this code
+    tools/mutate.py --unproven [--spec F]      the entries that no recorded run proves at
+                                               this code, of every spec; runs nothing
     tools/mutate.py --rerun-failed [FILE]      what did not pass in the last run, or FILE's
     tools/mutate.py ... --show-output          also what the oracle of a survivor printed
     tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
@@ -63,7 +65,8 @@ in one test source only, from build/PRESET's compile database). One that does no
 (`[INVALID]`), or whose OLD is not found once, is named there, before any oracle has built or
 run; the others run, and the exit status is 1. A mutant it cannot place is `unchecked` and
 runs as usual, and so is one whose unit does not build unmutated either (a generated header
-not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+not yet made). The pass ends after 3 minutes, and says how many mutants it left unchecked.
+`--no-compile` skips it. `--check --compile` does only the pass, and all of it.
 It compiles as the build does, through the same ccache, so that the oracle's build, and every
 later run at the same code, takes the object from there: a mutant is compiled once. Up to
 `-j N` (4) compile at the same time, each shown to its own compiler at the file's own path
@@ -168,6 +171,13 @@ rest on which (tools/mutate/estimate.py). Neither runs or writes anything, so
 neither waits for the lock: `--since main --estimate` before a long run. `--indices`
 prints, per spec, only the selected indices on one line (`SPEC: 0-3,7`, `none`), in the
 form `--only` takes.
+
+`--unproven` runs and builds nothing: over every tracked spec, or --spec's, it names the
+entries whose last recorded verdict was no pass, those without a run and those that passed at
+other code (tools/mutate/standing.py), by the runs that this checkout and its worktrees
+recorded on this machine. Its last line begins with how many last verdicts were no pass, the
+count to act on; the total counts every entry that has not run since the record began, and
+says how long ago that was. `--skip-proven` is stricter: it asks for a run in this checkout.
 
 `--at REV` runs the mutations in a checkout of REV (a worktree kept in build/mutate-at/,
 so its build is reused; `git worktree remove` it when done), to show that a survivor

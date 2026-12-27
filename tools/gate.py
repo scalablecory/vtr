@@ -5,7 +5,6 @@ out is tools/gate_reach.py's; the builds, the lint and the lookups are check.py'
 import argparse
 import contextlib
 import functools
-import glob
 import os
 import re
 import shlex
@@ -58,10 +57,19 @@ def gate_steps(only):
     return steps - {'early'} | {'precheck', 'standalone'} if 'early' in steps else steps
 
 
+def cmake_lists(top):
+    """The CMakeLists.txt below `top`, but in no `build` or `.git`. It follows no link, which can
+    lead back to the tree that it lies in."""
+    for where, below, files in os.walk(top):
+        below[:] = [name for name in below if name not in ('build', '.git')]
+        if 'CMakeLists.txt' in files:
+            yield os.path.join(where, 'CMakeLists.txt')
+
+
 def cmake_dep_names(cdir, root=ROOT):
     """The component names `cdir`'s CMake files name in a DEPS list or a vtr_require."""
     names = set()
-    for path in glob.glob(os.path.join(root, cdir, '**', 'CMakeLists.txt'), recursive=True):
+    for path in cmake_lists(os.path.join(root, cdir)):
         try:
             with open(path, encoding='utf-8') as f:
                 cmds = cmake_tests.parse(f.read(), path)
