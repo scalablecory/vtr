@@ -14,9 +14,12 @@ EDGE = '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 SHELLS = '~/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell'
 WINDOWS = '/mnt/c/Windows/System32/'
 # --headless=new: without it msedge.exe would open a window.
+# TcpPortRandomizationWin: the browser asks Windows for a random port for each connection, and about
+# one in 14,000 then ends with "no buffer space" (10055) before it is sent, so that a page lacked a
+# file; without it, none of 120,000 did.
 OPTIONS = ('--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
            '--disable-background-networking', '--disable-component-update', '--disable-sync',
-           '--disable-extensions', '--mute-audio')
+           '--disable-extensions', '--mute-audio', '--disable-features=TcpPortRandomizationWin')
 # The color profile of a screen: a page sees it as the media feature color-gamut.
 SCREENS = {'srgb': 'srgb', 'p3': 'display-p3-d65'}
 

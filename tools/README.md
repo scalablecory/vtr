@@ -97,22 +97,25 @@ Components:
 - `browser/`:
   `run_page.py --mount / DIR [--expect FILE] [--shot PNG] [--screen srgb|p3] [--calm] PAGE`
   serves files on localhost, opens the page in a headless browser with an empty profile
-  (Edge under WSL, or Playwright's Chromium shell; `browser.py`) and checks what it reports
-  through `page.js`. `PAGE?runner` gives the pages that a test opens the letters of GitHub's
-  runner (`letters.js`: which font Chrome takes there for each name, with what of it is
-  known and what assumed); `--screen` is what the browser takes its screen for
-  (`color-gamut`); `--calm` is a person who asks for less motion; `pushes` of `page.js`
-  presses controls at ten widths and says what else on the page moved; scroll bars are there but
-  for a picture; exit status 77 without a browser. A page that imports `tree.js` reads the
+  (Edge under WSL, or Playwright's Chromium shell; `browser.py`) and checks what it
+  reports through `page.js`. A page that fails says so at once, with the error's own
+  words, also when its script does not parse (`said.js`, which the server puts into the
+  page), and one that never reports is shown with what it wrote by `console.error`.
+  `PAGE?runner` gives the pages that a test opens the letters of GitHub's runner
+  (`letters.js`: which font Chrome takes there for each name, with what of it is known and
+  what assumed); `--screen` is what the browser takes its screen for (`color-gamut`);
+  `--calm` is a person who asks for less motion; `pushes` of `page.js` presses controls at
+  ten widths and says what else on the page moved; scroll bars are there but for a
+  picture; exit status 77 without a browser. A page that imports `tree.js` reads the
   accessibility tree of its browser, what a screen reader gets of each control, and
   presses real keys. `vtr_browser_test` (`cmake/README.md`) registers a page as a test.
-  `--case TEXT` runs the parts of a page that have it in their name, and `--write-expected`
-  shows how the report differs from the `--expect` file and writes it there.
-  Tests: `tools/tests/test_browser.py`; mutations: `tools/tests/browser_mutations.json`.
-  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] "NAME PATH WxH [dark]
-  [runner] [at=SELECTOR] [click=SELECTOR]"...` takes pictures of a site's pages while they are made,
-  down to a telephone's width. Tests: `tools/tests/test_look.py`; mutations:
-  `tools/tests/look_mutations.json`.
+  `--case TEXT` runs the parts of a page that have it in their name, and
+  `--write-expected` shows how the report differs from the `--expect` file and writes it
+  there. Tests: `tools/tests/test_browser.py`; mutations:
+  `tools/tests/browser_mutations.json`.
+  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] "NAME PATH WxH [dark] [runner] [at=SELECTOR] [click=SELECTOR]"...`
+  takes pictures of a site's pages while they are made, down to a telephone's width.
+  Tests: `tools/tests/test_look.py`; mutations: `tools/tests/look_mutations.json`.
 - `check-deps/`: dependency-rule checker (`rules.json`) over linux-gcc's components and the
   Windows backends, and the ratchet of includes of
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`

@@ -2839,11 +2839,21 @@ Done:
   `merge.py tests --run` when the others ran. (The PC's lead, 2026-12-26; tools batch 17.)
   - [ ] A name that a script puts together from parts, as `DOCS + 'README.md'`, is not
         found.
-- [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
-  the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
-  a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was
-  given two conflicted specs, where it ends in a traceback. (12o studio-redesign,
-  2026-12-26.)
+- [x] **N-new.** A page test on Windows no longer lacks a file now and then
+  (`website_bare_test_runner` failed once with "Uncaught" and no more). Edge asks Windows
+  for a random port for each connection (`TcpPortRandomizationWin`), and 14 of 200,000 new
+  connections ended with "no buffer space" (10055) before anything was sent, about one in
+  14,000: a style sheet did not arrive, and `letters.js` could not read its rules. The
+  feature is off (`tools/browser/browser.py`): none of 120,000. An error that belongs to a
+  frame without scripts is told by its own words, and a style sheet that cannot be read by
+  its address. (The PC's lead, 2026-12-26; tools batch 17.)
+- [ ] **N128.** Three tools that say too little. (12o studio-redesign, 2026-12-26.)
+  - [x] `run_page.py` says at once that a test page does not parse, or lacks a script, where
+    it said "no report from the page" after a minute.
+  - [ ] `mutate.py` leaves out the entries of a test that fails without a mutant and says
+    so, where it refuses the whole run.
+  - [ ] `mutate.py --union` says that it was given two conflicted specs, where it ends in a
+    traceback.
 - [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
   base revision too, and says whether the machine code is the same. (12o third color,
   2026-12-26.)
@@ -2887,7 +2897,7 @@ Done:
   - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
     the controls and what each is about, it says what else moved.
   - [ ] `website_contour_looks_test` still has a comparison of its own.
-  - [ ] `run_page.py` prints the console's errors when a page gives no report.
+  - [x] `run_page.py` prints the console's errors when a page gives no report.
   - [ ] `precheck` names every component that the branch changed.
 - [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
   of careless.py's second part, 2026-12-26.)

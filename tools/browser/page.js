@@ -12,7 +12,7 @@ export async function part(name, run) {
   await run();
 }
 
-// Ends the test. The first report counts: an error that comes later changes nothing.
+// Ends the test. The first report counts: an error that comes later (said.js) changes nothing.
 export function report(passed, text) {
   if (passed && wanted !== null && ran === 0)
     [passed, text] = [false, `no part of this page is named "${wanted}"`];
@@ -82,10 +82,3 @@ function stands(page, own) {
     return "";
   };
 }
-
-addEventListener("error", (event) => {
-  report(false, `${event.message} (${event.filename}:${event.lineno})`);
-});
-addEventListener("unhandledrejection", (event) => {
-  report(false, String(event.reason?.stack ?? event.reason));
-});

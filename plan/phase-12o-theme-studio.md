@@ -179,7 +179,7 @@ Claude's reading:
     - [ ] a gray has no hue to turn, so its partners are the same gray (the library's);
     - [ ] "Take back" and "Split" are not clear to everybody.
   - [x] The tests in which the compiler only reads a source (`theme_refused_*`,
-    `theme_wide_refused_*` and those of 27 other components) run where they can say
+    `theme_wide_refused_*` and those of 30 other components) run where they can say
     something new: once with Clang and once with GCC (`VTR_COMPILE_TESTS`,
     `cmake/README.md`). linux-asan has 268 tests less, windows-clang 205, and linux-tsan,
     linux-fma, linux-coverage and linux-aarch64 theirs; each is on linux-gcc and
