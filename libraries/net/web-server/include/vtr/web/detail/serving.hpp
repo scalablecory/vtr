@@ -192,10 +192,22 @@ private:
   visit* of_;
 };
 
-// "serving on http://127.0.0.1:8080/", and where others may come too "and for other machines",
-// with "at http://192.0.2.7:8080/" when it is known that they reach it at `own`.
-line serving_line(std::string_view scheme, const io::ipv6_endpoint& at, bool for_others_too,
+// A name under .local that another machine has gets a number, from 2: the server is lamp-2.local.
+// Its certificate is for the numbers to this one, a single digit (vtr/web/detail/own_identity.hpp).
+inline constexpr unsigned last_certified_number = 9;
+
+// Where a server is, but for the host: what its lines say of the address that a person opens.
+struct place_served {
+  std::string_view scheme; // "http"
+  std::string_view page;   // "/", or the first page (detail/front_page.hpp)
+  std::uint16_t port;
+};
+// "serving on http://127.0.0.1:8080/porch", and where others may come too "and for other
+// machines", with "at http://192.0.2.7:8080/porch" when it is known that they reach it at `own`.
+line serving_line(const place_served& at, const io::ipv6_address& host, bool for_others_too,
                   std::optional<io::ipv6_address> own = {}) noexcept;
+// "http://192.0.2.7:8080/porch"
+void add_address(line& out, const place_served& at, const io::ipv6_address& host) noexcept;
 // "GET /porch failed: the lamp does not answer", with "(and 3 more before)" where `untold` is 3.
 // Of the target only the path, for a query may hold what is nobody's business, and at most
 // `most_of_a_path` of it, so that the reason has room.
@@ -209,6 +221,9 @@ line ending_line(unsigned running, unsigned arriving, bool by_key) noexcept;
 line waiting_line(unsigned running) noexcept;
 
 // What a listener refused, as serve_error where that says more.
-[[noreturn]] void raise_no_listener(const failure& below, std::uint16_t port);
+std::optional<serve_error> why_no_listener(const failure& below, std::uint16_t port) noexcept;
+// "port 8080 is in use: by another program, or this one runs already", for the person at the
+// console; what the exception then says is the same for every port.
+line no_port_line(serve_error why, std::uint16_t port) noexcept;
 
 } // namespace vtr::web::detail

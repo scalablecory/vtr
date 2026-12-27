@@ -23,18 +23,43 @@ using key_type = crypto::ecdsa_p256_sha256::key;
 constexpr std::string_view for_any_version = "vtr https key ";
 static_assert(identity_mark.starts_with(for_any_version));
 
-std::array<std::byte, 32> digest_of(std::span<const std::string_view> names) noexcept {
+std::array<std::byte, 32> digest_of(const certified_names& names) noexcept {
   crypto::sha256 all;
-  for (const std::string_view name : names) {
+  const auto add = [&](std::string_view name) {
     // The size first, or {"ab", "c"} would be {"a", "bc"}.
     std::byte size[4];
     for (int i = 0; i < 4; ++i)
       size[i] = static_cast<std::byte>(name.size() >> (8 * i));
     all.update(size);
     all.update(std::as_bytes(std::span(name)));
+  };
+  for (const std::string_view name : names.called)
+    add(name);
+  if (!names.local.empty()) {
+    add(names.local);
+    add("-2 to -9"); // or a kept certificate without the numbers would do
   }
   return all.finish();
 }
+
+// lamp-2.local to lamp-9.local, of "lamp.local".
+constexpr std::size_t numbers = last_certified_number - 1;
+struct numbered_names {
+  char texts[numbers][64];
+  std::size_t size; // of each
+  explicit numbered_names(std::string_view whole) : size(whole.size() + 2) {
+    if (size > sizeof texts[0] || !whole.ends_with(".local"))
+      raise<invalid_argument>(https_error::bad_name);
+    const std::size_t own = whole.size() - std::string_view(".local").size();
+    for (std::size_t i = 0; i < numbers; ++i) {
+      char* const text = texts[i];
+      std::ranges::copy(whole.substr(0, own), text);
+      text[own] = '-';
+      text[own + 1] = static_cast<char>('2' + i);
+      std::ranges::copy(whole.substr(own), text + own + 2);
+    }
+  }
+};
 
 } // namespace
 
@@ -91,7 +116,7 @@ void own_identity::set_size(std::size_t size) noexcept {
   whole_ = certificate();
 }
 
-bool own_identity::take(const kept_identity& kept, std::span<const std::string_view> names,
+bool own_identity::take(const kept_identity& kept, const certified_names& names,
                         std::optional<std::int64_t> now) {
   if (kept.certificate_size > kept.certificate.size() ||
       !crypto::ecdsa_p256_sha256::is_key(kept.key))
@@ -111,8 +136,7 @@ bool own_identity::take(const kept_identity& kept, std::span<const std::string_v
   return true;
 }
 
-bool own_identity::take_file(std::span<const std::byte> file,
-                             std::span<const std::string_view> names,
+bool own_identity::take_file(std::span<const std::byte> file, const certified_names& names,
                              std::optional<std::int64_t> now) {
   wiped<read_identity> found;
   crypto::assign_secret(found.value, identity_of_file(file));
@@ -127,12 +151,12 @@ bool own_identity::take_file(std::span<const std::byte> file,
   return take(found.value.value, names, now);
 }
 
-void own_identity::make(std::span<const std::string_view> names, random::entropy_ref chance) {
+void own_identity::make(const certified_names& names, random::entropy_ref chance) {
   // As many as could fit: a name takes at least three bytes in the certificate.
   constexpr std::size_t most_names = 64;
-  if (names.size() > most_names)
+  if (names.called.size() > most_names)
     raise<invalid_argument>(https_error::too_many_names);
-  std::string_view hosts[most_names];
+  std::string_view hosts[most_names + 1 + numbers];
   std::array<std::byte, 16> addresses[most_names + 2];
   std::span<const std::byte> as_spans[most_names + 2];
   std::size_t host_count = 0, address_count = 0;
@@ -144,13 +168,23 @@ void own_identity::make(std::span<const std::string_view> names, random::entropy
   };
   add_address(io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1)));
   add_address(io::ipv6_address::loopback());
-  for (const std::string_view name : names) {
+  const auto add_host = [&](std::string_view name) {
+    if (!x509::valid_dns_name(name, false))
+      raise<invalid_argument>(https_error::bad_name);
+    hosts[host_count++] = name;
+  };
+  for (const std::string_view name : names.called) {
     if (const auto address = address_in(name))
       add_address(*address);
-    else if (x509::valid_dns_name(name, false))
-      hosts[host_count++] = name;
     else
-      raise<invalid_argument>(https_error::bad_name);
+      add_host(name);
+  }
+  std::optional<numbered_names> renamed;
+  if (!names.local.empty()) {
+    add_host(names.local);
+    renamed.emplace(names.local);
+    for (const auto& text : renamed->texts)
+      hosts[host_count++] = {text, renamed->size};
   }
   std::array<std::byte, 16> serial;
   if (!chance.fill(serial))

@@ -27,6 +27,15 @@ struct wiped {
   ~wiped() { crypto::wipe_object(value); }
 };
 
+// The names that a certificate is for, beside localhost and the loopback addresses. They are the
+// caller's, and none of this keeps them.
+struct certified_names {
+  std::span<const std::string_view> called; // web::called's: host names and addresses
+  // The name of web::found_as, "lamp.local", or empty. The certificate is for lamp-2.local to
+  // lamp-9.local too (last_certified_number), which the server may have after a rename.
+  std::string_view local;
+};
+
 // It does not move: the certificate that TLS sends lies in it.
 class own_identity {
 public:
@@ -39,15 +48,15 @@ public:
   // Takes the key that was kept, and its certificate if that is for `names` and has not run out
   // at `now` (seconds since 1970; empty where nobody knows). Whether it took both.
   // Throws: malformed_data (https_error::key_damaged) when they are none, or not a pair.
-  bool take(const kept_identity& kept, std::span<const std::string_view> names,
+  bool take(const kept_identity& kept, const certified_names& names,
             std::optional<std::int64_t> now);
   // The same from the bytes of a file. Throws: also state_conflict (key_foreign).
-  bool take_file(std::span<const std::byte> file, std::span<const std::string_view> names,
+  bool take_file(std::span<const std::byte> file, const certified_names& names,
                  std::optional<std::int64_t> now);
   // Makes a certificate for localhost, this machine's loopback addresses and `names`, and a key
   // if there is none yet. The certificate does not run out.
   // Throws: invalid_argument (bad_name, too_many_names); io_failure (no_random_numbers).
-  void make(std::span<const std::string_view> names, random::entropy_ref chance);
+  void make(const certified_names& names, random::entropy_ref chance);
 
   // Both, to keep. Its caller wipes it.
   void to_keep(kept_identity& out) const noexcept;

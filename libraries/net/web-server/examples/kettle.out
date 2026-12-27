@@ -1,5 +1,5 @@
 $ ./kettle &
-serving on http://127.0.0.1:8080/
+serving on http://127.0.0.1:8080/kettle
 $ curl localhost:8080/kettle
 {"celsius":20,"wanted":20}
 $ curl -X PUT --json '{"wanted": 23}' localhost:8080/kettle

@@ -69,7 +69,7 @@ struct lamp_api : web::routes<web::get<"/porch", porch>, web::put<"/porch/on", t
 <!-- output: examples/porch_lamp.out -->
 ```text
 $ ./porch_lamp &
-serving on http://127.0.0.1:8080/
+serving on http://127.0.0.1:8080/porch
 $ curl localhost:8080/porch
 off
 $ curl -X PUT localhost:8080/porch/on
@@ -78,7 +78,8 @@ on
 $ curl localhost:8080/cellar
 Not Found
 $ ./porch_lamp
-another program serves on this port already: end that one, or take another port with web::port
+port 8080 is in use: by another program, or this one runs already
+the port is taken: end the program that has it. To change this program instead, give it another port in its source: web::port{8081}
 $ fg
 ./porch_lamp
 ^C
@@ -89,6 +90,14 @@ parameter, and what it returns is the answer. [`web`](../web/USAGE.md) has the r
 what a route can take and give: parts of the path, a query, JSON, events that go on.
 
 Link `vtr::web-server` and `vtr::net-system`, the network of the system you build for.
+
+**A front page.** Whoever types the address and nothing behind it asks for `/`. This table
+has nothing there, so the server leads the browser to its first page: the first GET that
+needs no more than its address, here `/porch`, which is also the address in the server's
+line. Give the table a `web::get<"/", ...>` when you have something better to show.
+
+**The port is taken?** The line before the error says which one. The server does not move
+to another by itself: people have its address in a bookmark, and a firewall has its port.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -121,8 +130,8 @@ int main() try {
 <!-- output: examples/porch_lamp_name.out -->
 ```text
 $ ./porch_lamp_name &
-serving on http://127.0.0.1:8080/ and for other machines
-serving on http://lamp.local:8080/
+serving on http://127.0.0.1:8080/porch and for other machines
+serving on http://lamp.local:8080/porch
 $ curl http://lamp.local:8080/porch
 off
 $ curl -X PUT http://lamp.local:8080/porch/on
@@ -137,10 +146,10 @@ Phones and computers find such a name by themselves: nothing is installed on the
 router is set up. Programs that list the web servers around show "lamp" too.
 
 - **Another computer is called lamp?** Then this one is found as `lamp-2.local`, and says
-  so: `serving on http://lamp-2.local:8080/ (another machine is called lamp)`.
+  so: `serving on http://lamp-2.local:8080/porch (another machine is called lamp)`.
 - **No name to be had?** The server says why, with an address that works meanwhile, and
   goes on serving and trying: `no name lamp.local: another program on this machine keeps
-  UDP port 5353 for itself. Open http://192.168.1.5:8080/`.
+  UDP port 5353 for itself. Open http://192.168.1.5:8080/porch`.
 - **The computer keeps its own name.** This one is the server's, and goes with it.
 - **Some networks keep their devices apart,** as those for guests often do, and a firewall
   may ask or refuse. The name is told there too, and nobody gets through. Windows asks when
@@ -150,8 +159,8 @@ router is set up. Programs that list the web servers around show "lamp" too.
 
 It is http, without a password: everybody on your network can read along and switch the
 lamp. The next section has it encrypted, and works with a name as well: the certificate is
-then for `lamp.local` too, but not for `lamp-2.local`, at which browsers warn; the
-server's line says so then.
+then for `lamp.local` too, and for `lamp-2.local` to `lamp-9.local`, should others be
+called lamp.
 
 ## Let the phones in the house use it, over https
 
@@ -188,7 +197,7 @@ int main(int argc, char** argv) try {
 ```text
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
-serving on https://127.0.0.1:8080/ and for other machines
+serving on https://127.0.0.1:8080/porch and for other machines
 $ curl http://10.0.0.7:8080/porch
 This server speaks https: write https:// before the address.
 $ curl https://10.0.0.7:8080/porch 2>&1 | head -1
@@ -201,7 +210,7 @@ $ fg
 ^C
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
-serving on https://127.0.0.1:8080/ and for other machines
+serving on https://127.0.0.1:8080/porch and for other machines
 $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off
 $ ls -l porch.key | cut -c1-10
@@ -287,7 +296,7 @@ task<void> run_kettle(auto& net, kettle& it) {
 <!-- output: examples/kettle.out -->
 ```text
 $ ./kettle &
-serving on http://127.0.0.1:8080/
+serving on http://127.0.0.1:8080/kettle
 $ curl localhost:8080/kettle
 {"celsius":20,"wanted":20}
 $ curl -X PUT --json '{"wanted": 23}' localhost:8080/kettle
@@ -334,7 +343,8 @@ the handler sees it, on every route. A client that keeps back the last byte of a
 Before it serves, `web::serve` throws, with a text for people as you saw above:
 
 - `vtr::state_conflict`: the port is taken (`web::serve_error::port_taken`), or this
-  system does not allow it (`port_refused`), which is so for 80 on most Linux systems. Or
+  system does not allow it (`port_refused`), which is so for 80 on most Linux systems. A
+  line on the console, or to `web::tells`, has said before which port it is. Or
   the file that should hold the key holds something else
   (`web::https_error::key_foreign`).
 - `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense.

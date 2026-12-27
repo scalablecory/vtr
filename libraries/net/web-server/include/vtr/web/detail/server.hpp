@@ -137,7 +137,8 @@ struct not_secured {
 struct not_named;
 struct without_name {
   template <class Network>
-  without_name(Network&, const not_named&, std::string_view, std::uint16_t) noexcept {}
+  without_name(Network&, const not_named&, const place_served&) noexcept {}
+  static constexpr std::string_view whole() noexcept { return {}; }
 };
 struct not_named {
   template <class Network>
@@ -152,16 +153,19 @@ class server {
   static constexpr bool has_name = !std::same_as<Name, without_name>;
 
 public:
-  // Listens. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
-  // port_refused); what the network's listen throws; what net::machine_name's constructor does.
+  // Listens. `page` is what stands behind the address in the lines, and lives as long as the
+  // program. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
+  // port_refused), after a line that names the port; what the network's listen throws; what
+  // net::machine_name's constructor does.
   template <class Security, class Named>
   server(Network& net, Router& router, Told told, const Security& secured, const Named& named,
-         std::uint16_t port, bool everybody, const web::limits& most, const web::times& waits,
-         alloc::arena_memory* arenas)
+         std::uint16_t port, std::string_view page, bool everybody, const web::limits& most,
+         const web::times& waits, alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
         all_(most, waits, arenas),
         listener_(listen(net, port, everybody || !has_loopback<Network>())),
-        port_(listener_->local_endpoint().port()), name_(net, named, Secured::scheme, port_) {
+        at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
+        name_(net, named, at_) {
     all_.for_everybody = everybody || !has_loopback<Network>();
   }
   server(const server&) = delete;
@@ -173,17 +177,14 @@ public:
   // connection. Throws: out_of_space when there is not even memory to begin; what the key and
   // its certificate can throw (vtr/web/https.hpp).
   vtr::task<void> run(io::cancel_token stop) {
-    // The port is taken already: who comes now waits for a moment.
+    // The port is taken already: who comes now waits for a moment. The certificate is for the name
+    // under .local too, and nothing else here is: another machine may have that name, whose pages
+    // may change nothing here.
     if constexpr (in_secret)
-      co_await secured_.begin(*net_, all_.names,
+      co_await secured_.begin(*net_, {.called = all_.names, .local = name_.whole()},
                               [this](std::string_view text) noexcept { tell(text); });
-    // The last one is the name under .local. Its certificate is all that it is for: another
-    // machine may have that name, whose pages may change nothing here.
-    if constexpr (in_secret && has_name)
-      all_.names = all_.names.first(all_.names.size() - 1);
     if constexpr (has_loopback<Network>())
-      tell(serving_line(Secured::scheme, {loopback, port_}, all_.for_everybody, own_address())
-               .view());
+      tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
     co_await exec::with_scope(
         stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
     if (all_.untold != 0) // there was no memory for the task that tells it
@@ -191,11 +192,17 @@ public:
   }
 
 private:
-  static listener_type listen(Network& net, std::uint16_t port, bool everybody) {
+  // For the constructor, when `net_` and `told_` are there.
+  listener_type listen(Network& net, std::uint16_t port, bool everybody) {
     try {
       return listener_type(net.listen({everybody ? io::ipv6_address::any() : loopback, port}));
     } catch (const failure& below) {
-      raise_no_listener(below, port);
+      // Which port it is cannot stand in the exception, whose text is a fixed one.
+      if (const auto why = why_no_listener(below, port)) {
+        tell(no_port_line(*why, port).view());
+        raise<state_conflict>(*why);
+      }
+      throw;
     }
   }
 
@@ -293,7 +300,7 @@ private:
     while (!until.requested()) {
       const std::optional<io::ipv6_address> now = net_->own_address();
       if (now && now != last) {
-        tell(serving_line(Secured::scheme, {*now, port_}, false).view());
+        tell(serving_line(at_, *now, false).view());
         last = now;
       }
       (void)co_await net_->loop().sleep_for(time::seconds(1), until);
@@ -483,7 +490,7 @@ private:
   exec::open_scope* scope_ = nullptr;     // of `run`, while there are connections
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in
-  std::uint16_t port_;                    // its own
+  place_served at_;                       // for its lines, with its own port
   [[no_unique_address]] Name name_;
 };
 
