@@ -1210,6 +1210,19 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   - `agents/vtr-worker.md`: after a merge of main that touches none of the branch's
     components, `ci.sh deps` and the changed components' tests, not the gate again; and what
     to do when `readme_image.py --check` fails for main's own drift (K2).
+- **What hello-web could throw away on Hyper-V** (2026-12-27, decision 0269). `hyperv` has
+  its own `kept_adapter`, which starts the next adapter when the host took one, and
+  `guest`, which joins and leaves the bus. `platforms/web-host/hyperv/` has 500 lines for
+  the same: `hyperv_adapter.hpp` 274, `hyperv_boot.hpp` 127, `hyperv_time.hpp` 55,
+  `hyperv_pages.hpp` 44. Not all of them go: the lines on the console, the counters and
+  the reset of decision 0207 are yours alone. In `hello_web_hyperv` the functions of
+  `adapter` have 27,914 bytes on x86-64; those of `kept_adapter` have 10,461 in
+  `clipboard_uefi`, where they do less. Nobody has tried the change.
+- **A few KB of `hello_web_hyperv` for one word, not tried:** `adapter::attempt` takes its
+  `channel_offer` by value. In `hyperv`'s `shutdown_requested` the same shape cost 25,088
+  bytes: Clang 20 merged the two frames and copied the offer's 120 bytes of user data one
+  by one. By `const&` they were gone. `adapter::start` has 7,145 bytes with 448 loads of
+  one byte. The offer has to live in the caller while `attempt` runs.
 
 ## Known gaps
 

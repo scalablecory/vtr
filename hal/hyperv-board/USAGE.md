@@ -216,7 +216,7 @@ int main() {
 - **Coroutine frames of the board's own:** 72 and 152 bytes, for as long as the machine is
   on the bus. The largest of the clipboard is its own: `share_clipboard` has the text in
   it, 33 KB.
-- **The image** of the clipboard has 785 KB.
+- **The image** of the clipboard has 760 KB.
 
 ## When it goes wrong
 
