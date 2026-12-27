@@ -113,7 +113,7 @@ What each test covers, the evidence behind the README's Verification.
   written without it, `web::created`'s Location after the 201 head and its refusals, a
   body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
   client sent it all, an events route's stream as DATA beside a plain route (7 cases).
-- `web_error_test` (38 cases): error handlers through `http`'s boundary.
+- `web_error_test` (39 cases): error handlers through `http`'s boundary.
   - Functions of the application's inlined into one of the platform's and into one of its
     own. That a compiler's own inlining is named so: `hello_inlined_linux` and
     `hello_inlined_qemu` (tests/hello-minimal).
@@ -122,8 +122,11 @@ What each test covers, the evidence behind the README's Verification.
     room, a trace cut at the record's size; the image line; an application's own handler,
     and a router without one.
   - Coroutines: a handler's own failure, one two awaits above the throw (its coroutines
-    after the calls, innermost first), and the layout's order: the calls, what awaits
-    them, what ran them.
+    after the calls, innermost first, each line's address the record's), and the layout's
+    order: the calls, what awaits them, what ran them. The running coroutine's place is
+    where it begins, without its text; with `VTR_ASYNC_FRAMES` a waiting one's is where
+    it waits, with that line's text, and a handler that is no coroutine is followed by the
+    server's coroutines.
   - Whose code: the application's starred in text and shaded in HTML, the platform's
     folded and counted, an awaited frame classed by its coroutine, no marks from symbols
     that cannot class; names in a fold escaped and cut.

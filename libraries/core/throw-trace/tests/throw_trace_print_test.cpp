@@ -441,3 +441,60 @@ TEST_CASE("throw-trace uncaught: a program that does not ask for it ends as it d
   CHECK_EQ(count(text, "with this exception"), 0u);
 #endif
 }
+
+#if VTR_ASYNC_FRAMES
+// The full tier (decision 0107 items 4 and 5): what ends the program in a coroutine names it and
+// the tasks that wait for it, each at the line of its await.
+namespace {
+[[gnu::noinline]] void runs_out() { vtr::panic("out of flour"); }
+void (*volatile runs_out_fn)() = runs_out;
+[[gnu::noinline]] void gives_up() noexcept { std::terminate(); }
+void (*volatile gives_up_fn)() = gives_up;
+vtr::task<void> knead(bool panic) {
+  if (panic)
+    runs_out_fn();
+  else
+    gives_up_fn();
+  co_return;
+}
+constexpr int knead_line = __LINE__ + 1;
+vtr::task<void> loaf(bool panic) { co_await knead(panic); }
+
+// The line of `text` that has `has`, from `from` on; empty when none has.
+std::string_view line_with(std::string_view text, std::string_view has, std::size_t from = 0) {
+  const std::size_t at = text.find(has, from);
+  if (at == std::string_view::npos)
+    return {};
+  const std::size_t start = text.rfind('\n', at) + 1;
+  return text.substr(start, text.find('\n', at) - start);
+}
+} // namespace
+
+TEST_CASE("throw-trace print: a panic in a coroutine prints the tasks that wait for it, each at "
+          "its await") {
+  const auto [aborted, text] = ended([] { (void)vtr::start_detached(loaf(true)); });
+  CHECK(aborted);
+  const std::size_t panic_at = text.find("vtr panic: out of flour");
+  const std::size_t tasks_at = text.find("\nin these tasks (the running one first):\n");
+  REQUIRE(panic_at != std::string::npos);
+  REQUIRE(tasks_at != std::string::npos);
+  CHECK(panic_at < tasks_at);
+  CHECK(line_with(text, "  task ", tasks_at).find("knead(") != std::string_view::npos);
+  const std::string_view waits = line_with(text, "loaf(", tasks_at);
+  CHECK(waits.starts_with("  task "));
+  CHECK(waits.ends_with(at_line(knead_line)));
+  CHECK_EQ(count(text, "  task "), 2u); // vtr's own starter is left out
+}
+
+TEST_CASE("throw-trace uncaught: an end without an exception in a coroutine prints the tasks") {
+  const auto [aborted, text] = ended([] {
+    trace::print_uncaught();
+    (void)vtr::start_detached(loaf(false));
+  });
+  CHECK(aborted);
+  const std::size_t tasks_at = text.find("terminate, in these tasks (the running one first):\n");
+  REQUIRE(tasks_at != std::string::npos);
+  CHECK(line_with(text, "loaf(", tasks_at).ends_with(at_line(knead_line)));
+  CHECK_EQ(count(text, "with this exception"), 0u);
+}
+#endif

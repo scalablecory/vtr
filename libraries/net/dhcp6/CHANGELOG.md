@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `dhcp6_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
+  by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: the Release went out once, with the address still on the interface. The address now
   leaves first, and the Release is sent up to four times, until the Reply (RFC 8415 18.2.7);
   so is the Release of an address that the host did not take. A stop with a server that is

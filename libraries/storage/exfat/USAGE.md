@@ -583,21 +583,21 @@ GCC 14 in this repository's debug build:
 ```text
                          bytes of     requests
                          frames   reads writes flushes
-nothing                     240       0      0       0
-format a card of 8 MiB     4096      56     47       5
-mount                      4176      28      1       1
-unmount                    1440       0      1       1
-make a directory           5872       2      2       0
-open a new file in it      4944       2      0       0
-the first record, sync     4112       1      3       3
-one more, sync             3440       2      2       2
-write 64 KiB, sync         4112       1      3       3
-read 64 KiB                1472       1      0       0
-the next name in a list    2320       1      0       0
-rename the file            5200       2      2       2
-repair, nothing torn       6960      27      0       0
-repair, the file torn      7728      27      1       1
-remove the file            3312       2      1       1
+nothing                     400       0      0       0
+format a card of 8 MiB     4304      56     47       5
+mount                      4656      28      1       1
+unmount                    2416       0      1       1
+make a directory           7088       2      2       0
+open a new file in it      5872       2      0       0
+the first record, sync     4784       1      3       3
+one more, sync             4144       2      2       2
+write 64 KiB, sync         4784       1      3       3
+read 64 KiB                1840       1      0       0
+the next name in a list    2768       1      0       0
+rename the file            6032       2      2       2
+repair, nothing torn       7728      27      0       0
+repair, the file torn      8944      27      1       1
+remove the file            3856       2      1       1
 the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 ```
 

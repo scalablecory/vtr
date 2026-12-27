@@ -172,12 +172,16 @@ std::invalid_argument: stod
   #... main at throw_trace_awaited.cpp:45
 ...
   task price_of(...)
-  task bill()
-  task order_page()
+  task bill() at throw_trace_awaited.cpp:27
+  task order_page() at throw_trace_awaited.cpp:33
 ```
 
-These lines are there once the exception has left a coroutine. Caught in the one that
-threw it, it has none. Only vtr's own task types are followed, not another library's.
+Each task after the first gives the line where it waits. Clang can make two awaits of the
+same task in one function into one call, and then that task has no line: `bill()` here. A
+`vtr::panic` in a task, or a `std::terminate` with no exception, prints the same task
+lines. Only vtr's own task types are followed, not another library's. Without
+`VTR_ASYNC_FRAMES` (on Windows and the 32-bit boards) these lines are there only once the
+exception has left a coroutine, and a task's line is at most where its function starts.
 
 **Into your log.** `print(e, line)` hands each line to `line`, a function of yours that
 takes a `std::string_view`:

@@ -15,7 +15,8 @@ extern char __image_start[], __text_start[], __rodata_start[], __data_start[], _
 
 // The header (Linux Documentation/arch/arm64/booting.rst): a branch, text_offset 0x80000
 // (where the Pi firmware and QEMU put kernel8.img), the image size (bss included, so the
-// loader puts nothing there), flags 0xa (little-endian, 4 KiB pages, anywhere in RAM),
+// loader puts nothing there; the name table too, which kernel_names.py appends and counts
+// here after the link), flags 0xa (little-endian, 4 KiB pages, anywhere in RAM),
 // the magic "ARM\x64".
 //
 // The firmware enters with x0 the tree's address, the MMU and data cache off, at EL2 (the
@@ -147,6 +148,18 @@ std::uint64_t page_down(std::uint64_t a) noexcept { return a & ~std::uint64_t{40
 
 using board::low_reserve;
 
+// The image's size in memory: the header's image size, which covers the bss and, after it,
+// the name table that tools/image-builder/kernel_names.py appends to the file and counts
+// there (decision 0107 item 10); the linker's __image_size in an image without one. Read
+// before the MMU is on: an aligned word.
+std::uint64_t loaded_size() noexcept {
+  constexpr std::size_t image_size_at = 16; // the header's third field (above)
+  std::uint64_t size = 0;
+  __builtin_memcpy(&size, __image_start + image_size_at, sizeof size);
+  const auto linked = static_cast<std::uint64_t>(__image_end - __image_start);
+  return size > linked ? size : linked;
+}
+
 board::range image_range() noexcept {
   return {boot.image_start, boot.image_end - boot.image_start};
 }
@@ -222,7 +235,7 @@ extern "C" void vtr_kernel_main(std::uint64_t dtb, std::uint64_t entry_el) noexc
   boot.dtb = dtb;
   boot.entry_el = static_cast<unsigned>(entry_el);
   boot.image_start = reinterpret_cast<std::uint64_t>(__image_start);
-  boot.image_end = reinterpret_cast<std::uint64_t>(__image_end);
+  boot.image_end = boot.image_start + detail::loaded_size();
   // The tree's size is in its header; parse checks every block against it. Trees past
   // 2 MiB, or one not 8-byte aligned (the boot protocol's rule), are refused: nothing can
   // be printed yet (the console is in the tree), so the run ends with a failed status.

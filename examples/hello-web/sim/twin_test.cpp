@@ -62,7 +62,7 @@ using hello_twin::twin;
 namespace {
 
 // /fail's page as hello_web_qemu checks it (examples/hello-web/tests/hello_qemu_test.py,
-// PAGE_NAMED: change both), named and classed by the name table appended to the test
+// page_named: change both), named and classed by the name table appended to the test
 // binary (vtr_trace_names). The layout (fail_layout) shades the application's take() and
 // ship(), each with its place and source line, and fail's coroutine, which awaits them. Then
 // the text: first fail()'s own order_failed, thrown with std::throw_with_nested, whose trace
@@ -70,13 +70,20 @@ namespace {
 // the detached task that runs the connection (the platform's). Then the failure that it was
 // thrown while handling, the root cause: vtr::raise's frame first (the platform's), the
 // application's take() and ship() starred; after the machine frames, the coroutine it left
-// first, ship's, then one line for those the trace above holds too.
+// first, ship's, then one line for those the trace above holds too. With VTR_ASYNC_FRAMES
+// (coro's full tier) fail's coroutine waits at its await of ship, whose line it shows, in the
+// layout and after ship's in the text; without it, the place fail begins at.
 constexpr const char* fail_layout =
     R"(<div class="app"><b>take\(\.\.\.\)</b> at <b>hello\.cpp:\d+</b><code>)"
     R"(vtr::raise&lt;vtr::state_conflict&gt;\(vtr::errc::out_of_range\);</code></div>\n)"
     R"(<div class="app"><b>ship\(\.\.\.\)</b> at <b>hello\.cpp:\d+</b><code>)"
     R"(take\(db, 9\);</code></div>\n<p class="by">awaited by</p>\n)"
+#if VTR_ASYNC_FRAMES
+    R"(<div class="app"><b>fail\(\.\.\.\)</b>, waiting at <b>hello\.cpp:\d+</b>)"
+    R"(<code>co_await ship\(db\);</code></div>\n)";
+#else
     R"(<div class="app"><b>fail\(\.\.\.\)</b>, which begins at <b>hello\.cpp:\d+</b></div>\n)";
+#endif
 constexpr const char* fail_outer =
     R"(^  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n)"
     R"(  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body&lt;\.\.\.&gt;\(\.\.\.\) \(awaited\)\n)"
@@ -93,6 +100,10 @@ constexpr const char* fail_ship = R"(^  #2 \* 0x[0-9a-f]+ ship\(\.\.\.\) at hell
                                   R"(       take\(db, 9\);$)";
 constexpr const char* fail_awaited =
     R"(^  #\d+ \* 0x[0-9a-f]+ ship\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n)"
+#if VTR_ASYNC_FRAMES
+    R"(  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\), waiting at hello\.cpp:\d+ \(awaited\)\n)"
+    R"(       co_await ship\(db\);\n)"
+#endif
     R"(  \(from here the same [1-9]\d* coroutines as above\)$)";
 
 // Whether vtr::raise's frame on the page (fail_raise) gives the offset from its start that

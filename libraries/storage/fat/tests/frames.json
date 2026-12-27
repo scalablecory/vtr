@@ -40,6 +40,45 @@
    "vtr::fat::volume<>::sync": 640,
    "vtr::fat::volume<>::truncate": 2112,
    "vtr::fat::volume<>::write": 1664
+  },
+  "GNU-Debug-async": {
+   "vtr::fat::volume<>::create_entry": 512,
+   "vtr::fat::volume<>::free_slots": 384,
+   "vtr::fat::volume<>::free_tail": 896,
+   "vtr::fat::volume<>::locate": 256,
+   "vtr::fat::volume<>::mkdir": 960,
+   "vtr::fat::volume<>::mount": 640,
+   "vtr::fat::volume<>::next": 2496,
+   "vtr::fat::volume<>::open": 896,
+   "vtr::fat::volume<>::remove": 832,
+   "vtr::fat::volume<>::rename": 1536,
+   "vtr::fat::volume<>::search": 832,
+   "vtr::fat::volume<>::sector": 320,
+   "vtr::fat::volume<>::sync": 448,
+   "vtr::fat::volume<>::truncate": 512,
+   "vtr::fat::volume<>::write": 384
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::fat::checker<>::run": 1472,
+   "vtr::fat::checker<>::scan": 5440,
+   "vtr::fat::checker<>::settle": 1664,
+   "vtr::fat::checker<>::survey_dir": 768,
+   "vtr::fat::checker<>::walk": 6784,
+   "vtr::fat::volume<>::create_entry": 448,
+   "vtr::fat::volume<>::free_slots": 448,
+   "vtr::fat::volume<>::free_tail": 832,
+   "vtr::fat::volume<>::locate": 320,
+   "vtr::fat::volume<>::mkdir": 1024,
+   "vtr::fat::volume<>::mount": 576,
+   "vtr::fat::volume<>::next": 3136,
+   "vtr::fat::volume<>::open": 768,
+   "vtr::fat::volume<>::remove": 1344,
+   "vtr::fat::volume<>::rename": 1280,
+   "vtr::fat::volume<>::search": 768,
+   "vtr::fat::volume<>::sector": 512,
+   "vtr::fat::volume<>::sync": 768,
+   "vtr::fat::volume<>::truncate": 2624,
+   "vtr::fat::volume<>::write": 1984
   }
  }
 }

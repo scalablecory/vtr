@@ -19,6 +19,24 @@
    "vtr::mdns::responder<>::run": 1152,
    "vtr::mdns::responder<>::send_deferred": 448,
    "vtr::mdns::responder<>::send_pending": 320
+  },
+  "GNU-Debug-async": {
+   "vtr::mdns::responder<>::answer_multicast": 320,
+   "vtr::mdns::responder<>::emit_to": 576,
+   "vtr::mdns::responder<>::goodbye": 576,
+   "vtr::mdns::responder<>::handle": 2496,
+   "vtr::mdns::responder<>::run": 1088,
+   "vtr::mdns::responder<>::send_deferred": 384,
+   "vtr::mdns::responder<>::send_pending": 384
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::mdns::responder<>::answer_multicast": 320,
+   "vtr::mdns::responder<>::emit_to": 192,
+   "vtr::mdns::responder<>::goodbye": 576,
+   "vtr::mdns::responder<>::handle": 1216,
+   "vtr::mdns::responder<>::run": 1216,
+   "vtr::mdns::responder<>::send_deferred": 576,
+   "vtr::mdns::responder<>::send_pending": 320
   }
  }
 }

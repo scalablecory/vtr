@@ -23,6 +23,9 @@ asm(".globl vtr_crash_callers\n\t"
 #if __SIZEOF_POINTER__ == 8
 // The image's identity (runtime.cpp). A 32-bit image has none: it runs where it was linked.
 extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;
+// A frame's name, from the image's table (frame_names.cpp); null in an image without it.
+extern "C" [[gnu::weak]] std::size_t vtr_frame_name(std::uintptr_t pc, bool exact, char* out,
+                                                    std::size_t size) noexcept;
 #endif
 
 namespace {
@@ -42,6 +45,19 @@ constexpr bool exact_tables = false;
 // The caller of the image's first function, besides 0: what a Cortex-M's lr holds at reset
 // (all ones, whose lowest bit is no part of an address).
 constexpr std::uintptr_t start_of_all = sizeof(void*) == 4 ? 0xfffffffe : 0;
+
+// A frame's name (frame_names.cpp, in a 64-bit image that carries its table), after its
+// address; none in another. Mirrored in runtime.cpp: change both.
+constexpr std::size_t name_room = 160;
+bool name_of([[maybe_unused]] std::uintptr_t pc, [[maybe_unused]] bool exact,
+             char (&out)[name_room]) noexcept {
+  out[0] = '\0';
+#if __SIZEOF_POINTER__ == 8
+  return vtr_frame_name != nullptr && vtr_frame_name(pc, exact, out, name_room) != 0;
+#else
+  return false;
+#endif
+}
 
 struct walk {
   unsigned skip = 0; // frames that are not printed: print_trace's own
@@ -63,8 +79,10 @@ reason print_frame(vtr::unwind::context* frame, void* argument) noexcept {
     vtr::platform::print("  (the next lines can be wrong: that function may have been in its first "
                          "or last instructions)\n");
   w.interrupted = interrupted != 0;
-  vtr::platform::print("  #%u 0x%lx%s\n", w.frame++, static_cast<unsigned long>(pc),
-                       w.interrupted ? " (interrupted)" : "");
+  char name[name_room];
+  const bool named = name_of(pc, w.interrupted, name);
+  vtr::platform::print("  #%u 0x%lx%s%s%s\n", w.frame++, static_cast<unsigned long>(pc),
+                       w.interrupted ? " (interrupted)" : "", named ? " " : "", name);
   // Interrupted in a handler (hal/aarch64): its stack is not known.
   if (w.interrupted && _Unwind_GetCFA(frame) == 0) {
     vtr::platform::print("  (in an interrupt handler: its callers are not known)\n");
@@ -112,6 +130,11 @@ extern "C" [[noreturn]] void vtr_panic_handler(const char* message, const char* 
     vtr::platform::print("trace (the panic first):\n");
     walk w;
     (void)_Unwind_Backtrace(print_frame, &w);
+#if VTR_ASYNC_FRAMES
+    // The coroutines: throw-trace's, in an image with the capture (vtr/core/panic.hpp).
+    if (vtr_panic_async_trace != nullptr)
+      vtr_panic_async_trace();
+#endif
   }
   vtr::platform::finish(1);
 }

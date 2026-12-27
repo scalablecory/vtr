@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `mdns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
+  by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: another responder's goodbye for a record of ours is answered by announcing it
   again, twice, and so is any record of ours that it gives less than half of its time (RFC
   6762 6.6, a MUST). It was so for the host's addresses alone, not for a goodbye nor for a

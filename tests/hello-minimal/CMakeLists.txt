@@ -85,13 +85,13 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   set(minimal_no_display --forbid "vtr::text_grid::" --forbid "vtr_display_efi_main"
     --forbid "log_sink")
   # web::error_page (decision 0105): no wrap of the runtime's throw and none of the capture;
-  # vtr::raise's size is core_raise_footprint's. On UEFI no embedded name table (decision
-  # 0107 item 10): nothing names __trace_names, so the image has none (elf2efi.py adds one
-  # only for an image that does), and none of its reader. On Linux none of the appended
-  # table's reader (hosted_symbols, appended_names) and no table after the link.
-  set(minimal_no_trace --forbid "__wrap___cxa_" --forbid "__real___cxa_" --forbid "throw_trace"
-    --forbid "write_error_page" --forbid "__trace_names" --forbid "image_symbols"
-    --forbid "hosted_symbols" --forbid "appended_names")
+  # vtr::raise's size is core_raise_footprint's; of throw-trace only the name table's reader,
+  # which every UEFI image's panic uses (hello_minimal_footprint_trace_names), and on UEFI
+  # none of the page's symbols (image_symbols). On Linux none of the appended table's reader
+  # (hosted_symbols, appended_names) and no table after the link.
+  set(minimal_no_trace --forbid "__wrap___cxa_" --forbid "__real___cxa_"
+    --forbid "throw_trace::(?!name_table::)" --forbid "write_error_page"
+    --forbid "image_symbols" --forbid "hosted_symbols" --forbid "appended_names")
   # web::test_services: no discard, chargen or segmentation pool, and on Linux no part.
   set(minimal_no_test_services --forbid "serve_bulk" --forbid "bulk_session"
     --forbid "native_test_services" --forbid "tso_pool" --forbid "test_services_part")
@@ -110,4 +110,14 @@ if(VTR_BUILD_TESTS AND TARGET hello_minimal)
     set_tests_properties(hello_minimal_footprint_no_${part} PROPERTIES
       LABELS "footprint;build-target:hello_minimal" TIMEOUT 60)
   endforeach()
+  # The name table by default (decision 0107 item 10): the image's panic names its frames
+  # (uefi-common's frame_names.cpp), so the image refers to __trace_names and carries the
+  # table. Its absence where an image turns it off: x86_64-uefi's fault_demo_footprint_no_names.
+  if(VTR_FREESTANDING)
+    add_test(NAME hello_minimal_footprint_trace_names COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_minimal>
+      --require "^vtr_frame_name$" --require "^__trace_names$" --require "name_table::function_at")
+    set_tests_properties(hello_minimal_footprint_trace_names PROPERTIES
+      LABELS "footprint;build-target:hello_minimal" TIMEOUT 60)
+  endif()
 endif()

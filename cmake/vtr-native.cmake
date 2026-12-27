@@ -64,16 +64,23 @@ endfunction()
 # prints the failing instruction's address and no callers.
 set(VTR_CRASH_CALLERS -Wl,-u,vtr_crash_callers CACHE INTERNAL "")
 
+# Every 64-bit image names the frames of its panics and traces itself (decision 0107 item
+# 10): the option links platforms/uefi-common/src/frame_names.cpp, which refers to
+# `__trace_names`, so the image's build appends its name table (elf2efi.py, kernel_names.py).
+# NO_TRACE_NAMES: an image without them, whose frames are addresses for symbolize.py.
+set(VTR_TRACE_NAMES -Wl,-u,vtr_frame_name CACHE INTERNAL "")
+
 # vtr_uefi_image(NAME n SOURCES ... DEPS ... [APP_SOURCES ...] [FILES ...] [NOT_BUILT]
-#                [SHORT_CRASH_TRACE])
+#                [SHORT_CRASH_TRACE] [NO_TRACE_NAMES])
 # Produces <n>.elf, <n>.efi and <n>.img (FAT ESP with EFI/BOOT/BOOTX64.EFI, or
 # BOOTAA64.EFI on AArch64). FILES go into the root directory of <n>.img, for a program that
 # reads them through the firmware. NOT_BUILT: left out of the build (EXCLUDE_FROM_ALL) and of
 # the unwind check, for an image whose test is its link error. APP_SOURCES, the
 # application's own among the SOURCES: an image with a name table (decision 0107 item 10)
-# classes its functions by them, and its build fails when it cannot (trace_names.py).
+# classes its functions by them, and its build fails when it cannot (trace_names.py). Every
+# image has that table unless it says NO_TRACE_NAMES (VTR_TRACE_NAMES above).
 function(vtr_uefi_image)
-  cmake_parse_arguments(A "NOT_BUILT;SHORT_CRASH_TRACE" "NAME"
+  cmake_parse_arguments(A "NOT_BUILT;SHORT_CRASH_TRACE;NO_TRACE_NAMES" "NAME"
     "SOURCES;DEPS;APP_SOURCES;FILES" ${ARGN})
   set(files "")
   foreach(f IN LISTS A_FILES)
@@ -107,6 +114,9 @@ function(vtr_uefi_image)
     "-Wl,-z,dead-reloc-in-nonalloc=.debug_*=0xffffffffffffffff")
   if(NOT A_SHORT_CRASH_TRACE)
     target_link_options(${A_NAME} PRIVATE ${VTR_CRASH_CALLERS})
+  endif()
+  if(NOT A_NO_TRACE_NAMES)
+    target_link_options(${A_NAME} PRIVATE ${VTR_TRACE_NAMES})
   endif()
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
@@ -143,23 +153,30 @@ function(vtr_mcu_image)
   _vtr_unwind_check(${A_NAME})
 endfunction()
 
-# vtr_kernel_image(NAME n SOURCES ... DEPS ...)
+# vtr_kernel_image(NAME n SOURCES ... DEPS ... [NO_TRACE_NAMES])
 # Produces <n>.elf (a static PIE linked at 0 with the platform's VTR_KERNEL_LINKER_SCRIPT)
-# and <n>.img, the raw arm64 Image a firmware or QEMU's -kernel loads (decision 0050).
+# and <n>.img, the raw arm64 Image a firmware or QEMU's -kernel loads (decision 0050), with
+# the image's name table after its last page (kernel_names.py) unless NO_TRACE_NAMES.
 function(vtr_kernel_image)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "NO_TRACE_NAMES" "NAME" "SOURCES;DEPS" ${ARGN})
   _vtr_image_deps(deps ${A_DEPS})
   add_executable(${A_NAME} ${A_SOURCES})
-  set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf" LINK_DEPENDS ${VTR_KERNEL_LINKER_SCRIPT})
+  set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf" LINK_DEPENDS
+    "${VTR_KERNEL_LINKER_SCRIPT};${VTR_ROOT}/tools/image-builder/kernel_names.py;${VTR_ROOT}/tools/image-builder/trace_names.py")
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
   target_link_options(${A_NAME} PRIVATE
     -Wl,-T,${VTR_KERNEL_LINKER_SCRIPT} -Wl,--no-dynamic-linker
     -Wl,-z,notext -Wl,--gc-sections -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map
     -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1 ${VTR_CRASH_CALLERS})
+  if(NOT A_NO_TRACE_NAMES)
+    target_link_options(${A_NAME} PRIVATE ${VTR_TRACE_NAMES})
+  endif()
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND /usr/bin/llvm-objcopy-20 -O binary $<TARGET_FILE:${A_NAME}>
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
+    COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/kernel_names.py
+            $<TARGET_FILE:${A_NAME}> $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
     VERBATIM)
   _vtr_unwind_check(${A_NAME})
 endfunction()

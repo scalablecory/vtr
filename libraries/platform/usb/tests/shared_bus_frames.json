@@ -11,6 +11,16 @@
    "vtr::usb::enumerate_root<>": 448,
    "vtr::usb::hub_device<>::enumerate_port": 2624,
    "vtr::usb::shared_bus<>::hold<>": 768
+  },
+  "GNU-Debug-async": {
+   "vtr::usb::enumerate_root<>": 384,
+   "vtr::usb::hub_device<>::enumerate_port": 576,
+   "vtr::usb::shared_bus<>::hold<>": 704
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::usb::enumerate_root<>": 512,
+   "vtr::usb::hub_device<>::enumerate_port": 2944,
+   "vtr::usb::shared_bus<>::hold<>": 768
   }
  }
 }

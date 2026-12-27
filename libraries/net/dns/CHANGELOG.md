@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `dns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
+  by default on Linux, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fix: `resolver` builds for 32-bit boards again.
   Usage guide unchanged: nothing of it reads differently.
 - The example `dns_banner` reads its numbers whole, and its status is 1 when no greeting

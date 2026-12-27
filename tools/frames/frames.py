@@ -26,8 +26,9 @@ usage:
       (exit 1) when a coroutine matching the pattern is over its budget, has no budget,
       or a budgeted coroutine is not in the binary (renamed or gone); one line each.
       With "exclude": REGEX, a frame is measured without the elided frames of the
-      coroutines whose short name REGEX matches, at any depth (a test's handlers, which Clang places in
-      the budgeted frames when they are awaited at once): what the budgeted code holds.
+      coroutines whose short name REGEX matches, at any depth (a test's handlers, which
+      Clang places in the budgeted frames when they are awaited at once): what the
+      budgeted code holds.
   frames.py check SPEC BINARY KEY --propose
       prints, in place of the verdict, a JSON object of budgets for KEY (which the spec
       need not have yet): each matching
@@ -42,6 +43,10 @@ usage:
       FILE, a changed copy, in place of the tree's header of that name (HEADER, the end of its
       path, when there are several). It is linked in build/frames/; the tree and the preset's
       build stay as they are (try_copy.py).
+
+`budget` and `check` read the budgets of KEY-async in place of KEY's for a binary built with
+VTR_ASYNC_FRAMES (coro's full tier, decision 0107 item 4; cmake/vtr.cmake), whose frame header
+`vtr::async_frame` has a `site`: its frames are larger, so it keeps budgets of its own.
 
 Needs llvm-dwarfdump-20 and llvm-cxxfilt-20 (c++filt cannot demangle Clang's constrained
 templates): exit 77 (a skip) when they are missing; exit 2 for a usage error, a spec with
@@ -120,8 +125,8 @@ def short_name(demangled):
 
 def excluded_bytes(frame, by_name, demangled, exclude, depth=0):
     """The bytes of `frame` that hold elided frames of coroutines whose short name
-    `exclude` matches, at any depth: such a member counts to the next member (or the frame's end), and any
-    other elided frame counts its own excluded bytes."""
+    `exclude` matches, at any depth: such a member counts to the next member (or the
+    frame's end), and any other elided frame counts its own excluded bytes."""
     ms = sorted((m for m in frame['members'] if m['offset'] is not None),
                 key=lambda m: m['offset'])
     total = 0
@@ -373,6 +378,15 @@ def cmd_list(args):
     return 0
 
 
+def async_key(structs, key):
+    """KEY, or KEY-async when the binary's frame header (`async_frame`, a structure of that
+    name with members) has a `site`: one built with VTR_ASYNC_FRAMES."""
+    for s in structs:
+        if s['name'] == 'async_frame' and any(m['name'] == 'site' for m in s['members']):
+            return key + '-async'
+    return key
+
+
 def cmd_budget(args):
     if len(args) != 3:
         print(__doc__, file=sys.stderr)
@@ -381,7 +395,9 @@ def cmd_budget(args):
     with open(path) as fh:
         spec = json.load(fh)
     pattern, exclude = spec['pattern'], spec.get('exclude')
-    found = frames(read_binary(binary), demangle, pattern, exclude)
+    structs = read_binary(binary)
+    key = async_key(structs, key)
+    found = frames(structs, demangle, pattern, exclude)
     if not found:
         print(f'frames: no coroutine frames match {pattern}', file=sys.stderr)
         return 2
@@ -429,11 +445,12 @@ def main(argv):
         return 2
     with open(argv[1]) as fh:
         spec = json.load(fh)
-    key = argv[3]
+    structs = read_binary(argv[2])
+    key = async_key(structs, argv[3])
     if key not in spec['budgets'] and not proposing:
         print(f'frames: {argv[1]} has no budgets for {key}', file=sys.stderr)
         return 2
-    found = frames(read_binary(argv[2]), demangle, spec['pattern'], spec.get('exclude'))
+    found = frames(structs, demangle, spec['pattern'], spec.get('exclude'))
     if not found:
         print(f'frames: no coroutine frames match {spec["pattern"]}', file=sys.stderr)
         return 2

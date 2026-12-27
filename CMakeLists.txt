@@ -307,8 +307,8 @@ if(VTR_FREESTANDING)
     target_link_libraries(coro_exceptions PRIVATE vtr::throw-trace-capture)
     target_compile_definitions(coro_exceptions PRIVATE
       VTR_CORO_EXCEPTIONS_IMAGE_LINE=${coro_ex_image_line})
-    # Each awaited frame by its coroutine (the parameters DWARF gives a destroy function
-    # differ by target).
+    # Each awaited frame by its coroutine, from its destroy function or, with
+    # VTR_ASYNC_FRAMES, its await's site (the parameters DWARF gives differ by target).
     set(coro_chain_names
       "#0 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain\\("
       "#8 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain\\("
@@ -330,11 +330,15 @@ if(VTR_FREESTANDING)
       target_link_libraries(coro_exceptions_${name} PRIVATE vtr::throw-trace-capture)
       target_compile_definitions(coro_exceptions_${name} PRIVATE
         VTR_CORO_EXCEPTIONS_FATAL=${number} VTR_CORO_EXCEPTIONS_IMAGE_LINE=${coro_ex_image_line})
-      # On the VM images the panic prints the image line and its frames, which the
-      # offline symbolizer names from the ELF (decision 0107 item 10).
+      # On the VM images the panic prints the image line and its frames, each with the name
+      # the image's table gives it, read here with no tool, and which the offline symbolizer
+      # names again from the ELF with files and lines (decision 0107 item 10).
       set(panic_names "")
       if(NOT VTR_MCU_IMAGES AND name STREQUAL "detached")
-        set(panic_names SYMBOLIZED "#0 0x[0-9a-f]+ +vtr_panic_handler at "
+        set(panic_names
+          "#0 0x[0-9a-f]+ vtr_panic_handler\\+0x[0-9a-f]+"
+          "#[0-9]+ 0x[0-9a-f]+ \\(anonymous namespace\\)::spawns_failing\\(\\.\\.\\.\\)\\+0x[0-9a-f]+"
+          SYMBOLIZED "#0 0x[0-9a-f]+ vtr_panic_handler\\+0x[0-9a-f]+ +vtr_panic_handler at "
           "0x[0-9a-f]+ +.*spawns_failing\\(vtr::exec::executor&\\).* at tests/freestanding/coro_exceptions.cpp:"
           "fatal_case\\(int\\)")
       endif()
@@ -347,7 +351,8 @@ if(VTR_FREESTANDING)
 
     # throw_trace::print on a board's console (decision 0257), and what print_uncaught adds to
     # the panic of a detached task and of a noexcept function. A UEFI image names its frames,
-    # with files and lines; the others print addresses.
+    # with files and lines, a kernel image names them alone (its table holds no lines), and the
+    # others print addresses.
     foreach(fatal detached terminate)
       set(number 1)
       set(panic "exception escaped the detached task night_shift")
@@ -363,12 +368,26 @@ if(VTR_FREESTANDING)
         set(at_shelf "#[0-9] shop::read_shelf\\(\\) at throw_print.cpp:30")
         set(at_count "#[0-9] shop::count\\(...\\) at throw_print.cpp:38")
         set(waits "  task shop::night_shift\\(\\)")
+      elseif(VTR_PLATFORM STREQUAL "aarch64-kernel")
+        set(at_shelf "#[0-9] shop::read_shelf\\(\\)\\r?\\n")
+        set(at_count "\\nint\\r?\\n  #0 shop::count\\(...\\)\\r?\\n")
+        set(waits "  task shop::night_shift\\(\\)")
       else()
         set(at_shelf "#0 0x[0-9a-f]+")
         set(at_count "\\nint\\r?\\n(image: [^\\n]*\\n)?  #0 0x[0-9a-f]+")
         set(waits "#[0-9]+ 0x[0-9a-f]+ \\(awaited\\)")
       endif()
-      set(ends "terminate, with this exception:" "vtr panic: ${panic}")
+      # An exception caught in the task it is thrown in: with the full tier its trace names
+      # the tasks that wait, the awaiting one with the line it waits at where the table has
+      # lines (VTR_ASYNC_FRAMES, decision 0107 item 4).
+      set(here "caught where thrown")
+      if(VTR_ASYNC_FRAMES AND VTR_PLATFORM MATCHES "-uefi$")
+        set(here "  #0 shop::count\\(...\\) at throw_print.cpp:38\\r?\\n  #1 shop::weigh\\(\\)"
+          "  task shop::weigh\\(\\)\\r?\\n  task shop::morning\\(\\) at throw_print.cpp:56\\r?\\ncaught where thrown")
+      elseif(VTR_ASYNC_FRAMES AND VTR_PLATFORM STREQUAL "aarch64-kernel")
+        set(here "  task shop::weigh\\(\\)\\r?\\n  task shop::morning\\(\\)\\r?\\ncaught where thrown")
+      endif()
+      set(ends ${here} "terminate, with this exception:" "vtr panic: ${panic}")
       if(fatal STREQUAL "detached")
         list(APPEND ends "${waits}")
       else()

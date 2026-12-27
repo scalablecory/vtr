@@ -3043,9 +3043,11 @@ line), each part's absence still proven by a footprint gate.
       `coro_exceptions_detached_qemu` through it. Gates: `hello_web_trace_names_size`
       (64 KiB; 48,571 bytes on kvm-x86_64), `hello_web_footprint_trace_names`,
       `hello_minimal_footprint_no_trace` (no `__trace_names`, no `image_symbols`).
-    - [ ] Only UEFI images get a table: an aarch64-kernel image that names
-      `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
-      step), and the microcontroller images print no image line or panic trace.
+    - [x] Every 64-bit VM image gets a table: `vtr_kernel_image` appends it to the `.img`
+      after the bss (`tools/image-builder/kernel_names.py`, its header's image size
+      counting it, `kernel_validate_*_qemu` checking that the memory provider starts past
+      it), as `vtr_uefi_image` does to the `.efi`. The microcontroller images print no
+      image line or panic trace (T9: they rely on the build id and the symbolizer).
     - [x] The root README's size block (`tools/readme_image.py`) counts the table in
       the file's size but does not name it: the sentence lists code, read-only data and
       data only, so about 50 KB of the 1,175,552 bytes goes unexplained. Done
@@ -3424,6 +3426,91 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         `vtr_cpu_index()`. Done also requires: `hello_web_qemu`'s page shows the
         full chain on kvm-x86_64 and qemu-aarch64, and a trace for an exception
         caught where it was thrown, printed by a QEMU test.
+        - [x] The option (`cmake/vtr.cmake`): on by default for the 64-bit no-OS presets
+              (kvm-x86_64, kvm-x86_64-1core, qemu-aarch64, qemu-aarch64-kernel and the
+              boards on them); off by default for every hosted build, so a library
+              configured alone pays nothing per await, and turned on by the Linux
+              development presets (linux-gcc, linux-clang, linux-asan, linux-tsan,
+              linux-fuzz, linux-coverage, linux-fma, linux-aarch64: `CMakePresets.json`'s
+              hidden `async-frames`), under which the twins build; off on windows-clang,
+              wasm, qemu-cortex-m and qemu-riscv32. Claude's
+              reading: a microcontroller build opts in with `-DVTR_ASYNC_FRAMES=ON` for
+              the whole build, not per image, since every library's coroutines are
+              compiled with it (`cmake/README.md`). The current frame is
+              `vtr_async_current`, a `thread_local` hosted and one per core in an image
+              (`[0]` on single-core ones); enter and leave in `await_transform`
+              (`async_entering`), the initial and final suspends and the task's awaiter, a
+              task passed through with `coro_await_elidable_argument`; the site from the
+              noinline `vtr_async_await`; the capture at `__cxa_throw`, the panic handler
+              (hosted through core's weak `vtr_panic_async_trace`, images through
+              uefi-common's) and the terminate handler walk from the current frame. Cases:
+              `throw_trace_awaited_test` (12; caught where thrown, an inline resume, an
+              elided chain), `throw_trace_print_test` (a panic's message),
+              `web_error_test` (39) and `hello_web_twin` on linux-gcc and linux-clang;
+              `throw_print_detached_qemu` (caught where thrown, names the waiting tasks)
+              on kvm-x86_64, qemu-aarch64 and qemu-aarch64-kernel; `hello_web_qemu`
+              (`--async-frames`: fail waiting at `co_await ship(db);`) on kvm-x86_64 and
+              qemu-aarch64.
+        - [x] Off: coro's library and hello_minimal, hello_web, web_app_uefi,
+              web_app_hyperv and hello_web_hyperv (kvm-x86_64) and the first three
+              (qemu-aarch64) built with `-DVTR_ASYNC_FRAMES=OFF` have the reference's
+              (dbba2eb0c, before the option) `.text` and `.rodata` byte for byte and the
+              same symbols and sizes; `.data` differs only in eight `source_location`
+              line numbers of the headers the option's `#if`s moved. `coro_off_test` (29
+              cases), `coro_off_frames` and `coro_off_none` keep coro without the option
+              running in linux-gcc's and linux-clang's lists. The header is 16 bytes off
+              and 32 on (64-bit).
+        - [ ] A standing footprint gate of byte identity: the check above is one run of
+              two configured trees. A gate in ctest needs a second configure of the
+              preset; `coro_off_none` holds the absence of the code, not the identity.
+        - [ ] Measured regression, M6 performance work (phase 13's perf milestone): every
+              task await costs 29 instructions more with the option on, the default on
+              Linux and on the kvm-x86_64, kvm-x86_64-1core, qemu-aarch64 and
+              qemu-aarch64-kernel images. Instructions per operation (`insn.py`,
+              linux-clang, off against on):
+
+              | benchmark | off | on |
+              |---|---|---|
+              | coro create+await+destroy child (default pool) | 48.1 | 77.1 |
+              | coro chain of 8 awaits, the leaf returns | 1861.2 | 1963.2 |
+              | coro chain of 8, the leaf throws | 177249.7 | 177272.7 |
+              | http client sequential | 3443.2 | 3742.2 |
+              | http client pipelined, one coroutine | 4959.2 | 5515.2 |
+              | http client pipelined, eight coroutines | 4539.0 | 5058.4 |
+
+              Wall time, ns/op (`tools/bench/collect.py --ab`, 5 runs, fastest median;
+              Intel Core i7-4810MQ, 8 hardware threads, not pinned, clang 20 optimized;
+              under the lock, 1-minute load 0.95 to 0.99):
+
+              | benchmark | off | on | on/off |
+              |---|---|---|---|
+              | coro chain of 8 awaits, the leaf returns | 162.9 | 173.6 | 1.066 |
+              | coro chain of 8, the leaf throws | 17321.9 | 17171.2 | 0.991 |
+              | coro create+await+destroy child (default pool) | 5.3 | 10.0 | 1.876 |
+              | coro create+await+destroy child (single-instance pool) | 5.3 | 9.9 | 1.859 |
+              | http client sequential | 353.6 | 413.1 | 1.168 |
+              | http client pipelined, one coroutine | 560.2 | 621.1 | 1.109 |
+              | http client pipelined, eight coroutines | 510.1 | 573.6 | 1.124 |
+
+              Claude's reading: the +4.7 ns an await costs, more than 29 instructions
+              take, comes from the dependent store and load through the TLS slot (each
+              enter reads what the leave before it wrote). Tried: a start and a task's
+              resume set the current frame without testing it (`async_enter_left`): 81.1
+              to 77.1 instructions, kept; folding leave and enter into one hand-over at
+              the await and at the task's end: 82.1, reverted; a global in place of the
+              `thread_local`: about one instruction an access, refused, since one build
+              holds threaded programs; the site from the awaiter's own return address
+              without `vtr_async_await`: not possible in portable code
+              (`__builtin_return_address(0)` there is the resume's caller, labels as
+              values stop inlining, inline assembly is barred).
+        - [ ] The microcontroller presets' flash and RAM with the option on, measured
+              both ways: not run (they are off by default; no build here opts in).
+        - [ ] With the option on, the coroutine boundary's attach (throw-trace's
+              `src/awaited.cpp`, coro's `vtr_coro_keep_exception`) repeats what the throw's
+              own walk from the current frame already recorded: its mutants survive every
+              option-on test and are killed only without the option (qemu-riscv32,
+              windows-clang entries in `libraries/core/throw-trace/tests/mutations.json`).
+              Either drop the attach under the option, or name what it still adds there.
   - [x] T6. Causes (0107 item 8): `std::nested_exception` in `cxxabi` for images
         (`src/nested.cpp`), so `std::throw_with_nested` works there; throw-trace's
         `cause_of` walks the nest and `made_around` names a nest by the class it was
@@ -3435,7 +3522,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         (linux-gcc, linux-clang) and `throw_causes_qemu` (two wraps, three traces
         printed, on the five no-OS presets); hello-web's `/fail` wraps its failure,
         its page checked in `hello_web_qemu` and the twin.
-  - [ ] T9. Names in images (0107 item 10): a build id in every image; an offline
+  - [x] T9. Names in images (0107 item 10): a build id in every image; an offline
         symbolizer in `tools/` (function and line from the image's ELF, from a
         page, a serial log or a panic); an embedded front-coded function table for
         an image that opts in (`TRACE_NAMES`), with a footprint gate on its size
@@ -3452,10 +3539,18 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               `coro_exceptions_detached_qemu`'s panic), the table and its reader,
               embedded in an image whose error page names `__trace_names`
               (hello_web), its size gated: 12g's (c).
-        - [ ] By default in every VM image (today only an image whose application
-              passes `web::error_page` has one), so a panic names its frames with no
-              tool (it prints addresses and the image line); the aarch64-kernel
-              image's `.img` has no append step for it.
+        - [x] By default in every VM image: `vtr_uefi_image` and `vtr_kernel_image`
+              link `vtr_frame_name` (`platforms/uefi-common/src/frame_names.cpp`),
+              which names `__trace_names`, unless the image says `NO_TRACE_NAMES`
+              (`fault_demo`, gated by `fault_demo_footprint_no_names`); a panic and
+              `print_trace()` print `name+0xOFF` beside each address, read with no tool
+              (`coro_exceptions_detached_qemu` on kvm-x86_64, qemu-aarch64 and
+              qemu-aarch64-kernel; `guides_panic_qemu`). Each VM platform's README
+              gives its images' table bytes (hello_minimal 22,036 on kvm-x86_64,
+              22,283 on qemu-aarch64; web_app_kernel 26,601; hello_web 79,728).
+              hello_minimal keeps it (`hello_minimal_footprint_trace_names`): +1,824
+              bytes of `.text` on kvm-x86_64, +3,112 on qemu-aarch64. Opt-out is per
+              image (`NO_TRACE_NAMES`).
 - From the netstack guide (12l usage9, 2026-12-25):
   - [x] `tcp_connect` to an address with no next hop (beyond the subnet, on a stack with
         no gateway and no route for it) throws `connection_failure`

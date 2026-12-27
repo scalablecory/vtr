@@ -34,6 +34,20 @@
 // child's body stores what escapes it into its group's slot through `vtr_coro_store_exception`, the
 // same function under a name the capture does not wrap: such a throw has no chain at the child, and
 // gets one where the group's owner rethrows it (decision 0107 item 1).
+//
+// The full tier (`VTR_ASYNC_FRAMES`, a build-wide option: cmake/vtr.cmake; decision 0107 items 4
+// and 5). Each core knows the frame that runs on it (`detail::current_frame()`): a frame becomes
+// current when it is resumed, keeping the one that was current in its `outer`, and gives the core
+// back to that one when it suspends, so a frame that another resumes inline (an event's `set`) runs
+// as the current one and the other is current again after. The promise's `await_transform` wraps
+// every awaiter but a task's (`async_entering`), and the task's own awaiter, the initial suspend
+// (`async_start`) and the final one (`async_stop`, or a final awaiter that leaves) do the same. A
+// task's awaiter also keeps, in the awaited frame's `site`, the return address of a call in the
+// awaiting coroutine's code (`vtr_async_await`, out of line), so the walk names where each frame
+// waits: the line of its `co_await`. A promise without a header neither enters nor leaves, and a
+// frame it awaits records no site. So a throw, a panic and `std::terminate` walk from the current
+// frame (throw-trace). Off, none of it is compiled: the header is two words and no promise has an
+// `await_transform`.
 #pragma once
 
 #include <coroutine>
@@ -42,8 +56,38 @@
 #include <cstring>
 #include <exception>
 #include <type_traits>
+#include <utility>
+#if VTR_ASYNC_FRAMES && !__STDC_HOSTED__
+#include <vtr/allocators/allocator.hpp> // VTR_ALLOC_MAX_CPUS
+#endif
+
+// Marks a coroutine return type whose immediately awaited calls may have their frames
+// elided into the awaiting coroutine's (Clang's `coro_await_elidable`), and a parameter
+// through which an awaited call passes such a call on (`coro_await_elidable_argument`).
+// Empty where the compiler lacks them.
+#if defined(__has_cpp_attribute) && __has_cpp_attribute(clang::coro_await_elidable) &&             \
+    __has_cpp_attribute(clang::coro_await_elidable_argument)
+#define VTR_CORO_AWAIT_ELIDABLE [[clang::coro_await_elidable]]
+#define VTR_CORO_AWAIT_ELIDABLE_ARGUMENT [[clang::coro_await_elidable_argument]]
+#else
+#define VTR_CORO_AWAIT_ELIDABLE
+#define VTR_CORO_AWAIT_ELIDABLE_ARGUMENT
+#endif
 
 namespace vtr {
+
+#if VTR_ASYNC_FRAMES
+struct async_frame;
+namespace detail {
+template <class Awaiter>
+struct async_entering;
+template <class A>
+decltype(auto) awaiter_of(A&& awaited);
+// Whether `A` keeps the frames itself, as a task's await does (task.hpp): passed through.
+template <class A>
+concept enters_async_frames = requires { std::remove_cvref_t<A>::enters_async_frames; };
+} // namespace detail
+#endif
 
 // The header at the start of every vtr promise (the header comment).
 struct async_frame {
@@ -52,7 +96,144 @@ struct async_frame {
   std::coroutine_handle<> continuation = std::noop_coroutine();
   // The exception that ended the body, until the awaiter takes it (null otherwise).
   std::exception_ptr failure;
+#if VTR_ASYNC_FRAMES
+  // The frame current when this one was last resumed, current again when it suspends; null for
+  // none. Written by async_enter, read by async_leave, both on the core it runs on.
+  async_frame* outer = nullptr;
+  // Where the coroutine awaiting this one waits: a return address in its code, recorded by a
+  // task's awaiter (vtr_async_await); 0 when no awaiter with a header recorded one.
+  std::uintptr_t site = 0;
+
+  // A task (and anything that keeps the frames itself) is awaited as it is, so Clang still
+  // places an awaited call's frame in this one's.
+  template <detail::enters_async_frames A>
+  A&& await_transform(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT A&& awaited) noexcept {
+    return std::forward<A>(awaited);
+  }
+  // Any other awaiter, wrapped so this frame leaves at its suspension and enters at its end.
+  template <class A>
+    requires(!detail::enters_async_frames<A>)
+  auto await_transform(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT A&& awaited) noexcept(
+      noexcept(detail::awaiter_of(std::forward<A>(awaited))))
+      -> detail::async_entering<decltype(detail::awaiter_of(std::forward<A>(awaited)))> {
+    return {*this, detail::awaiter_of(std::forward<A>(awaited))};
+  }
+#endif
 };
+
+#if VTR_ASYNC_FRAMES
+} // namespace vtr
+
+// The frame running on each core (the header comment): a thread's own in a hosted program, a
+// core's in an image. Defined in src/async_frame.cpp; read by throw-trace and the debugger.
+#if __STDC_HOSTED__
+extern "C" constinit thread_local vtr::async_frame* vtr_async_current;
+#else
+extern "C" constinit vtr::async_frame* vtr_async_current[VTR_ALLOC_MAX_CPUS];
+#if VTR_ALLOC_MAX_CPUS > 1
+extern "C" unsigned vtr_cpu_index() noexcept; // the platform's, as allocators/pool.hpp says
+#endif
+#endif
+
+// Records in `*awaited` where `caller`, which awaits it, waits (its own return address, in the
+// caller's code: called from a task awaiter's inlined await_suspend) and gives the core back to
+// the frame that was current before `caller`. Out of line, so the address is the await's.
+extern "C" void vtr_async_await(vtr::async_frame* caller, vtr::async_frame* awaited) noexcept;
+
+namespace vtr::detail {
+
+// This core's current frame (the header comment).
+inline async_frame*& current_frame() noexcept {
+#if __STDC_HOSTED__
+  return vtr_async_current;
+#elif VTR_ALLOC_MAX_CPUS == 1
+  return vtr_async_current[0];
+#else
+  return vtr_async_current[vtr_cpu_index()];
+#endif
+}
+
+// Makes `frame`, which has just been resumed, the current one, keeping the one before. Nothing when
+// it is current already: an await that did not suspend.
+inline void async_enter(async_frame& frame) noexcept {
+  async_frame*& current = current_frame();
+  if (current != &frame) {
+    frame.outer = current;
+    current = &frame;
+  }
+}
+// The same for a frame that is known not to be current: one that starts (async_start), or a
+// task's awaiter, which left when it awaited. No test of the current frame.
+inline void async_enter_left(async_frame& frame) noexcept {
+  async_frame*& current = current_frame();
+  frame.outer = current;
+  current = &frame;
+}
+// Gives the core back to the frame `frame` took it from: `frame` is about to suspend.
+inline void async_leave(async_frame& frame) noexcept { current_frame() = frame.outer; }
+
+// What `co_await` would take from `awaited`: its operator co_await's result, or itself.
+template <class A>
+decltype(auto) awaiter_of(A&& awaited) {
+  if constexpr (requires { std::forward<A>(awaited).operator co_await(); })
+    return std::forward<A>(awaited).operator co_await();
+  else if constexpr (requires { operator co_await(std::forward<A>(awaited)); })
+    return operator co_await(std::forward<A>(awaited));
+  else
+    return std::forward<A>(awaited);
+}
+
+// An awaiter (`Awaiter`: a reference to the awaited object, or what its operator co_await gave)
+// around which the awaiting frame leaves and enters: what async_frame::await_transform returns.
+template <class Awaiter>
+struct async_entering {
+  async_frame& frame; // the awaiting coroutine's header
+  Awaiter inner;
+  bool await_ready() noexcept(noexcept(inner.await_ready())) { return inner.await_ready(); }
+  // Inline as the inner one is (coro_inline_awaits): a call of its own costs every await.
+  template <class P>
+  [[gnu::always_inline]] decltype(auto)
+  await_suspend(std::coroutine_handle<P> self) noexcept(noexcept(inner.await_suspend(self))) {
+    async_leave(frame);
+    if constexpr (noexcept(inner.await_suspend(self))) {
+      return inner.await_suspend(self);
+    } else {
+      // A throw here resumes the coroutine, which runs again.
+      try {
+        return inner.await_suspend(self);
+      } catch (...) {
+        async_enter(frame);
+        throw;
+      }
+    }
+  }
+  decltype(auto) await_resume() noexcept(noexcept(inner.await_resume())) {
+    async_enter(frame);
+    return inner.await_resume();
+  }
+};
+
+} // namespace vtr::detail
+
+namespace vtr {
+
+// A promise's initial suspend with the full tier: the frame enters when it starts.
+struct async_start {
+  async_frame& frame; // the promise's header
+  bool await_ready() noexcept { return false; }
+  void await_suspend(std::coroutine_handle<>) noexcept {}
+  void await_resume() noexcept { detail::async_enter_left(frame); } // it has never run
+};
+
+// A promise's final suspend with the full tier, for one that suspends at its end and resumes
+// nothing: the frame leaves.
+struct async_stop {
+  async_frame& frame; // the promise's header
+  bool await_ready() noexcept { return false; }
+  void await_suspend(std::coroutine_handle<>) noexcept { detail::async_leave(frame); }
+  void await_resume() noexcept {}
+};
+#endif
 
 // The front of a join's shared state (`when_all`'s), which its children's promises link
 // to instead of carrying a header (the header comment).
@@ -111,7 +292,9 @@ inline std::uintptr_t frame_function(const void* address) noexcept {
 // `when_all` child to the join's parent), until the no-op coroutine, a null continuation, a
 // continuation leading back to the frame the walk came from (a detached starter's: detached.hpp), a
 // link tagged async_end_tag (a group child's) or `limit` frames; returns how many it visited, and
-// sets `out_more` when the chain went on past `limit`.
+// sets `out_more` when the chain went on past `limit`. With the full tier a coroutine whose
+// await recorded a site is visited with the address just before it (inside the call it waits in),
+// which names the line of its `co_await`, in place of its destroy function.
 template <class Visit>
 std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
                           bool& out_more) noexcept {
@@ -119,6 +302,9 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
   async_frame* at = &from;
   const void* came_from = nullptr;
   std::size_t count = 0;
+#if VTR_ASYNC_FRAMES
+  std::uintptr_t site = 0; // where `at` waits, recorded in the frame the walk came from
+#endif
   out_more = false;
   for (;;) {
     if (count == limit) {
@@ -126,13 +312,22 @@ std::size_t walk_awaiters(async_frame& from, std::size_t limit, Visit&& visit,
       break;
     }
     void* const here = frame_address(*at);
+#if VTR_ASYNC_FRAMES
+    // An address inside the call that waits: exact, as a function's start is.
+    visit(site != 0 ? site - 1 : frame_function(here));
+#else
     visit(frame_function(here));
+#endif
     ++count;
     // The continuation's word, read as a word: a join child's promise holds a tagged link
     // to its join there instead (async_join_tag), a group child's one to its group, which
     // ends the chain (async_end_tag).
     std::uintptr_t link = 0;
     std::memcpy(&link, static_cast<const void*>(at), sizeof link);
+#if VTR_ASYNC_FRAMES
+    // Only a header has a site; a promise whose first word is a tagged link has none.
+    site = (link & (async_join_tag | async_end_tag)) == 0 ? at->site : 0;
+#endif
     if ((link & async_join_tag) != 0) {
       const auto* const join = reinterpret_cast<const async_join*>(link - async_join_tag);
       link = reinterpret_cast<std::uintptr_t>(join->parent.address());
