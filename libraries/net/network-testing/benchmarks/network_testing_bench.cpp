@@ -18,7 +18,8 @@ task<void> connect(auto& net) {
 task<void> shake_hands(auto& net) {
   const auto lab = co_await tls::connect(net, "lab.example", 443);
 }
-task<void> wait_an_hour(auto& net) { co_await net.loop().sleep_for(time::seconds(3600)); }
+// Not an hour: the made-up clock counts 292 years, which 2.6 million hours pass.
+task<void> wait_a_minute(auto& net) { co_await net.loop().sleep_for(time::seconds(60)); }
 
 } // namespace
 
@@ -31,10 +32,10 @@ BENCHMARK("made up network: made, a server, one connection to it, and gone", n) 
   }
 }
 
-BENCHMARK("made up network: a wait of an hour", n) {
+BENCHMARK("made up network: a wait of a minute", n) {
   net::testing::made_up_network net;
   for (std::uint64_t i = 0; i < n; ++i)
-    net::run(net, [](auto& on) { return wait_an_hour(on); });
+    net::run(net, [](auto& on) { return wait_a_minute(on); });
 }
 
 BENCHMARK("made up network: made, an https server, one handshake with it, and gone", n) {

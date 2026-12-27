@@ -113,4 +113,12 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 
 ## Benchmarks
 
-None yet.
+`web_client_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-26, linux-clang,
+`tools/bench/collect.py --runs 3`, under the measurement lock, 1-minute load 0.60 to
+0.71). Client and server share one thread, so each number holds both:
+
+| a page | time |
+|---|---|
+| over the connection that was kept | 16.8 µs |
+| over a new connection | 83.1 µs |
+| over https, on a new connection | 2.19 ms |
