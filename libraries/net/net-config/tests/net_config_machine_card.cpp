@@ -127,6 +127,7 @@ TEST_CASE("machine: with another hardware address it is a new client to the DHCP
       CHECK(in.net.tcp_ip().mac() == second_mac);
       CHECK_EQ(in.net.card().strange(), 0u);
       CHECK_EQ(in.office.dhcp.discovers, 2u);
+      CHECK(in.office.dhcp.client == second_mac);
     }
 }
 
@@ -195,6 +196,21 @@ TEST_CASE("machine: an adapter replaced between two runs is seen by the second")
   net::run(in.net, [](auto& on) { return pause(on, 10_s); });
   CHECK(in.net.tcp_ip().mac() == second_mac);
   CHECK_EQ(in.net.card().strange(), 0u);
+}
+
+namespace {
+task<bool> since_the_exchange(slot_machine& net) {
+  co_await pause(net, 10_s);
+  const time::instant then = net.loop().now();
+  net.card().replace(second_mac);
+  co_await pause(net, 10_s);
+  co_return net.has_cable() && net.cable_since() >= then&& net.cable_since() < then + 1_s;
+}
+} // namespace
+
+TEST_CASE("machine: another hardware address is a cable that has just been put in") {
+  office_with_slot in;
+  CHECK(net::run(in.net, [](auto& on) { return since_the_exchange(on); }));
 }
 
 namespace {

@@ -224,8 +224,7 @@ void machine<Card>::cable_moved(bool in) noexcept {
   // Before the first cable nothing that the machine has said was heard.
   const bool for_a_moment =
       seen_cable_ && !ended_all_ && now - cable_moved_ < config_.cable_patience;
-  const bool new_mac = in && has_new_mac(); // watch() has take_new_mac() next
-  if (in && !for_a_moment && !new_mac)
+  if (in && !for_a_moment)
     forget_network(); // while nothing goes out yet
   cable_ = in;
   cable_moved_ = now;
@@ -236,7 +235,7 @@ void machine<Card>::cable_moved(bool in) noexcept {
   }
   seen_cable_ = true;
   asking_since_ = now;
-  if (!for_a_moment || new_mac)
+  if (!for_a_moment)
     return;
   had_four_ = !four_.now().address.is_any();
   had_six_ = !six_.now().address.is_any();
@@ -280,7 +279,6 @@ void machine<Card>::take_new_mac() noexcept {
   four_.new_mac(mac);
   stack_.set_mac(mac);
   self_.new_mac();
-  ended_all_ = false;
   cable_moved_ = asking_since_;
 }
 

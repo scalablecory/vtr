@@ -237,7 +237,7 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (45 cases): `net::network`'s contract on `machine`, and the names
+`net_machine_test` (46 cases): `net::network`'s contract on `machine`, and the names
 contract of `neighbors` on its `machine_name`; a card whose hardware address changes, seen
 by a look at the cable or not, with IPv4, with IPv6 alone and with a name; forged frames,
 what a connect says without a cable, an address, a name server or an answer, each family
