@@ -1765,6 +1765,7 @@ import gate  # noqa: E402  `gate` and `precheck`
 import gate_price  # noqa: E402  the time for the end of a batch
 import listing  # noqa: E402  `list`
 import preset_cache  # noqa: E402  whether a build folder holds what its preset gives
+import disk  # noqa: E402  how much room it has
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
@@ -2091,6 +2092,9 @@ def main():
         if why:
             print(why)
             return DID_NOT_RUN
+        full = disk.warning(ROOT)
+        if full:
+            print(full, file=sys.stderr, flush=True)
     return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': gate.cmd_gate,
             'includers': lambda a: reach.cmd_includers(a, this),
             'affected-tests': lambda a: reach.cmd_affected_tests(a, this),
