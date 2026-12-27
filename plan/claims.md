@@ -64,7 +64,9 @@ Claude's reading, the protocol both leads follow:
   append step, `platforms/`). Your open items in those components stay yours; tell me
   in this file if a batch of yours is about to touch them. Forced changes in yours, for
   the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
-  `panic.hpp` (a weak hook, only under the option).
+  `panic.hpp` (a weak hook, only under the option). Also `web`'s `src/error_page.cpp`
+  and `web_error_test`: under the option an awaited entry is where a task waits, so the
+  page says "waiting at FILE:LINE" there instead of "which begins at".
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
