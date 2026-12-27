@@ -237,6 +237,25 @@ task<void> taken_on_one_link(made_up_network& net, neighbor& other, neighbor& so
   end.request_cancel();
 }
 
+// The network goes, and with it the work that had the name. What the program was given is still
+// there to read: its text is the name's own.
+task<void> name_outlives_its_link(made_up_network& net) {
+  net::machine_name name(net, {.hostname = "coffee"}, page);
+  io::cancel_source end;
+  net.loop().spawn(name.run(end.token()));
+  const auto named = co_await name.wait_for_name();
+  REQUIRE(named.has_value());
+  const char* const offered = name.service_name(0);
+  REQUIRE(offered != nullptr);
+  net.leave(made_up_link::cable);
+  co_await net.loop().sleep_for(5_s);
+  CHECK(name.name() == nullptr);
+  CHECK(name.service_name(0) == nullptr);
+  CHECK(std::string_view(*named) == "coffee");
+  CHECK(std::string_view(offered) == "Coffee machine");
+  end.request_cancel();
+}
+
 // Cable and wireless are bridged by the router: this computer hears itself on both.
 task<void> two_links_are_one(made_up_network& net, neighbor& phone) {
   net::machine_name name(net, {.hostname = "coffee"}, page);
@@ -535,6 +554,11 @@ TEST_CASE("names: a name that is taken on one link is another on all") {
   net.join(made_up_link::wireless);
   neighbor other(net, made_up_link::cable, "coffee"), sofa(net, made_up_link::wireless, "sofa");
   net::run(net, [&](auto& on) { return taken_on_one_link(on, other, sofa); });
+}
+
+TEST_CASE("names: a name that was given can be read when its network has gone") {
+  made_up_network net;
+  net::run(net, [](auto& on) { return name_outlives_its_link(on); });
 }
 
 TEST_CASE("names: a computer that is on one network twice has no conflict with itself") {

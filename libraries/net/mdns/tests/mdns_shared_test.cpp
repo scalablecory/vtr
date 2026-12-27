@@ -3,7 +3,6 @@
 // one that does not (vtr/mdns/responder.hpp, no_observer). On virtual time (shared_cable.hpp).
 #include <vtr/net/testing/sim_network.hpp>
 
-#include "browse_messages.hpp"
 #include "shared_cable.hpp"
 
 #include <cstring>
@@ -13,9 +12,11 @@
 #include <string>
 #include <vtr/mdns/own_messages.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/mdns/testing/browse_messages.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
+namespace browse_test = mdns::testing;
 using namespace vtr::time;
 using shared::cable;
 using shared::computer;

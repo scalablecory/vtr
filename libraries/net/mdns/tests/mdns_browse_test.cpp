@@ -1,118 +1,17 @@
 // mdns::browse_table (vtr/mdns/browse.hpp): when it asks and with which known answers (RFC
 // 6762 5.2, 7.1 to 7.3), what it tells of services that come, move and go (10.1, 10.2), and
-// what strangers cannot make it do. Time is a number here, and the network is what the test
-// hands to heard().
-#include "browse_messages.hpp"
+// what strangers cannot make it do.
+#include "browse_follower.hpp"
 
 #include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
-#include <vtr/mdns/browse.hpp>
-#include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace vtr::time;
 using namespace browse_test;
 using mdns::service_change;
-
-namespace {
-
-constexpr io::ipv4_address laser = io::ipv4_address::from_octets(10, 0, 0, 11);
-constexpr io::ipv4_address other = io::ipv4_address::from_octets(10, 0, 0, 12);
-
-io::ipv6_address source(std::uint32_t n) {
-  return io::ipv6_address::mapped(io::ipv4_address{0x0a000000u + n});
-}
-
-// Counts what is out, and refuses while `refuse`.
-struct counting_memory {
-  int* out;
-  bool* refuse;
-  void* allocate(std::size_t n, std::size_t align) noexcept {
-    if (*refuse)
-      return nullptr;
-    ++*out;
-    return ::operator new(n, std::align_val_t{align < 16 ? 16 : align}, std::nothrow);
-  }
-  void deallocate(void* p, std::size_t, std::size_t align) noexcept {
-    --*out;
-    ::operator delete(p, std::align_val_t{align < 16 ? 16 : align});
-  }
-};
-
-// A table that is woken only when next_due() says so, as a driver does it.
-struct follower {
-  struct sent {
-    instant at;
-    asked message;
-  };
-  int blocks = 0;
-  bool refuse = false;
-  instant now = instant{} + seconds(1000);
-  mdns::browse_table<counting_memory> table;
-  std::vector<sent> questions;
-  std::vector<mdns::service_news> news;
-  std::vector<instant> news_at;
-  std::size_t room = 1472;
-  int wakeups = 0;
-
-  explicit follower(std::uint16_t most = 32, std::uint64_t seed = 1)
-      : table({.seed = {seed, 2}, .type = "_ipp._tcp", .most = most}, now,
-              counting_memory{&blocks, &refuse}) {}
-
-  void work() {
-    while (auto n = table.take_news(now)) {
-      news.push_back(*n);
-      news_at.push_back(now);
-      REQUIRE(news.size() < 100000);
-    }
-    for (int i = 0;; ++i) {
-      REQUIRE(i < 100);
-      auto out = std::make_unique<std::byte[]>(room);
-      const std::size_t n = table.write_question({out.get(), room}, now);
-      if (n == 0)
-        break;
-      bool ok = false;
-      questions.push_back({now, read({out.get(), n}, ok)});
-      CHECK(ok);
-    }
-  }
-  void hear(message& m, std::uint32_t from = 11) {
-    const auto view = m.bytes();
-    auto copy = std::make_unique<std::byte[]>(view.size());
-    std::memcpy(copy.get(), view.data(), view.size());
-    table.heard({copy.get(), view.size()}, source(from), now);
-    work();
-  }
-  void run(duration d) {
-    const instant end = now + d;
-    while (true) {
-      const instant due = table.next_due(now);
-      if (due > end)
-        break;
-      REQUIRE(due > now || wakeups == 0);
-      now = std::max(now, due);
-      REQUIRE(++wakeups < 200000);
-      work();
-      REQUIRE(table.next_due(now) > now); // else the driver spins
-    }
-    now = end;
-  }
-  // The times, in ms after `since`, at which `name` was asked for.
-  std::vector<std::int64_t> times(const dns::name& name, std::uint16_t type, instant since) const {
-    std::vector<std::int64_t> out;
-    for (const auto& q : questions)
-      if (q.at >= since)
-        for (int i = 0; i < q.message.count(name, type); ++i)
-          out.push_back((q.at - since).count_ms());
-    return out;
-  }
-};
-
-const dns::name type_name = named("_ipp._tcp.local");
-
-} // namespace
 
 TEST_CASE("mdns-browse: a type that is none is refused with its reason") {
   for (const char* type : {"ipp", "_ipp", "_ipp._tcp.local", "_ipp._sctp", ""}) {
@@ -401,11 +300,11 @@ TEST_CASE("mdns-browse: a goodbye is believed after a second, unless the service
 TEST_CASE("mdns-browse: another host, port or address replaces the old one with the cache-flush "
           "bit alone, and is told of once (RFC 6762 10.2)") {
   const auto name = instance("Laser");
-  const auto after = [&](message m, duration wait = seconds(5)) {
+  const auto after = [&](message m, duration wait = seconds(5), std::uint32_t from = 11) {
     follower f;
     f.hear(message().printer("Laser", "printer.local", laser));
     f.run(wait);
-    f.hear(m);
+    f.hear(m, from);
     f.run(seconds(3));
     f.news.erase(f.news.begin());
     return f.news;
@@ -426,8 +325,9 @@ TEST_CASE("mdns-browse: another host, port or address replaces the old one with 
 
   CHECK_EQ(after(message().srv(name, "printer.local", 632, 120, shared)).size(), 0u);
   CHECK_EQ(after(message().a("printer.local", other, 120, shared)).size(), 0u);
-  // One of the same second belongs to the same set of records.
-  CHECK_EQ(after(message().srv(name, "printer.local", 632), milliseconds(900)).size(), 0u);
+  // One of the same second belongs to the same set of records, unless the neighbor itself says it.
+  CHECK_EQ(after(message().srv(name, "printer.local", 632), milliseconds(900), 12).size(), 0u);
+  CHECK_EQ(after(message().srv(name, "printer.local", 632), milliseconds(900), 11).size(), 1u);
   CHECK_EQ(after(message().a("printer.local", other), milliseconds(900)).size(), 0u);
   // The end of a record that we do not hold is not the end of ours.
   CHECK_EQ(after(message().srv(name, "printer.local", 632, 0)).size(), 0u);
@@ -484,27 +384,29 @@ TEST_CASE("mdns-browse: records of other names, classes and addresses that no ho
   CHECK_EQ(f.news.size(), 1u);
 }
 
-TEST_CASE("mdns-browse: one source can take half of the places, and a known service stays") {
+TEST_CASE("mdns-browse: a flood from one source takes its own places again, and a known service "
+          "stays") {
   follower f(8);
   f.hear(message().printer("Laser", "printer.local", laser));
   for (std::uint32_t i = 0; i < 10000; ++i) {
     f.hear(message().ptr(instance("Fake " + std::to_string(i))), 66);
-    REQUIRE(f.table.known() <= 5);
-    REQUIRE(f.blocks <= 5);
+    REQUIRE(f.table.known() <= 8);
+    REQUIRE(f.blocks <= 8 + 4); // a host with its address, and two sources
   }
-  f.hear(message().printer("Fax", "fax.local", other), 12); // there is still room for another
+  f.hear(message().printer("Fax", "fax.local", other), 12); // there is room for another
   REQUIRE(f.news.size() == 2);
   CHECK_EQ(std::string(f.news[1].name), "Fax");
-  CHECK_EQ(f.table.stats().pushed_out, 9996u); // its own older inventions
+  CHECK_EQ(f.table.known(), 8u);
+  CHECK_EQ(f.table.stats().pushed_out, 9994u); // its own older inventions, and one for the fax
 
-  // Complete ones are not pushed out, by their own source neither.
+  // Complete ones are not pushed out by their own source.
   follower g(8);
   for (std::uint32_t i = 0; i < 100; ++i) {
     const std::string n = std::to_string(i);
     g.hear(message().printer("Real " + n, "printer.local", laser), 66);
   }
-  CHECK_EQ(g.news.size(), 4u);
-  CHECK_EQ(g.table.stats().left_out, 96u);
+  CHECK_EQ(g.news.size(), 8u);
+  CHECK_EQ(g.table.stats().left_out, 92u);
 }
 
 TEST_CASE("mdns-browse: when many sources fill the places, a new service takes that of the one "
@@ -595,7 +497,7 @@ TEST_CASE("mdns-browse: without memory a service is left out, and found later") 
   f.refuse = false;
   f.hear(message().printer("Laser", "printer.local", laser));
   CHECK_EQ(f.news.size(), 1u);
-  CHECK_EQ(f.blocks, 1);
+  CHECK_EQ(f.blocks, 4); // the service, its host, the address and the source
 }
 
 TEST_CASE("mdns-browse: the places go back when the table does") {
@@ -606,7 +508,7 @@ TEST_CASE("mdns-browse: the places go back when the table does") {
                                           counting_memory{&blocks, &refuse});
     for (std::uint32_t i = 0; i < 5; ++i)
       t.heard(message().ptr(instance(std::to_string(i))).bytes(), source(i), instant{});
-    CHECK_EQ(blocks, 5);
+    CHECK_EQ(blocks, 10); // each with its source
   }
   CHECK_EQ(blocks, 0);
 }
@@ -628,10 +530,23 @@ TEST_CASE("mdns-browse: a name keeps its letters, and loses what would steer a d
            "\xe5\x8d\xb0\xe5\x88\xb7 \xf0\x9f\x96\xa8");
   CHECK_EQ(shown("\x1b[2J\n\x7f\0x"sv), "?[2J???x");
   CHECK_EQ(shown("a\xc2\x80z\xc2\x9fz\xc2\xa0z"), "a?z?z\xc2\xa0z"); // U+0080 to U+009F
-  // U+2027 to U+202F, then U+2065 to U+206A.
+  // U+2027 to U+202F, then U+205F to U+2070.
   CHECK_EQ(shown("\xe2\x80\xa7\xe2\x80\xa8\xe2\x80\xa9\xe2\x80\xaa\xe2\x80\xae\xe2\x80\xaf"),
            "\xe2\x80\xa7????\xe2\x80\xaf");
-  CHECK_EQ(shown("\xe2\x81\xa5\xe2\x81\xa6\xe2\x81\xa9\xe2\x81\xaa"), "\xe2\x81\xa5??\xe2\x81\xaa");
+  CHECK_EQ(shown("\xe2\x81\x9f\xe2\x81\xa0\xe2\x81\xa6\xe2\x81\xaf\xe2\x81\xb0"),
+           "\xe2\x81\x9f???\xe2\x81\xb0");
+  // U+200A to U+2010: the joiners between them are letters' own.
+  CHECK_EQ(shown("\xe2\x80\x8a\xe2\x80\x8b\xe2\x80\x8c\xe2\x80\x8d\xe2\x80\x8e\xe2\x80\x8f\xe2"
+                 "\x80\x90"),
+           "\xe2\x80\x8a?\xe2\x80\x8c\xe2\x80\x8d??\xe2\x80\x90");
+  // One each, with its neighbor: U+00AD, U+061C, U+180E, U+FEFF, U+FFF9 and U+FFFB, U+E0061.
+  CHECK_EQ(shown("\xc2\xad\xc2\xae"), "?\xc2\xae");
+  CHECK_EQ(shown("\xd8\x9b\xd8\x9c\xd8\x9d"), "\xd8\x9b?\xd8\x9d");
+  CHECK_EQ(shown("\xe1\xa0\x8d\xe1\xa0\x8e\xe1\xa0\x90"), "\xe1\xa0\x8d?\xe1\xa0\x90");
+  CHECK_EQ(shown("\xef\xbb\xbe\xef\xbb\xbf\xef\xbc\x80"), "\xef\xbb\xbe?\xef\xbc\x80");
+  CHECK_EQ(shown("\xef\xbf\xb8\xef\xbf\xb9\xef\xbf\xbb\xef\xbf\xbc"), "\xef\xbf\xb8??\xef\xbf\xbc");
+  CHECK_EQ(shown("\xf3\x9f\xbf\xbf\xf3\xa0\x80\x80\xf3\xa0\xbf\xbf\xf3\xa1\x80\x80"),
+           "\xf3\x9f\xbf\xbf??\xf3\xa1\x80\x80");
   // Cut short, a lone second byte, too long a form, a surrogate, over U+10FFFF.
   CHECK_EQ(shown("a\xc3"), "a?");
   CHECK_EQ(shown("a\xe5\x8d"), "a??");

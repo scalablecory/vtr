@@ -24,7 +24,9 @@
 #include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/neighbors/name_state.hpp>
+#include <vtr/neighbors/neighbor_address.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/net/neighborhood.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -50,7 +52,8 @@ public:
   // needs no run(). A machine without an address looks for one of its own each second.
   // Throws: `invalid_argument` for what is no name under .local, `out_of_space` when there is
   // no memory for the wait, or no place for a socket in the stack.
-  [[nodiscard]] task<io::outcome<io::ipv4_address>> find(const char* name,
+  // It asks for IPv4 addresses alone, as the stack takes no part in the names of IPv6.
+  [[nodiscard]] task<io::outcome<neighbor_address>> find(const char* name,
                                                          io::cancel_token stop = {}) {
     return ask_for(name_under_local(name), stop);
   }
@@ -61,6 +64,12 @@ public:
                         return ask_for(wanted, either);
                       });
   }
+
+  // For a service_source alone.
+  [[nodiscard]] exec::executor& port_loop() const noexcept { return *loop_; }
+  [[nodiscard]] random::key port_key() noexcept { return new_key(); }
+  // The machine may be in another network, or missed what was said in this one.
+  inline void tell_returned() noexcept;
 
 protected:
   using socket_type = legacy::udp_socket;
@@ -97,7 +106,7 @@ private:
     return socket_type(std::move(socket));
   }
 
-  task<io::outcome<io::ipv4_address>> ask_for(dns::name wanted, io::cancel_token stop) {
+  task<io::outcome<neighbor_address>> ask_for(dns::name wanted, io::cancel_token stop) {
     // From a port of its own, so that the answers come to it alone (RFC 6762 5.1, 6.7).
     socket_type socket = open(*machine_, 0);
     time::duration pause = time::seconds(1);
@@ -130,7 +139,7 @@ private:
         if (from.port() != mdns::port || !machine_->interface().on_link(from.address()))
           continue;
         if (const auto address = mdns::address_in(got.buffer.bytes(), wanted))
-          co_return *address;
+          co_return neighbor_address(*address);
       }
     }
     co_return std::unexpected(io::error::canceled);
@@ -157,8 +166,8 @@ protected:
     // A message that another machine of this network sent to the group.
     void (*heard)(mdns_listener&, std::span<const std::byte> message,
                   io::ipv4_address from) noexcept;
-    // The machine may have another address now, or none.
-    void (*address_changed)(mdns_listener&) noexcept;
+    // The machine may have another address now, or none; or it `returned`.
+    void (*link_changed)(mdns_listener&, bool returned) noexcept;
   };
   // `told` lives as long as the program.
   mdns_listener(mdns_port& port, const calls& told) noexcept
@@ -172,15 +181,16 @@ protected:
     *at = next_;
   }
 
-  [[nodiscard]] io::ipv4_address own_address() const noexcept {
-    return port_->machine().interface().address;
+  // The machine's one link, as a neighborhood has them, with its IPv4 address alone.
+  [[nodiscard]] link_info own_link(std::uint32_t returns) const noexcept {
+    const auto& at = port_->machine().interface();
+    return {.number = 1, .returns = returns, .ipv4 = at.address, .ipv4_prefix = at.prefix_length};
   }
   [[nodiscard]] buffer_pool& buffers() const noexcept { return port_->buffers(); }
   // To the group.
   [[nodiscard]] auto send(vtr::lease message) {
     return port_->socket().send_to(std::move(message), {mdns::group, mdns::port});
   }
-  [[nodiscard]] static random::key new_key(mdns_port& port) noexcept { return port.new_key(); }
   [[nodiscard]] static exec::executor& loop_of(mdns_port& port) noexcept { return *port.loop_; }
 
 private:
@@ -200,7 +210,11 @@ inline void mdns_port::tell_heard(std::span<const std::byte> message,
 }
 inline void mdns_port::tell_address() noexcept {
   for (mdns_listener* l = first_; l != nullptr; l = l->next_)
-    l->told_->address_changed(*l);
+    l->told_->link_changed(*l, false);
+}
+inline void mdns_port::tell_returned() noexcept {
+  for (mdns_listener* l = first_; l != nullptr; l = l->next_)
+    l->told_->link_changed(*l, true);
 }
 
 } // namespace vtr::net::detail

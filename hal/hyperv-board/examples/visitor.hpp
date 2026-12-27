@@ -47,8 +47,8 @@ public:
     const auto where = co_await names_.find(host, vtr::time::seconds(2), late.token());
     if (!where)
       co_return std::nullopt;
-    try {
-      auto to = co_await machine_->tcp_connect({*where, 80}, late.token());
+    try { // machine_name on a net::stack asks over IPv4 alone
+      auto to = co_await machine_->tcp_connect({where->v4(), 80}, late.token());
       if (!to)
         co_return std::nullopt;
       auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(request)));

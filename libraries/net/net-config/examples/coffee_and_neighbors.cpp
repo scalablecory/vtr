@@ -19,11 +19,11 @@ vtr::task<void> find_grinder(auto& names, io::cancel_token stop) {
   std::printf("the grinder: %s\n", grinder ? io::text(*grinder).c_str() : "not here");
 }
 
-// Tells of each service that comes, moves or goes, until `stop`.
+// Tells of each service that is found, changes or goes, until `stop`.
 vtr::task<void> follow(net::service_browser& services, io::cancel_token stop) {
   while (const auto news = co_await services.next(stop))
-    std::printf("%s: %s, %s:%u\n", describe(news->what), news->name,
-                io::text(news->address).c_str(), news->port);
+    std::printf("%s: %s at %s\n", describe(news->what), news->name,
+                io::text(news->address).c_str());
 }
 
 vtr::task<void> machine_life(net::stack& machine, vtr::exec::executor& loop,

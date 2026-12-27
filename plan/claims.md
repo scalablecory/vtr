@@ -320,12 +320,11 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
-  `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
-  page of Contour too, and the studio's new look with a third color in
+  `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and
+  the page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0271 (0269: the network
-  program on Hyper-V below; 0270: who is in the network).
+  the README. The PC's next free decision number is 0270.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -422,9 +421,11 @@ Claude's reading, the protocol both leads follow:
   `net-config`, `dhcp` and `dhcp6` (no source of `dhcp`'s), a visitor in
   `libraries/net/net-config-testing`, `hal/hyperv-board` and `examples/clipboard`,
   `tools/netns/`.
-- **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
-  over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
-  (`browse.hpp` and `detail/browse_*`).
+- **PC lead, who is in the network** (2026-12-27, decision 0261's G): has landed,
+  `net::service_browser` over any `net::network` and `net::find_services`. What stays: a
+  trial with a real printer, which waits for the owner; its size (75 KB of code in an
+  image), a new piece of work of 2026-12-27; and corrections: `libraries/net/neighbors`,
+  `mdns`' browser, and `examples/fridge`.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
@@ -443,11 +444,10 @@ Claude's reading, the protocol both leads follow:
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
-- **PC lead, tools batches 20 and 21** (2026-12-27): 20 has landed; what stays is
-  corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`, and in
-  `tools/mutate/` the choosing and the warnings. 21 is N142 and what `probe.py` was asked
-  for (N1 to N6, N62, N65, N66, N90's second half, N127, N141): `tools/probe.py`,
-  `tools/frames/`, `tools/perf/insn.py`, `tools/commit_checks.py`, `tools/plan.py`.
+- **PC lead, tools batches 20 and 21** (2026-12-27): have landed; what stays is
+  corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`,
+  `tools/probe.py`, `tools/probe_build.py`, `tools/frames/`, and in `tools/mutate/` the
+  choosing and the warnings.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): `libraries/storage/drive`, and in `fat` and `exfat` what a format reads.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):

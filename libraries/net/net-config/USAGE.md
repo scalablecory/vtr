@@ -435,11 +435,11 @@ vtr::task<void> find_grinder(auto& names, io::cancel_token stop) {
   std::printf("the grinder: %s\n", grinder ? io::text(*grinder).c_str() : "not here");
 }
 
-// Tells of each service that comes, moves or goes, until `stop`.
+// Tells of each service that is found, changes or goes, until `stop`.
 vtr::task<void> follow(net::service_browser& services, io::cancel_token stop) {
   while (const auto news = co_await services.next(stop))
-    std::printf("%s: %s, %s:%u\n", describe(news->what), news->name,
-                io::text(news->address).c_str(), news->port);
+    std::printf("%s: %s at %s\n", describe(news->what), news->name,
+                io::text(news->address).c_str());
 }
 
 vtr::task<void> machine_life(net::stack& machine, vtr::exec::executor& loop,
@@ -485,13 +485,13 @@ int main() {
 
 <!-- output: examples/coffee_and_neighbors.out -->
 ```text
-came: Küche, 10.0.0.12:7000
-came: Laser, 10.0.0.11:631
+found: Küche at 10.0.0.12:7000
+found: Laser at 10.0.0.11:631
 the grinder: 10.0.0.10
 a laptop finds coffee.local: yes
-gone: Laser, 10.0.0.11:631
-came: Laser, 10.0.0.11:631
-gone: Laser, 10.0.0.11:631
+gone: Laser at 10.0.0.11:631
+found: Laser at 10.0.0.11:631
+gone: Laser at 10.0.0.11:631
 ```
 
 - **The name takes about a second.** The machine first asks whether somebody has it. If so
@@ -507,9 +507,10 @@ gone: Laser, 10.0.0.11:631
 - **Names come from strangers.** What would upset a display, a line's end for one, is a
   question mark in `news->name`. `news->label()` has the bytes that tell two services
   apart.
-- **No name wanted?** `net::lone_service_browser printers(machine, loop, {.seed = secret,
-  .type = "_ipp._tcp"})` follows the printers alone. A machine has either that or a
-  `machine_name`.
+- **No name wanted?** With `net::machine`, `net::service_browser printers(net,
+  "_ipp._tcp")` follows the printers alone; with a stack of your own it is
+  `net::lone_service_browser printers(machine, loop, {.seed = secret, .type =
+  "_ipp._tcp"})`. A machine has either that or a `machine_name`.
 
 A phone's list wants `.type` to be a registered one; `_http._tcp` is a web page. How to
 say more about a service is in the guide of [mdns](../mdns/USAGE.md), which does the work.
@@ -557,8 +558,9 @@ checked, another machine has it (the next one comes by itself), and the last thr
   not find itself.
 - **A service that nobody sees** has another type than they look for, or `names.run` is
   not running. A browser made of `names` hears nothing without it either.
-- **More than 32 services** of one type: the first 32 stay, `left_out()` counts the rest,
-  and `{.most = 100}` as the third argument makes room.
+- **A program that keeps too many** follows a type that a stranger can offer thousands of.
+  `{.most = 100}` as the third argument is where it ends, and `left_out()` counts the
+  rest.
 
 - **When the cable comes back**, call `cable_in()` of an address object of your own
   (`net::machine` does it for you). The machine may be in another network,
@@ -583,8 +585,8 @@ leased_address:  1072 bytes
 any_address:     1352 bytes
 any_address6:    1448 bytes
 machine_name:    1728 bytes, with a service 3000
-service_browser: 464 bytes
-lone_service_browser: 704 bytes
+service_browser: 544 bytes
+lone_service_browser: 792 bytes
 resolver:        3448 bytes, with IPv6 3520
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
@@ -597,7 +599,7 @@ frames sent:    15 in the first minute
 - **Where is it allocating?** For coroutine frames, from the default pool, and one buffer
   of 2048 bytes for each message, which goes back when the message is out or read. Name a
   source of pages of your own as the last argument.
-- **A service that is found** takes about 450 bytes more, from the default pool, until it
+- **A service that is found** takes about 1200 bytes more, from the default pool, until it
   is gone.
 - **What wakes up by itself?** `machine_name` looks at the machine's address once a
   second, because the stack does not tell when it gets one. With `.address_poll` zero it

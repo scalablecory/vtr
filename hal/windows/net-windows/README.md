@@ -124,10 +124,10 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   Ctrl-Break heard by all who wait; the second one ends the program.
 - `net_windows_secret_file_test` (4 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock, and what cannot be done.
-- `net_windows_links_test` (12 cases): which links and addresses count, over tables that
+- `net_windows_links_test` (13 cases): which links and addresses count, over tables that
   the test makes up; a sleep, by a clock that it sets on; and on the computer's own link
-  the contract suite of a neighborhood, the options of the sockets, why there is none, and
-  a name from its first question to its end.
+  the contract suite of a neighborhood, the options of the sockets, why there is none, a
+  name from its first question to its end, and a printer that is found.
 - `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
   `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
   the last gives the sizes on Windows (`tests/guide_cost.out`).

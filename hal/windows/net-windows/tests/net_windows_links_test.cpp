@@ -9,6 +9,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/mdns/testing/browse_messages.hpp>
+#include <vtr/neighbors/find_services.hpp>
 #include <vtr/neighbors/machine_name.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/neighborhood_contract.hpp>
@@ -377,6 +379,45 @@ task<void> has_a_name(auto& net) {
   CHECK(!answered);
 }
 
+// Answers each question for printers that comes on this computer's own link. No service is at a
+// loopback address (mdns/answer.hpp), so it names one of a network for documents.
+task<void> printer_at_work(auto& net, io::cancel_token stop) {
+  namespace say = mdns::testing;
+  constexpr auto address = io::ipv4_address::from_octets(192, 0, 2, 9);
+  auto around = net.neighborhood(this_computer);
+  auto group = around.join(loopback_number);
+  std::array<std::byte, 1500> room, sent;
+  while (true) {
+    const auto got = co_await group.receive_from(lease::borrow(room), stop);
+    if (!got.status)
+      co_return;
+    bool whole = false;
+    const say::asked question = say::read(got.buffer.bytes(), whole);
+    if (question.count(say::named("_ipp._tcp.local"), dns::type_ptr) == 0)
+      continue;
+    say::message answer;
+    answer.printer("Hall printer", "hall.local", address);
+    answer.txt(say::instance("Hall printer"), "\x0aty=Model 5");
+    const auto bytes = answer.bytes();
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    (void)co_await group.send_to(holding(sent, text), {six("::ffff:224.0.0.251"), 5353}, stop);
+  }
+}
+
+task<void> finds_a_printer(auto& net) {
+  io::cancel_source end;
+  net.loop().spawn(printer_at_work(net, end.token()));
+  const auto printers = co_await net::find_services(net, net::kind::printers,
+                                                    {.within = 1_s, .links = this_computer});
+  end.request_cancel();
+  co_await net.loop().sleep_for(100_ms);
+  REQUIRE(printers.size() == 1u);
+  const net::service& printer = printers.front();
+  CHECK(std::string_view(printer.name) == "Hall printer");
+  CHECK(std::string_view(io::text(printer.address).c_str()) == "192.0.2.9:631");
+  CHECK(printer.text["ty"] == "Model 5");
+}
+
 // Another program has port 5353 for itself: the name says so, and its run ends with its stop.
 task<void> port_is_taken(auto& net) {
   net::machine_name name(net, {.hostname = "coffee", .links = this_computer});
@@ -534,6 +575,10 @@ TEST_CASE("net windows links: why there is no socket") {
 
 TEST_CASE("net windows links: a name on this computer's own link is answered for, until the end") {
   net::run([](auto& net) { return has_a_name(net); });
+}
+
+TEST_CASE("net windows links: a printer that answers on this computer's own link is found") {
+  net::run([](auto& net) { return finds_a_printer(net); });
 }
 
 TEST_CASE("net windows links: a port that somebody keeps is said by the name") {

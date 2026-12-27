@@ -60,9 +60,9 @@ BENCHMARK("dns: write and read an A answer", n) {
 }
 
 // A browser's worst day: a full table, and a stranger who announces one invented service after
-// another. Each message costs the walk through the known services, and one place changes hands.
+// another. With each message one place changes hands.
 BENCHMARK("browse_table: a stranger's invented service, 32 known", n) {
-  mdns::browse_table<> table{{.seed = {1, 2}, .type = "_ipp._tcp"}, time::instant{}};
+  mdns::browse_table<> table{{.seed = {1, 2}, .type = "_ipp._tcp", .most = 32}, time::instant{}};
   dns::name type, name;
   type.assign("_ipp._tcp.local");
   std::byte buf[512];

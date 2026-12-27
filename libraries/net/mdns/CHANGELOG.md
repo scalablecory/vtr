@@ -4,6 +4,37 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `browse_config::most` is no bound unless a program sets one (it was 32): the
+  table grows while there is memory. `write_question` needs room for 600 bytes, not 512.
+- Added: `browse_table` follows IPv6 addresses (`browse_config::ipv6`) and what services
+  say about themselves (`browse_config::texts`); `doubt()` for a computer that slept or
+  lost its cable; `take_change`, `view`, `look_again` and `each_note` for a driver of
+  several tables, and a `Note` of its own with each service; up to four types in one table
+  (`service_types`). Usage guide unchanged: it is the responder's, and sends who looks for
+  others to `neighbors`.
+- Changed: `browse_table` keeps hosts beside services, with all their addresses, and finds
+  both by a hash (`hash_tree.hpp`): an address is asked for once whoever needs it, and a
+  message costs about log2(n) steps for each record, in the place of n. First questions go
+  before repeated ones, and the senders take turns. With `most`, a source may have more
+  than half of the places until another needs one, and who found none is asked for when
+  one is free; `keep()` names what a driver has shown, which takes no place. What found no
+  memory is asked for again after a second, then ever more seldom.
+- Fixed: a neighbor that takes another host name within a second of its last word stays
+  there, and a name counts for whoever announces it once the one before fell silent.
+- Fixed: a known service that is announced with port 0 has gone; a name that is only kept
+  is not asked for; a record is asked for once after a jump of time; a host with a
+  link-local address alone is asked for its others.
+- Fixed: `shown_text` shows characters that nobody can see, and U+061C, U+200E and U+200F,
+  as question marks.
+- Added: `text_entries.hpp` reads a service's text by name (RFC 6763 6.4), `addresses_in`
+  (`answer.hpp`) reads IPv6 addresses too, and `shown_text.hpp` is public.
+- Added: `testing/browse_messages.hpp`, messages of other hosts for the tests of who uses
+  `browse_table`.
+- Fixed: a service at port 0 is none (RFC 6763 8): a printer without LPR was told of
+  twice.
+  Usage guide unchanged: it is the responder's, and sends who looks for others to
+  `neighbors`.
+
 - Fixed: another responder's goodbye for a record of ours is answered by announcing it
   again, twice, and so is any record of ours that it gives less than half of its time (RFC
   6762 6.6, a MUST). It was so for the host's addresses alone, not for a goodbye nor for a

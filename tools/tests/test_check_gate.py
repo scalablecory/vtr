@@ -623,15 +623,25 @@ class InteropAndSlowest(unittest.TestCase):
     RUN = ('1/2 Test #1: quic_test .....   Passed    0.50 sec\n'
            '2/2 Test #2: quic_runner_a ...   Passed   12.25 sec\n'
            '100% tests passed, 0 tests failed out of 2\n')
+    limit = 60.0  # the runner's case's
+
+    def test_a_test_near_its_time_limit_is_marked(self):
+        self.limit = 16.3
+        self.assertIn('    [note] over three quarters of its time limit, so it fails on a busier '
+                      'machine: quic_runner_a 12.2 of 16 s\n', self.gate('linux-gcc', None)[1])
+        self.limit = 16.4  # of which 12.25 is less
+        self.assertNotIn('three quarters', self.gate('linux-gcc', None)[1])
 
     def gate(self, preset, changed, slowest=0):
         prefix = '%s/build/%s/vtr/quic/' % (check.ROOT, preset)
 
-        def test(name, labels):
+        def test(name, labels, limit):
             return {'name': name, 'command': [prefix + 'quic_hq'],
-                    'properties': [{'name': 'LABELS', 'value': labels}]}
-        listing = json.dumps({'tests': [test('quic_test', ['build-target:quic_test']),
-                                        test('quic_runner_a', ['interop-runner', 'uring'])]})
+                    'properties': [{'name': 'LABELS', 'value': labels},
+                                   {'name': 'TIMEOUT', 'value': limit}]}
+        listing = json.dumps({'tests': [
+            test('quic_test', ['build-target:quic_test'], 0.6),
+            test('quic_runner_a', ['interop-runner', 'uring'], self.limit)]})
         out = io.StringIO()
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(gate, 'changed_since_main', return_value=changed), \

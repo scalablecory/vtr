@@ -117,7 +117,8 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
   `mdns`:
   - each service found has a place of its own from the frame pool, or from an allocator
     that the program names. There are at most `most`, 32 unless the program says another
-    number. The object holds none of them, so a task that has a browser has a small frame;
+    number (no bound unless it says one, since decision 0261, G). The object holds none of
+    them, so a task that has a browser has a small frame;
   - `next(stop)` gives what came, moved or went, with a copy of the name, host, address
     and port. Each place remembers what the program was told, so nothing is queued: a
     service that came and went in between is not told of, and one that moved twice is told
@@ -349,7 +350,7 @@ their size is part of its frame:
 | `any_address` | 1,352 (1,136): and the agent, 184 | the same |
 | `any_address6` | 1,440 (1,264): the client is 760 | the same |
 | `machine_name` | 1,720 (1,536), and 2,992 (2,760) with a service: the responder is 1,328 or 2,560 | the same |
-| `service_browser` | 464 (432): the type's name, the questions' times. A lone one has its socket too: 704 (576) | about 450 for each service found, from the frame pool |
+| `service_browser` | 544 (384): `neighbors`' class, since decision 0261 (G). A lone one has its socket too: 792 (536) | from the frame pool, for each that is found: 5,856 for a printer that speaks four ways over IPv4 and IPv6 |
 | `net::resolver` | 3,440, and 3,512 with IPv6: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
 | `system_resolver` | 5,296, and 5,272 on Windows: 1,500 of it for the suffixes | the same, and the files' text |
 
@@ -363,19 +364,19 @@ counters that the trouble is judged by, and for IPv6 the routers' name servers.
 |---|---|---|
 | the addresses | the client, its socket and a pool that grows by pages | as today: whoever answers first as a DHCP server is believed |
 | `machine_name` | the same; four bytes and a copy of each service more than the responder | can take the name; it then becomes "coffee-2" |
-| `service_browser` | 32 places at most, so 14 KB on a crowded network and none on an empty one; `.most = 8` for a small chip | below |
+| `service_browser` | what the neighbors announce, some kilobytes each, and no bound that the program did not set (decision 0261, G); `.most = 8` for a small chip | can fill the memory where `most` is not set; below |
 | `system_resolver` | the resolver, two texts of at most 8 MiB each (a list against advertisements has some megabytes) | who writes `/etc/hosts` is the administrator |
 | `net::resolver` | the resolver | who gives the address gives the name server too, as on every network |
 
-A flood of invented services fills the places and no more. Who goes when they are full:
-the place that has been without an address the longest. A whole service is never pushed
-out, and one address on the network can hold half of the places. What finds no place is
-counted in `left_out()`. So a stranger with one address cannot hide the printer that is
-known, and can keep a new one out only with a second address. One who forges many
-addresses can, as on every network with mDNS. Questions about half-known services go out
-at six a second at most, so nobody can make the machine loud. A lie about a port or an
-address is believed, as mDNS has no proof. Only messages from port 5353 of this network
-are read (RFC 6762 6, 11).
+Where a program sets `most`, a flood of invented services fills the places and no more.
+Who goes when they are full: the place that has been without an address the longest. A
+whole service is never pushed out, and one address on the network can hold half of the
+places. What finds no place is counted in `left_out()`. So a stranger with one address
+cannot hide the printer that is known, and can keep a new one out only with a second
+address. One who forges many addresses can, as on every network with mDNS. Questions about
+half-known services go out at six a second at most, so nobody can make the machine loud. A
+lie about a port or an address is believed, as mDNS has no proof. Only messages from port
+5353 of this network are read (RFC 6762 6, 11).
 
 ### Refusals side by side
 
@@ -431,8 +432,8 @@ Nothing here needs these. Each is better with them.
 
 | | why |
 |---|---|
-| the texts of a service (TXT) in the browser | up to 1,300 bytes each. When a program needs a path or a model |
-| services over IPv6 alone | the table has room for one IPv4 address. A dual-stack one when `machine_name` gets the IPv6 socket |
+| the texts of a service (TXT) in the browser | up to 1,300 bytes each. When a program needs a path or a model. Done with decision 0261 (G) |
+| services over IPv6 alone | the table has room for one IPv4 address. A dual-stack one when `machine_name` gets the IPv6 socket. The table has them with decision 0261 (G); the bare stack's browser still asks over IPv4 |
 | stored leases for `dhcp6` | a feature of the client, not of this shape |
 | one question for equal lookups at the same time | a security item of phase 11d |
 | Windows' rules for single domains (the policy table) | when somebody's VPN needs them: they are in the registry, or `DnsQueryEx` follows them |

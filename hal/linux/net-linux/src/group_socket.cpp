@@ -2,7 +2,6 @@
 // (RFC 6762), beside whoever else on this computer is there.
 #include <vtr/net/system_neighborhood.hpp>
 
-#include <array>
 #include <cerrno>
 #include <cstring>
 #include <linux/in6.h>
@@ -10,6 +9,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/epoll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <vtr/core/failure.hpp>
@@ -189,12 +189,17 @@ system_group_socket::system_group_socket(uring::ring& on, unsigned link, std::ui
     : both_(on, ::epoll_create1(EPOLL_CLOEXEC)), link_(link) {
   if (!both_.valid())
     refuse(errno);
-  std::array<char, IF_NAMESIZE> name;
-  if (link == 0 || ::if_indextoname(link, name.data()) == nullptr)
-    refuse(ENODEV);
   constexpr int kind = SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK;
   opened four(::socket(AF_INET, kind, 0));
-  if (const int failed = four.fd < 0 ? errno : prepare4(four.fd, link, port))
+  if (four.fd < 0)
+    refuse(errno);
+  // The options say EADDRNOTAVAIL for a link that is not there, as for one without an address; and
+  // if_indextoname would need a descriptor of its own.
+  ::ifreq named{};
+  named.ifr_ifindex = static_cast<int>(link);
+  if (::ioctl(four.fd, SIOCGIFNAME, &named) != 0)
+    refuse(errno);
+  if (const int failed = prepare4(four.fd, link, port))
     refuse(failed);
   add(four.fd, four_, on);
   four.fd = -1;
