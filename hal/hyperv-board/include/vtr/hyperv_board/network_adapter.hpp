@@ -22,18 +22,25 @@ class network_adapter {
 public:
   static constexpr bool mac_may_change = true; // net::changing_card: the next adapter's is another
 
+  // What its board does for it. One for each kind of board, which lives as long as the program.
+  struct board_calls {
+    // Gets the frames back, when the handle ends.
+    void (*let_go)(void* board, buffer_pool& frames) noexcept;
+    // Tells the person at the machine what is new about the adapter, when the network looks.
+    void (*tell_news)(void* board) noexcept;
+  };
+
   // For a board. `frames`: whose buffers the frames have, and nobody else's when this ends.
-  // `let_go` gets them back.
   network_adapter(kept_adapter& adapter, buffer_pool& frames, void* board,
-                  void (*let_go)(void* board, buffer_pool& frames) noexcept) noexcept
-      : adapter_(&adapter), frames_(&frames), board_(board), let_go_(let_go) {}
+                  const board_calls& calls) noexcept
+      : adapter_(&adapter), frames_(&frames), board_(board), calls_(&calls) {}
   network_adapter(network_adapter&& other) noexcept
       : adapter_(other.adapter_), frames_(std::exchange(other.frames_, nullptr)),
-        board_(other.board_), let_go_(other.let_go_) {}
+        board_(other.board_), calls_(other.calls_) {}
   network_adapter& operator=(network_adapter&&) = delete;
   ~network_adapter() {
     if (frames_ != nullptr)
-      let_go_(board_, *frames_);
+      calls_->let_go(board_, *frames_);
   }
 
   // --- io::packet_device and io::link_device: kept_adapter's ---------------------------------
@@ -47,7 +54,11 @@ public:
     return adapter_->capabilities();
   }
   [[nodiscard]] bool link_up() const noexcept { return adapter_->link_up(); }
-  std::optional<bool> link_changed() noexcept { return adapter_->link_changed(); }
+  // It also has the board tell why there is no network.
+  std::optional<bool> link_changed() noexcept {
+    calls_->tell_news(board_);
+    return adapter_->link_changed();
+  }
   [[nodiscard]] bool ready() const noexcept { return adapter_->ready(); }
 
   // Why there is no network, for the person who runs the program.
@@ -57,7 +68,7 @@ private:
   kept_adapter* adapter_;
   buffer_pool* frames_; // null once this was moved from
   void* board_;
-  void (*let_go_)(void*, buffer_pool&) noexcept;
+  const board_calls* calls_;
 };
 static_assert(io::packet_device<network_adapter> && io::link_device<network_adapter>);
 

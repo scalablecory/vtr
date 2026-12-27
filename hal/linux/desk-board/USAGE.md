@@ -187,11 +187,56 @@ serving on http://pot.local/
 it in QEMU. For a thing of your own, copy its `CMakeLists.txt` of a few lines into a
 folder beside it, with your names, and add the folder to the repository's own
 `CMakeLists.txt`. `pc_board` is a file of
-[`examples/fridge`](../../../examples/fridge/pc_board.hpp), 50 lines that say what a PC
-has: its clock, its interrupts, its random numbers and an Intel network card. A board of
-your own is such a class, and it needs an `off()` too: the token of its switch, or `{}`
-when nobody switches it off. On Hyper-V, [`hv::board`](../../hyperv-board/USAGE.md) comes
-with a library.
+[`examples/fridge`](../../../examples/fridge/pc_board.hpp), 60 lines that say what a PC
+has: its clock, its interrupts, its random numbers and an Intel network card. On a PC with
+another card it prints which one it needs and which ones are there. A board of your own is
+such a class, and it needs an `off()` too: the token of its switch, or `{}` when the
+switch cuts the power.
+
+### On Hyper-V
+
+The same pot as a virtual machine of Windows' Hyper-V. Its board comes with a library,
+[`hyperv-board`](../../hyperv-board/USAGE.md):
+
+<!-- example: examples/plant_pot_hyperv.cpp -->
+```cpp
+// The plant pot as a virtual machine of Hyper-V. examples/plant-pot makes its image.
+#include "plant_pot.hpp"
+
+#include <vtr/hyperv_board/board.hpp>
+#include <vtr/platform/platform.hpp>
+
+int vtr::platform::app_main() noexcept try {
+  const auto say = [](std::string_view line) { // on the serial port
+    write(line.data(), line.size());
+    write("\n");
+  };
+  bool restart = false;
+  {
+    vtr::hyperv::board board(say);
+    run_plant_pot(board); // until "Shut Down" in Hyper-V Manager
+    restart = board.wants_restart();
+  } // the host is told goodbye
+  if (restart)
+    reset();
+  return 0;
+} catch (const vtr::failure& failed) { // another hypervisor
+  print("%s\n", failed.what());
+  return 1;
+}
+```
+
+- **"Shut Down" in Hyper-V Manager is its switch.** The pot tells the network goodbye and
+  gives its address back, as on the desk after Ctrl-C.
+- **The host may also want it to start again,** and has been told yes. `reset()` keeps
+  that promise.
+- **Without a network adapter it says what to do:**
+
+<!-- expected: ../../../examples/plant-pot/CMakeLists.txt#plant_pot_hyperv_qemu -->
+```text
+no network: the host offers no network adapter. Add one in Hyper-V Manager: Settings, Add Hardware, Network Adapter
+pot.local waits for a network
+```
 
 What the desk has and the board has not: a file system, `std::println`, threads. Keep them
 out of the device's part, or behind a function that `main` gives it.
@@ -293,21 +338,16 @@ using vtr::time::seconds;
 
 namespace {
 
-struct test_board : office_of::office_board {
-  using office_board::office_board;
-  vtr::io::cancel_source power;
-  vtr::io::cancel_token off() noexcept { return power.token(); }
-};
-
 constexpr const char* look_at_it = "GET / HTTP/1.1\r\nHost: pot.local\r\nConnection: close\r\n\r\n";
 
-vtr::task<void> two_hours(office_of::office& office, office_of::neighbor& anna, test_board& board) {
+vtr::task<void> two_hours(office_of::office& office, office_of::neighbor& anna,
+                          office_of::office_board& board) {
   co_await office.loop.sleep_for(seconds(3600));
   office.dhcp.now = office_of::manner::honest;
   co_await office.loop.sleep_for(seconds(600));
   const auto answer = co_await anna.ask("pot.local", 80, look_at_it);
   std::printf("Anna: %s", answer ? answer->substr(answer->find("\r\n\r\n") + 4).c_str() : "no\n");
-  board.power.request_cancel();
+  board.switch_off();
 }
 
 } // namespace
@@ -315,7 +355,7 @@ vtr::task<void> two_hours(office_of::office& office, office_of::neighbor& anna, 
 int main() {
   office_of::office office;
   office_of::neighbor& anna = office.add_neighbor("anna");
-  test_board board(office);
+  office_of::office_board board(office);
   office.dhcp.now = office_of::manner::silent;
   office.loop.spawn(two_hours(office, anna, board));
   run_plant_pot(board);
@@ -341,8 +381,9 @@ one that takes the address back, a cable that loses frames.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The pot runs on the desk and, as an image, in QEMU on x86-64 and AArch64. It has not run
-on a board that you can touch.
+The pot runs on the desk and, as an image, in QEMU on x86-64 and AArch64 and on a real
+Hyper-V. It has not run on a board that you can touch, and "Shut Down" was tried on a
+simulated host only.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

@@ -29,10 +29,22 @@ public:
   [[nodiscard]] vtr::exec::executor& loop() noexcept { return loop_; }
   [[nodiscard]] vtr::platform::entropy& entropy() noexcept { return entropy_; }
   card_type make_card(vtr::buffer_pool& frames) { return card_type(pci_, loop_, frames); }
-  // Starts the first such card. Throws: `connection_failure` when the PC has none, and what the
-  // card throws.
+  // Starts the first such card. Throws: `io_failure` when the PC has none, whose cards it prints,
+  // and what the card throws.
   void start(card_type& card) {
-    card.start(pci_.first(vtr::e1000::is_card<Chip>), {.interrupt = lines_.message_for(0)});
+    constexpr auto is_network = [](const auto& it) { return it.class_code() == 0x02; };
+    for (const auto place : pci_.all(is_network))
+      if (vtr::e1000::is_card<Chip>(pci_.function(place)))
+        return card.start(place, {.interrupt = lines_.message_for(0)});
+    // Vendor and device, as a search engine knows them, for who has to find another card.
+    vtr::platform::print("this program needs the network card %04x:%04x\n",
+                         vtr::e1000::pci_vendor_intel, Chip::pci_device);
+    for (const auto place : pci_.all(is_network)) {
+      const auto other = pci_.function(place);
+      vtr::platform::print("this PC has the network card %04x:%04x\n", other.vendor(),
+                           other.device_id());
+    }
+    card.start({}); // throws
   }
   bool poll() noexcept {
     const bool woken = idle_.poll();

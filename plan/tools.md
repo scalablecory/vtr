@@ -3059,6 +3059,17 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N154.** From the self-review of a device's program on a desk (2026-12-27).
+  - [ ] After a crash of the machine, one command that finds what a build left half
+    written: objects, archives and programs that are empty or begin with zeros. `ninja`
+    took a `clipboard_day` of 18 MB of zeros for built. Until then a build folder that was
+    being written goes as a whole.
+  - [ ] `check.py gate` prices a step that never ran here from the same step on another
+    preset, or from the number and kind of its tests, before that of another component: it
+    refused three times for 8 min 56 s that were 16 s.
+  - [ ] `check.py test` shows the last output of a script test that timed out.
+  - [ ] A worktree's `build/` goes when its self-review is merged: `merge.py` says so, or
+    does it. 91 worktrees held 187 GB, and the disk ran full.
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with

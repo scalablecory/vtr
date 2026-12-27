@@ -3,7 +3,8 @@ project(vtr-hyperv-board VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # A virtual machine on Hyper-V as net::machine takes it (decision 0269). x86-64 only, as hyperv.
-set(hyperv_board_deps core coro time buffer pools random async-io executor net-config hyperv)
+set(hyperv_board_deps core allocators coro time buffer pools random async-io executor net-config
+  hyperv)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME hyperv-board KIND machine HEADER_ONLY DEPS ${hyperv_board_deps} x86_64)
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
@@ -14,6 +15,10 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     TIMEOUT 60)
   vtr_test(NAME hyperv_board_silence_test SOURCES tests/hyperv_board_silence_test.cpp
     DEPS hyperv-board network dhcp6 TIMEOUT 60)
+  vtr_test(NAME hyperv_board_off_test SOURCES tests/hyperv_board_off_test.cpp
+    DEPS hyperv-board network TIMEOUT 60)
+  vtr_test(NAME hyperv_board_memory_test SOURCES tests/hyperv_board_memory_test.cpp
+    DEPS hyperv-board network REFUSES_NTH TIMEOUT 60)
   if(NOT WIN32) # a process for each machine, which Windows starts the whole test for
     vtr_test(NAME hyperv_board_random_test SOURCES tests/hyperv_board_random_test.cpp
       DEPS hyperv-board network TIMEOUT 60)

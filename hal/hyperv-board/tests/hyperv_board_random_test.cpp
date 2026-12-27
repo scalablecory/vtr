@@ -304,6 +304,8 @@ bool one_network(world& in, hv::disk_controller* disk) {
     in.heal(); // the host did not let go of the last one
     return true;
   }
+  if (in.store && in.below(3) == 0)
+    (void)in.board->off(); // listens from now on, beside hears_the_wish()
   for (std::uint64_t left = in.below(3); left != 0; --left) {
     const time::duration span =
         time::seconds(static_cast<std::int64_t>(in.below(1 + in.below(150))));

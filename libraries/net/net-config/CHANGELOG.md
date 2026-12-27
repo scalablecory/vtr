@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `net::board` says what a device's program may ask of a board: `off()`, the token of its
+  switch (decision 0271).
+Usage guide unchanged: its fridge ends by itself; `desk-board`'s guide has a device that
+is switched off.
 - The usage guide begins with a fridge on a TAP device (`fridge_first`), which gets its
   address from dnsmasq and asks a web page how cold to be; its bad day in the simulated
   office, `fridge_day`, is under "Testing your program".
