@@ -12,6 +12,7 @@ enum class trouble : std::uint8_t {
   not_running, // run() has not begun, or it has ended
   no_address,  // the machine has no address yet that the name could stand for
   checking,    // the others are being asked whether one has the name (RFC 6762 8.1)
+  own_name,    // it is this computer's own: its system is asked whether it answers for it
   taken,       // another machine has the name; another one is being tried (9)
   no_buffer,   // this machine has no memory for a message
   not_sent,    // the machine's network stack did not take the last message
@@ -31,6 +32,8 @@ enum class trouble : std::uint8_t {
     return "this machine has no address yet";
   case trouble::checking:
     return "the name is still being checked";
+  case trouble::own_name:
+    return "this computer has that name; waiting whether it answers for it itself";
   case trouble::taken:
     return "another machine has the name";
   case trouble::no_buffer:

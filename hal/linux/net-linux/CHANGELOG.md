@@ -26,6 +26,9 @@ Usage guide unchanged: `web::kept_in` is how a program uses them.
   beside the system's responder. A program without a descriptor left is told that, not
   that the link has gone.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
+- `system_neighborhood::called`: the host name up to its first dot, by which
+  `net::machine_name` knows the computer's own name.
+Usage guide unchanged: `net::machine_name` reads it, and a program does not.
 - A machine without IPv6 runs the same programs over IPv4: `system_stream`,
   `system_listener` and `system_socket` (`system_sockets.hpp`) are what the network's
   connections, listeners and UDP sockets are now. What needs an IPv6 address there throws

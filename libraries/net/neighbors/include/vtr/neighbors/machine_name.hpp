@@ -13,8 +13,10 @@
 // It is on every link with neighbors, whichever come and go. Where the system or another program
 // uses the port of mDNS too, they share it, and the computer's own name stays the system's: a
 // program that wants just that name leaves its addresses to the system, and offers its services
-// under it. For a machine without an operating system, vtr/net_config/name_on_machine.hpp gives
-// the same class for a net::machine.
+// under it. It asks whether the system answers for that name, and takes it when nobody has after
+// seven seconds; `now()` says so meanwhile. The computer's name is looked at once, as run() begins.
+// For a machine without an operating system, vtr/net_config/name_on_machine.hpp gives the same
+// class for a net::machine.
 #pragma once
 
 #include <algorithm>
@@ -122,6 +124,7 @@ public:
     while (!stop.requested()) {
       try {
         auto around = net_->neighborhood(choice_);
+        computers_ = around.called();
         no_links_ = mdns::trouble::no_address;
         co_await exec::with_scope(
             stop, [&](exec::open_scope& scope) { return keep_links(around, scope); });
@@ -242,6 +245,9 @@ private:
       all.own_.sent(message, work->index(), all.loop().now());
     }
     bool is_own(const io::ipv6_address& address) noexcept { return work->names->is_own(address); }
+    bool is_computers(const char* hostname) noexcept {
+      return work->names->computers_.is(hostname);
+    }
     void look_for_sleep() noexcept { work->names->look_for_sleep(*work->around); }
     unsigned agree(std::size_t which, unsigned renames) noexcept {
       return work->names->agree(which, renames);
@@ -276,10 +282,14 @@ private:
     }
     [[nodiscard]] bool has_name() const noexcept {
       const mdns::state now = responder.current();
-      return now == mdns::state::announcing || now == mdns::state::serving;
+      return (now == mdns::state::announcing || now == mdns::state::serving) &&
+             !responder.awaits_holder();
     }
     [[nodiscard]] mdns::trouble trouble() const noexcept {
-      return judge_name(responder.current(), responder.stats().conflicts != conflicts_seen, last);
+      using enum mdns::trouble;
+      const mdns::trouble why =
+          judge_name(responder.current(), responder.stats().conflicts != conflicts_seen, last);
+      return responder.awaits_holder() && (why == none || why == checking) ? own_name : why;
     }
     // A message goes out. The one before it has been counted, if it failed.
     void sending() noexcept {
@@ -361,6 +371,8 @@ private:
     } catch (const vtr::failure&) {
       at.why = not_sent;
     }
+    if (stop.requested()) // the end of run(): the next one begins at once
+      at.number = 0;
     at.again = this->loop().now() + retry_after;
     if (wake_ != nullptr)
       wake_->request_cancel();
@@ -491,7 +503,7 @@ private:
   // How far a link with this trouble is from a name.
   [[nodiscard]] static constexpr unsigned rank(mdns::trouble why) noexcept {
     using enum mdns::trouble;
-    constexpr std::array nearest_first = {none,      not_sent,   taken,       checking,
+    constexpr std::array nearest_first = {none,      not_sent,   taken,       checking,  own_name,
                                           no_buffer, port_taken, not_allowed, no_address};
     return static_cast<unsigned>(std::ranges::find(nearest_first, why) - nearest_first.begin());
   }
@@ -500,6 +512,7 @@ private:
   link_choice choice_;
   [[no_unique_address]] Pages pages_;
   char hostname_[mdns::max_hostname + 1]{};
+  own_name computers_; // the computer's own, as run() saw it
   [[no_unique_address]] std::array<mdns::service, Services> services_;
   std::size_t offered_;
   std::array<unsigned, 1 + Services> renames_{};       // the host's, then each service's

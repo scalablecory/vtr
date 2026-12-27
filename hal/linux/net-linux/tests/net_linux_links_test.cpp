@@ -244,6 +244,7 @@ task<void> counts_returns(auto& net) {
   const seen_links first = co_await settled(net, around, links_are(1));
   REQUIRE(first.count == 1);
   sh("ip link set veth1 down");
+  CHECK(co_await told(net, around)); // Asked for: a quick kernel is done before anybody looks.
   const seen_links gone = co_await settled(net, around, links_are(0));
   CHECK_EQ(gone.count, 0u);
   sh("ip link set veth1 up");
@@ -511,8 +512,11 @@ TEST_CASE("net linux links: addresses that can be used are taken, the lasting on
 TEST_CASE("net linux links: a cable that was out counts as a return") {
   const struct cable {
     cable() {
-      sh("ip link add veth0 type veth peer name veth1 && ip addr add 10.79.0.1/24 dev veth0 && "
-         "ip link set veth0 up");
+      // Without IPv6, whose addresses come and go with the carrier, and are news themselves.
+      sh("ip link add veth0 type veth peer name veth1 && "
+         "echo 1 > /proc/sys/net/ipv6/conf/veth0/disable_ipv6 && "
+         "echo 1 > /proc/sys/net/ipv6/conf/veth1/disable_ipv6 && "
+         "ip addr add 10.79.0.1/24 dev veth0 && ip link set veth0 up");
     }
     ~cable() { sh("ip link del veth0"); } // also when the case fails: the next ones count links
   } plugged;

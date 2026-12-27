@@ -158,6 +158,9 @@ public:
   // Cable and wireless are one network from now on, as with the router at home: what is sent on
   // one is heard on the other, and the machine's address on the wireless is 192.0.2.3.
   void bridge() noexcept;
+  // The name that this machine's system has for it; at first it has none. No responder comes with
+  // it: made_up_neighbor.hpp can say something in its place.
+  void call_machine(std::string_view name) noexcept;
   // Another program of this machine has port 5353 and shares it with nobody, or gives it back.
   void keep_mdns_port(bool kept = true) noexcept;
 

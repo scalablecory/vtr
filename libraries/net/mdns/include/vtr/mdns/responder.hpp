@@ -157,6 +157,13 @@ struct address_change {
 // its guest: our services stay, and point at the name, but it alone answers for the addresses.
 // A guest asks whether it still does, and takes the name when nobody answers.
 //
+// Such an observer may also have `bool is_computers(const char* hostname) noexcept`: whether the
+// computer itself has this name. Then the system's own responder has the first say. It may start
+// in the same second, and may know fewer of the addresses than we do; it would take ours for a
+// conflict, and rename the computer. So we begin as its guest: we say no address, not in a probe
+// either, and ask who has the name. When nobody has answered after seven seconds we take it, and
+// when the system's responder comes later we are its guest again.
+//
 // An observer with `unsigned agree(std::size_t which, unsigned renames) noexcept` keeps the
 // names of several responders alike, one on each link of a computer (14): it is told how often
 // this one has renamed the host (0) or service `which` - 1, and gives the highest count of all.
@@ -203,10 +210,11 @@ struct no_ipv6_options {};
 // again. For an observer with `echo_of`.
 struct guest_state {
   bool active = false;
-  std::uint32_t ttl = 0; // of the other's records in seconds; 0: not heard yet
-  time::instant since{}; // when they were last heard
-  unsigned asks = 0;     // sent since then
-  time::instant due{};   // of the next one; after the last, when the name is taken
+  bool unanswered = false; // since it began as one: nobody has said yet that the name is theirs
+  std::uint32_t ttl = 0;   // of the other's records in seconds; 0: not heard yet
+  time::instant since{};   // when they were last heard
+  int asks = 0;            // sent since then
+  time::instant due{};     // of the next one; after the last, when the name is taken
 };
 struct no_guest_state {};
 
@@ -316,6 +324,14 @@ public:
   [[nodiscard]] bool guest() const noexcept {
     if constexpr (shares_computer)
       return guest_.active;
+    else
+      return false;
+  }
+  // Whether it began as a guest, for the name is the computer's own, and nobody has answered for
+  // the name yet. The observer's `state_changed` is called when somebody has.
+  [[nodiscard]] bool awaits_holder() const noexcept {
+    if constexpr (shares_computer)
+      return guest_.active && guest_.unanswered;
     else
       return false;
   }
@@ -485,7 +501,7 @@ private:
   // 10.2). When to begin.
   time::instant ask_again() noexcept {
     ++stats_.reprobes;
-    leave_guest();
+    begin_host();
     return probe_after(first_probe_delay());
   }
   // An observer with `addresses_changed(change, hostname)` is told of each change of the
@@ -648,6 +664,8 @@ private:
   enum class verdict : std::uint8_t { none, rename, rename_service, reprobe, defer, announce };
   // What run() does next after a verdict that changes no name; `next` is what it had planned.
   time::instant keep_names(verdict means, time::instant next) noexcept;
+  // The host has other addresses than before, or none: starts with them. When to probe.
+  time::instant begin_with(const address_set& a) noexcept;
   // Until when run() waits for a message: the next thing that is due.
   time::instant wake_time(time::instant next, time::instant now) const noexcept;
 
@@ -748,11 +766,20 @@ private:
   bool guest_asks(time::instant now, time::instant& next) noexcept;
   void leave_guest() noexcept {
     if constexpr (shares_computer)
-      guest_.active = false;
+      guest_.active = guest_.unanswered = false;
   }
   // The other's records were heard, and live for `ttl` seconds (0: it is still probing).
   void become_guest(std::uint32_t ttl) noexcept;
-  [[nodiscard]] unsigned last_ask() const noexcept { return guest_.ttl == 0 ? 2 : 4; }
+  [[nodiscard]] int last_ask() const noexcept { return guest_.ttl == 0 ? 2 : 4; }
+  // An observer with `is_computers(hostname)` says whether the name is the computer's own.
+  bool is_computers() noexcept {
+    if constexpr (requires { observer_.is_computers(label_); })
+      return observer_.is_computers(label_);
+    else
+      return false;
+  }
+  // The name is asked for anew: as a guest when it is the computer's own, else for ourselves.
+  void begin_host() noexcept;
   void plan_ask() noexcept;
   vtr::task<void> ask_holder(std::allocator_arg_t, step_frames&);
   // The host's records that are ours to publish.

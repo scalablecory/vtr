@@ -331,6 +331,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   compiled alone, the 32-bit images, `ci.sh deps`. So does a reading of the README's
   promises against the tests: each has one that fails without it.
 - A tool or test helper that finds faults has a test with the fault planted.
+- A new core whose answer a slow and plain way can give too (a count, a model, the old
+  code) has that way as its first commit, with random inputs through both; the core comes
+  after it. A model that has to be made milder to pass says what it now forgives, and a
+  test bounds that.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.

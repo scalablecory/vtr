@@ -60,8 +60,8 @@ Sizes as the files are, in KB of 1,000 bytes:
   requests, up to the first frame that stands for a second. It starts once it has come;
   until then the recording's last frame stands there (16). Two modules come when a visitor
   is within 200 pixels of their place: the studio's for the slider (523, 106 of its 519 of
-  WebAssembly when compressed) and those for Contour's curves (125, 35 of
-  their 88): Contour's own, and the one that draws.
+  WebAssembly when compressed) and those for Contour's curves (134, 39 of their 95):
+  Contour's own, and the one that draws.
 - The page of hello-web is 912, 835 of them the whole recording. The server's error page
   (6) comes when it is scrolled to.
 - The page of the libraries is 325, 87 when compressed.
@@ -144,8 +144,9 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   [contour-wav](../contour-wav/README.md)'s.
 - `ink/`: the drawing of the curves in Contour's two live pictures, compiled to
   WebAssembly. [`raster`](../../libraries/media/raster/README.md) says how much of each
-  pixel a line covers, `picture.hpp` mixes the colors as light is mixed, `module.cpp` has
-  the calls. `benchmarks/ink_bench.cpp` times a knob's step and a moving line's, as a
+  pixel a line covers, `picture.hpp` puts the shapes on each other and draws again only
+  what changed (`rows.hpp`), `mix.hpp` mixes the colors as light is mixed, `module.cpp`
+  has the calls. `benchmarks/ink_bench.cpp` times a knob's step and a moving line's, as a
   program and in a browser: `tools/perf/browser_bench.py website_ink_bench`.
   `page/curve_ink.js` and `page/curve_ink.css` put them into a canvas under the picture's
   SVG, which keeps the scales, the words and all that is pressed or read aloud. On paper,
@@ -219,13 +220,15 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   pixels wide, that no knob, button or switch moves anything on the page, nor the demo
   song when it comes and is saved, its links, each stop of the Tab key, and what a screen
   reader gets.
-- `website_ink_test` (7 cases): the mixing of what is covered in part, the ground and its
-  lines, what lies over and under the area, a picture that moves for 300 steps against one
-  drawn at once, and a shape that needs more memory than it has. What a line covers of each
+- `website_ink_test` (9 cases): the mixing of what is covered in part, and its table for
+  every value of light; the ground and its lines, what lies over and under the area, a
+  picture that moves for 300 steps against one drawn at once, the rows that are drawn
+  again, and a shape that needs more memory than it has. What a line covers of each
   pixel is in `raster`'s tests.
 - `website_curves_test` (the same way as the pages'): that the canvas has Contour's line
-  where the SVG has it, at other settings, widths, scales and colors and while it moves,
-  and that the browser draws the curves, and nobody twice, where the canvas cannot.
+  where the SVG has it, at other settings, widths, scales and colors, while it moves, and
+  after the browser lost and restored the canvas, and that the browser draws the curves,
+  and nobody twice, where the canvas cannot.
 - `website_bare_test` (the same way): all six pages in a browser that runs no script: what
   each says of that, that nothing is offered which then does nothing, the way between
   them, and that they fit a window 1280 and one 320 pixels wide.

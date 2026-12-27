@@ -289,6 +289,11 @@ std::uint32_t system_neighborhood::sleeps() noexcept {
   return sleeps_ = watch_.sleeps(read_clocks());
 }
 
+own_name system_neighborhood::called() const noexcept {
+  char name[HOST_NAME_MAX + 1]{};
+  return ::gethostname(name, sizeof name) == 0 ? own_name(name) : own_name();
+}
+
 task<bool> system_neighborhood::changed(io::cancel_token stop) {
   while (!stop.requested()) {
     if (empty_news() || watch_.sleeps(read_clocks()) != sleeps_)

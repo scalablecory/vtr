@@ -200,6 +200,21 @@ task<void> is_on_the_wireless(at_home& on) {
   on.stop();
 }
 
+// The computer itself is called lamp, and no responder of its system answers for that.
+task<void> is_the_computers_name(at_home& on) {
+  co_await on.sleep(5_s);
+  const std::string address(io::text(on.address()));
+  CHECK_EQ(on.last(), "no name lamp.local: this computer has that name; waiting whether it answers "
+                      "for it itself. Open http://" +
+                          address + ":8080/porch");
+  CHECK(on.somebody.knows("lamp.local") == nowhere);
+  co_await on.sleep(5_s);
+  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/porch");
+  const io::ipv4_address found = co_await on.somebody.finds("lamp.local");
+  CHECK(found == on.address());
+  on.stop();
+}
+
 // A machine whose links the test makes up.
 struct two_links {
   std::array<net::link_info, 2> all{};
@@ -286,6 +301,12 @@ TEST_CASE("web server name: after a rename the certificate is for the name that 
 TEST_CASE("web server name: only the link that was named has it") {
   at_home at;
   play(at, is_on_the_wireless, everybody, web::found_as("lamp", {.only = "wireless"}));
+}
+
+TEST_CASE("web server name: the computer's own name comes later, and why is told meanwhile") {
+  at_home at;
+  at.net.call_machine("lamp");
+  play(at, is_the_computers_name, everybody, lamp);
 }
 
 TEST_CASE("web server name: without a name an address is told that a browser can open") {

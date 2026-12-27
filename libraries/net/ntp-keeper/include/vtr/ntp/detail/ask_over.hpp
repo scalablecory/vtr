@@ -110,7 +110,8 @@ public:
       }
       // A system throws for an address that it has no route for, or whose family it has turned off,
       // or that a firewall of its own forbids. Another address may do.
-      bool left = false, ever = true;
+      bool left = false, lasts = false;
+      ask_error why = ask_error::no_way;
       try {
         socket& from = socket_for(now.to.address(), scope);
         vtr::lease out = vtr::lease::borrow(now.question);
@@ -119,14 +120,19 @@ public:
             net_->loop(), now.until - net_->loop().now(), stop,
             [&](io::cancel_token either) { return from.send_to(std::move(out), now.to, either); });
         left = sent.status.has_value();
+        if (!left && sent.status.error() == io::error::no_buffer_space)
+          why = ask_error::no_memory;
       } catch (const connection_failure& e) { // `left` says it, for all three
-        ever = may_leave_later(e);
+        why = no_way_or_family(e);
       } catch (const invalid_argument& e) {
-        ever = may_leave_later(e);
+        why = no_way_or_family(e);
+        lasts = true;
       } catch (const io_failure&) {
+        why = ask_error::held_back;
+        lasts = true;
       }
       if (!left)
-        plan_.not_sent(net_->loop().now(), ever);
+        plan_.not_sent(net_->loop().now(), why, lasts);
     }
     scope.cancel(); // the lookups and the listeners
   }
@@ -139,8 +145,8 @@ private:
 
   // A route that is missing now is a value of send_to. A system that throws it has none for that
   // kind of address at all: it has no IPv6.
-  static bool may_leave_later(const failure& e) noexcept {
-    return e.code() != errc::network_unreachable;
+  static ask_error no_way_or_family(const failure& e) noexcept {
+    return e.code() == errc::network_unreachable ? ask_error::only_ipv6 : ask_error::no_way;
   }
 
   // One socket for all, but one of its own for each family's loopback: a system then does not ask

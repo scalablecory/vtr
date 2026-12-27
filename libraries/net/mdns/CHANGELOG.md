@@ -56,6 +56,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   slept meanwhile; then the name is asked for again, and a question that came first gets
   no answer (RFC 6762 8). An observer without it costs nothing.
   Usage guide unchanged: its programs run on machines that do not sleep.
+- Added: an observer with `is_computers(hostname)`, beside other programs of its computer,
+  says whether the name is the computer's own. Then the responder begins as a guest, sends
+  no address, not in a probe either, and takes the name when nobody has answered for it
+  after seven seconds (`awaits_holder()`, `trouble::own_name`). An observer without it
+  costs nothing.
+  Usage guide unchanged: `net::machine_name` does it for a program on a system.
 - Added: `responder::message_size(hostname, list)`, before there is a responder, and
   `trouble::port_taken`, `not_allowed` and `all_taken`, for a program on a system.
   Usage guide unchanged: its programs make their responder first, and have the port.

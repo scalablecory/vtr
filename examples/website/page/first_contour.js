@@ -3,7 +3,7 @@
 // peak through them. The numbers are the library's (contour_chart.js, `Curves`), as on Contour's
 // own page.
 import { BOOST_HZ, Curves, decibels, pitch } from "./contour_chart.js";
-import { Ink, path } from "./curve_ink.js";
+import { Ink } from "./curve_ink.js";
 
 const $ = (id) => document.getElementById(id);
 const RATE = 48000;
@@ -28,21 +28,20 @@ export async function draw() {
     const line = (heights) => heights.map((db, i) => [x(PITCHES[i]), y(db)]);
     // In the order in which they lie on each other; what the knob does not change comes first.
     if (still.width !== width || still.height !== height) {
-      const others = all.filter(({ bass }) => Math.round(bass * 50) % 5 === 0).map((each) => ["other", line(each.line)]);
-      still = { width, height, drawn: [...others, ["goes", all.map(({ top }) => [x(top.hz), y(top.db)])]] };
+      const others = all.filter(({ bass }) => Math.round(bass * 50) % 5 === 0).map((each) => line(each.line));
+      still = { width, height, drawn: [...others, all.map(({ top }) => [x(top.hz), y(top.db)])] };
+      const text = (hz, words, anchor = "middle") => `<text x="${x(hz).toFixed(1)}" y="${(height - 6).toFixed(1)}" text-anchor="${anchor}">${words}</text>`;
+      for (const each of [svg, $("level")]) each.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      $("level").innerHTML = `<path d="M0 ${y(0)}H${width}"/>`;
+      svg.innerHTML = `<g class="curved">${[...others.map(() => "other"), "goes", "simple", "ours"].map((name) => `<path class="${name}"/>`).join("")}</g><g class="tops"></g>`
+        + text(LOW, width > 440 ? "deepest notes" : "deepest", "start") + text(140, "warmth") + text(HIGH, "voices", "end");
     }
-    const drawn = [...still.drawn, ["simple", line(boost)], ["ours", line(now.line)]];
-    const text = (hz, down, words, anchor = "middle") => `<text x="${x(hz).toFixed(1)}" y="${down.toFixed(1)}" text-anchor="${anchor}">${words}</text>`;
-    const dot = (name, { hz, db }) => `<circle class="${name}" cx="${x(hz).toFixed(1)}" cy="${y(db).toFixed(1)}" r="7"/>`;
-    for (const each of [svg, $("level")]) each.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    $("level").innerHTML = `<path d="M0 ${y(0)}H${width}"/>`;
-    svg.innerHTML = `<g class="curved">${drawn.map(([name, points]) => `<path class="${name}" d="${path(points)}"/>`).join("")}</g>`
-      + (now.top ? dot("simple", { hz: BOOST_HZ, db: stands }) + dot("ours", now.top) : "")
-      + text(LOW, height - 6, width > 440 ? "deepest notes" : "deepest", "start") + text(140, height - 6, "warmth") + text(HIGH, height - 6, "voices", "end");
-    const layers = drawn.map(([name, points]) => ({ of: svg.querySelector(`.${name}`), lines: [points] })), over = layers.pop();
+    const [curved, tops] = svg.children, dot = (name, { hz, db }) => `<circle class="${name}" cx="${x(hz).toFixed(1)}" cy="${y(db).toFixed(1)}" r="7"/>`;
+    tops.innerHTML = now.top ? dot("simple", { hz: BOOST_HZ, db: stands }) + dot("ours", now.top) : "";
     ink.show({
       clip: { left: 0, top: 0, right: width, bottom: height }, grid: [{ of: $("level").firstChild, down: y(0) }],
-      middle: layers, over: { of: over.of, line: over.lines[0] }, stays: still.drawn.length,
+      middle: [...still.drawn, line(boost)].map((points, i) => ({ of: curved.children[i], lines: [points] })),
+      over: { of: curved.lastChild, line: line(now.line) }, stays: still.drawn.length,
     });
     const says = now.top ? `${decibels(now.top.db)} dB at ${pitch(now.top.hz)}` : "none";
     $("bass-says").textContent = says;

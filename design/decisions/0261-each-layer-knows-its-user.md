@@ -648,7 +648,10 @@ std::println("{}", timebase::format(told.offset).c_str()); // 1.250 s behind
   answers; the next at once after a refusal, or after 2 s when the server wants to be
   asked less often, for it may be the same one; a silent one again after 2, 4 and 8 s. An
   address that the system throws for costs only its turn, and one that needs IPv6 where
-  the machine has none is not asked again. The limit is `.within`, 10 s.
+  the machine has none is not asked again. The limit is `.within`, 10 s. When no question
+  left this machine, `ask` says why: its system refuses (a firewall of its own; told after
+  the second refusal, a second later), has no room, has no IPv6, or no route. The last is
+  tried to the end, since a route comes back.
 - **The answer** has the offset with its direction, `clock_is_right()`, the error (half of
   the way, and the server's own root delay and dispersion), the round trip, the server's
   stratum and address, and `at(now)`, a clock for a device that has none: a `reading` with
@@ -701,6 +704,27 @@ task<void> show(net::service_browser& printers) {
 - **What it knows:** that the name may be taken, and which one it got instead; that it
   must speak again when the cable or the wireless network comes back; that the system has
   a responder of its own on the same port.
+- **The computer's own name is its system's to give.** Avahi 0.8 leaves the link-local
+  address out of its records and judges what it hears one record at a time, so our whole
+  set (RFC 6762 6.2, a MUST) is a conflict for it while it probes, and it calls the
+  computer `coffee-2`. Measured on 2026-12-27 with a program that announced at once: 15
+  of 15 runs when avahi started 0.60 to 0.80 s after the program had the name, 4 of 9 from
+  0.45 to 0.55 s and none of 60 at other times up to 1.35 s; and 16 of 24 when the
+  program started up to 0.7 s after avahi had registered its addresses, none of 18 later.
+  The reason of the second is read in avahi's `incoming_probe` (our greater record wins
+  the tie-break), not captured. systemd-resolved 255 is read alone, not run: it says the
+  link-local address too, but loses a tie-break in the same way. What Windows' responder
+  does is not known.
+- **So a program with that name begins without an address.** It asks at once, after 1 and
+  after 3 s who has the name, offers its services meanwhile, and takes the name when
+  nobody has answered after 7 s. A name seven seconds later is the price against a renamed
+  computer, and only a program that wants the computer's own name pays it; `now()` says
+  why. When the system's responder comes later the program gives the name back without a
+  word; when that says goodbye, the seven seconds begin again, for it may be starting
+  anew. With avahi started from 0.9 s before the program to 6.6 s after it: no conflict in
+  51 runs. What is left is the second in which the program takes the name: 8 of 15 runs
+  from 6.8 to 7.6 s, and 3 of 3 at 8.6 s, between the two announcements that 8.3 demands;
+  none of 18 at the other times up to 9.2 s.
 - **Memory:** what the two objects have today.
 - **Not twice:** decision 0248 made both objects, and its calls stay. A1's mDNS part over
   a host's sockets is the same work.

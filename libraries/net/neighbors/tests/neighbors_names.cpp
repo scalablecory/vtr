@@ -374,7 +374,96 @@ task<void> answer_from_elsewhere(made_up_network& net, io::ipv4_address printer)
   CHECK(!found && found.error() == io::error::timed_out);
 }
 
+// The computer itself is called coffee, and nobody answers for that.
+task<void> has_the_computers_name(made_up_network& net, neighbor& phone) {
+  net::machine_name first(net, {.hostname = "coffee"}, page);
+  io::cancel_source first_ends, second_ends;
+  const time::instant began = net.loop().now();
+  net.loop().spawn(first.run(first_ends.token()));
+  co_await net.loop().sleep_for(6900_ms);
+  CHECK(first.now().trouble == trouble::own_name);
+  CHECK(std::string_view(describe(first.now().trouble)) ==
+        "this computer has that name; waiting whether it answers for it itself");
+  CHECK(first.name() == nullptr);
+  CHECK_EQ(first.now().links_without, 1u);
+  CHECK(phone.knows("coffee.local") == nowhere);
+  CHECK_EQ(phone.probes_heard("coffee.local", began), 0u);
+  const auto name = co_await first.wait_for_name(2_s);
+  REQUIRE(name.has_value());
+  CHECK(std::string_view(*name) == "coffee");
+  CHECK(first.now().trouble == trouble::none);
+  io::ipv4_address found = co_await phone.finds("coffee.local");
+  CHECK(found == net.address_on(made_up_link::cable));
+  co_await net.loop().sleep_for(2_s);
+
+  // Somebody answers now: the next program is told of the name as soon as it has asked.
+  net::machine_name second(net, {.hostname = "Coffee"});
+  net.loop().spawn(second.run(second_ends.token()));
+  const auto other = co_await second.wait_for_name(1_s);
+  CHECK(other.has_value());
+  CHECK(second.now().trouble == trouble::none);
+  first_ends.request_cancel();
+  co_await net.loop().sleep_for(1_s);
+  CHECK(second.now().trouble == trouble::own_name);
+  co_await net.loop().sleep_for(8_s);
+  CHECK(second.now().trouble == trouble::none);
+  found = co_await phone.finds("coffee.local");
+  CHECK(found == net.address_on(made_up_link::cable));
+  second_ends.request_cancel();
+}
+
+task<void> runs_again(made_up_network& net) {
+  net::machine_name name(net, {.hostname = "coffee"});
+  for (int i = 0; i < 2; ++i) {
+    io::cancel_source end;
+    net.loop().spawn(name.run(end.token()));
+    const auto named = co_await name.wait_for_name(2_s);
+    CHECK(named.has_value());
+    end.request_cancel();
+    co_await net.loop().sleep_for(100_ms);
+    CHECK(name.now().trouble == trouble::not_running);
+  }
+}
+
+// The computer is given the program's name while the program runs, and after it.
+task<void> computer_is_renamed(made_up_network& net) {
+  net::machine_name name(net, {.hostname = "coffee"});
+  io::cancel_source end, end_again;
+  net.loop().spawn(name.run(end.token()));
+  const auto before = co_await name.wait_for_name(1_s);
+  CHECK(before.has_value());
+  net.call_machine("coffee");
+  net.has_slept(time::minutes(60)); // so that it asks again
+  co_await net.loop().sleep_for(6_s);
+  CHECK(name.now().trouble == trouble::none); // run() has looked once
+  end.request_cancel();
+  co_await net.loop().sleep_for(1_s);
+  net.loop().spawn(name.run(end_again.token()));
+  co_await net.loop().sleep_for(6_s);
+  CHECK(name.now().trouble == trouble::own_name);
+  end_again.request_cancel();
+}
+
 } // namespace
+
+TEST_CASE("names: the computer's own name is had after seven seconds in which nobody answers for "
+          "it, and at once when somebody does") {
+  made_up_network net;
+  net.call_machine("COFFEE.example.net");
+  neighbor phone(net, made_up_link::cable, "phone");
+  net::run(net, [&](auto& on) { return has_the_computers_name(on, phone); });
+}
+
+TEST_CASE("names: a name that runs again at once is had again as soon as the first time") {
+  made_up_network net;
+  net::run(net, [](auto& on) { return runs_again(on); });
+}
+
+TEST_CASE("names: whether a name is the computer's own is looked at as run begins") {
+  made_up_network net;
+  net.call_machine("kitchen");
+  net::run(net, [](auto& on) { return computer_is_renamed(on); });
+}
 
 TEST_CASE("names: when all are taken it is said after a minute, and tried on") {
   made_up_network net;

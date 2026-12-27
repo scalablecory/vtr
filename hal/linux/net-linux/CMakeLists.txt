@@ -29,7 +29,7 @@ if(TARGET net_linux_links_test AND VTR_URING_RUNS)
   add_executable(net_linux_coffee tests/net_linux_coffee.cpp)
   target_link_libraries(net_linux_coffee PRIVATE vtr::net-linux vtr::neighbors)
   _vtr_link_common(net_linux_coffee)
-  foreach(manner same-first same-later other)
+  foreach(manner same-first same-later same-second other)
     add_test(NAME net_linux_beside_avahi_${manner} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/net_linux_beside_avahi.py
       $<TARGET_FILE:net_linux_coffee> ${manner})

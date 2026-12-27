@@ -143,10 +143,20 @@ the same name, which makes them one for the others.
   name offers its services under it, and leaves the addresses to the system's responder.
 - **Two machines that say the same are one.** Two printers of one name whose hosts have
   one name too, each in a network of its own, are given as one, with one address.
-- **The computer's own name, just before the system's responder starts.** When avahi
-  starts within a second after such a program, it can take the program's second
-  announcement for a conflict and call the computer `coffee-2`. Give the program a name of
-  its own, or start it after the responder.
+- **The computer's own name comes seven seconds later**, where no responder of the system
+  answers for it. Until then the program says no address, for a responder that starts
+  meanwhile would take it for a conflict and rename the computer. It is so after each
+  start, after a sleep, when a link comes back and when the system's responder ends.
+  `now()` says why (`own_name`).
+- **The second in which that name is taken.** When avahi starts 7 to 9 s after such a
+  program, just as the program takes the name, it can still call the computer `coffee-2`
+  (11 of 36 runs). Give the program a name of its own, or start it after the responder.
+- **What the computer is called is looked at once, as `run` begins.** A program that
+  already runs when the computer is given its name leaves the addresses to the system's
+  responder too, but asks for the name with an address of ours whenever one changes,
+  which can rename the computer. Run it again after such a change.
+- **Avahi with a `host-name` of its own** in `avahi-daemon.conf` has a name that the
+  program does not know to be the computer's. Give the program another one.
 
 ## Not supported
 - A connection to a neighbor that has a link-local IPv6 address alone: it is found, and
@@ -157,12 +167,14 @@ the same name, which makes them one for the others.
 - Links that are tunnels or containers' bridges, unless `link_choice` names them.
 
 ## Verification
-- `neighbors_test` (17 cases), on `network-testing`'s made-up network: the names contract;
-  two programs with one name of which one ends; two networks of which one goes, comes
-  back, and does so in a moment; a computer that slept, with and without a question as it
-  wakes; another address; a name taken on one link, and every name taken; two links that
-  are one network; a port that another program keeps; the computer's own name; nobody's
-  name; an answer from elsewhere; no network at first.
+- `neighbors_test` (20 cases), on `network-testing`'s made-up network: the names contract;
+  the computer's own name, when nobody answers for it and when somebody does, and when it
+  is given later; a second run; two programs with one name of which one ends; two networks
+  of which one goes, comes back, and does so in a moment; a computer that slept, with and
+  without a question as it wakes; another address; a name taken on one link, and every
+  name taken; two links that are one network; a port that another program keeps; a
+  computer that finds itself; nobody's name; an answer from elsewhere; no network at
+  first.
 - `neighbors_services_test` (63 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a

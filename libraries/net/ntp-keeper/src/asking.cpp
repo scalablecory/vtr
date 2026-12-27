@@ -166,15 +166,17 @@ asking::order asking::next(time::instant now) noexcept {
   return {order::over, now, {}, {}};
 }
 
-void asking::not_sent(time::instant now, bool ever) noexcept {
+void asking::not_sent(time::instant now, ask_error why, bool lasts) noexcept {
   if (over_ || !last_)
     return;
   --last_->times;
   last_->waiting[last_->times % last_->waiting.size()].number = {};
   last_->due = now + send_pause;
   first_after_ = now;
-  if (!ever && !chosen_)
+  last_->trouble = why;
+  if (!chosen_ && (why == ask_error::only_ipv6 || (lasts && last_->stuck)))
     last_->is = place::out;
+  last_->stuck = lasts;
 }
 
 // --- what to believe --------------------------------------------------------------------------
@@ -297,10 +299,14 @@ void asking::give_up() noexcept {
 }
 
 ask_error asking::why_no_way() const noexcept {
-  const bool lacks_ipv6 =
-      std::ranges::all_of(std::span(places_).first(known_), [](const place& each) {
-        return each.is == place::out && !each.at.is_v4_mapped();
-      });
+  const auto all = std::span(places_).first(known_);
+  // What somebody can change comes before what is so on many machines, as no way over IPv6 is.
+  for (const ask_error first : {ask_error::held_back, ask_error::no_memory})
+    if (std::ranges::any_of(all, [&](const place& each) { return each.trouble == first; }))
+      return first;
+  const bool lacks_ipv6 = std::ranges::all_of(all, [](const place& each) {
+    return each.trouble == ask_error::only_ipv6 && !each.at.is_v4_mapped();
+  });
   if (!lacks_ipv6)
     return ask_error::no_way;
   // It may have IPv4 addresses that the name servers did not tell.

@@ -203,6 +203,16 @@ spec entries, whose oracles may no longer reach the mutated line.
 **Choosing the oracle.** Trace the path the test's input takes to the mutated line: a
 test that an earlier check rejects passes for the wrong reason. To prove one of
 several independent assertions, make the others pass in that mutant's fixture.
+Random numbers for geometry, times and sums are drawn on a coarse grid (quarters,
+eighths) as well as on a fine one: fine ones are hardly ever equal, and what fails is
+often two sums that are equal by chance. A condition that compares sums has a case where
+they are equal and the answer is still no.
+Two programs that find each other are tried over a sweep of the time between their
+starts, in both orders and again after an end, before the test takes one value; a case
+"at the same moment" checks that the two events did cross, not only how it ended. A test
+that fails only at load gets such a sweep on a quiet machine first, and the question
+whether a program would be wrong too, before a wait is made longer. A test that waits for
+a state also asks once that the change is told when the state was there before it looked.
 A recovery oracle isolates its entry point: recovery through wait() can mask a
 broken poll() path.
 Check a lookup's returned identity against its independently known input before

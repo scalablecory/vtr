@@ -3025,6 +3025,23 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N139.** Faults that need a certain time between two programs, or a slow kernel.
+  (Self-review of the computer's own name, 2026-12-27.)
+  - [ ] A sweep over start times in `tools/netns/`: two commands, a range, a step, a count
+    and the line of a log that means a conflict; it prints the times against the failures.
+    It was written three times by hand. Next user: 12m's open second in which avahi still
+    renames the computer.
+  - [ ] A holder of the kernel's lock of links (rtnl) for a given share of the time, in a
+    namespace of its own: 16 of them made in 5 runs what a full machine shows once a day.
+    Next user: `net_linux_links_netns`.
+  - [ ] `commit_checks.py ... PATH...` checks the mutation specs of the staged files only.
+- [ ] **N138.** Two comparisons that were made by hand with copies. (Self-review of
+  raster's speed, 2026-12-27.)
+  - [ ] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one browser, with
+    the median and the spread of each, as `collect.py --ab` does for native ones. Next
+    user: the next change of `curve_ink.wasm` or Contour's module.
+  - [ ] `insn.py` takes a folder of headers in place of a revision, for a variant that is
+    not committed.
 - [ ] **N137.** Three that answer another question than was asked. (Self-review of what a
   drive may erase, 2026-12-27.)
   - [ ] `careless.py drive` says "no test drive_runs" and tries nothing: `drive` is a

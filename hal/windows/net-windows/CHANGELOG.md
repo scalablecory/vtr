@@ -14,7 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   file.
 - `system_network::neighborhood`: the links on which neighbors are, and sockets for
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
-  beside Windows' responder. Tried on the computer's own link alone.
+  beside Windows' responder. Tried on the computer's own link alone. `called()` is the
+  computer's DNS host name.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
 - `system_time::unix_ns`: the time of day in nanoseconds, which Windows tells in steps of
   100.

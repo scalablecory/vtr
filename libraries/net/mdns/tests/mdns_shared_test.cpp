@@ -5,6 +5,7 @@
 
 #include "shared_cable.hpp"
 
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -44,8 +45,16 @@ struct shares {
   exec::executor* loop;
   unsigned link;
   int* probes_told;
-  alike* names = nullptr; // null: the program has one link
-  void state_changed(mdns::state, const char*) noexcept {}
+  alike* names = nullptr;       // null: the program has one link
+  const char* called = nullptr; // the computer's own name; null: not one that a program wants
+  int* states_told = nullptr;
+  void state_changed(mdns::state, const char*) noexcept {
+    if (states_told != nullptr)
+      ++*states_told;
+  }
+  bool is_computers(const char* name) noexcept {
+    return called != nullptr && std::strcmp(called, name) == 0;
+  }
   unsigned agree(std::size_t which, unsigned renames) noexcept {
     if (names == nullptr)
       return renames;
@@ -81,16 +90,18 @@ task<void> run(responder& r, io::cancel_token stop) { co_await r.run(stop); }
 // One program with a responder on one link.
 struct program {
   program(net::testing::sim_network& net, computer& at, mdns::own_messages& own, unsigned link,
-          std::uint64_t seed, bool with_page, duration poll = seconds(1), alike* names = nullptr)
-      : socket(at), says(socket, net.ex, pool, &four_of, mdns::ipv6_options{.addresses = &six_of},
-                         &at, {.seed = {seed, 7}, .hostname = "coffee", .address_poll = poll},
-                         shares{&own, &at, &net.ex, link, &probes_told, names}) {
+          std::uint64_t seed, bool with_page, duration poll = seconds(1), alike* names = nullptr,
+          const char* called = nullptr)
+      : socket(at),
+        says(socket, net.ex, pool, &four_of, mdns::ipv6_options{.addresses = &six_of}, &at,
+             {.seed = {seed, 7}, .hostname = "coffee", .address_poll = poll},
+             shares{&own, &at, &net.ex, link, &probes_told, names, called, &states_told}) {
     if (with_page)
       REQUIRE(says.set_services(served));
     net.ex.spawn(run(says, stop.token()));
   }
   const mdns::service served[1] = {{.instance = "Porch", .type = "_http._tcp", .port = 80}};
-  int probes_told = 0;
+  int probes_told = 0, states_told = 0;
   fixed_buffer_pool<2048, 8> pool;
   shared::port_socket socket;
   io::cancel_source stop;
@@ -116,9 +127,11 @@ struct house {
   program& start(bool with_page = false, duration poll = seconds(1)) {
     const std::size_t n = programs.size();
     REQUIRE(n < 2);
-    programs.push_back(std::make_unique<program>(net, coffee, own[n], 0, n + 1, with_page, poll));
+    programs.push_back(
+        std::make_unique<program>(net, coffee, own[n], 0, n + 1, with_page, poll, nullptr, called));
     return *programs.back();
   }
+  const char* called = nullptr; // the computer's own name, for the programs started from now on
   void advance(duration d) {
     const instant end = net.w.now() + d;
     net.w.at(end, [] {});
@@ -615,6 +628,220 @@ TEST_CASE("mdns-shared: a guest asks at a bounded pace, however short or long th
   CHECK(asked(1, milliseconds(9900)) > 0);
   CHECK_EQ(asked(4'000'000, seconds(2800)), 0); // as for an hour
   CHECK(asked(4'000'000, seconds(3000)) > 0);
+}
+
+namespace {
+// Whether a message gives the host an address, in a probe too; not whether it asks for it.
+bool gives_address(const shared::message& m) {
+  return std::ranges::any_of(m.records, [](const shared::record& r) {
+    return equal(r.name, shared::named(host)) &&
+           (r.type == dns::type_a || r.type == dns::type_aaaa);
+  });
+}
+// When the host was asked for without a claim, in tenths of a second from `from`.
+std::vector<std::int64_t> questions(const house& h, std::size_t before, instant from) {
+  std::vector<std::int64_t> all;
+  for (std::size_t i = before; i < h.wire.log.size(); ++i)
+    if (asks_only_host(h.wire.log[i]) && h.wire.log[i].to == group)
+      all.push_back((h.wire.log[i].at - from).count_us() / 100'000);
+  return all;
+}
+browse_test::message proposal(bool all_addresses) {
+  auto m = probe().proposes().a(host, own_four, 120, browse_test::shared);
+  return all_addresses ? m.aaaa(host, own_six, 120, browse_test::shared) : m;
+}
+// A program that has the computer's own name, since no other one answered for it.
+program& start_and_take(house& h) {
+  h.called = "coffee";
+  program& p = h.start();
+  h.advance(seconds(10));
+  REQUIRE(!p.says.guest());
+  REQUIRE(p.says.current() == mdns::state::serving);
+  return p;
+}
+} // namespace
+
+TEST_CASE("mdns-shared: the computer's own name is asked for three times, and taken when nobody "
+          "has answered after seven seconds") {
+  house h;
+  h.called = "coffee";
+  const instant began = h.net.w.now();
+  program& p = h.start(true);
+  h.advance(milliseconds(6900));
+  CHECK(p.says.guest());
+  CHECK(p.says.awaits_holder());
+  CHECK_EQ(h.count(0, gives_address), 0); // neither proposed nor announced
+  CHECK(h.count(0, [](const auto& m) { return m.response && m.names(page); }) > 0);
+  const std::vector<std::int64_t> asked = questions(h, 0, began);
+  REQUIRE(asked.size() == 3);
+  CHECK(asked[0] <= 1);
+  CHECK(asked[1] >= 10 && asked[1] <= 11);
+  CHECK(asked[2] >= 30 && asked[2] <= 31);
+  h.advance(milliseconds(300));
+  CHECK(!p.says.guest());
+  CHECK(!p.says.awaits_holder());
+  CHECK(h.count(0, gives_address) > 0); // its probe
+  CHECK_EQ(h.count(0, lasting_host), 0);
+  h.advance(milliseconds(800));
+  CHECK(h.count(0, lasting_host) > 0);
+  CHECK_EQ(std::string(p.says.hostname()), "coffee");
+}
+
+TEST_CASE("mdns-shared: a computer that answers for its own name keeps it, whatever it says of it "
+          "and whatever happens") {
+  for (const bool all_addresses : {false, true}) {
+    house h;
+    h.called = "coffee";
+    program& p = h.start();
+    h.advance(milliseconds(200));
+    REQUIRE(p.says.awaits_holder());
+    h.say(h.coffee, proposal(all_addresses));
+    CHECK(p.says.awaits_holder()); // It wants the name, and does not have it yet.
+    const int told = p.states_told;
+    const auto answer = [&] { h.say(h.coffee, all_addresses ? all_of_it() : four_only()); };
+    answer();
+    CHECK(!p.says.awaits_holder());
+    CHECK_EQ(p.states_told, told + 1);
+    CHECK(p.says.guest());
+    for (int i = 0; i < 3; ++i) {
+      h.advance(seconds(100));
+      answer();
+    }
+    h.coffee.four = new_four;
+    h.advance(milliseconds(1100));
+    CHECK(p.says.awaits_holder());
+    h.say(h.coffee, browse_test::message().a(host, new_four));
+    CHECK(!p.says.awaits_holder());
+    p.says.link_changed(true);
+    h.advance(milliseconds(200));
+    CHECK(p.says.awaits_holder());
+    h.say(h.coffee, browse_test::message().a(host, new_four));
+    h.advance(seconds(20));
+    CHECK(p.says.guest());
+    // What it said itself is all that was said.
+    CHECK_EQ(h.count(0, gives_address), 7);
+    CHECK_EQ(p.says.stats().conflicts, 0u);
+  }
+}
+
+TEST_CASE("mdns-shared: who has taken the computer's own name gives it back to a responder that "
+          "comes later, without a word") {
+  for (const bool all_addresses : {false, true}) {
+    house h;
+    program& p = start_and_take(h);
+    const std::size_t before = h.wire.log.size();
+    for (int i = 0; i < 3; ++i) {
+      h.say(h.coffee, proposal(all_addresses));
+      CHECK(p.says.guest());
+      h.advance(milliseconds(249));
+    }
+    h.say(h.coffee, all_addresses ? all_of_it() : four_only());
+    h.advance(seconds(20));
+    CHECK(p.says.guest());
+    CHECK_EQ(h.count(before, gives_address), 4); // the other's
+    CHECK_EQ(p.says.stats().conflicts, 0u);
+  }
+}
+
+TEST_CASE("mdns-shared: a responder that begins while the computer's own name is being taken gets "
+          "it") {
+  house h;
+  h.called = "coffee";
+  program& p = h.start();
+  h.advance(milliseconds(7300));
+  REQUIRE(!p.says.guest());
+  REQUIRE(p.says.current() == mdns::state::probing);
+  const std::size_t before = h.wire.log.size();
+  h.say(h.coffee, proposal(false));
+  CHECK(p.says.guest());
+  h.advance(milliseconds(900));
+  h.say(h.coffee, four_only());
+  h.advance(seconds(20));
+  CHECK_EQ(h.count(before, gives_address), 2);
+  CHECK_EQ(p.says.stats().conflicts, 0u);
+}
+
+TEST_CASE(
+    "mdns-shared: of two programs that want the computer's own name one has it, and the other "
+    "after it") {
+  house h;
+  program& first = start_and_take(h);
+  program& second = h.start();
+  h.advance(seconds(10));
+  CHECK(second.says.guest());
+  CHECK(!second.says.awaits_holder());
+  first.stop.request_cancel();
+  h.advance(seconds(1));
+  CHECK(second.says.awaits_holder());
+  h.advance(seconds(8));
+  CHECK(!second.says.guest());
+  CHECK(second.says.current() != mdns::state::probing);
+}
+
+TEST_CASE("mdns-shared: two programs that begin at once take the computer's own name both") {
+  house h;
+  h.called = "coffee";
+  program& first = h.start();
+  program& second = h.start();
+  h.advance(seconds(20));
+  // Which of them, or both, is their timing's: not nobody.
+  CHECK(!first.says.guest() || !second.says.guest());
+  CHECK(!first.says.awaits_holder());
+  CHECK(!second.says.awaits_holder());
+  CHECK_EQ(first.says.stats().conflicts + second.says.stats().conflicts, 0u);
+
+  // The probe of another one that crosses ours: if both stepped back, both would try again
+  // seven seconds later, and cross again.
+  house crossing;
+  crossing.called = "coffee";
+  program& p = crossing.start();
+  crossing.advance(milliseconds(7300));
+  REQUIRE(p.says.current() == mdns::state::probing);
+  crossing.say(crossing.coffee, proposal(true));
+  CHECK(!p.says.guest());
+}
+
+TEST_CASE("mdns-shared: a responder that says goodbye may be starting anew, and has seven seconds "
+          "for it") {
+  house h;
+  h.called = "coffee";
+  program& p = h.start();
+  h.advance(milliseconds(200));
+  h.say(h.coffee, four_only());
+  h.advance(seconds(5));
+  const int told = p.states_told;
+  h.say(h.coffee, four_only(0));
+  CHECK(p.says.awaits_holder());
+  CHECK_EQ(p.states_told, told + 1);
+  h.advance(milliseconds(6900));
+  CHECK(p.says.guest());
+  CHECK_EQ(h.count(0, gives_address), 2); // the other's two
+  h.advance(seconds(2));
+  CHECK(!p.says.guest());
+}
+
+TEST_CASE("mdns-shared: who has the computer's own name and gets another address says it at once") {
+  house h;
+  program& p = start_and_take(h);
+  h.coffee.four = new_four;
+  h.advance(seconds(3));
+  CHECK(!p.says.guest());
+  CHECK(p.says.current() != mdns::state::probing);
+  // But where the cable was away the system's responder may begin again too.
+  p.says.link_changed(true);
+  h.advance(milliseconds(200));
+  CHECK(p.says.awaits_holder());
+}
+
+TEST_CASE("mdns-shared: a name that another machine has leads to the computer's own, which the "
+          "computer answers for") {
+  house h;
+  h.called = "coffee-2";
+  program& p = h.start();
+  h.advance(milliseconds(300));
+  h.say(h.printer, browse_test::message().a(host, far_four));
+  CHECK_EQ(std::string(p.says.hostname()), "coffee-2");
+  CHECK(p.says.awaits_holder());
 }
 
 namespace {

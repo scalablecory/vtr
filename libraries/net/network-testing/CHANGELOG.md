@@ -14,7 +14,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `made_up_network::read_secret`, `write_secret` and `lock_secret`, as a system's
   network has them, and `files`, with which a test reads and changes what they keep.
 - `made_up_network` has links, `cable` and `wireless` (`made_up_links.hpp`): `join`,
-  `leave`, `give_address`, `bridge`, `keep_mdns_port` and `has_slept`; and
+  `leave`, `give_address`, `bridge`, `keep_mdns_port`, `call_machine` and `has_slept`; and
   `made_up_neighbor`, another machine on one of them with a name under `.local`.
 - A `made_up_neighbor` offers services (`made_up_neighbor_config`), has IPv4 addresses,
   IPv6 ones or both, gets another address or text (`describe_as`), and can be unplugged

@@ -80,6 +80,7 @@ struct failing_neighborhood {
   std::uint32_t sleeps() noexcept { return in.sleeps(); }
   failing_socket join(unsigned number) { return {in.join(number), how, sends}; }
   failing_socket ask(unsigned number) { return {in.ask(number), how, sends}; }
+  [[nodiscard]] net::own_name called() const noexcept { return in.called(); }
 
   net::testing::made_up_neighborhood in;
   const fault* how;
