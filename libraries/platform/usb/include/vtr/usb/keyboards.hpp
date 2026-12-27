@@ -58,12 +58,40 @@ struct keyboards_stats {
   std::uint64_t retries = 0; // starts of a keyboard that failed, or had no memory
 };
 
-// The keyboards (above) on the controller `H`.
-template <host_controller H, io::timer_service T>
-class keyboards {
+// What `keyboards` makes of the keys: here a queue of them. any_scanner.hpp's typed_lines makes
+// lines.
+class typed_keys {
 public:
   // How many keys wait: a fast typist makes 15 a second.
   static constexpr std::size_t room = 512;
+  // What it keeps of each keyboard, in that one's task.
+  struct part {};
+
+  [[nodiscard]] std::size_t waiting() const noexcept { return count_; }
+  [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
+  // The oldest key, and takes it away. Only when there is one.
+  [[nodiscard]] const key& oldest() const noexcept { return queue_[first_]; }
+  void pop() noexcept {
+    first_ = (first_ + 1) % room;
+    --count_;
+  }
+  // Takes what `from` has, after each of its reports.
+  template <class Keyboard, class T>
+  void take(part&, socket at, Keyboard& from, T& timers) noexcept;
+
+  keyboards_stats stats{};
+
+private:
+  std::array<key, room> queue_{};
+  std::size_t first_ = 0, count_ = 0;
+};
+
+// The keyboards (above) on the controller `H`.
+template <host_controller H, io::timer_service T, class Typed = typed_keys>
+class keyboards {
+public:
+  // How many keys wait.
+  static constexpr std::size_t room = Typed::room;
   // How long after a start that failed the next one comes.
   static constexpr time::duration retry_period = time::seconds(1);
 
@@ -84,10 +112,32 @@ public:
   task<io::result<key>> pressed(io::cancel_token stop = {});
 
   // How many keys wait.
-  [[nodiscard]] std::size_t waiting() const noexcept { return count_; }
+  [[nodiscard]] std::size_t waiting() const noexcept { return typed_.waiting(); }
   // How many keyboards are plugged in.
   [[nodiscard]] std::uint32_t count() const noexcept { return tasks_.running; }
-  [[nodiscard]] const keyboards_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] const auto& stats() const noexcept { return typed_.stats; }
+
+  // --- for any_keyboard and any_scanner, which wait themselves ---
+  // What was typed.
+  [[nodiscard]] Typed& typed() noexcept { return typed_; }
+  // While it lives, wake(), which the next key calls, cancels `woken`. One at a time.
+  class waiting_now {
+  public:
+    waiting_now(keyboards& keys, io::linked_cancel_source& woken) noexcept : at_(&keys.waiter_) {
+      *at_ = &woken;
+    }
+    waiting_now(const waiting_now&) = delete;
+    waiting_now& operator=(const waiting_now&) = delete;
+    ~waiting_now() { *at_ = nullptr; }
+
+  private:
+    io::linked_cancel_source** at_;
+  };
+  [[nodiscard]] bool awaited() const noexcept { return waiter_ != nullptr; }
+  void wake() noexcept {
+    if (waiter_ != nullptr)
+      waiter_->source().request_cancel();
+  }
 
   // Ends the reading of every keyboard, before the object is destroyed while they are plugged in.
   // After the usb::sockets that it is given to has ended.
@@ -110,13 +160,18 @@ private:
     }
     node(const node&) = delete;
     node& operator=(const node&) = delete;
-    ~node() { intrusive_list<node>::erase(*this); }
+    ~node() {
+      if constexpr (requires { all->typed_.gone(part); })
+        all->typed_.gone(part);
+      intrusive_list<node>::erase(*this);
+    }
 
     keyboards* all;
     socket at;
     device dev;
     io::cancel_source stop;
     hid::keyboard<H, T, 16> keys; // a report makes no more than 14 events
+    [[no_unique_address]] typename Typed::part part{};
   };
   struct tasks : detached_hook {
     std::uint32_t running = 0;
@@ -136,10 +191,12 @@ private:
   tasks tasks_;
   bool refused_ = false;                       // a keyboard was not taken, for want of memory
   io::linked_cancel_source* waiter_ = nullptr; // what wakes pressed(), while it waits
-  std::array<key, room> queue_{};
-  std::size_t first_ = 0, count_ = 0;
-  keyboards_stats stats_{};
+  Typed typed_{};
 };
+
+// `usb::keyboards keys(controller, time, buffers);`
+template <class H, class T, class Pool>
+keyboards(H&, T&, Pool&) -> keyboards<H, T>;
 
 } // namespace vtr::usb
 
