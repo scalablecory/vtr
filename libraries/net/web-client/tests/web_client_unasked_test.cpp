@@ -145,26 +145,3 @@ TEST_CASE("web client: a server that sends no piece in time ends the read") {
   w.options = {.within = a_while / 2};
   CHECK_EQ(w.run(reads), "a piece");
 }
-
-TEST_CASE("web client: every request closes the connections that are too old") {
-  world w;
-  CHECK_EQ(w.run([](world& on, test_client&) -> task<std::string> {
-    using common = web::detail::common<net::system_network, made_up_names>;
-    made_up_names names(on.net->loop(), {{"lab.example", loopback}});
-    common shared{on.net, &names};
-    auto to = co_await on.net->connect({loopback, on.port}, {});
-    shared.keep("elsewhere.example", 80, std::move(*to));
-    const auto kept = std::ranges::find_if(shared.idle, [](auto& one) { return one.has_value(); });
-    REQUIRE(kept != shared.idle.end());
-    (*kept)->since = (*kept)->since - common::idle_for;
-    auto* const one = web::detail::exchange<net::system_network, made_up_names, false>::make(
-        shared, time::seconds(5), time::seconds(5));
-    const std::string address = on.at("/");
-    const bool answered = co_await one->ask({"POST", address, "", {}}, {});
-    CHECK(answered);
-    CHECK(!kept->has_value());
-    one->go();
-    co_return "done";
-  }),
-           "done");
-}

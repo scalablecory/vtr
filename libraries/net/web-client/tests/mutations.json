@@ -89,8 +89,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "          head.content_length <= buffer_bytes)",
-  "to": "          head.content_length != 0)",
+  "from": " && head.content_length <= buffer_bytes;",
+  "to": " && head.content_length != 0;",
   "test": "web_client_redirect_test",
   "filter": "whose words never end",
   "why": "the client waits for a long body that nobody reads"
@@ -105,42 +105,42 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    if (!there_.secure && is_safe(request.method) && body.empty()) {",
-  "to": "    if (!there_.secure) {",
-  "test": "web_client_test",
-  "filter": "a plain connection is kept",
+  "from": "open_kept(!harmless_twice, stop);",
+  "to": "open_kept(false, stop);",
+  "test": "web_client_kept_test",
+  "filter": "goes over one that has just answered",
   "why": "a POST goes over a connection that may be dead"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "      if (!was_dead)\n        raise_error(*failed);",
-  "to": "      if (!was_dead || kept)\n        raise_error(*failed);",
+  "from": "      if (!was_dead)\n        raise_error(",
+  "to": "      if (!was_dead || kept)\n        raise_error(",
   "test": "web_client_test",
   "filter": "that dies under a GET",
   "why": "a kept connection that had died is told to the program"
  },
  {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "      if (each && net->loop().now() - each->since > idle_for)",
-  "to": "      if (each && net->loop().now() - each->since > idle_for * 2)",
-  "test": "web_client_test",
-  "filter": "idle connections are few",
-  "why": "an old connection is used again"
+  "file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp",
+  "from": "waited(one, today) >= one.pause ||",
+  "to": "waited(one, today) >= one.pause * 2 ||",
+  "test": "web_client_kept_test",
+  "filter": "a machine that slept",
+  "why": "an old connection is used again when its machine has slept"
  },
  {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "each->port == port && each->name.view() == name)",
-  "to": "(each->port == port || port != 0) && each->name.view() == name)",
-  "test": "web_client_test",
-  "filter": "idle connections are few",
+  "file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp",
+  "from": "    return one.port == server.port && one",
+  "to": "    return (one.port == server.port || server.port != 0) && one",
+  "test": "web_client_kept_test",
+  "filter": "a server is its scheme",
   "why": "a request goes to another server of the same machine"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    const bool again = may_keep && http_->reusable() && !wire_.is_secure();",
-  "to": "    const bool again = may_keep && !wire_.is_secure();",
-  "test": "web_client_test",
-  "filter": "a plain connection is kept",
+  "from": "    const bool again = may_keep && http_->reusable() && may_go_on();",
+  "to": "    const bool again = may_keep;",
+  "test": "web_client_kept_test",
+  "filter": "an answer that ends the connection",
   "why": "a connection is kept that the server said it closes"
  },
  {
@@ -177,7 +177,7 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/wire.hpp",
-  "from": "          secure_->shutdown_write();",
+  "from": "          secure->shutdown_write();",
   "to": "          (void)0;",
   "test": "web_client_https_test",
   "filter": "a goodbye after it",
@@ -234,8 +234,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "        kept = co_await only_waits();",
-  "to": "        kept = true;",
+  "from": "      const bool waits = co_await only_waits();",
+  "to": "      const bool waits = true;",
   "test": "web_client_unasked_test",
   "filter": "what a server says unasked",
   "why": "what came on an idle connection is taken for the next answer"
@@ -305,12 +305,12 @@
   "why": "the request's limit ends a read of the body"
  },
  {
-  "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "    shared_->close_old();",
-  "to": "    (void)0;",
-  "test": "web_client_unasked_test",
-  "filter": "every request closes",
-  "why": "old connections stay for as long as no GET takes them"
+  "file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp",
+  "from": "      tidy_.arm(next);",
+  "to": "      (void)next;",
+  "test": "web_client_kept_test",
+  "filter": "for ninety seconds after an answer",
+  "why": "old connections stay for as long as nobody asks for anything"
  },
  {
   "file": "libraries/net/web-client/src/place.cpp",

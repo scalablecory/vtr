@@ -29,6 +29,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/uri/redirect.hpp>
+#include <vtr/web/detail/kept.hpp>
 #include <vtr/web/detail/kept_text.hpp>
 #include <vtr/web/detail/open_answer.hpp>
 #include <vtr/web/detail/place.hpp>
@@ -49,54 +50,15 @@ std::optional<error> own_trouble(const Network& net) noexcept {
 }
 
 // What the requests of one client have in common.
-template <net::network Network, class Names>
+template <net::network Network, class Names, bool WithTls>
 struct common {
-  using stream_type = typename Network::stream_type;
-  // A plain connection that waits for the next request to the same server.
-  struct idle_connection {
-    kept_text name;
-    std::uint16_t port = 0;
-    time::instant since;
-    stream_type stream;
-  };
-  static constexpr std::size_t max_idle = 4;
-  // Servers hang up after some seconds or minutes, and what lies between may forget sooner.
-  static constexpr time::duration idle_for = time::seconds(30);
-
   Network* net;
   Names* names; // null: the network's own, made for each lookup
-  tls::trust authorities = {};
-  tls::exact_certificate exactly = {};
-  tls::time_source clock = {};
+  tls::trust authorities;
+  tls::exact_certificate exactly;
+  tls::time_source clock;
+  kept_connections<Network, WithTls> kept;
   kept_text host = {}; // whom the last request was at
-  std::array<std::optional<idle_connection>, max_idle> idle = {};
-
-  // In place of the oldest when there is no room. Without memory for it, it is closed.
-  void keep(std::string_view name, std::uint16_t port, stream_type stream) noexcept {
-    const auto before = [](const auto& one, const auto& other) {
-      return !one || (other && one->since < other->since);
-    };
-    auto& place = *std::ranges::min_element(idle, before);
-    kept_text kept;
-    if (kept.add(name))
-      place.emplace(std::move(kept), port, net->loop().now(), std::move(stream));
-  }
-  // Every request begins with it. No timer does it while the program asks for nothing.
-  void close_old() noexcept {
-    for (auto& each : idle)
-      if (each && net->loop().now() - each->since > idle_for)
-        each.reset();
-  }
-  std::optional<stream_type> take(std::string_view name, std::uint16_t port) noexcept {
-    std::optional<stream_type> found;
-    for (auto& each : idle) {
-      if (!found && each && each->port == port && each->name.view() == name) {
-        found.emplace(std::move(each->stream));
-        each.reset();
-      }
-    }
-    return found;
-  }
 };
 
 // What the program asks for. Its views live until the answer's head is there.
@@ -107,12 +69,16 @@ struct asked_for {
 
 template <net::network Network, class Names, bool WithTls>
 class exchange final : public open_answer {
-  using common_type = common<Network, Names>;
+  using common_type = common<Network, Names, WithTls>;
   using stream_type = typename Network::stream_type;
   using wire_type = wire<stream_type, WithTls>;
+  using line_type = typename wire_type::line_type;
   using http_type = http::client<wire_type, stoppable_time>;
 
   static constexpr std::uint32_t buffer_bytes = 16384;
+  // For how long the next request waits for the rest of an answer that the program left: longer
+  // than that takes a new connection on most ways.
+  static constexpr time::duration rest_within = time::milliseconds(100);
   static constexpr int max_redirects = 10;
   static constexpr std::string_view protocols[] = {"http/1.1"};
 
@@ -176,8 +142,7 @@ public:
       }
       fields.same_origin = fields.same_origin && next->same_origin; // it never comes back
       address = next->address;
-      if (!finished && head.body == http::response_framing::length &&
-          head.content_length <= buffer_bytes)
+      if (!finished && is_short())
         co_await skip_body(stop);
       hang_up();
     }
@@ -197,6 +162,14 @@ private:
   }
   static void end(open_answer& one) noexcept {
     auto* const self = static_cast<exchange*>(&one);
+    // A program that looked at the status alone left a few bytes: this answer waits with its
+    // connection, and the next request that wants that reads them. It is ended a second time then,
+    // after give_up_on.
+    if (!self->finished && !self->broken && self->wire_.is_open() && self->is_short() &&
+        self->may_go_on()) {
+      self->put_back(self);
+      return;
+    }
     self->~exchange();
     alloc::default_pool::deallocate<sizeof(exchange), alignof(exchange)>(self);
   }
@@ -255,9 +228,19 @@ private:
     }
   }
 
-  // Reads the few words that come with a redirect, so that the connection can stay, or end
-  // well. When the server hangs up instead, that is no failure; one that stays silent uses up
-  // the call's time.
+  // Whether what is left of the body is little for certain.
+  [[nodiscard]] bool is_short() const noexcept {
+    return head.body == http::response_framing::length && head.content_length <= buffer_bytes;
+  }
+  // Whether the server takes another request on this connection, once the body is over. HTTP/1.0
+  // has several ways to say so, and none that everybody understands.
+  [[nodiscard]] bool may_go_on() const noexcept {
+    return head.keep_alive && head.version_minor >= 1;
+  }
+
+  // Reads the few words that come with a redirect, or that the program left, so that the
+  // connection can stay, or end well. When the server hangs up instead, that is no failure; one
+  // that stays silent uses up the call's time.
   task<void> skip_body(io::cancel_token stop) {
     time_.stop = stop;
     bool more = true;
@@ -275,21 +258,11 @@ private:
   task<bool> ask_there(const http::prepared_request& request, std::string_view body,
                        io::cancel_token stop) {
     finished = false;
-    shared_->close_old();
-    // The server may close a kept connection just when it is used again. Only what does no harm
-    // twice is sent on one, as nobody knows then whether it arrived.
-    bool kept = false;
-    if (!there_.secure && is_safe(request.method) && body.empty()) {
-      while (!kept) {
-        auto idle = shared_->take(there_.name, there_.port);
-        if (!idle)
-          break;
-        wire_.open(std::move(*idle));
-        kept = co_await only_waits();
-        if (!kept)
-          hang_up();
-      }
-    }
+    // The server may close a kept connection just when it is used again, and nobody knows then
+    // whether the request arrived. One that does harm twice is not sent again, so it goes only
+    // where the server surely still waits.
+    const bool harmless_twice = is_safe(request.method) && body.empty();
+    bool kept = co_await open_kept(!harmless_twice, stop);
     while (true) {
       if (!wire_.is_open()) {
         const bool open = co_await reach(stop);
@@ -297,16 +270,21 @@ private:
           co_return false;
       }
       const auto failed = co_await talk(request, body, stop);
+      const bool silent = failed && !wire_.marks.heard;
       // It hung up before it saw the request, or says that it waited long enough for one.
-      const bool was_dead =
-          kept && (failed ? !wire_.marks.heard && *failed == error::cut_off : head.status == 408);
+      const bool was_dead = kept && harmless_twice &&
+                            (failed ? silent && *failed == error::cut_off : head.status == 408);
       if (!failed && !was_dead)
         break;
       hang_up();
+      // The others to this server have waited as long as this one, on the same way.
+      if (kept && silent && (*failed == error::cut_off || stop.requested()))
+        shared_->kept.close_all_to(there_);
       if (stop.requested())
         co_return false;
       if (!was_dead)
-        raise_error(*failed);
+        raise_error(silent && !harmless_twice && *failed == error::cut_off ? error::maybe_done
+                                                                           : *failed);
       kept = false;
     }
     // Its connection is not kept: http drops what came behind such a head and does not say so,
@@ -317,29 +295,71 @@ private:
     co_return true;
   }
 
+  // Opens the wire with a connection that was kept, if there is one on which the server waits.
+  // `once_only` as kept_connections::take has it.
+  [[gnu::noinline]] task<bool> open_kept(bool once_only, io::cancel_token stop) {
+    while (auto one = shared_->kept.take(there_, once_only)) {
+      if (one->unread != nullptr) {
+        auto& left = static_cast<exchange&>(*one->unread); // only its client's are in the list
+        // Read to its end it puts its connection back, which is the latest one then.
+        co_await io::within(*loop, rest_within, stop,
+                            [&](io::cancel_token end) { return left.skip_body(end); });
+        continue;
+      }
+      born_ = one->born;
+      wire_.open(std::move(one->line));
+      const bool waits = co_await only_waits();
+      if (waits)
+        co_return true;
+      hang_up();
+    }
+    co_return false;
+  }
   // Whether the server has been silent on a kept connection, and has not hung up: what it said
   // unasked would be taken for the answer to the next request (RFC 9112 9.2). A read that is
   // stopped at the loop's next turn. What arrives after it and before the request is out looks
   // like a quick answer: HTTP/1.1 has nothing that says which request an answer is for, and
   // only a 408 is known for what it is.
+  // A secure connection is looked at twice: the first look may end with what TLS says for
+  // itself, a ticket, and what is behind that is seen by the second.
   [[gnu::noinline]] task<bool> only_waits() {
     std::byte unasked[1];
-    const auto got = co_await io::within(*loop, time::duration{}, [&](io::cancel_token end) {
-      return wire_.read(vtr::lease::borrow(unasked), end);
-    });
+    bool silent = true;
+    for (int looks = there_.secure ? 2 : 1; silent && looks != 0; --looks) {
+      const auto got = co_await io::within(*loop, time::duration{}, [&](io::cancel_token end) {
+        return wire_.read(vtr::lease::borrow(unasked), end);
+      });
+      silent = !got.status && got.status.error() == io::error::timed_out;
+    }
     wire_.marks = {};
-    co_return !got.status && got.status.error() == io::error::timed_out;
+    co_return silent;
   }
 
-  // Opens the wire. False when `stop` came first. Throws: what net::connect and tls::connect do.
+  // Opens the wire with a new connection. When this machine has no memory or socket left for
+  // one, those that are kept go, and it is tried once more. False when `stop` came first. Throws:
+  // what net::connect and tls::connect do.
   task<bool> reach(io::cancel_token stop) {
+    while (true) {
+      try {
+        const bool open = co_await reach_once(stop);
+        born_ = loop->now();
+        co_return open;
+      } catch (const failure& below) {
+        if (error_for(below.code()) != error::no_memory || shared_->kept.empty())
+          throw;
+      }
+      shared_->kept.close_all();
+      (void)co_await loop->sleep_for(time::milliseconds(1), stop); // they go meanwhile
+    }
+  }
+  task<bool> reach_once(io::cancel_token stop) {
     if (there_.secure) {
       const bool open = co_await reach_securely(stop);
       co_return open;
     }
     auto made = co_await reach_plainly(stop);
     if (made)
-      wire_.open(std::move(*made));
+      wire_.open(line_type(std::move(*made)));
     co_return made.has_value();
   }
   task<std::optional<stream_type>> reach_plainly(io::cancel_token stop) {
@@ -359,7 +379,7 @@ private:
     if constexpr (WithTls) {
       auto made = co_await shake_hands(stop);
       if (made)
-        wire_.open(std::move(*made));
+        wire_.open(line_type(std::move(*made)));
       co_return made.has_value();
     } else {
       raise_error(error::no_authorities);
@@ -430,12 +450,18 @@ private:
   // The answer is whole: its connection waits for another request, or is told goodbye.
   void end_well(bool may_keep = true) noexcept {
     finished = true;
-    const bool again = may_keep && http_->reusable() && !wire_.is_secure();
+    const bool again = may_keep && http_->reusable() && may_go_on();
     http_.reset();
     if (again)
-      shared_->keep(there_.name, there_.port, wire_.take_plain());
+      put_back(nullptr);
     else
       wire_.say_goodbye();
+  }
+  // The connection waits for another request, with `unread`, this answer, or without it.
+  void put_back(open_answer* unread) noexcept {
+    const std::int64_t ends = wire_.below().certificate_ends();
+    shared_->kept.keep(there_, head.find("Keep-Alive"),
+                       {unread == nullptr ? wire_.take() : line_type(), unread, born_, ends});
   }
   void hang_up() noexcept {
     http_.reset();
@@ -450,6 +476,7 @@ private:
   http::client_stats stats_;
   paged_buffer_pool<> buffers_{buffer_bytes};
   wire_type wire_;
+  time::instant born_; // when the connection in `wire_` was made
   std::optional<http_type> http_;
 };
 

@@ -18,6 +18,8 @@ foreach(t web_client_redirect_test web_client_unasked_test)
 endforeach()
 vtr_test(NAME web_client_made_up_test SOURCES tests/web_client_made_up_test.cpp
   DEPS web-client network-testing)
+vtr_test(NAME web_client_kept_test SOURCES tests/web_client_kept_test.cpp
+  DEPS web-client net-system network-testing)
 # These two also take the network's own resolver, for addresses that it answers by itself.
 vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
   DEPS web-client net-system ASKS_NAMES)

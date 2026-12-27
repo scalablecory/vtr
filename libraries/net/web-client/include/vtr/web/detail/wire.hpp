@@ -4,6 +4,8 @@
 
 #include <coroutine>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <new>
 #include <optional>
 #include <type_traits>
@@ -120,55 +122,83 @@ private:
   };
 };
 
-// The connection to one server: none yet, a plain one, or with `WithTls` a secure one. An
-// io::byte_stream in the form that http takes, whose failures are values.
+// The connection to one server: none, a plain one, or with `WithTls` a secure one. What it was
+// moved from is none.
 template <io::converted_stream Plain, bool WithTls>
-class wire {
+class line {
   struct never {}; // stands for the secure stream of a client that has none
   using secure_type = std::conditional_t<WithTls, std::optional<tls::secure_stream<Plain>>, never>;
 
 public:
-  void open(Plain made) {
-    marks = {};
-    plain_.emplace(std::move(made));
-  }
-  void open(tls::secure_stream<Plain> made)
+  line() noexcept = default;
+  explicit line(Plain made) noexcept : plain(std::move(made)) {}
+  explicit line(tls::secure_stream<Plain> made) noexcept
     requires WithTls
-  {
-    marks = {};
-    secure_.emplace(std::move(made));
+      : secure(std::move(made)) {}
+  line(line&& other) noexcept : plain(std::move(other.plain)), secure(std::move(other.secure)) {
+    other.close();
   }
-  [[nodiscard]] bool is_open() const noexcept { return plain_.has_value() || is_secure(); }
+  line& operator=(line&& other) noexcept {
+    plain = std::move(other.plain);
+    secure = std::move(other.secure);
+    other.close();
+    return *this;
+  }
+  ~line() = default;
+
+  [[nodiscard]] bool is_open() const noexcept { return plain.has_value() || is_secure(); }
   [[nodiscard]] bool is_secure() const noexcept {
     if constexpr (WithTls)
-      return secure_.has_value();
+      return secure.has_value();
     else
       return false;
   }
-  // The plain connection, for the next request; none is open after it.
-  [[nodiscard]] Plain take_plain() noexcept {
-    Plain out = std::move(*plain_);
-    plain_.reset();
-    return out;
+  // The last second, since 1970, in which the server is who it said; without a certificate the
+  // last there is.
+  [[nodiscard]] std::int64_t certificate_ends() const noexcept {
+    if constexpr (WithTls)
+      if (secure)
+        return secure->certificate_ends();
+    return std::numeric_limits<std::int64_t>::max();
   }
   void close() noexcept {
-    plain_.reset();
+    plain.reset();
     if constexpr (WithTls)
-      secure_.reset();
+      secure.reset();
   }
   // Hangs up after a whole answer: a secure connection says goodbye first.
   void say_goodbye() noexcept {
     if constexpr (WithTls) {
-      if (secure_) {
+      if (secure) {
         try {
-          secure_->shutdown_write();
+          secure->shutdown_write();
         } catch (const failure&) { // it is gone already
-          marks.failure = errc::closed;
+          close();
         }
       }
     }
     close();
   }
+
+  std::optional<Plain> plain; // or this or the next, or none
+  [[no_unique_address]] secure_type secure;
+};
+
+// A line as an io::byte_stream in the form that http takes, whose failures are values.
+template <io::converted_stream Plain, bool WithTls>
+class wire {
+public:
+  using line_type = line<Plain, WithTls>;
+  void open(line_type made) noexcept {
+    marks = {};
+    line_ = std::move(made);
+  }
+  [[nodiscard]] bool is_open() const noexcept { return line_.is_open(); }
+  // The connection, for the next request; none is open after it.
+  [[nodiscard]] line_type take() noexcept { return std::move(line_); }
+  [[nodiscard]] const line_type& below() const noexcept { return line_; }
+  void close() noexcept { line_.close(); }
+  void say_goodbye() noexcept { line_.say_goodbye(); }
 
   auto read(vtr::lease buffer, io::cancel_token token = {}) {
     return make(true, [&](auto& stream) { return stream.read(std::move(buffer), token); });
@@ -187,18 +217,17 @@ public:
 private:
   template <class Call>
   auto make(bool reads, Call call) {
-    const auto plain = [&] { return io::make_legacy_op([&] { return call(*plain_); }); };
+    const auto plain = [&] { return io::make_legacy_op([&] { return call(*line_.plain); }); };
     using plain_op = decltype(plain());
     if constexpr (WithTls) {
-      const auto secure = [&] { return io::make_legacy_op([&] { return call(*secure_); }); };
-      return wire_op<plain_op, decltype(secure())>(marks, is_secure(), reads, plain, secure);
+      const auto secure = [&] { return io::make_legacy_op([&] { return call(*line_.secure); }); };
+      return wire_op<plain_op, decltype(secure())>(marks, line_.is_secure(), reads, plain, secure);
     } else {
       return wire_op<plain_op, plain_op>(marks, false, reads, plain, plain);
     }
   }
 
-  std::optional<Plain> plain_;
-  [[no_unique_address]] secure_type secure_;
+  line_type line_;
 };
 
 } // namespace vtr::web::detail

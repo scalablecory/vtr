@@ -33,6 +33,23 @@ task<std::string> in_pieces(web::answer& page) {
   co_return all;
 }
 
+// A server for one request, which leaves the end to the client.
+task<void> answer_once(auto& door) {
+  auto client = co_await door.accept();
+  REQUIRE(client.has_value());
+  plain_peer<net::system_network::stream_type> peer{std::move(*client)};
+  (void)co_await peer.hear({});
+  co_await peer.say(ok("hello").bytes);
+}
+task<std::string> asks_itself(net::system_network& net, auto& web) {
+  auto door = net.listen({loopback, 0});
+  net.loop().spawn(answer_once(door));
+  const std::string port = std::to_string(door.local_endpoint().port());
+  auto page = co_await web.get("http://lab.example:" + port + "/");
+  const auto text = co_await page.text();
+  co_return std::string(text);
+}
+
 } // namespace
 
 TEST_CASE("web client: a page, its reason, its fields and its address") {
@@ -535,8 +552,8 @@ TEST_CASE("web client: a plain connection is kept for the next GET") {
   CHECK_EQ(w.heard.size(), std::size_t{2});
   CHECK_EQ(w.goodbyes, 1); // when the client goes
 
-  w.method = "POST"; // what may not be sent twice waits for nobody's luck
-  CHECK_EQ(twice(two), 2);
+  w.method = "POST"; // right behind the answer the server is still there for certain
+  CHECK_EQ(twice(two), 1);
   w.method = "GET";
   w.answer = [](const std::string&) {
     return reply{"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\nhello"};
@@ -598,6 +615,17 @@ TEST_CASE("web client: an answer that is dropped before its end closes its conne
   CHECK_EQ(w.connections, 10);
 }
 
+TEST_CASE("web client: a connection that is kept keeps no program from its end") {
+  net::system_network net;
+  made_up_names names(net.loop(), {{"lab.example", loopback}});
+  web::client web(net, names); // it stays when the program is over, and goes before the network
+  std::string said;
+  const double took =
+      seconds_of([&] { said = net::run(net, [&](auto& on) { return asks_itself(on, web); }); });
+  CHECK_EQ(said, "hello");
+  CHECK(took < 5); // and not for as long as the connection would be kept
+}
+
 TEST_CASE("web client: two requests at the same time, and answers that move") {
   world w;
   w.answer = [](const std::string& request) { return ok(first_line(request)); };
@@ -614,31 +642,4 @@ TEST_CASE("web client: two requests at the same time, and answers that move") {
     co_return out;
   }),
            "GET /other HTTP/1.1, GET /one HTTP/1.1");
-}
-
-TEST_CASE("web client: idle connections are few, and not old") {
-  CHECK_EQ(net::run([](auto& net) -> task<std::string> {
-             using common = web::detail::common<net::system_network, made_up_names>;
-             auto door = net.listen({loopback, 0});
-             common shared{&net, nullptr};
-             const std::string_view names[] = {"a", "b", "c", "d", "e"};
-             for (const std::string_view name : names) {
-               auto to = co_await net.connect({loopback, door.local_endpoint().port()}, {});
-               shared.keep(name, 80, std::move(*to));
-               (void)co_await net.loop().sleep_for(time::milliseconds(2));
-             }
-             CHECK(!shared.take("a", 80).has_value()); // the oldest made room
-             CHECK(!shared.take("b", 81).has_value()); // another port is another server
-             CHECK(shared.take("b", 80).has_value());
-             CHECK(!shared.take("b", 80).has_value()); // it is taken
-             for (auto& each : shared.idle)
-               if (each && each->name.view() == "c")
-                 each->since = each->since - common::idle_for;
-             shared.close_old();
-             CHECK(!shared.take("c", 80).has_value());
-             CHECK(shared.take("d", 80).has_value());
-             CHECK(shared.take("e", 80).has_value());
-             co_return "done";
-           }),
-           "done");
 }

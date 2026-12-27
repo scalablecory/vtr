@@ -18,11 +18,13 @@
 // wherever the server sends it with a 307 or 308, to another origin too: a secret in it goes
 // there as well.
 //
-// Connections: a plain one is kept after an answer with a body, for the next GET or HEAD to the
-// same server: four at most, and none that is older than 30 seconds is used. Each request closes
-// those that are, so that they stay for as long as the program asks for nothing. One on which
-// the server has hung up or said something meanwhile is replaced. A secure one is closed after
-// its answer.
+// Connections: after an answer with a body the connection is kept for the next request to the
+// same server, for 90 seconds (`keep_for`) or for as long as the server says that it waits, and
+// closed when nobody asked by then. A net::run does not wait for that. One on which the server
+// has hung up or said something meanwhile is replaced. A request that is not to be sent twice (a
+// POST, whatever has a body) goes over a kept one only within a second of its last answer, or
+// within the time that the server named: nobody knows of one that the server closes just then
+// whether it still took the request.
 //
 // With a token of the program's own the call gives a std::optional, which is empty when it was
 // stopped:
@@ -86,10 +88,14 @@ struct client_options {
   // address is refused then: whoever answers there shows no certificate.
   tls::exact_certificate exactly = {};
   tls::time_source clock = {}; // the time that certificates are checked by; else the network's
+  // For how long after an answer its connection is kept for another request to that server; not
+  // at all with 0. A server that says that it waits less is believed.
+  time::duration keep_for = time::seconds(90);
 };
 
 // A client on a network, which outlives it, as do the resolver and what the options look into.
-// It outlives its answers, holds up to four idle connections and no buffer, and does not move.
+// It outlives its answers and does not move, and has what it keeps for itself: two clients share
+// no connection.
 // Several requests may be under way at the same time. Without `WithTls` it knows no https, and
 // has none of its code: that is what a network without authorities gives.
 //
@@ -98,7 +104,8 @@ struct client_options {
 //   invalid_argument (bad_address, bad_method, bad_field, request_too_large,
 //     exactly_without_https) before anything is sent;
 //   connection_failure (no_such_name, local_name, names_silent, names_failed, nobody_answers,
-//     no_cable, no_address, no_name_server, not_running, refused, cut_off, timed_out);
+//     no_cable, no_address, no_name_server, not_running, refused, cut_off,
+//     maybe_done, timed_out);
 //   authentication_failure for a certificate;
 //   protocol_failure (not_tls, no_common_tls, broken_tls, not_http, head_too_long,
 //     too_many_redirects, insecure_redirect, bad_redirect);
@@ -114,10 +121,10 @@ public:
   using lives_on_network = void; // net::needs_network
   // Names are looked up as this system does.
   explicit client(Network& net, client_options options = {}) noexcept
-      : common_{&net, nullptr, options.authorities, options.exactly, options.clock} {}
+      : client(net, static_cast<Names*>(nullptr), options) {}
   // Names are looked up by `names`, any resolver of vtr::dns.
   client(Network& net, Names& names, client_options options = {}) noexcept
-      : common_{&net, &names, options.authorities, options.exactly, options.clock} {}
+      : client(net, &names, options) {}
   client(const client&) = delete;
   client& operator=(const client&) = delete;
 
@@ -131,7 +138,8 @@ public:
   }
 
   // Sends `body` there. Say what it is with a field, as {{"Content-Type", "text/plain"}}. It is
-  // never sent twice over a connection that failed, so a failure leaves open whether it arrived.
+  // never sent a second time by itself. After maybe_done and timed_out nobody here knows whether
+  // the server did what it says.
   task<answer> post(std::string_view address, std::string_view body, request_options options = {}) {
     return request("POST", address, body, options);
   }
@@ -170,13 +178,17 @@ public:
   [[nodiscard]] std::string_view host() const noexcept { return common_.host.view(); }
 
 private:
+  client(Network& net, Names* names, const client_options& with) noexcept
+      : common_{&net,         names,      with.authorities,
+                with.exactly, with.clock, {net, with.keep_for, with.clock}} {}
+
   // The answer of a call that was given no token.
   static task<answer> never_stopped(task<std::optional<answer>> work) {
     auto made = co_await std::move(work);
     co_return std::move(*made);
   }
 
-  detail::common<Network, Names> common_;
+  detail::common<Network, Names, WithTls> common_;
 };
 
 template <class Network>
