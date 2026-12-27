@@ -4,7 +4,7 @@ theme studio and what the page of Contour runs.
 
     make_site.py --out DIR --studio DIR --contour DIR [--address URL]
 
-The target `website` runs it. The two folders are those that the targets theme_studio_site and
+The target `website` runs it. The two folders are those that the targets theme_studio and
 contour_page_site make. {{name}} in a page stands for a value that is read from the tree:
 hello.cpp, the root README's license, the showcase's sizes, the recording and what its last
 frame says, and the lists of lists.py. Whatever is not found there, or has another shape than

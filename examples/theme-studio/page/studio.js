@@ -1,9 +1,9 @@
-// The page: it draws what the module says and passes on what a person does. No color is decided
-// here, and none is held but as the text that the module gave, "#6d28d9" or "oklch(0.70165
-// 0.22602 158.12)". What comes from the address goes to the module as it is, and what the module
-// answers is put on the page as text.
+// The page: it draws what the module says and passes on what a person does. No color of the theme
+// is decided here, and none is held but as the text that the module gave, "#6d28d9" or
+// "oklch(0.70165 0.22602 158.12)". What comes from the address goes to the module as it is, and
+// what the module answers is put on the page as text.
 import { Module } from "./module.js";
-import { drawCharts, make, makePreviews } from "./preview.js";
+import { drawCharts, fitEvents, make, makePreviews } from "./preview.js";
 
 const $ = (id) => document.getElementById(id);
 const rows = (text) => text.split("\n").filter(Boolean).map((line) => line.split("\t"));
@@ -28,7 +28,12 @@ const harmonyWords = [
   "The two beside the opposite: strong, but softer.",
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
+  "Any color goes with gray. Here is a start.",
 ];
+const grayWords = 5; // of these, the ones for a gray, which has no hue for a harmony to start from
+// What is said in the field of a text that is no color, and of a field without a color.
+const noColor = "Not a color yet: try #6d28d9 or sky blue.";
+const noStrength = "At strength 0 all is gray. Raise it for colors.";
 // While the strength moves, the field is drawn at a part of its size, a pixel for so many; and
 // at a smaller one until the module has worked out all of it.
 const coarse = 3, coarsest = 6;
@@ -178,6 +183,18 @@ function readAddress() {
 
 // ---- the picker
 
+// Takes the color that a person typed in hand: one that the module reads, a line of a style sheet
+// with one, or what this browser knows as six digits, like rgb(109 40 217) or "sky blue". False
+// when it is none.
+const pen = document.createElement("canvas").getContext("2d");
+function readTyped(typed) {
+  const text = typed.replace(/\s+/g, " ").trim().replace(/^[\w-]+ ?:(?!:) ?/, "").replace(/ ?;$/, "");
+  if (module.tell("read_color", text)) return true;
+  pen.fillStyle = "transparent"; // stays when the browser does not know the text
+  pen.fillStyle = /^[a-z ]+$/i.test(text) ? text.replaceAll(" ", "") : text;
+  return /^#[0-9a-f]{6}$/.test(pen.fillStyle) && module.tell("read_color", pen.fillStyle) === 1;
+}
+
 function aim(who, at = null) {
   target = who;
   part = at;
@@ -209,8 +226,14 @@ function placeKnob() {
     spot.strength = strength;
   }
   drawField();
-  const about = module.ask("about_color", color);
+  if (document.activeElement !== $("hex") || $("hex").getAttribute("aria-invalid") !== "true") {
+    if (document.activeElement !== $("hex")) $("hex").value = color;
+    $("hex").removeAttribute("aria-invalid");
+  }
+  const about = $("hex").hasAttribute("aria-invalid") ? noColor
+    : spot.strength < 0.01 ? noStrength : module.ask("about_color", color);
   placeWords(about !== "");
+  $("outside").classList.toggle("up", module.call("height_of", spot.lightness) > 0.6); // off the knob
   $("outside").hidden = about === "";
   if ($("outside").textContent !== about) $("outside").textContent = about;
   const shown = module.ask("shown", color);
@@ -223,10 +246,6 @@ function placeKnob() {
   const hue = Math.round(spot.hue) % 360, lightness = Math.round(spot.lightness * 100);
   knob.setAttribute("aria-valuenow", hue);
   knob.setAttribute("aria-valuetext", `${color}, hue ${hue} degrees, lightness ${lightness} percent`);
-  if (document.activeElement !== $("hex") || $("hex").getAttribute("aria-invalid") !== "true") {
-    if (document.activeElement !== $("hex")) $("hex").value = color;
-    $("hex").removeAttribute("aria-invalid");
-  }
   $("hex").classList.toggle("long", $("hex").value.length > 8);
   $("hue").setAttribute("aria-valuetext", `${hue} degrees`);
   $("lightness").setAttribute("aria-valuetext", `${lightness} percent`);
@@ -362,7 +381,7 @@ function drawChips(given) {
     }
     if (off) {
       const remove = make("button", { type: "button", class: "off", "data-at": "off " + off,
-        "aria-label": `Take back: ${says} ${small}` }, "\u00d7");
+        "aria-label": `Remove: ${says} ${small}` }, "\u00d7");
       remove.onclick = () => change(() => module.tell("undo_part", off));
       chip.append(remove);
     }
@@ -400,9 +419,11 @@ function fit() {
 function placeRow() {
   if (oneColumn.matches) {
     $("mover").append($("role-row"));
+    $("shown").before($("hint"));
     $("shown").after($("series"));
   } else {
     $("shown").before($("role-row"));
+    $("role-row").prepend($("hint"));
     $("role-row").append($("series"));
   }
   $(oneColumn.matches ? "use-side" : "color-side").append($("verdict"));
@@ -460,14 +481,20 @@ function drawRecipe() {
     }
     if (others) paint(other, others);
   });
-  [...$("about-harmony").children].forEach((each, i) => each.classList.toggle("now", i === which));
+  // The neighbor and the opposite of a gray are one color, which the library lends it.
+  const isGray = module.ask("partner", "", 0) === module.ask("partner", "", 3);
+  const words = isGray && which !== ownHarmony ? grayWords : which;
+  [...$("about-harmony").children].forEach((each, i) => each.classList.toggle("now", i === words));
   choose("contrast", module.call("high_contrast"));
 }
 
 // ---- the previews
 
+const inChartColors = () => view === "chart" || view === "dashboard";
+// What is seen of a form's or a view's parts: some have only their room there, or not even that.
+const seenParts = (within) => [...within.querySelectorAll(".part:not(.away, [hidden], [hidden] > *)")];
 function partsOf(form) {
-  return [...forms[form].querySelectorAll(".view:not([hidden]) .part:not(.away), .level")];
+  return [...seenParts(forms[form].querySelector(".view:not([hidden])")), ...forms[form].querySelectorAll(".level")];
 }
 // The part that shows a role: one that is about it first.
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
@@ -525,10 +552,11 @@ function drawPreviews() {
   if ($("shown").dataset.lines !== `${lines} ${wide}`) {
     $("shown").dataset.lines = `${lines} ${wide}`;
     drawCharts($("shown"), lines, wide);
+    fitEvents($("shown"));
   }
   $("members").value = lines;
   $("chart-in").textContent = charted ? "Take them out of the theme" : "Add them to the theme";
-  $("series").classList.toggle("away", view !== "chart" || (!oneColumn.matches && target.kind === "role"));
+  $("series").classList.toggle("away", !inChartColors() || (!oneColumn.matches && target.kind === "role"));
   for (const each of $("views").children) select(each, each.dataset.view === view);
 }
 function select(tab, selected) {
@@ -574,7 +602,8 @@ function drawNotes() {
 // The marks stand at their parts. Their places change with the view and the page's width, not
 // with a color.
 function placeMarks(anew = false) {
-  const key = JSON.stringify([view, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
+  if (anew) fitEvents($("shown"));
+  const key = JSON.stringify([view, $("shown").dataset.lines, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
   if (!anew && $("shown").dataset.marks === key) return;
   $("shown").dataset.marks = key;
   $("shown").querySelectorAll(".mark").forEach((each) => each.remove());
@@ -693,7 +722,7 @@ function drawOutput() {
     const out = make("div", { class: "line" }, words);
     if (part && part !== "seed" && !seen.has(part)) {
       seen.add(part);
-      const remove = make("button", { type: "button", "aria-label": `Take back: ${code.trim()}`, title: "Take this line back", "data-at": part }, "\u00d7");
+      const remove = make("button", { type: "button", "aria-label": `Remove: ${code.trim()}`, title: "Remove this line", "data-at": part }, "\u00d7");
       remove.onclick = () => change(() => module.tell("undo_part", part));
       out.append(remove);
     }
@@ -768,7 +797,7 @@ function takePaste() {
 
 function draw() {
   frame = 0;
-  module.call("refresh", view === "chart" ? members : 0);
+  module.call("refresh", inChartColors() ? members : 0);
   if (target.kind === "third" && !module.call("third")) aim({ kind: "seed" });
   document.querySelectorAll("[data-roles*=third]").forEach((each) => each.classList.toggle("away", !module.call("third")));
   takeScreens();
@@ -870,8 +899,10 @@ function listen() {
 
   $("hex").oninput = () => {
     $("hex").classList.toggle("long", $("hex").value.length > 8);
-    if (!module.tell("read_color", $("hex").value.replace(/\s+/g, " ").trim()))
-      return $("hex").setAttribute("aria-invalid", "true");
+    if (!readTyped($("hex").value)) {
+      $("hex").setAttribute("aria-invalid", "true");
+      return later();
+    }
     $("hex").removeAttribute("aria-invalid");
     put();
     shownColor = "";
@@ -879,7 +910,8 @@ function listen() {
   $("hex").onkeydown = (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    $("hex").onchange();
+    // What is no color stays to be mended, with the words for it.
+    if (!$("hex").hasAttribute("aria-invalid")) $("hex").onchange();
   };
   $("hex").onchange = () => {
     if ($("hex").getAttribute("aria-invalid") === "true") $("hex").value = colorOf(target);
@@ -937,7 +969,7 @@ function listen() {
 
   forms.forEach((form, i) => {
     form.onclick = (event) => {
-      if (event.target.closest(".mark, .chart")) return;
+      if (event.target.closest(".mark, .chart, .lanes")) return;
       choosePart(event.target.closest("[data-roles]") ?? event.target.closest("[data-surface]"), i);
     };
     form.onkeydown = (event) => {
@@ -950,7 +982,7 @@ function listen() {
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      const all = [...at.closest(".view").querySelectorAll(".part:not(.away)")];
+      const all = seenParts(at.closest(".view"));
       const next = all[(all.indexOf(at) + step + all.length) % all.length];
       at.tabIndex = -1;
       next.tabIndex = 0;
@@ -1038,7 +1070,7 @@ function stop(error) {
 addEventListener("error", (event) => stop(event.error ?? event.message));
 addEventListener("unhandledrejection", (event) => stop(event.reason));
 
-module = await Module.load("./theme_studio.wasm");
+module = await Module.load("./theme_studio_module.wasm");
 const roleNames = rows(module.ask("role_names"));
 words = new Map(roleNames);
 briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));

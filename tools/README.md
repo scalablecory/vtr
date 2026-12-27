@@ -116,7 +116,7 @@ Components:
   `--write-expected` shows how the report differs from the `--expect` file and writes it
   there. Tests: `tools/tests/test_browser.py`; mutations:
   `tools/tests/browser_mutations.json`.
-  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] "NAME PATH WxH [dark] [runner] [at=SELECTOR] [click=SELECTOR]"...`
+  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] "NAME PATH WxH [dark] [runner] [at=SELECTOR] [click=SELECTOR] [type=SELECTOR=TEXT]"...`
   takes pictures of a site's pages while they are made, down to a telephone's width;
   `--sheet FILE.png [--before DIR] [--scale N]` puts them beside each other on one picture,
   those of an earlier run above them.

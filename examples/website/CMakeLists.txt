@@ -14,7 +14,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
       --studio ${CMAKE_BINARY_DIR}/vtr/theme-studio/site
       --contour ${CMAKE_BINARY_DIR}/vtr/contour-wav/site
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:curve_ink> ${root}/vtr
-    DEPENDS theme_studio_site contour_page_site curve_ink)
+    DEPENDS theme_studio contour_page_site curve_ink)
   if(VTR_BUILD_TESTS)
     # A folder's address gives its index.html, as on GitHub Pages. With ?runner the page has the
     # letters of GitHub's runner (tools/browser/page.js).

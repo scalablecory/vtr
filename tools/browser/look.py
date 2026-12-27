@@ -10,6 +10,7 @@ the site, with its ? and #; the words are any of
     runner            in the letters of GitHub's runner (letters.js)
     at=SELECTOR       scrolled to that element
     click=SELECTOR    that element is clicked first; more than one, in their order
+    type=SELECTOR=TEXT  that field gets this text, in the same order; %20 is a space
     wait=SECONDS      before the picture (1)
 
 It writes OUT/NAME.png and prints each path. --build builds first, through check.py; --from
@@ -52,7 +53,15 @@ page.onload = async () => {
   try {
     await rest(300);
     if (runner) await (await import("/_test/letters.js")).dress(page.contentWindow);
-    for (const what of clicks) { find(what).click(); await rest(200); }
+    for (const [what, text] of clicks) {
+      if (text === null) find(what).click();
+      else {
+        find(what).focus();
+        find(what).value = text;
+        find(what).dispatchEvent(new page.contentWindow.Event("input", { bubbles: true }));
+      }
+      await rest(200);
+    }
     if (at) find(at).scrollIntoView();
     await rest(wait * 1000);
     await say(true, "");
@@ -97,7 +106,10 @@ def picture(text):
         elif key == 'at' and value:
             out['at'] = value
         elif key == 'click' and value:
-            out['clicks'].append(value)
+            out['clicks'].append((value, None))
+        elif key == 'type' and value.rpartition('=')[0]:
+            where, _, typed = value.rpartition('=')
+            out['clicks'].append((where, urllib.parse.unquote(typed)))
         elif key == 'wait' and value.replace('.', '', 1).isdigit():
             out['wait'] = float(value)
         else:

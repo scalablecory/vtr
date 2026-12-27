@@ -71,7 +71,7 @@ function compare() {
 
 near($("color-title"), async () => {
   const { Module } = await import("./theme-studio/module.js");
-  module = await Module.load("theme-studio/theme_studio.wasm");
+  module = await Module.load("theme-studio/theme_studio_module.wasm");
   const color = first.replace("0x", "#");
   const spot = module.tell("spot_of", color, 0);
   lightness = module.tell("spot_of", color, 1);
