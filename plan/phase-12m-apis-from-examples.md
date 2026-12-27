@@ -356,6 +356,8 @@ stack) go together.
         a short way to trust the device's own certificate, its fingerprint shown where it
         can be compared; a limit on connections that comes with `from_everywhere`, and
         TSM-1; then page text and live updates with less code.
+      - [ ] The password, the fingerprint, the limit, the first page and a taken port are
+        designed in decision 0266, and nothing of it is built.
       - Holds 1: a server is one call, with the program's own objects.
       - Holds 3: port, reach, limits, times, https and the key's place are options.
       - Holds 5: no example reaches inside the library or works around a defect.
