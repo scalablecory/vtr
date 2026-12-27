@@ -123,7 +123,7 @@ class FromTheTree(unittest.TestCase):
         program = (make_site.ROOT / 'examples/hello-web/hello.cpp').read_text(encoding='utf-8')
         code = re.search(r'Show hello.cpp</summary>\s*<pre><code>(.*?)</code>', self.page, re.S)
         self.assertEqual(make_site.html.unescape(code[1]), program)
-        end = re.search(r'<pre id="program"><code>(.*?)</code></pre>', self.page, re.S)[1]
+        end = re.search(r'<pre id="program"[^>]*><code>(.*?)</code></pre>', self.page, re.S)[1]
         end = make_site.html.unescape(re.sub(r'<[^>]+>', '', end))
         self.assertTrue(program.endswith(end + '\n'))
         self.assertIn('the last %d of %d lines' % (len(end.split('\n')), program.count('\n')),
@@ -131,7 +131,7 @@ class FromTheTree(unittest.TestCase):
 
     def test_the_first_page_has_a_piece_of_the_program_and_says_where_it_is_cut(self):
         program = (make_site.ROOT / 'examples/hello-web/hello.cpp').read_text(encoding='utf-8')
-        shown = re.search(r'<pre class="sample"><code>(.*?)</code>', self.first, re.S)[1]
+        shown = re.search(r'<pre class="sample"[^>]*><code>(.*?)</code>', self.first, re.S)[1]
         self.assertEqual(re.findall('<i>(.*?)</i>', shown), ['// hello.cpp', '…', '…'])
         lines = html.unescape(re.sub(r'</?i>', '', shown)).split('\n')
         self.assertNotIn('¦', shown)

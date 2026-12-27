@@ -20,7 +20,7 @@ from ci.history import store  # noqa: E402
 from mutate import cli  # noqa: E402
 from mutate import standing  # noqa: E402
 
-LAST = 'the runs recorded on this machine'
+LAST = "this machine's record"
 
 
 def entry(to, file='target.txt', **more):
@@ -74,9 +74,10 @@ class Unproven(unittest.TestCase):
         self.assertEqual(lines[:3], ['a_mutations.json: 1: last verdict survived',
                                      'a_mutations.json: 3: no run',
                                      'a_mutations.json: 0: passed at other code'])
-        self.assertIn('mutate: 3 of 4 entries have no verdict that proves them at this code: 1 '
-                      'whose last was no pass, 1 without a run, 1 that passed at other code (' +
-                      LAST + ' since 20', lines[3])
+        self.assertRegex(lines[3], (
+            r"^mutate: 1 whose last verdict was no pass; by %s of the last 0 hours \(since 20\S+ "
+            r'\d\d:\d\d\), 3 of 4 entries have no verdict at this code: 1 without a run, 1 that '
+            'passed at other code$') % LAST)
         self.assertEqual(len(lines), 4)
 
     def test_a_later_pass_ends_a_survivor_and_a_later_survivor_a_pass(self):
@@ -88,7 +89,7 @@ class Unproven(unittest.TestCase):
     def test_an_entry_that_moved_has_no_run(self):
         self.ran((0, 'killed'), (1, 'killed'), (2, 'killed'), (3, 'expected'))
         path = str(self.root / 'a_mutations.json')
-        self.assertIn('mutate: 0 of 4 entries', self.unproven('--spec', path)[0])
+        self.assertIn(', 0 of 4 entries', self.unproven('--spec', path)[0])
         self.spec('a', [entry('b'), entry('c', 'other.txt'), entry('d'), entry('e')])
         self.assertEqual(self.unproven('--spec', path)[0], 'a_mutations.json: 1: no run')
 
@@ -118,10 +119,15 @@ class Unproven(unittest.TestCase):
             's00_mutations.json: of 1 entries 1 without a run, 0 passed at other code'])
         self.assertEqual(len(lines), 1 + standing.SHOWN + 2)
         self.assertIn('(2 more specs; ', lines[-2])
-        self.assertIn('mutate: 24 of 25 entries', lines[-1])
+        self.assertIn(', 24 of 25 entries', lines[-1])
+
+    def test_the_age_of_the_record_is_told_in_hours_and_from_three_days_on_in_days(self):
+        for age, said in ((3599, '0 hours'), (7 * 3600, '7 hours'), (72 * 3600 - 1, '71 hours'),
+                          (72 * 3600, '3 days'), (30 * 86400, '30 days')):
+            self.assertIn('of the last %s (since ' % said, standing.reach(1.8e9, 1.8e9 + age))
 
     def test_without_a_record_it_says_so_and_a_broken_one_is_no_answer(self):
-        self.assertIn(LAST + ': none yet', self.unproven()[-1])
+        self.assertIn(LAST + ', which has no run yet, 4 of 4', self.unproven()[-1])
         db = store.connect(str(self.db))
         db.execute('PRAGMA user_version=999')
         db.close()
