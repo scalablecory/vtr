@@ -17,6 +17,13 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`.
 
 ## Files
 
+- `include/vtr/block/read_write.hpp`: `write(disk, block, bytes)`, `read(disk, block,
+  bytes)` and `flush(disk)` for a program that has bytes and any disk: they throw every
+  failure, and the disk never has the caller's memory.
+- `include/vtr/block/simulated_disk.hpp`: `simulated_disk disk({.blocks = 8})`, the
+  simulated device with memory of its own, and no limit on requests or unflushed writes.
+- `include/vtr/block/at_every_cut.hpp`: `at_every_cut(before, write, look)`, a program that
+  writes to a disk tried against a power cut at each of its writes.
 - `include/vtr/block/memory_device.hpp`:
   `block::memory_device<QueueDepth = 8, MaxPending = 64>` over caller memory: the media,
   an optional volatile cache of the same size (reads see it; flush writes it back) and a
@@ -27,6 +34,7 @@ Footprint gate: `block_footprint`, `m1_footprint_uefi`.
 - `include/vtr/block/slice.hpp`: `block::slice<D>(inner, first, count)`, blocks
   `[first, first + count)` of a device renumbered from 0. A request that leaves the
   window fails as the inner device fails one past its end (`invalid_argument`).
+  `slice_of(disk, first, count)` makes one, and throws where the disk is too small.
 - `include/vtr/block/sector_cache.hpp`: for a file system's cache of a few sectors, a
   slot's state (`cached_sector`) and which slot to give up for another sector
   (`slot_to_reuse`), so that a step which needs up to four sectors at the same time gets
@@ -102,8 +110,32 @@ abandons its slot and the lease is released at completion. Cancellation (with
 `cancel_aborts`) completes the operation as `canceled` at the next poll; a canceled
 write has still been applied, which the contract allows.
 
+`block::write`, `read` and `flush` never give the disk the caller's memory. The bytes go
+through pages of `alloc::pages` that belong to the request until the disk is done, so a
+task that is destroyed on its way leaves the disk nothing that has gone.
+
+### Errors
+
+- `write`, `read`: `invalid_argument` for bytes that are no whole blocks of the disk, with
+  nothing written; `out_of_space` (`no_buffer_space`) without memory for one block, or when
+  the disk's queue is full; `state_conflict` (`unsupported`) for a disk that wants buffers
+  at multiples of more than a page; and what the disk throws. After a throw any of the
+  blocks may be written, and one or more in part.
+- `flush`: what the disk throws. Any write since the last good flush may then be lost.
+- `slice_of`: `invalid_argument` (`out_of_range`).
+- `simulated_disk`: `invalid_argument` for a size that is none, `std::bad_alloc`. Its
+  requests end with the value `no_buffer_space` when memory is gone.
+- `at_every_cut`: what the program throws while the power is there, what the look throws,
+  `invalid_argument` for no tries. A cut's own failures stay inside. It panics when one of
+  them waits for anything else than the disk.
+
 ## Limits and frames
 
+- `write` and `read`: one request at a time, of at most 64 KiB and what the disk takes;
+  one buffer for the call, no larger than the bytes. Without memory it is halved, down to
+  a block. A frame for each call.
+- `simulated_disk` grows with its requests and its unflushed writes, and never writes back
+  by itself. The device below it has fixed sizes:
 - `QueueDepth` operations in flight (`no_buffer_space` past it).
 - `MaxPending` unflushed writes recorded, and the log's size in blocks: when either is
   full the device writes every unflushed write back first, as a cache may at any time.
@@ -131,6 +163,15 @@ the test injects).
 - The same contract runs on `uring::block_file` (`uring_block_test`),
   `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
   (`sd_test`, `sdhci_test`).
+- `block_simple_test` (12 cases): the calls in one line, over limits, alignments and odd
+  addresses, with bytes that do not fit, each failure thrown, a full queue, and a task
+  destroyed on its way; `slice_of`; `simulated_disk` through the contract, with 3000
+  requests at once and 2000 unflushed writes.
+- `block_cuts_test` (7 cases): `at_every_cut` passes a right program and finds each flush
+  that is missing, a write in place and a torn block, loses unflushed writes in all eight
+  combinations of three, and passes on what the program throws by itself.
+- `block_refused_test` (1 case): with one page the pieces are smaller, without any nothing
+  is written.
 - `block_power_test`: 5 cases. What the contract does not promise is not kept: a write in
   flight at a flush, one that a failed flush covered, one on its way to a disk without a
   cache, and, when asked, the reads of a sector that a cut tore.
