@@ -125,13 +125,13 @@ stack) go together.
             other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
             `lan95xx`, `usb`'s ECM) have not run under it.
       - [ ] A machine with a fixed address, or without IPv6.
-      - [ ] It does not tell its `machine_name` that the cable is back: a machine that
-            returns with the same address does not ask again whether its name is taken,
-            unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
-      - [ ] `mdns`: when a second program on the same computer gives up the name that this
-            one has too, its goodbye makes the neighbors forget it. The one that stays has
-            to announce it again (RFC 6762 6.6, a MUST), and `responder::from_self` drops
-            that goodbye unread. Read, not tested. Goes with G.
+      - [x] Its `machine_name` asks again whether the name is taken when the cable is
+            back, with the same address too (RFC 6762 10.2, a MUST; `net_machine_test`,
+            the names contract), with `vtr/net_config/name_on_machine.hpp`.
+      - [x] `mdns`: when a second program on the same computer gives up the name that this
+            one has too, the one that stays announces it again within the goodbye's second
+            (RFC 6762 6.6, a MUST; `mdns_shared_test`). It needs an observer that tells its
+            own messages apart. A bare stack has none, and no second program.
     - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
           and PCI bus in one object, where each image's `main` makes six parts by hand.
           The Linux lead's files. What it has to hold is `examples/fridge/pc_board.hpp`,
@@ -278,8 +278,40 @@ stack) go together.
         the watch on Linux's interfaces in
         `platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp`. The PC's, but for
         the last.
-    - [ ] Slice 7: Linux, on a port shared with the system's own responder.
-    - [ ] Slice 7: Windows.
+    - [x] Slice 7: Linux, on a port shared with the system's own responder
+          (`net_linux_links_netns`, and a program beside avahi:
+          `net_linux_beside_avahi_*`).
+      - [ ] Beside systemd-resolved it is not tested.
+    - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
+      - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
+            `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
+            `lamp.local`, and showed "on" after it was switched on the computer. The first
+            start found port 8080 in use by another program: its message named no port and
+            spoke to the programmer, which decision 0266's item 16 has changed.
+      - [ ] Not looked at there: whether Windows' own responder answered too, a conflict,
+            and two links at once. A second trial needs the owner's yes, since it sends to
+            the home network.
+    - [x] `web::found_as{"lamp"}`: `web::serve` has a name for as long as it lets anybody
+          in, on Linux, Windows, a `net::machine` and in a test (`web_server_name_test`,
+          `web_server_machine_test`, `porch_lamp_name_runs`).
+      - [x] The certificate of `web::https` is also for `lamp-2.local` to `lamp-9.local`,
+            which a rename gives (`web_server_https_test`, `web_server_name_test`).
+      - [ ] Two servers that ask for one name can swap it over a restart, and browsers
+            then warn: `net::machine_name` does not keep a name on disk (RFC 6762 9).
+    - [ ] `net::service_browser` over any network: today on a `net::machine` alone.
+    - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
+          the port too; 9, step 3 ("recommended"): a name found after a conflict is kept
+          for the run and not on disk; 15.4 ("encourages"): it is not the one
+          implementation of the computer.
+    - [ ] A neighbor that has IPv6 alone is not found: `find` gives an IPv4 address.
+    - [x] A computer that wakes from sleep, its links unchanged, asks again whether its
+          name is taken, before it says anything (RFC 6762 8 and 10.2, MUSTs): two clocks
+          tell the sleep (`neighbors_test`, `net_linux_links_netns`,
+          `net_windows_links_test`).
+      - [ ] Seen with made-up clocks alone: no computer was put to sleep for it. Whether
+            Windows' two clocks differ after its "modern standby" is not known.
+    - [ ] `neighbors` has no guide of its own: `web-server`'s shows the name of a server,
+          and `neighbors`' example the rest.
   - [ ] The first paragraphs of some guides, or their first programs, are for somebody
         other than their reader, or for two (record, "The libraries that were read"):
         `dns`, `netstack`, `http`, `http2` and `http3`, `quic`, `web` and `web-json`,
@@ -326,11 +358,26 @@ stack) go together.
       - "Several threads: a second server on the same port, in a thread of its own."
         breaks 4: wanted `web::threads{4}`.
       - What its author would miss first for a device at home, in this order (2026-12-26):
-        a name in place of an address (0261's G, joined to `serve` in one line); a password
-        with a limit on guesses, since `from_everywhere` lets everybody on the network in;
-        a short way to trust the device's own certificate, its fingerprint shown where it
-        can be compared; a limit on connections that comes with `from_everywhere`, and
-        TSM-1; then page text and live updates with less code.
+        a name in place of an address (0261's G, joined to `serve` in one line); a
+        password, since `from_everywhere` lets everybody on the network in; a short way to
+        trust the device's own certificate, its fingerprint shown where it can be
+        compared; TSM-1; then page text and live updates with less code. This is an
+        agent's list. A limit on connections by default is not on it: "If nobody
+        configures a limit, the expectation is the app will crash from OOMing" (the owner,
+        2026-12-22).
+      - [x] `/` leads to the first page of a table that has nothing there, the server's
+        lines have that page's address, and a taken port is told by its number (decision
+        0266, items 15 to 17; `web_server_front_page_test`, `web_server_test`).
+      - [ ] A password and a shorter fingerprint (decision 0266, items 1 to 11) are
+        designed and not built: first a person tries them at home. With it comes an example
+        that has a name and https together, with its bytes and its frame, which nobody has
+        measured.
+      - [ ] The longest silent connection gives way to a newcomer when the places of
+        `web::limits{.connections = ...}` are taken. Today one client can hold them all,
+        for 30 s and again.
+      - [ ] `web::serve` refuses to compile when only `web::events` handlers take an
+        object of the program's ("no handler takes this object"): `web::binds_state` does
+        not look at a stream's function (`web`, the Linux lead's).
       - Holds 1: a server is one call, with the program's own objects.
       - Holds 3: port, reach, limits, times, https and the key's place are options.
       - Holds 5: no example reaches inside the library or works around a defect.

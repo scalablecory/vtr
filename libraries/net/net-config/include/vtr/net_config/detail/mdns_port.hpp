@@ -23,6 +23,7 @@
 #include <vtr/io/within.hpp>
 #include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/neighbors/name_state.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -35,19 +36,6 @@ namespace vtr::net::detail {
 [[nodiscard]] inline random::key next_key(random::generator& seeds) noexcept {
   const std::uint64_t first = seeds.next();
   return {first, seeds.next()};
-}
-
-// The name `text`, "grinder.local". Throws: `invalid_argument` for what is no name under .local.
-inline dns::name name_under_local(const char* text) {
-  dns::name local, name, end;
-  (void)local.assign("local");
-  if (text != nullptr && name.assign(text) && name.size > local.size) {
-    end.size = local.size;
-    std::memcpy(end.bytes, name.bytes + (name.size - end.size), end.size);
-    if (equal(end, local))
-      return name;
-  }
-  vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
 }
 
 class mdns_listener;

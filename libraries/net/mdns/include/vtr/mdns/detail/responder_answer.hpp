@@ -241,11 +241,14 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
     }
     const unsigned records = h->ancount + h->nscount + h->arcount;
     const bool live = state_ != state::waiting_address && !(state_ == state::probing && step_ == 0);
+    // Our own record from another responder with less than half its TTL, a goodbye among them:
+    // caches would drop it early, so it is announced again (6.6, 10.1).
+    bool shortened = false;
     for (unsigned i = 0; i < records; ++i) {
       dns::reader::record rr;
       if (!r.read_record(rr))
         break;
-      if (rr.ttl == 0 || !live)
+      if (!live)
         continue;
       // A record of another class is no claim on ours (9: name, rrtype and rrclass), nor
       // is an address record of the wrong size (malformed).
@@ -253,34 +256,30 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
           (rr.type == dns::type_a && rr.rdata.size() != 4) ||
           (rr.type == dns::type_aaaa && rr.rdata.size() != 16))
         continue;
+      const bool short_lived = rr.ttl < half_life(rr.type);
       if constexpr (with_services) {
-        if (rr.type == dns::type_srv || rr.type == dns::type_txt) {
+        if (rr.ttl != 0 && (rr.type == dns::type_srv || rr.type == dns::type_txt)) {
           for (std::size_t s = 0; s < svc_.n; ++s)
             if (equal(rr.rname, svc_.s[s].instance) && !same_service_data(msg, rr, s)) {
               conflict_service_ = s;
               co_return state_ == state::probing ? verdict::rename_service : verdict::reprobe;
             }
-          continue;
         }
+        shortened = shortened || (short_lived && our_service(msg, rr) != 0);
       }
-      if (!equal(rr.rname, name_))
+      if (guest() || !equal(rr.rname, name_))
         continue;
       const std::optional<mask> mine = ours(rr);
-      if (!mine)
+      if (!mine && rr.ttl != 0)
         co_return state_ == state::probing ? verdict::rename : verdict::reprobe;
-      // Our own record from another responder with less than half its TTL: announce
-      // it, so caches hold the true TTL (6.6).
-      if (*mine != 0 && state_ == state::serving && rr.ttl < cfg_.ttl / 2) {
-        ++stats_.refreshed;
-        plan p{};
-        p.recs = *mine;
-        defer(timers_->now(), fam, std::nullopt, p);
-      }
+      shortened = shortened || (short_lived && mine.value_or(mask{0}) != 0);
     }
+    if (shortened && state_ != state::probing)
+      co_return verdict::announce;
     co_return verdict::none;
   }
   ++stats_.queries;
-  const mask all = records_of(address_);
+  const mask all = host_records();
   mask asked = 0;
   svc_mask svc_asked = 0;
   std::uint8_t svc_nsec = 0;
@@ -296,7 +295,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
     if (cls != dns::class_in && cls != dns::class_any)
       continue;
     bool ours_q = false;
-    if (equal(q.qname, name_)) {
+    if (!guest() && equal(q.qname, name_)) {
       ours_q = true;
       if (q.type == dns::type_any) {
         asked |= all;
@@ -353,7 +352,8 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
         known |= *m;
     }
     if constexpr (with_services)
-      svc_known |= known_service(msg, rr);
+      if (rr.ttl >= half_life(rr.type))
+        svc_known |= our_service(msg, rr);
   }
   std::array<proposed, max_rival_records> rivals{};
   std::size_t nrival = 0;
@@ -374,7 +374,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
           probe = true;
     const bool address = (rr.type == dns::type_a && rr.rdata.size() == 4) ||
                          (rr.type == dns::type_aaaa && rr.rdata.size() == 16);
-    if (address && equal(rr.rname, name_) && nrival < rivals.size()) {
+    if (address && !guest() && equal(rr.rname, name_) && nrival < rivals.size()) {
       rivals[nrival].type = rr.type;
       rivals[nrival].size = static_cast<std::uint8_t>(rr.rdata.size());
       std::memcpy(rivals[nrival].data, rr.rdata.data(), rr.rdata.size());
@@ -465,8 +465,8 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
   if constexpr (with_services)
     shared = (p.svc.recs & svc_shared) != 0;
   // A QU question gets a unicast answer only if the records were multicast within a quarter
-  // of their TTL; otherwise the answer is multicast to refresh every cache (5.4).
-  qu = qu && near && multicast_recently(fam, p, timers_->now());
+  // of their TTL (5.4), and on this computer never: it may reach another program (15.1).
+  qu = qu && near && !from_here(from) && multicast_recently(fam, p, timers_->now());
   if (!probe && (truncated || h->qdcount > 1 || shared)) {
     const time::duration d = truncated
                                  ? random_between(time::milliseconds(400), time::milliseconds(500))
@@ -494,11 +494,11 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-auto responder<Socket, Timers, Observer, Frames, MaxServices>::known_service(
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::our_service(
     std::span<const std::byte> msg, const dns::reader::record& rr) const noexcept -> svc_mask {
   svc_mask k = 0;
   if constexpr (with_services) {
-    if (rr.type == dns::type_ptr && rr.ttl >= service_ttl / 2) {
+    if (rr.type == dns::type_ptr) {
       dns::reader pr(msg);
       pr.seek(static_cast<std::size_t>(rr.rdata.data() - msg.data()));
       dns::name target;
@@ -512,9 +512,6 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::known_service(
           k |= svc_bit(s, svc_enum);
       }
     } else if (rr.type == dns::type_srv || rr.type == dns::type_txt) {
-      const std::uint32_t ours_ttl = rr.type == dns::type_srv ? cfg_.ttl : service_ttl;
-      if (rr.ttl < ours_ttl / 2)
-        return 0;
       for (std::size_t s = 0; s < svc_.n; ++s)
         if (equal(rr.rname, svc_.s[s].instance) && same_service_data(msg, rr, s))
           k |= svc_bit(s, rr.type == dns::type_srv ? svc_srv : svc_txt);
@@ -529,6 +526,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Observer, 
           std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::mark_multicast(
     unsigned fam, mask recs, bool nsec, const svc_plan& sp, time::instant now) noexcept {
+  last_multicast_ = now;
   const unsigned k = kinds_of(recs, nsec);
   for (unsigned i = 0; i < kinds; ++i)
     if (k & (1u << i))
@@ -605,7 +603,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Observer, 
           std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::defer(
     time::instant at, unsigned fam, std::optional<endpoint> unicast_to, const plan& p,
-    std::optional<address_type> querier) noexcept {
+    const address_type& querier) noexcept {
   if (deferred_.active) {
     deferred_.p.recs |= p.recs;
     deferred_.p.extra |= p.extra;
@@ -622,18 +620,13 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::defer(
     // continuation of one query).
     if (!unicast_to || !(*unicast_to == deferred_.to))
       deferred_.multicast = true;
-    if (!querier || !(*querier == deferred_.querier))
+    if (!(querier == deferred_.querier))
       deferred_.one_querier = false;
     return;
   }
-  deferred_ = {true,
-               !unicast_to,
-               static_cast<std::uint8_t>(1u << fam),
-               p,
-               at,
-               unicast_to.value_or(endpoint{}),
-               querier.value_or(address_type{}),
-               querier.has_value()};
+  deferred_ = {true,    !unicast_to, static_cast<std::uint8_t>(1u << fam),
+               p,       at,          unicast_to.value_or(endpoint{}),
+               querier, true};
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
@@ -643,7 +636,7 @@ vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::send_d
   deferred_answer d = deferred_;
   deferred_.active = false;
   plan p = d.p;
-  const mask have = records_of(address_);
+  const mask have = host_records();
   p.recs &= have;
   p.extra = static_cast<mask>(p.extra & have & ~p.recs);
   if (p.recs != 0)

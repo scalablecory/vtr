@@ -200,6 +200,11 @@ class TestSources(unittest.TestCase):
             self.assertEqual(ct.test_dirs('p', d), {'top': '.', 'a_test': 'lib/a',
                                                     'a_deep': 'lib/a/tests'})
 
+    def test_a_relative_root_is_refused(self):
+        for root in ('.', '', 'a/b'):
+            with self.assertRaisesRegex(ValueError, 'given absolute, not as %r' % root):
+                ct.test_dirs('linux-gcc', root)
+
     def test_case_names_join_wrapped_literals(self):
         text = 'int x;\nTEST_CASE("one" " two") {\n}\n  TEST_CASE("three") {}\n'
         self.assertEqual(list(ct.case_names(text)), [(2, 'one two'), (4, 'three')])

@@ -66,6 +66,15 @@ class Parsing(unittest.TestCase):
         self.assertNotIn('PROGRAM TOTALS', ' '.join(costs))
         self.assertEqual(sum(costs.values()), 1000)
 
+    def test_a_count_is_that_of_a_plain_processor_with_the_callers_other_variables(self):
+        done = subprocess.CompletedProcess([], 0, '', 'Collected : 5')
+        with mock.patch.object(insn.subprocess, 'run', return_value=done) as run, \
+                mock.patch.dict('os.environ', {'GLIBC_TUNABLES': 'other', 'KEPT': '1'}):
+            self.assertEqual(insn.callgrind('bin', 'op', 1, '/')[0], 5)
+        env = run.call_args.kwargs['env']
+        self.assertEqual((env['GLIBC_TUNABLES'], env['KEPT']), (insn.PLAIN, '1'))
+        self.assertIn('-ERMS', insn.PLAIN)
+
     def base_rev(self, binary, *rev):
         """The program built for `insn.py BINARY --base-rev REV`, and what is printed."""
         def revision(root, name=None):

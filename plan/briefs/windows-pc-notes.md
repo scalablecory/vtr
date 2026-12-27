@@ -20,6 +20,32 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command
+  that repairs it:
+  - A gate has a step `sizes`: it runs the tests of printed sizes (`*_cost_runs`,
+    `*_frames`) of the components that use the changed one, 12 a preset at most, the nearest
+    first; `merge.py tests` does the same.
+  - `vtr_benchmark(... COUNTS file)` holds counted instructions on linux-clang to 5 %, as
+    `frames.json` does frames; `charconv`, `drive` and `fat` have it. `insn.py` now counts
+    `rep movsb` once, not once a byte, so older numbers in READMEs can be larger.
+  - `commit_checks.py --commit FILE [PATH...]` checks and commits in one command, and ends
+    ten seconds after a first failure (`-k` waits for all).
+  - **For you**, in `tools/ci/`: `ci.sh tidy` builds none of the products that a source
+    embeds (N133), `deps` is 2 min 42 s of a small gate's 3 min 43 s (N119), and
+    `deps_passed.py` loses a pass when origin/main moves while `deps` runs (N136).
+- **What `web-server` met in your `web` and `http`** (2026-12-26, decision 0266). Nothing
+  there is changed; each is yours to take or to leave:
+  - `web::binds_state` does not look at the function of a `web::events` route: a program
+    whose object only a stream uses does not compile with `web::serve` ("no handler takes
+    this object").
+  - `http::reason_phrase` has no words for 302, 303, 401 and 403: the status line reads
+    "302 Status".
+  - `web` has no public way to walk a table's routes or to ask for its first page.
+    `detail/front_page.hpp` in `web-server` walks `route`, `group` and `routes` itself.
+  - A buffered request's body is read whole before its handler can refuse it, so a stranger
+    without the password holds up to 64 KiB a connection. A mixed handler answers 401 after
+    the head alone, and that works with `http` as it is.
+  - TSM-1 is as before: it ends an https server that has no memory left.
 - **Logs, secrets and files in one line** (2026-12-26, 12m): `log::console_logger lg;` in
   `<vtr/log/system.hpp>` is the same text on Linux and Windows, in CMake `vtr::log-system`.
   `random::generator::from(source)` gives a generator with its secret or throws. **For

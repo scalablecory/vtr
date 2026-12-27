@@ -680,6 +680,175 @@ TEST_CASE("mdns-sd: stopping sends goodbyes for the service records too (RFC 676
     CHECK_EQ(r.ttl, 0u);
 }
 
+// --- a record of ours that another responder ends, or shortens
+// ------------------------------------
+
+namespace {
+// The four kinds of service record of `web`, and the host's, each as another responder of this
+// computer would send it.
+std::vector<out_rec> records_of_web(std::uint32_t ttl) {
+  return {{named("box.local"), dns::type_a, ttl, bytes_of(addr(1))},
+          {named("_http._tcp.local"), dns::type_ptr, ttl, bytes_of(web)},
+          {web, dns::type_srv, ttl, srv(80, "box.local")},
+          {web, dns::type_txt, ttl, {std::begin(web_txt), std::end(web_txt)}},
+          {named("_services._dns-sd._udp.local"), dns::type_ptr, ttl,
+           bytes_of(named("_http._tcp.local"))}};
+}
+// No two of the messages are less than a second apart (RFC 6762 6).
+bool a_second_apart(const std::vector<message>& all) {
+  for (std::size_t i = 1; i < all.size(); ++i)
+    if (all[i].at - all[i - 1].at < seconds(1))
+      return false;
+  return true;
+}
+} // namespace
+
+TEST_CASE("mdns-sd: another responder's goodbye for any record of ours is answered within its "
+          "second, and once more (RFC 6762 6.6, 10.1)") {
+  for (const out_rec& gone : records_of_web(0)) {
+    lab t;
+    REQUIRE(t.serving());
+    t.advance(seconds(3)); // nothing was sent for longer than a second
+    const auto rs = t.ask({.response = true, .answers = {gone}}, seconds(5));
+    REQUIRE(rs.size() == 2u);
+    CHECK(rs[0].at - t.sent_at < milliseconds(100));
+    CHECK(rs[1].at - rs[0].at >= seconds(1));
+    for (const message& m : rs) {
+      const rec* again = m.find(gone.name, gone.type, 1);
+      REQUIRE(again != nullptr);
+      CHECK(again->rdata == gone.rdata);
+      CHECK(again->ttl >= 120u);
+    }
+    CHECK_EQ(t.r->stats().refreshed, 1u);
+    CHECK_EQ(t.r->stats().conflicts, 0u);
+  }
+}
+
+TEST_CASE("mdns-sd: a goodbye for our records while they are announced is answered too, a second "
+          "after the last announcement (RFC 6762 6, 6.6)") {
+  lab t;
+  REQUIRE(t.n.run_until([&] { return t.r->stats().announcements == 2; }, seconds(20)));
+  REQUIRE(t.r->current() == mdns::state::announcing);
+  t.advance(milliseconds(300));
+  const std::size_t mark = t.q.got.size();
+  REQUIRE(mark != 0);
+  const instant last = t.q.got.back().at;
+  t.send({.response = true, .answers = records_of_web(0)});
+  t.advance(seconds(5));
+  const auto rs = t.responses(mark);
+  REQUIRE(rs.size() == 2u);
+  CHECK(rs[0].at - last >= seconds(1));
+  CHECK(rs[0].at - last < milliseconds(1100));
+  CHECK(a_second_apart(rs));
+}
+
+TEST_CASE("mdns-sd: a goodbye within a second of our own answer is answered later, not never "
+          "(RFC 6762 6)") {
+  // The host's record, and one of the service's: each keeps its own time.
+  for (const dns::reader::question& asked :
+       {question("box.local", dns::type_a), question(web, dns::type_txt)}) {
+    lab t;
+    REQUIRE(t.serving());
+    t.advance(seconds(3));
+    const std::size_t mark = t.q.got.size();
+    REQUIRE(t.ask({.questions = {asked}}, milliseconds(300)).size() == 1u);
+    t.send({.response = true, .answers = records_of_web(0)});
+    t.advance(seconds(5));
+    const auto rs = t.responses(mark);
+    REQUIRE(rs.size() == 3u); // the answer, and the records twice
+    CHECK(a_second_apart(rs));
+    CHECK(rs[1].at - rs[0].at < milliseconds(1100));
+  }
+}
+
+TEST_CASE("mdns-sd: records that cannot be announced again for want of a buffer are when there "
+          "is one, a try each second") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(3));
+  std::vector<lease> held;
+  for (lease l = t.pool.try_acquire(); !l.empty() && held.size() < 16; l = t.pool.try_acquire())
+    held.push_back(std::move(l));
+  REQUIRE(t.pool.try_acquire().empty());
+  const auto before = t.r->stats().send_failures;
+  CHECK(t.ask({.response = true, .answers = records_of_web(0)}, milliseconds(3500)).empty());
+  CHECK_EQ(t.r->stats().send_failures - before, 4u);
+  const std::size_t mark = t.q.got.size();
+  held.clear();
+  t.advance(seconds(5));
+  const auto rs = t.responses(mark);
+  CHECK_EQ(rs.size(), 2u);
+  CHECK(a_second_apart(rs));
+}
+
+TEST_CASE("mdns-sd: after a probe was answered, the next announcement waits a second from there "
+          "(RFC 6762 6)") {
+  lab t;
+  REQUIRE(t.n.run_until([&] { return t.r->stats().announcements == 1; }, seconds(20)));
+  t.advance(milliseconds(500));
+  const std::size_t mark = t.q.got.size();
+  t.send({.questions = {question("box.local", dns::type_any)},
+          .authority = {{named("box.local"), dns::type_a, 120, bytes_of(addr(9))}}});
+  t.advance(seconds(3));
+  const auto rs = t.responses(mark);
+  REQUIRE(rs.size() == 2u); // the defense, and the second announcement
+  CHECK(rs[0].at - t.q.got[mark].at < milliseconds(50));
+  CHECK(rs[1].at - rs[0].at >= seconds(1));
+}
+
+TEST_CASE("mdns-sd: goodbyes without an end get one announcement a second (RFC 6762 6)") {
+  lab t;
+  REQUIRE(t.serving());
+  t.advance(seconds(3));
+  const std::size_t mark = t.q.got.size();
+  for (int i = 0; i < 100; ++i) {
+    t.send({.response = true, .answers = records_of_web(0)});
+    t.advance(milliseconds(100));
+  }
+  t.advance(seconds(5));
+  const auto rs = t.responses(mark);
+  CHECK(rs.size() >= 10u);
+  CHECK(rs.size() <= 13u);
+  CHECK(a_second_apart(rs));
+}
+
+TEST_CASE("mdns-sd: a record of ours is announced again below half of its own time, and no other "
+          "record is (RFC 6762 6.6)") {
+  struct round {
+    const char* what;
+    out_rec seen;
+    bool announced;
+  };
+  const auto txt = std::vector<std::byte>(std::begin(web_txt), std::end(web_txt));
+  const dns::name http = named("_http._tcp.local");
+  const std::vector<round> rounds = {
+      {"A, half", {named("box.local"), dns::type_a, 60, bytes_of(addr(1))}, false},
+      {"A, less", {named("box.local"), dns::type_a, 59, bytes_of(addr(1))}, true},
+      {"SRV, half", {web, dns::type_srv, 60, srv(80, "box.local")}, false},
+      {"SRV, less", {web, dns::type_srv, 59, srv(80, "box.local")}, true},
+      {"TXT, half", {web, dns::type_txt, 2250, txt}, false},
+      {"TXT, less", {web, dns::type_txt, 2249, txt}, true},
+      {"PTR, half", {http, dns::type_ptr, 2250, bytes_of(web)}, false},
+      {"PTR, less", {http, dns::type_ptr, 2249, bytes_of(web)}, true},
+      {"another's instance",
+       {http, dns::type_ptr, 0, bytes_of(instance("Lamp", "_http._tcp.local"))},
+       false},
+      {"another port", {web, dns::type_srv, 0, srv(81, "box.local")}, false},
+      {"another address", {named("box.local"), dns::type_a, 0, bytes_of(addr(9))}, false},
+      {"another class", {named("box.local"), dns::type_a, 0, bytes_of(addr(1)), 3}, false},
+  };
+  std::string wrong; // the rounds that did not go as they should
+  for (const round& rd : rounds) {
+    lab t;
+    REQUIRE(t.serving());
+    t.advance(seconds(3));
+    const auto rs = t.ask({.response = true, .answers = {rd.seen}}, seconds(5));
+    if (rs.size() != (rd.announced ? 2u : 0u) || t.r->stats().conflicts != 0)
+      wrong += std::string(rd.what) + "; ";
+  }
+  CHECK_EQ(wrong, std::string());
+}
+
 TEST_CASE("mdns-sd: an instance label may hold dots; it is one label") {
   lab t({{"Living.room", "_http._tcp", 80, {}}});
   REQUIRE(t.ok);

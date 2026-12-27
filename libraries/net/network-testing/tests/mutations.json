@@ -270,5 +270,7 @@
   "test": "web_client_made_up_test",
   "filter": "ends while its program still has a connection",
   "why": "a server that writes to somebody who does not read never ends"
- }
+ },
+ {"file": "libraries/net/network-testing/src/made_up_links.cpp", "from": "awake + net.links.asleep, awake};", "to": "awake, awake};", "test": "network_testing_links_test", "filter": "slept", "why": "a test cannot let its machine sleep"},
+ {"file": "libraries/net/network-testing/src/made_up_links.cpp", "from": " && watch_.sleeps(read_clocks(*net_)) == sleeps_ &&", "to": " &&", "test": "network_testing_links_test", "filter": "slept", "why": "a sleep does not end the wait for changes"}
 ]

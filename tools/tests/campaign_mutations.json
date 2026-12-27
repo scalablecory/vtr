@@ -76,5 +76,8 @@
   "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
  {"file": "tools/fuzz/campaign.py", "why": "a crash passes",
   "from": "    sys.exit(1 if any(r[\"failure\"] for r in done) else 0)", "to": "    sys.exit(0)",
-  "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"}
+  "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
+ {"file": "tools/fuzz/campaign.py", "why": "a merge does not say what it added and deleted", "from": "    if r[\"merged\"]:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
+ {"file": "tools/fuzz/campaign.py", "why": "the files that a merge added are told as deleted", "from": "len(result - before), len(before - result),", "to": "len(before - result), len(before),", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
+ {"file": "tools/fuzz/campaign.py", "why": "the seeds with names count the generated ones", "from": "sum(not GENERATED.fullmatch(n) for n in result))", "to": "len(result))", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"}
 ]

@@ -1,0 +1,10 @@
+{
+  "programs": "fat_size",
+  "rows": [
+    {"part": 1, "over": 0, "text": "mounts, makes and writes a file, unmounts"},
+    {"part": 2, "over": 1, "text": "and calls `mkdir`"},
+    {"part": 3, "over": 1, "text": "or lists a directory"},
+    {"part": 4, "over": 1, "text": "or calls `remove`"},
+    {"part": 5, "over": 1, "text": "takes `all_letters`, not `ascii_letters`"}
+  ]
+}

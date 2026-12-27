@@ -54,6 +54,9 @@ BENCHMARK("contour effect: 10 ms at 48 kHz, without the third knob", n) {
   ten_ms(n, 48000, two_knobs{});
 }
 BENCHMARK("contour effect: 10 ms at 48 kHz, still", n) { ten_ms(n, 48000, contour_effect{}); }
+BENCHMARK("contour effect: 10 ms at 48 kHz, still and loud", n) {
+  ten_ms(n, 48000, contour_effect{.loud = true});
+}
 BENCHMARK("contour effect: 10 ms at 48 kHz, movement 1", n) {
   ten_ms(n, 48000, contour_effect{.movement = 1});
 }
@@ -64,6 +67,9 @@ BENCHMARK("contour effect: 10 ms at 192 kHz, without the third knob", n) {
   ten_ms(n, 192000, two_knobs{});
 }
 BENCHMARK("contour effect: 10 ms at 192 kHz, still", n) { ten_ms(n, 192000, contour_effect{}); }
+BENCHMARK("contour effect: 10 ms at 192 kHz, still and loud", n) {
+  ten_ms(n, 192000, contour_effect{.loud = true});
+}
 BENCHMARK("contour effect: 10 ms at 192 kHz, movement 1", n) {
   ten_ms(n, 192000, contour_effect{.movement = 1});
 }

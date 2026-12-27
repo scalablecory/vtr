@@ -27,10 +27,12 @@ import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ci import deps_passed  # noqa: E402  the note of a pass of `ci.sh deps`
 from mutate import proven  # noqa: E402  the content of the tree's files
 
 A_WEEK = 7 * 24 * 3600
@@ -68,6 +70,29 @@ def save(root, name, data):
     with open(path(root, name) + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=0, sort_keys=True)
     os.replace(path(root, name) + '.tmp', path(root, name))
+
+
+def deps_again(root):
+    """Why a pass of `ci.sh deps` that is on record here (tools/ci/deps_passed.py) no longer
+    counts, or None when there is none, or it does."""
+    try:
+        with open(deps_passed.note(root), encoding='utf-8') as f:
+            was = json.load(f)
+        then, now = ({name: rest for name, *rest in trees}
+                     for trees in (was['configured'], deps_passed.configured(root)))
+        when = time.strftime('%H:%M', time.localtime(was['at']))
+        if not 0 <= time.time() - was['at'] < deps_passed.A_DAY:
+            return 'its last pass here is over a day old'
+        if then != now:
+            other = sorted(n for n in then.keys() | now.keys() if then.get(n) != now.get(n))
+            return '%s configured since it passed at %s (check.py warm first, then ci.sh deps, ' \
+                   'then the gate)' % (', '.join(other) + (' was' if len(other) == 1 else ' were'),
+                                       when)
+        if was['tree'] != deps_passed.tree(root):
+            return 'a file, main or origin/main changed since it passed at %s' % when
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+        pass
+    return None
 
 
 # -- what a component is built from

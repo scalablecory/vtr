@@ -66,6 +66,9 @@ public:
     return true;
   }
   // The first record of the following datagram, or 0 when this was the last one.
+  // Whether this is a question without records, which finish() takes for a record that did not
+  // fit.
+  [[nodiscard]] bool asks_only() const noexcept { return w_.ok() && seen_ == 0; }
   [[nodiscard]] unsigned next() const noexcept { return more_ ? end_ : 0; }
   [[nodiscard]] std::size_t size() const noexcept { return w_.size(); }
 

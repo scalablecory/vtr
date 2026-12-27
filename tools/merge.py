@@ -32,7 +32,10 @@ tests of its users that carry its name run too, and prints the commands, a line 
 each preset that has such a test. A component whose own tests do not all hold its name, or whose
 name is in more than MANY tests of others, is given by --component-set; its own are
 tools/own_tests.py's, an image's test in the root CMakeLists.txt among them. A line names the
-presets without any of these tests; a run of no test at all ends with 2. `--words A,B` takes these
+presets without any of these tests. A run of no test at all ends with 2, but on a preset that `-p`
+names: that says "NOTHING RAN" and passes, and a name that is no preset is refused. Beside them run
+the tests of other components that compare a size or a count of a program with the change in it, 12
+on a preset (`sizes`, tools/size_tests.py), and a line names the rest. `--words A,B` takes these
 in place of the components. An application (examples/, platforms/) is tested on one preset,
 linux-asan, without its long tests: `ci.sh outer` has it on linux-gcc, and a note gives the commands
 of the rest; `-p` runs all of its tests on the presets named. Without `-p` two more are found: the
@@ -311,7 +314,7 @@ def checks_of(root):
 def check_step(root, args):
     before = content(root)
     save(root, 'checked', before, False)  # until it has ended
-    failed = commit_checks.main(['--since', MAIN], root, checks_of(root))
+    failed = commit_checks.main(['--since', MAIN, '-k'], root, checks_of(root))
     if content(root) != before:
         print('[FAIL] files changed while the checks ran: run them again')
         return 1

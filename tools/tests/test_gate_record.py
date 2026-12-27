@@ -25,6 +25,7 @@ import gate_record  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 Memory = gate.Memory
+FACTOR = gate_price.factor  # Estimate's tests put 1 in its place, but for those of itself
 A, B, C, S = ('libraries/core/' + n for n in 'abcs')
 FILES = {
     '.gitignore': 'build/\n*.local\n',
@@ -309,6 +310,9 @@ class Estimate(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root, *self.others = (os.path.join(d.name, n) for n in 'abcdef')
+        same = patch.object(gate_price, 'factor', return_value=1)
+        self.same_machine = same.start()
+        self.addCleanup(same.stop)
 
     def took(self, *times, root=None):
         gate_record.took(root or self.root, times)
@@ -378,6 +382,44 @@ class Estimate(unittest.TestCase):
         gate_record.save(self.root, 'beside.json', {'deps': [[1, 1]]})
         self.took(('deps', 7))
         self.assertEqual(beside()[:2], [None, [1, 1]])
+
+    def test_a_time_is_made_that_of_the_present_load_and_jobs(self):
+        self.same_machine.side_effect = FACTOR
+        env, other = {'CMAKE_BUILD_PARALLEL_LEVEL': '2'}, self.others[0]
+        for root, loads in ((self.root, (8, 8)), (other, (48, 0))):
+            for secs, load in zip((100, 10), loads):
+                gate_record.took(root, [(s, secs) for s in ('tests p a', 'deps')],
+                                 dict.fromkeys(('tests p a', 'deps'), load), env)
+        for now, a, deps in (((4, '2'), (10, 100), (10, 100)), ((4, '1'), (10, 200), (10, 100)),
+                             ((4, 4), (10, 50), (10, 100)), ((4, 99), (10, 25), (10, 100)),
+                             ((4, 'x'), (10, 25), (10, 100)), ((32, '2'), (20, 200), (20, 200))):
+            with patch.object(gate_price.os, 'cpu_count', return_value=16):
+                times = gate_price.Times(self.root, [], now)
+                others = gate_price.Times(self.root + '-new', [other], now)
+            self.assertEqual((times.of('tests p a')[:2], times.of('deps')[:2]), (a, deps), now)
+            # That one's first ran at three times what the processors can carry.
+            self.assertAlmostEqual(others.likely(['deps']), deps[1] / 3)
+        # An older tool's times have nothing beside them, and are taken as they are.
+        gate_record.save(self.root, 'beside.json', {'deps': [[8, 2]]})
+        times = gate_price.Times(self.root, [], (99999, 1))
+        self.assertEqual(times.of('tests p a')[:2], (10, 100))
+        self.assertGreater(times.of('deps')[0], 10)
+
+    def test_the_oldest_time_that_is_left_of_many_is_no_build_from_nothing(self):
+        self.same_machine.side_effect = FACTOR
+        for secs in range(10, 10 + gate_record.KEPT):
+            gate_record.took(self.root, [('tests p a', secs)], {}, {
+                'CMAKE_BUILD_PARALLEL_LEVEL': '8'})
+        self.assertEqual(gate_price.Times(self.root, [], (0, 1)).of('tests p a')[1],
+                         9 + gate_record.KEPT)
+
+    def test_the_present_is_what_a_gate_notes(self):
+        with patch.object(gate_price.os, 'getloadavg', return_value=(1, 2, 3)):
+            self.assertEqual(gate_price.present({'CMAKE_BUILD_PARALLEL_LEVEL': '3'}), (2, '3'))
+            self.assertEqual(gate_price.present({}), (2, os.cpu_count()))
+            self.took(('deps', 5))
+            gate_price.Times(self.root)
+        self.assertEqual(self.same_machine.call_args.args[1][0], 2)
 
     def test_the_line(self):
         self.assertIn('none, no step like these', self.line('deps'))

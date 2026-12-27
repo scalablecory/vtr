@@ -8,7 +8,14 @@ that it ran once by their later ones, and one that it ran more often by its own.
 price, by how busy the machine is and what ccache holds: over 27 first gates of a checkout half
 were within 30 %, and the others from a quarter of the real time to 1.6 times it; over 20 second
 ones half were within 20 %. The two that were run to see were cold ones of 10 and 26 minutes,
-priced at 4 and 13: with 3 jobs beside other workers, the price is too low."""
+priced at 4 and 13: with 3 jobs beside other workers, the price is too low.
+
+A time that was kept with the load and the jobs of its run (beside.json) is made that of the present
+ones. A build from nothing takes as many times longer as it has fewer jobs: eight builds of a small
+component's gate, without ccache, took 1.9 to 3 times as long with 1 job as with 3, and as long in
+all three at a time as one after another (13 minutes; 2026-12-26). More than 8 jobs were not
+measured and count as 8. A later time is mostly of tests, which 2 and 32 jobs gave the same 4 s. A
+load over the number of processors makes either longer in proportion: arithmetic, not measured."""
 import os
 import statistics
 import sys
@@ -21,21 +28,52 @@ from mutate import times as mutate_times  # noqa: E402  the repository's other c
 
 # The time for the whole end of a batch (`CLAUDE.md`, "Three tiers").
 LIMIT = 20 * 60
+# The steps whose first time is mostly a build, and the most jobs that make one shorter here.
+BUILDS = ('tests', 'link', 'standalone', 'consumer', 'models', 'sizes')
+MOST_JOBS = 8
+
+
+def present(env=os.environ):
+    """(the load of the last 5 minutes, the jobs of a build), as gate_record.took notes them."""
+    return os.getloadavg()[1], env.get('CMAKE_BUILD_PARALLEL_LEVEL') or os.cpu_count()
+
+
+def kept(root, now):
+    """{step: its times in the checkout `root`, oldest first}, each that has its load and jobs
+    made the time with those of `now`."""
+    beside = gate_record.load(root, 'beside.json')
+    out = {}
+    for step, times in gate_record.load(root, 'times.json').items():
+        runs = beside.get(step, [])[-len(times):]
+        runs = [None] * (len(times) - len(runs)) + runs
+        first = 0 if step.split()[0] in BUILDS and len(times) < gate_record.KEPT else None
+        out[step] = [seconds * factor(run, now, i == first) if run else seconds
+                     for i, (seconds, run) in enumerate(zip(times, runs))]
+    return out
+
+
+def factor(then, now, builds):
+    """How many times as long a step takes with the load and jobs `now` as with those `then`."""
+    crowd = [max(1, load / os.cpu_count()) for load, _ in (then, now)]
+    jobs = [min(max(1, int(n)), MOST_JOBS) if str(n).isdigit() else MOST_JOBS
+            for _, n in (then, now)] if builds else (1, 1)
+    return crowd[1] / crowd[0] * jobs[0] / jobs[1]
 
 
 class Times:
     """The seconds of a gate's steps by the records of the checkout `root` and, for what it never
     ran, of the checkouts `others` (by default the repository's; none in a test, whose records
-    are in one place)."""
+    are in one place), as they would be `now`: (the load, the jobs)."""
 
-    def __init__(self, root, others=None):
+    def __init__(self, root, others=None, now=None):
         if others is None:
             others = [] if gate_record.WHERE else mutate_times.worktrees(root)
-        self.own = gate_record.load(root, 'times.json')
+        now = now or present()
+        self.own = kept(root, now)
         # step: the oldest time that each other checkout kept, and the middle one of the rest
         self.first, self.later = {}, {}
         for other in others:
-            for step, times in gate_record.load(other, 'times.json').items():
+            for step, times in kept(other, now).items():
                 self.first.setdefault(step, []).extend(times[:1])
                 if times[1:]:
                     self.later.setdefault(step, []).append(statistics.median(times[1:]))

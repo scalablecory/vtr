@@ -413,6 +413,34 @@ TEST_CASE("contour command: the movement is a word as well as a number, and stat
               "movement -0.5 (deeper as it hits, when there is bass)\n  no sound"));
 }
 
+TEST_CASE("contour command: the level is steady or loud, and status says when it is loud") {
+  desk here{"Speakers"};
+  const std::string steady = "Speakers (the default output)\n"
+                             "  Contour is on, at strength 1\n"
+                             "  bass 0.8, treble 0, movement 0 (still)\n"
+                             "  the rest of the sound is 12.0 dB softer, to make room for that\n"
+                             "  no sound has gone through it since Windows started\n";
+  CHECK_EQ(here.say({"bass", "0.8"}).text, steady);
+  CHECK(!here.settings(0).load().loud);
+  const answer loud = here.say({"level", "loud"});
+  CHECK_EQ(loud.status, 0);
+  CHECK_EQ(loud.text, std::string("Speakers (the default output)\n"
+                                  "  Contour is on, at strength 1\n"
+                                  "  bass 0.8, treble 0, movement 0 (still)\n"
+                                  "  level loud: all of the sound gets a little softer when a song "
+                                  "needs room for that\n"
+                                  "  no sound has gone through it since Windows started\n"));
+  CHECK(here.settings(0).load().loud);
+  CHECK_EQ(here.say({"treble", "0"}).text, loud.text); // another knob leaves it
+  CHECK(holds(here.say({"off"}), "level loud"));       // what is set, also while it is off
+  CHECK_EQ(here.say({"on"}).text, loud.text);
+  CHECK_EQ(here.say({"level", "steady"}).text, steady);
+  CHECK(!here.settings(0).load().loud);
+  CHECK_EQ(here.say({"level", "LOUD", "--output", "Speakers"}).status, 0);
+  CHECK(here.settings(0).load().loud);
+  CHECK_EQ(here.say({"level", "Steady"}).text, steady);
+}
+
 TEST_CASE("contour command: a movement in the store that Contour never put there is still") {
   desk here{"Speakers"};
   here.settings(0).save({.bass = 0.8, .movement = 1});
@@ -546,6 +574,12 @@ TEST_CASE("contour command: what is not understood changes nothing and says why"
   for (const auto word : {"", "up", "it", "deeper", "0,5"})
     refused({"movement", word}, "The movement is hits, still or rings, or a number from -1 to 1");
   refused({"movement", "hits", "0.5"}, "\"0.5\" is too much");
+  refused({"level"}, "level wants steady or loud behind it.");
+  refused({"level", "--output", "Speakers"}, "level wants steady or loud behind it.");
+  for (const std::string word : {"", "up", "louder", "1", "0.5", "still", "off"})
+    refused({"level", word}, "The level is steady or loud, not \"" + word + "\".");
+  refused({"level", "very", "loud"}, "The level is steady or loud, not \"very\".");
+  refused({"level", "loud", "1"}, "\"1\" is too much");
   refused({"bass", "hits"}, "is not a number, such as 1.");
   refused({"bass", "0.3", "treble", "2"}, "\"treble\" is too much");
   refused({"on", "off"}, "\"off\" is too much");
@@ -578,7 +612,10 @@ TEST_CASE("contour command: help names every verb and each knob's stops") {
   for (const auto word : {"install", "remove", "status", "on ", "off", "strength", "--output NAME",
                           "--yes", "the rest of the sound gets softer"})
     CHECK(holds(got, word));
+  CHECK(holds(got, "contour level loud ") && holds(got, "\"steady\" is as at first"));
   for (const auto& knob : contour_effect::knobs) {
+    if (knob.name == "loud") // a word, above
+      continue;
     const auto at = got.text.find("contour " + std::string(knob.name));
     REQUIRE(at != std::string::npos);
     const auto line = got.text.substr(at, got.text.find('\n', at) - at);

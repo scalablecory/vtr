@@ -28,6 +28,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `monotonic_clock` asks Windows for the counter's frequency once and scales by a
   multiplication. Where the frequency does not divide 2^32 * 1e9 it is behind the exact time
   by at most 1 ns, and 1 ns more for each 2^32 ticks since boot.
+- A UDP socket's `handle()`, for a library that makes operations of its own over it
+  (`net-windows`).
+Usage guide unchanged: a program has no use for it.
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
   With `report_unreachable`, one peer's port unreachable ends another peer's receive;

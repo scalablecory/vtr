@@ -82,13 +82,17 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
   set_tests_properties(drive_reads_footprint PROPERTIES
     LABELS "footprint;build-target:drive_reads_probe" TIMEOUT 60)
 endif()
+# The README's table of sizes (tests/sizes.json): tools/footprint/size_table.py drive.
+vtr_size_programs(NAME drive_size SOURCE tests/drive_size_programs.cpp PARTS 0 1 2 3 4 5
+  DEPS drive block fat)
 vtr_example(NAME drive_first SOURCES examples/drive_first.cpp DEPS drive block fat exfat executor
   OUTPUT examples/drive_first.out)
 vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat executor
   OUTPUT examples/drive_days.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
-vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor)
+vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor
+  COUNTS benchmarks/counts.json)
 vtr_fuzz(NAME drive_fuzz SOURCES fuzz/drive_fuzz.cpp DEPS drive block fat executor
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME drive_exfat_fuzz SOURCES fuzz/drive_exfat_fuzz.cpp DEPS drive block exfat executor

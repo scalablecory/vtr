@@ -33,7 +33,7 @@
 .key .goes::before { border-top-width: 12px; vertical-align: -0.05em; opacity: 0.3; }
 #curves { display: block; width: 100%; height: clamp(13rem, 24vw, 19rem); font-size: 0.9375rem; }
 #curves path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
-#curves .zero { stroke: var(--outline); stroke-width: 1; }
+#level path { stroke: var(--outline); stroke-width: 1; }
 #curves .other { stroke: var(--accent-text); stroke-width: 1; opacity: 0.6; }
 #curves .goes { stroke: var(--accent-text); stroke-width: 12; opacity: 0.3; }
 #curves .simple { stroke: var(--text); }

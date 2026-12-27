@@ -24,7 +24,7 @@ TEST_CASE("web server: the table is served on port 8080, and the program's user 
     on.stop();
   });
   REQUIRE(at.net.told().size() == 1u);
-  CHECK_EQ(at.net.told()[0], "serving on http://127.0.0.1:8080/");
+  CHECK_EQ(at.net.told()[0], "serving on http://127.0.0.1:8080/porch");
 }
 
 TEST_CASE("web server: another port, for other machines, and lines for somebody else") {
@@ -41,7 +41,7 @@ TEST_CASE("web server: another port, for other machines, and lines for somebody 
   CHECK(at.got.at(0).ends_with("\r\n\r\noff"));
   CHECK(at.net.told().empty());
   REQUIRE(lines.size() == 1u);
-  CHECK_EQ(lines[0], "serving on http://127.0.0.1:80/ and for other machines");
+  CHECK_EQ(lines[0], "serving on http://127.0.0.1:80/porch and for other machines");
 }
 
 namespace {
@@ -86,9 +86,9 @@ TEST_CASE("web server: where others reach it is said when its network knows, and
   play(at, client, web::from_everywhere{});
   play(at, client);
   REQUIRE(at.net.told().size() == 2u);
-  CHECK_EQ(at.net.told()[0], "serving on http://127.0.0.1:8080/ and for other machines at "
-                             "http://192.0.2.7:8080/");
-  CHECK_EQ(at.net.told()[1], "serving on http://127.0.0.1:8080/");
+  CHECK_EQ(at.net.told()[0], "serving on http://127.0.0.1:8080/porch and for other machines at "
+                             "http://192.0.2.7:8080/porch");
+  CHECK_EQ(at.net.told()[1], "serving on http://127.0.0.1:8080/porch");
 }
 
 namespace {
@@ -117,25 +117,57 @@ TEST_CASE("web server: a machine that is the program alone serves everybody, and
   });
   CHECK(at.got.at(0).starts_with("HTTP/1.1 200"));
   REQUIRE(net.told().size() == 2u);
-  CHECK_EQ(net.told()[0], "serving on http://192.0.2.7:8080/");
-  CHECK_EQ(net.told()[1], "serving on http://[2001:db8::7]:8080/");
+  CHECK_EQ(net.told()[0], "serving on http://192.0.2.7:8080/porch");
+  CHECK_EQ(net.told()[1], "serving on http://[2001:db8::7]:8080/porch");
 }
 
-TEST_CASE("web server: a port that is taken is a failure that says what to do") {
+TEST_CASE("web server: a port that is taken is told by its number, and the failure says what to "
+          "do") {
   made_up_network net;
   house home;
   const auto taken = net.listen({here, 8080});
   expect_failure(
       net, [&](auto& on) { return web::serve<lamp_api>(on, home); }, web::serve_error::port_taken);
+  const std::vector<std::string> told(net.told().begin(), net.told().end());
+  REQUIRE(told.size() == 1u);
+  CHECK_EQ(told[0], "port 8080 is in use: by another program, or this one runs already");
+  std::vector<std::string> lines;
   try {
-    net::run(net, [&](auto& on) { return web::serve<lamp_api>(on, home); });
+    net::run(net, [&](auto& on) {
+      return web::serve<lamp_api>(
+          on, home, web::tells{[&](std::string_view line) noexcept { lines.emplace_back(line); }});
+    });
     CHECK(false);
   } catch (const state_conflict& e) {
     CHECK(e.code() == errc::address_in_use);
     CHECK_EQ(std::string_view(e.what()),
-             "another program serves on this port already: end that one, or take another port "
-             "with web::port");
+             "the port is taken: end the program that has it. To change this program instead, "
+             "give it another port in its source: web::port{8081}");
   }
+  CHECK_EQ(net.told().size(), 1u); // the second one had somebody else to tell
+  REQUIRE(lines.size() == 1u);
+  CHECK_EQ(lines[0], told[0]);
+}
+
+TEST_CASE("web server: a port that the system keeps for others is told by its number") {
+  using web::detail::why_no_listener;
+  const auto why = [](errc code, std::uint16_t port) -> std::optional<web::serve_error> {
+    try {
+      if (code == errc::io_failure)
+        raise<io_failure>(code);
+      raise<state_conflict>(code);
+    } catch (const failure& below) {
+      return why_no_listener(below, port);
+    }
+  };
+  CHECK(why(errc::io_failure, 80) == web::serve_error::port_refused);
+  CHECK(why(errc::io_failure, 1023) == web::serve_error::port_refused);
+  CHECK(!why(errc::io_failure, 1024).has_value());
+  CHECK(!why(errc::io_failure, 0).has_value());
+  CHECK(!why(errc::closed, 80).has_value());
+  CHECK(why(errc::address_in_use, 80) == web::serve_error::port_taken);
+  CHECK_EQ(web::detail::no_port_line(web::serve_error::port_refused, 80).view(),
+           "port 80 is not for this program");
 }
 
 TEST_CASE("web server: limits and times that make no sense are refused before it listens") {

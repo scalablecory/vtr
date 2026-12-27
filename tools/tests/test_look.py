@@ -116,6 +116,58 @@ class TakeTest(unittest.TestCase):
         self.assertRegex(says, r'o/a\.png\n  no picture\n.*o/b\.png\n$')
         self.assertEqual(self.main('a / 1x1', found=None)[0], 77)
 
+    def test_a_sheet_has_the_pictures_beside_each_other_and_the_old_ones_above(self):
+        for folder, names in (('new', 'ab'), ('old', 'a')):
+            (self.dir / folder).mkdir()
+            for name in names:
+                (self.dir / folder / (name + '.png')).write_text(folder + name, encoding='utf-8')
+        wanted = [look.picture('a / 400x300'), look.picture('b / 100x800')]
+
+        def visit(_found, url, _seconds, shot, size, looks):
+            site, _ = url.removesuffix('/_test/frame'), get(url)
+            self.size, self.page = size, get(site + '/')
+            self.got = [get('%s/%s.png' % (site, n)) for n in self.asks]
+            urllib.request.urlopen(site + '/_test/report', b'{"passed": true, "text": ""}',
+                                   timeout=10).close()
+            Path(shot).write_text('sheet', encoding='utf-8')
+        path, self.asks = self.dir / 'out/all.png', ['before/a', 'after/a', 'after/b']
+        self.assertEqual(look.sheet(path, wanted, self.dir / 'new', self.dir / 'old', 0.5, 'x',
+                                    visit), [])
+        self.assertEqual((path.read_text(encoding='utf-8'), self.got),
+                         ('sheet', ['olda', 'newa', 'newb']))
+        # 200 and 50 wide with 12 between; two rows of a label's 24 and 400, with 12 between.
+        self.assertEqual(look.layout(wanted, [('', 'x')] * 2, 0.5)[1:], (262, 860))
+        self.assertEqual(self.size, (500, 860))
+        self.assertIn('left:212px;top:436px;width:50px">b after</p>', self.page)
+        self.assertIn('left:212px;top:460px;width:50px;height:400px"><img src="after/b.png" '
+                      'alt="none" style="transform:scale(0.5)">', self.page)
+        self.asks = ['now/a', 'now/b']
+        self.assertEqual(look.sheet(path, wanted, self.dir / 'new', None, 0.5, 'x', visit), [])
+        self.assertEqual((self.size, self.got), ((500, 424), ['newa', 'newb']))
+
+    def test_a_sheet_is_asked_for_and_can_fail(self):
+        at = str(self.dir / 'all.png')
+        with mock.patch.object(look, 'sheet', return_value=[]) as made:
+            self.main('a / 1x1', wrong=[[]])
+            made.assert_not_called()
+            status, says = self.main('a / 1x1', wrong=[[]], more=[
+                '--sheet', at, '--before', 'old', '--scale', '0.25'])
+            self.assertEqual(status, 0)
+            self.assertTrue(says.endswith(at + '\n'))
+            self.assertEqual(made.call_args.args[3:5], (Path('old'), 0.25))
+            made.return_value = ['no picture']
+            status, says = self.main('a / 1x1', wrong=[[]], more=['--sheet', at])
+            self.assertEqual(status, 1)
+            self.assertTrue(says.endswith(at + '\n  no picture\n'))
+
+    def test_what_is_no_sheet_is_refused_before_a_picture_is_made(self):
+        for more in (['--before', 'old'], ['--sheet', 'all.jpg'], ['--sheet', 'a b.png'],
+                     ['--sheet', 'all.png', '--scale', '0'],
+                     ['--sheet', str(self.dir / 'o/a.png')]):
+            with self.assertRaises(SystemExit) as stop:
+                self.main('a / 1x1', more=more)
+            self.assertEqual(stop.exception.code, 2, more)
+
     def test_the_site_is_built_first_and_its_folder_replaced(self):
         built = self.dir / 'built'
         built.mkdir()

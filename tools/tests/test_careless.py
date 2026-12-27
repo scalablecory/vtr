@@ -2,9 +2,9 @@
 tools/tests/careless_mutations.json."""
 import contextlib
 import io
-import multiprocessing.pool
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -27,17 +27,6 @@ SAME = '[ "$1" -ef "$2" ] && { echo "that is the same file"; exit 1; }\n'
 COPY = ('cat "$1" > "$2" || { rm -f "$2"; echo "$2 cannot be written"; exit 1; }\n'
         'echo "$(wc -l < "$1") lines"\n')
 FILES = 'printf "a\\nb\\n" > from.txt\n'
-
-
-class Threads(multiprocessing.pool.ThreadPool):
-    """A pool that runs what a test put in the place of a function; its end waits for none. The
-    directory for a worker's files would be this whole process's here."""
-
-    def __init__(self, at_a_time, *_):
-        super().__init__(at_a_time)
-
-    def __exit__(self, *_):
-        self.close()
 
 
 class Careless(unittest.TestCase):
@@ -599,13 +588,17 @@ class Careless(unittest.TestCase):
             status, said = self.whole(words)
             self.assertEqual(status, expected)
             self.assertIn(failing, said)
+            if words == ['none']:
+                self.assertRegex(said, r'\ncareless: nothing was tried: none of 1 example\(s\), '
+                                 r'for the reasons above, in \d+ s\n\Z')
         self.assertTrue(said.startswith('not tried:\n'))
         self.assertRegex(said, r'  1 command line\(s\), each one that takes no word and no input, '
                          r'and writes no file: .*\ncareless: 0 bad; 1 of 2 example\(s\) tried')
         self.build.assert_called_once_with('linux-gcc', {'none', 'silent'})
         status, said = self.whole(['--component', 'b', '--since', 'then'])
         self.assertEqual(status, 0)
-        self.assertIn('0 of 0 example(s) tried', said)
+        self.assertRegex(
+            said, r'\Acareless: nothing was tried: no example was chosen, in \d+ s\n\Z')
         self.changed.assert_called_once_with('then')
         status, said = self.whole(['--all'])
         self.assertIn('  board other: no test runs these 2 in linux-gcc\n', said)
@@ -706,8 +699,7 @@ class Careless(unittest.TestCase):
                                                       {t for t in job[4] if t == 'still'}))
         self.known = {n: Example(['x'], '.', directory='x/b') for n in ('copy', 'slow')}
         with mock.patch.object(careless, 'in_turn', of), \
-                mock.patch.object(careless.careless_report, 'load_known', return_value=known), \
-                mock.patch.object(careless.multiprocessing, 'Pool', Threads):
+                mock.patch.object(careless.careless_report, 'load_known', return_value=known):
             return self.whole(words + (['--seconds', str(seconds)] if seconds else []))
 
     def test_the_bad_lines_alone(self):
@@ -738,6 +730,68 @@ class Careless(unittest.TestCase):
             self.assertIn('careless: not tried, no time was left after 0.5 s: slow\n', said)
             self.assertIn('1 of 2 example(s) tried', said)
             self.assertNotIn('no longer bad', said)
+
+    def test_a_run_far_over_its_limit_says_what_took_the_time(self):
+        def choose(*_):
+            time.sleep(1)
+            return ['copy'], []
+        for over, expected in ((60, False), (0.2, True)):
+            with mock.patch.object(careless, 'OVER', over), \
+                    mock.patch.object(careless, 'choose', choose):
+                said = self.report(['copy'], {}, seconds=0.5)[1]
+            self.assertEqual(bool(re.search(
+                r'(?m)^careless: \d+ s: the choice [1-9]\d*\.\d, the build \d+\.\d, their input '
+                r'\d+\.\d, the examples \d+\.\d, ending the rest \d+\.\d, the end \d+\.\d$', said)),
+                expected, said)
+        self.assertNotIn('the build', self.report(['copy'], {})[1])
+
+    def in_time(self, does, *names, at_a_time=2, seconds=None):
+        """What in_time() gives of jobs of these names, when `does` stands for in_turn()."""
+        parts = careless.Parts()
+        with mock.patch.object(careless, 'in_turn', does), \
+                mock.patch.dict(os.environ, {careless.MARK: 'none-%d' % os.getpid()}):
+            return [(job[0], text) for job, text, _ in careless.in_time(
+                [(n,) for n in names], at_a_time, seconds, parts)]
+
+    def test_results_come_as_they_are_ready(self):
+        def does(job):
+            for _ in range(200 if job[0] == 'slow' else 0):
+                if (self.root / 'c').exists():
+                    break
+                time.sleep(0.05)
+            (self.root / job[0]).touch()
+            return tempfile.gettempdir(), (0, [], set())
+        got = self.in_time(does, 'slow', 'a', 'b', 'c')
+        self.assertEqual([n for n, _ in got], ['a', 'b', 'c', 'slow'])
+        self.assertEqual(len({t for _, t in got}), 1)
+        self.assertFalse(os.path.exists(got[0][1]))  # their files were of the run
+        self.assertNotEqual(got[0][1], tempfile.gettempdir())
+
+    def test_no_more_run_at_a_time_than_were_asked_for(self):
+        def does(job):
+            mine = self.root / ('runs-' + job[0])
+            mine.touch()
+            time.sleep(0.2)
+            many = len(list(self.root.glob('runs-*')))
+            mine.unlink()
+            return str(many), (0, [], set())
+        self.assertLessEqual({int(t) for _, t in self.in_time(does, *'abcdef')}, {1, 2})
+
+    def test_the_limit_ends_a_process_that_does_not_hear(self):
+        def does(job):
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            time.sleep(14 if job[0] == 'deaf' else 0)
+            return 'text', (0, [], set())
+        began = time.monotonic()
+        got = self.in_time(does, 'deaf', 'a', 'deaf', 'b', seconds=2)
+        self.assertLess(time.monotonic() - began, 12)
+        self.assertEqual(got, [('a', 'text'), ('deaf', ''), ('deaf', ''), ('b', '')])
+
+    def test_an_error_of_the_tool_itself_is_not_lost(self):
+        def does(job):
+            raise KeyError(job[0] * 2)
+        with self.assertRaisesRegex(RuntimeError, r"a: KeyError\('aa'\)"):
+            self.in_time(does, 'a')
 
     def test_the_list_of_known_faults(self):
         self.assertTrue(all(why for of in careless.careless_report.load_known().values()

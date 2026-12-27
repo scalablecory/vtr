@@ -15,8 +15,9 @@ import test_jobs  # noqa: E402  ctest's record of times
 
 EVERY = 5.0  # seconds between two looks
 # A test is far past its usual time from FAR times that, but never before AT_LEAST seconds: one of
-# 0.1 s that takes 2 beside a build is no news.
-FAR, AT_LEAST = 5, 30
+# 0.1 s that takes 2 beside a build is no news. One that has no recorded time is, after UNKNOWN: a
+# test may take a minute.
+FAR, AT_LEAST, UNKNOWN = 5, 30, 120
 # ctest's own lines; a test's output has its number before it with -V.
 STARTS = re.compile(r'^\s*Start\s+\d+: (\S+)\s*$')
 ENDS = re.compile(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) ')
@@ -82,7 +83,8 @@ class Watch:
         self._read += len(whole)
         for line in whole.decode(errors='replace').splitlines():
             if m := STARTS.match(line):
-                self._running[m[1]] = [now, max(AT_LEAST, FAR * usual.get(m[1], 0))]
+                self._running[m[1]] = [now, max(AT_LEAST, FAR * usual[m[1]]) if m[1] in usual
+                                       else UNKNOWN]
             elif m := ENDS.match(line):
                 self._running.pop(m[1], None)
         for test, state in self._running.items():
