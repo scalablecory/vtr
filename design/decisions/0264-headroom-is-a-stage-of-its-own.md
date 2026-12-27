@@ -1,6 +1,6 @@
 # 0264: Headroom is a stage of its own, behind any effect that boosts
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-26)
 - Date: 2026-12-26
 - Phase: 13d (section 6)
 - Governs: `libraries/media/audio/`, `hal/windows/audio-effect-windows/`,
@@ -54,8 +54,9 @@ about 1 dB a second until it fits.
   something plays.** After 2 s of a pause (below -60 dB) it is at `begins` again. It adds
   no delay, and remembers nothing beyond that. It goes down by 24 dB at most: a boost
   seldom needs more, and 10 ms of rubbish from a broken program would else make everything
-  after it inaudible. The page had no pause, since each of its songs began anew, and no
-  end to the sinking; 2 s, -60 dB and 24 dB are Claude's.
+  after it inaudible. What needs more than 24 dB stays over full scale for as long as it
+  lasts, and is the limiter's work. The page had no pause, since each of its songs began
+  anew, and no end to the sinking; 2 s, -60 dB and 24 dB are Claude's.
 - **3. What it costs: it does not hold the first peaks.** Until it has sunk far enough,
   samples over full scale go on to what follows: `limiter`, or on Windows the one that
   Windows has (decision 0254 item 10). At 3 dB, the middle one of 37 records with much
@@ -111,5 +112,26 @@ bass):
 | 37 songs, the middle one and the highest | 10.1 and 11.7 |
 
 What is over full scale at first for the middle one, from 3 dB down: 4.7 at `yellow`, 7.1
-at `orange`, 8.8 at `red`. Windows' limiter was measured with a steady tone alone until
-now (decision 0254 item 10).
+at `orange`, 8.8 at `red`.
+
+In the virtual machine (2026-12-26, `winvm.py`, the part "contour.exe: its loud level"): a
+voice at -12 dB on the left, and on the right a 50 Hz note at -3 dB, struck each half
+second, with bass 0.8. The voice was 3.0 dB down as it began, 8.7 when the beats had had
+their room, and 3.0 again after a pause of 3 s in the same sound, as the effect computes.
+With bass, movement and back turned while a tone played, it stayed 3 dB down.
+
+The first beats, up to 5.7 dB over full scale, into Windows' own limiter, beside the
+page's stand-in (`limiter` with a ceiling of -0.1 dB) for the same sound:
+
+| | Windows' | the page's |
+|---|---|---|
+| the highest sample | -0.1 dB | -0.1 dB |
+| the voice goes down with the first beat by, at most | 6.3 dB | 5.8 dB |
+| how far down it still is 0.2 s after the blow | 3.8 dB | 1.4 dB |
+| and 0.4 s after it | 0.4 dB | 0.5 dB |
+| harmonics of the note, against it | -35.6 dB | -38.8 dB |
+
+So Windows' limiter turns down as far and as fast, and comes back more slowly: beside each
+beat the voices dip for about a third of a second, not a fifth. After 6 s, when the level
+had sunk, both did nothing. One pitch and one level were tried, and nobody has listened to
+Windows' one.

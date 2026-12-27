@@ -466,13 +466,18 @@ the owner.
         "remember"." (2026-12-26) Z begins 3 dB down, and sinks by about 1 dB a second
         when a peak goes over full scale. A design with four ways and a memory was built
         and taken out (decision 0264, "Alternatives").
-      - [x] The design, as a proposal: decision 0264, `headroom` in `audio`, an effect
-        that goes behind any effect that boosts.
-      - [ ] `headroom` with its tests, a fuzz target, a shelf as its second user and a
+      - [x] The design: decision 0264, `headroom` in `audio`, an effect that goes behind
+        any effect that boosts.
+      - [x] `headroom` with its tests, a fuzz target, a shelf as its second user and a
         benchmark.
-      - [ ] The mode in `contour-windows`, `contour level loud`, beside today's, which
+      - [x] The mode in `contour-windows`, `contour level loud`, beside today's, which
         stays the default. The first loud beats into Windows' own limiter are recorded in
-        the machine.
+        the machine: it comes back more slowly than the page's stand-in did (decision
+        0264, "Evidence").
+      - [ ] Benchmark numbers of `headroom` and of the effect at a loud level in the two
+        READMEs, taken in a quiet window (`audio_bench`, `contour_effect_bench`).
+      - [ ] The owner listens to the loud level through Windows' own limiter, or its words
+        `steady` and `loud` change.
       - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
         item 8): waits for the owner. The other places of the knobs are to be measured.
 

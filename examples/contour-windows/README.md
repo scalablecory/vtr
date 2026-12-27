@@ -45,8 +45,9 @@ At a loud level (decision 0264) `audio`'s `headroom` stands behind the contour. 
 sound is 3 dB softer at first. When a peak goes over full scale, it sinks by 1 dB a second
 until that peak fits, and stays there until two seconds of a pause. For the first loud
 seconds the bass is over full scale, and Windows' own limiter works: for the middle one of
-37 records with much bass by 4.7 dB at yellow, 7.1 at orange and 8.8 at red. A turned knob
-changes the bass, and the voices stay as loud as they were.
+37 records with much bass by 4.7 dB at yellow, 7.1 at orange and 8.8 at red. The voices
+then dip beside each beat, for about a third of a second. A turned knob changes the bass,
+and the voices stay as loud as they were.
 
 ## For listeners
 
