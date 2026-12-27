@@ -82,8 +82,9 @@ pick("original");
 $("place").value = 1;
 $("place").dispatchEvent(new page.Event("input", { bubbles: true }));
 await hears(1200);
-// The jump itself may be a peak, of whatever height the two places make of it.
-const stays = () => louder() > 1 && louder() < 3.2;
+// The edge of a jump or a pause is a peak, too, of whatever height the two places make of it: it may
+// take the level down, and must not bring it up.
+const stays = () => louder() < 3.2 || more();
 say("  from another place it stays down", stays());
 await pause(700);
 await plays();

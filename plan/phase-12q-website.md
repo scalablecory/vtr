@@ -520,7 +520,9 @@ Claude's reading:
     level for 13.7 and 15.9 % of the time in the two songs, by 6.8 and 5.3 dB at most. The
     page says it.
   - A jump in the song keeps the level, so that a passage played again is as loud as
-    before; a pause of over two seconds and another song begin anew. For a song that needs
+    before; a pause of over two seconds and another song begin anew. The edge of a jump or
+    a short pause is a peak, too, and can take the level down a little for good: with loud
+    steady tones by up to 1.8 dB. For a song that needs
     less than 3 dB of room, loud is as steady, never softer.
   - A saved file has the steady level, and the page says so: the way down depends on the
     knobs, jumps and pauses while it played. The other way is a file that sinks from its
