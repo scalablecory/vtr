@@ -154,16 +154,24 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           gets a 1-RTT PTO ("quic handshake: no 1-RTT PTO before the handshake is
           confirmed, one after (RFC 9002 6.2.1)"). Both guards' mutants killed
           (`set_loss_timer`'s and `on_loss_timer`'s).
-    - [ ] Row 2: ACK-only packets' send times are kept now (`connection_memory::ack_only`,
+    - [x] Row 2: ACK-only packets' send times are kept now (`connection_memory::ack_only`,
           a ring per level as long as its sent-packet records, 16 bytes an entry; filled
-          only while something ack-eliciting is in flight, emptied up to each new
-          largest acknowledged), so an ACK whose largest is ACK-only gives RFC 9002 5.1's
-          sample (two `quic_timing_test` cases, ten mutations killed). Left: an ACK
-          naming one with more ACK-only packets sent behind it than the ring holds gives
-          no sample, counted in `missed_rtt_samples` (README, Known hazards). Closing it
-          needs a ring that grows (pages from the connection's provider) or a bound
-          proven from the ACK rate; the fixed ring adds 1,696 bytes to a
-          `connection_storage<16, 8192, 4096, 64>` slot with its connection.
+          only while something ack-eliciting is in flight, emptied up to each new largest
+          acknowledged), so an ACK whose largest is ACK-only gives RFC 9002 5.1's sample
+          (two `quic_timing_test` cases, ten mutations killed). Left: an ACK naming one
+          with more ACK-only packets sent behind it than the ring holds gives no sample,
+          counted in `missed_rtt_samples` (README, Known hazards). Closing it needs a ring
+          that grows (pages from the connection's provider) or a bound proven from the ACK
+          rate; the fixed ring adds 1,696 bytes to a
+          `connection_storage<16, 8192, 4096, 64>` slot with its connection. Closed
+          without the change (the lead, 2026-12-27, after the intent review): quic has no
+          page provider (`connection_memory` spans caller storage, decision 0063), and no
+          limit from the work bounds a growing ring. Entries live while something
+          ack-eliciting is in flight, and a peer that sends without acknowledging keeps
+          that so. A ring as long as the sent records is today's ring, and one that grows
+          is growth the peer drives. What is lost is one RTT sample, counted, and the next
+          ACK gives one. The alternative was a page interface in quic with a configured
+          limit, a design change for one sample. The README's hazard stays.
   - [x] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
