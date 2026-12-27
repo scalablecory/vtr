@@ -4,7 +4,8 @@ You write the program of a thing with a network cable: a plant pot, a lamp, a sc
 There is no operating system in it, and perhaps no board on your desk yet. With this
 library the program runs on your Linux computer as it will run in the thing. It has a
 network card of its own, gets its address from a real DHCP server, and has a cable that
-you can pull. When it moves to its board, one line changes. A program that stays on Linux
+you can pull. When it moves to its board, nothing in the device's part changes, and in
+`main` the line with the board. A program that stays on Linux
 does not need this: `net::run` uses the system's network there, as
 [`web-server`'s guide](../../../libraries/net/web-server/USAGE.md) shows.
 
@@ -74,9 +75,10 @@ void run_plant_pot(auto& board) {
 }
 ```
 
-Here are a good day, one on which somebody deletes the device under it, and a computer
-that has no such device. `tap0` is a network interface of Linux whose cable goes to your
-program, and `dnsmasq` is a DHCP server as routers have it:
+In this repository `tools/check.py build -p linux-gcc plant_pot_first` builds it, in
+`build/linux-gcc/vtr/desk-board`. Here are a good day, one on which somebody deletes the
+device under it, and a computer that has no such device. `tap0` is a network interface of
+Linux whose cable goes to your program, and `dnsmasq` is a DHCP server as routers have it:
 
 <!-- output: examples/plant_pot_first.out -->
 ```text
@@ -127,13 +129,25 @@ there is no tap0. Make it: ip tuntap add dev tap0 mode tap; ip link set tap0 up
   being checked or somebody has begun to ask. A second Ctrl-C ends the program at once.
 - **What is wrong with the device is said with the command that cures it.** At the start
   it ends the program; later the program waits, and goes on by itself.
-- **The address is always the same,** since the card's hardware address follows from the
-  name `tap0`.
+- **Ask at the address that your program prints.** It stays the same from start to start,
+  since the card's hardware address follows from the device's name; a device with another
+  name than `tap0` has another one.
+- **`pot.local` works where your computer looks up `.local` names,** which is outside of
+  `unshare`, and from the other machines there.
 
-In `unshare -rn` you are alone in a network without rights, which goes when you leave it.
-To see the pot in your browser, type the same lines outside of it: with `sudo` before `ip`
-and `dnsmasq`, and with `user $USER` after `mode tap`, so that the program itself needs no
-`sudo`. Take addresses that your own network does not use.
+In `unshare -rn` you are alone in a network without rights. It goes when all that you
+started there has ended, so type `kill %1` for `dnsmasq` before you leave. To see the pot
+in your browser, type the same lines outside of it: with `sudo` before `ip` and `dnsmasq`,
+and with `user $USER` after `mode tap`, so that the program itself needs no `sudo`. Take
+addresses that your own network does not use.
+
+A pot that also does something by itself, as a pump that stops after a minute, runs that
+beside the server: [`web-server`'s
+kettle](../../../libraries/net/web-server/USAGE.md#go-on-with-your-own-work-meanwhile)
+does. Give its `when_any` the token `board.off()` first.
+
+The pot is linked with `vtr::desk-board`, `vtr::net-config` and `vtr::web-server`, and its
+test further down with `vtr::net-config-testing`.
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
@@ -160,7 +174,7 @@ int vtr::platform::app_main() noexcept try {
 ```
 
 An image begins in `app_main` instead of `main`, and prints a failure itself. When it
-boots, its serial line says:
+boots, its serial line says this, and an IPv6 address in the network where there is one:
 
 <!-- expected: ../../../examples/plant-pot/CMakeLists.txt#plant_pot_qemu -->
 ```text
@@ -170,7 +184,9 @@ serving on http://pot.local/
 ```
 
 [`examples/plant-pot`](../../../examples/plant-pot/README.md) builds that image and boots
-it in QEMU. `pc_board` is a file of
+it in QEMU. For a thing of your own, copy its `CMakeLists.txt` of a few lines into a
+folder beside it, with your names, and add the folder to the repository's own
+`CMakeLists.txt`. `pc_board` is a file of
 [`examples/fridge`](../../../examples/fridge/pc_board.hpp), 50 lines that say what a PC
 has: its clock, its interrupts, its random numbers and an Intel network card. A board of
 your own is such a class, and it needs an `off()` too: the token of its switch, or `{}`
@@ -247,9 +263,11 @@ The board prints a line on stderr. `board_options::print` sends it elsewhere.
   and longer pauses. 40 seconds late made it another 25. Start the program again if you do
   not want to wait.
 - **`ip link set tap0 carrier off`** is the cable pulled out, `carrier on` puts it back.
-  Nothing is printed for it: it is no fault of the computer.
+  The board says nothing of it, for it is no fault of the computer; the pot says after
+  some ten seconds that it waits for a network. A program that starts puts the cable in.
 - **A device made again has lost Linux's own address,** and with it the DHCP server's
-  way. Give it the address again, as in the session above.
+  way. Give it the address again, as in the session above. It also has another hardware
+  address, so the first answer may take five seconds, until the pot has noticed.
 - **The device waits for a network for ever** when no DHCP server hears it. `dnsmasq`
   hears it on the interface that `-i` names, and a firewall on your computer may drop
   DHCP's UDP port 67.

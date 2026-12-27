@@ -107,4 +107,9 @@ its own. Nothing here has to change when that is repaired.
 `desk_board_card_test` and `desk_board_test` run in a network namespace with a real TAP
 device. What Linux does was measured there on 6.18: after `down` and `up` a descriptor
 goes on; after a deletion its reads and writes give `EBADFD`; whoever lets a device go is
-told as a change of it, also when its cable was out.
+told as a change of it, also when its cable was out; and a device keeps the offloads that
+an earlier program turned on, so the card turns them off when it opens one.
+
+`hal/linux/desk-board/tests/README.md` has 30 troubles of a whole device with their times,
+and `examples/plant-pot` boots the guide's program on a PC in QEMU, with the device's part
+unchanged and another line for the board in `main`.

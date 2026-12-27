@@ -160,6 +160,18 @@ def away(seconds, by='down'):
     return trouble
 
 
+def taken_and_stopped(desk):
+    """The program that has the device was stopped with Ctrl-Z; what is advised ends it."""
+    make_taken(desk)
+    desk.other.pot.send_signal(signal.SIGSTOP)
+    desk.start()
+    desk.pot.wait(10)
+    said = desk.lines()[0]
+    sh(said.partition('End it: ')[2])
+    desk.other.pot.wait(10)
+    return said
+
+
 def server_late(seconds):
     def trouble(desk):
         desk.make_device()
@@ -308,6 +320,7 @@ TROUBLES = {
     'missing at the start': refused('there is no tap0. Make it:', lambda desk: None),
     'down at the start': refused('tap0 is down. Turn it on:', make_down),
     'taken at the start': refused('another program has tap0: ', make_taken),
+    'taken by a program that is stopped': taken_and_stopped,
     'no right to TAP devices': refused('/dev/net/tun', make_closed, NO_RIGHTS),
     'down for 0.5 s': away(0.5),
     'down for 2 s': away(2),

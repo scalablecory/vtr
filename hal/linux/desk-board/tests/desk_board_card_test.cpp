@@ -158,6 +158,9 @@ TEST_CASE("desk card: each refusal of Linux has its meaning, and a sentence for 
            "another program has tap0. See which: sudo fuser -v /dev/net/tun");
   CHECK_EQ(say(desk::error::taken, {.process = 12, .program = {'d', 'o', 'o', 'r'}}),
            "another program has tap0: door. End it: kill 12");
+  CHECK_EQ(
+      say(desk::error::taken, {.process = 12, .program = {'d', 'o', 'o', 'r'}, .stopped = true}),
+      "another program has tap0: door, which is stopped. End it: kill 12; kill -CONT 12");
   CHECK_EQ(say(desk::error::not_allowed),
            "tap0 is another user's. Take one of your own, desk0: sudo ip tuntap add dev desk0 "
            "mode tap user $USER; sudo ip link set desk0 up");
@@ -387,6 +390,7 @@ TEST_CASE("desk card: a device that was called something else for a moment stays
   CHECK(on.until([&] { return on.card.link_changed() == true || on.card.link_up(); }));
   waits.stop.request_cancel();
   CHECK(on.until([&] { return waits.over; }));
+  (void)on.card.link_changed(); // which would open one, had the card let go of its own
   CHECK_EQ(on.card.stats().opened, 1u);
 }
 
@@ -610,8 +614,7 @@ TEST_CASE("desk card: its end resumes nobody and waits for nothing, whatever its
     uring::ring ring;
     REQUIRE(ring.init().has_value());
     listener said;
-    std::optional<desk::network_card> card;
-    card.emplace(ring, device, said.options());
+    auto card = std::make_unique<desk::network_card>(ring, device, said.options());
     one_receive waits(*card);
     // Somebody else's receive on the same ring, whose datagram is there.
     int pair[2];

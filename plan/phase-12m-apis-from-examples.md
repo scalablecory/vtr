@@ -2095,6 +2095,12 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: the card, the switch and the board can be taken alone, and the simulated
         office takes the same program.
       - Holds 5: no example reaches inside the library or works around a defect.
+      - [ ] `netstack` keeps its IPv4 neighbors when the cable was out for less than
+        `cable_patience` (`v6` marks its own as old in `stack_ask_routers.cpp`). With
+        another machine at the old address (here a TAP device made again, on a board a
+        router that was changed) the first answer takes 5.12 s: asked at once 0.03 and
+        0.21 s, asked a second later 5.12 s twice. Wanted: ask for each neighbor again
+        when the cable is back.
       - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
         namespace here has one.
       - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have

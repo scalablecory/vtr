@@ -13,7 +13,7 @@ tools/check.py build -p kvm-x86_64 plant_pot_uefi
 python3 examples/plant-pot/tests/plant_pot_qemu_test.py build/kvm-x86_64/vtr/plant-pot/plant_pot_uefi.img
 ```
 
-This boots it in QEMU, asks it, waters it and asks it again. The pot says:
+This boots it in QEMU, asks it, waters it and asks it again. Among what it prints then:
 
 ```
 pot.local waits for a network

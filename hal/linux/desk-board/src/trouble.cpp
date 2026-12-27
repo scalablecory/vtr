@@ -89,6 +89,9 @@ sentence describe_taken(const char* device, asker who, const holder& by) noexcep
                  who.is_root ? "" : "sudo ");
   if (by.process == who.process)
     return write("this program has %s already: a second card needs a device of its own", device);
+  if (by.stopped)
+    return write("another program has %s: %s, which is stopped. End it: kill %d; kill -CONT %d",
+                 device, by.program.data(), by.process, by.process);
   return write("another program has %s: %s. End it: kill %d", device, by.program.data(),
                by.process);
 }
@@ -110,6 +113,12 @@ holder who_has(std::string_view device) noexcept {
     const std::string_view name =
         read_file(path.data(), std::span(found.program).first(found.program.size() - 1));
     found.program[std::min(name.find('\n'), name.size())] = '\0';
+    // "PID (NAME) STATE ...", and a name may hold a parenthesis itself.
+    std::snprintf(path.data(), path.size(), "/proc/%s/stat", one);
+    std::array<char, 64> text;
+    const std::string_view stat = read_file(path.data(), text);
+    const std::size_t named = stat.rfind(") ");
+    found.stopped = named != stat.npos && stat.substr(named).starts_with(") T");
     break;
   }
   return found;

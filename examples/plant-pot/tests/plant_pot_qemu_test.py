@@ -47,7 +47,7 @@ def main():
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument('image')
     options.add_argument('--arch', default='x86_64', choices=SLOWER)
-    options.add_argument('--expect', nargs='+', default=[])
+    options.add_argument('--expect', nargs='+', default=['serving on http://pot.local/'])
     options = options.parse_args()
     netns.reexec_in_netns()
     subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)

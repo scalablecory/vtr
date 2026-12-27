@@ -12,6 +12,7 @@ namespace vtr::desk::detail {
 struct holder {
   int process = 0;                // 0: none whose files this user may look at
   std::array<char, 16> program{}; // its name, as Linux keeps it: 15 bytes at most
+  bool stopped = false;           // as by Ctrl-Z: it hears `kill` when it goes on
 };
 // Reads /proc, where each descriptor of a TAP device has a line with the device's name. Takes
 // milliseconds, some for each hundred processes.
