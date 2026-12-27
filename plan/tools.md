@@ -3026,6 +3026,13 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N145.** From the self-review of tools batch 21 (2026-12-27).
+  - [ ] `commit_checks.py` takes `--amend`: the message of a commit that is made again has
+    the subject of the last one, and is refused.
+  - [ ] It runs the tests of the direct importers of a changed Python tool too, or names
+    them when they are many (`check.py`, `gate.py`): splitting `probe.py` broke
+    `call_cost.py`, which only `ci.sh deps --full` told. The selection is
+    `tools/ci/unit_tests.py --of`, the Linux lead's.
 - [x] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
   - [x] `commit_checks.py` refuses a message whose subject the branch's last commit has,
     merges aside: twice in two batches a commit took the text of the last one, because the
