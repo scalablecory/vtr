@@ -18,6 +18,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/partition/build.hpp>
 #include <vtr/sd/card.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
 #include <vtr/sim/world.hpp>
@@ -32,7 +33,7 @@ template <class T>
 struct outcome {
   std::optional<std::conditional_t<std::is_void_v<T>, nothing, T>> value{};
   std::string text{};
-  bool done = false, was_away = false;
+  bool done = false, was_away = false, is_io_failure = false;
   [[nodiscard]] bool ok() const noexcept { return done && value.has_value(); }
 };
 template <class T>
@@ -47,6 +48,7 @@ task<void> watch(task<T> work, outcome<T>& out) {
   } catch (const vtr::failure& e) {
     out.text = e.what();
     out.was_away = e.is(drive::error::was_away);
+    out.is_io_failure = dynamic_cast<const io_failure*>(&e) != nullptr;
   }
   out.done = true;
 }
@@ -217,6 +219,80 @@ TEST_CASE("no call answers from what it read before the card was away") {
       CHECK_EQ(r.on.is_open(), call != 2);
       CHECK_EQ(r.text(log_path), "other\n");
     }
+}
+
+// What a wire that is tied to ground costs: the first call that needs the card throws, and until
+// then answers can be the old card's. What it does not: nothing of it gets to the next card.
+TEST_CASE("over a tied wire the first call that needs the next card throws and writes nothing") {
+  static constexpr std::string_view other = "/other.txt";
+  struct {
+    const char* name;
+    task<void> (*work)(any_drive<decltype(rig::card)>&);
+    bool from_memory = false, is_change = false;
+  } const calls[] = {
+      {"open", [](auto& on) { return on.open(); }, true},
+      {"holds", [](auto& on) -> task<void> { (void)co_await on.holds(other); }, true},
+      {"list", [](auto& on) -> task<void> { (void)co_await on.list("/"); }, true},
+      {"close", [](auto& on) { return on.close(); }},
+      {"repair", [](auto& on) { return on.repair(); }},
+      {"free_bytes", [](auto& on) -> task<void> { (void)co_await on.free_bytes(); }},
+      {"append", [](auto& on) { return on.append(log_path, "two\n"); }, false, true},
+      {"keep", [](auto& on) { return on.keep(other, "mine"); }, false, true},
+      {"make_directory", [](auto& on) { return on.make_directory("/logs"); }, false, true},
+      {"remove", [](auto& on) -> task<void> { (void)co_await on.remove(other); }, false, true},
+  };
+  for (const bool exfat : {false, true})
+    for (const auto& call : calls) {
+      rig r(fresh(exfat), slot_kind::tied);
+      REQUIRE(r.run(r.on.open()).ok());
+      REQUIRE(r.run(r.on.append(log_path, "one\n")).ok());
+      REQUIRE(r.run(r.on.append(other, "ours")).ok());
+      contents theirs = fresh(false);
+      {
+        desk pc{theirs};
+        REQUIRE(pc.run(pc.on.append(other, "THEIRS")).ok());
+      }
+      r.at_the_pc([&](desk& pc) { *pc.media = theirs; });
+      const auto first = r.run(call.work(r.on));
+      CHECK_EQ(std::string(call.name) + (first.ok() ? " answers" : " throws"),
+               std::string(call.name) + (call.from_memory ? " answers" : " throws"));
+      CHECK_EQ(first.is_io_failure, !call.from_memory);
+      CHECK_EQ(first.was_away, call.is_change);
+      CHECK_EQ(r.on.is_open(), call.from_memory);
+      CHECK(r.bytes() == theirs);
+      if (call.from_memory) {
+        // For as long as no call needs the card: the file is on the one that has gone.
+        for (int i = 0; i < 3; ++i)
+          CHECK(r.run(r.on.holds(log_path)).value == true);
+        CHECK(r.run(r.on.append(log_path, "two\n")).was_away);
+        CHECK(r.bytes() == theirs);
+      }
+      CHECK(r.run(r.on.holds(log_path)).value == false);
+      CHECK(r.run(r.on.append(log_path, "three\n")).ok());
+      CHECK_EQ(r.text(log_path), "three\n");
+      CHECK_EQ(r.text(other), "THEIRS");
+    }
+}
+
+TEST_CASE("over a tied wire a partition is not erased that was shown of another card") {
+  contents ours(blocks * 512);
+  const std::array<partition::mbr_entry, 1> entry{{{.type = 0x83, .first = 2048, .count = 4096}}};
+  REQUIRE(partition::build_mbr(std::span(ours).first(512), entry, 7));
+  ours[2048 * 512 + 1080] = std::byte{0x53};
+  for (const slot_kind wire : all_slots) {
+    rig r(ours, wire);
+    const auto shown = r.run(r.on.partition_to_erase());
+    REQUIRE(shown.ok());
+    // The table is the same to the byte, as on a card that was copied.
+    r.at_the_pc([](desk& pc) { (*pc.media)[2048 * 512 + 2000] = std::byte{1}; });
+    const contents theirs = r.bytes();
+    CHECK(!r.run(r.on.erase_partition(*shown.value)).ok());
+    CHECK(r.bytes() == theirs);
+    const auto again = r.run(r.on.partition_to_erase());
+    REQUIRE(again.ok());
+    CHECK(r.run(r.on.erase_partition(*again.value)).ok());
+    CHECK_EQ(r.text(log_path), "");
+  }
 }
 
 TEST_CASE("a file that is read in parts is not put together from two cards") {
