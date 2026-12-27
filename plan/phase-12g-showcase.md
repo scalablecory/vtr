@@ -1982,8 +1982,26 @@ line), each part's absence still proven by a footprint gate.
             `{status}`, the console prints `< #41 (43 ms) 200`). Found by the lead's intent
             review, 2026-12-27; a request's end, which repeats its request line, stays as
             it is.
-      - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
-            announcing) is an operation.
+      - [x] mDNS answers stay one-line events; only a name's claim (its probes and
+            announcing) is an operation: met as it stood (read 2026-12-27, no change). The
+            claim is the one mDNS operation (`mdns_reports.hpp`'s `reported_states`:
+            `> claim vtr.local`, `~ probe N of 3`, `~ announcing`, done at
+            `vtr.local serving`, failed at "no address", cancelled by the next claim). The
+            other mDNS records are one-line events: the state lines
+            (`vtr.local waits for an address`, a renamed name's warning) and the address
+            lines (`vtr.local advertises A (n of m, added)`, `no longer advertises A`). An
+            answer to a query makes no record at all: the responder's observer has no call
+            per answer (`responder.hpp`'s optional members are `addresses_changed`,
+            `probe_sent`, `heard` and the own-port ones), so answers are counted only
+            (`/metrics`' and `/stats`' `mdns`: queries, `answered_multicast`,
+            `answered_unicast`). Where each shows: the console and `/log` carry every
+            record as a line (a claim six: its start, three probes, announcing, its end;
+            an address change a line per address); the display draws the claim as a bar in
+            the OTHER lane, in mDNS's colour, and its line in the Network zone, and each
+            event as a tick on that lane and a line in the same zone (`colors.cpp`'s
+            `other`). Tests: hello_web_twin's "mDNS logs every address it advertises after
+            each change ..." (the console's lines, in order: three claims, one cancelled),
+            hello_web_qemu's `MDNS_LOG_LINES`.
       - [x] mdns's `probe_sent` is tested for a probe whose send fails (the responder's
             `--step_` branch): `mdns6_test`'s "a probe whose send fails is not told to the
             observer" holds the pool's spare buffer for the first round; the mutant
@@ -3522,12 +3540,31 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               values stop inlining, inline assembly is barred).
         - [ ] The microcontroller presets' flash and RAM with the option on, measured
               both ways: not run (they are off by default; no build here opts in).
-        - [ ] With the option on, the coroutine boundary's attach (throw-trace's
-              `src/awaited.cpp`, coro's `vtr_coro_keep_exception`) repeats what the throw's
-              own walk from the current frame already recorded: its mutants survive every
-              option-on test and are killed only without the option (qemu-riscv32,
-              windows-clang entries in `libraries/core/throw-trace/tests/mutations.json`).
-              Either drop the attach under the option, or name what it still adds there.
+        - [x] With the option on, the coroutine boundary's attach (throw-trace's
+              `src/awaited.cpp`, coro's `vtr_coro_keep_exception`) repeats what the
+              throw's own walk from the current frame already recorded ... Either drop the
+              attach under the option, or name what it still adds there. Kept, and named:
+              it gives the chain to an exception thrown while no task runs and rethrown in
+              one (an `exception_ptr` rethrown, or one a callback's source gives by
+              `done.fail`), which the throw's walk cannot. The line's premise was stale:
+              the attach's mutant is killed on linux-gcc, the option on, by
+              `throw_trace_awaited_test`'s "a throw outside every task, in the place of a
+              record that had tasks, ..." (there since the T3 batch) and by the new "an
+              exception thrown outside every task and given to a waiting callback takes
+              the chain of the task that waited". The other cases the walk might miss pass
+              without the attach: `when_all`, `task_scope`, "an exception caught in one
+              task and rethrown in another keeps the chain of the task that threw it", a
+              foreign awaiter's throw from its resume. A foreign awaiter's throw from its
+              suspend did not: coro's wrapper (`async_entering`) gave the core back before
+              the inner `await_suspend` ran, so the throw walked from the task before it
+              (or none), and caught in the awaiting task it named the wrong chain. Fixed
+              in coro: a suspend that may throw runs with the frame current, and the core
+              goes back after it returns; one that cannot throw leaves first, as before.
+              Cases: "a throw from a foreign awaiter's suspend, caught in the coroutine
+              that awaits it, ...", "... in a task resumed inside another's run records
+              its own chain, not the other's", "a task parked by a foreign awaiter whose
+              suspend may throw is current no longer once it is parked" (19 cases with the
+              option, 12 before); four new entries in throw-trace's spec, killed.
   - [x] T6. Causes (0107 item 8): `std::nested_exception` in `cxxabi` for images
         (`src/nested.cpp`), so `std::throw_with_nested` works there; throw-trace's
         `cause_of` walks the nest and `made_around` names a nest by the class it was

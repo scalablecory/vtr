@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- With `VTR_ASYNC_FRAMES`, a throw from a foreign awaiter's `await_suspend` records the
+  awaiting task's chain (coro's wrapper keeps the task current while a suspend that may
+  throw runs); before, it walked from the task that ran before it, or none. The boundary's
+  attach stays with the option: it gives the chain to an exception thrown while no task
+  ran. Usage guide unchanged: no call or output a guide shows changed.
+
 - With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 items 4 and 5): a throw takes
   the chain of tasks from the running one, so one caught where it was thrown has it too;
   each waiting task is printed with the line where it waits; a `vtr::panic` and a

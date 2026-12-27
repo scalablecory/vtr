@@ -169,7 +169,10 @@ since a log that fails must not replace the failure it reports. That `catch (...
 - **A child of `fork()` starts with the entries that other threads had taken.** Those
   threads are not in the child and never give them back: the child's own throws take
   others.
-- A record's awaited part is written at the first boundary the exception crosses.
+- A record's awaited part is written at the first boundary the exception crosses. With
+  `VTR_ASYNC_FRAMES` the throw writes it first, from the running task; the boundary still
+  gives the chain to one thrown while no task ran (rethrown in a task, or given to a
+  waiting callback by `done.fail`).
 - A group child (dns's race children: no async frame header, decision 0107 item 1) is
   not such a boundary: a throw in a task it awaits records the task and the child, but one
   made in the child's own body records no chain at the child (its resume function is in
@@ -204,7 +207,7 @@ since a log that fails must not replace the failure it reports. That `catch (...
 ## Verification
 `tests/README.md` says what each test shows.
 - Hosted: `throw_trace_print_test` (22 cases), `throw_trace_test` (17 cases),
-  `throw_trace_awaited_test` (13 cases), `throw_trace_causes_test` (11 cases),
+  `throw_trace_awaited_test` (20 cases), `throw_trace_causes_test` (11 cases),
   `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
   `throw_trace_lines_test` (11 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).
