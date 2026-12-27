@@ -32,6 +32,13 @@ public:
 
   // There is no default constructor: a generator is always keyed by the caller.
   explicit constexpr generator(const key& k) noexcept : k_(k) {}
+  // One with a secret of its own from an entropy source, also from one made on the spot:
+  // `auto luck = generator::from(system_source{});`. There is none without its secret.
+  // Throws: `io_failure` (`io_failure`) when the source has nothing to give.
+  template <entropy_source E>
+  [[nodiscard]] static generator from(E&& source) {
+    return generator(make_key(source));
+  }
   generator(generator&&) noexcept = default;
   generator& operator=(generator&&) noexcept = default;
   generator(const generator&) = delete; // take a generator&, or call fork() or copy()
@@ -137,7 +144,8 @@ private:
   std::uint64_t counter_ = 0;
 };
 
-// Keys a generator from an entropy source. False on source failure (`out` unchanged).
+// Keys a generator that is there already, as an image's global one. False on source failure:
+// `out` is unchanged, and must not be used. Where a throw will do, take `generator::from`.
 template <entropy_source E>
 [[nodiscard]] bool seed_from(E& e, generator& out) noexcept {
   key k{0, 0};

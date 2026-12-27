@@ -269,10 +269,10 @@ Claude's reading, the protocol both leads follow:
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260),
-  and its knob for a bass that moves (0263); **now** that knob in `examples/contour-windows`;
-  the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour for corrections and the owner's later measurements. What
-  else 13d holds stays free.
+  and its knob for a bass that moves (0263), in `examples/contour-windows` too; the PC keeps
+  `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows` and the
+  website's page of Contour for corrections and the owner's later measurements. What else
+  13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
@@ -313,8 +313,9 @@ Claude's reading, the protocol both leads follow:
   `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
 - **PC lead, 12m: files, log and network changes on a desktop system** (2026-12-26):
   `hal/windows/ioring`, `iphelper`, `log-windows` and `random-windows`, `hal/linux/log-linux`
-  and `random-linux`, and `from(source)` in `libraries/core/random`. `libraries/core/log`,
-  `iocp`, `uring` and `async-io` are called as they are.
+  and `random-linux`, `dns-windows`' use of the watch, and `from(source)` in
+  `libraries/core/random`: has landed; what stays is the open items and later corrections.
+  `libraries/core/log`, `iocp`, `uring` and `async-io` are called as they are.
 - **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
   `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
   `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new

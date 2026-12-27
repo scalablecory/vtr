@@ -18,7 +18,7 @@ using namespace vtr;
 
 int main() {
   random::seeded_source chance(2026); // the same throws each time, for this page
-  random::generator dice(random::make_key(chance));
+  auto dice = random::generator::from(chance);
 
   for (int i = 0; i < 6; ++i)
     std::printf("%d\n", dice.between(1, 6));
@@ -35,10 +35,10 @@ int main() {
 5
 ```
 
-There are three steps. A **source** gives real chance, slowly, and can fail. A **key** is
-a secret made from it, once, when the program starts: `make_key` throws if the source has
-nothing to give, so no program goes on without its secret. A **generator** makes the
-numbers, quickly, and cannot fail.
+A **source** gives real chance, slowly, and can fail. A **generator** takes its secret
+from there once, when the program starts, and makes the numbers from it, quickly. `from`
+throws if the source has nothing to give, so there is no generator without a secret, and
+one that is there cannot fail.
 
 `between(1, 6)` includes both ends, and `below(6)` gives 0 to 5. Each value is exactly as
 likely as the others, which `next() % 6` does not give you. `between` takes any two whole
@@ -196,7 +196,7 @@ struct broken_chip {
 int main() {
   broken_chip chance;
   try {
-    random::generator dice(random::make_key(chance));
+    auto dice = random::generator::from(chance);
     three_throws("nobody", dice);
   } catch (const io_failure&) {
     std::printf("no chance to be had, so no game\n");
@@ -216,9 +216,10 @@ Ada: 6 6 2
 Bob: 6 6 2
 ```
 
-- **The source fails.** `make_key` throws `vtr::io_failure`, which ends a program that
-  does not catch it. Where nothing may throw, `make_key(chance, secret)` fills a key that
-  you have and returns `false` instead: the key is then still what you wrote into it.
+- **The source fails.** `generator::from` and `make_key` throw `vtr::io_failure`, which
+  ends a program that does not catch it. Where nothing may throw,
+  `make_key(chance, secret)` fills a key that you have and returns `false` instead: the
+  key is then still what you wrote into it.
 - **Two generators with one future.** `random::generator bob = ada;` does not compile, for
   Bob would throw what Ada throws, and two connections would wait equally long. Pass a
   `random::generator&`, use `fork()` where you want two, and `copy()` to repeat a game.

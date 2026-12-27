@@ -41,9 +41,7 @@ void measure(const std::filesystem::path& path) {
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   vtr::paged_buffer_pool<> buffers{page_size};
   ioring::ring ring(port);
-  const std::u8string name = path.u8string();
-  auto file = ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),
-                                       {.block_size = page_size});
+  auto file = ioring::block_file::open(ring, path, {.block_size = page_size});
 
   frames counted;
   for (const int readers : {1, 8, 32}) {

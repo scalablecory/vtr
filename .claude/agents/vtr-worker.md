@@ -61,7 +61,8 @@ the lead's messages are lost with it. This file stays.
   for them.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
   mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
-  mutate it then; the message says which entries have not run.
+  mutate it then; the message says which entries have not run. No scratch program on the
+  tree's headers is compiled in that time either: it would be built from a mutant.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
   harness allows shell edits, and `cp` over a source is one. So is a Python script that
   writes them, which no hook sees: several small edits go in one call as several Edits.

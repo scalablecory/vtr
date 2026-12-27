@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `auto luck = random::generator::from(chance);`, which throws `io_failure` when the
+  source has nothing to give, so that no generator is there without its secret.
 - Changed (decision 0256): a `generator` is not copied by assignment or by value. Pass it by
   reference, `fork()` it, or say `copy()` to repeat its numbers. No caller in the tree
   copied one.

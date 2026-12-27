@@ -20,6 +20,15 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Logs, secrets and files in one line** (2026-12-26, 12m): `log::console_logger lg;` in
+  `<vtr/log/system.hpp>` is the same text on Linux and Windows, in CMake `vtr::log-system`.
+  `random::generator::from(source)` gives a generator with its secret or throws. **For
+  you**: `new_key()` in `platforms/web-host/linux/src/main.cpp` could use it; `web-app`'s
+  `linux_common.hpp` does. On Windows `ioring` opens and makes files by their path, and
+  `dns-windows` sees a changed name server at once where Windows tells of it.
+- **Benchmarks at full length** (2026-12-26): `web_server_bench` and
+  `network_testing_bench` stopped with a panic unless run with `--quick`: a server ends a
+  connection after 1000 requests, and the made-up clock ends after 292 years. Repaired.
 - **After a retake of hello-web's pictures, run the website's page tests too** (2026-12-26):
   `tools/check.py test website_hello_test -p wasm` reads the rows of the new picture. After
   your retake it failed on main ("streaming…", "acked at"), and so would the publishing of

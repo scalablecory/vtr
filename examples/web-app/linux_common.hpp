@@ -117,13 +117,12 @@ inline vtr::task<void> watch_signals(vtr::uring::ring& r, vtr::io::cancel_source
 // composition (stack key, DHCP and mDNS generators) is drawn from it. Exits on failure.
 inline vtr::random::generator& root_rng() {
   static vtr::random::generator g = [] {
-    vtr::random::getrandom_source src;
-    vtr::random::generator r(vtr::random::key{0, 0});
-    if (!vtr::random::seed_from(src, r)) {
+    try {
+      return vtr::random::generator::from(vtr::random::getrandom_source{});
+    } catch (const vtr::io_failure&) {
       std::fprintf(stderr, "getrandom failed\n");
       std::exit(1);
     }
-    return r;
   }();
   return g;
 }
