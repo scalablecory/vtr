@@ -3669,27 +3669,38 @@ does not follow. Not `color`, `theme` and `text-grid`.
         `platforms/uefi-common/src/runtime.cpp` keeps for the two platforms.
       - Holds 3: the retry rules take any firmware, so a test scripts one.
       - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
-- [ ] `virtio` ([guide](../hal/virtio/USAGE.md)): a device that one call starts, and a
-      disk that nobody waits for without end.
-      Target example: examples/virtio_target.cpp (new): the start counter on a disk found
-      and started in two lines, with a time limit and no guard of its own.
-      - `vtr::io::raise_failure(read.status.error());` breaks 1: wanted
-        `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`. It
-        belongs to `async-io`, and every program with one request at a time gains it.
-      - `registers.set_msix(0, interrupt) &&` breaks 1: wanted
-        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
-      - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
-        `virtio::is_disk(device)`. The web host and the storage demo write the same line.
+- [x] `virtio` ([guide](../hal/virtio/USAGE.md)): `virtio::disk` and `virtio::card`, each
+      a device that one call starts, and that nobody waits for without end (decision 0265,
+      items 1 to 4). The start counter of `examples/virtio_first.cpp` and
+      `examples/virtio_disk.cpp` is the target example.
+      - [x] `io::must(...)`, in `async-io`: the value of one request, or a throw.
+      - [x] `disk.start(place, {.interrupt = line})`, with the rings from the page heap
+            (`virtio_disk_test`, `virtio_card_test`, `virtio_memory_test`,
+            `guides_virtio_qemu`).
+      - [x] `virtio::is_disk` and `virtio::is_card`.
       - [x] `describe(started.error())` says why a disk or a card does not start.
       - [x] `virtio::timed_disk` ends each request after `{.time_limit = seconds(30)}` with
             `timed_out`, and asks the device once a second, while it has work, whether it has
             given up (`virtio_timed_disk_test`, `guides_virtio_qemu`).
-      - An MSI-X entry for a disk's configuration change, as `net_config::config_vector` is:
-        a disk without work that gives up is noticed at its next request.
-      - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
-        `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
-      - Holds 3: the transport and the DMA domain are types that the caller gives, so the
-        same driver runs on the model, on x86-64 and on Arm.
+      - [x] The interrupt for a changed configuration: a disk without work that gives up is
+            switched off within a second.
+      - [x] The models are public, in a simulated machine
+            (`vtr/virtio/testing/sim_pc.hpp`).
+      - [ ] The storage demo (`examples/storage-demo/uefi.cpp`) and the web host write the
+            search for the device's numbers and the start by hand: they could use
+            `virtio::disk`, `is_disk` and `is_card`. The web host's file
+            (`platforms/web-host/uefi/include/vtr/web_host/virtio_nic.hpp`) is the Linux
+            lead's.
+      - [ ] A disk that grows while the machine runs: the interrupt for it arrives already,
+            and the new size is read at the next start only.
+      - [ ] `static card_type card(m.pc, m.loop, buffers); // 32 KB, too large for most`
+            breaks 1: nearly all of the object is the lists of the buffers that are in the
+            card. Wanted: they lie beside the rings, in memory from the page heap.
+      - [ ] A board for a virtual machine, so that an address, names and sockets are
+            `net::machine net(board);` in place of the guide's four coroutines.
+            `virtio::card` has what the concept `machine_card` asks for
+            (`net_config/machine.hpp`); the board needs a component above `virtio` and
+            `net-config`.
       - Held by the release check: `vtr/virtio/blk.hpp blk_config`,
         `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.
 
