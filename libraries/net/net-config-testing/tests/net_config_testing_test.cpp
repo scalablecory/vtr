@@ -1,9 +1,11 @@
 // net_config_testing_test: the office itself. What its servers do is shown by net_config_test,
 // which has each of their manners as its cause.
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vtr/core/failure.hpp>
@@ -86,6 +88,102 @@ TEST_CASE("net-config-testing: a neighbor is found while it is on, and comes bac
   first.switch_on();
   place.run_for(seconds(3));
   CHECK(place.laptop_finds("grinder.local") == addr(10));
+}
+
+namespace {
+// How a server of the test goes on once it has heard the first words.
+enum class after_words : std::uint8_t { answers, answers_late, breaks_off, says_nothing };
+
+// Serves one guest at port 80 of 10.0.0.2: gives its words back in two pieces, more than a
+// neighbor reads at once.
+task<void> serve_once(net::stack& machine, exec::executor& loop, after_words then,
+                      io::cancel_token stop) {
+  auto door = machine.tcp6_listen(80);
+  auto guest = co_await door.accept(stop);
+  if (!guest)
+    co_return;
+  std::array<std::byte, 64> room;
+  const auto got = co_await guest->read(lease::borrow(room), stop);
+  if (!got.status)
+    co_return;
+  std::string words(reinterpret_cast<const char*>(room.data()), *got.status);
+  words.append(3000, '.');
+  if (then == after_words::says_nothing) {
+    (void)co_await loop.sleep_for(seconds(60), stop);
+    co_return;
+  }
+  if (then == after_words::answers_late)
+    (void)co_await loop.sleep_for(seconds(3), stop);
+  for (const bool last : {false, true}) {
+    lease out = lease::borrow(std::as_writable_bytes(std::span(words)));
+    out.commit(words.size());
+    if (last && then == after_words::breaks_off) {
+      guest->abort();
+      co_return;
+    }
+    (void)co_await guest->write(std::move(out), stop,
+                                last ? io::write_option::flush_and_shutdown_write
+                                     : io::write_option::flush);
+  }
+}
+
+struct heard {
+  std::optional<std::string> what;
+  double seconds = 0;
+  bool threw = false;
+};
+task<void> ask_into(net::testing::neighbor& who, exec::executor& loop, const char* host,
+                    std::uint16_t port, time::duration limit, heard& out) {
+  const auto start = loop.now();
+  try {
+    out.what = co_await who.ask(host, port, "hello", limit);
+  } catch (const invalid_argument&) {
+    out.threw = true;
+  }
+  out.seconds = static_cast<double>((loop.now() - start).ns) / 1e9;
+}
+
+// What a neighbor hears from the machine, which is called clip.local.
+heard asks(after_words then, const char* host = "clip.local", std::uint16_t port = 80,
+           time::duration limit = seconds(2)) {
+  office place;
+  place.give_addresses();
+  net::machine_name names(place.machine, place.loop, {.seed = {1, 2}, .hostname = "clip"});
+  auto& anna = place.add_neighbor("anna");
+  io::cancel_source stop;
+  place.loop.spawn(names.run(stop.token()));
+  place.loop.spawn(serve_once(place.machine, place.loop, then, stop.token()));
+  place.run_for(seconds(3));
+  heard out;
+  place.loop.spawn(ask_into(anna, place.loop, host, port, limit, out));
+  place.run_for(seconds(30));
+  place.finish(stop);
+  return out;
+}
+} // namespace
+
+TEST_CASE("net-config-testing: a neighbor hears all that a server says until it hangs up") {
+  const std::string all = "hello" + std::string(3000, '.');
+  CHECK(asks(after_words::answers).what == all + all);
+  CHECK(asks(after_words::answers_late, "clip.local", 80, seconds(5)).what == all + all);
+}
+
+TEST_CASE("net-config-testing: a neighbor hears nothing from a server that is not there, breaks "
+          "off or takes too long") {
+  CHECK(!asks(after_words::breaks_off).what);
+  for (const after_words late : {after_words::answers_late, after_words::says_nothing}) {
+    const heard none = asks(late);
+    CHECK(!none.what);
+    CHECK(none.seconds >= 2.0);
+    CHECK(none.seconds < 2.5);
+  }
+  const heard nobody = asks(after_words::answers, "clap.local");
+  CHECK(!nobody.what);
+  CHECK(nobody.seconds < 2.5);
+  const heard no_door = asks(after_words::answers, "clip.local", 81);
+  CHECK(!no_door.what);
+  CHECK(no_door.seconds < 1.5); // refused, and not waited for
+  CHECK(asks(after_words::answers, "clip").threw);
 }
 
 TEST_CASE("net-config-testing: after a neighbor that is refused, the next one has its address "

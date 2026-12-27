@@ -222,9 +222,15 @@ go by. `office.dhcp.requests` and its like count what a server heard.
 A test that is not about addresses begins with `office.give_addresses()`. The machine has
 10.0.0.2 then, and the servers are on 10.0.0.1.
 
-`add_neighbor` gives a machine with a name, from 10.0.0.10 on, thirty at most. For one
-that does more, such as a server for your client, `office.add_machine(100)` is a bare
-`net::stack` on 10.0.0.100. A number that somebody has is refused.
+`add_neighbor` gives a machine with a name, from 10.0.0.10 on, thirty at most. Is your
+program a server? Then a neighbor can visit it as another computer in the office would, by
+its name: `co_await anna.ask("clip.local", 80, "GET / HTTP/1.1\r\n...")`, in a task on
+`office.loop`, gives all that the server says until it hangs up. It gives nothing when the
+name or the server is not there, or does not hang up within two seconds, or the limit that
+you name last. [This day of a
+clipboard](../../../hal/hyperv-board/examples/clipboard_day.cpp) has two such neighbors.
+For a machine that does more, such as a server for your client, `office.add_machine(100)`
+is a bare `net::stack` on 10.0.0.100. A number that somebody has is refused.
 
 ## Pull your own cable
 
@@ -276,7 +282,7 @@ the machine sends without its cable is lost, and so is what the others say meanw
 
 A program on `net::machine` is told, for the machine looks at its card. It comes into the
 office on a `net::testing::office_board`, and `net.card()` has its cable:
-[its guide](../net-config/USAGE.md#a-first-program) begins with such a test.
+[its guide](../net-config/USAGE.md#testing-your-program) has such a test.
 
 ## When it goes wrong
 

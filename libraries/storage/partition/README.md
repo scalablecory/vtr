@@ -26,7 +26,9 @@ in use.
   one is blank; `is_whole_volume`, whether the volume that block 0 names is there;
   `find_foreign_mark`, whether another system's mark is; and `begin_format`, the first
   writes of a format, after which a power cut leaves the old disk or one that
-  `has_format_mark` knows.
+  `has_format_mark` knows. Each of the first three is also a `search` for `look()`, which
+  reads for a question that is a plain function: a program that asks several has one
+  reader.
 - `vtr/partition/crc32.hpp`: the CRC-32 GPT uses (IEEE 802.3, reflected).
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
@@ -48,6 +50,7 @@ Header-only.
   `volume_in`.
 - `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses, which is `core`'s.
 - `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
+- `include/vtr/partition/look.hpp`: `look`, the reader of the next three, and `search`.
 - `include/vtr/partition/find_data.hpp`: `find_data`, and the places it reads.
 - `include/vtr/partition/whole_volume.hpp`: `is_whole_volume`, for FAT, exFAT and NTFS.
 - `include/vtr/partition/foreign_marks.hpp`: the list of other systems' marks, and
@@ -136,9 +139,10 @@ addressing (LBA fields only), GPT revisions 2 and later.
   builders refuse and clear, and interop with sgdisk and sfdisk (a skip without the
   tools). For `identify`: each kind, a bit in and beside every place that it reads, disks
   of 1 to 2070 blocks, and a failed read.
-- `partition_format_test` (25 cases): each place that `find_data` reads, and the edges of
-  it; whole volumes and those of which a part is gone; each foreign mark at the place that
-  its system's documents give; the first two writes of a format torn at each byte.
+- `partition_format_test` (29 cases): each place that `find_data` reads, and the edges of
+  it; `look` with several questions, a short read and a buffer that is too small; whole
+  volumes and those of which a part is gone; each foreign mark at the place that its
+  system's documents give; the first two writes of a format torn at each byte.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.

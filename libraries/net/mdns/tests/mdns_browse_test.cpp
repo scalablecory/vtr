@@ -152,6 +152,20 @@ TEST_CASE("mdns-browse: what is known goes with the question while half of its t
   CHECK(with_one >= 1);
 }
 
+TEST_CASE("mdns-browse: what lives for less than a second more is no known answer: with a TTL of 0 "
+          "it would be a goodbye") {
+  for (const std::uint32_t ttl : {1u, 2u}) {
+    follower f;
+    f.hear(message().ptr(instance("Laser"), ttl));
+    f.run(milliseconds(150)); // the first question for the type
+    REQUIRE(f.questions.size() >= 1);
+    const auto& known = f.questions.front().message.known;
+    CHECK_EQ(known.size(), ttl - 1);
+    if (!known.empty())
+      CHECK_EQ(known.front().ttl, 1u);
+  }
+}
+
 TEST_CASE("mdns-browse: known answers that do not fit follow at once, the question marked as "
           "truncated (RFC 6762 7.2)") {
   follower f;
@@ -382,6 +396,56 @@ TEST_CASE("mdns-browse: records of other names, classes and addresses that no ho
   CHECK_EQ(f.news.size(), 0u);
   f.hear(message().a("printer.local", laser));
   CHECK_EQ(f.news.size(), 1u);
+}
+
+TEST_CASE("mdns-browse: a name in a record's data that ends before the data, or after, is none") {
+  const dns::name name = instance("Laser"), host = named("printer.local");
+  std::array<std::byte, 300> pointer{}, place{};
+  std::memcpy(pointer.data(), name.bytes, name.size);
+  store_be16(place.data() + 4, 631);
+  std::memcpy(place.data() + 6, host.bytes, host.size);
+  for (const std::size_t off : {std::size_t(-1), std::size_t{0}, std::size_t{1}}) {
+    follower f;
+    // The record behind it begins with a zero, which would end the name that is cut off.
+    f.hear(message()
+               .record(type_name, dns::type_ptr, shared, 4500,
+                       std::span(pointer).first(name.size + off))
+               .a("", laser));
+    CHECK_EQ(f.table.known(), off == 0 ? 1u : 0u);
+    f.hear(message().ptr(name).a("printer.local", laser));
+    f.hear(
+        message()
+            .record(name, dns::type_srv, unique, 120, std::span(place).first(6 + host.size + off))
+            .a("", laser)
+            .a("printer.local", laser));
+    CHECK_EQ(f.news.size(), off == 0 ? 1u : 0u);
+  }
+}
+
+TEST_CASE("mdns-browse: a service at the root is not here, whatever address the root has") {
+  follower f;
+  const dns::name name = instance("Laser");
+  f.hear(message().ptr(name).srv(name, "", 631).a("", laser)); // (RFC 2782)
+  f.run(time::seconds(2));
+  CHECK_EQ(f.news.size(), 0u);
+  f.hear(message().srv(name, "printer.local", 631).a("printer.local", laser));
+  CHECK_EQ(f.news.size(), 1u);
+}
+
+TEST_CASE("mdns-browse: a question that finds no room in a small message leaves the others in it") {
+  // Two for the longest name take 530 bytes, of the 600 that a driver is to give.
+  follower f(mdns::browse_config{.seed = {1, 2}, .type = "_ipp._tcp", .most = 8, .ipv6 = true});
+  f.room = 512;
+  std::string longest;
+  for (int i = 0; i < 3; ++i)
+    longest += std::string(63, 'x') + ".";
+  longest += std::string(55, 'x') + ".local";
+  REQUIRE(named(longest.c_str()).size == 255);
+  const dns::name name = instance("Laser");
+  f.hear(message().ptr(name).srv(name, longest.c_str(), 631));
+  const time::instant heard = f.now;
+  f.run(time::milliseconds(900));
+  CHECK_EQ(f.times(named(longest.c_str()), dns::type_a, heard).size(), 1u);
 }
 
 TEST_CASE("mdns-browse: a flood from one source takes its own places again, and a known service "

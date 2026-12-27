@@ -12,6 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `net::find_services` and `net::service_browser`: who offers a service in this computer's
   network, asked once or followed, over IPv4 and IPv6 and on all links as one, with the
   name, the address and the texts of each. `net-config`'s `service_browser` is this one.
+- An image that follows a service has 66,384 bytes of code for it on x86-64 and 66,296 on
+  AArch64 (82,093 and 79,148 at first): `fridge_home_footprint` holds it there.
+  Usage guide unchanged: what a program writes and is told is the same.
 - A usage guide, with four new examples: `printers` and its test, `coffee_status` and
   `printer_evening`.
 - `name_state`, `judge_name` and the waits (`run_waits.hpp`) come from `net-config`, whose

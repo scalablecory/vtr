@@ -372,16 +372,23 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
-      - [ ] A browser costs an image 75,168 bytes of `.text` and 10,000 of `.rodata`
-            (`fridge_uefi` on `kvm-x86_64` with a followed browser put in for a trial, a
-            sixth of it other parts of the stack that it brings in); one without
-            (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
-            `freestanding_link_probe` grew by 38,592 bytes, which is not that cost: it has
-            a second table of its own and never calls `next()`, so most of the book's work
-            is not linked there. No image in the tree has a browser.
-      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, for the
-            texts and for a list over all links beside the tables. What less would do is
-            not looked for.
+      - [x] What a search costs an image: a fridge that finds by itself the hub to report
+            to (`fridge_home_uefi`) has 66,384 bytes of code more than one that is told
+            (`fridge_uefi`) on `kvm-x86_64`, and 66,296 on `qemu-aarch64`; it was 82,093
+            and 79,148. All that is loaded: 82,496 and 78,572 bytes, of 95,548 and 88,808;
+            the 58 functions more than before have unwind tables. `fridge_home_footprint`
+            holds it, and `fridge_footprint` that who does not search has none. The random
+            model prints the same to the byte with the code before and after, over 30,000
+            networks for each of nine settings, and no benchmark takes more instructions
+            (`mdns_browse_test`, `neighbors_services_test`).
+        - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
+              `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
+              shape of the list, for one link and one family, is not built.
+        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
+              `detail/`, when `browse.hpp` is next opened.
+      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
+            one type over IPv4 1,841, for the texts and for a list over all links beside
+            the tables. What less would do is not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
       - [ ] `find_services` with `most` does not say that it left somebody out.
@@ -1949,6 +1956,10 @@ and is not changed, so nothing that is new here is used by an image yet.
         and brings a server and a router for tests (2026-12-24; `net_config_test`,
         `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
         By hand against dnsmasq (`libraries/net/net-config/tests/README.md`).
+      - [ ] When the cable comes back while the address is still being checked, the client
+        goes from `checking` to `confirming` and stays `bound()`, so the guide's
+        `has_address` says yes for up to 11 s too early (read in the code, not run).
+        Wanted: the client says itself whether the address may be used.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
@@ -2062,6 +2073,14 @@ and is not changed, so nothing that is new here is used by an image yet.
       the fridge's `main` without a header of its own for the PC below it.
       - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
         slice 5's other half (the Linux lead's files).
+      - [ ] The PC as a board on a TAP device, `net-config`'s `examples/tap_board.hpp`,
+        and the `tap_machine.hpp` of `dhcp`, `dhcp6`, `linklocal` and `mdns` are five
+        copies of one thing, 564 lines together, and `netstack`'s first program would be
+        the sixth:
+        the ring, the clock, Ctrl-C, the card, and a cable that is watched. Wanted from a
+        library of `hal/linux`: a card on a TAP device that says whether its cable is in,
+        and a board with it. The alternative, one header that the examples share, is
+        refused by the dependency check, and a reader could not copy it.
       - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
       - Holds 2: each failure says in words which part is missing.
       - Holds 3: the parts can be taken alone, and a test's office takes the same program.
@@ -2320,30 +2339,46 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         - [ ] A program that never erases grew by 864 bytes of code, 0.5 % (`drive_size_1`
               against main at 6fa764adf): most of it tells a first copy of a table that
               cannot be read from a damaged one, and notes the type of the partition.
-        - [ ] An image that erases with a drive grew by 38.9 KB of symbols
-              (`kernel_guides_note_demo`, 1,345.4 to 1,384.3 KB), one that calls only
-              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The foreign
-              marks are a table already, of 1.3 KB (`mark_kinds`). 27.0 KB are the bodies
-              and the clean-up of coroutines. The next step, in this order, about 15 KB of
-              the 38.9 together (estimated from the image's symbols, nothing tried):
-          - [ ] `names_exfat_volume()` is 5.4 KB, as it copies 512 bytes with 523 loads of
-                a byte, to put 55AAh at their end. It needs the jump and the name, 11
-                bytes: about 5 KB less.
-          - [ ] `is_whole_volume()`, `fat_by_region()`, `find_foreign_mark()`,
-                `find_data()` and the reads of `begin_format()` are five loops that read a
-                place and judge it. One coroutine that reads, and plain functions that
-                name the next place and judge the bytes: 6 to 7 KB less.
-          - [ ] The drive's own steps of an erase are a coroutine each, with 0.8 KB or so
-                for its start and clean-up whatever it does. Four of them have one caller
-                and can go into it: 3 to 4 KB less. `tests/frames.json` says what the
-                frames pay.
+        - [x] The 38.9 KB of symbols by which an image that erases with a drive had grown are
+              gone: `kernel_guides_note_demo` has 42.0 KB less (sized symbols, 746,070 to
+              704,054 bytes) and `kernel_guides_card_log_demo` 32.1 KB (390,127 to 358,055),
+              both on qemu-aarch64-kernel. `storage_demo_uefi`, which calls only
+              `fat::format()`, is as it was (431,391). The new rows of `drive`'s README and
+              `drive_size_table` hold it. That is without `VTR_ASYNC_FRAMES`; with it
+              `footprint.py diff` says 46.2 KB, 35.0 KB and nothing.
+          - [x] A boot region's name is judged in the block that was read, without a copy:
+                5.2 KB less on qemu-aarch64-kernel. On x86-64 the copy was 48 bytes of
+                code.
+          - [x] One coroutine reads for `is_whole_volume()`, `find_foreign_mark()` and
+                `find_data()`, and plain code judges (`look.hpp`): 2.6 KB less, not the 6
+                to 7 that were estimated. `begin_format()` reads for itself: its reads
+                stand between writes.
+          - [x] An erasing call links only the steps that it takes: 34.2 KB less in
+                `kernel_guides_note_demo`, whose `erase_whole_disk()` never judged a disk
+                and had all the code that does. `make_format()` in its caller was tried and
+                dropped: 0.4 KB less, for 1.3 KB of frame held during the whole call.
+          - [ ] A program with an `any_drive` still links all three ways of erasing, since
+                `erase_with()` chooses at run time. No image has one.
+          - [ ] `is_whole_volume()` asks for the size of the disk once, where it asked again
+                for each boot region of exFAT. Called on a device itself, during an exchange
+                for a card of another size, it can answer otherwise than before, wrongly in
+                both. A drive keeps one size for the whole look and is not affected.
+          - [ ] `fat_proof()` judges block 0 as it was read a second time, and takes 0
+                reserved sectors or 0 FATs, which `is_volume_boot_record()` refuses. On a
+                device that does not tell of an exchange, another card's block could count
+                as a whole FAT volume. Judge that block by the same function again.
+          - [ ] `drive_exfat_fuzz` tried 4,553 inputs in 60 s, too few for its "clean" to
+                mean much (`drive_fuzz` 18,989, `partition_fuzz` 483,333).
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
             and just that goes (`examples/drive_erase.cpp`).
       - [x] A format that is cut at any byte of any write is known as begun, or the medium is
             as it was (decision 0267 items 7 and 8; `partition_format_test`,
             `drive_erase_test`).
         - [ ] An exFAT volume with a damaged second boot region, cut within the first write
-              of its format, asks a person again.
+              of its format, asks a person again. No reading can tell it: the first region is
+              torn, the second was damaged before, and the sum over either is wrong. Only
+              one more write, a sound second region before the mark, would, and it changes
+              what a cut can leave. Asking is the safe answer meanwhile.
       - [ ] `open()`, `append()` and `keep()` mount an old FAT volume that holds together,
             also when another system uses the disk now: a file goes into clusters that the
             FAT calls free. Every system does so (the lead, 2026-12-26: it stays); the README
@@ -3484,6 +3519,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       name what failed. The loop and the text are `iocp`'s item's too.
       Target example: examples/uring_target.cpp (new): the two hundred visitors and the
       disk note, with `uring::loop`, text read as text, and a missing image that says so.
+      - [ ] `tap_device` (`hal/linux/uring/src/tap.cpp`, the Linux lead's):
+        `interface_gone` takes `EIO` for a deleted interface, and Linux also gives it for
+        a write to one that is only down. The device then sends nothing for the rest of
+        its life, and nobody is told. Shown with `dhcp_watch` on `tap0`:
+        `ip link set tap0 down; sleep 1; ip link set tap0 up`, after which dnsmasq never
+        hears it again. A device that is opened before it is up is lost by its first frame
+        in the same way, and `open` makes one that does not exist where the program may.
+        The guides warn of the first, and their machines refuse the second. Wanted: `EIO`
+        is that frame's, and `open` refuses a missing one.
       - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `uring::loop loop;`.
       - `if (const auto ready = ring.init(); !ready) { // an old kernel, or io_uring forbidden here`
@@ -3927,13 +3971,25 @@ does not follow. Not `color`, `theme` and `text-grid`.
                   - [ ] Not tried there: "Shut Down" (the runner has no polite stop),
                         `clip.local` looked up from Windows, two clients at once.
             - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
-                  breaks 1: every image writes the same lines around its program. Wanted
-                  `hv::run_machine("clip", program)`.
+                  breaks 1: every image prints its failure and restarts by lines of its
+                  own. Wanted: a platform that prints what `app_main` throws, and restarts
+                  when it asks for it (`platforms/`, the Linux lead's).
+                  - [x] `hv::run_machine("clip", program)` was wanted here, and is not
+                        built (2026-12-27; decision 0269, "Left out"). On paper, three
+                        images: the clipboard loses five lines of eleven; one without a
+                        network has nothing to give it a name for; one that writes to its
+                        disk after the network's goodbye needs the place between the
+                        lines that the call would hide. `examples/fridge/image.cpp`
+                        writes the same `catch` on another board, and `uefi_first.cpp`
+                        and `virtio`'s images share nothing but that, so the lines are
+                        no matter of Hyper-V. The alternative, a call for the clipboard
+                        alone, would hide the restart and the error.
             - [ ] `web::result<web::no_content_t, ...>` does not compile, so the
                   clipboard's handler returns a bare `web::status`.
-            - [ ] A visitor for tests, who asks a server by its name from another computer
-                  of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
-                  Wanted in `net-config-testing`.
+            - [x] A visitor for tests, who asks a server by its name from another computer
+                  of the simulated office: `neighbor::ask` in `net-config-testing`
+                  (2026-12-27, decision 0269 item 11; `net_config_testing_test`,
+                  `clipboard_day_runs`). The example's own class is gone.
             - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27.
                   Before, 41.6 without the simulated office's turn: the second loop is 164
                   of the 340 instructions between them.
@@ -3948,6 +4004,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
             stay. The file is the Linux lead's.
       - [ ] The other integration services: the heartbeat, by which Hyper-V shows that the
             machine is well, key-value pairs and backup.
+      - Holds 2: the board's constructor throws with the reason as a text, and an adapter
+        that goes later is a cable that is out.
+      - Holds 4: the adapter, the shutdown request and the restart are there for a program.
       - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
         the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a

@@ -2,7 +2,15 @@
 // test switches off and on.
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
@@ -13,6 +21,7 @@
 #include <vtr/net/stack.hpp>
 #include <vtr/net_config/machine_name.hpp>
 #include <vtr/random/siphash.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::net::testing {
 
@@ -56,6 +65,42 @@ public:
   [[nodiscard]] bool running() const noexcept { return running_; }
   // The machine itself, for a test that does more with it.
   [[nodiscard]] stack& machine() const noexcept { return *machine_; }
+
+  // Somebody there asks the server `host`, "coffee.local": finds it, connects to its `port` over
+  // IPv4, sends `words`, and gives all that it says until it hangs up. Nothing when no machine has
+  // that name or nobody listens there, and when it breaks off or has not hung up within `limit`.
+  // The office outlives this, and so does the task that awaits it. Throws: `invalid_argument` for
+  // what is no name under .local.
+  task<std::optional<std::string>> ask(std::string host, std::uint16_t port, std::string words,
+                                       time::duration limit = time::seconds(2)) {
+    io::cancel_source late;
+    const exec::executor::deadline end(*loop_, late, loop_->now() + limit);
+    const auto where = co_await names_->find(host.c_str(), limit, late.token());
+    if (!where)
+      co_return std::nullopt;
+    try {
+      auto to = co_await machine_->tcp_connect({where->v4(), port}, late.token());
+      if (!to)
+        co_return std::nullopt;
+      auto out = lease::borrow(std::as_writable_bytes(std::span(words)));
+      out.commit(static_cast<std::uint32_t>(words.size()));
+      const auto sent = co_await to->write(std::move(out), late.token(), io::write_option::flush);
+      if (!sent.status)
+        co_return std::nullopt;
+      std::string heard;
+      std::array<std::byte, 2048> room;
+      while (true) {
+        const auto got = co_await to->read(lease::borrow(room), late.token());
+        if (!got.status)
+          co_return std::nullopt;
+        if (*got.status == 0)
+          co_return heard;
+        heard.append(reinterpret_cast<const char*>(room.data()), *got.status);
+      }
+    } catch (const failure&) { // refused, or cut off
+      co_return std::nullopt;
+    }
+  }
 
 private:
   task<void> live() {

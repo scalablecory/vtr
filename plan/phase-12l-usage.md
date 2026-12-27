@@ -238,7 +238,25 @@ parts of the same area, each closed as a batch.
   - [x] `mdns` and `linklocal`, over a TAP device: Avahi finds the name and the web page, and
         Linux has the address that the machine asks for first, and pings the one that it takes
         instead. `dig @224.0.0.251` got no answer (9.18): it hears the group's address alone.
-  - [ ] `dhcp` and `dhcp6`: dnsmasq in a namespace; their simulated network moves to testing.
+  - [x] `dhcp` and `dhcp6`: `dnsmasq` in a namespace gives a machine on a TAP device its
+        address (`dhcp_first`, `dhcp6_first`), and a second program says there why none
+        came: no server, none of its addresses left, other addresses (`dhcp_watch`,
+        `dhcp6_watch`). The simulated network is under "Testing your program"
+        (2026-12-27). `today:` the system's own client, `udhcpc` or systemd-networkd,
+        needs no program at all, and both pages say so first; a stack of one's own with a
+        DHCP client, such as lwIP, was not measured.
+    - [x] A newcomer wrote a doorbell from `dhcp`'s page. It lacked two includes, and did
+          the right thing in four networks. The lines, pasted at once, lost the client's
+          first question: they have a `sleep 1` now. A second reader found, and it is
+          repaired: a host that left the stack a pointer to a client that was gone; a
+          program that ended with a panic when its device was deleted; one that made a
+          device of its own, and lost it, when the reader had forgotten a line.
+    - [x] The seven questions: every line is flushed; no input is read; no file is left
+          but `server.log`; the device's name is the one in the program; there is no
+          number to type; the device has to be there and up, or the program says so and
+          ends with 1; the reader's own network is not reached from the namespace.
+    - [ ] The program's lines about the device that is not there, is not up or is deleted
+          were tried by hand, and no test has them.
   - [x] `core`, `json`, `signal-envelope` and `audio-dynamics`: the pictures, the file of
         settings and the recordings that the reader names, in place of bytes written in
         the program. The steady tone of `audio-dynamics` moved to "Testing your program".
@@ -259,8 +277,18 @@ parts of the same area, each closed as a batch.
     - [x] `estimation`: a gauge's readings from standard input. `linalg` stays: the five
           weights of a kitchen scale are typed into a table just so, on a chip that has no
           standard input.
-    - [ ] `net-config`: a coffee machine in three simulated networks; it needs `dnsmasq`
-          in a namespace, as `dhcp` does.
+    - [x] `net-config`: a fridge on a TAP device gets its address, its name and its page
+          from `dnsmasq` and Python's web server, and shows a cable that is out and a
+          network without a server or without an address left (`fridge_first`,
+          2026-12-27). Its day in the simulated office is under "Testing your program".
+          The later programs of the page, the coffee machine's among them, stay in the
+          office: each is about one trouble at a time. `today:` a shell loop with `curl`
+          on Linux, which the page names; for a device, lwIP's clients, not measured.
+          - [x] A newcomer's greenhouse did what the page promised after one guess at an
+                include. It also showed a defect: with the cable back after 11 to 16 s the
+                display said that nobody gave an address, while one was on its way. The
+                lookup of a network that is given up now begins again in the next
+                (`net_machine_test`). Repaired in the example: "4.5" was 4 degrees.
     - [x] `iocp`: a browser or Windows' own `curl.exe` orders at the desk; the clients in
           the program are `iocp_limits`'s. `rio` stays: it is about 32 players at the same
           moment, each of whom brings back a ticket, and nothing that a PC has speaks

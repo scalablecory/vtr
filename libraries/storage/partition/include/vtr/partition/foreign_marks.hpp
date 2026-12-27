@@ -28,6 +28,7 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/partition/look.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace vtr::partition {
@@ -185,6 +186,40 @@ constexpr bool has_mark(std::size_t number, std::span<const std::byte> block,
 
 } // namespace detail
 
+// The question of find_foreign_mark(), for look(), on a disk of that shape.
+class search_for_mark final : public search {
+public:
+  explicit search_for_mark(const io::block_geometry& shape) noexcept
+      : size_(shape.block_size), bytes_(shape.block_count * shape.block_size) {}
+
+  // The first mark that is there. That there is none is known only when the look has ended well.
+  [[nodiscard]] const std::optional<foreign_mark>& found() const noexcept { return found_; }
+
+  wanted_blocks next(std::span<std::byte> read) noexcept override {
+    for (; number_ < detail::mark_kinds.size(); ++number_) {
+      const auto place = detail::mark_place(number_, bytes_);
+      if (!place)
+        continue;
+      const std::uint64_t block = place->at / size_;
+      if (read.empty() || block != held_) {
+        held_ = block;
+        return {.first = block, .count = 1};
+      }
+      if (detail::has_mark(number_, read, static_cast<std::size_t>(place->at % size_))) {
+        found_ = place;
+        break;
+      }
+    }
+    return {};
+  }
+
+private:
+  std::uint64_t size_, bytes_; // of a block, and of the disk
+  std::uint64_t held_ = 0;     // the block that was asked for last
+  std::size_t number_ = 0;     // of the mark that is looked for
+  std::optional<foreign_mark> found_;
+};
+
 // The first of these marks that is on the disk; nothing when it has none. It reads one block at
 // each place, 28 at most. `scratch`: a lease whose capacity holds at least one block; it
 // comes back through the reference, emptied.
@@ -194,33 +229,11 @@ constexpr bool has_mark(std::size_t number, std::span<const std::byte> block,
 template <io::block_device D>
 [[gnu::noinline]] task<std::expected<std::optional<foreign_mark>, error>>
 find_foreign_mark(D& disk, vtr::lease& scratch) {
-  const io::block_geometry shape = disk.geometry();
-  if (scratch.capacity() < shape.block_size)
-    co_return std::unexpected(error::too_short);
-  std::uint64_t held = ~std::uint64_t{0}; // the block that is in `scratch`
-  for (std::size_t number = 0; number < detail::mark_kinds.size(); ++number) {
-    const auto place = detail::mark_place(number, shape.block_count * shape.block_size);
-    if (!place)
-      continue;
-    const std::uint64_t lba = place->at / shape.block_size;
-    if (lba != held) {
-      scratch.clear();
-      auto got = co_await disk.read_blocks(lba, 1, std::move(scratch));
-      scratch = std::move(got.buffer);
-      if (!got.status || scratch.bytes().size() != shape.block_size) {
-        scratch.clear();
-        co_return std::unexpected(error::io);
-      }
-      held = lba;
-    }
-    const auto offset = static_cast<std::size_t>(place->at % shape.block_size);
-    if (detail::has_mark(number, scratch.bytes(), offset)) {
-      scratch.clear();
-      co_return place;
-    }
-  }
-  scratch.clear();
-  co_return std::optional<foreign_mark>{};
+  search_for_mark marks(disk.geometry());
+  const auto looked = co_await look(disk, scratch, marks);
+  if (!looked)
+    co_return std::unexpected(looked.error());
+  co_return marks.found();
 }
 
 } // namespace vtr::partition

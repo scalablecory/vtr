@@ -30,6 +30,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/partition/crc32.hpp>
+#include <vtr/partition/look.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace vtr::partition {
@@ -97,6 +98,64 @@ constexpr block_range data_place(unsigned number, const io::block_geometry& shap
 
 } // namespace detail
 
+// The question of find_data(), for look(), on a disk of that shape. `capacity`: the bytes of
+// look()'s `scratch`, one block or more. `from` and `stop` are find_data()'s. Ask cannot_ask()
+// first: of a disk without a block nothing could be read, and it would be blank.
+class search_for_data final : public search {
+public:
+  // Why a disk of that shape cannot be looked at: it has no block, or takes no transfer.
+  static constexpr std::optional<error> cannot_ask(const io::block_geometry& shape) noexcept {
+    if (shape.block_count == 0)
+      return error::io;
+    if (shape.max_transfer_blocks == 0)
+      return error::too_short;
+    return std::nullopt;
+  }
+
+  search_for_data(const io::block_geometry& shape, std::uint32_t capacity, std::uint64_t from = 0,
+                  io::cancel_token stop = {}) noexcept
+      : shape_(shape),
+        at_once_(std::max<std::uint32_t>(
+            std::min<std::uint32_t>(capacity / shape.block_size, shape.max_transfer_blocks), 1)),
+        from_(from), stop_(stop) {}
+
+  // The answer; `stopped` until there is one. `blank` only when all the places were read.
+  [[nodiscard]] const data_search& found() const noexcept { return found_; }
+
+  wanted_blocks next(std::span<std::byte> read) noexcept override {
+    for (; !read.empty(); read = read.subspan(shape_.block_size), ++at_) {
+      const auto block = read.first(shape_.block_size);
+      if (detail::is_blank(block) || ((at_ == 1 || at_ == shape_.block_count - 1) &&
+                                      detail::is_empty_gpt(block, at_, shape_.block_count)))
+        continue;
+      found_ = {.what = data_search::data, .block = at_};
+      return {};
+    }
+    while (at_ >= end_) {
+      if (place_ == detail::data_places) {
+        found_.what = data_search::blank;
+        return {};
+      }
+      const detail::block_range place = detail::data_place(place_++, shape_);
+      at_ = std::max(place.first, from_);
+      end_ = place.end;
+    }
+    if (stop_.requested())
+      return {};
+    return {.first = at_,
+            .count = static_cast<std::uint32_t>(std::min<std::uint64_t>(at_once_, end_ - at_))};
+  }
+
+private:
+  io::block_geometry shape_;
+  std::uint32_t at_once_; // blocks
+  unsigned place_ = 0;    // the number of the next one
+  std::uint64_t from_;
+  std::uint64_t at_ = 0, end_ = 0; // what is left of the place that is read
+  io::cancel_token stop_;
+  data_search found_;
+};
+
 // See the top of this file. `scratch`: a lease whose capacity holds at least one block; it reads as
 // much at once as that and the disk allow, 64 KiB make it fast. It comes back through the
 // reference, emptied. `from`: blocks before it are not looked at, for a caller that has judged
@@ -110,42 +169,13 @@ template <io::block_device D>
 [[gnu::noinline]] task<std::expected<data_search, error>>
 find_data(D& disk, vtr::lease& scratch, std::uint64_t from = 0, io::cancel_token stop = {}) {
   const io::block_geometry shape = disk.geometry();
-  if (shape.block_count == 0)
-    co_return std::unexpected(error::io);
-  const std::size_t size = shape.block_size;
-  const std::uint64_t at_once =
-      std::min<std::uint64_t>(scratch.capacity() / size, shape.max_transfer_blocks);
-  if (at_once == 0)
-    co_return std::unexpected(error::too_short);
-  for (unsigned number = 0; number < detail::data_places; ++number) {
-    const detail::block_range place = detail::data_place(number, shape);
-    for (std::uint64_t at = std::max(place.first, from); at < place.end;) {
-      scratch.clear();
-      if (stop.requested())
-        co_return data_search{};
-      const auto count =
-          static_cast<std::uint32_t>(std::min<std::uint64_t>(at_once, place.end - at));
-      auto got = co_await disk.read_blocks(at, count, std::move(scratch));
-      scratch = std::move(got.buffer);
-      const std::span<const std::byte> bytes = scratch.bytes();
-      if (!got.status || bytes.size() != count * size) {
-        scratch.clear();
-        co_return std::unexpected(error::io);
-      }
-      for (std::uint32_t i = 0; i < count; ++i) {
-        const auto block = bytes.subspan(i * size, size);
-        const std::uint64_t lba = at + i;
-        if (detail::is_blank(block) || ((lba == 1 || lba == shape.block_count - 1) &&
-                                        detail::is_empty_gpt(block, lba, shape.block_count)))
-          continue;
-        scratch.clear();
-        co_return data_search{.what = data_search::data, .block = lba};
-      }
-      at += count;
-    }
-  }
-  scratch.clear();
-  co_return data_search{.what = data_search::blank};
+  if (const auto why = search_for_data::cannot_ask(shape))
+    co_return std::unexpected(*why);
+  search_for_data data(shape, scratch.capacity(), from, stop);
+  const auto looked = co_await look(disk, scratch, data);
+  if (!looked)
+    co_return std::unexpected(looked.error());
+  co_return data.found();
 }
 
 } // namespace vtr::partition

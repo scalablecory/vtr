@@ -174,7 +174,7 @@ Your program has no line for that. This is the day above, whose machine runs the
 int main() {
   vtr::net::testing::office office;
   hv::testing::board board(office);
-  visitor anna(office, "anna", 20), ben(office, "ben", 21);
+  auto &anna = office.add_neighbor("anna"), &ben = office.add_neighbor("ben");
   vtr::io::cancel_source evening;
   office.loop.spawn(put_once(anna, office.loop));
   office.loop.spawn(look_often(ben, office.loop, evening.token()));
@@ -190,8 +190,6 @@ int main() {
   }
   for (const std::string& line : board.told())
     std::printf("the machine: %s\n", line.c_str());
-  for (visitor* each : {&anna, &ben})
-    each->leave();
   office.finish(evening);
 }
 ```
@@ -249,6 +247,8 @@ is the same, and `clipboard_day.cpp` above is such a test.
 
 - **Do to the machine what people do:** `board.take_adapter()`, `board.add_adapter()`,
   `board.power.ask()`, now or at a time with `board.after(...)`.
+- **People come by its name:** `office.add_neighbor("anna").ask("clip.local", 80, words)`
+  finds the machine as another computer does, and gives what it answers.
 - **The network fails on request** as in [`net-config`'s
   guide](../../libraries/net/net-config/USAGE.md): a silent DHCP server, a name that
   another one has.
@@ -270,5 +270,5 @@ yet tried "Shut Down" there, opened `clip.local` by its name, or had two visitor
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {` breaks 1:
-  every image writes the same lines around its program, to print a failure, to switch off
-  and to restart. Wanted: `hv::run_machine("clip", program)`, which does.
+  every image, on every machine, prints its failure and restarts by lines of its own.
+  Wanted: a platform that prints what `app_main` throws, and restarts when it asks for it.

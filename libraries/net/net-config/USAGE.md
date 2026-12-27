@@ -1,10 +1,10 @@
-# net-config: the network of a device without an operating system
+# net-config: set up the network of a device without an operating system
 
-A fridge reports its temperature to a web service. On Linux that is a few lines, for the
-system has the network: an address, the name servers, an eye on the cable. Your fridge has
-no system, only your program. Here all of that is one object, `net::machine`, and the
-program is the same few lines. When a report fails, the display says in words what is
-wrong: the cable, the address, the name or the other end.
+A fridge asks a web page how cold to be. On Linux that is a few lines, for the system has
+the network: an address, the name servers, an eye on the cable. Your fridge has no system,
+only your program. Here all of that is one object, `net::machine`, and the program is the
+same few lines. When something fails, the display says in words what is wrong: the cable,
+the address, the name or the other end.
 
 You can also take the parts one by one: an object that has the address, one that has a
 name such as `coffee.local`, one that knows which printers there are. A program on Linux
@@ -25,115 +25,185 @@ or Windows needs none of them, and takes `net::system_network`
 
 ## A first program
 
-The fridge, and a bad day of its network. `report` is what runs in the device. The rest is
-a test: the office, its cable and the laboratory exist only in the program, so you can run
-this now, and its minute and a half takes no time.
+You can run the fridge on a Linux PC now, in a real network with a real DHCP server,
+`dnsmasq`:
 
-<!-- example: examples/fridge_day.cpp -->
+<!-- example: examples/fridge_first.cpp -->
 ```cpp
-// A fridge with no operating system that reports its temperature, and a bad day of its network.
-#include "lab.hpp"
+// The fridge on your PC, until Ctrl-C. Its network is Linux, at the other end of the TAP device
+// tap0.
+#include "fridge.hpp"
+#include "tap_board.hpp"
 
-#include <print>
-#include <string_view>
+#include <exception>
 #include <vtr/net/run.hpp>
 #include <vtr/net_config/machine.hpp>
-#include <vtr/net_config/testing/office_board.hpp>
-#include <vtr/web/client.hpp>
 
+int main() try {
+  static tap_board board("tap0");
+  static net::machine net(board, {.hostname = "fridge-3"});
+  net::run(net, [](auto& on) { return keep_cold(on, board.off()); });
+  std::println("the fridge is off");
+} catch (const std::exception& e) { // no such device, or it is not up
+  std::println("{}", e.what());
+  return 1;
+}
+```
+
+What the fridge does is one function, which knows nothing of the PC. It is in
+[`fridge.hpp`](examples/fridge.hpp), with its includes: `<vtr/web/client.hpp>` has the
+page and `<vtr/core/failure.hpp>` what is caught.
+
+<!-- example: examples/fridge.hpp#fridge -->
+```cpp
 using namespace vtr;
 using namespace vtr::literals;
 
-void display(auto& net, std::string_view line) {
-  std::println("{:3} s: {}", net.loop().now().ns / 1'000'000'000, line);
+// The number on the page, if there is nothing else and a fridge can do that.
+inline std::optional<int> degrees_in(std::string_view page) {
+  int degrees = 0;
+  const char* const end = page.data() + page.size();
+  const auto read = std::from_chars(page.data(), end, degrees);
+  const std::string_view rest(read.ptr, end);
+  if (read.ec != std::errc{} || degrees < 1 || degrees > 9 ||
+      rest.find_first_not_of(" \r\n") != rest.npos)
+    return std::nullopt;
+  return degrees;
 }
 
-// Every ten seconds, for as long as the fridge is on.
-task<void> report(auto& net, io::cancel_token off) {
+// Looks, and two seconds later again, for as long as the fridge is on. Whatever the network does,
+// it goes on cooling as before, and its display says what is wrong.
+template <net::network Network>
+task<void> keep_cold(Network& net, io::cancel_token off) {
   web::client web(net);
+  std::string on_display;
+  const auto display = [&](std::string line) {
+    if (line != on_display)
+      std::println("display: {}", line);
+    std::fflush(stdout);
+    on_display = std::move(line);
+  };
   while (!off.requested()) {
     try {
-      const auto answer =
-          co_await web.post("http://lab.example/fridges/3", "4.0", {.within = 15_s}, off);
-      if (answer)
-        display(net, answer->ok() ? "sent" : answer->reason());
+      auto page = co_await web.get("http://lab.example/degrees", {.within = 15_s}, off);
+      if (page && !page->ok()) {
+        display(std::string(page->reason()));
+      } else if (page) {
+        const auto text = co_await page->text(100, off);
+        const auto degrees = degrees_in(text.value_or(""));
+        if (text)
+          display(degrees ? std::format("{} degrees", *degrees) : "no number from 1 to 9 there");
+      }
     } catch (const failure& e) { // no cable, no address, no such name, nobody answers
-      display(net, e.what());
+      display(e.what());
     }
-    (void)co_await net.loop().sleep_for(10_s, off);
+    (void)co_await net.loop().sleep_for(2_s, off);
   }
 }
-
-// What happens to it.
-task<void> bad_day(auto& net, laboratory& lab, io::cancel_source& off) {
-  exec::executor& loop = net.loop();
-  (void)co_await loop.sleep_for(12_s);
-  net.card().unplug(); // somebody trips over the cable
-  (void)co_await loop.sleep_for(2_s);
-  net.card().plug_in();
-  (void)co_await loop.sleep_for(16_s);
-  net.card().unplug(); // the cleaner needs the socket
-  (void)co_await loop.sleep_for(25_s);
-  net.card().plug_in();
-  (void)co_await loop.sleep_for(25_s);
-  lab.close();
-  (void)co_await loop.sleep_for(15_s);
-  off.request_cancel();
-}
-
-int main() {
-  net::testing::office office; // a network that exists only here: its hours take no time
-  laboratory lab(office);
-  net::testing::office_board board(office);
-
-  net::machine net(board, {.hostname = "fridge-3"});
-  io::cancel_source off;
-  net::run(net, [&](auto& on) -> task<void> {
-    on.loop().spawn(bad_day(on, lab, off));
-    return report(on, off.token());
-  });
-}
 ```
 
-<!-- output: examples/fridge_day.out -->
+A `page` or a `text` is empty when `off` came first. Everything else that goes wrong is a
+`failure`, also a page of more than the 100 bytes. `within` is how long one look may take.
+
+[`tap_board.hpp`](examples/tap_board.hpp) is your PC in the part of the device. Its
+network card is a TAP device: Linux has one end of the cable, as `tap0`, and the program
+the other. Four days of the fridge, each in a network of its own. `...` stands for the
+first lines again, up to the one that follows:
+
+<!-- output: examples/fridge_first.out -->
 ```text
-  4 s: sent
- 14 s: sent
- 24 s: sent
- 40 s: this machine has no link: no cable is plugged in, or its other end is off
- 50 s: this machine has no link: no cable is plugged in, or its other end is off
- 60 s: sent
- 70 s: sent
- 80 s: nobody answers there
- 90 s: nobody answers there
+$ unshare -rn
+# ip link set lo up
+# ip tuntap add dev tap0 mode tap
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 --address=/lab.example/10.0.0.1 2> server.log &
+# sleep 1
+# echo 4 > degrees
+# python3 -m http.server 80 2> web.log &
+# ./fridge_first &
+display: 4 degrees
+# dig +short @10.0.0.1 fridge-3
+10.0.0.65
+# echo 3 > degrees
+display: 3 degrees
+# rm degrees
+display: 404 File not found
+# kill %2
+display: nobody answers there
+# kill %3
+the fridge is off
+# grep -o DHCPRELEASE.* server.log
+DHCPRELEASE(tap0) 10.0.0.65 02:00:00:00:00:03
+$ unshare -rn
+...
+# ./fridge_first &
+display: 4 degrees
+# ip link set tap0 carrier off
+display: this machine has no link: no cable is plugged in, or its other end is off
+# ip link set tap0 carrier on
+display: 4 degrees
+$ unshare -rn
+...
+# ip link set tap0 up
+# ./fridge_first &
+display: this machine has no address: nobody on its network gave it one
+$ unshare -rn
+...
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.50 -G 02:00:00:00:00:09,10.0.0.50 2> server.log &
+# sleep 1
+# ./fridge_first &
+display: this machine has no address: nobody on its network gave it one
 ```
 
-Two seconds without the cable, at 12 s, are not worth a word: connections stay open for as
-long as `.cable_patience`, 10 seconds. After a longer time the machine may be in another
-network, so it lets go of its address and asks for a new one. Nobody wrote any of that in
-`report`.
+- **A good day:** the machine gets an address, finds `lab.example` and has the page, all
+  within seven seconds, and the network knows it as `fridge-3`. Then somebody changes the
+  number, loses the file and switches the web server off. The fridge goes on cooling as
+  before, and gives its address back at the end.
+- **The cable is out.** `carrier off` does that to a TAP device. The display says so
+  within ten seconds, `.cable_patience`, for connections survive a pull that is shorter. A
+  name that is asked for in that time may still fail with "no name server answered", and
+  the next look finds it. After a longer pull the machine may be in another network, so it
+  asks for an address anew.
+- **No DHCP server, or none of its addresses is left:** nothing happens for 15 seconds,
+  the `within` of the first look. The display cannot tell the two apart, as such a server
+  says nothing. The machine asks on, and `dnsmasq` tells you in `server.log`: "no address
+  available".
 
-On a real device only the board is another one, and `main` ends with the same two lines:
+Nobody wrote any of that in `keep_cold`.
+
+`unshare -rn` gives one shell a network of its own, where you may do all this without
+being root and where nothing reaches your real network. Your system has to allow that, and
+to have `/dev/net/tun`, `io_uring`, `ip`, `dnsmasq`, `dig` and `python3`. In this
+repository `tools/check.py build -p linux-gcc fridge_first` builds the program, in
+`build/linux-gcc/vtr/net-config`; go there first. `-C /dev/null` and `-hR` keep `dnsmasq`
+from your system's settings, and with the `5` of `-hR5` it leaves out a check of its own
+that takes three seconds. It runs until you type `kill %1`, also after you have left the
+shell. Do not type `ip link set tap0 down` where `carrier off` stands: the program may
+then lose its TAP device for good.
+
+On a real device only the board is another one, and `main` has the same two lines:
 `net::machine net(board, {.hostname = "fridge-3"})` and `net::run(net, ...)`. The board is
 an object of yours that says where the time, the random numbers, the interrupts and the
 network card come from. [`examples/fridge`](../../../examples/fridge/README.md) has one
 for a PC with an Intel card, in 50 lines to copy, and an image that boots on it.
 
-- **The first report waits for an address**, which takes four to seven seconds after the
+- **The first request waits for an address**, which takes four to seven seconds after the
   start: the server's answer, and then a question to the neighbors whether somebody has
   that address. `.within` counts from the call, so give a call that may be the first one
   15 seconds.
 - **`net::run` starts the network, runs your program and ends the network:** open
-  connections get a second for their last bytes, and the server gets its address back. It
-  waits for what you start with `on.loop().spawn`, and not for a coroutine that you let go
-  with `vtr::start_detached`: that one is told `not_running` afterwards, and the network
-  must still be there for it to ask.
-- **Where is it allocating?** The memory comes in pages, as they are needed. On the PC of
-  that example the network rests in 812 KiB, of which the card's receive buffers are 512.
-  A report takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and
+  connections get a second for their last bytes, and the server gets its address back.
+  Start what runs beside your program with `on.loop().spawn`: `net::run` waits for that.
+  It does not wait for a coroutine that you let go with `vtr::start_detached`. That one is
+  told `not_running` afterwards, so the network must outlive it, as a `static` one does.
+- **It takes its memory in pages,** as they are needed. On the PC with the Intel card the
+  network rests in 812 KiB, of which the card's receive buffers are 512.
+  A request takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and
   96 of them stay in the pools for the next one.
 
-Link `vtr::net-config` and `vtr::web-client`, and `vtr::net-config-testing` for the test.
+Link `vtr::net-config` and `vtr::web-client`, and for the TAP device `vtr::uring` and
+`vtr::random-linux`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -607,6 +677,70 @@ frames sent:    15 in the first minute
   until something happens.
 
 ## Testing your program
+
+The fridge's bad day as a test. The office, its cable and the laboratory exist only in the
+program, whose minute and a half takes no time:
+
+<!-- example: examples/fridge_day.cpp -->
+```cpp
+// The fridge of fridge.hpp, and a bad day of its network: a test that needs no network and no time.
+#include "fridge.hpp"
+#include "lab.hpp"
+
+#include <print>
+#include <vtr/net/run.hpp>
+#include <vtr/net_config/machine.hpp>
+#include <vtr/net_config/testing/office_board.hpp>
+
+// What happens to it.
+task<void> bad_day(auto& net, laboratory& lab, io::cancel_source& off) {
+  exec::executor& loop = net.loop();
+  (void)co_await loop.sleep_for(12_s);
+  std::println("12 s: somebody trips over the cable, and puts it back");
+  net.card().unplug();
+  (void)co_await loop.sleep_for(2_s);
+  net.card().plug_in();
+  (void)co_await loop.sleep_for(16_s);
+  std::println("30 s: the cleaner needs the socket");
+  net.card().unplug();
+  (void)co_await loop.sleep_for(25_s);
+  std::println("55 s: the cable is back");
+  net.card().plug_in();
+  (void)co_await loop.sleep_for(25_s);
+  std::println("80 s: the laboratory closes");
+  lab.close();
+  (void)co_await loop.sleep_for(15_s);
+  off.request_cancel();
+}
+
+int main() {
+  net::testing::office office; // a network that exists only here: its hours take no time
+  laboratory lab(office);
+  net::testing::office_board board(office);
+
+  net::machine net(board, {.hostname = "fridge-3"});
+  io::cancel_source off;
+  net::run(net, [&](auto& on) -> task<void> {
+    on.loop().spawn(bad_day(on, lab, off));
+    return keep_cold(on, off.token());
+  });
+}
+```
+
+<!-- output: examples/fridge_day.out -->
+```text
+display: 4 degrees
+12 s: somebody trips over the cable, and puts it back
+30 s: the cleaner needs the socket
+display: this machine has no link: no cable is plugged in, or its other end is off
+55 s: the cable is back
+display: 4 degrees
+80 s: the laboratory closes
+display: nobody answers there
+```
+
+Two seconds without the cable are not worth a word on the display. Link
+`vtr::net-config-testing` for this.
 
 `net::testing::office` is the network of this page: a machine with its card, a DHCP
 server, a DHCPv6 server and an IPv6 router. A `net::testing::office_board` puts your

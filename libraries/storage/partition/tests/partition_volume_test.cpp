@@ -311,6 +311,9 @@ TEST_CASE("partition: nothing but a volume is whole, and a read that fails says 
                               contents::unfinished_format})
     CHECK(is_whole(d, what) == false);
   CHECK_EQ(d.reads.size(), 0u);
+  sparse_disk zeros{.blocks = 40000}; // came in place of a volume's
+  for (const contents what : {contents::fat, contents::exfat, contents::ntfs})
+    CHECK(is_whole(zeros, what) == false);
   CHECK(is_whole(d, contents::fat, 511) == std::unexpected(pt::error::too_short));
   for (const std::uint64_t bad : {0u, 8u, 72u}) {
     d.bad = bad;
@@ -320,6 +323,20 @@ TEST_CASE("partition: nothing but a volume is whole, and a read that fails says 
   put_exfat_region(exfat, 0, 512, 40000);
   exfat.bad = 5;
   CHECK(is_whole(exfat, contents::exfat) == std::unexpected(pt::error::io));
+}
+
+TEST_CASE("partition: a FAT volume of sectors that no volume has is not looked for") {
+  // The first two put the end of block 0 or 1 between the two bytes that would be compared.
+  for (const fat_fields& fields : {fat_fields{.sector = 1, .reserved = 511},
+                                   {.sector = 3, .reserved = 341},
+                                   {.sector = 256},
+                                   {.sector = 1536},
+                                   {.sector = 8192, .reserved = 1, .total_32 = 2000}}) {
+    sparse_disk d{.blocks = 40000};
+    put_fat(d, fields);
+    CHECK(is_whole(d, contents::fat, 512) == false); // no byte behind the block that is read
+    CHECK_EQ(d.reads.size(), 1u);
+  }
 }
 
 TEST_CASE("partition: another system's mark is found where that system writes it") {

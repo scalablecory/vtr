@@ -61,6 +61,13 @@ struct program {
   table_type& table;
   std::map<std::string, int> there; // the services that it was told of
 
+  [[nodiscard]] std::size_t known() const {
+    std::size_t count = 0;
+    for (const auto& [name, is_there] : there)
+      count += is_there != 0 ? 1 : 0;
+    return count;
+  }
+
   void look(time::instant now) {
     while (const auto news = table.take_news(now)) {
       require(clean(news->name) && clean(news->host));
@@ -138,7 +145,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         std::memcpy(message.get(), in.data() + 4, length);
       table.heard({message.get(), length},
                   io::ipv6_address::mapped(io::ipv4_address{0x0a000000u + (flags & 7u)}), now);
-      require(table.known() <= most && blocks >= table.known());
+      // One that the program knows and that lost its place stays until its end is told.
+      require(table.known() <= most + someone.known() && blocks >= table.known());
       // Each service at the most with a sender, a host and its addresses, and a text.
       require(blocks <= table.known() * (3 + table_type::most_addresses + (all ? 1 : 0)));
       table.each(now, [&](const mdns::service_news& s) {

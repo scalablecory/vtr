@@ -503,3 +503,46 @@ TEST_CASE("a table whose first copy cannot be read is a failure of the device, a
   damaged[512 + 60] ^= std::byte{1};
   CHECK(asked(damaged, parts[0].first).is(drive_error::first_copy_damaged));
 }
+
+TEST_CASE("a blank card in place of the volume that is looked at is erased as itself, or not") {
+  disk_bytes disk(64 * mib * 512);
+  whole_volume(disk, "MSDOS5.0");
+  card volume(disk);
+  unsigned tried = 0;
+  for (unsigned at = 1;; ++at) {
+    card blank(64 * mib);
+    counting_slot in;
+    in.put(volume);
+    in.swap_at = at;
+    in.next = &blank;
+    kit::drive<counting_slot> on(in, {.ours = ours});
+    const auto got = run(in, on.erase_and_format());
+    if (!in.swapped || in.writes_at_swap != 0)
+      break;
+    ++tried;
+    CHECK(volume.bytes() == disk);
+    if (got.ok())
+      CHECK_EQ(loaded(blank, ours), "");
+    else
+      CHECK(blank.bytes() == disk_bytes(64 * mib * 512));
+  }
+  CHECK(tried > 5);
+}
+
+// Breaks the contract of a block device, which names one block or more.
+struct no_transfers : slot {
+  [[nodiscard]] io::block_geometry geometry() const noexcept {
+    io::block_geometry shape = slot::geometry();
+    shape.max_transfer_blocks = 0;
+    return shape;
+  }
+};
+
+TEST_CASE("a card that names no size for its transfers is not called blank") {
+  card one(4096);
+  no_transfers in;
+  in.put(one);
+  kit::drive<no_transfers> on(in, {.ours = ours});
+  CHECK(!run(in, on.erase_and_format()).ok());
+  CHECK_EQ(in.changes(), 0u);
+}

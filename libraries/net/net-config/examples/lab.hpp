@@ -1,5 +1,5 @@
-// The laboratory that a fridge reports to: a machine of the office (net::testing::office) with a
-// web server that thanks for everything, until it is told to close.
+// The laboratory that a fridge asks how cold to be: a machine of the office (net::testing::office)
+// with a web server whose every page says 4, until it is told to close.
 #pragma once
 
 #include <algorithm>
@@ -22,7 +22,7 @@ public:
 private:
   static vtr::task<void> thank(vtr::net::stack& machine, vtr::io::cancel_token stop) {
     constexpr std::string_view answer =
-        "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n4\n";
     auto door = machine.tcp6_listen(80);
     while (auto guest = co_await door.accept(stop)) {
       std::array<std::byte, 1024> room;

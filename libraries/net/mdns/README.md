@@ -30,7 +30,8 @@ API:
   `stats`, and for a driver of several tables `take_change`, `view`, `look_again`,
   `each_note`; `browse_config`, `service_types`, `service_news`, `service_change`,
   `service_view`, `browse_stats`, `no_limit`.
-- `vtr/mdns/hash_tree.hpp`: `hash_tree`, `hash_node`: objects found by the hash of a name.
+- `vtr/mdns/hash_tree.hpp`: `hash_tree`, `hash_node`: objects found by the hash of a name;
+  `name_hash` and `same_name`, by which upper and lower case are one.
 - `vtr/mdns/text_entries.hpp`: `entry_of`, `each_entry`, `each_string`, `text_entry`: what
   a service says about itself, by name.
 - `vtr/mdns/shown_text.hpp`: `shown_text`, `shown_name`, `steers_display`: a stranger's
@@ -68,7 +69,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
 - `include/vtr/mdns/detail/browse_records.hpp`: how long a record is believed, and the
   order of questions.
 - `include/vtr/mdns/hash_tree.hpp`: `hash_tree`, a search tree over keyed hashes, whose
-  links are in the objects.
+  links are in the objects, and the hash and comparison of names.
 - `include/vtr/mdns/shown_text.hpp`: a stranger's name as text that is safe to show.
 - `include/vtr/mdns/text_entries.hpp`: the entries of a TXT record.
 - `include/vtr/mdns/text_error.hpp`: the codes for a name or service that is not allowed.
@@ -330,7 +331,7 @@ constructor and `set_services` do not throw.
   (`tests/mdns_browse_all_test.cpp`); hosts, several types, whose question comes first
   (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
   (`tests/mdns_text_test.cpp`); who gets a place or memory that is free again, and what
-  many addresses cost (`tests/mdns_browse_places_test.cpp`) (86 cases).
+  many addresses cost (`tests/mdns_browse_places_test.cpp`) (91 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

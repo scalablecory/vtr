@@ -154,9 +154,11 @@ struct browse_config {
   // Keys the generator of the random delays (5.2) and the hashes of names. From the platform
   // entropy source; no default.
   random::key seed;
-  service_types type{};          // "_ipp._tcp", or a few; copied
-  std::uint32_t most = no_limit; // services known at once, but for those that keep() holds
-  bool ipv6 = false;             // also asks for IPv6 addresses, and takes a service with one alone
+  service_types type{}; // "_ipp._tcp", or a few; copied
+  // Services known at once, but for those that keep() holds, and those whose end is yet to be told:
+  // as many as the program knows at the most.
+  std::uint32_t most = no_limit;
+  bool ipv6 = false; // also asks for IPv6 addresses, and takes a service with one alone
   // Also asks for what a service says of itself, and tells of it once that is known, or was
   // asked for twice: one without a text says that it has none (RFC 6763 6.1).
   bool texts = false;
@@ -173,14 +175,41 @@ struct browse_stats {
   std::uint64_t no_memory = 0;  // blocks that `Memory` refused
   std::uint64_t pushed_out = 0; // services that gave their place to a new one
   std::uint64_t malformed = 0;  // messages that ended before what they announced
+
+  // For a driver of several tables.
+  browse_stats& operator+=(const browse_stats& other) noexcept {
+    questions += other.questions;
+    suppressed += other.suppressed;
+    left_out += other.left_out;
+    no_memory += other.no_memory;
+    pushed_out += other.pushed_out;
+    malformed += other.malformed;
+    return *this;
+  }
 };
 
 // The Note of a table whose driver keeps nothing with the services.
 struct no_note {};
 
+// The blocks of a browse_table, and of a driver of several: a function each for all sizes, as an
+// allocator that is compiled into each place is many times the bytes of the call.
+template <alloc::allocator Memory>
+[[nodiscard, gnu::noinline, gnu::cold]] void* take_block(Memory& memory, std::size_t size,
+                                                         std::size_t align) noexcept {
+  return memory.allocate(size, align);
+}
+template <alloc::allocator Memory>
+[[gnu::noinline, gnu::cold]] void give_block(Memory& memory, void* block, std::size_t size,
+                                             std::size_t align) noexcept {
+  memory.deallocate(block, size, align);
+}
+
 // `Memory`: an allocator (alloc::allocator; a stateful one as alloc::allocator_ref) that the
 // blocks come from. `Note`: what a driver of several tables keeps with each service, for
 // take_change(); a type of standard layout, made without arguments. One core, no synchronization.
+//
+// What is [[gnu::cold]] is compiled for its size: all but the way of a message that changes nothing
+// or that announces what finds no place, which strangers can send at any rate.
 template <alloc::allocator Memory = alloc::default_pool, class Note = no_note>
 class browse_table {
 public:
@@ -189,10 +218,10 @@ public:
 
   // Throws: invalid_argument for a type that is no valid_service_type()
   // (text_error::service_type), or for `most` 0.
-  browse_table(const browse_config& config, time::instant now, Memory memory = {});
+  [[gnu::cold]] browse_table(const browse_config& config, time::instant now, Memory memory = {});
   browse_table(const browse_table&) = delete;
   browse_table& operator=(const browse_table&) = delete;
-  ~browse_table();
+  [[gnu::cold]] ~browse_table();
 
   // A message that came on port 5353 of this network, from `from` (an IPv4 source as its
   // mapped address). A response's sender must have port 5353 (6), which the caller checks,
@@ -210,11 +239,12 @@ public:
   // Writes the next message due by `now` for the group, and returns its size; 0 when none
   // is due. Call it until it returns 0. `out` has room for 600 bytes at least; known answers
   // that do not fit go into further messages (7.2). It can bring next_news() nearer.
-  [[nodiscard]] std::size_t write_question(std::span<std::byte> out, time::instant now) noexcept;
+  [[nodiscard, gnu::cold]] std::size_t write_question(std::span<std::byte> out,
+                                                      time::instant now) noexcept;
 
   // The next change that the program has not been told of. Nothing is queued: a service that
   // came and went since the last call is not told of, one that moved twice is told of once.
-  [[nodiscard]] std::optional<service_news> take_news(time::instant now) noexcept;
+  [[nodiscard, gnu::cold]] std::optional<service_news> take_news(time::instant now) noexcept;
 
   // In the place of take_news(), for a driver with several tables, which finds out by itself
   // what is news to its program. Calls `visit(Note&, bool there)` for the next service that is
@@ -222,7 +252,7 @@ public:
   // none. A service whose end was visited is forgotten, with its note. `visit` may call view()
   // and look_again(), and no other function.
   template <class Visit>
-  bool take_change(time::instant now, Visit visit) noexcept;
+  [[gnu::cold]] bool take_change(time::instant now, Visit visit) noexcept;
   // The service that `note` is with; nothing while it is not complete.
   [[nodiscard]] std::optional<service_view> view(const Note& note, time::instant now) noexcept;
   // The service is visited again.
@@ -240,10 +270,11 @@ public:
   // name, of all types, are among them from now on, or no more. What is kept takes no place of
   // browse_config::most and makes room for nobody. One that is kept no more and finds no place
   // ends.
-  void keep(std::span<const std::uint8_t> label, bool kept, time::instant now) noexcept;
+  [[gnu::cold]] void keep(std::span<const std::uint8_t> label, bool kept,
+                          time::instant now) noexcept;
   // Each type of which somebody found no place is asked for as at the start: there may be room
   // now. The table does it by itself when one of its own places becomes free.
-  void ask_who_was_left_out(time::instant now) noexcept;
+  [[gnu::cold]] void ask_who_was_left_out(time::instant now) noexcept;
 
   // The earliest time at which write_question() or take_news() can have something that they
   // do not have at `now`.
@@ -252,14 +283,14 @@ public:
   }
   // The two parts of it, for a driver whose program takes its news in its own time: news that
   // nobody has taken is due at `now`, for as long as it waits.
-  [[nodiscard]] time::instant next_question(time::instant now) const noexcept;
+  [[nodiscard, gnu::cold]] time::instant next_question(time::instant now) const noexcept;
   [[nodiscard]] time::instant next_news(time::instant now) const noexcept {
     return changed_.empty() ? std::max(times_.next(), now) : now;
   }
 
   // The host is in the network anew, or in another one: the type is asked for as at the
   // start (5.2). What is known stays until its time runs out.
-  void ask_anew(time::instant now) noexcept {
+  [[gnu::cold]] void ask_anew(time::instant now) noexcept {
     const time::instant ask = now + between_ms(20, 120);
     for (type_state& t : types_) {
       t.ask_at = ask;
@@ -269,7 +300,7 @@ public:
   // The host may have been away, or be in another network (10.4): what is known is believed
   // for `rest` at most, unless it is heard again. Whoever still has it is not told that it is
   // known, and so answers the question of an ask_anew().
-  void doubt(time::instant now, time::duration rest) noexcept;
+  [[gnu::cold]] void doubt(time::instant now, time::duration rest) noexcept;
 
   // Calls `visit(const service_news&)` for each service that is complete at `now`, whether the
   // program was told of it or not.
@@ -380,7 +411,7 @@ private:
   time::duration between_ms(std::int64_t lo, std::int64_t hi) noexcept {
     return time::microseconds(rng_.between(lo * 1000, hi * 1000));
   }
-  void plan(record_life& life, time::instant now) noexcept {
+  [[gnu::noinline]] void plan(record_life& life, time::instant now) noexcept {
     life.plan_question(now, [&](std::int64_t most) { return between_ms(0, most); });
   }
   template <class T>
@@ -388,22 +419,33 @@ private:
   template <class T>
   void give_back(T* gone) noexcept {
     gone->~T();
-    memory_.deallocate(gone, sizeof(T), alignof(T));
+    give_block(memory_, gone, sizeof(T), alignof(T));
   }
 
   // detail/browse_heard.hpp: what others say.
   template <class Kept>
   void heard_response(dns::reader r, const dns::header& h, std::span<const std::byte> message,
                       const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
-  void heard_query(dns::reader r, const dns::header& h, std::span<const std::byte> message,
-                   time::instant now) noexcept;
+  // `ours`: bit n is set when it asks for type n.
+  [[gnu::cold]] void heard_query(dns::reader r, const dns::header& h, unsigned ours,
+                                 std::span<const std::byte> message, time::instant now) noexcept;
   template <class Kept>
   void on_pointer(std::span<const std::byte> message, const dns::reader::record& rr,
                   const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
   void on_service(std::span<const std::byte> message, const dns::reader::record& rr,
                   const io::ipv6_address& from, time::instant now) noexcept;
+  // Whether another host, port or text takes the place of what the record `old` said: only with the
+  // cache-flush bit, and only of what is older than a second (10.2), or was said by the same
+  // neighbor, which has one place. `nothing`: that said nothing that is still to be believed.
+  [[nodiscard]] static bool may_replace(const service& s, const record_life& old, bool nothing,
+                                        const dns::reader::record& rr, const io::ipv6_address& from,
+                                        time::instant now) noexcept;
+  // A record of the service was heard, `life` of it, which is `srv` or `said`; `changed`: it says
+  // something else than before.
+  void heard_again(service& s, record_life& life, std::uint32_t ttl, bool changed,
+                   time::instant now) noexcept;
   // The service says this of itself now. False without memory for it: then the old text stays.
-  bool keep_text(service& of, std::span<const std::byte> text) noexcept;
+  [[gnu::cold]] bool keep_text(service& of, std::span<const std::byte> text) noexcept;
   void on_text(const dns::reader::record& rr, const io::ipv6_address& from,
                time::instant now) noexcept;
   void on_address(const dns::reader::record& rr, time::instant now) noexcept;
@@ -413,17 +455,28 @@ private:
   // detail/browse_asks.hpp: what is asked, and when.
   // The service or host has changed, or its time has come: everything that follows from that.
   // A service that is over, and that nobody knows, is dropped: false then.
-  bool arrange(service& s, time::instant now) noexcept;
-  void arrange(host& h, time::instant now) noexcept;
+  [[gnu::cold]] bool arrange(service& s, time::instant now) noexcept;
+  [[gnu::cold]] void arrange(host& h, time::instant now) noexcept;
   // Puts it in the two heaps: `next`, when it is to be arranged again; `soon`, when a record of it
   // that is asked for in time was due for that, or max().
   void put(subject& what, time::instant next, time::instant soon, time::instant now) noexcept;
+  // Its place in one of them.
+  [[gnu::noinline]] static void stand(time::timer_heap& heap, time::timer_node& node,
+                                      time::instant when) noexcept {
+    if (node.armed() && node.when == when)
+      return;
+    if (node.armed())
+      heap.erase(node);
+    node.when = when;
+    if (when != time::instant::max())
+      heap.insert(node);
+  }
   void plan_host(host& h, std::size_t kind, time::instant now) noexcept;
   // Arranges all whose time has come.
   void catch_up(time::instant now) noexcept;
   // The type's question was asked, by this host or by another: whatever was due `by` then is not
   // asked for again before its next time.
-  void type_asked(std::size_t type, time::instant now, time::instant by) noexcept;
+  [[gnu::cold]] void type_asked(std::size_t type, time::instant now, time::instant by) noexcept;
   // Whether its text is still to be asked for: it never came, or its time ran out.
   [[nodiscard]] bool lacks_text(const service& s, time::instant now) const noexcept {
     return texts_ && !s.said.alive(now) && (s.said.ttl != 0 || s.text_by == time::instant::max());
@@ -432,16 +485,17 @@ private:
   void look_whole(service& s, bool changed, time::instant now) noexcept;
   // The host's addresses changed.
   void tell_services(host& h, time::instant now) noexcept;
-  // Writes what is due about it by `ask(name, type)`.
-  template <class Ask>
-  void ask_about(service& s, Ask ask, bool missing, time::instant now) noexcept;
-  template <class Ask>
-  void ask_about(host& h, Ask ask, bool missing, time::instant now) noexcept;
+  // Asks what is due about it.
+  [[gnu::cold]] void ask_about(service& s, detail::questions& out, bool missing,
+                               time::instant now) noexcept;
+  [[gnu::cold]] void ask_about(host& h, detail::questions& out, bool missing,
+                               time::instant now) noexcept;
   // Whether a PTR record of `s` goes with the question as a known answer (7.1).
   [[nodiscard]] static bool known_answer(const service& s, time::instant now) noexcept;
   // Writes the known answers from known_next_ on, as many as `room` bytes of message hold.
   // Returns how many.
-  std::uint16_t write_known(dns::writer& w, std::size_t room, time::instant now) noexcept;
+  [[gnu::cold]] std::uint16_t write_known(dns::writer& w, std::size_t room,
+                                          time::instant now) noexcept;
   // From when on a question about a missing part may go out.
   [[nodiscard]] time::instant missing_allowed() const noexcept {
     return missing_paid_ - (time::seconds(1) - question_gap);
@@ -449,30 +503,37 @@ private:
 
   // detail/browse_impl.hpp: the tables.
   // The service, or null.
-  service* find(const dns::name& name) noexcept;
-  host* find_host(const dns::name& name) noexcept;
+  service* find(std::span<const std::uint8_t> label, std::size_t type) noexcept;
+  // The one that `name` is an instance of a type for.
+  [[gnu::noinline]] service* find(const dns::name& name) noexcept {
+    return find({name.bytes + 1, name.bytes[0]}, type_of_instance(name));
+  }
+  host* find_host(std::span<const std::uint8_t> name, std::uint64_t hash) noexcept;
+  [[gnu::noinline]] host* find_host(const dns::name& name) noexcept {
+    return find_host(detail::bytes_of(name), name_hash(names_key_, detail::bytes_of(name)));
+  }
   [[nodiscard]] dns::name name_of(const type_state& t) const noexcept;
   // The instance name of `s`, for a question.
   [[nodiscard]] dns::name name_of(const service& s) const noexcept;
   // Which type `name` is, or is an instance of (one label more); max_types: none.
   [[nodiscard]] std::size_t type_of(std::span<const std::uint8_t> name) const noexcept;
   [[nodiscard]] std::size_t type_of_instance(const dns::name& name) const noexcept;
-  service* new_service(const dns::name& name, std::size_t type, const io::ipv6_address& from,
-                       bool kept, time::instant now) noexcept;
+  service* new_service(std::span<const std::uint8_t> label, std::size_t type,
+                       const io::ipv6_address& from, bool kept, time::instant now) noexcept;
   // Without memory for it its type is asked for again: after a second, then ever more rarely.
-  service* no_memory_for(std::size_t type, time::instant now) noexcept;
+  [[gnu::cold]] service* no_memory_for(std::size_t type, time::instant now) noexcept;
   // Finds a place for one of `from` when all are taken. False when there is none.
   bool make_room(const detail::sender& from, time::instant now) noexcept;
   // It ends, as if its time were over.
-  void push_out(service& s, time::instant now) noexcept;
+  [[gnu::cold]] void push_out(service& s, time::instant now) noexcept;
   // Moves the service to this host. False without memory for it.
-  bool move_to(service& s, const dns::name& name) noexcept;
-  void leave_host(service& s) noexcept;
+  [[gnu::cold]] bool move_to(service& s, const dns::name& name) noexcept;
+  [[gnu::cold]] void leave_host(service& s) noexcept;
   // The sender with this address, with one more that points to it; null without memory.
   detail::sender* enter_sender(const io::ipv6_address& from) noexcept;
   void leave_sender(detail::sender* who) noexcept;
   // It is `from` that has the service, and not who had its name before.
-  void offered_by(service& s, const io::ipv6_address& from) noexcept;
+  [[gnu::cold]] void offered_by(service& s, const io::ipv6_address& from) noexcept;
   // It does not count among its sender's any more.
   static void end(service& s) noexcept {
     if (!s.ended && !s.kept)
@@ -491,12 +552,13 @@ private:
       changed_.push_back(s);
   }
   static host_addresses first_addresses(const host* h, time::instant now) noexcept;
-  static service_news news_of(const service& s, service_change what, time::instant now) noexcept;
+  [[gnu::cold]] static service_news news_of(const service& s, service_change what,
+                                            time::instant now) noexcept;
 
   service *first_ = nullptr, *last_ = nullptr;
   std::uint32_t count_ = 0;  // of services
   std::uint32_t places_ = 0; // that are taken: of services that are not kept
-  std::uint32_t most_;       // of places. More are taken only by what ends as it is kept no more
+  std::uint32_t most_; // of places. More are taken only by what has ended and waits to be told
   bool ipv6_, texts_;
   std::uint64_t messages_ = 0;    // responses that came
   std::uint8_t known_types_ = 0;  // bit n: of type n are the known answers that are still to go

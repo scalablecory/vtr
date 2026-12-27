@@ -66,7 +66,7 @@ public:
   bool operator==(const service_text& other) const noexcept { return data() == other.data(); }
 
   // Keeps `data`, what a TXT record holds. nullopt without memory for that.
-  [[nodiscard]] static std::optional<service_text> keep(std::string_view data) noexcept;
+  [[nodiscard, gnu::cold]] static std::optional<service_text> keep(std::string_view data) noexcept;
   // What the record held.
   [[nodiscard]] std::string_view data() const noexcept {
     return kept_ == nullptr ? std::string_view() : std::string_view(bytes(), kept_->size);
@@ -120,7 +120,7 @@ struct service {
   // that checks who answers will not believe an https one, as nobody certifies such an address.
   // Throws: `invalid_argument` (`message_too_long`) for a path over service_url::max_path bytes,
   // and (`invalid_argument`) for one that does not begin with '/'.
-  [[nodiscard]] service_url url(std::string_view path = "/") const;
+  [[nodiscard, gnu::cold]] service_url url(std::string_view path = "/") const;
 
   // The name as the service sent it: what tells two services of one type apart. Never show it.
   [[nodiscard]] std::string_view label() const noexcept { return {label_bytes.data(), label_size}; }

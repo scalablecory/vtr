@@ -3043,6 +3043,34 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N150.** From the self-review of what a search of the network costs an image
+  (2026-12-27).
+  - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with
+    parts named by regular expressions. The merge base has no new image, so today's `diff`
+    cannot say what one costs over another; four scratch scripts did.
+  - [ ] `footprint.py repeats IMAGE`: symbols grouped by their name without template
+    arguments, with count, sum and largest.
+  - [ ] `rewrap.py` leaves "Usage guide unchanged:" at the start of its line, where the
+    release check looks for it.
+- [ ] **N149.** From the self-review of a device that joins a real network (2026-12-27).
+  - [ ] A namespace trial as a tool, from the parts of `tools/netns/example_net.py`: a
+    program, the server's options, and a list such as `3:off 14:on` for the cable; it
+    prints both logs as one, by time. With a sweep over the length of an outage: a fault
+    that showed only from 11 to 16 s was found by chance.
+  - [ ] `usage.py refresh` keeps each `...` of an output where the lines around it still
+    match, and prints what it could not place.
+  - [ ] `check.py warm` gives the jobs of a finished preset to the others: linux-asan
+    built alone on one job for eight minutes.
+  - [ ] `commit_checks.py --commit` refuses a message file that is older than the last
+    commit.
+- [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
+  - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
+    differs by less than 1 % though the programs do different things: one of them links
+    the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`,
+    and it is about 29 KB still for an `any_drive` (105,272 and 105,288 bytes).
+  - [ ] `check.py precheck` says that it runs no clang-tidy, or runs it for changed
+    headers.
+  - [ ] `frames.py budget` refuses a key that ends in `-async` already.
 - [ ] **N147.** A build folder that exists follows its preset. When a preset gains or changes
   a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
   build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed

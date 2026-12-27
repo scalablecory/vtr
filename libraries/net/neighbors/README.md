@@ -198,3 +198,8 @@ the same name, which makes them one for the others.
 ## Benchmarks
 `neighbors_bench`: `now()` of a name on two links, which a page may ask for with each
 visitor. What it sends is a few messages a minute. No numbers from a quiet machine yet.
+
+What the list of `service_browser` takes in instructions, which need no quiet machine
+(2026-12-27, clang 20, linux-clang, `tools/perf/insn.py` on `neighbors_bench`): a printer
+among 32 that says again what it is, 10,693; one that comes, is told and says goodbye,
+30,093.

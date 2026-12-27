@@ -4,7 +4,8 @@
 - Date: 2026-12-27
 - Phase: 12m (the item of `hyperv`)
 - Governs: `hal/hyperv/`, `hal/hyperv-board/`, `examples/clipboard/`,
-  `libraries/net/net-config/`, `libraries/net/network/`
+  `libraries/net/net-config/`, `libraries/net/net-config-testing/`,
+  `libraries/net/network/`
 
 ## Context
 
@@ -146,6 +147,11 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
     ("not asked"), was not taken: a program that spawned the wait would still never
     return, since `net::run` waits for it and the board ends only after that. The price:
     an executor in the board, 176 bytes with what goes with it, and its turn.
+11. **Who visits the machine in a test is a neighbor of the office**:
+    `office.add_neighbor("anna").ask("clip.local", 80, words)` finds the server by its
+    name, says the words and gives all that it says until it hangs up, or nothing after
+    two seconds. It knows no protocol above TCP: what a browser would send stands in the
+    test.
 
 ### The three questions
 
@@ -174,6 +180,10 @@ Sizes in bytes are in the README of `hyperv-board` ("Limits and frames").
   destructor, when its network is gone.
 - **The first adapter's address kept for all**: Hyper-V lets it pass only with "Enable MAC
   address spoofing", which is off.
+- **A visitor of its own beside `neighbor`** (item 11), as the clipboard's examples had.
+  It would be a second machine with a name, whose number and whose going home the test
+  sees to; the office does both for a neighbor. One that speaks HTTP would tie the office
+  to a protocol, and `web::testing::caller` asks a server without an office.
 
 ## Left out
 
@@ -183,6 +193,13 @@ Sizes in bytes are in the README of `hyperv-board` ("Limits and frames").
 - https and a password. The page is http, for whoever is on the network, and the guide
   says it first.
 - hello-web's own adapter and boot stay as they are (the Linux lead's).
+- `hv::run_machine("clip", program)`, for the lines that the clipboard's image has around
+  its program. Three images on Hyper-V were written down with it and without: the
+  clipboard, one without a network, and one that writes to its disk after the network's
+  goodbye. The call fits the first alone, saves it five lines, and hides that a wish to
+  restart or a failure has to be answered. What all images share, on every board, is the
+  `catch` that prints and the restart: a matter of the platform's start, which calls the
+  program.
 
 ## Consequences
 

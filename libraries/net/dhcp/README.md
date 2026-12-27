@@ -197,9 +197,9 @@ waits for an answer, each frame refused, a stranger's replies, a year),
 change once, a renewal sent again being none, and that the end of a lease ends its
 connections) and `tests/dhcp_readdress_test.cpp` (4 cases: another hardware address).
 `dhcp_frames` checks the frames' sizes in that binary. `dhcp_message_fuzz` fuzzes the
-parser and a build and parse round trip. The examples run on the simulated network, each
-against its expected output. The TAP integration test in `examples/web-app` takes a lease
-from dnsmasq. The mutation spec is `tests/mutations.json`.
+parser and a build and parse round trip. The examples run each against its expected output:
+`dhcp_first` and `dhcp_watch` with dnsmasq on a TAP device, the others on the simulated
+network. The TAP integration test in `examples/web-app` takes a lease from dnsmasq too. The mutation spec is `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `is_whole_volume()`, asked for a FAT volume on a disk whose first block names a
+  size of sectors that no volume has, as after an exchange of the card, divided by zero or
+  read a byte behind the block. It is false now.
+- New: `look.hpp`, one reader for `is_whole_volume()`, `find_foreign_mark()` and
+  `find_data()`, which are smaller for it and answer as before. `look()` takes any
+  `search`: `search_for_volume`, `search_for_mark`, `search_for_data` or a program's own.
+  Usage guide unchanged: a program goes on with the three calls.
 - Changed: `partition_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`
   (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - New (decision 0267), for a program that is about to write over a disk:

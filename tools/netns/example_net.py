@@ -7,7 +7,8 @@ would type, so that what the driver prints is what the reader sees. In a line, `
 example. A machine without what is needed ends the driver as a skipped test: the example's
 test needs `SKIP_RETURN_CODE 77`.
 
-Users: libraries/net/{ethernet,ip,linklocal,mdns,tcp,udp}/examples."""
+Users: libraries/net/{dhcp,dhcp6,ethernet,ip,linklocal,mdns,net-config,tcp,
+udp}/examples."""
 import atexit
 import fcntl
 import os
@@ -21,12 +22,14 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 
 SKIPPED = 77
 TUNSETIFF, SIOCGIFFLAGS = 0x400454ca, 0x8913
 KINDS = {'tun': 0x1001, 'tap': 0x1002}  # with IFF_NO_PI
 IFF_RUNNING = 0x40
 _devices = []  # add_device's names
+_jobs = {}  # what start() gave and end() has not ended: its number in the reader's shell
 _sudo = False  # enter's
 
 
@@ -102,6 +105,7 @@ def start(line, ready=True):
     print(prompt(line), '&', flush=True)
     program = subprocess.Popen(command_of('exec ' + line), stdout=subprocess.PIPE)
     atexit.register(_stop, program)
+    _jobs[program] = max(_jobs.values(), default=0) + 1
     if ready:
         said = program.stdout.readline().decode()
         if not said:
@@ -110,6 +114,61 @@ def start(line, ready=True):
             wait_until(lambda name=name: _flags(name) & IFF_RUNNING, name + ' does not run')
         print(said, end='', flush=True)
     return program
+
+
+def start_dnsmasq(options, port=67):
+    """Starts a DHCP and name server that knows nothing of this machine's own settings, with its
+    messages in server.log, and returns it when it listens at the UDP `port`. It goes with -d,
+    which also keeps it from changing its groups: a namespace refuses that. With -5 it does not
+    ping an address for three seconds before it offers it."""
+    os.chdir(run_dir.make('example'))
+    program = start('dnsmasq -d -C /dev/null -hR5 --leasefile-ro %s 2> server.log' % options,
+                    ready=False)
+    wait_until(lambda: _listens(port) or program.poll() is not None, 'dnsmasq does not listen')
+    if program.poll() is not None:
+        with open('server.log') as log:
+            sys.exit('dnsmasq ended at once: ' + log.read())
+    # Who pastes the lines all at once waits by the clock, or loses the program's first question.
+    print(prompt('sleep 1'), flush=True)
+    return program
+
+
+def hear(program):
+    """Shows the next line that a program of start() says, and returns it."""
+    said = program.stdout.readline().decode()
+    if not said:
+        sys.exit('ended without a word: ' + ' '.join(program.args))
+    print(said, end='', flush=True)
+    return said
+
+
+def end(program, status=0):
+    """Shows how the reader ends what start() gave, does it, and shows what the program still says.
+    A program that does not end with `status` ends the driver; one that does nothing about the
+    signal has -15."""
+    print(prompt('kill %%%d' % _jobs.pop(program)), flush=True)
+    program.terminate()
+    print(program.stdout.read().decode(), end='', flush=True)
+    if program.wait(15) != status:
+        sys.exit('kill does not end it well: ' + ' '.join(program.args))
+
+
+def side_by_side(*parts):
+    """Runs functions of a driver, each of which calls enter(), at the same time, and prints what
+    they show one after the other: what each waits for is waited for once. The first that fails
+    or skips decides how the driver ends."""
+    mine = os.environ.get('VTR_EXAMPLE_PART')
+    if mine is not None:
+        parts[int(mine)]()
+        return
+    running = [subprocess.Popen([sys.executable] + sys.argv, stdout=subprocess.PIPE,
+                                env=dict(os.environ, VTR_EXAMPLE_PART=str(i)))
+               for i in range(len(parts))]
+    said = [each.communicate()[0].decode('utf-8', 'replace') for each in running]
+    for each, text in zip(running, said):
+        print(text, end='', flush=True)
+        if each.returncode != 0:
+            sys.exit(each.returncode)
 
 
 def wait_until(holds, otherwise, seconds=10):
@@ -125,6 +184,16 @@ def _flags(name):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         packed = fcntl.ioctl(s, SIOCGIFFLAGS, struct.pack('16sH22x', name.encode(), 0))
     return struct.unpack('16sH22x', packed)[1]
+
+
+def _listens(port):
+    """Whether somebody in this network has the UDP port."""
+    wanted = ':%04X ' % port
+    for table in ('/proc/net/udp', '/proc/net/udp6'):
+        with open(table) as sockets:
+            if any(wanted in line.split(None, 2)[1] + ' ' for line in sockets):
+                return True
+    return False
 
 
 def _stop(program):

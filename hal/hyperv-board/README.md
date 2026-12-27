@@ -43,7 +43,7 @@ Footprint gate: `hyperv_footprint`, which this shares.
 - `include/vtr/hyperv_board/testing/board.hpp`: the board on the simulated host.
 - `examples/clipboard.hpp`, `examples/clipboard_page.hpp`: the guide's program and its
   page; `examples/clipboard_image.cpp` runs it in an image, `examples/clipboard_day.cpp`
-  on the simulated board, with the people of `examples/visitor.hpp`.
+  on the simulated board, with two neighbors of the office.
 - `tests/browser/clipboard_test.html`: the page in a browser.
 
 ## Ownership, cancellation, allocation

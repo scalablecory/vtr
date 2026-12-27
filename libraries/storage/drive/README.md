@@ -178,12 +178,16 @@ What a program links, in bytes, over the same program with the device alone (Cla
 | and calls `list()` | +6,080 | +64 |
 | or calls `keep()` | +9,216 | +176 |
 | calls `load()` alone, and so has no code that writes | 106,816 | 7,752 |
+| the first line's, and calls `erase_and_format()` | +42,032 | +1,004 |
+| or calls `erase_whole_disk()` | +27,312 | +732 |
+| or calls `partition_to_erase()` and `erase_partition()` | +48,912 | +1,180 |
 
 Each further type of device has nearly all of this code once more. Of the first line about
 75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
 each line: a program with one coroutine has them too, as its calls go through the same
 code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
-calls them.
+calls them. Each erasing call links its own steps alone: `erase_whole_disk()`, which asks
+nothing of the disk, has none of the code that looks whose it is.
 
 ## Known hazards
 
@@ -282,10 +286,10 @@ tests are the same cases over exFAT.
 - `drive_guests_test` (9 cases): what others left on the card: a file marked read-only,
   names that are none, a damaged partition beside the good one; what an erase takes and
   what it refuses; a format of a whole disk cut at each write, and done again.
-- `drive_erase_test` (15 cases): other systems' disks and partitions behind a blank first
-  block; the look, stopped, or with another card at its end; a format cut at any byte of
-  the first block; a partition shown to a person, and the medium compared before and
-  after.
+- `drive_erase_test` (17 cases): other systems' disks and partitions behind a blank first
+  block; the look, stopped, or with another card in the middle or at its end; a format cut
+  at any byte of the first block; a partition shown to a person, and the medium compared
+  before and after.
 - `drive_theirs_test` (16 cases): the marks of ten other systems behind a whole volume and
   behind a format that was cut off, against each call that erases; tables that this
   program cannot use, also behind a volume's fields; an old volume of which only the

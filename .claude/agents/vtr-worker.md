@@ -41,16 +41,19 @@ the lead's messages are lost with it. This file stays.
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web` and of an image that links the change, and for a web page `check_site.py` (two minutes,
-  both letters); the composition twins and the other users of a library that behaves
-  differently or changed a public header (their footprint tests too), which its own gate
-  does not run (`check.py list --users NAME` prints the commands); then fuzzing, in a job
-  of its own, with a look at how many inputs it tried; then the mutations; then commit
-  everything, `check.py warm NAME`, and the gate last. Each job reports on its own: a
-  chain hides a fault until its end. A fuzz target whose program is
-  built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
-  before it, for a later commit, a build tree configured again or a push to main voids that
-  pass. A tick that names a cause says whether the fault was seen again.
+  and the footprint diff of `hello_web` and of an image that links the change, and for a
+  web page `check_site.py` (two minutes, both letters); the composition twins and the
+  other users of a library that behaves differently or changed a public header (their
+  footprint tests too), which its own gate does not run (`check.py list --users NAME`
+  prints the commands); then fuzzing, in a job of its own, with a look at how many inputs
+  it tried; then the mutations; then commit everything, and **merge `origin/main`,
+  `cmake --preset` for each preset that it changed (until N147), `check.py warm NAME`, the
+  gate,** in this order with nothing between. Ask the lead first whether another merge to
+  main is due within the hour. Each job reports on its own: a chain hides a fault until
+  its end. A fuzz target whose program is built may run beside the mutations. The gate
+  runs `ci.sh deps` itself: no run of your own before it, for a later commit, a build tree
+  configured again or a push to main voids that pass. A tick that names a cause says
+  whether the fault was seen again.
 - **Commit each item as it is written,** in a pause without runs too, with "not run" in its
   message: nine items in the same two files could not be told apart later.
 - **An item that says a tool or a library does something wrong is reproduced first;** when
@@ -100,12 +103,12 @@ the lead's messages are lost with it. This file stays.
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
   outside that the record names. Without either, the few lines go into the guide.
-- **Early checks:** `check.py precheck NAME` and `check.py gate NAME --only standalone`
-  after a component's first code commit and after its last. In the commit that changes a
-  public template: its `_frames` test, and
-  `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit preset. For
-  `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs` test on
-  linux-clang.
+- **Early checks:** `check.py precheck NAME`, which runs no clang-tidy, and
+  `check.py gate NAME --only standalone,lint,release` after a component's first code
+  commit and after its last. In the commit that changes a public template: its `_frames`
+  test, and `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit
+  preset. For `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs`
+  test on linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
   first lines are looked at while it runs.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
@@ -301,7 +304,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   `tools/readme_image.py measure --build --check` with that first diff, so a changed image
   size lands in the same commit. It is due even when the change is a speed-up measured
   with `insn.py`. Measure an image that links the changed code (`nm` it first): a +0 on
-  one that does not proves nothing. For shared state, also inspect an unaffected consumer
+  one that does not proves nothing. Work on a library's size begins with one program for
+  each public call (`tools/footprint/size_table.py`): two calls that do different things
+  and cost the same link each other's steps, which no list of the largest symbols and no
+  diff against main shows. How the hot paths keep their speed meanwhile: the `measure`
+  skill, section 3. For shared state, also inspect an unaffected consumer
   that still constructs the helper. Unchanged size or padding does not prove unchanged
   initialization or code; compare that consumer's instructions and layouts on each
   supported pointer width. Distinct plain source types need distinct constructing
@@ -357,9 +364,12 @@ On the Windows PC (`uname -r` says `microsoft`):
   first tests are green, before mutants, documents and gates, and wait for the answer
   before the mutation run: a mutant shows that a line is tested, never that a case is
   missing. The fixes of findings about lifetimes get a second look by the same reader. A
-  finding that loses a user's data or hides a failure is repaired in the batch, however
-  low the reader ranked it. For a fast path that may answer before the full one, give the
-  reader the list of what may come first, with the test of each.
+  finding is repaired as a class: which other values of this field, and which other fields
+  read the same way, do the same? A function that is taken apart gets the list of its
+  refusals first, each with its new place. A finding that loses a user's data or hides a
+  failure is repaired in the batch, however low the reader ranked it. For a fast path that
+  may answer before the full one, give the reader the list of what may come first, with
+  the test of each.
 - A sentence with "never", "none" or "always" in a README or a header is tried in every
   fallback branch, with the ways it can fail listed first. A hazard named in the README is
   no test of it.
