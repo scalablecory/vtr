@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `is_whole_volume()` divided by zero when it was asked for a FAT volume on a disk
+  whose first block names no size of a sector. It is false now.
 - New: `look.hpp`, one reader for `is_whole_volume()`, `find_foreign_mark()` and
   `find_data()`, which are smaller for it and answer as before. `look()` takes any
   `search`: `search_for_volume`, `search_for_mark`, `search_for_data` or a program's own.

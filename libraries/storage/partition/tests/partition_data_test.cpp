@@ -163,6 +163,9 @@ TEST_CASE("partition: a disk that cannot be read, or a search that was stopped, 
     CHECK(look(d) == std::unexpected(pt::error::io));
   }
   d.bad.reset();
+  sparse_disk none{.blocks = 0}, takes_none{.most_at_once = 0};
+  CHECK(look(none) == std::unexpected(pt::error::io));
+  CHECK(look(takes_none) == std::unexpected(pt::error::too_short));
   io::cancel_source early;
   early.request_cancel();
   CHECK(look(d, 0, early.token())->what == pt::data_search::stopped);

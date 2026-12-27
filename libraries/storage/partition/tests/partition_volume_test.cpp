@@ -311,6 +311,9 @@ TEST_CASE("partition: nothing but a volume is whole, and a read that fails says 
                               contents::unfinished_format})
     CHECK(is_whole(d, what) == false);
   CHECK_EQ(d.reads.size(), 0u);
+  sparse_disk zeros{.blocks = 40000}; // came in place of a volume's
+  for (const contents what : {contents::fat, contents::exfat, contents::ntfs})
+    CHECK(is_whole(zeros, what) == false);
   CHECK(is_whole(d, contents::fat, 511) == std::unexpected(pt::error::too_short));
   for (const std::uint64_t bad : {0u, 8u, 72u}) {
     d.bad = bad;

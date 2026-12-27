@@ -98,10 +98,20 @@ constexpr block_range data_place(unsigned number, const io::block_geometry& shap
 
 } // namespace detail
 
-// The question of find_data(), for look(), on a disk of that shape, which has a block. `capacity`:
-// the bytes of look()'s `scratch`, one block or more. `from` and `stop` are find_data()'s.
+// The question of find_data(), for look(), on a disk of that shape. `capacity`: the bytes of
+// look()'s `scratch`, one block or more. `from` and `stop` are find_data()'s. Ask cannot_ask()
+// first: of a disk without a block nothing could be read, and it would be blank.
 class search_for_data final : public search {
 public:
+  // Why a disk of that shape cannot be looked at: it has no block, or takes no transfer.
+  static constexpr std::optional<error> cannot_ask(const io::block_geometry& shape) noexcept {
+    if (shape.block_count == 0)
+      return error::io;
+    if (shape.max_transfer_blocks == 0)
+      return error::too_short;
+    return std::nullopt;
+  }
+
   search_for_data(const io::block_geometry& shape, std::uint32_t capacity, std::uint64_t from = 0,
                   io::cancel_token stop = {}) noexcept
       : shape_(shape),
@@ -159,10 +169,8 @@ template <io::block_device D>
 [[gnu::noinline]] task<std::expected<data_search, error>>
 find_data(D& disk, vtr::lease& scratch, std::uint64_t from = 0, io::cancel_token stop = {}) {
   const io::block_geometry shape = disk.geometry();
-  if (shape.block_count == 0)
-    co_return std::unexpected(error::io);
-  if (shape.max_transfer_blocks == 0)
-    co_return std::unexpected(error::too_short);
+  if (const auto why = search_for_data::cannot_ask(shape))
+    co_return std::unexpected(*why);
   search_for_data data(shape, scratch.capacity(), from, stop);
   const auto looked = co_await look(disk, scratch, data);
   if (!looked)

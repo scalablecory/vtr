@@ -50,7 +50,9 @@ struct volume_proof {
 // parts do not fit.
 constexpr std::optional<volume_proof> fat_proof(std::span<const std::byte> s,
                                                 std::uint64_t disk_bytes) noexcept {
-  const std::uint64_t sector = load_le16(s.data() + 11); // is_volume_boot_record() has seen it
+  const std::uint64_t sector = load_le16(s.data() + 11);
+  if (sector == 0) // another card's block than the one that was judged a volume's
+    return std::nullopt;
   const std::uint64_t reserved = load_le16(s.data() + 14);
   const std::uint64_t fats = std::to_integer<std::uint8_t>(s[16]);
   const std::uint64_t root = (load_le16(s.data() + 17) * std::uint64_t{32} + sector - 1) / sector;

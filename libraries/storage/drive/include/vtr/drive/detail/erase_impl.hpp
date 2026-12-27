@@ -430,6 +430,8 @@ auto basic_drive<D, System, Clock>::look_through(partition::contents first, eras
     question = &volume;
   else if (first == partition::contents::unfinished_format)
     question = &marks;
+  else if (const auto why = partition::search_for_data::cannot_ask(shape))
+    co_return cause(*why);
   vtr::lease scratch = vtr::lease::borrow(question == &data ? memory : sectors());
   for (;;) {
     auto looking = partition::look(window_, scratch, *question);

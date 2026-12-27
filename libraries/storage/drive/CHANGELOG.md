@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed: on x86, a card that was exchanged for a blank one while `erase_and_format()` or
+  `partition_to_erase()` looked at its FAT volume could end the program, by a division by
+  zero. Nothing had been written.
 - Changed: a call that erases links only the steps that it takes. `erase_whole_disk()` had
   50 KB of code and has 25, `erase_and_format()` 38, `partition_to_erase()` with
   `erase_partition()` had 56 KB and has 44. What each does is the same.
