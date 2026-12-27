@@ -514,6 +514,11 @@ Claude's reading:
       lies between its edges, as a column of up to 64 is, which needs an order that takes
       no room on the stack; and where they lie over each other, add the part that each
       edge has with its own ends. An agent's idea, not tried.
+    - [ ] A program cannot ask beforehand whether a shape will take minutes, as `fits` and
+      `bytes` tell it about memory. An agent's idea, not tried: `shape` counts, for each
+      edge put in, the columns that it goes through, one addition for each edge, also while
+      it only counts and has no memory. The dense wave takes about 4 µs for each such pair of
+      an edge and a column, so a program compares the number with a limit of its own.
     - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
     - [ ] It has not run on a real display.
   - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
