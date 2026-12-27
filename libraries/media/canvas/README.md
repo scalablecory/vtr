@@ -31,6 +31,10 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
   width or side by side) of evolving lines (an activity ring, then a check or a cross); a
   live line pinned at its zone's foot until it ends; open lines marked unknown after a
   ring's drops; only what changed repainted, nothing for a still screen.
+- What a live operation waits on (a wait record, decision 0244 A4) after its state
+  ("probe 2 of 3 · timer, 180 ms left", or the wait alone when both do not fit), its
+  deadline counted down at the paints the row has anyway, no time once it is past, gone at
+  the wait's end and at the operation's next state.
 - With `zoned_config::scan_code`, a QR code at the bottom right of the last row of zones
   (the host's address for a phone to open, from `qr`), with a caption under it: in the
   last zone's corner, the rows beside it stopping short of it and those above it whole,
@@ -84,6 +88,8 @@ Footprint gate: `canvas_footprint`.
   `tools/test-runner/screen_text.py` reads from this file to find the same places.
 - `include/vtr/canvas/detail/zoned_places.hpp`: the zones' places and the code's corner,
   shared by the layout and `zoned_config::valid()`.
+- `include/vtr/canvas/detail/zoned_waits.hpp`: the state column of a waiting row, which
+  the drawing writes at each paint and the tests read.
 - `src/present.cpp`: the copy, one loop per pixel size.
 - `src/zoned_sink.cpp`: the zoned display's model: records into lines and bars.
 - `src/zoned_draw.cpp`: the zoned display's layout and drawing.
@@ -92,6 +98,7 @@ Footprint gate: `canvas_footprint`.
   leave to the zones.
 - `tests/canvas_chain_test.cpp`: the newest request's chain, by row and by pixel.
 - `tests/canvas_visitor_test.cpp`: the visitor's rows, by row and by pixel.
+- `tests/canvas_wait_test.cpp`: what a waiting row shows, and when the wait goes.
 - `tests/canvas_frame.hpp`: a surface framed by guard pixels, for the clipping checks.
 
 ## Ownership, cancellation, allocation
@@ -121,20 +128,20 @@ A surface's sides are at most `surface::max_side` (32,768); text scales 1 to `ma
 (16); a rounded rectangle with an edge past 2^30 draws nothing. The zoned sink needs at
 least `min_width` by `min_height` (640 by 400), holds at most `max_lanes` (8) lanes and
 `max_zones` (4) zones, `zone_lines` (32) lines per zone and `lane_bars` (48) bars per
-lane, and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state, a longer
-text cut at a character's boundary to end in an ellipsis. A bar is at least
-`bar_min_width` (8) pixels wide at scale 1, so an operation of microseconds is a mark.
-Overlapping bars of a lane stack in at most `lane_slots` (3) sub-rows of 10-pixel bars at
-scale 1: the lane grows from 24 pixels to 33 and 44 while idle lanes shrink to 18 (their
-names' rows), all inside the waterfall's height of 24 pixels a lane; when the busy lanes
-want more than that holds, the busiest gives up sub-rows first. A lane's height moves 3
-pixels a frame. A bar with no sub-row drawn is counted in the lane's "+N" badge, and a
-one-shot event is a tick that takes none. Zones side by side (`zone_spec::beside`) split
-their row's width, or its height on a screen under 1200 pixels wide at scale 1; a row
-under 700 pixels has no start-time column and a state of 24 glyphs instead of 28, and one
-under 900 its start to the second and the state of 24 (an 800-wide screen's). A zone
-shows at most `zone_lines` rows. A lane holds at most `max_lane_categories` (8)
-categories.
+lane, and keeps `label_bytes` (64) of a label, `state_bytes` (48) of a state and
+`wait_bytes` (32) of what a live line waits on, a longer text cut at a character's
+boundary to end in an ellipsis. A bar is at least `bar_min_width` (8) pixels wide at scale
+1, so an operation of microseconds is a mark. Overlapping bars of a lane stack in at most
+`lane_slots` (3) sub-rows of 10-pixel bars at scale 1: the lane grows from 24 pixels to 33
+and 44 while idle lanes shrink to 18 (their names' rows), all inside the waterfall's
+height of 24 pixels a lane; when the busy lanes want more than that holds, the busiest
+gives up sub-rows first. A lane's height moves 3 pixels a frame. A bar with no sub-row
+drawn is counted in the lane's "+N" badge, and a one-shot event is a tick that takes none.
+Zones side by side (`zone_spec::beside`) split their row's width, or its height on a
+screen under 1200 pixels wide at scale 1; a row under 700 pixels has no start-time column
+and a state of 24 glyphs instead of 28, and one under 900 its start to the second and the
+state of 24 (an 800-wide screen's). A zone shows at most `zone_lines` rows. A lane holds
+at most `max_lane_categories` (8) categories.
 
 The scan code's corner is 160 pixels wide at scale 1 (`layout::code_width`); the square is
 132 (33 modules of 4) and its caption 16 under a gap of 4, 152 in all. A last row of zones
@@ -147,13 +154,14 @@ screen's last row cannot hold the code. A version 3 code (29 modules, an IPv6 ad
 makes the corner 168 high while it is shown: a row that holds 152 but not 168 draws its
 caption alone then.
 
-The sink's object holds all of it (36,736 bytes on x86-64 with GCC and Clang, 36,688 on
-Cortex-M); the scan code and its caption are the host's `scan_corner` (a view of the
-host's symbol, 48 bytes of caption), which `zoned_sink::paint` and the paint task take at
-each paint, so the sink holds nothing of it with or without `scan_code`,
-and the back buffer is the caller's (3 MiB at 1024 by 768). The paint task draws a frame
-at most every `frame_interval` (50 ms) while something moves and asks for the status every
-`zoned_status_period` (1 s); a still screen wakes once a second for the status alone.
+The sink's object holds all of it (41,856 bytes on x86-64 with GCC and Clang, 41,808 on
+Cortex-M, 40 of them a line's wait); the scan code and its caption are the host's
+`scan_corner` (a view of the host's symbol, 48 bytes of caption), which
+`zoned_sink::paint` and the paint task take at each paint, so the sink holds nothing of it
+with or without `scan_code`, and the back buffer is the caller's (3 MiB at 1024 by 768).
+The paint task draws a frame at most every `frame_interval` (50 ms) while something moves
+and asks for the status every `zoned_status_period` (1 s); a still screen wakes once a
+second for the status alone.
 
 ## Known hazards
 
@@ -221,6 +229,10 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   visitor's; a label drawn, to the pixel, as its path without the key's parameters
   (first, between others, last, two in a row), the key outside a query left; none
   without `visitor_key`.
+- `canvas_wait_test` (7 cases): a waiting row's state, wait and time left, the wait alone
+  past the column's glyphs (at the edge), no time under a millisecond or past; a wait's
+  deadline from its record; the wait gone at its end, the next progress and the end, none
+  on an ended line; the row drawn again as its time left changes, not at the same instant.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding
