@@ -597,6 +597,29 @@ function(vtr_benchmark)
   endif()
 endfunction()
 
+# The programs whose sizes a README's table compares: SOURCE built once for each of PARTS, as
+# <NAME>_<part> with PART defined. Nothing builds them but tools/footprint/size_table.py, or their
+# name.
+function(vtr_size_programs)
+  cmake_parse_arguments(A "" "NAME;SOURCE" "PARTS;DEPS" ${ARGN})
+  _vtr_unavailable(unavailable ${A_DEPS})
+  if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS OR unavailable)
+    return()
+  endif()
+  set(deps "")
+  foreach(d IN LISTS A_DEPS)
+    vtr_require(${d})
+    vtr_target_name(${d} dt)
+    list(APPEND deps ${dt})
+  endforeach()
+  foreach(part IN LISTS A_PARTS)
+    add_executable(${A_NAME}_${part} EXCLUDE_FROM_ALL ${A_SOURCE})
+    target_compile_definitions(${A_NAME}_${part} PRIVATE PART=${part})
+    target_link_libraries(${A_NAME}_${part} PRIVATE ${deps})
+    _vtr_link_common(${A_NAME}_${part})
+  endforeach()
+endfunction()
+
 # Hosted example executable.
 # A standalone example. RUN: also a test (exit status 0, with ARGS). OUTPUT <file>: that
 # test also compares what the program prints with the file (tools/usage/run_example.py);

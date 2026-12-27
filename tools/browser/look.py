@@ -14,7 +14,10 @@ the site, with its ? and #; the words are any of
 
 It writes OUT/NAME.png and prints each path. --build builds first, through check.py; --from
 then copies the built folder over DIR. The page is in a frame, so it can be narrower than a
-browser's window. The old picture is deleted first, so one that is there is new. Exit status:
+browser's window. The old picture is deleted first, so one that is there is new.
+
+--sheet FILE.png puts the pictures side by side on one, with their names, at half their size
+(--scale N), and with --before DIR those of an earlier --out above them. Exit status:
 0 all made, 1 not (it says which, and what the site did not have), 77 no browser. Tests:
 tools/tests/test_look.py; mutations: tools/tests/look_mutations.json."""
 import argparse
@@ -24,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.parse
 from pathlib import Path
@@ -55,6 +59,15 @@ page.onload = async () => {
   } catch (error) { await say(false, error.message); }
 };
 </script>"""
+
+
+LABEL, GAP = 24, 12  # of a sheet, in pixels
+SHEET = """<!DOCTYPE html><meta charset="utf-8"><title>sheet</title><style>
+body { margin: 0; background: #888; font: 14px/24px sans-serif }
+p, div { position: absolute; margin: 0; overflow: hidden; white-space: nowrap }
+img { transform-origin: 0 0 }
+</style>
+"""
 
 
 class Bad(Exception):
@@ -134,6 +147,43 @@ def take(folder, out, want, found, visit=browser.visit):
     return wrong
 
 
+def layout(wanted, rows, scale):
+    """The page that shows the pictures WANTED side by side, a row for each (label, folder) of
+    ROWS: (its text, its width, its height)."""
+    out, y, right = [], 0, 0
+    for label, folder in rows:
+        x = 0
+        for want in wanted:
+            width, height = (max(1, round(n * scale)) for n in want['size'])
+            out.append(
+                '<p style="left:%dpx;top:%dpx;width:%dpx">%s</p><div style="left:%dpx;top:%dpx;'
+                'width:%dpx;height:%dpx"><img src="%s/%s.png" alt="none" style="transform:'
+                'scale(%g)"></div>' % (
+                    x, y, width, html.escape(' '.join([want['name'], label]).strip()), x,
+                    y + LABEL, width, height, folder, urllib.parse.quote(want['name']), scale))
+            x += width + GAP
+        right = max(right, x - GAP)
+        y += LABEL + GAP + max(round(want['size'][1] * scale) for want in wanted)
+    return SHEET + '\n'.join(out), right, y - GAP
+
+
+def sheet(path, wanted, out, before, scale, found, visit=browser.visit):
+    """Puts the pictures WANTED of the folder OUT on one, PATH, above them those that the folder
+    BEFORE (or None) has of the same names. Returns what went wrong, lines."""
+    rows = [('before', 'before', before), ('after', 'after', out)] if before else [('', 'now', out)]
+    text, width, height = layout(wanted, [(label, folder) for label, folder, _ in rows], scale)
+    with tempfile.TemporaryDirectory() as site:
+        Path(site, 'index.html').write_text(text, encoding='utf-8')
+        for _, folder, source in rows:
+            os.mkdir(os.path.join(site, folder))
+            for want in wanted:
+                one = Path(source, want['name'] + '.png')
+                if one.exists():
+                    shutil.copy(one, os.path.join(site, folder))
+        return take(site, path.parent, picture('%s / %dx%d wait=0' % (path.stem, width, height)),
+                    found, visit)
+
+
 def build(target, built, folder):
     """Builds PRESET:TARGET, and copies the folder BUILT, if one is named, to FOLDER."""
     preset, _, name = target.partition(':')
@@ -155,9 +205,19 @@ def main(argv):
     parser.add_argument('--build', metavar='PRESET:TARGET')
     parser.add_argument('--from', dest='built', type=Path, metavar='DIR')
     parser.add_argument('pictures', nargs='+', metavar='PICTURE')
+    parser.add_argument('--sheet', type=Path, metavar='FILE.png')
+    parser.add_argument('--before', type=Path, metavar='DIR')
+    parser.add_argument('--scale', type=float, default=0.5, metavar='N')
     args = parser.parse_args(argv)
+    if args.before and not args.sheet:
+        parser.error('--before goes with --sheet')
+    if args.sheet and (args.sheet.suffix != '.png' or ' ' in args.sheet.name or args.scale <= 0):
+        parser.error('--sheet takes a FILE.png without a space in its name, --scale more than 0')
     try:
         wanted = [picture(text) for text in args.pictures]
+        if args.sheet and args.sheet.resolve() in [
+                (args.out / (want['name'] + '.png')).resolve() for want in wanted]:
+            raise Bad('--sheet is one of the pictures: %s' % args.sheet)
         if args.build and not build(args.build, args.built, args.site):
             return 1
     except Bad as bad:
@@ -171,6 +231,10 @@ def main(argv):
     for want in wanted:
         wrong = take(args.site, args.out, want, found)
         print('%s%s' % (args.out / (want['name'] + '.png'), ''.join('\n  ' + w for w in wrong)))
+        status = 1 if wrong else status
+    if args.sheet:
+        wrong = sheet(args.sheet, wanted, args.out, args.before, args.scale, found)
+        print('%s%s' % (args.sheet, ''.join('\n  ' + w for w in wrong)))
         status = 1 if wrong else status
     return status
 

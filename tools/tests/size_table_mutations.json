@@ -1,0 +1,8 @@
+[
+ {"file": "tools/footprint/size_table.py", "why": "an old table passes", "from": "    if not args.write:\n        return 1\n", "to": "    if not args.write:\n        return 0\n", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "a table that lacks a row passes once written", "from": "    return 1 if left else 0", "to": "    return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "the README is written without being asked", "from": "    if not args.write:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "what a call adds is told as what the whole program has", "from": "form.format(a - b)", "to": "form.format(a - 0 * b)", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "a row over another program has no sign", "from": "if row['over'] == base else", "to": "if True else", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"},
+ {"file": "tools/footprint/size_table.py", "why": "programs of an earlier build are measured when the build fails", "from": "        raise Unready('the programs do not build')", "to": "        pass", "cmd": "python3 -m unittest -q -f tools/tests/test_size_table.py"}
+]

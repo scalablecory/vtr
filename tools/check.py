@@ -1617,6 +1617,36 @@ def cmd_lint(args):
     return 0 if lint_tidy(files) and ok else 1
 
 
+EMBED_RX = re.compile(r'^[ \t]*#[ \t]*embed[ \t]+"([^"]+)"', re.M)
+
+
+def embedded(preset, units):
+    """The build products that `units` take in by #embed, as the targets that make them: clang-tidy
+    reads them as the compiler does, and a tree in which a DLL was never built failed the lint of
+    the source that carries it. Where one is, --embed-dir says in the unit's compile command."""
+    wanted = {}
+    for unit in units:
+        try:
+            with open(os.path.join(ROOT, unit), encoding='utf-8', errors='replace') as f:
+                text = f.read()
+        except OSError:
+            continue  # clang-tidy says that it is not there
+        names = [n for n in EMBED_RX.findall(text)
+                 if not os.path.exists(os.path.join(ROOT, os.path.dirname(unit), n))]
+        if names:
+            wanted[os.path.join(ROOT, unit)] = names
+    if not wanted:
+        return []
+    tree, found = os.path.join(ROOT, 'build', preset), set()
+    with open(os.path.join(tree, 'compile_commands.json'), encoding='utf-8') as f:
+        for entry in json.load(f):
+            unit = os.path.normpath(os.path.join(entry['directory'], entry['file']))
+            names = wanted.get(unit, ())
+            for at in re.findall(r'--embed-dir=(\S+)', entry['command']) if names else ():
+                found.update(os.path.relpath(os.path.join(at, n), tree) for n in names)
+    return sorted(p for p in found if not p.startswith('..'))
+
+
 def lint_tidy(files):
     """clang-tidy on the translation units of `files`; True when it finds nothing."""
     ok = True
@@ -1631,6 +1661,9 @@ def lint_tidy(files):
         # module scanning (cmake/vtr.cmake), so no module map to build first. Regenerating
         # build.ninja reruns CMake when a CMake file changed, and builds nothing else.
         if not build(preset, ['build.ninja']):
+            return False
+        products = embedded(preset, units)
+        if products and not build(preset, products):
             return False
         log = log_path('lint-tidy' if preset == 'linux-clang' else 'lint-tidy-' + preset)
         st, out, secs = run_parallel(['clang-tidy-20', '-p', 'build/' + preset, '--quiet'] +
