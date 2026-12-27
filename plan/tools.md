@@ -2866,8 +2866,8 @@ Done:
   - [x] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
     existing program of that preset is: on windows-clang a probe of
     `vtr/net/system_network.hpp` finds Linux's header first.
-  - [ ] `check.py precheck` notes a changed library that images link when no footprint diff
-    was made since.
+  - [x] `check.py precheck` notes a changed library that images link when no footprint diff
+    was made since (`tools/footprint_due.py`; a diff of an image without it does not count).
   - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
     `else`, in front of another await: both are in the program, and Clang keeps a frame for
     each.

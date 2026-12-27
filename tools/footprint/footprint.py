@@ -562,7 +562,9 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
     does not exist) against the target built in `root`. Returns the changed rows of all, or
     None when a build failed; the other diffs are still shown. `disasm(BASE, HEAD, NAME)`,
     when given, prints more of each and says whether it found anything: None too when it
-    found nothing in any, or `match` no name in any."""
+    found nothing in any, or `match` no name in any. What was compared is recorded, for
+    `check.py precheck` (tools/footprint_due.py)."""
+    import footprint_due  # here, as check in base_files
     try:
         sha, note = merge_base.base_revision(root, rev)
     except LookupError as e:
@@ -574,7 +576,8 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
         os.makedirs(workdir, exist_ok=True)
     changed, ok, summary, matched, named = [], True, [], disasm is None, not match
     for preset in presets:
-        dirs = base_files(sha, targets, preset, workdir, root)
+        dirs, shown = base_files(sha, targets, preset, workdir, root), []
+        files = footprint_due.digests(root, sha, footprint_due.since.changed_files(sha, root))
         for target in targets if dirs else ():
             head = build_target(root, target, preset)
             base = head and os.path.join(dirs[target], os.path.basename(head))
@@ -588,11 +591,14 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
                 print('\n== %s %s' % (target, preset))
                 summary.append('%s %s: %s' % (target, preset, section_line(base, head)))
             rows = symbol_diff(base, head, top, ignore, show_all=show_all, match=match)
+            shown.append(target)
             changed += rows or []
             named = named or rows is not None
             if disasm:
                 matched = disasm(base, head, '%s-%s' % (preset, target)) or matched
         ok = ok and dirs is not None
+        if shown:
+            footprint_due.record(root, files, shown, preset)
     if summary:
         print('\n' + '\n'.join(summary))
     return changed if ok and matched and named else None

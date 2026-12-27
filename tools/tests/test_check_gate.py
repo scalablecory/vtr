@@ -732,6 +732,13 @@ class Precheck(unittest.TestCase):
         self.assertIn('web-host\n', out)
         self.assertNotIn('[note]', self.precheck(changed=changed[:2])[1])
 
+    def test_it_says_that_a_footprint_diff_is_due(self):
+        with patch.object(gate_checks.footprint_due, 'due', return_value='[note] x') as due:
+            status, out, _ = self.precheck(changed=['libraries/net/tcp/src/a.cpp'])
+        self.assertEqual((status, due.call_args.args[1:]), (
+            0, ('x', {'libraries/net/tcp/src/a.cpp'})))
+        self.assertIn('[note] x\nprecheck tcp: passed', out)
+
     def test_every_probe_that_the_release_check_takes_as_evidence_is_built(self):
         cited = re.findall(r'(\w+_probe)\b', probe_checks.PROBES.pattern)
         self.assertEqual(len(cited), 2)

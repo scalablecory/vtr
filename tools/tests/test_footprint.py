@@ -5,6 +5,7 @@ the code a pattern matches) and `--no-larger REGEX REFERENCE` (vtr::raise agains
 of its body: core_raise_footprint). Mutations: tools/tests/footprint_mutations.json."""
 import contextlib
 import io
+import json
 from pathlib import Path
 import re
 import sys
@@ -455,6 +456,18 @@ class BaseDiff(unittest.TestCase):
         seen = iter([[], None])  # found in the first target alone
         with patch.object(footprint, 'symbol_diff', lambda *a, **k: next(seen)):
             self.assertEqual(self.diff('one,two', '--match', 'x')[0], 0)
+
+    def test_what_was_compared_is_recorded_for_precheck(self):
+        import footprint_due
+        path = self.root / footprint_due.RECORD
+        with patch.object(footprint_due, 'digests', return_value={'a.hpp': 'd1'}):
+            self.fail = {'two'}  # does not build here
+            self.assertEqual(self.diff('one,two', '-p', 'kvm-x86_64')[0], 2)
+            self.assertEqual(json.loads(path.read_text()), [
+                {'files': {'a.hpp': 'd1'}, 'targets': ['one'], 'preset': 'kvm-x86_64'}])
+            path.unlink()
+            self.diff('two', '-p', 'kvm-x86_64')
+            self.assertFalse(path.exists())
 
     def test_all_reaches_the_base_diff(self):
         from unittest.mock import patch
