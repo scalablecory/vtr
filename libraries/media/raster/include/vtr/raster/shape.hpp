@@ -140,7 +140,7 @@ public:
     const auto close = [this](std::span<const place> a, std::span<const place> b) {
       const place begins = follow(a, 1), ends = follow(b, -1);
       add(begins, ends);
-      add(b.front(), a.front());
+      add(within_reach(b.front()), within_reach(a.front()));
     };
     if (one.empty() || other.empty())
       return;

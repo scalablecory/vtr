@@ -107,6 +107,27 @@ TEST_CASE("raster: any shape is the area within its edges, to 1/25 of a pixel, m
   CHECK(off[off.size() * 9 / 10] < 1 / 200.0);
 }
 
+TEST_CASE("raster: steep lines that cross are the area within their edges, in large pictures too") {
+  // The farther to the right, the fewer places a float has between two columns: where two edges
+  // cross can be told as the end of the slice that they cross in.
+  const auto crossed = [](int width, int height, float across, float by) {
+    const auto low = static_cast<float>(height);
+    return drawn(width, height, [&](raster::shape& of) {
+      of.stroke(places{{across - by, 0}, {across + by, low}}, 3);
+      of.stroke(places{{across + by, 0}, {across - by, low}}, 3);
+    });
+  };
+  std::mt19937 random(5);
+  for (const int width : {640, 1920, 3840})
+    for (int i = 0; i < 15; ++i) {
+      const auto across = static_cast<float>(10 + random() % static_cast<unsigned>(width - 20));
+      drawn it = crossed(width, width * 9 / 16, across, static_cast<float>(1 + random() % 6));
+      CHECK(farthest(shares::of(it.of), raster::sweep_parts::plain(it.of, 256)) < 1 / 50.0);
+    }
+  drawn one = crossed(640, 360, 320, 1);
+  CHECK(std::fabs(double{shares::of(one.of)[148 * 640 + 318]} - 0.675) < 0.005);
+}
+
 TEST_CASE("raster: a stroke covers of each pixel what is nearer to its curve than half its width") {
   // The grid itself is off by about 1/80 where an edge is nearly level.
   for (const double width : {1.0, 2.5, 7.5})

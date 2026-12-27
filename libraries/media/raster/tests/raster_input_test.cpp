@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <iterator>
 #include <limits>
 #include <random>
 #include <span>
@@ -13,6 +14,7 @@
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include "../fuzz/edge_area.hpp"
 #include "../fuzz/plain_area.hpp"
 #include "raster_shares.hpp"
 
@@ -242,6 +244,23 @@ TEST_CASE("raster: a place far beyond the picture is drawn as far as `reach`, in
   CHECK_EQ(sum(stroked({{3e38f, 5}, {3e38f, 9}}, 4)), 0.0);
 }
 
+TEST_CASE("raster: an area whose ends are far beyond the picture is drawn as far as `reach`") {
+  // Its two ends are straight lines, from place to place: for each of the four one is far away.
+  for (const float far : {3e38f, -3e38f})
+    for (std::size_t which = 0; which < 4; ++which) {
+      const auto area = [&](float down) {
+        places all{{0, 7}, {50, 12}, {4.5f, 25}, {50, 30}};
+        all[which].down = down;
+        return covered([&](raster::shape& of) {
+          of.between(std::span(all).first(2), std::span(all).last(2));
+        });
+      };
+      const auto near = area(far > 0 ? raster::reach : -raster::reach);
+      CHECK(sum(near) > 100);
+      CHECK(area(far) == near);
+    }
+}
+
 TEST_CASE("raster: a place that is the same as the one before it changes nothing") {
   const places through{{5, 30}, {20, 8}, {40, 22}, {55, 15}};
   const auto once = stroked(through, 5);
@@ -394,6 +413,47 @@ TEST_CASE("raster: a window with sides that are no numbers is the picture's, one
   CHECK_EQ(sum(in({0, 30, wide, 10})), 0.0);
   CHECK_EQ(sum(in({1e30f, 0, endless, high})), 0.0);
   CHECK_EQ(sum(in({0, 0, -7, high})), 0.0);
+}
+
+TEST_CASE("raster: heights that are no numbers give a wrong picture, and nothing outside of it") {
+  // No shape has such edges, so they are put into its memory.
+  const float odd[] = {endless, -endless, no_number, 3.4e38f, -3.4e38f, 1e30f, 0, 1e-38f, 9.5f};
+  std::mt19937 random(1);
+  const auto eighths = [&random](unsigned most) {
+    return static_cast<float>(random() % (8 * most)) / 8;
+  };
+  constexpr std::size_t before = 64; // bytes of the memory that are not the shape's, and behind it
+  std::vector<std::byte> memory;
+  for (int round = 0; round < 20000; ++round) {
+    const int side = 1 + static_cast<int>(random() % 12),
+              lines = 1 + static_cast<int>(random() % 45);
+    raster::shape of(side, side);
+    const auto draw = [&] {
+      for (int i = 0; i < lines; ++i)
+        of.stroke(places{{-1, 2}, {40, 3}}, 1);
+    };
+    draw();
+    const std::size_t bytes = of.bytes();
+    memory.assign(bytes + 2 * before, std::byte{0x5a});
+    of.use(side, side, std::span(memory).subspan(before, bytes));
+    if (round % 3 == 0)
+      of.clip({0.5f, 0.25f, static_cast<float>(side) - 0.25f, static_cast<float>(side) - 0.5f});
+    draw();
+    for (auto& each : raster::sweep_parts::edges(of)) {
+      const auto any = [&] { return random() % 3 ? eighths(12) : odd[random() % std::size(odd)]; };
+      const float from = eighths(12), down = any(), gains = any();
+      each = {from, from + 0.125f + eighths(5), down, gains, random() % 2 ? 1 : -1, each.next};
+    }
+    for (raster::sweep column(of); column.next();) {
+      const auto& rows = column.rows();
+      REQUIRE((rows.first >= 0 && rows.end <= side));
+      for (int y = rows.first; y < rows.end; ++y)
+        REQUIRE((column.share(y) >= 0 && column.share(y) <= 1)); // which no NaN is
+    }
+    const auto untouched = [](std::byte each) { return each == std::byte{0x5a}; };
+    REQUIRE(std::ranges::all_of(std::span(memory).first(before), untouched));
+    REQUIRE(std::ranges::all_of(std::span(memory).last(before), untouched));
+  }
 }
 
 TEST_CASE("raster: a picture without pixels has nothing, and one of a wrong size panics") {

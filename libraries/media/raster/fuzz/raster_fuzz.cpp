@@ -1,14 +1,16 @@
-// Shapes made of any bytes. In one form the bytes are the numbers themselves, NaN, infinity and
-// all: nothing may break, and each share is a share. In the other they are places in and around a
-// small picture, and each pixel is compared with a plain count of what lies within the shape's
-// edges (edge_area.hpp). For one input in 16 the edges are too, by what a stroke and an area are:
-// that count takes twenty times as long (raster_shares.hpp, plain_area.hpp).
+// Shapes made of any bytes. In one form they are any numbers, NaN, infinity and all, among places
+// in the picture: nothing may break, and each share is a share. In the other they are places in and
+// around a small picture, and each pixel is compared with a plain count of what lies within the
+// shape's edges (edge_area.hpp). For one input in 16 the edges are too, by what a stroke and an
+// area are: that count takes twenty times as long (raster_shares.hpp, plain_area.hpp).
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -29,7 +31,27 @@ struct input {
     left = left.subspan(1);
     return out;
   }
+  // One in ten is an odd one, one in seven of any bits, and the others are places in the picture:
+  // what breaks is one odd number between good ones, which no input of random bits has.
   float number() {
+    constexpr float none = std::numeric_limits<float>::infinity();
+    constexpr float odd[] = {std::numeric_limits<float>::quiet_NaN(),
+                             none,
+                             -none,
+                             3e38f,
+                             -3e38f,
+                             1e30f,
+                             -1e30f,
+                             raster::reach,
+                             -raster::reach,
+                             1e-38f,
+                             -0.0f,
+                             1e-30f};
+    const auto form = byte();
+    if (form < 24)
+      return odd[form % std::size(odd)];
+    if (form >= 60)
+      return static_cast<float>(form - 60) / 4;
     std::uint8_t bytes[4] = {byte(), byte(), byte(), byte()};
     float out;
     std::memcpy(&out, bytes, 4);
@@ -73,7 +95,7 @@ void any_numbers(input in) {
   // One line in 16 can be of any width: each of its joints takes a thousand steps then.
   const float number = in.number(), wide = kind >> 4 == 15 ? number : std::fmod(number, 64.0f);
   const raster::dashes pattern{in.number(), in.number()};
-  const std::size_t of_one = in.byte();
+  const std::size_t of_one = in.byte() % 5;
   shares::places one, other;
   // A few places show what many do.
   while (!in.left.empty() && one.size() + other.size() < 4)
@@ -86,7 +108,12 @@ void any_numbers(input in) {
     if (kind & 8)
       of.between(one, other);
   };
-  shares_of(width, height, draw, false);
+  const auto as_told = shares_of(width, height, draw, false);
+  for (auto* places : {&one, &other})
+    for (auto& each : *places)
+      if (raster::is_place(each))
+        each = raster::within_reach(each);
+  must(shares_of(width, height, draw, false) == as_told, "a place counts as far as `reach`");
 }
 
 // How far two pictures are apart, for each pixel that an edge can go through.

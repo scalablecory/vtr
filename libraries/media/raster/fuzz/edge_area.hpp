@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 #include <vtr/raster/shape.hpp>
@@ -13,6 +14,9 @@
 namespace vtr::raster {
 
 struct sweep_parts {
+  // To give a sweep edges that no shape has.
+  static std::span<detail::edge> edges(const shape& of) { return of.edges_.first(of.wanted_); }
+
   static std::vector<float> plain(const shape& of, int lines) {
     const auto wide = static_cast<std::size_t>(of.width_);
     const window& inside = of.inside_;

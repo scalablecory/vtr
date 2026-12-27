@@ -95,7 +95,7 @@ private:
       for (int y = first; y < end; ++y) {
         sum += sign_ * sums_[static_cast<std::size_t>(y)];
         // What rounding leaves is nothing, or all.
-        sums_[static_cast<std::size_t>(y)] = sum < 0.001f ? 0 : sum > 0.999f ? 1 : sum;
+        sums_[static_cast<std::size_t>(y)] = sum > 0.999f ? 1 : sum >= 0.001f ? sum : 0;
       }
     };
     over(low_, whole_);
@@ -166,7 +166,7 @@ private:
     for (float from = left; count > 0;) {
       const float to = cuts[count - 1];
       const float cross = slice(first, from, to, crossings > 0);
-      if (cross > from && cross < to) {
+      if (cross != from) {
         cuts[count++] = cross;
         --crossings;
       } else {
@@ -230,8 +230,9 @@ private:
     down.any = true;
   }
 
-  // Adds the parts of a slice that are inside. When two edges cross there and `may_cut`, does
-  // nothing and says where; else that is `from`.
+  // Adds the parts of a slice that are inside, and gives `from`. When two edges cross between its
+  // ends and `may_cut`, adds nothing and gives the place, which is another one: a crossing that
+  // rounds to an end needs no cut.
   float slice(std::int32_t& first, float from, float to, bool may_cut) noexcept {
     const float middle = (from + to) / 2;
     crossing found[most_beside];
@@ -251,8 +252,9 @@ private:
       found[place] = one;
     }
     for (int i = 0; i + 1 < count && may_cut; ++i)
-      if (const float part = crossed(found[i], found[i + 1]); part > 0)
-        return from + (to - from) * part;
+      if (const float cut = from + (to - from) * crossed(found[i], found[i + 1]);
+          cut > from && cut < to)
+        return cut;
     descent down;
     for (int i = 0; i < count; ++i)
       pass(down, found[i], to - from);
@@ -307,8 +309,10 @@ private:
     return no_edge;
   }
 
+  // Every row is made of what this gives. No edge has a height that is no number; for one, and in
+  // `put` and `add_up` too, the picture is wrong, and nothing beyond the memory is written.
   [[nodiscard]] float within(float y) const noexcept {
-    return std::clamp(y, inside_.top, inside_.bottom);
+    return y > inside_.top ? y < inside_.bottom ? y : inside_.bottom : inside_.top;
   }
   [[nodiscard]] int row_of(float y) const noexcept { return static_cast<int>(within(y)); }
   // The shape begins (`inside` 1), or ends (-1), between these places.
@@ -325,7 +329,7 @@ private:
   // window lies on its side.
   void put(float begins, float ends, float more) noexcept {
     float top = std::min(begins, ends), bottom = std::max(begins, ends);
-    if (top < inside_.top || bottom > inside_.bottom) {
+    if (!(top >= inside_.top && bottom <= inside_.bottom)) {
       if (within(top) == within(bottom)) {
         put_level(row_of(top), within(top), more);
         return;
