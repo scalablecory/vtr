@@ -3027,6 +3027,15 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N144.** What was not run is not told as run. (Self-review of the network program
+  on Hyper-V, 2026-12-27.)
+  - [ ] `check.py gate` without `--only` fails while a mutation entry that the branch
+    added has no verdict. It has the exact list and prints it as a note now: 41 entries
+    were committed as "all run" that had not, and ten of them survived when they did.
+  - [ ] It marks a test that took over three quarters of its time limit: one took 58.5 s
+    of 60 and passed, and failed the next gate after 11 minutes.
+  - [ ] `source_lint.py` asks for `panics_with` where a changed test says `panics(`, as a
+    ratchet: any panic passes the latter, and three of the batch's were the wrong one.
 - [ ] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
   - [ ] `commit_checks.py` refuses a message whose subject the commit before has: twice in
     two batches a commit took the text of the last one, because the Write of the new text
@@ -3385,6 +3394,12 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
+- [ ] **N143.** One form of what page tests ask, from that self-review (2026-12-27).
+  - [ ] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
+    pixels beside the middle hit it), which the website's and the studio's tests each
+    write for themselves.
+  - [ ] `check_site.py audit`: per page, width and letters, what is wider than the window,
+    under 24 pixels high or under 12 pixels of type; `words.py` has the rest of it.
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given

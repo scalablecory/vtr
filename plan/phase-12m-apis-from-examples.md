@@ -434,6 +434,8 @@ stack) go together.
           item 19): `stream_request` stays out of the connection's frame, and `mixed`
           takes a handler that is not awaited; then `guarded_handler`'s call returns
           nothing for a table of plain functions.
+      - [x] With `web::found_as` a server for everybody refuses the names of websites that
+        only point to it, 421 (decision 0261; `web_server_name_test`).
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.
@@ -3840,11 +3842,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] A real Hyper-V has run `machine` and `kept_adapter`: Windows 11's, on
             2026-12-26, two images, one run each. After 47 MB of writes without a flush
             `run` came back 0 ms after the program's end, with no trouble. The adapter was
-            taken away at 20 s; its memory was settled after 1026 ms, and no page stayed
-            with the host. In the 3 s after it the host changed 0 bytes of the 464 pages,
-            and 0 again after a stop under heavy sending. The adapter came back at 45 s
-            and the network with it, and so it did in the second run after the stop. The
-            guide's image kept its diary on the boot disk.
+            taken away at 20 s; its memory was settled after 1026 ms, of which our own
+            `rescind_linger` is 1000, and no page stayed with the host. In the 3 s after
+            it the host changed 0 bytes of the 464 pages, and 0 again after a stop under
+            heavy sending. The adapter came back at 45 s and the network with it, and so
+            it did in the second run after the stop. The guide's image kept its diary on
+            the boot disk.
             - [ ] `shutdown_requested` has not run there: the runner of the Windows PC has
                   no polite stop, and the owner decides about a change to it. To look at:
                   a stop and a restart that Hyper-V asks for, whether the wish comes again
@@ -3852,24 +3855,44 @@ does not follow. Not `color`, `theme` and `text-grid`.
                   not kept.
             - [ ] Whether the host sends out memory that it gave back: that needs a
                   capture on the host after a stop under heavy sending.
+            - [ ] How long after a withdrawal the host still writes to an adapter's
+                  memory. `rescind_linger` (1 s) assumes that it has stopped by then; a
+                  simulated device that takes up to 3 s wrote to pages given back in 88 of
+                  1,500 random machines. To measure: when the pages last change, under
+                  heavy receiving, with the adapter taken away.
             - [ ] A second start of the guide's diary, which tells the time before.
-      - [ ] `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: a
-            controller that `run` was not given blames the host after ten seconds, and
-            loses its rings. Wanted: `vm.run(write_diary(vm, controller, where, say))`, or
-            a panic that says what is missing, as `kept_adapter` has it.
-      - [ ] `static std::array<std::byte, 2048> buffer;` breaks 1: wanted
-            `co_await card.receive(stop)`, with a buffer of the machine's.
-      - [ ] "Addresses, names and sockets in one object" breaks 4: wanted a board for this
-            machine, so that it is `net::machine net(board);`. To start from: the concepts
-            `machine_card` and `board` in `net_config/machine.hpp`. `kept_adapter` has
-            what the first asks for (`link_up`, and `link_changed` for `io::link_change`).
-            The board has the events of `hv::machine`, `loop()`, the processor's random
-            numbers as entropy, and `make_card(frames)`, which returns the card. That is
-            made where it lies and not moved, and it asks its machine for memory while the
-            machine is on the bus: so either `net::machine`'s program runs inside
-            `hv::guest::run`, or the board joins and leaves the bus. It needs a component
-            above `hyperv` and `net-config`; `examples/fridge/pc_board.hpp` is a board for
-            a PC, and `net-config-testing`'s `office_board.hpp` one for tests.
+      - [x] `vm.run(write_diary(vm, controller, where, say))`: a device tells its machine
+            that it is there, and `run` has no list (decision 0269, items 1 to 4;
+            `hyperv_device_test`).
+      - [x] `co_await card.receive(stop)`, with a page of the machine's (decision 0269,
+            item 8; `hyperv_kept_adapter_test`).
+      - [x] Addresses, names and sockets in one object: `hv::board board(print);
+            net::machine net(board);`, in the component `hyperv-board`, with
+            [a guide](../hal/hyperv-board/USAGE.md) whose program is a clipboard for a
+            network, and its image `examples/clipboard` (decision 0269, items 5 to 10;
+            `hyperv_board_test`, `clipboard_day_runs`, `clipboard_qemu`).
+            - [x] A real Hyper-V has run `clipboard_uefi` (2026-12-27, Windows build
+                  26300, "Default Switch", 170 s): address and page, a text put and read;
+                  the adapter taken away and another given, after which it has another
+                  address, says its name again and still has the text; the 421 with its
+                  link and its line.
+                  - [ ] Not tried there: "Shut Down" (the runner has no polite stop),
+                        `clip.local` looked up from Windows, two clients at once.
+            - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
+                  breaks 1: every image writes the same lines around its program. Wanted
+                  `hv::run_machine("clip", program)`.
+            - [ ] `web::result<web::no_content_t, ...>` does not compile, so the
+                  clipboard's handler returns a bare `web::status`.
+            - [ ] A visitor for tests, who asks a server by its name from another computer
+                  of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
+                  Wanted in `net-config-testing`.
+            - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27.
+                  Before, 41.6 without the simulated office's turn: the second loop is 164
+                  of the 340 instructions between them.
+            - [ ] A host that falls silent in the middle of one network's life: the
+                  program waits, and only the next `net::machine` joins the bus again.
+            - [ ] Names that a router ends otherwise (`clip.fritz.box`) get a 421, and
+                  `web::called` is the program's to say, not the person's at home.
       - [ ] hello-web's adapter has a recovery of its own beside `kept_adapter`
             (`platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp`, 274
             lines, with the pause, the memory and the restart that `kept_adapter` has

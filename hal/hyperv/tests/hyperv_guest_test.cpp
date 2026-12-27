@@ -5,8 +5,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vtr/hyperv/device.hpp>
+#include <vtr/hyperv/disk_controller.hpp>
 #include <vtr/hyperv/guest.hpp>
-#include <vtr/hyperv/storvsc.hpp>
 #include <vtr/hyperv/testing/machine.hpp>
 #include <vtr/hyperv/testing/storvsp_model.hpp>
 #include <vtr/hyperv/testing/time_sync_model.hpp>
@@ -68,15 +69,12 @@ vtr::task<int> fail_own() {
   throw std::runtime_error("the program's own");
   co_return 0;
 }
-vtr::task<void> start(hv::guest& vm, hv::storvsc& controller, hv::storvsc_options options = {}) {
-  co_await controller.start(vm.first(hv::scsi_class), options);
-}
-vtr::task<void> start_and_fail(hv::guest& vm, hv::storvsc& controller) {
-  co_await controller.start(vm.first(hv::scsi_class));
+vtr::task<void> start_and_fail(hv::disk_controller& controller) {
+  co_await controller.start();
   throw std::runtime_error("the program's own");
 }
-vtr::task<int> use_disk(hv::guest& vm, hv::storvsc& controller) {
-  co_await controller.start(vm.first(hv::scsi_class));
+vtr::task<int> use_disk(hv::guest& vm, hv::disk_controller& controller) {
+  co_await controller.start();
   hv::storvsc_disk disk(controller, {.lun = 0});
   co_await disk.open(vm);
   const auto read = co_await vtr::io::must(disk.read_blocks(3, 1, vm.pages(1)));
@@ -95,10 +93,10 @@ vtr::task<int> ask_and_wait(hv::guest& vm, vtr::time::duration span) {
   co_return out;
 }
 // Catches what the driver says, and ends well.
-vtr::task<int> swallow(hv::guest& vm, hv::storvsc& controller) {
+vtr::task<int> swallow(hv::disk_controller& controller) {
   int failures = 0;
   try {
-    co_await controller.start(vm.first(hv::scsi_class));
+    co_await controller.start();
   } catch (const vtr::failure&) {
     ++failures;
   }
@@ -133,8 +131,8 @@ TEST_CASE("guest: a disk starts in three lines, and all memory comes back") {
   pc.disk.stable[3 * 512 + 7] = std::byte{42};
   sim::machine vm(pc.host);
   {
-    hv::storvsc controller(vm);
-    CHECK_EQ(vm.run(use_disk(vm, controller), controller), 42);
+    hv::disk_controller controller(vm);
+    CHECK_EQ(vm.run(use_disk(vm, controller)), 42);
     CHECK(!controller.running());
   }
   CHECK_EQ(vm.pages_out(), 0);
@@ -144,9 +142,9 @@ TEST_CASE("guest: a disk starts in three lines, and all memory comes back") {
 TEST_CASE("guest: the program's own failure leaves run, after the machine is in order") {
   pc pc;
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
+  hv::disk_controller controller(vm);
   CHECK_EQ(caught([&] { (void)vm.run(fail_own()); }).text, std::string("the program's own"));
-  CHECK_EQ(caught([&] { vm.run(start_and_fail(vm, controller), controller); }).text,
+  CHECK_EQ(caught([&] { vm.run(start_and_fail(controller)); }).text,
            std::string("the program's own"));
   CHECK(!vm.bus().connected());
   CHECK_EQ(vm.pages_out(), 0);
@@ -188,15 +186,15 @@ TEST_CASE("guest: a run after a leave that was cut short waits for that leave fi
   pc pc;
   pc.host.late[channel_message_type::unload] = seconds(30);
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
+  hv::disk_controller controller(vm);
   // The program fails with the controller running, so the leave has a second.
-  CHECK_EQ(caught([&] { vm.run(start_and_fail(vm, controller), controller); }).text,
+  CHECK_EQ(caught([&] { vm.run(start_and_fail(controller)); }).text,
            std::string("the program's own"));
   CHECK(vm.trouble() != nullptr);
   CHECK(vm.pages_out() > 0);
   pc.host.late.clear();
   pc.disk.stable[3 * 512 + 7] = std::byte{42};
-  CHECK_EQ(vm.run(use_disk(vm, controller), controller), 42);
+  CHECK_EQ(vm.run(use_disk(vm, controller)), 42);
   CHECK(pc.took() >= 30);
   CHECK(pc.took() < 30.5);
   CHECK(vm.trouble() == nullptr);
@@ -211,14 +209,14 @@ TEST_CASE("guest: a run after a silent host's leave asks for a second, until it 
       pc.controller.mute = {7};
     pc.host.late[channel_message_type::unload] = seconds(150);
     sim::machine vm(pc.host);
-    hv::storvsc controller(vm);
+    hv::disk_controller controller(vm);
     if (in_run)
-      CHECK(caught([&] { vm.run(start(vm, controller), controller); }).io);
+      CHECK(caught([&] { vm.run(controller.start()); }).io);
     else
       CHECK_EQ(vm.run(answer(1)), 1);
     for (int i = 0; i < 2; ++i) {
       const double before = pc.took();
-      const left_with early = caught([&] { (void)vm.run(answer(1), controller); });
+      const left_with early = caught([&] { (void)vm.run(answer(1)); });
       CHECK_EQ(early.text, said(hv::guest_error::memory_kept));
       CHECK(early.io);
       CHECK(early.code == vtr::errc::timed_out);
@@ -227,7 +225,7 @@ TEST_CASE("guest: a run after a silent host's leave asks for a second, until it 
     pc.controller.mute.clear();
     pc.host.late.clear();
     pc.clock.follow(pc.clock.now() + seconds(150));
-    CHECK_EQ(vm.run(use_disk(vm, controller), controller), 0);
+    CHECK_EQ(vm.run(use_disk(vm, controller)), 0);
     CHECK(vm.trouble() == nullptr);
     CHECK_EQ(vm.pages_out(), 0);
   }
@@ -283,34 +281,30 @@ TEST_CASE("guest: a host that misses the first contact, or an unload, is met aga
 }
 
 TEST_CASE("guest: a device whose stop fails in a way of its own does not keep the machine") {
-  struct odd {
-    bool poll() noexcept { return false; }
-    vtr::task<void> stop() {
-      throw std::runtime_error("no failure of ours");
+  struct odd final : hv::device {
+    explicit odd(hv::guest& vm) noexcept : device(vm) {}
+    bool fails = true;
+
+  private:
+    bool poll_device() noexcept override { return false; }
+    vtr::task<void> give_back() override {
+      if (fails)
+        throw std::runtime_error("no failure of ours");
       co_return;
     }
   };
   pc pc;
   sim::machine vm(pc.host);
-  odd device;
+  odd device(vm);
   // Before the program it says that the device cannot be used, and after it nothing is lost.
-  CHECK_EQ(caught([&] { (void)vm.run(answer(7), device); }).text,
-           std::string("no failure of ours"));
+  CHECK_EQ(caught([&] { (void)vm.run(answer(7)); }).text, std::string("no failure of ours"));
   CHECK(!vm.bus().connected());
-  struct late_odd : odd {
-    bool ran = false;
-    vtr::task<void> stop() {
-      if (ran)
-        throw std::runtime_error("no failure of ours");
-      co_return;
-    }
-  };
-  late_odd later;
-  const auto use = [](late_odd& it) -> vtr::task<int> {
-    it.ran = true;
+  const auto use = [](odd& it) -> vtr::task<int> {
+    it.fails = true;
     co_return 7;
   };
-  CHECK_EQ(vm.run(use(later), later), 7);
+  device.fails = false;
+  CHECK_EQ(vm.run(use(device)), 7);
   REQUIRE(vm.trouble() != nullptr);
   CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::device_failed));
   CHECK(!vm.bus().connected());
@@ -320,14 +314,14 @@ TEST_CASE("guest: a device's teardown that is not answered is no trouble when th
   pc pc;
   pc.host.mute = {channel_message_type::gpadl_teardown};
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
-  CHECK_EQ(vm.run(use_disk(vm, controller), controller), 0);
+  hv::disk_controller controller(vm);
+  CHECK_EQ(vm.run(use_disk(vm, controller)), 0);
   CHECK(pc.took() >= 10);
   CHECK(pc.took() < 11.5);
   CHECK(vm.trouble() == nullptr);
   CHECK_EQ(vm.pages_out(), 0);
   pc.host.mute.clear();
-  CHECK_EQ(vm.run(use_disk(vm, controller), controller), 0); // it starts again
+  CHECK_EQ(vm.run(use_disk(vm, controller)), 0); // it starts again
 }
 
 TEST_CASE("guest: after the first silent device only the leave is waited for") {
@@ -335,15 +329,15 @@ TEST_CASE("guest: after the first silent device only the leave is waited for") {
   sim::storvsp other(pc.host);
   pc.host.add(other.device);
   sim::machine vm(pc.host);
-  hv::storvsc first(vm), second(vm);
-  const auto start_both = [](hv::guest& at, hv::storvsc& a, hv::storvsc& b,
+  hv::disk_controller first(vm), second(vm);
+  const auto start_both = [](hv::guest& at, hv::disk_controller& a, hv::disk_controller& b,
                              sim::vmbus_host& host) -> vtr::task<int> {
-    co_await a.start({&at, at.bus().find_offer(hv::scsi_class, 0)});
-    co_await b.start({&at, at.bus().find_offer(hv::scsi_class, 1)});
+    co_await a.start();
+    co_await b.start(at.bus().find_offer(hv::scsi_class, 1));
     host.mute = {channel_message_type::gpadl_teardown, channel_message_type::unload};
     co_return 7;
   };
-  CHECK_EQ(vm.run(start_both(vm, first, second, pc.host), first, second), 7);
+  CHECK_EQ(vm.run(start_both(vm, first, second, pc.host)), 7);
   CHECK(pc.took() >= 11); // 10 s for one of them, and one for the leave
   CHECK(pc.took() < 11.5);
 }
@@ -371,18 +365,21 @@ TEST_CASE("guest: a silence of the run before does not hurry the leave") {
 }
 
 TEST_CASE("guest: a device whose own work fails at the end is told, not thrown") {
-  struct failing {
-    vtr::exec::executor* loop;
-    bool poll() noexcept { return false; }
-    vtr::task<void> keep(vtr::io::cancel_token stop) {
-      (void)co_await loop->sleep_for(seconds(1000), stop);
+  struct failing final : hv::device {
+    explicit failing(hv::guest& vm) noexcept : device(vm) {}
+
+  private:
+    bool poll_device() noexcept override { return false; }
+    vtr::task<void> keep_going(vtr::io::cancel_token stop) override {
+      (void)co_await vm_->loop().sleep_for(seconds(1000), stop);
       throw std::runtime_error("no failure of ours");
     }
+    vtr::task<void> give_back() override { co_return; }
   };
   pc pc;
   sim::machine vm(pc.host);
-  failing device{&vm.loop()};
-  CHECK_EQ(vm.run(answer(7), device), 7);
+  const failing device(vm);
+  CHECK_EQ(vm.run(answer(7)), 7);
   REQUIRE(vm.trouble() != nullptr);
   CHECK_EQ(std::string(vm.trouble()), said(hv::guest_error::device_failed));
   CHECK(!vm.bus().connected());
@@ -393,8 +390,8 @@ TEST_CASE("guest: after a wait in vain the reason comes a second later") {
   pc.controller.mute = {7};
   pc.host.mute = {channel_message_type::unload};
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
-  const left_with got = caught([&] { vm.run(start(vm, controller), controller); });
+  hv::disk_controller controller(vm);
+  const left_with got = caught([&] { vm.run(controller.start()); });
   CHECK_EQ(got.text, said(hv::guest_error::controller_silent));
   CHECK(got.io);
   CHECK(pc.took() >= 11); // 10 s for the controller, and one for the leave
@@ -406,8 +403,8 @@ TEST_CASE("guest: a program that caught the silence is not kept waiting either")
   pc.controller.mute = {7};
   pc.host.mute = {channel_message_type::unload};
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
-  CHECK_EQ(vm.run(swallow(vm, controller), controller), 1);
+  hv::disk_controller controller(vm);
+  CHECK_EQ(vm.run(swallow(controller)), 1);
   CHECK(vm.trouble() != nullptr);
   CHECK(pc.took() < 11.5);
 }
@@ -417,8 +414,8 @@ TEST_CASE("guest: one silent device does not keep the memory of a host that stil
   pc.controller.mute = {7};
   sim::machine vm(pc.host);
   {
-    hv::storvsc controller(vm);
-    CHECK_EQ(vm.run(swallow(vm, controller), controller), 1);
+    hv::disk_controller controller(vm);
+    CHECK_EQ(vm.run(swallow(controller)), 1);
   }
   CHECK(pc.took() < 10.5);
   CHECK_EQ(vm.pages_out(), 0);
@@ -442,8 +439,8 @@ TEST_CASE("guest: a silent bus, clock and device each have their name") {
     pc pc;
     pc.controller.hold = true; // it starts, and answers no command
     sim::machine vm(pc.host);
-    hv::storvsc controller(vm);
-    CHECK_EQ(caught([&] { (void)vm.run(use_disk(vm, controller), controller); }).text,
+    hv::disk_controller controller(vm);
+    CHECK_EQ(caught([&] { (void)vm.run(use_disk(vm, controller)); }).text,
              said(hv::guest_error::disk_silent));
   }
 }
@@ -454,13 +451,14 @@ TEST_CASE("guest: a disk that answers nothing is given up after the time that wa
     pc pc;
     pc.controller.hold = true;
     sim::machine vm(pc.host);
-    hv::storvsc controller(vm);
-    const auto open = [](hv::guest& at, hv::storvsc& it, int seconds_each) -> vtr::task<void> {
-      co_await start(at, it, {.request_timeout = seconds(seconds_each)});
+    hv::disk_controller controller(vm);
+    const auto open = [](hv::guest& at, hv::disk_controller& it,
+                         int seconds_each) -> vtr::task<void> {
+      co_await it.start({.request_timeout = seconds(seconds_each)});
       hv::storvsc_disk disk(it, {.lun = 0});
       co_await disk.open(at);
     };
-    CHECK_EQ(caught([&] { vm.run(open(vm, controller, limit), controller); }).text,
+    CHECK_EQ(caught([&] { vm.run(open(vm, controller, limit)); }).text,
              said(hv::guest_error::disk_silent));
     took[limit == 10] = pc.took();
   }
@@ -472,8 +470,8 @@ TEST_CASE("guest: what the host does not offer") {
   sim::virtual_loop clock;
   sim::vmbus_host host(hypervisor, clock);
   sim::machine vm(host);
-  hv::storvsc controller(vm);
-  const left_with none = caught([&] { vm.run(start(vm, controller), controller); });
+  hv::disk_controller controller(vm);
+  const left_with none = caught([&] { vm.run(controller.start()); });
   CHECK_EQ(none.text, said(hv::guest_error::no_controller));
   CHECK(none.code == vtr::errc::not_connected);
   CHECK_EQ(caught([&] { (void)vm.run(ask_time(vm)); }).text, said(hv::guest_error::no_clock));
@@ -485,9 +483,9 @@ TEST_CASE("guest: what the host does not offer") {
 TEST_CASE("guest: no memory to share is said at once") {
   pc pc;
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
+  hv::disk_controller controller(vm);
   vm.no_memory = true;
-  const left_with got = caught([&] { vm.run(start(vm, controller), controller); });
+  const left_with got = caught([&] { vm.run(controller.start()); });
   CHECK_EQ(got.text, said(hv::guest_error::no_memory));
   CHECK(got.space);
   CHECK_EQ(caught([&] { (void)vm.run(ask_time(vm)); }).text, said(hv::guest_error::no_memory));
@@ -507,18 +505,18 @@ TEST_CASE("guest: the time is asked for once, and counts on") {
 TEST_CASE("guest: rings of another size") {
   pc pc;
   sim::machine vm(pc.host);
-  hv::storvsc controller(vm);
+  hv::disk_controller controller(vm);
   std::uint32_t out_pages = 0;
-  const auto look = [](hv::guest& at, hv::storvsc& it, sim::vmbus_host& host,
-                       sim::host_device& device, std::uint32_t& out) -> vtr::task<void> {
-    co_await start(at, it, {.ring_pages = 4});
+  const auto look = [](hv::disk_controller& it, sim::vmbus_host& host, sim::host_device& device,
+                       std::uint32_t& out) -> vtr::task<void> {
+    co_await it.start({.ring_pages = 4});
     out = host.channel_of(device)->in_page; // the other ring begins after it
   };
-  vm.run(look(vm, controller, pc.host, pc.controller.device, out_pages), controller);
+  vm.run(look(controller, pc.host, pc.controller.device, out_pages));
   CHECK_EQ(out_pages, 4u);
-  CHECK(hv::storvsc_options{.ring_pages = 2}.valid());
-  CHECK(!hv::storvsc_options{.ring_pages = 1}.valid());
-  CHECK(!hv::storvsc_options{.request_timeout = {}}.valid());
+  CHECK(hv::controller_options{.ring_pages = 2}.valid());
+  CHECK(!hv::controller_options{.ring_pages = 1}.valid());
+  CHECK(!hv::controller_options{.request_timeout = {}}.valid());
 }
 
 TEST_CASE("guest: a text for each code") {

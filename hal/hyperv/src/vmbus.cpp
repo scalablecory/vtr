@@ -84,6 +84,13 @@ vmbus::~vmbus() {
   }
 }
 
+bool vmbus::waited_for() const noexcept {
+  for (const offer_slot& slot : offers_)
+    if (slot.channel != nullptr)
+      return true;
+  return !waits_.empty();
+}
+
 auto vmbus::until(auto condition, time::duration timeout, io::cancel_token token) noexcept {
   return waits_.until(*ex_, condition, ex_->now() + timeout, token);
 }

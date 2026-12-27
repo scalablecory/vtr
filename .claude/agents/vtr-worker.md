@@ -17,7 +17,8 @@ the lead's messages are lost with it. This file stays.
 
 - First act: write the brief word for word to `build/brief.md` in your worktree (git
   ignores it). Add each later message that changes the task, its limits or its order, with
-  "done" beside what is finished.
+  "done" beside what is finished. A list of what is still to run (mutation entries that a
+  gate names) goes there as the tool printed it, not retold.
 - After each summary, and before a gate or the report, read it again, with `git log
   origin/main..` and `git status`, before you go on. It wins over your memory of it.
 
@@ -370,15 +371,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   merged meanwhile. A request of theirs that changes the files under test ends the running
   check. A wish about one of several equal things is tried on the others too.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
-  is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
-  is compared with what the tree says is done, the owner's own words too ("lets not oversell
-  what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
-  remark that a sentence is unclear is answered first with "can it go?". Text that answers
-  what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
-  nothing) and their answers, read by somebody else before the code. A control with
-  choices is first a table, each choice and what it does, sent to the lead: a choice that
-  does less than its neighbors shows there.
+  is so now and what helps them. Leave out what is true but nobody would ask, and what
+  only answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25).
+  A claim is compared with what the tree says is done, the owner's own words too ("lets
+  not oversell what it hasn't done yet", 2026-12-26: vtr has not run on physical
+  hardware). A remark that a sentence is unclear is answered first with "can it go?". Text
+  that answers what somebody types is first a list by hand: ten careless inputs (nonsense,
+  one letter, nothing) and their answers, read by somebody else before the code. A control
+  with choices is first a table, each choice and what it does, sent to the lead: a choice
+  that does less than its neighbors shows there. Titles and labels go as a list, without
+  the page, to a reader who does not know it, before the commit. What a finger lands on is
+  28 pixels high or more.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

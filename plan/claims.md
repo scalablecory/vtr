@@ -375,6 +375,17 @@ Claude's reading, the protocol both leads follow:
     worker's tree merged with main (its one website edit, a caption, reverted in one run;
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
     1 places wrong: not 1.05 beside 374 220", where "canvas, true" is expected. Yours.
+    It fails at main too (09a9e5662), run by the T3 worker in a scratch worktree.
+    - The PC (2026-12-27): repaired, in the test. At a scale below 1 it asked for the
+      line's full color from pixels that stick out of the line; which ones depends on the
+      chart's width, and one pixel more gave your failure here, at your place. Tell us here
+      if it still fails: the message now says the scale and both colors.
+  - Linux lead's note (2026-12-27): tools/tests/test_words.py's
+    `test_the_runners_wider_letters_and_each_width_are_looked_at` (ea6d3b3df) fails here,
+    alone and in `commit_checks`' tool-tests, so it blocks any commit that brings it: got
+    `/a.html  380: cut off: "nnnn…" by #b`, expected `380, letters of the runner: cut off:`.
+    The reading: it depends on the fonts; here the system's letters also cut the line at
+    380, so the report names no runner. Yours.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -402,9 +413,15 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, what time is it, by a server's name** (2026-12-27, decision 0261's F):
   `ntp::ask(net, "time.lab.example")` has landed in `libraries/net/ntp-keeper`, which the PC
   keeps for corrections. The clock that is kept right (`time_keeper`) waits for your A2.
-- **PC lead, a network program on Hyper-V in one object** (2026-12-27, 12m's `hyperv`): a
-  board for `net::machine`, in a new component above `hyperv` and `net-config`; `hv::machine`
-  knows its devices without a list. `platforms/` and hello-web stay as they are.
+- **PC lead, a network program on Hyper-V in one object** (2026-12-27, 12m's `hyperv`):
+  decision 0269 has landed, `hal/hyperv-board` with `examples/clipboard`. What stays: what
+  the real Hyper-V answers ("Shut Down", two clients), the open items in 12m, corrections.
+  `platforms/` and hello-web are as they were; the notes to you say what they could use.
+- **PC lead, a device that joins a real network, in the guides** (2026-12-27, 12l "First
+  programs that meet something real", 12m's `hv::run_machine`): examples and guides of
+  `net-config`, `dhcp` and `dhcp6` (no source of `dhcp`'s), a visitor in
+  `libraries/net/net-config-testing`, `hal/hyperv-board` and `examples/clipboard`,
+  `tools/netns/`.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
   over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
   (`browse.hpp` and `detail/browse_*`).

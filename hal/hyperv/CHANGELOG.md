@@ -4,6 +4,23 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `shutdown_requested` has 25 KB less code in an image (Clang 20, x86-64).
+- The frames that a withdrawn network adapter was sending go to the bus when the host does
+  not answer, and are released when the machine leaves; before, they were lost.
+  `kept_adapter::stands()` tells whether an adapter and the host owe each other anything.
+  Usage guide unchanged: a program sees neither.
+- `guest::needs_memory_back()`: a leave after which lent memory is somebody else's has its
+  whole time, also when the host was just silent.
+- `vmbus::waited_for()`, whether a coroutine waits for the bus or has a channel of it.
+- `guest::on_bus(program)`: `run` as a task, for who has the loop already, as
+  `hyperv-board` has. A second program on a machine that runs one panics.
+- A machine knows its devices (decision 0269): `vm.run(program)` takes no list, as each
+  device is made with its machine. New: `disk_controller`, whose `start()` finds the first
+  controller by itself, `device`, the base for another driver, and
+  `kept_adapter::receive(stop)`, for a program that has no buffers. `guest::poll` and
+  `guest::wait` make a machine an event source for who has the loop. `storvsc` alone no
+  longer takes a machine. The hazard "A device that `run` was not given hears nothing" is
+  gone.
 - A machine in one object (decision 0265): `machine` for an image and `testing::machine`
   on the simulated host, both a `guest`, whose `run` joins the bus, runs a program, stops
   its devices and leaves again, whatever goes wrong. `storvsc::start`,

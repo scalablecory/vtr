@@ -146,7 +146,7 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
     await it.drawn();
     say(`${wide} wide`, `${it.who()}, ${it.right()}`);
   }
-  for (const zoom of [1.25, 1.5, 0.8, 1]) {
+  for (const zoom of [1.25, 1.5, 0.8, 0.67, 1]) {
     it.frame.style.zoom = zoom;
     await it.drawn();
     await it.drawn();

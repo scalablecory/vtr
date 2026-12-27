@@ -113,6 +113,9 @@ change must leave a program that does not opt in at +0, price the opting-in prog
 duplicated code in the same diff, and report both shapes: one shared out-of-line body, or
 copies inlined into each caller.
 
+A comparison of two binaries begins with the diff of the benchmark's own file. When that
+changed, build the older code with the newer benchmark, or do not compare them.
+
 Before a long before/after run, a short one of both sides, whose logs show that they start
 in the same state (tree built, caches filled or empty, load).
 

@@ -173,8 +173,15 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **A website can read a server for everybody by a name of its own.** It has that name
   point to the server's address (DNS rebinding), and a visitor's browser then takes the
   server for the website. The server cannot tell such a name from one that its owner gave
-  it, so it answers, and takes changes from it too. With `web::https` the browser stops at
-  the certificate, and with `web::password` it does not give that name the cookie.
+  it, so it answers, and takes changes from it too. With `web::found_as` it can, and
+  refuses it. With `web::https` the browser stops at the certificate, and with
+  `web::password` it does not give that name the cookie.
+- **With `web::found_as` a name of the DNS needs `web::called`.** The server answers to
+  addresses, names without a dot, and those under `.local`, `.lan`, `.home.arpa` and
+  `.internal`. Opened as `http://lamp.example`, or by a router's name for it that ends
+  otherwise, as `lamp.fritz.box`, it says 421 until its program allows that name: a page
+  with a link to the server's own name, or to its address while it has none. A line, at
+  most one a minute, gives the `web::called` to write.
 - **A page behind another name is another website's.** Where a server in front changes the
   Host or its port, or a page is opened by one name and asks another, its PUT, POST and
   DELETE are refused until `web::called` has the name of the page.
@@ -221,8 +228,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   for a while.
 - `web_server_front_page_test` (7 cases): what `/` answers for tables with and without a
   front page, a page, groups, parameters, streams.
-- `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
-  streaming requests, with a handler that takes no notice, and by both ways at once.
+- `web_server_end_test` (12 cases): the end with idle, half-sent, running, pipelined and
+  streaming requests, with a handler that takes no notice, by both ways at once, and by a
+  Ctrl-C as soon as the server says that it serves.
 - `web_server_password_test` (25 cases): who gets in and what a stranger gets, learns and
   costs, the page's form, a program's own form, caches, what stays in the file, the lines.
 - `web_server_sign_in_test` (17 cases): each way to say the password, the cookie, the
@@ -231,9 +239,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
-- `web_server_name_test` (15 cases): a neighbor who opens the server by its name and finds
-  it in the list, a name that is taken, once or again and again, the computer's own, a
-  port or a network that is not to be had, one link alone, the certificate, the lines.
+- `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
+  it in the list, the names of websites that only point here and where their page leads,
+  the line that says how to allow one, a name that is taken, once or again and again, the
+  computer's own, a port or a network that is not to be had, one link alone, the
+  certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
 - `web_server_refused_1` to `web_server_refused_10`: an object that no handler takes, an

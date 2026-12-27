@@ -23,7 +23,8 @@
 // only those that ask for `localhost`, an address, or a name in `web::called`: else any website
 // that somebody on this machine opens could read and use the server under a name of its own that
 // points here. Such a request is answered with 421. With `web::from_everywhere` every name is
-// answered, for the server cannot know its own. With and without it, a request to change something
+// answered, for the server cannot know its own; with `web::found_as` it does, and refuses those of
+// websites in the same way. With and without it, a request to change something
 // (any method but GET and HEAD) that a page of another website sent is answered with 403. Its own
 // pages are, for this machine alone, all of this machine; with `web::from_everywhere` those of the
 // host and the port that the request asks for; and always those of a name in `web::called`, at any
