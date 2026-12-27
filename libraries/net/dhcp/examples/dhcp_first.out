@@ -1,6 +1,24 @@
-    6 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
- 1746 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
- 3639 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
- 5532 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
- 7200 s: no address
-addresses given back: 1
+$ unshare -rn
+# ip link set lo up
+# ip tuntap add dev tap0 mode tap
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
+# ./dhcp_first &
+asking for an address
+this machine is 10.0.0.94/24 for 3600 s
+  the way out: 10.0.0.1, names: 10.0.0.1
+# dig +short @10.0.0.1 coffee-machine
+10.0.0.94
+# ping -c 1 10.0.0.94
+PING 10.0.0.94 (10.0.0.94) 56(84) bytes of data.
+64 bytes from 10.0.0.94: icmp_seq=1 ttl=64 time=... ms
+
+--- 10.0.0.94 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = ... ms
+# kill %2
+this machine has no address
+# grep -o DHCPRELEASE.* server.log
+DHCPRELEASE(tap0) 10.0.0.94 02:d0:ac:07:ef:fc

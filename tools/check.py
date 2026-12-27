@@ -316,24 +316,49 @@ def drop_foreign_cache(build_dir, source_dir):
 
 
 def ensure_configured(preset):
-    if configured_here(preset):
+    """Configures build/<preset> when it is not configured from this checkout, or when its
+    cache is not what its preset gives now (tools/preset_cache.py). True when it is."""
+    if configured_here(preset) and not preset_cache.differing(ROOT, preset):
+        preset_cache.remember(ROOT, preset)
         return True
-    print('[note] build/%s is not configured from this checkout: configuring it; what is asked '
-          'of it is then built from nothing' % preset, flush=True)
-    cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
-    if os.path.exists(cache):
-        os.remove(cache)  # another checkout's cache: cmake refuses to reuse it
-    return configure(preset)
+    with configuring(preset):
+        # Asked again: another process may have configured it while this one waited.
+        here = configured_here(preset)
+        differs = preset_cache.differing(ROOT, preset) if here else []
+        if here and not differs:
+            return True
+        if here:
+            print('[note] build/%s has %s: configuring it again' % (
+                preset, preset_cache.told(differs)), flush=True)
+        else:
+            print('[note] build/%s is not configured from this checkout: configuring it; what is '
+                  'asked of it is then built from nothing' % preset, flush=True)
+        cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
+        # CMake refuses another checkout's cache, and reads a toolchain file only without one.
+        if os.path.exists(cache) and (
+                not here or any(v == preset_cache.TOOLCHAIN for v, _, _ in differs)):
+            os.remove(cache)
+        return configure(preset, [v for v, _, wants in differs if wants is None])
 
 
-def configure(preset):
-    """Runs CMake for the preset and reports it; a failure's log is kept. True when it
-    passed."""
+def configuring(preset):
+    """Held while CMake configures build/<preset>, so two processes never do so at once."""
+    return preset_cache.lock(log_path(preset + '-configure')[:-len('.log')] + '.lock')
+
+
+def configure(preset, unset=()):
+    """Runs CMake for the preset, without the cache variables `unset`, and reports it; a
+    failure's log is kept. True when it passed."""
     log = log_path(preset + '-configure')
-    st, out, secs = run(['cmake', '--preset', preset], log)
+    st, out, secs = run(['cmake', '--preset', preset, *(a for v in unset for a in ('-U', v))], log)
     report(st == 0, 'configure ' + preset, secs, keep_failed(log) if st else log,
            compiler_errors(out))
-    return st == 0
+    if st:
+        return False
+    kept = preset_cache.remember(ROOT, preset)
+    if kept:
+        print('[note] build/%s keeps %s: a CMake file sets it' % (preset, preset_cache.told(kept)))
+    return True
 
 
 def gcc_cross_tidy_args(preset):
@@ -375,9 +400,9 @@ def build(preset, targets, keep_going=False):
     log = log_path(preset + '-build')
     st, out, secs = run(cmd, log)
     if st != 0 and "rebuilding 'build.ninja': subcommand failed" in out:
-        # ninja's regeneration keeps the old cache, so a cache variable a preset gained
-        # since this tree was configured never reaches it: configure from the preset.
-        cst, cout, _ = run(['cmake', '--preset', preset], log_path(preset + '-configure'))
+        # A value that only CMake can read (preset_cache.asked leaves it out) may be why.
+        with configuring(preset):
+            cst, _, _ = run(['cmake', '--preset', preset], log_path(preset + '-configure'))
         if cst == 0:
             st, out, secs = run(cmd, log)
     objects = [t for t in targets if t.endswith(('.o', '.obj'))]  # `--includers`: hundreds
@@ -671,8 +696,10 @@ def find_tests(preset, names):
     """ctest_infos of `names`, configuring again once if one is not known (a test added since
     the last configure); prints names like one that does not exist, which is left out."""
     infos = ctest_infos(preset, names)
-    if len(infos) < len(names) and configure(preset):
-        infos = ctest_infos(preset, names)
+    if any(n not in infos for n in names):
+        with configuring(preset):
+            again = configure(preset)
+        infos = ctest_infos(preset, names) if again else infos
     for name in names:
         if name not in infos:
             tell_unknown([preset], name)
@@ -1737,6 +1764,7 @@ if __name__ == '__main__':  # gate.py imports `check`: that is this module, not 
 import gate  # noqa: E402  `gate` and `precheck`
 import gate_price  # noqa: E402  the time for the end of a batch
 import listing  # noqa: E402  `list`
+import preset_cache  # noqa: E402  whether a build folder holds what its preset gives
 import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why

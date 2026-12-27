@@ -10,6 +10,12 @@ and shows what became of it. The work, `report` in `fridge.hpp`, is written once
 - on networks that a test makes up: `tests/fridge_test.cpp`, where ten seconds take no
   time.
 
+A laboratory has a name server and somebody who keeps it. For a home there is a second
+image, `fridge_home_uefi`, into which nobody types an address: `home.hpp` finds the
+computer that runs the house by what that says to everybody in the network
+(`_home-assistant._tcp`, as [Home Assistant](https://www.home-assistant.io) does), reports
+to its webhook `fridge-3`, and follows it when it moves, goes or comes back.
+
 ## See it run
 
 ```sh
@@ -34,6 +40,8 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
 
 - `fridge.hpp`: the fridge and its report.
 - `linux.cpp`, `image.cpp`: one `main` for each place.
+- `home.hpp`, `home_image.cpp`: the fridge that finds by itself where to report, and its
+  image.
 - `pc_board.hpp`: what a PC has below its network, put together by hand: the clock, the
   executor on the processor's interrupts, random numbers, the PCI bus with the card, and
   the serial line for messages.
@@ -44,10 +52,14 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
 
 ## Verification
 
-- `fridge_test` (2 cases): the report on a made-up network, with a server that takes it,
+- `fridge_test` (3 cases): the report on a made-up network, with a server that takes it,
   one that answers 503 and none; and on `net::machine` in an office
   ([`net-config-testing`](../../libraries/net/net-config-testing/README.md)), by name and
-  without its cable.
+  without its cable, and at home before the hub comes, while it is there and when it went.
+- `fridge_home_qemu` (`kvm-x86_64`, `qemu-aarch64`): the image finds a hub that the test
+  plays, reports to it, and hears it say goodbye.
+- `fridge_home_footprint` and `fridge_footprint` (the same presets): what the search costs
+  that image, by the size of its functions, and that the other image has none of them.
 - `fridge_qemu`, `fridge_cable_qemu` and `fridge_server_qemu` (`kvm-x86_64`,
   `qemu-aarch64`): what "See it run" shows, a part each, in a network namespace of its
   own; nothing leaves the machine.
@@ -56,6 +68,7 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
   parts put together by hand.
 - `fridge_network_contract_qemu` (the same presets): the ten cases of the contract in an
   image, and that it gives its address back.
+- Mutations: `tests/mutations.json`, of the fridge at home.
 
 ## Limits
 
@@ -63,3 +76,5 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
 - The first Intel e1000e card on the PCI bus, and no other kind.
 - Plain HTTP: `https://` needs a list of authorities in the image and a clock that is
   right.
+- At home, whoever in the network says that it is the hub gets the temperature. The first
+  hub is the one, as long as it is there. No real Home Assistant has taken a report yet.

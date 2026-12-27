@@ -26,9 +26,17 @@ endif()
 vtr_fuzz(NAME dhcp6_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp6 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME dhcp6_example SOURCES examples/dhcp6_example.cpp DEPS dhcp6
   OUTPUT examples/dhcp6_example.out FOOTPRINT dhcp6)
-vtr_example(NAME dhcp6_first SOURCES examples/dhcp6_first.cpp examples/small_office6.hpp
-  DEPS dhcp6 netstack executor simulation OUTPUT examples/dhcp6_first.out)
-foreach(example dhcp6_names dhcp6_app_test dhcp6_watch dhcp6_losses)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device, with dnsmasq at its other end
+  foreach(example dhcp6_first dhcp6_watch)
+    vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch6.hpp
+      DEPS dhcp6 netstack executor desk-board
+      OUTPUT examples/${example}.out DRIVER examples/${example}.py)
+    if(TEST ${example}_runs) # tools/netns/example_net.py skips it where Linux gives no such
+      set_tests_properties(${example}_runs PROPERTIES SKIP_RETURN_CODE 77) # network
+    endif()
+  endforeach()
+endif()
+foreach(example dhcp6_names dhcp6_app_test dhcp6_manners dhcp6_losses)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch6.hpp
     examples/small_office6.hpp
     DEPS dhcp6 netstack executor simulation OUTPUT examples/${example}.out)

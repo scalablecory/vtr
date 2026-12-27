@@ -1,45 +1,28 @@
-an honest server
-     6 s: the address is 2001:db8::50
-a router that does not speak of DHCPv6
-    15 s: no router has told us to ask for one
-   104 s: the address is 2001:db8::50
-a router that speaks of the name servers alone
-    15 s: the router has told us to ask for the name servers alone
-   104 s: the address is 2001:db8::50
-a silent server
-    15 s: no server has answered yet
-   146 s: the address is 2001:db8::50
-a server without addresses
-    15 s: a server answers, but has no address for us
-   146 s: the address is 2001:db8::50
-a server that stops after its offer
-    15 s: a server offers an address, but does not give it
-   104 s: the address is 2001:db8::50
-an address in use already
-    15 s: a neighbor has the address that we were given
-    20 s: the address is 2001:db8::51
-no buffer free on this machine
-    15 s: this machine has no buffer free
-   146 s: the address is 2001:db8::50
-a server that dies after a minute, for 4000 s
-     6 s: the address is 2001:db8::50
-  3604 s: the address is gone
-  3619 s: no server has answered yet
-  4098 s: the address is 2001:db8::50
-a server without addresses, and after 100 s silent for 5000
-    15 s: a server answers, but has no address for us
-   615 s: a server answers, but has no address for us
-  1215 s: a server answers, but has no address for us
-  1815 s: a server answers, but has no address for us
-  2415 s: a server answers, but has no address for us
-  3015 s: a server answers, but has no address for us
-  3615 s: a server answers, but has no address for us
-  4215 s: a server answers, but has no address for us
-  4815 s: no server answers
-  5415 s: no server answers
-  6015 s: no server answers
-  6615 s: no server answers
-  7215 s: no server answers
-  7815 s: no server answers
-  8415 s: no server answers
-  8744 s: the address is 2001:db8::50
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add fd00::1/64 dev tap0
+# ip link set tap0 up
+# ./dhcp6_watch &
+    10 s: no router has told us to ask for one
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::99 2> server.log &
+# sleep 1
+... s: the address is fd00::5d
+$ unshare -rn
+...
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::50 -G id:01:02,[fd00::50] 2> server.log &
+# sleep 1
+# ./dhcp6_watch &
+    10 s: a server answers, but has no address for us
+$ unshare -rn
+...
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::99 2> server.log &
+# sleep 1
+# ./dhcp6_watch &
+... s: the address is fd00::5d
+# kill %1
+# ip address add fd01::1/64 dev tap0; ip address del fd00::1/64 dev tap0
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd01::50,fd01::99 2> server.log &
+# sleep 1
+# ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
+... s: the address is gone
+... s: the address is fd01::5d

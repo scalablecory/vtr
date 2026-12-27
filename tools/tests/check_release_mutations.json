@@ -206,5 +206,11 @@
    "cmd": "python3 -m unittest -q tools/tests/test_check_release.py -k Freestanding"},
   {"file": "tools/check-release/probe_checks.py", "why": "freestanding: a component with sources must be included too",
    "from": "        if d is None or self.sources(d):", "to": "        if d is None:",
-   "cmd": "python3 -m unittest -q tools/tests/test_check_release.py -k Freestanding"}
+   "cmd": "python3 -m unittest -q tools/tests/test_check_release.py -k Freestanding"},
+ {"file": "tools/check-release/check_release.py", "why": "a list of hazards below 0.4.0 may lack one of the README's", "from": "    elif version and LISTS_HAZARDS.search(changelog.read_text()):", "to": "    elif False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_release.py -k HazardsIn"},
+ {"file": "tools/check-release/check_release.py", "why": "a changelog without a list of hazards must name them", "from": "    elif version and LISTS_HAZARDS.search(changelog.read_text()):", "to": "    elif version:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_release.py -k HazardsIn"},
+ {"file": "tools/check-release/check_release.py", "why": "a hazard whose title takes two lines is not looked for", "from": "hazards.group(1) if hazards else '', re.M | re.S)", "to": "hazards.group(1) if hazards else '', re.M)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_release.py -k HazardsIn"},
+ {"file": "tools/check-release/check_release.py", "why": "a line that breaks in the title hides it", "from": "        return ' '.join(text.replace('`', '').split())", "to": "        return text.replace('`', '')", "cmd": "python3 -m unittest -q -f tools/tests/test_check_release.py -k HazardsIn"},
+ {"file": "tools/check-release/check_release.py", "why": "the notes of a release need not name the hazards", "from": "                    for title in unnamed_hazards(text, entry)]", "to": "                    for title in ()]", "cmd": "python3 -m unittest -q -f tools/tests/test_check_release.py -k HazardsIn"},
+ {"file": "tools/check-release/check_release.py", "why": "bold words of other sections count as hazards", "from": "\\n(.*?)(?=^## |\\Z)', readme, re.M | re.S)", "to": "\\n(.*)', readme, re.M | re.S)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_release.py -k HazardsIn"}
 ]

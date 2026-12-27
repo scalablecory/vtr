@@ -79,11 +79,17 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
-- [ ] **A76.** The pass that compiles each mutant alone took over 12 minutes for 58
-  entries on one header whose test has many files, and the run after it compiles them
-  again. It ends when its estimate is over that of the run, or compiles one file of the
-  test alone, instead of being left out by hand with `--no-compile`. (12m G,
-  `service_browser`, 2026-12-27.)
+- [x] **A76.** The pass that compiles each mutant before a run ends after 3 minutes
+  (`LIMIT` in `tools/mutate/compile.py`), counts the mutants it left, and their oracles'
+  builds compile those. It had taken over 12 minutes for 58 entries on one header whose
+  test has many files (12m G, `service_browser`, 2026-12-27), before any verdict and
+  outside the run's own limit. That the run compiles them again was not seen: for 4
+  entries of `net-config` (6 files each) the pass took 1 min 47 s and the run after it
+  19 s, with every one of its compiles from ccache; for 10, the pass left 2 and all ran
+  in 4 min 26 s, each file compiled once. One file of the test instead of all saves
+  nothing in the sum, and finds a mutant that does not build later. The pass also
+  configures a build folder first that its preset has left behind (N147): it would have
+  compiled with the old options, and the build after it again with the new.
 - [x] **A74.** `mutate.py --spec PROPOSED --append-to SPEC --skip-proven` appends the
   entries that an earlier run killed at unchanged code and runs the others alone: a batch
   had run 45 killed entries twice for want of the option's name. (QUIC tests, 2026-12-25.)
@@ -732,10 +738,14 @@ Done:
   229 s tidying 135 units for 13 changed, and deps ran four times as commits touched its
   inputs. (12g defects, 2026-12-25.)
 
-- [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
-  current code, without running them. Two entries of `rp2350` proved nothing, one a
-  survivor and one that hung, and no selection showed that they had not run since they
-  were moved. (From the bus-defects self-review, 2026-12-24.)
+- [x] **A62.** `mutate.py --unproven` lists the entries, over all specs (17 s) or
+  `--spec`'s, that have no verdict at the current code, without running them: those whose
+  last verdict was no pass first, then those without a run, then those that passed at
+  other code, from the record of runs (E30) (2026-12-27: 18,199 of 18,294, since the
+  record on the PC is a day old; none of them a survivor). Another machine's runs do not
+  count. Two entries of `rp2350` proved nothing, one a survivor and one that hung, and no
+  selection showed that they had not run since they were moved. (From the bus-defects
+  self-review, 2026-12-24.)
 - [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
   reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line, and
   its field lines (`Untrusted input:`, `Footprint gate:`) apart. (From the 12m coro-gheap
@@ -974,15 +984,19 @@ Done:
 - [ ] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when NAME is on a
   board's support page, since a change to such a component leaves the generated page stale
   until the gate's deps step.
+- [ ] **C26.** `check.py gate` refused at its budget suggests the split by `--presets` that
+  fits, not `--yes`; and its estimate counts a cold preset (none built since the last
+  merge) at its cold build time. (From the 12g leftovers 3 self-review, 2026-12-27.)
 
 ## D. footprint.py and image sizes
 
 - [ ] **D31.** `footprint.py diff --symbols` truncates names and folds a coroutine's
   `.resume` and `.destroy` together: show the suffixes and whole names. (From the 12g
   close-(i) self-review, 2026-12-24.)
-- [ ] **D30.** `tools/footprint/variant.py PATCH`: build a program with a patch applied (a
-  feature disabled, a function moved) and diff it against the unpatched build, without a
-  worktree's edit-build-revert by hand. (From the 12g dashboard self-review, 2026-12-24.)
+- [x] **D30.** A program with a patch applied (a feature disabled, a function moved) is
+  compared with the unpatched build: `footprint.py diff --symbols --patch FILE` (E67), not
+  a script of its own, whose base, presets and output would be the same (2026-12-27).
+  (From the 12g dashboard self-review, 2026-12-24.)
 
 - [x] **D1.** `footprint.py diff` builds a base once and reuses it: its files are kept in
   `build/bases/` per revision, compilers, preset and target, for the three revisions used
@@ -1161,6 +1175,9 @@ Done:
 - [ ] **D34.** `footprint.py diff --symbols` tags each line with its section (text,
   rodata, data, bss): half of hello_web's +72 KB was one `.bss` static, found only from
   the section totals. (12g display, 2026-12-24.)
+- [ ] **D36.** `footprint.py diff --section NAME` gives a named section's bytes (`.vtrn`, the
+  name table), and the diff prints where the base build's images are kept. (From the 12g
+  leftovers 3 self-review, 2026-12-27.)
 - [ ] **D35.** `footprint.py diff` warns, or fails, when the sources it builds change
   during its run: a diff spoiled by an edit mid-build was taken for the batch's cost. (11
   h2 fixes, 2026-12-25.)
@@ -1406,9 +1423,11 @@ Done:
 - [ ] **E66.** `rewrap.py --all FILE` refills every long paragraph, and leaves a README's
   field lines (`Untrusted input:`, `Footprint gate:`) on one line, as the release check reads
   them. With G5 and G23. (From the same self-review.)
-- [ ] **E67.** `footprint.py diff --patch FILE` measures what a patch costs in an image, in
-  a scratch copy, for a change that is only being tried (a shared table in `netstack`).
-  Today the files are edited in the tree and restored by hand. (From the `net-low-apis`
+- [x] **E67.**
+  `footprint.py diff --symbols --patch FILE [--base REV] TARGET[,TARGET] -p PRESET[,PRESET]`
+  measures what a patch costs in an image, in a scratch copy, for a change that is only
+  being tried: the base is kept, so the next patch is one build (2026-12-27; hello_web on
+  kvm-x86_64: 21 s). `--head REV` and `--base-patch` stay D4's. (From the `net-low-apis`
   self-review, 2026-12-24. Its wish for a comparison of two benchmark builds exists:
   `tools/bench/collect.py --ab`.)
 - [x] **E68.** A driver of an example puts it on a TUN or TAP device in `unshare -rn` and
@@ -2232,6 +2251,10 @@ Done:
 - [x] **G23.** `rewrap.py --check FILE` reports the paragraphs that the working tree
   changed and counts the others, which `--whole` lists: a worker editing a shared file
   tells its own lines from others'. (From the second PC lessons self-review, 2026-12-24.)
+- [ ] **G30.** `rewrap.py` folded a CHANGELOG list item's continuation line "Usage guide
+  unchanged: ..." into the item, though the release step reads it only at a line's start:
+  keep that line's start inside a list item too, as it does for a paragraph. (From the
+  12g leftovers 3 self-review, 2026-12-27.)
 - [ ] **G24.** `rewrap.py FILE LINE` refills a Python docstring to 100 columns, not to
   the 90 its paragraph already keeps (twice in the tiers batch), and broke an E28
   paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
@@ -2317,11 +2340,11 @@ Done:
   largest differences, the time. And `precheck` compiles the changed `.cpp` files with
   Clang (`-fsyntax-only`): a gate of 12 minutes failed on a warning that GCC lacks. (From
   the 12o wide-themes self-review, 2026-12-25.)
-- [ ] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
-  prints each benchmark as it is counted. At the limit it stops valgrind and names the case
-  it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
-  `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000 times.
-  (From the 12l usage-formats self-review, 2026-12-24.)
+- [x] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise,
+  and prints each benchmark as it is counted. At the limit it stops valgrind and names the
+  case it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a
+  filter, `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000
+  times. (From the 12l usage-formats self-review, 2026-12-24; tools batch 22, 2026-12-27.)
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
@@ -3030,27 +3053,65 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N150.** From the self-review of what a search of the network costs an image
+  (2026-12-27).
+  - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with
+    parts named by regular expressions. The merge base has no new image, so today's `diff`
+    cannot say what one costs over another; four scratch scripts did.
+  - [ ] `footprint.py repeats IMAGE`: symbols grouped by their name without template
+    arguments, with count, sum and largest.
+  - [ ] `rewrap.py` leaves "Usage guide unchanged:" at the start of its line, where the
+    release check looks for it.
+- [ ] **N149.** From the self-review of a device that joins a real network (2026-12-27).
+  - [ ] A namespace trial as a tool, from the parts of `tools/netns/example_net.py`: a
+    program, the server's options, and a list such as `3:off 14:on` for the cable; it
+    prints both logs as one, by time. With a sweep over the length of an outage: a fault
+    that showed only from 11 to 16 s was found by chance.
+  - [ ] `usage.py refresh` keeps each `...` of an output where the lines around it still
+    match, and prints what it could not place.
+  - [ ] `check.py warm` gives the jobs of a finished preset to the others: linux-asan
+    built alone on one job for eight minutes.
+  - [ ] `commit_checks.py --commit` refuses a message file that is older than the last
+    commit.
 - [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
   - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
     differs by less than 1 % though the programs do different things: one of them links
     the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`,
     and it is about 29 KB still for an `any_drive` (105,272 and 105,288 bytes).
-  - [ ] `check.py precheck` says that it runs no clang-tidy, or runs it for changed
-    headers.
+  - [x] `check.py precheck` says that it ran no clang-tidy, and what does (tools batch
+    22).
   - [ ] `frames.py budget` refuses a key that ends in `-async` already.
 - [ ] **N147.** A build folder that exists follows its preset. When a preset gains or changes
   a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
   build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed
   OFF in `linux-gcc`, `linux-clang` and `linux-asan` of three worktrees (2026-12-27).
-  `check.py`'s `ensure_configured` compares the preset's `cacheVariables`, inherited ones
-  too, with `CMakeCache.txt`, and configures again where they differ; `ci.sh` (the Linux
-  lead's) does the same. Until then: `cmake --preset NAME` after such a merge.
-- [ ] **N146.** `check_release.py` compares the titles of the hazards in a README and its
-  CHANGELOG below 0.4.0 too, where the CHANGELOG lists them. (Self-review of
+  - [x] `check.py`'s `ensure_configured` compares what the preset gives, inherited and
+    included values too, with `CMakeCache.txt` (`tools/preset_cache.py`, 2 ms a call), and
+    configures again where they differ, with a line that names each variable. A variable
+    that the preset no longer gives goes; one that no preset names stays. Two processes
+    never configure one folder at once. `build`, `test`, `gate`, `precheck`, `warm`,
+    `lint`'s clang-tidy, `insn.py`, `probe.py`, `size_table.py`, `footprint.py`,
+    `frames.py try`, `readme_image.py --build` and `mutate.py` go through it.
+    (`tools/tests/test_preset_cache.py`; tools batch 22, 2026-12-27.)
+  - [ ] `ci.sh` and `tools/ci/run.py` (the Linux lead's) do not. A stage that builds runs
+    `cmake --preset` each time and is right. What takes a folder as it is: `run.py`'s
+    tidy stage (`if configured(preset)`: `--target build.ninja` alone), and `ci.sh`'s
+    `[ -f build/... ] || cmake --preset` in the release, compliance and tidy stages. Each
+    can ask `check.ensure_configured(preset)`; `run.py` imports `check` there already.
+  - [ ] What only reads a build folder says nothing of an old one: `check.py list`,
+    `includers`, `affected-tests`, `sweep.py --alone` and `commit_checks.py`'s compile of
+    new mutants. Each builds nothing and passes no test.
+- [x] **N146.** `check_release.py` compares the titles of the hazards in a README with its
+  CHANGELOG below 0.4.0 too, once that has a "- Known hazards:" item (70 of 176
+  components). It found 9 titles of 6 components that the CHANGELOG lacked, one of them
+  renamed (`arena`), and from 0.4.0 on 3 more, whose titles take two lines and were never
+  looked at (`uring`, `executor`): all are named now. An old title that a CHANGELOG still
+  has is not reported: entries keep what was true at their release. (Self-review of
   `service_browser`, 2026-12-27.)
 - [ ] **N145.** From the self-review of tools batch 21 (2026-12-27).
-  - [ ] `commit_checks.py` takes `--amend`: the message of a commit that is made again has
-    the subject of the last one, and is refused.
+  - [x] `commit_checks.py --commit FILE --amend [PATH...]` makes the last commit again:
+    its own subject is no longer refused, all that it then holds is checked, and one that
+    `origin/main` has is refused.
   - [ ] It runs the tests of the direct importers of a changed Python tool too, or names
     them when they are many (`check.py`, `gate.py`): splitting `probe.py` broke
     `call_cost.py`, which only `ci.sh deps --full` told. The selection is
@@ -3071,7 +3132,7 @@ Done:
   to include, so a variant that splits one in two can be tried. (Tools batch 20,
   2026-12-27. First use: `tcp.hpp`, 1,091 lines, with its congestion control in a header
   of its own: no instruction and no frame changes.)
-- [ ] **N144.** What was not run is not told as run. (Self-review of the network program
+- [x] **N144.** What was not run is not told as run. (Self-review of the network program
   on Hyper-V, 2026-12-27.)
   - [x] `check.py gate` without `--only` fails, before its first step, while a mutation
     entry that the branch added has no verdict. It printed the list as a note: 41 entries
@@ -3079,8 +3140,9 @@ Done:
     whose oracle skipped when it was run on this machine stays a note.
   - [x] It marks a test that took over three quarters of its time limit: one took 58.5 s
     of 60 and passed, and failed the next gate after 11 minutes.
-  - [ ] `source_lint.py` asks for `panics_with` where a changed test says `panics(`, as a
-    ratchet: any panic passes the latter, and three of the batch's were the wrong one.
+  - [x] `source_lint.py` asks for `panics_with` where a test says `panics(`, as a ratchet
+    (`any-panic`; `tools/lint/backlog.py any-panic` counts what is left): any panic
+    passes the latter, and three of the batch's were the wrong one.
 - [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
   (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
   - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a
@@ -3428,12 +3490,31 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
-- [ ] **N143.** One form of what page tests ask, from that self-review (2026-12-27).
-  - [ ] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
+- [x] **N151.** A page's report that lost its connection is sent again, up to five times
+  (`send` in `tools/browser/page.js`, for `run_page.py`, `look.py` and `words.py`;
+  `said.js` for errors), and of two that arrive the first counts. On a loaded machine a
+  gate had failed with "TypeError: Failed to fetch" in place of what the page said; a
+  server that drops the first connections shows it each time. A page that reports success
+  while its own error is still being sent waits for that. `look.py` took a page that never
+  reported for a good picture, and says so now. (Tools batch 22, 2026-12-27.)
+- [x] **N143.** One form of what page tests ask, from that self-review (2026-12-27; tools
+  batch 22).
+  - [x] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
     pixels beside the middle hit it), which the website's and the studio's tests each
-    write for themselves.
-  - [ ] `check_site.py audit`: per page, width and letters, what is wider than the window,
-    under 24 pixels high or under 12 pixels of type; `words.py` has the rest of it.
+    wrote for themselves.
+  - [x] `check_site.py audit`: per page, width and letters, what is wider than the window,
+    under 24 pixels high or under 12 pixels of type; `words.py --sizes` has it. What it
+    found at its first run is N152 below.
+- [ ] **N152.** What `check_site.py audit` found on 5 of the site's 7 pages. (Tools batch
+  22, 2026-12-27.)
+  - [ ] Under 24 pixels high: the 139 links to a guide on the page of the libraries and
+    the 12 to the tests on that of the boards (22, on lines of their own), the lines of
+    hello-web's program in the wide layout (21) and its `/ntp` buttons (23), and in the
+    studio "How this works" (22), the "×" of a line (21) and the parts of its previews
+    (18 to 23).
+  - [ ] Type under 12 pixels: the first page's program up to 700 pixels (11.2), and in the
+    studio at 390 and 320 the names of the color pairs (10.9 and 10.0), at 320 also
+    "Light" and "Dark" and the previews' small buttons (11.0).
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
@@ -3444,17 +3525,19 @@ Done:
   changed between the two is not tested again when its record is stale. The changed stage
   should take those tests in. The tier run in another checkout gets past it. (The PC's
   lead, a round that failed twice with no failing test, 2026-12-25.)
-- [ ] **N91.** Three from the self-review of the page of Contour. (2026-12-25; tools batch
+- [x] **N91.** Three from the self-review of the page of Contour. (2026-12-25; tools batch
   20.)
   - [x] `tools/browser/look.py` takes a script to put into the page: `script=FILE`.
   - [x] `check.py test` takes a word that names several tests: `--like WORD`.
   - [x] The check for words cut off or on each other runs over every page of a site:
     `tools/browser/words.py --site DIR`. It found none on the site's 7 pages.
-  - [ ] No test of the website runs it yet (`examples/website` belonged to another
-    worker). `contour_looks_test.html` has checks of its own for its pictures, which
-    `words` of `tools/browser/words.js` could replace. A page test calls it after each
-    click that changes the page, where the faults that people met were; and it is tried
-    first on a revision that had such a fault.
+  - [x] The tests of the first page, hello-web, the lists and Contour's looks look at the
+    words after each change that they wait for (`reader` of `tools/browser/words.js`):
+    none cannot be read. Tried with faults put into the built pages: a long file name cut
+    without "..." and a cut word on "Pause" are seen by it alone; answers and guides on
+    one line, and two words under the curve on each other, also by the tests' own checks.
+    The words that ba8dff9d5 moved apart were near each other and not on each other,
+    which it does not tell; `contour_looks_test.html` keeps its own checks for that.
 - [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands
   in both modes: how many changed, in which roles and by how much, and any new finding of
   `check`. (From the self-review of the blue gap, 2026-12-25; its second request, a probe
@@ -3617,6 +3700,10 @@ For the lead: these are not tool changes, so the Windows PC's tool batches leave
 Each keeps its source; a rule, skill or agent file is the lead's to edit.
 
 Rules, skills, agent files and briefs:
+
+- [ ] Code: throw-trace's `block()` in `src/lines.cpp` and `rows()` in `src/names.cpp` walk
+  a block of seven-bit numbers the same way; one helper in `detail/numbers.hpp` would serve
+  both. (From the 12g leftovers 3 self-review, 2026-12-27.)
 
 - [ ] For the owner (hooks are theirs): `commit_checks.py` refuses a merge commit as well
   as `git add` and plain commits while a mutant is staged; a worker's merge during a

@@ -2,14 +2,17 @@
 """Looks for words that cannot be read on the pages of a site, at the widths of windows.
 
     words.py --site DIR [--build PRESET:TARGET [--from DIR]] [--widths 1280,960,700,480,390,320]
-             [--letters both|system|runner] [-j 2] [PATH...]
+             [--letters both|system|runner] [--sizes] [-j 2] [PATH...]
 
 Opens each PATH, a page's address on the site, or every .html file below DIR, in a headless
 browser, with all that a <details> holds open, and says at which widths words are cut off, beyond
 the window or their box, or on each other (words.js has what each means and what is not told). It
 does so in the letters of this system and in those of GitHub's runner, which are wider
 (letters.js). It looks at a page as it is when it has loaded: a state that a click brings about is
-for a page test, which can `import { words } from "/_test/words.js"` and call `words(window)`.
+for a page test, which can `import { reader } from "/_test/words.js"` and look after each click.
+
+With --sizes also what makes a page wider than its window, controls that are lower than 24 pixels
+for a finger, and type of less than 12 (`sizes` in words.js).
 
 A line for each fault, and at the end how many pages and texts were looked at. Exit status: 0 no
 fault, 1 a fault or a page that could not be looked at, 77 no browser. Tests:
@@ -31,10 +34,10 @@ FRAME = """<!DOCTYPE html><title>words</title>
 <style>body{margin:0}iframe{display:block;border:0;height:900px}img{position:absolute}</style>
 <iframe id="page" src="%s"></iframe><img src="/_test/hold" alt="">
 <script type="module">
-import { words } from "/_test/words.js";
+import { sizes, words } from "/_test/words.js";
 import { dress } from "/_test/letters.js";
 import { lacks, report, until } from "/_test/page.js";
-const { widths, letters } = %s, frame = document.getElementById("page"), out = [];
+const { widths, letters, measured } = %s, frame = document.getElementById("page"), out = [];
 let looked = 0;
 const rest = (ms) => new Promise((done) => setTimeout(done, ms));
 try {
@@ -53,6 +56,7 @@ try {
       await rest(100); // what the page draws for its new size
       const found = words(page);
       looked = Math.max(looked, found.looked);
+      if (measured) found.push(...sizes(page));
       out.push(...found.map((fault) => [kind, wide, fault]));
     }
   }
@@ -64,10 +68,10 @@ try {
 class Site(look.Site):
     """look.py's server, whose frame looks at the words of PATH."""
 
-    def __init__(self, folder, path, widths, letters):
+    def __init__(self, folder, path, widths, letters, measured=False):
         super().__init__(folder, look.picture('words / 1x1 wait=30'))
         self.frame = FRAME % (html.escape('/' + path.lstrip('/')), json.dumps(
-            {'widths': widths, 'letters': letters}))
+            {'widths': widths, 'letters': letters, 'measured': measured}))
 
 
 def pages(folder):
@@ -94,9 +98,9 @@ def told(faults, widths, letters):
     return lines
 
 
-def look_at(folder, path, widths, letters, found, visit=browser.visit):
+def look_at(folder, path, widths, letters, found, visit=browser.visit, measured=False):
     """(what was wrong, lines; how many texts were looked at, None when none were)."""
-    site = Site(folder, path, widths, letters)
+    site = Site(folder, path, widths, letters, measured)
     threading.Thread(target=site.serve_forever, args=(0.05,), daemon=True).start()
     try:
         for _ in range(6):  # Windows learns late of a new port (run_page.run)
@@ -127,6 +131,7 @@ def main(argv):
     parser.add_argument('--from', dest='built', type=Path, metavar='DIR')
     parser.add_argument('--widths', default=WIDTHS, metavar='W[,W]')
     parser.add_argument('--letters', choices=('both', 'system', 'runner'), default='both')
+    parser.add_argument('--sizes', action='store_true')
     parser.add_argument('-j', dest='jobs', type=int, default=2, metavar='N')
     parser.add_argument('paths', nargs='*', metavar='PATH')
     args = parser.parse_args(argv)
@@ -150,8 +155,8 @@ def main(argv):
         print('SKIP: no headless browser here')
         return run_page.NO_BROWSER
     with ThreadPoolExecutor(args.jobs) as pool:
-        all_of = list(pool.map(lambda path: look_at(args.site, path, widths, letters, found),
-                               paths))
+        all_of = list(pool.map(lambda path: look_at(args.site, path, widths, letters, found,
+                                                    measured=args.sizes), paths))
     for path, (wrong, _) in zip(paths, all_of):
         for line in wrong:
             print('%s  %s' % (path, line))

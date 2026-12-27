@@ -379,16 +379,23 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
-      - [ ] A browser costs an image 75,168 bytes of `.text` and 10,000 of `.rodata`
-            (`fridge_uefi` on `kvm-x86_64` with a followed browser put in for a trial, a
-            sixth of it other parts of the stack that it brings in); one without
-            (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
-            `freestanding_link_probe` grew by 38,592 bytes, which is not that cost: it has
-            a second table of its own and never calls `next()`, so most of the book's work
-            is not linked there. No image in the tree has a browser.
-      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, for the
-            texts and for a list over all links beside the tables. What less would do is
-            not looked for.
+      - [x] What a search costs an image: a fridge that finds by itself the hub to report
+            to (`fridge_home_uefi`) has 66,384 bytes of code more than one that is told
+            (`fridge_uefi`) on `kvm-x86_64`, and 66,296 on `qemu-aarch64`; it was 82,093
+            and 79,148. All that is loaded: 82,496 and 78,572 bytes, of 95,548 and 88,808;
+            the 58 functions more than before have unwind tables. `fridge_home_footprint`
+            holds it, and `fridge_footprint` that who does not search has none. The random
+            model prints the same to the byte with the code before and after, over 30,000
+            networks for each of nine settings, and no benchmark takes more instructions
+            (`mdns_browse_test`, `neighbors_services_test`).
+        - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
+              `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
+              shape of the list, for one link and one family, is not built.
+        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
+              `detail/`, when `browse.hpp` is next opened.
+      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
+            one type over IPv4 1,841, for the texts and for a list over all links beside
+            the tables. What less would do is not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
             9,000 with the headers). No printer that needs more was met.
       - [ ] `find_services` with `most` does not say that it left somebody out.
@@ -1966,6 +1973,10 @@ and is not changed, so nothing that is new here is used by an image yet.
         and brings a server and a router for tests (2026-12-24; `net_config_test`,
         `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
         By hand against dnsmasq (`libraries/net/net-config/tests/README.md`).
+      - [ ] When the cable comes back while the address is still being checked, the client
+        goes from `checking` to `confirming` and stays `bound()`, so the guide's
+        `has_address` says yes for up to 11 s too early (read in the code, not run).
+        Wanted: the client says itself whether the address may be used.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
@@ -2079,10 +2090,38 @@ and is not changed, so nothing that is new here is used by an image yet.
       the fridge's `main` without a header of its own for the PC below it.
       - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
         slice 5's other half (the Linux lead's files).
+      - [x] The PC as a board on a TAP device was five copies in the examples of
+        `net-config`, `dhcp`, `dhcp6`, `linklocal` and `mdns`, 564 lines together. It is
+        `desk-board` now (decision 0271), and each program shows the network stack that it
+        makes: the seven programs with their headers had 909 lines, and have 463;
+        `fridge_first` had 135 with its header, and has 16.
       - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
       - Holds 2: each failure says in words which part is missing.
       - Holds 3: the parts can be taken alone, and a test's office takes the same program.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `desk-board` ([guide](../hal/linux/desk-board/USAGE.md)): a device's program that
+      moves from the desk to its board with one line. Target example:
+      `hal/linux/desk-board/examples/plant_pot_image.cpp`: the pot's image with a board
+      that nobody has to copy.
+      - `static pc_board<vtr::e1000::e1000e_chip> board; // one with an Intel network card`
+        breaks 4: wanted `static platform::pc board;` from a library, as `net-config`'s
+        item above wants it.
+      - Holds 1: a `main` is the board and the device, and a trouble is a sentence with
+        its cure.
+      - Holds 2: each refusal at the start is an error of its own, and names what to type.
+      - Holds 3: the card, the switch and the board can be taken alone, and the simulated
+        office takes the same program.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - [ ] `netstack` keeps its IPv4 neighbors when the cable was out for less than
+        `cable_patience` (`v6` marks its own as old in `stack_ask_routers.cpp`). With
+        another machine at the old address (here a TAP device made again, on a board a
+        router that was changed) the first answer takes 5.12 s: asked at once 0.03 and
+        0.21 s, asked a second later 5.12 s twice. Wanted: ask for each neighbor again
+        when the cable is back.
+      - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
+        namespace here has one.
+      - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have
+        not been typed.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
       `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket
@@ -3517,6 +3556,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       name what failed. The loop and the text are `iocp`'s item's too.
       Target example: examples/uring_target.cpp (new): the two hundred visitors and the
       disk note, with `uring::loop`, text read as text, and a missing image that says so.
+      - [ ] `tap_device` (`hal/linux/uring/src/tap.cpp`, the Linux lead's):
+        `interface_gone` takes `EIO` for a deleted interface, and Linux also gives it for
+        a write to one that is only down. The device then sends nothing for the rest of
+        its life, and nobody is told. Shown with `dhcp_watch` on `tap0`:
+        `ip link set tap0 down; sleep 1; ip link set tap0 up`, after which dnsmasq never
+        hears it again. A device that is opened before it is up is lost by its first frame
+        in the same way, and `open` makes one that does not exist where the program may.
+        The guides warn of the first, and their machines refuse the second. Wanted: `EIO`
+        is that frame's, and `open` refuses a missing one.
       - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `uring::loop loop;`.
       - `if (const auto ready = ring.init(); !ready) { // an old kernel, or io_uring forbidden here`
@@ -3960,13 +4008,25 @@ does not follow. Not `color`, `theme` and `text-grid`.
                   - [ ] Not tried there: "Shut Down" (the runner has no polite stop),
                         `clip.local` looked up from Windows, two clients at once.
             - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
-                  breaks 1: every image writes the same lines around its program. Wanted
-                  `hv::run_machine("clip", program)`.
+                  breaks 1: every image prints its failure and restarts by lines of its
+                  own. Wanted: a platform that prints what `app_main` throws, and restarts
+                  when it asks for it (`platforms/`, the Linux lead's).
+                  - [x] `hv::run_machine("clip", program)` was wanted here, and is not
+                        built (2026-12-27; decision 0269, "Left out"). On paper, three
+                        images: the clipboard loses five lines of eleven; one without a
+                        network has nothing to give it a name for; one that writes to its
+                        disk after the network's goodbye needs the place between the
+                        lines that the call would hide. `examples/fridge/image.cpp`
+                        writes the same `catch` on another board, and `uefi_first.cpp`
+                        and `virtio`'s images share nothing but that, so the lines are
+                        no matter of Hyper-V. The alternative, a call for the clipboard
+                        alone, would hide the restart and the error.
             - [ ] `web::result<web::no_content_t, ...>` does not compile, so the
                   clipboard's handler returns a bare `web::status`.
-            - [ ] A visitor for tests, who asks a server by its name from another computer
-                  of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
-                  Wanted in `net-config-testing`.
+            - [x] A visitor for tests, who asks a server by its name from another computer
+                  of the simulated office: `neighbor::ask` in `net-config-testing`
+                  (2026-12-27, decision 0269 item 11; `net_config_testing_test`,
+                  `clipboard_day_runs`). The example's own class is gone.
             - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27.
                   Before, 41.6 without the simulated office's turn: the second loop is 164
                   of the 340 instructions between them.
@@ -3981,6 +4041,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
             stay. The file is the Linux lead's.
       - [ ] The other integration services: the heartbeat, by which Hyper-V shows that the
             machine is well, key-value pairs and backup.
+      - Holds 2: the board's constructor throws with the reason as a text, and an adapter
+        that goes later is a cable that is out.
+      - Holds 4: the adapter, the shutdown request and the restart are there for a program.
       - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
         the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a

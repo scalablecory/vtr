@@ -1,6 +1,7 @@
 // For your program to take: waiting for the machine's address, and words for why there is none.
 #pragma once
 
+#include <cstdio>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/sync/sync.hpp>
@@ -88,5 +89,34 @@ const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& 
   if (!more(&stats::discovers))
     return "nothing new: the client waits before it asks again";
   return "no server answers";
+}
+// guide: end
+
+// guide: report
+// Tells of each address that comes or goes, and without one, why: after 8 s, and then every
+// 90 s. The client pauses for up to 65 s between two attempts, so each 90 s hold one.
+template <class Client>
+vtr::task<void> report(const Client& client, address_watch& address, vtr::exec::executor& loop,
+                       vtr::io::cancel_token stop) {
+  const auto say = [&loop, began = loop.now()](const char* what, const char* which = "") {
+    std::printf("%6.0f s: %s%s\n", static_cast<double>((loop.now() - began).ns) * 1e-9, what,
+                which);
+    std::fflush(stdout);
+  };
+  while (!stop.requested()) {
+    vtr::dhcp::client_stats before = client.stats();
+    vtr::time::duration patience = vtr::time::seconds(8);
+    while (!co_await address.wait_for_address(patience, stop)) {
+      if (stop.requested())
+        co_return;
+      say(why_no_address(before, client));
+      before = client.stats();
+      patience = vtr::time::seconds(90);
+    }
+    say("the address is ", vtr::io::text(client.lease().address).c_str());
+
+    if (co_await address.wait_for_loss(stop))
+      say("the address is gone");
+  }
 }
 // guide: end

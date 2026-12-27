@@ -1,10 +1,11 @@
-// A machine in a network that gives IPv6 addresses out by DHCPv6 asks for one, uses it for two
-// hours and gives it back. The network exists only in this program, where time is a number.
-#include "small_office6.hpp"
-
+// A machine in a network that gives IPv6 addresses out by DHCPv6 asks for one, keeps it until
+// Ctrl-C and gives it back. The network is Linux, with a router's advertisements and a DHCPv6
+// server, at the other end of the TAP device tap0.
 #include <cstdio>
+#include <vtr/desk/board.hpp>
 #include <vtr/dhcp6/dhcp6.hpp>
-#include <vtr/exec/when_all.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -12,64 +13,72 @@
 namespace dhcp6 = vtr::dhcp6;
 namespace io = vtr::io;
 
-namespace {
-
-// Gives each address to the machine's network stack, and tells about it.
-class telling_host : public vtr::net::dhcp6_host_adapter {
-public:
-  telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
-      : dhcp6_host_adapter(machine), machine_(&machine), loop_(&loop) {}
-  // The client is gone: the network stack must not tell it anything. report_router_flags set this.
-  ~telling_host() { machine_->set_router_flags_hook(nullptr, nullptr); }
-
-  // We were given an address, or may keep the one we have for longer.
+// Gives each address to the machine's network stack, and tells of it.
+struct telling_host : vtr::net::dhcp6_host_adapter {
+  explicit telling_host(vtr::net::stack& stack) : dhcp6_host_adapter(stack), machine(&stack) {}
+  telling_host(const telling_host&) = delete;
+  telling_host& operator=(const telling_host&) = delete;
+  ~telling_host() { machine->set_router_flags_hook(nullptr, nullptr); } // see below
+  // We were given an address, or may keep the one that we have for longer.
   void bind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::bind(lease);
-    char address[48] = {}, dns[48] = "none";
-    io::format(lease.address, address);
-    if (!this->dns().empty())
-      dns[io::format(this->dns()[0], dns)] = '\0'; // format writes no end of its own
-    std::printf("%5.0f s: %s for %u s, name server %s\n", seconds(), address, lease.valid, dns);
+    std::printf("this machine is %s for %u s\n", io::text(lease.address).c_str(), lease.valid);
+    for (const io::ipv6_address& server : dns())
+      std::printf("  names: %s\n", io::text(server).c_str());
+    std::fflush(stdout);
   }
   // The address is no longer ours.
   void unbind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::unbind(lease);
-    std::printf("%5.0f s: no address\n", seconds());
+    std::puts("this machine has no address");
+    std::fflush(stdout);
   }
-
-private:
-  [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
-  vtr::net::stack* machine_;
-  vtr::exec::executor* loop_;
+  vtr::net::stack* machine;
 };
 
-// The program's own work. The client works beside it, until `stop`.
-vtr::task<void> work(vtr::exec::executor& loop, io::cancel_source& stop) {
-  (void)co_await loop.sleep_for(vtr::time::seconds(7200), stop.token());
-  stop.request_cancel();
-}
-
-vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
-                             vtr::random::key secret) {
+vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);
   if (!socket) {
     std::puts("the network stack has no IPv6, or another part of the program has the port");
-    co_return;
+    co_return 1;
   }
   vtr::paged_buffer_pool<> buffers{2048};
-  telling_host host(machine, loop); // before the client, so that it goes after it
+  telling_host host(machine);
   dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
+  // When the router says something new: the stack tells the client, until the host goes.
   vtr::net::report_router_flags(machine, client);
 
-  io::cancel_source stop; // when one of the two ends by an exception, this stops the other
-  co_await vtr::exec::when_all(stop, client.run(stop.token()), work(loop, stop));
+  co_await client.run(stop); // and your program beside it, in a vtr::exec::when_all
+  co_return 0;
 }
 
-} // namespace
+int main() try {
+  // In an image, your board's card, clock and entropy are in the place of these.
+  vtr::desk::board board("tap0");
+  vtr::paged_buffer_pool<> frames{2048};
+  auto card = board.make_card(frames);
+  const auto secret = [&] { return vtr::random::make_key(board.entropy()); };
 
-int main() {
-  small_office6 office;
-  const bool ran = office.run(machine_life(office.machine, office.loop, vtr::random::key{1, 2}));
-  std::printf("addresses given back: %u\n", office.server.releases);
-  return ran ? 0 : 1;
+  // The machine: a network stack on the card, and a loop that gives it what the card receives.
+  // It has the address that every one gives itself for its neighbors alone, and room for three.
+  vtr::net::protocol_stack<vtr::net::stack_protocols{.tcp = false, .ipv6 = true}> machine(
+      {.secret = secret(), .mac = card.mac()},
+      {.connections = 0, .listeners = 0, .ipv6_addresses = 4},
+      {.stable_secret = secret(), .reassembly = frames}, board.loop(), frames, {});
+  vtr::net::attach_device(machine, card);
+  io::cancel_source over;
+  board.loop().spawn(vtr::net::receive_loop(machine, card, frames, over.token()));
+
+  std::puts("waiting for a router's word");
+  std::fflush(stdout);
+  const int status = vtr::exec::run(board.loop(),
+                                    machine_life(machine, board.loop(), secret(),
+                                                 board.off()), // which Ctrl-C and `kill` request
+                                    board, machine);
+  over.request_cancel();
+  vtr::exec::drain(board.loop(), board, machine);
+  return status;
+} catch (const vtr::io_failure&) {
+  return 1; // there is no such device, or it is not up: the board has said so
 }

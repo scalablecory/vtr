@@ -23,6 +23,14 @@ foreach(example coffee_machine router_comes_later sensor_on_ipv6 net_config_cost
 endforeach()
 vtr_example(NAME fridge_day SOURCES examples/fridge_day.cpp examples/lab.hpp
             DEPS net-config net-config-testing web-client OUTPUT examples/fridge_day.out)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device, with dnsmasq at its other end
+  vtr_example(NAME fridge_first SOURCES examples/fridge_first.cpp examples/fridge.hpp
+              DEPS net-config web-client desk-board
+              OUTPUT examples/fridge_first.out DRIVER examples/fridge_first.py)
+  if(TEST fridge_first_runs) # tools/netns/example_net.py skips it where Linux gives no such
+    set_tests_properties(fridge_first_runs PROPERTIES SKIP_RETURN_CODE 77) # network
+  endif()
+endif()
 # Pay-for-use: a program with leased_address has nothing of the other protocols' clients.
 if(TARGET coffee_machine AND NOT WIN32)
   add_test(NAME net_config_footprint COMMAND ${Python3_EXECUTABLE}

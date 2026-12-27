@@ -87,13 +87,8 @@ struct record_life {
   }
 };
 
-// The hash of a name, by which upper and lower case are one (16).
-inline std::uint64_t hash_of(const random::key& key, std::span<const std::uint8_t> name) noexcept {
-  std::uint8_t lower[dns::max_name + 1];
-  const std::size_t size = std::min(name.size(), sizeof lower);
-  for (std::size_t i = 0; i < size; ++i)
-    lower[i] = static_cast<std::uint8_t>(name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i]);
-  return random::siphash13(key, std::as_bytes(std::span(lower, size)));
+inline std::span<const std::uint8_t> bytes_of(const dns::name& name) noexcept {
+  return {name.bytes, name.size};
 }
 
 // The hash of an address, in which every bit counts.
@@ -139,6 +134,25 @@ struct subject : hash_node, by_time, by_order {
     ask_missing = now + missing_wait;
     missing_wait = std::min(missing_wait * 2, time::seconds(3600)); // (5.2)
     repeats = true;
+  }
+};
+
+// The questions of a message that is being written.
+struct questions {
+  dns::writer& into;
+  std::size_t room; // of the whole message
+  std::uint16_t count = 0;
+  bool full = false; // one found no room: it stays due, for the next message
+
+  // False when there is no room.
+  [[gnu::cold]] bool ask(const dns::name& name, std::uint16_t type) noexcept {
+    if (into.size() + name.size + 4 > room) {
+      full = true;
+      return false;
+    }
+    into.write_question(name, type, dns::class_in);
+    ++count;
+    return true;
   }
 };
 

@@ -22,8 +22,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     DEPS hyperv-board network)
   set(clipboard_deps hyperv-board network web-server web-json)
   vtr_example(NAME clipboard_day DEPS ${clipboard_deps} OUTPUT examples/clipboard_day.out
-    SOURCES examples/clipboard_day.cpp examples/clipboard.hpp examples/clipboard_page.hpp
-      examples/visitor.hpp)
+    SOURCES examples/clipboard_day.cpp examples/clipboard.hpp examples/clipboard_page.hpp)
   vtr_test(NAME hyperv_board_clipboard_test SOURCES tests/hyperv_board_clipboard_test.cpp
     DEPS ${clipboard_deps} network-testing)
   # Its page in a headless browser; skipped without one.

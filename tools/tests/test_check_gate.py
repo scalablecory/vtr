@@ -730,7 +730,8 @@ class Precheck(unittest.TestCase):
         status, out, ran = self.precheck(changed=['libraries/net/tcp/src/a.cpp',
                                                   'libraries/net/ip/src/a.cpp', 'a.md'])
         self.assertEqual((status, ran), (0, self.ALL))
-        self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`)', out)
+        self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`; nor '
+                      'clang-tidy: `check.py lint`)\n', out)
 
     def test_it_names_the_other_components_that_the_branch_changed(self):
         changed = ['libraries/net/tcp/src/a.cpp', 'tools/check.py', 'hal/linux/uring/README.md',

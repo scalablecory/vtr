@@ -1,0 +1,42 @@
+$ unshare -rn
+# ip link set lo up
+# ip tuntap add dev tap0 mode tap
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 --address=/lab.example/10.0.0.1 2> server.log &
+# sleep 1
+# echo 4 > degrees
+# python3 -m http.server 80 2> web.log &
+# ./fridge_first &
+display: 4 degrees
+# dig +short @10.0.0.1 fridge-3
+10.0.0.94
+# echo 3 > degrees
+display: 3 degrees
+# rm degrees
+display: 404 File not found
+# kill %2
+display: nobody answers there
+# kill %3
+the fridge is off
+# grep -o DHCPRELEASE.* server.log
+DHCPRELEASE(tap0) 10.0.0.94 02:d0:ac:07:ef:fc
+$ unshare -rn
+...
+# ./fridge_first &
+display: 4 degrees
+# ip link set tap0 carrier off
+display: this machine has no link: no cable is plugged in, or its other end is off
+# ip link set tap0 carrier on
+display: 4 degrees
+$ unshare -rn
+...
+# ip link set tap0 up
+# ./fridge_first &
+display: this machine has no address: nobody on its network gave it one
+$ unshare -rn
+...
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.50 -G 02:00:00:00:00:09,10.0.0.50 2> server.log &
+# sleep 1
+# ./fridge_first &
+display: this machine has no address: nobody on its network gave it one

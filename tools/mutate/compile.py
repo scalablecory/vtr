@@ -9,13 +9,20 @@ once, not twice. And several mutants compile at the same time (JOBS), each shown
 compiler alone at the file's own path (shown.py), while the file in the checkout stays as it
 is. The oracles still run one after another, on the mutant written into the file: no verdict
 depends on any of this. Where the machine has no such namespaces the pass writes each mutant
-into the file in turn; without ccache it compiles for the errors alone."""
+into the file in turn; without ccache it compiles for the errors alone.
+
+Before a run the pass has LIMIT seconds: a header that six files of its test include is six
+compiles a mutant, and 58 such entries once took 12 minutes before the first oracle, which is
+also where the run's own limit is looked at. What it does not reach the oracles' builds compile,
+so nothing is lost but that a mutant that does not build is named late."""
 import concurrent.futures
+import contextlib
 import json
 import os
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -29,6 +36,8 @@ HEADER_SUFFIXES = ('.hpp', '.h', '.hh', '.inc', '.ipp')
 # How many compilers run at once (the machine is shared).
 JOBS = 4
 COMPILE_LIMIT = 600  # seconds
+LIMIT = 180  # seconds that the passes before a run have in all
+TIMED_OUT = 'its compile timed out'
 
 
 def parse_ninja_deps(text):
@@ -198,11 +207,10 @@ class Pool:
         return self.threads.submit(self.run, cmd, unit['directory'], out)
 
     def run(self, cmd, cwd, out):
-        began = time.monotonic()
-        try:
-            p = contain.run(cmd, min(COMPILE_LIMIT, self.until - began), cwd=cwd)
-        except subprocess.TimeoutExpired:
-            p = None
+        began, p = time.monotonic(), None
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            if began < self.until:
+                p = contain.run(cmd, min(COMPILE_LIMIT, self.until - began), cwd=cwd)
         for path in (out + '.o', out + '.d'):
             if os.path.exists(path):
                 os.remove(path)
@@ -236,7 +244,7 @@ class Check:
         self.seconds = sum(seconds for _, seconds in done)
         for unit, (p, _) in zip(self.units, done):
             if p is None:
-                return 'unchecked', 'its compile timed out'
+                return 'unchecked', TIMED_OUT
             if p.returncode == shown.NOT_SHOWN:
                 return 'unchecked', p.stderr.strip()
             if p.returncode != 0:
@@ -282,12 +290,28 @@ def judged(muts, tree, db_of, pool):
         yield (check.verdict(tree.root), check.seconds) if check else (('invalid', why), 0.0)
 
 
-def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook(), jobs=JOBS):
+def follow_preset(root, preset):
+    """Configures build/PRESET of the checkout again when its preset gives it other options now
+    (tools/check.py): the compile database would give the old ones, and the oracle's build, which
+    does so first, would compile everything again. One never configured is left to that build."""
+    tools = os.path.join(root, 'tools')
+    if not os.path.exists(os.path.join(tools, 'check.py')):  # a unit test's tree
+        return
+    if tools not in sys.path:
+        sys.path.append(tools)
+    import check
+    if os.path.realpath(check.ROOT) == os.path.realpath(root) and check.configured_here(preset):
+        check.ensure_configured(preset)
+
+
+def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook(), jobs=JOBS,
+                 until=float('inf')):
     """Compiles each mutant of `muts` ((index, entry) pairs), with `jobs` compilers at once;
     prints a line for each that does not build, and returns the pairs that did or could not be
     checked, and the number that did not build. `dbs` ({preset: CompileDb}) keeps the databases
     read for the next call (another spec's); `log` (a times.Recorder) gets each mutant's part
-    of the time, `book` (a verdicts.Book) those that do not build."""
+    of the time, `book` (a verdicts.Book) those that do not build. No compiler runs after
+    `until`, on time.monotonic's clock: the mutants that it leaves are unchecked, and counted."""
     dbs = {} if dbs is None else dbs
 
     def db_of(m):
@@ -296,16 +320,21 @@ def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook(),
             dbs[p] = CompileDb(os.path.join(tree.root, 'build', p))
         return dbs[p]
 
-    keep, invalid, unchecked, took = [], 0, 0, []
+    for p in sorted({m.get('preset') or preset for _, m in muts if m.get('test')} - set(dbs)):
+        follow_preset(tree.root, p)
+    keep, invalid, unchecked, late, took = [], 0, 0, 0, []
     began = time.monotonic()
     os.makedirs(tree.save, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=tree.save, prefix='compile.') as d, \
-            Pool(d, jobs) as pool:
+            Pool(d, jobs, until) as pool:
         for (i, m), ((verdict, detail), seconds) in zip(muts, judged(muts, tree, db_of, pool)):
             took.append(seconds)
+            if detail == TIMED_OUT and time.monotonic() >= until:
+                late += 1
+                took[-1] = 0
             if verdict == 'invalid' and compile_check(
                     apply.entry_path(m, tree.root)[1], db_of(m), m.get('test'), tree.root,
-                    pool)[0] == 'invalid':
+                    pool)[0] != 'built':
                 # The unit may not build unmutated either (a generated header not yet made, a
                 # stale database): then the pass knows nothing, and the oracle's build decides.
                 verdict = 'unchecked'
@@ -320,7 +349,10 @@ def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook(),
         # Of compilers that ran side by side, each is given its part of the time that passed.
         part = (time.monotonic() - began) / (sum(took) or 1)
         for (_, m), seconds in zip(muts, took):
-            log.compile(m, seconds * part)
-    print('mutate: compile: %d mutant(s), %d built, %d did not, %d unchecked' % (
-        len(muts), len(muts) - invalid - unchecked, invalid, unchecked))
+            if seconds or not late:  # one that was cut off says nothing of the next run
+                log.compile(m, seconds * part)
+    print('mutate: compile: %d mutant(s), %d built, %d did not, %d unchecked%s' % (
+        len(muts), len(muts) - invalid - unchecked, invalid, unchecked,
+        ' (%d of them left when the time for this was over: the builds of their oracles compile '
+        'them)' % late if late else ''))
     return keep, invalid

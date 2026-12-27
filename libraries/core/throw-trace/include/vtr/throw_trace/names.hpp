@@ -28,6 +28,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/throw_trace/detail/numbers.hpp>
 
 namespace vtr::throw_trace {
 
@@ -40,8 +41,9 @@ public:
   // `bytes`.
   [[nodiscard]] static std::optional<name_table> open(std::span<const std::byte> bytes) noexcept;
   // The table at `at`, whose size its own header gives: for an image's table, which is
-  // where the image says (`__trace_names`) and whose first 24 bytes are readable.
+  // where the image says (`__trace_names`) and whose first `header_bytes` are readable.
   [[nodiscard]] static std::optional<name_table> open_at(const std::byte* at) noexcept;
+  static constexpr std::size_t header_bytes = 28;
 
   // The size of the footer after a table appended to a file: the table's size (u32,
   // little-endian), then the magic `VTRN`.
@@ -79,14 +81,23 @@ public:
   [[nodiscard]] std::uint32_t types() const noexcept { return types_; }
 
 private:
+  // A function's row: its start and size (offsets from the image's start), and its name's
+  // number times two, plus one when it is the application's.
+  struct row {
+    std::uint32_t start = 0, size = 0, name = 0;
+  };
+
   name_table() = default;
   [[nodiscard]] std::uint32_t word(std::size_t at) const noexcept;
-  // The offset of the row of the function holding `offset`, or 0 when none does.
-  [[nodiscard]] std::size_t row_at(std::uint32_t offset) const noexcept;
+  [[nodiscard]] detail::number_reader rows(std::uint32_t index) const noexcept;
+  // The row of the function holding `offset`; std::nullopt when none does, or the rows
+  // are damaged.
+  [[nodiscard]] std::optional<row> row_at(std::uint32_t offset) const noexcept;
   [[nodiscard]] std::string_view name(std::uint32_t index, std::span<char> out) const noexcept;
 
   std::span<const std::byte> bytes_; // the whole table
-  std::uint32_t functions_ = 0;      // rows of (start, size, name)
+  std::uint32_t functions_ = 0;      // rows of (start, size, name), in blocks
+  std::uint32_t rows_bytes_ = 0;     // the size of the function rows' part
   std::uint32_t types_ = 0;          // rows of (at, name)
   std::uint32_t names_ = 0;          // distinct names
   std::uint16_t block_ = 0;          // names per restart point

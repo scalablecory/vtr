@@ -244,8 +244,10 @@ unsure. The reader against the code gets a list to follow: every `try_acquire`, 
 `usage.py numbers` runs again after each reader's corrections. The tests "Testing your
 program" names come from `check.py list NAME`. Before the readers see a server example, it
 runs under `ulimit -n 64` with many clients, and with its peer absent: both must end, not
-hang or spin. The newcomer sees the page alone and cannot find a sentence that is clear
-and wrong. The second reads it against the code:
+hang or spin. A program that meets a server is tried with the server late, silent, full
+and restarted with other data, and with an outage of 2, 5, 12 and 40 s: a simulated
+network hides the outages of middle length. The newcomer sees the page alone and cannot
+find a sentence that is clear and wrong. The second reads it against the code:
 
 > Read `<path>/USAGE.md` against the code: find each sentence that is false, or true of the
 > example and false of a reader's program. "Then X happens": follow it to its end, through

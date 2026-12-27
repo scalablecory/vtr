@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The usage guide begins with a fridge on a TAP device (`fridge_first`), which gets its
+  address from dnsmasq and asks a web page how cold to be; its bad day in the simulated
+  office, `fridge_day`, is under "Testing your program".
+- `fridge_first` runs on `desk::board` of `desk-board`, in place of a header of its own.
+- Fixed: on a `machine`, a name that was asked for before the network was given up failed
+  with `no_address` when the cable was back meanwhile, though an address was on its way.
+  The lookup now begins again in the next network.
+
 - `service_browser` is `neighbors`' class, on a `machine_name` as before and now on a
   `net::machine` itself, with `find_services` beside it. What it tells is a
   `net::service_news` with what the service says of itself, and `news->address` has the

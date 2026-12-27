@@ -6,6 +6,13 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Changed: the host gives its `scan_corner` to each paint (`zoned_sink::paint(now,
+  corner)`, `zoned_sink::dirty(corner)`, `canvas::paint(sink, timers, status, stop,
+  corner)`) in place of `zoned_sink::scan_code(corner)`, which is gone: the sink holds no
+  pointer to it, so `zoned_sink` is 36,736 bytes on x86-64 (36,744 before) with or without
+  `scan_code`, and 36,688 on Cortex-M, where the pointer lay in padding. A sink without
+  `scan_code` does not read a corner it is given.
+
 - Changed: a zone row from 700 to 900 pixels wide at scale 1 (an 800-wide screen's whole
   row) shows its start time, to the second (`layout::short_start_width`,
   `short_start_glyphs`), with the narrow state; only a row under 700

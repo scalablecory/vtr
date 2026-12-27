@@ -16,41 +16,21 @@
 
 namespace vtr::net::detail {
 
-// Upper and lower case are one in a name of the DNS (RFC 6762 16).
-constexpr char lower_case(char c) noexcept {
-  return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-}
-constexpr bool same_name(std::string_view a, std::string_view b) noexcept {
-  return std::ranges::equal(a, b, {}, lower_case, lower_case);
-}
-
 // ---------------------------------------------------------------- groups
-
-template <alloc::allocator Memory>
-std::uint64_t service_book<Memory>::hash_of(std::span<const std::uint8_t> label) const noexcept {
-  std::array<std::uint8_t, 63> lower{};
-  std::ranges::transform(label, lower.begin(),
-                         [](std::uint8_t c) { return lower_case(static_cast<char>(c)); });
-  return random::siphash13(names_key_, std::as_bytes(std::span(lower).first(label.size())));
-}
 
 template <alloc::allocator Memory>
 auto service_book<Memory>::find_group(std::span<const std::uint8_t> label,
                                       std::uint64_t hash) const noexcept -> group* {
-  const std::string_view name(reinterpret_cast<const char*>(label.data()), label.size());
-  return groups_.find(hash, [&](const group& one) {
-    const std::span<const std::uint8_t> its = one.name();
-    return same_name({reinterpret_cast<const char*>(its.data()), its.size()}, name);
-  });
+  return groups_.find(hash, [&](const group& one) { return mdns::same_name(one.name(), label); });
 }
 
 template <alloc::allocator Memory>
 auto service_book<Memory>::group_of(const mdns::service_view& view) noexcept -> group* {
-  const std::uint64_t hash = hash_of(view.label);
+  const std::uint64_t hash = mdns::name_hash(names_key_, view.label);
   group* g = find_group(view.label, hash);
   if (g != nullptr)
     return g;
-  void* const block = memory_.allocate(sizeof(group), alignof(group));
+  void* const block = mdns::take_block(memory_, sizeof(group), alignof(group));
   if (block == nullptr)
     return nullptr;
   g = ::new (block) group{};
@@ -204,12 +184,15 @@ std::uint8_t service_book<Memory>::part_for(const group& g, const entry& e) cons
   if (best != nullptr)
     return best->part;
   // None that it was seen by is left: one at the same place is the same.
+  const auto text = [](const char* name) {
+    return std::span(reinterpret_cast<const std::uint8_t*>(name), std::strlen(name));
+  };
   for (const sight* s = g.sights; s != nullptr; s = s->next) {
     if (s->part == 0 || taken(g, s->part))
       continue;
     char host[dns::max_name + 1]{};
     mdns::shown_name(*s->host, host);
-    if (same_name(host, e.now.host) ||
+    if (mdns::same_name(text(host), text(e.now.host)) ||
         (zones_[s->from->zone]->link.number == e.link && s->address == e.now.address.address()))
       return s->part;
   }
@@ -319,7 +302,7 @@ auto service_book<Memory>::new_entry(group& g, std::uint8_t part, time::instant 
   const auto view = best.from->found.view(best, now);
   if (!view || (count_ >= most_ && !make_room(view->from, now)))
     return nullptr;
-  void* const block = memory_.allocate(sizeof(entry), alignof(entry));
+  void* const block = mdns::take_block(memory_, sizeof(entry), alignof(entry));
   if (block == nullptr) {
     refused(now);
     return nullptr;

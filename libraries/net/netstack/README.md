@@ -519,8 +519,11 @@ request (its identifier and sequence, to the address asked), ends it with the er
 1122 3.2.2.1); else no reply waits for the token (a deadline makes the timeout);
 several pings wait at once; requests past the path MTU go in fragments. The waiters are a
 list linked through the awaiters from one pointer in the stack (8 bytes, null when nothing
-waits), and the reply input is reached through a waiting awaiter, so a composition that
-never pings links none of the code (`src/stack_echo.cpp`).
+waits), and the reply input and the ICMP and ICMPv6 errors quoting a request are reached
+through a waiting awaiter's hooks, so a composition that never pings links none of the
+code (`src/stack_echo.cpp`); its ICMP errors still reach its UDP sockets and TCP
+connections (`netstack_unpinged_test`, which `netstack_unpinged_linked` holds to no ping
+symbol).
 
 ### Flow labels
 
@@ -688,7 +691,8 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (72 cases), `netstack_orphan_test` (2), `netstack_ipv4_test`,
+- `netstack_test` (72 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
+  `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment
   (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer,

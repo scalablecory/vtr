@@ -76,6 +76,7 @@ unavoidable.
 | `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
 | `libraries/core/wide-text` | `vtr::wide-text` | `<vtr/wide/text.hpp>` | `vtr::wide` |
 | `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
+| `hal/linux/desk-board` | `vtr::desk-board` | `<vtr/desk/...>` | `vtr::desk` |
 | `hal/linux/dns-linux` | `vtr::dns-linux` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/linux/gheap-linux` | `vtr::gheap-linux` | `<vtr/gheap/linux.hpp>` | `vtr::gheap` |
 | `hal/linux/log-linux` | `vtr::log-linux` | `<vtr/log/...>` | `vtr::log::linux_stderr` |

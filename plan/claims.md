@@ -439,15 +439,16 @@ Claude's reading, the protocol both leads follow:
   the real Hyper-V answers ("Shut Down", two clients), the open items in 12m, corrections.
   `platforms/` and hello-web are as they were; the notes to you say what they could use.
 - **PC lead, a device that joins a real network, in the guides** (2026-12-27, 12l "First
-  programs that meet something real", 12m's `hv::run_machine`): examples and guides of
-  `net-config`, `dhcp` and `dhcp6` (no source of `dhcp`'s), a visitor in
-  `libraries/net/net-config-testing`, `hal/hyperv-board` and `examples/clipboard`,
-  `tools/netns/`.
+  programs that meet something real", 12m's `hv::run_machine`): has landed. What stays:
+  corrections in the examples and guides of `net-config`, `dhcp` and `dhcp6`, and one TAP
+  machine for the three. A fault in your `tap_device` was found on the way: the notes to
+  you have it.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): has landed,
   `net::service_browser` over any `net::network` and `net::find_services`. What stays: a
-  trial with a real printer, which waits for the owner; its size (75 KB of code in an
-  image), a new piece of work of 2026-12-27; and corrections: `libraries/net/neighbors`,
-  `mdns`' browser, and `examples/fridge`.
+  trial with a real printer, which waits for the owner, and corrections:
+  `libraries/net/neighbors`, `mdns`' browser, and `examples/fridge`, whose new
+  `fridge_home_uefi` finds by itself where to report. A search has 66 KB of code in an
+  image now, 16 KB less than before.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
@@ -470,19 +471,28 @@ Claude's reading, the protocol both leads follow:
   corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`,
   `tools/probe.py`, `tools/probe_build.py`, `tools/frames/`, and in `tools/mutate/` the
   choosing and the warnings.
-- **PC lead, tools batch 22** (2026-12-27): N147 in `tools/check.py` (a build folder that
-  exists follows its preset), H62, E67 with D30 in `tools/footprint/`, N143 in
-  `tools/browser/` with the page tests of `examples/website/`, N144's rest in
-  `tools/lint/`, N145's `--amend`, N146. A62 and A76 in `tools/mutate/`: choosing and
-  compiling only, not the verdicts' recording.
+- **PC lead, tools batch 22** (2026-12-27): has landed (N143, N144, N146, N147, N151, H62,
+  E67, A62, A76). What stays: corrections of it. What it asks of your next merge is in
+  the notes.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
   their examples and guides. Nothing in your `tls-stream`, `tls`, `http` or `web`: what
-  they lack comes as a note.
+  they lack comes as a note. And `exec::quiet_timer`, a timer that nobody waits for, in
+  `libraries/io/executor` with a few lines in `libraries/core/time` and `net::run`: only
+  additions, and nothing in a program that has none.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.
+- **PC lead, a disk in one line** (2026-12-27, 12m's items `block` and `partition`): a
+  partition found by its name and opened, a table made on a card, a block written, and a
+  program tried against a power cut at each write, without buffers or wrappers:
+  `libraries/storage/block` and `partition`, and their users in `libraries/storage/`.
+  Nothing in `hal/linux/uring`.
+- **PC lead, a device's program on your own Linux computer** (2026-12-27, 12m's
+  `net-config` item "The PC as a board on a TAP device"): has landed, decision 0271. What
+  stays: corrections and open sub-items of `hal/linux/desk-board` and
+  `examples/plant-pot`. `netstack`'s first program, yours, could take it.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

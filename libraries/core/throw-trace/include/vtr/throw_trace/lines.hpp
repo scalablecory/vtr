@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/throw_trace/detail/numbers.hpp>
 
 namespace vtr::throw_trace {
 
@@ -82,12 +83,7 @@ private:
     std::uint32_t at = 0, size = 0;
   };
   // Reads on through a part, and says when it was asked for more than there is.
-  struct reader {
-    std::span<const std::byte> bytes;
-    bool past = false;
-    std::uint32_t number() noexcept;
-    std::int32_t difference() noexcept;
-  };
+  using reader = detail::number_reader;
   enum part_name : std::uint8_t {
     call_rows,
     inlined_rows,

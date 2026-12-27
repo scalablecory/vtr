@@ -183,7 +183,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   lease until the kernel's notification (a send canceled while the peer does not read
   no longer waits for it). After such a send fails, the caller's lease comes back empty.
 - A `flush_and_shutdown_write` that failed before it was submitted leaves the stream
-  writable (it refused writes from then on).
+  writable (it refused writes from then on). Known hazard: "A `flush_and_shutdown_write`
+  that failed once submitted leaves the stream refusing writes".
+- Known hazard: "Destroying a ring (or a TAP device) with operations pending resumes their
+  coroutines inside the destructor".
 
 ## 0.4.0 (2026-12-09, milestone M2)
 

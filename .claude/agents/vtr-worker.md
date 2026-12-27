@@ -41,16 +41,19 @@ the lead's messages are lost with it. This file stays.
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web` and of an image that links the change, and for a web page `check_site.py` (two minutes,
-  both letters); the composition twins and the other users of a library that behaves
-  differently or changed a public header (their footprint tests too), which its own gate
-  does not run (`check.py list --users NAME` prints the commands); then fuzzing, in a job
-  of its own, with a look at how many inputs it tried; then the mutations; then commit
-  everything, `check.py warm NAME`, and the gate last. Each job reports on its own: a
-  chain hides a fault until its end. A fuzz target whose program is
-  built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
-  before it, for a later commit, a build tree configured again or a push to main voids that
-  pass. A tick that names a cause says whether the fault was seen again.
+  and the footprint diff of `hello_web` and of an image that links the change, and for a
+  web page `check_site.py` (two minutes, both letters); the composition twins and the
+  other users of a library that behaves differently or changed a public header (their
+  footprint tests too), which its own gate does not run (`check.py list --users NAME`
+  prints the commands); then fuzzing, in a job of its own, with a look at how many inputs
+  it tried; then the mutations; then commit everything, and **merge `origin/main`,
+  `cmake --preset` for each preset that it changed (until N147), `check.py warm NAME`, the
+  gate,** in this order with nothing between. Ask the lead first whether another merge to
+  main is due within the hour. Each job reports on its own: a chain hides a fault until
+  its end. A fuzz target whose program is built may run beside the mutations. The gate
+  runs `ci.sh deps` itself: no run of your own before it, for a later commit, a build tree
+  configured again or a push to main voids that pass. A tick that names a cause says
+  whether the fault was seen again.
 - **Commit each item as it is written,** in a pause without runs too, with "not run" in its
   message: nine items in the same two files could not be told apart later.
 - **An item that says a tool or a library does something wrong is reproduced first;** when
@@ -274,6 +277,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`readme_image.py measure`) runs `make_site_test` and `website_hello_test` too:
   `make_site.py` reads them. A change to code the 32-bit presets build (canvas, qr,
   web-host) builds their freestanding probe at the first build, not first at `warm`.
+  Before changing a binary format, grep every language, tests and fuzz targets included,
+  for its magic, version byte and header size, and list each reader in the brief's first
+  report; a benchmark that compares two formats reads its input path from the environment
+  from its first commit.
   Before the first trial, a GIF's byte budget is worked out from the last GIF's bytes per
   frame and the frames the run needs. After changing a guide's example,
   `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the
@@ -304,7 +311,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   one that does not proves nothing. Work on a library's size begins with one program for
   each public call (`tools/footprint/size_table.py`): two calls that do different things
   and cost the same link each other's steps, which no list of the largest symbols and no
-  diff against main shows. For shared state, also inspect an unaffected consumer
+  diff against main shows. How the hot paths keep their speed meanwhile: the `measure`
+  skill, section 3. For shared state, also inspect an unaffected consumer
   that still constructs the helper. Unchanged size or padding does not prove unchanged
   initialization or code; compare that consumer's instructions and layouts on each
   supported pointer width. Distinct plain source types need distinct constructing
@@ -623,7 +631,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   checks first meet the branch.
 - Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
   commits what is staged, or the changes of the paths alone, when all its checks pass.
-  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)
+  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps;
+  `--commit FILE --amend [PATH...]` makes your last commit again.)
   Ten seconds after a first failure it ends the checks that still run and names them; `-k`
   waits for all, to see every failure in one run. It looks at the message first, then runs
   the plan, document, index, decision, Python and mutation-spec checks that the change

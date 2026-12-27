@@ -226,6 +226,57 @@ class Pass(unittest.TestCase):
         self.assertLessEqual(sum(log.seconds), passed)
         self.assertGreater(sum(log.seconds), 0.2)
 
+    def test_what_the_time_leaves_is_unchecked_and_counted_and_starts_no_compiler(self):
+        self.compiler('echo x >> ran\n')
+        log = Log()
+        out = self.run_pass(3, log=log, until=time.monotonic())
+        self.assertIn('3 mutant(s), 0 built, 0 did not, 3 unchecked (3 of them left when', out)
+        self.assertFalse(Path(self.root, 'ran').exists())
+        self.assertEqual(log.seconds, [])  # nothing for the next estimate
+        self.assertNotIn('left when', self.run_pass(3, log=log, until=time.monotonic() + 60))
+        self.assertEqual(len(log.seconds), 3)
+
+    def test_a_compiler_that_runs_when_the_time_is_over_is_ended(self):
+        self.compiler('sleep 4\n')  # which passes, when it is let
+        out = self.run_pass(2, jobs=1, until=time.monotonic() + 0.5)
+        self.assertIn('2 unchecked (2 of them left when', out)
+
+    def test_one_that_fails_as_the_time_ends_is_not_called_invalid(self):
+        # Whether its unit builds without the mutant is not known then.
+        until = time.monotonic() + 60
+        self.compiler('exit 1\n')
+        real = build.compile_check
+
+        def late(*args):
+            args[-1].until = 0
+            return real(*args)
+        with patch.object(build, 'compile_check', late):
+            out = self.run_pass(1, until=until)
+        self.assertIn('0 did not, 1 unchecked', out)
+
+    def test_a_folder_that_its_preset_has_left_behind_is_configured_first(self):
+        class Check:
+            """In check.py's place."""
+            ROOT, asked = self.root, []
+            configured_here = staticmethod(lambda preset: preset != 'new')
+
+            @staticmethod
+            def ensure_configured(preset):
+                Check.asked.append(preset)
+        muts = [(0, {'file': 'a.cpp', 'from': 'return 1;', 'to': 'return 3;', **more})
+                for more in ({'test': 't'}, {'test': 't', 'preset': 'new'},
+                             {'cmd': 'x', 'preset': 'script'})]
+        with patch.dict(sys.modules, check=Check), contextlib.redirect_stdout(io.StringIO()):
+            build.compile_pass(muts, 'linux-gcc', self.tree)
+            self.assertEqual(Check.asked, [])  # a tree without the tool
+            Path(self.root, 'tools').mkdir()
+            Path(self.root, 'tools/check.py').write_text('')
+            build.compile_pass(muts, 'linux-gcc', self.tree)
+            self.assertEqual(Check.asked, ['linux-gcc'])  # a script's test builds nothing
+            Check.ROOT = '/another'
+            build.compile_pass(muts, 'linux-gcc', self.tree)
+        self.assertEqual(Check.asked, ['linux-gcc'])
+
     def test_a_stopped_pass_starts_no_compiler_that_waits(self):
         self.compiler('echo x >> ran; sleep 0.2\n')
         db = build.CompileDb(os.path.join(self.root, 'build', 'linux-gcc'))

@@ -107,6 +107,30 @@ class BuildAt(unittest.TestCase):
         self.assert_no_worktree()
         self.assertIn('no commit nosuch', self.failure(rev='nosuch').why)
 
+    def test_a_patch_is_built_in_a_worktree_and_the_tree_left_alone(self):
+        change = self.tmp / 'a.patch'
+        (self.root / 'hello.c').write_text((self.root / 'hello.c').read_text().replace(
+            'new', 'tried') + '\n \n')  # white space that git warns of
+        (self.root / 'more.h').write_text('a new file\n')
+        self.git('add', 'more.h')
+        change.write_text(self.git('diff', 'HEAD') + '\n')
+        self.git('reset', '-q', '--hard')
+        with build_at.patched('HEAD', str(change), str(self.root), str(self.base)) as (sha, tree):
+            self.assertEqual(sha, self.git('rev-parse', 'HEAD'))
+            self.assertTrue(Path(tree, 'more.h').exists())
+            self.out.mkdir()
+            build_at.in_worktree(check, sha, 'host', ['hello'], str(self.out), tree)
+        self.assertEqual(subprocess.run([str(self.out / 'hello')], capture_output=True,
+                                        text=True).stdout, 'tried\n')
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        self.assert_no_worktree()
+        with self.assertRaises(build_at.Failed) as e:
+            with build_at.patched(self.first, str(change), str(self.root), str(self.base)):
+                self.fail('it applied')
+        self.assertIn('does not apply to ' + self.first[:12], e.exception.why)
+        self.assertIn('hello.c', ' '.join(e.exception.excerpt))
+        self.assert_no_worktree()
+
     def test_the_caller_s_build_directory_is_refused(self):
         self.assertIn('does not write to', self.failure(out=self.root / 'build' / 'old').why)
         self.assertFalse((self.root / 'build').exists())

@@ -29,6 +29,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `executor(clock)` takes a clock, or a machine that has one, without `time::clock_ref`.
 - Known hazards (README): A limit, a race and a scope wait for a task that ignores its token.
 - Known hazards (README): `run(launch)` does not return while a spawned service runs.
+- Known hazards (README): A `run` that takes an executor and a task returns when the task
+  does, not when every task has ended.
 - The guide's programs are written with these. `executor_shop` is new: a limit and a race
   over real sockets, one source for Linux and Windows.
 - `on_line.hpp` (decision 0246): `on_line`, a device with the interrupt line that it holds
