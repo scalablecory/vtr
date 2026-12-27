@@ -4,6 +4,8 @@ if(VTR_FREESTANDING)
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(deps ${VTR_PLATFORM} e1000 executor network net-config pools)
   vtr_uefi_image(NAME fridge_uefi SOURCES image.cpp DEPS ${deps} web-client)
+  # The one that finds by itself where to report.
+  vtr_uefi_image(NAME fridge_home_uefi SOURCES home_image.cpp DEPS ${deps} web-client neighbors)
   # net::machine's contract on the same board: libraries/ cannot name a platform.
   vtr_uefi_image(NAME fridge_network_contract_uefi SOURCES tests/network_contract.cpp DEPS ${deps})
   if(VTR_BUILD_TESTS)
@@ -22,6 +24,11 @@ if(VTR_FREESTANDING)
     fridge_qemu_test(fridge_qemu fridge_uefi --only moment)
     fridge_qemu_test(fridge_cable_qemu fridge_uefi --only cable)
     fridge_qemu_test(fridge_server_qemu fridge_uefi --only server)
+    add_test(NAME fridge_home_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/fridge_home_qemu_test.py
+      $<TARGET_FILE_DIR:fridge_home_uefi>/fridge_home_uefi.img --arch ${VTR_UEFI_ARCH})
+    set_tests_properties(fridge_home_qemu PROPERTIES
+      LABELS "netns;qemu;build-target:fridge_home_uefi" TIMEOUT 200)
     fridge_qemu_test(fridge_cost_qemu fridge_cost_machine_uefi --cost 240)
     fridge_qemu_test(fridge_cost_by_hand_qemu fridge_cost_by_hand_uefi --cost 240)
     vtr_qemu_test(NAME fridge_network_contract_qemu IMAGE fridge_network_contract_uefi TIMEOUT 90
@@ -31,4 +38,4 @@ if(VTR_FREESTANDING)
 endif()
 vtr_example(NAME fridge SOURCES linux.cpp DEPS net-system web-client ASKS_NAMES)
 vtr_test(NAME fridge_test SOURCES tests/fridge_test.cpp
-  DEPS web-client net-config net-config-testing network-testing TIMEOUT 60)
+  DEPS web-client net-config net-config-testing network-testing neighbors TIMEOUT 60)
