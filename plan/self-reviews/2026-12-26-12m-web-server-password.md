@@ -6,13 +6,14 @@
 - **Plan item:** 12m, `web-server`.
 - **Branch:** `worktree-agent-aff361f23df8b6bdf`, 7aea03619 to 33a9d4d6f, and the commit
   with this file.
-- **The lead's notes:** no conflicts but in `PLAN.md`'s generated section; the round of
-  checks after the merge was still running when this was written. The frame was the one
+- **The lead's notes:** on main as 6fa764adf, with no conflicts but in `PLAN.md`'s
+  generated section and no fixes to the code. windows-clang, linux-clang, linux-asan,
+  three image probes and the outer tier passed after the merge. The frame was the one
   thing left to do.
 
 ## Process
 
-**The reader found what my own tests could not.** 45 cases were green when half forms
+**The reader found what my own tests could not.** All cases were green when half forms
 could still shut the owner out, a second tab's form reached the program, and a right
 password at a long address was a 500 without a cookie. The first two are one question that
 I had not asked: for each thing that the server holds for a request (a place, a frame, its
@@ -21,9 +22,9 @@ my answer meet? A table of these two, written before the cases, would have found
 three.
 
 **The frame should have been the first measurement, and not the last.** I had the number
-(18,064 bytes) at the first build and took the page's part out with one attribute. The
-other 5.9 KB I explained in a sentence and left. The lead asked, and five builds of a
-scratch copy, a few minutes, showed which two places in `http` make it. An unexpected
+(18,064 bytes) before the repairs and took the page's part out with one attribute. The
+other 5.9 KB I explained in a sentence and left. The lead asked, and builds of six changed
+copies, four minutes in all, showed which two places in `http` make it. An unexpected
 number in a budget deserves that experiment when it is first seen.
 
 **The trial with Edge paid each time.** Round one showed the cookie that must survive a
@@ -43,7 +44,7 @@ that the sentence for a long address read badly.
   `web_server_password_footprint` in the standalone build, which has no build type. It
   cost a repair and a second run of 2.5 minutes. The brief's
   "`gate NAME --only standalone` after a component's first code commit" would have shown
-  it days of work earlier; I skipped it.
+  it before the first gate; I skipped it.
 - **The first start of the VM was for nothing.** The tree's own Windows programs refuse to
   listen beyond loopback. My notes on round one did not say that its program was linked
   without that guard, or that it was so by accident: a filter on a name dropped the
@@ -59,7 +60,7 @@ that the sentence for a long address read badly.
   false for 914 kept inputs. It computes the expected page now from the same decision.
 - **clang-tidy refused a capturing coroutine lambda in a test.** `CLAUDE.md` says "named
   coroutine functions, not capturing lambdas". `gate --only lint` after that commit would
-  have said it four commits earlier.
+  have said it at once.
 - **The limit of 512 characters** stood in the code, the header, the guide, the record and
   two tests as a number of its own. It is tied by a `static_assert` now, to a sum that
   names each field of `http`'s head. That sum follows `http`'s `format_head` by hand.
