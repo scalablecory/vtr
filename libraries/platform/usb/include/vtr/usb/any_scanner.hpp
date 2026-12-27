@@ -1,26 +1,37 @@
 // Barcode scanners, card readers and number pads, as one object that gives lines (decision 0273).
 // To a computer all of them are keyboards, which type a number and press Enter:
 //
-//   static usb::any_scanner scanner(controller, time, buffers);
+//   static usb::any_scanner scanner(controller, time);
 //   scanner.start();
-//   std::array<char, 40> room;
+//   std::array<char, 48> room;
 //   for (;;) {
-//     const std::string_view number = co_await scanner.read_line(room);
-//     ...
+//     const auto line = co_await scanner.read_line(room);
+//     if (line.good())
+//       take(line.text());
+//     else
+//       show("Please scan that again.");
 //   }
 //
-// It is every scanner that is plugged in, in any socket, now or later. A line that it gives is
-// whole and as it was typed, by one scanner: each has a line of its own until its Enter, so two
-// that type at once never mix. A line of which something is missing or uncertain is dropped, up to
-// its Enter, and counted in stats(); read_line() goes on waiting for a good one. These are dropped:
+// It is every scanner that is plugged in, in any socket, now or later. A good line is whole and as
+// it was typed, by one scanner: each has a line of its own until its Enter, so two that type at
+// once never mix. A line of which something is missing or uncertain is never given: read_line()
+// says in its place, and in its turn, that there was one, so that somebody can be asked to scan
+// again. why() says why:
 //
-//   too_long   more than most_characters, or more than read_line() has room for.
-//   damaged    a report was lost or in error; a key that types no character that is known here, or
-//              one with Control, Alt or the like held (some scanners type a character's number so);
-//              two keys in one report, whose order nobody can tell; a scanner that was pulled out,
-//              whose half line goes with it; and the first line of one that began to type within
-//              `settle` of being plugged in, or of start(): it may be the rest of a number.
-//   no_room    `room` characters of lines were waiting already, and nobody read them.
+//   too_long    more than most_characters, or more than read_line() has room for.
+//   damaged     a report was lost or in error; a key that types no character that is known here, or
+//               one with Control, Alt or the like held (some scanners type a character's number
+//               so); two keys in one report, whose order nobody can tell; a scanner that was pulled
+//               out in the middle, or at rest too, since its last reads fail as those of a scan
+//               that is lost whole do; and the first line of one that began to type within `settle`
+//               of being plugged in, or of start(): it may be the rest of a number, even if it is
+//               only an Enter.
+//   unfinished  no Enter came within `patience` of the last character. A scanner has to be set to
+//               send one after each code, as most are when they are new.
+//   no_room     `room` characters of lines were waiting already, and nobody read them.
+//
+// A damaged line is told at its Enter, or once nothing more of it has come for `settle`: the Enter
+// may be what was lost. What follows up to the next Enter is taken for the rest of it.
 //
 // Backspace takes a character back. An Enter with nothing before it is nothing. The characters are
 // those of a US layout, and a number pad's.
@@ -39,6 +50,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
@@ -51,16 +63,54 @@
 
 namespace vtr::usb {
 
+// Why a line is not given (above).
+enum class line_loss : std::uint8_t { none, too_long, damaged, unfinished, no_room };
+// `why` in words for the person who scans.
+[[nodiscard]] constexpr const char* describe(line_loss why) noexcept {
+  switch (why) {
+  case line_loss::none:
+    break;
+  case line_loss::too_long:
+    return "it is longer than this program takes";
+  case line_loss::damaged:
+    return "a part of it was lost";
+  case line_loss::unfinished:
+    return "no Enter came after it";
+  case line_loss::no_room:
+    return "too many were waiting";
+  }
+  return "";
+}
+
+// What read_line() gives: a line, or that there was one which nobody gets.
+class scanned_line {
+public:
+  explicit constexpr scanned_line(std::string_view text) noexcept : text_(text) {}
+  explicit constexpr scanned_line(line_loss why) noexcept : why_(why) {}
+
+  [[nodiscard]] constexpr bool good() const noexcept { return why_ == line_loss::none; }
+  // Its characters, without the Enter, in read_line()'s room. Empty when it is not good.
+  [[nodiscard]] constexpr std::string_view text() const noexcept { return text_; }
+  [[nodiscard]] constexpr line_loss why() const noexcept { return why_; }
+
+private:
+  std::string_view text_{};
+  line_loss why_ = line_loss::none;
+};
+
 // What `any_scanner` counts: lines, and by why it dropped them (above).
 struct scanner_stats {
   std::uint64_t lines = 0; // that were whole and good, and had room to wait
   std::uint64_t too_long = 0;
   std::uint64_t damaged = 0;
+  std::uint64_t unfinished = 0;
   std::uint64_t no_room = 0;
   std::uint64_t retries = 0; // starts of a scanner that failed, or had no memory
 
   // The lines that somebody typed and nobody gets.
-  [[nodiscard]] std::uint64_t dropped() const noexcept { return too_long + damaged + no_room; }
+  [[nodiscard]] std::uint64_t dropped() const noexcept {
+    return too_long + damaged + unfinished + no_room;
+  }
 };
 
 // What usb::keyboards makes of the keys for `any_scanner`: whole lines, which wait.
@@ -68,26 +118,38 @@ class typed_lines {
 public:
   // How many characters may wait, an Enter counted with each line.
   static constexpr std::size_t room = 1024;
-  // The longest line: a Code 128 or a Data Matrix of a parcel is far shorter.
+  // The longest line: a Code 128 or a Data Matrix of a parcel is shorter.
   static constexpr std::size_t most_characters = 128;
-  // How long what is typed may still be the rest of a line that began before.
+  // How long what is typed may still belong to what came before.
   static constexpr time::duration settle = time::seconds(1);
+  // How long a line without a fault may pause: somebody types a number by hand.
+  static constexpr time::duration patience = time::seconds(10);
+
   // The line that a scanner is typing, in its task.
-  struct part {
+  struct part : auto_unlink_hook { // of open_, while somebody is still to be told of it
+    [[nodiscard]] bool lost() const noexcept { return damaged || too_long; }
+    [[nodiscard]] time::instant due() const noexcept { return last + (lost() ? settle : patience); }
+
     std::array<char, most_characters> text{};
     std::uint8_t length = 0;
     bool untouched = true; // no key came since it was plugged in
+    bool begun = false;    // something came of it: a character, or two faults close together
+    bool told = false;     // as lost, and nothing came of it since
     bool damaged = false, too_long = false;
     time::instant settled{};  // from then on a line that begins is a new one
+    time::instant last{};     // when something of it, or a fault, came last
     std::uint64_t faults = 0; // of its keyboard, that were seen
   };
 
-  // The characters that wait, their Enters with them.
-  [[nodiscard]] std::size_t waiting() const noexcept { return count_; }
-  [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
-  // Copies the oldest line that `into` has room for, and drops the longer ones before it.
-  std::optional<std::string_view> next(std::span<char> into) noexcept;
+  [[nodiscard]] bool empty() const noexcept { return count_ == 0 && !news_; }
+  // The oldest of what waits: a line in `into`, or that one was lost.
+  std::optional<scanned_line> next(std::span<char> into) noexcept;
+  // Drops the lines that wait.
   void forget() noexcept { count_ = 0; }
+  // What has to be told by `now` for want of an Enter, before next().
+  void look(time::instant now) noexcept;
+  // When look() has something to do, if nothing more is typed.
+  [[nodiscard]] time::instant due() noexcept;
 
   // --- for usb::keyboards ---
   static void begun(part& of, time::instant now) noexcept { of.settled = now + settle; }
@@ -98,32 +160,51 @@ public:
   scanner_stats stats{};
 
 private:
-  void finish(part& of) noexcept;
+  // A good line leaves the last place free: there the one after it is told as lost.
+  static constexpr std::size_t places = room + 1;
 
-  std::array<char, room> text_{};
+  void put(char c) noexcept { text_[(first_ + count_++) % places] = c; }
+  void fault(part& of, time::instant now) noexcept;
+  void type(part& of, char c, bool clear) noexcept;
+  void went_on(part& of, bool was_lost) noexcept;
+  void finish(part& of) noexcept;
+  void lose(line_loss why) noexcept;
+
+  // Lines, each with its '\n', and for each that was lost its line_loss as a character.
+  std::array<char, places> text_{};
   std::size_t first_ = 0, count_ = 0;
+  intrusive_list<part> open_{};
+  bool news_ = false; // look()'s time may have changed
 };
 
 // The scanners (above) on the controller `H`. start(), close(), count() and stats() are
 // detail::typed_alone's.
-template <watched_controller H, io::timer_service T>
-class any_scanner : public detail::typed_alone<H, T, typed_lines> {
+template <watched_controller H, io::timer_service T, class Buffers = detail::not_its_own>
+class any_scanner : public detail::typed_alone<H, T, typed_lines, Buffers> {
+  using alone = detail::typed_alone<H, T, typed_lines, Buffers>;
+
 public:
-  // All of them outlive the object, which is closed before it is destroyed.
+  // It takes its buffers from the page heap. Both outlive the object, which is closed before it is
+  // destroyed.
+  any_scanner(H& controller, T& timers) noexcept
+    requires(Buffers::owned)
+      : alone(controller, timers) {}
+  // The same with the program's `buffers`, which outlive it too: of 2 KB, which every device's
+  // descriptors fit.
   template <class Pool>
   any_scanner(H& controller, T& timers, Pool& buffers) noexcept
-      : detail::typed_alone<H, T, typed_lines>(controller, timers, buffers) {}
+      : alone(controller, timers, buffers) {}
 
-  // The next good line, without its Enter, in `room`, which lives and stays untouched while the
-  // answer is used. One task at a time: a second one panics. Two coroutine frames while it waits.
+  // The next line, in `room`, which lives and stays untouched while the answer is used, or that one
+  // was lost. One task at a time: a second one panics. Two coroutine frames while it waits.
   // Throws: `state_conflict` (closed) before start(), after close(), and when the controller has
   // stopped, once the lines that wait are taken; `out_of_space` for a refused frame.
-  task<std::string_view> read_line(std::span<char> room) {
-    return this->template next<std::string_view>(take{room}, {});
+  task<scanned_line> read_line(std::span<char> room) {
+    return this->template next<scanned_line>(take{room}, {});
   }
   // The same until `stop`, and then an empty optional.
-  task<std::optional<std::string_view>> read_line(std::span<char> room, io::cancel_token stop) {
-    return this->template next<std::optional<std::string_view>>(take{room}, stop);
+  task<std::optional<scanned_line>> read_line(std::span<char> room, io::cancel_token stop) {
+    return this->template next<std::optional<scanned_line>>(take{room}, stop);
   }
 
   // Drops the lines that wait: after a question to a person, for example, whose answer is still to
@@ -133,13 +214,15 @@ public:
 private:
   struct take {
     std::span<char> room;
-    std::optional<std::string_view> operator()(typed_lines& typed) const noexcept {
+    std::optional<scanned_line> operator()(typed_lines& typed) const noexcept {
       return typed.next(room);
     }
   };
 };
 
-// `usb::any_scanner scanner(controller, time, buffers);`
+// `usb::any_scanner scanner(controller, time);`
+template <class H, class T>
+any_scanner(H&, T&) -> any_scanner<H, T, detail::its_own_buffers>;
 template <class H, class T, class Pool>
 any_scanner(H&, T&, Pool&) -> any_scanner<H, T>;
 

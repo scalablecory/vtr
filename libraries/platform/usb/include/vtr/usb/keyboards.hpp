@@ -75,7 +75,7 @@ public:
     first_ = (first_ + 1) % room;
     --count_;
   }
-  // Takes what `from` has, after each of its reports.
+  // Takes what `from` has, after each of its reads.
   template <class Keyboard, class T>
   void take(part&, socket at, Keyboard& from, T& timers) noexcept;
 
@@ -161,8 +161,10 @@ private:
     node(const node&) = delete;
     node& operator=(const node&) = delete;
     ~node() {
-      if constexpr (requires { all->typed_.gone(part); })
+      if constexpr (requires { all->typed_.gone(part); }) {
         all->typed_.gone(part);
+        all->wake();
+      }
       intrusive_list<node>::erase(*this);
     }
 

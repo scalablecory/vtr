@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::any_scanner` (`vtr/usb/any_scanner.hpp`, decision 0273): whole lines from barcode
+  scanners and number pads, with nothing beside it. A line of which something was lost is
+  never given: `read_line()` says in its turn that there was one, and why.
+  `usb::any_keyboard` (`vtr/usb/any_keyboard.hpp`): the keys of every keyboard so.
+- Fixed: a device put back into a hub's port while the sink was told of its loss was not
+  met until it was plugged in once more.
+- `hid::keyboard::run` calls its `read` after each read of the device, failed ones too.
 - `usb::sockets` runs a taker that asks for it (`runs_in_sockets`) beside itself, so a
   program with such a one awaits `sockets.run()` alone.
   Usage guide unchanged: none of its takers has work of its own.

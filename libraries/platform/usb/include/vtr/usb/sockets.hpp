@@ -166,6 +166,10 @@ public:
   // done.
   task<void> run(io::cancel_token stop);
 
+  // For any_keyboard and any_scanner, before run(): the ports that are enabled were so by an object
+  // of this class that has ended, and nobody uses the devices.
+  void follows_another() noexcept { follows_ = true; }
+
   // The hubs that are served now.
   [[nodiscard]] std::uint32_t hubs() const noexcept { return tasks_.running; }
   [[nodiscard]] const root_watch_stats& stats() const noexcept { return root_.stats(); }
@@ -330,6 +334,7 @@ private:
   io::linked_cancel_source* offer_stop_ = nullptr; // offer_again()'s or renew()'s, while it runs
   std::exception_ptr failure_{};                   // the first of the takers'
   bool ended_ = false;                             // no other run()
+  bool follows_ = false;                           // follows_another()
   hub_tasks tasks_{{}, this};
   intrusive_list<hub_node> hubs_{};
   std::array<record, numbered_ports<H> ? 255 : 1> ports_{}; // the controller's own

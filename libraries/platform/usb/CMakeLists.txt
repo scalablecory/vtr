@@ -5,7 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # USB host core (phase 13b, decision 0070): descriptors, the host-controller concept and
 # its transfer queue, enumeration, and the CDC-ECM class driver. Header-only; the
 # controllers are drivers (hal/dwc2).
-vtr_library(NAME usb KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
+vtr_library(NAME usb KIND portable HEADER_ONLY DEPS core buffer coro time async-io pools)
 vtr_test(NAME usb_test SOURCES tests/usb_test.cpp tests/recovery_test.cpp
   tests/usb_hub_watch_test.cpp DEPS usb executor pools simulation)
 vtr_test(NAME usb_hid_test SOURCES tests/hid_test.cpp DEPS usb executor pools simulation)
@@ -20,8 +20,10 @@ vtr_test(NAME usb_sockets_test SOURCES tests/usb_sockets_test.cpp
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_keyboards_test SOURCES tests/usb_keyboards_test.cpp
   DEPS usb executor pools simulation allocators)
-vtr_test(NAME usb_any_keyboard_test SOURCES tests/usb_any_keyboard_test.cpp
+vtr_test(NAME usb_any_keyboard_test SOURCES tests/usb_any_keyboard_test.cpp tests/any_bench.hpp
   DEPS usb executor pools simulation allocators)
+vtr_test(NAME usb_any_scanner_test SOURCES tests/usb_any_scanner_test.cpp tests/any_bench.hpp
+  DEPS usb executor pools simulation)
 foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test usb_sockets_test
     usb_keyboards_test usb_any_keyboard_test)
   if(TARGET ${t})

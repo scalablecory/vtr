@@ -34,7 +34,7 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
       seen.bad_reports + seen.phantom + seen.read_errors + seen.events_dropped;
   if (faults != of.faults) { // a key may be missing: before this one, or before the next
     of.faults = faults;
-    of.damaged = true;
+    fault(of, timers.now());
   }
   std::array<char, 16> typed; // a report makes no more than 14 events
   std::size_t count = 0;
@@ -43,65 +43,142 @@ void typed_lines::take(part& of, socket /*at*/, Keyboard& from, T& timers) noexc
       typed[count++] = detail::character_of(event->usage, event->modifiers);
   if (count == 0)
     return;
+  const time::instant now = timers.now();
   if (of.untouched) {
     of.untouched = false;
-    if (timers.now() < of.settled)
+    if (now < of.settled)
       of.damaged = true;
   }
-  for (const char c : std::span(typed).first(count)) {
-    constexpr char escape = '\x1b';
-    if (count > 1 || c == 0 || c == escape)
-      of.damaged = true;
-    if (c == '\n') {
-      finish(of);
-    } else if (c == '\b') {
-      if (of.length != 0)
-        --of.length;
-    } else if (of.length == of.text.size()) {
-      of.too_long = true;
-    } else {
-      of.text[of.length++] = c;
-    }
+  of.last = now;
+  for (const char c : std::span(typed).first(count))
+    type(of, c, count == 1);
+}
+
+// A fault while nothing of a line has come may have taken the release of the last Enter. One that
+// follows soon after it has taken more.
+inline void typed_lines::fault(part& of, time::instant now) noexcept {
+  const bool lost = of.lost();
+  if (of.damaged && now - of.last < settle)
+    of.begun = true;
+  of.damaged = true;
+  of.last = now;
+  went_on(of, lost);
+}
+
+// `clear` when its place among the others is known.
+inline void typed_lines::type(part& of, char c, bool clear) noexcept {
+  constexpr char escape = '\x1b';
+  const bool lost = of.lost();
+  if (!clear || c == 0 || c == escape)
+    of.damaged = true;
+  if (c == '\n') {
+    finish(of);
+    return;
   }
+  if (c == '\b') {
+    if (of.length != 0)
+      --of.length;
+  } else if (of.length == of.text.size()) {
+    of.too_long = true;
+  } else {
+    of.text[of.length++] = c;
+  }
+  of.begun = of.length != 0 || of.lost();
+  went_on(of, lost);
+}
+
+// Whoever waits has to look again only if it was lost with this: otherwise there is more time.
+inline void typed_lines::went_on(part& of, bool was_lost) noexcept {
+  of.told = false;
+  if (of.begun != of.linked()) {
+    if (of.begun)
+      open_.push_back(of);
+    else
+      intrusive_list<part>::erase(of);
+    news_ = true;
+  }
+  news_ = news_ || of.lost() != was_lost;
 }
 
 inline void typed_lines::finish(part& of) noexcept {
   const std::size_t length = of.length;
-  if (of.damaged) {
-    ++stats.damaged;
-  } else if (of.too_long) {
-    ++stats.too_long;
-  } else if (length != 0 && length + 1 > room - count_) {
-    ++stats.no_room;
+  if (of.lost()) {
+    if (!of.told)
+      lose(of.damaged ? line_loss::damaged : line_loss::too_long);
+  } else if (length != 0 && count_ + length + 1 > room) {
+    lose(line_loss::no_room);
   } else if (length != 0) {
-    const auto put = [&](char c) noexcept { text_[(first_ + count_++) % room] = c; };
     for (std::size_t i = 0; i < length; ++i)
       put(of.text[i]);
     put('\n');
     ++stats.lines;
   }
   of.length = 0;
-  of.damaged = of.too_long = false;
+  of.damaged = of.too_long = of.begun = false;
+  went_on(of, false);
+}
+
+// Without a place it is told with the one before it: only a loss takes the last place.
+inline void typed_lines::lose(line_loss why) noexcept {
+  ++(why == line_loss::too_long     ? stats.too_long
+     : why == line_loss::damaged    ? stats.damaged
+     : why == line_loss::unfinished ? stats.unfinished
+                                    : stats.no_room);
+  if (count_ != places)
+    put(static_cast<char>(why));
 }
 
 inline void typed_lines::gone(const part& of) noexcept {
-  if (of.length != 0 || of.damaged || of.too_long)
-    ++stats.damaged;
+  if (of.begun && !of.told)
+    lose(line_loss::damaged);
 }
 
-inline std::optional<std::string_view> typed_lines::next(std::span<char> into) noexcept {
-  while (count_ != 0) {
-    std::size_t length = 0;
-    for (; text_[(first_ + length) % room] != '\n'; ++length)
-      if (length < into.size())
-        into[length] = text_[(first_ + length) % room];
-    first_ = (first_ + length + 1) % room;
-    count_ -= length + 1;
-    if (length <= into.size())
-      return std::string_view(into.data(), length);
-    ++stats.too_long;
+inline time::instant typed_lines::due() noexcept {
+  time::instant first = time::instant::max();
+  open_.for_each([&](const part& of) {
+    if (of.due() < first)
+      first = of.due();
+  });
+  return first;
+}
+
+inline void typed_lines::look(time::instant now) noexcept {
+  news_ = false;
+  for (;;) {
+    part* late = nullptr;
+    open_.for_each([&](part& of) {
+      if (of.due() <= now)
+        late = &of;
+    });
+    if (late == nullptr)
+      return;
+    lose(late->damaged    ? line_loss::damaged
+         : late->too_long ? line_loss::too_long
+                          : line_loss::unfinished);
+    late->damaged = late->told = true; // what still comes is the rest of it
+    intrusive_list<part>::erase(*late);
   }
-  return std::nullopt;
+}
+
+inline std::optional<scanned_line> typed_lines::next(std::span<char> into) noexcept {
+  if (count_ == 0)
+    return std::nullopt;
+  constexpr char last_loss = static_cast<char>(line_loss::no_room);
+  if (const char lost = text_[first_]; lost > 0 && lost <= last_loss) { // no key types these
+    first_ = (first_ + 1) % places;
+    --count_;
+    return scanned_line(static_cast<line_loss>(lost));
+  }
+  std::size_t length = 0;
+  for (; text_[(first_ + length) % places] != '\n'; ++length)
+    if (length < into.size())
+      into[length] = text_[(first_ + length) % places];
+  first_ = (first_ + length + 1) % places;
+  count_ -= length + 1;
+  if (length <= into.size())
+    return scanned_line(std::string_view(into.data(), length));
+  ++stats.too_long;
+  return scanned_line(line_loss::too_long);
 }
 
 } // namespace vtr::usb

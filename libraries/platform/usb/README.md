@@ -110,6 +110,12 @@ Footprint gate: `usb_footprint`.
   `include/vtr/usb/detail/stick_impl.hpp` has its bodies.
 - `include/vtr/usb/keyboards.hpp`: `keyboards`, `key` and `keyboards_stats`;
   `include/vtr/usb/detail/keyboards_impl.hpp` has its bodies.
+- `include/vtr/usb/any_keyboard.hpp`: `any_keyboard`, every keyboard with nothing beside
+  it.
+- `include/vtr/usb/any_scanner.hpp`: `any_scanner`, whole lines from barcode scanners and
+  number pads: `scanned_line`, `line_loss`, `describe`, `scanner_stats`;
+  `include/vtr/usb/detail/any_scanner_impl.hpp` has its bodies, and
+  `include/vtr/usb/detail/typed_alone.hpp` what the two share.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
 - `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts. A receive
@@ -510,7 +516,9 @@ exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames 
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (15 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
-one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
+one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`.
+`usb_any_keyboard_test` (6 cases) and `usb_any_scanner_test` (16 cases): the two alone,
+and each way in which a scanned line could come out wrong. The examples
 of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
 `kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases
 of each test, and which mutation spec is its, are in `tests/README.md`.

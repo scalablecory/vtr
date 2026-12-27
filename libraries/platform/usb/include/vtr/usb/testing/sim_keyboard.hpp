@@ -40,6 +40,7 @@ public:
   bool refuse_idle = false, refuse_protocol = false, stall_reports = false;
   bool halted = false; // STALL until CLEAR_FEATURE(ENDPOINT_HALT) of 0x81 (9.4.5)
   unsigned halts_cleared = 0;
+  unsigned lose_next = 0; // the next N reports are gone, and their reads fail
 
   void press(std::uint8_t modifiers, std::initializer_list<std::uint8_t> keys) {
     bytes r(8, std::byte{0});
@@ -64,6 +65,10 @@ public:
     if (data.size() > max)
       data.resize(max);
     reports.pop_front();
+    if (lose_next != 0) {
+      --lose_next;
+      return reply::error;
+    }
     return reply::ack;
   }
   reply out(std::uint8_t, std::span<const std::byte>) override { return reply::stall; }

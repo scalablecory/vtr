@@ -32,6 +32,8 @@ void sockets<H, T, Takers...>::check_begin() {
     vtr::panic("usb::sockets: run() while it runs");
   if (ended_)
     vtr::panic("usb::sockets: run() after a stop: the hubs' devices are lost, make a new one");
+  if (follows_)
+    return;
   H& h = root_.bus().controller();
   const auto check = [](const port_status& s) {
     if (s.connected && s.enabled && s.speed != usb::speed::super)

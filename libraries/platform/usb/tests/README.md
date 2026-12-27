@@ -26,12 +26,13 @@ losses and behind one that falls silent, and the ECM reader's and the supervisor
 periods.
 
 The hub watcher's cases run it beside a script over the simulated hub, in virtual time and
-with the same bound: devices that come and go on several ports, one exchanged for
-another between two reports, a bouncing plug, a port the hub disabled, a device the sink
-refuses or cannot enumerate; the endpoint halted once, always stalling, always failing,
-missing, reporting nonsense, and filling its packet; a port's and the hub's over-current;
-port requests that fail; an empty pool before the start, during a reset and once the
-endpoint is known; a hub silent for longer than a request's limit; a lost hub.
+with the same bound: devices that come and go on several ports, one exchanged for another
+between two reports, one put back while its loss is told, a bouncing plug, a port the hub
+disabled, a device the sink refuses or cannot enumerate; the endpoint halted once, always
+stalling, always failing, missing, reporting nonsense, and filling its packet; a port's
+and the hub's over-current; port requests that fail; an empty pool before the start,
+during a reset and once the endpoint is known; a hub silent for longer than a request's
+limit; a lost hub.
 
 The simulated host keeps each endpoint's data toggle on the device's side: a packet with
 the wrong one is lost and counted (`toggle_mismatches`), so a class driver that clears a
@@ -191,6 +192,18 @@ with keys waiting, and back; a full queue; a wait that is canceled, and a second
 keyboard that refuses the boot protocol, or finds no buffer or no memory, asked again
 once a second; a device that is no keyboard; the end of the controller. The mutation
 entries are in `keyboards_mutations.json`.
+
+## usb_any_keyboard_test and usb_any_scanner_test
+
+`tests/usb_any_keyboard_test.cpp`, 6 cases of `any_keyboard`: keys with nothing beside it,
+waits that `close()` ends, ten starts one after the other, a start without memory or a
+buffer, buffers of its own. The mutation entries are in `any_keyboard_mutations.json`.
+
+`tests/usb_any_scanner_test.cpp`, 16 cases of `any_scanner`: every line is given as it was
+typed, or told as lost in its turn. Up to 18 reports in a row are lost, from each of the
+20 reports of two scans on; one scanner is pulled out in a line and at rest, twelve times;
+two type at once; no Enter comes; a line or the queue is longer than its room, and as
+long. The mutation entries are in `any_scanner_mutations.json`.
 
 ## Frames
 
