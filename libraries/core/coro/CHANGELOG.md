@@ -17,8 +17,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Usage guide: `coro_cost`'s numbers are those with the option on, and the guide says so.
 - New tests: `coro_off_test`, `coro_off_frames` and `coro_off_none` keep coro without the
   option running in the builds that have it.
-- Known hazard (README): Clang can fold two awaits of one task type in one function into
-  one call, which then has no line.
+- Known hazard (README):
+  Clang can fold two awaits of one task type in one function into one call.
+  That call then has no line.
 - Changed: assigning to a `task` stores the new one before it destroys the old, as
   `std::unique_ptr` does. What the old one's locals do as they go is the program's code:
   it may look at the variable, or assign to it, and found a task there that was half gone.
