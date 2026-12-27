@@ -2921,27 +2921,56 @@ Done:
     lines, its function, its file, a build input), and `--reason entry,function` selects by
     it: the rule "those whose code or killing test changed" has no command today. Asked for
     again by the self-review of Contour's loud level.
-  - [ ] `campaign.py` answers "too few inputs" as its result, not "clean", after a run that
-    tried 77. (The same.)
-  - [ ] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
+  - [x] `campaign.py` answers "too few inputs" as its result, not "clean", after a run
+    that tried 77: under 1,000 beside its seeds, or under 10 a second. (The same.)
+  - [x] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
     existing program of that preset is: on windows-clang a probe of
     `vtr/net/system_network.hpp` finds Linux's header first.
-  - [ ] `check.py precheck` notes a changed library that images link when no footprint diff
-    was made since.
-  - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
-    `else`, in front of another await: both are in the program, and Clang keeps a frame for
-    each.
+  - [x] `check.py precheck` notes a changed library that images link when no footprint diff
+    was made since (`tools/footprint_due.py`; a diff of an image without it does not count).
+  - [x] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
+    `else`, in front of another await. Closed without a check, as Clang does not keep a
+    frame for each: a coroutine of that form takes 1,120 bytes with the `else` and without
+    it, at `-O1`, `-Og`, `-Os` and `-O2` (linux-clang). GCC keeps the locals of the part
+    that is never reached (608 bytes for 88, of which 500 are one array). In the tree nine
+    blocks end so before an await; in seven the `co_return` is under an `if` of its own,
+    and an `else` would be wrong. The other two are in `dns`' `resolver_impl.hpp`
+    (`resolve`, with an order) and `drive`'s `open_impl.hpp` (`Other`).
   - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
     reads. (Self-review of tools batch 18, 2026-12-26.)
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
     while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
     and keep the pass when the merge base is the same. (The same.)
-  - [ ] `tools/browser/look.py` takes each picture in both letters, Windows' and those of
-    GitHub's runner: words cut off in the wider ones were found only after the mutations.
+  - [x] `tools/browser/look.py --both-letters` takes each picture in Windows' letters and in
+    those of GitHub's runner: words cut off in the wider ones were found only after the mutations.
     (Self-review of the theme studio's rough spots, 2026-12-26.)
-  - [ ] The gate's estimate counts the processors that it may use (`taskset`,
-    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s. Near the limit it names the
-    component that weighs most and can go first. (The same.)
+  - [x] The gate's estimate counts the processors that it may use (`taskset`,
+    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s, and noted 32 jobs where it had
+    4. Near the limit it names the component that weighs most and can go first. (The same.)
+  - [ ] That same gate would be priced at 15 min 7 s today, up to 22 min 49 s: nine in ten
+    of the first times that the checkouts keep are older than the note of their jobs, and
+    are taken as they are. It mends itself as they are replaced.
+  - [x] `tools/registry.py`: a type of another component declared ahead (`namespace vtr::exec
+    { class open_scope; }` in `hyperv`'s `guest.hpp`) does not make its namespace the
+    component's own: it broke `virtio_footprint` on three compilers. (The lead,
+    2026-12-27.)
+  - [x] `check.py list --users NAME`: the tests of the twins, hosts and images that a
+    component is in, as commands to run before its gate, which runs only its own: a worker
+    had missed `m1_sim_hyperv_host`. (The lead, 2026-12-27.)
+  - [x] `frames.py try TARGET --copy FILE[=HEADER]`: a program's frames with a changed
+    copy of a header, beside those of the tree. (Self-review of the password, 2026-12-26.)
+  - [x] `winvm.py link TARGET` links an example for the test machine alone, where it may
+    listen beyond loopback, and writes only into its own folder. (The same.)
+  - [ ] No program of `winvm.py link` has run in the machine yet: that its guard lets it
+    through there was seen only on another computer, given that computer's name and maker.
+    With it a small windows-clang test that runs `only_here.cpp`, which nothing in the tree
+    does. (Self-review of tools batch 19, 2026-12-27.)
+  - [x] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
+    chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
+  - [x] `rewrap.py --fix` leaves out what `plan.py write`, `indexes.py write` and the other
+    generators make, and `usage.py status` names all that is missing in one run: what a 12m
+    item must have before there is one, and what the other sections lack when one is
+    missing. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
@@ -2973,6 +3002,21 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N137.** Three that answer another question than was asked. (Self-review of what a
+  drive may erase, 2026-12-27.)
+  - [ ] `careless.py drive` says "no test drive_runs" and tries nothing: `drive` is a
+    component, and the words are names of examples. It should take a component's name as
+    `--component` does, or name that command.
+  - [ ] `careless.py --component drive` ends "0 bad; 4 of 4 example(s) tried", and above
+    it says that all four command lines were not tried, as they take no input. The last
+    line should count those as not tried.
+  - [ ] `check.py test NAME "CASE"` finds the shard that has the case when `NAME` is
+    divided (`drive_erase_test` is `drive_erase_test_1` to `_4`): now it lists the names,
+    and the number is counted by hand.
+  - [ ] `footprint.py diff --symbols --by-function`: a coroutine's body, start and clean-up
+    as one line, sorted by the sum, and the total by part. It took a script to see that
+    27.0 of 38.9 KB were coroutines and 1.3 KB the table that was suspected. Next user: the
+    drives' "An image that erases with a drive" in 12m.
 - [ ] **N131.** `careless.py` says in its last line when it tried nothing, and
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)

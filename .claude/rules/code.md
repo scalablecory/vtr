@@ -89,6 +89,10 @@ Advice, but for the bullets that name their check.
   loop in a destructor: what ends it if a resumed coroutine starts anew? And for each thing
   whose address a device, a list or a callback holds: a row for each object that it lies in,
   with what happens when that object goes first.
+- Code that may destroy what is somebody's (an erase, a format, an overwritten file)
+  begins with the list of all that permits it, and beside each line who else can bring
+  about the same state. Every exception to a refusal is a line of its own. A fresh reader
+  gets that list before the code.
 - A diff that moves, restarts or removes a limit says what the old one also ended.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).

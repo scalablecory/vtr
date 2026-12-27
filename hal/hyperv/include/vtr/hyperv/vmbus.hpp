@@ -81,6 +81,7 @@ struct gpadl_slot {
   };
 
   lease memory;
+  lease named = {}; // vmbus::hold's: what packets in these rings named, released together with them
   offer_slot* offer = nullptr; // null once the bus has given up on a rescinded one
   std::uint32_t id = 0;
   std::uint32_t pages = 0, pages_posted = 0;
@@ -113,12 +114,12 @@ struct open_options {
 // The guest's side of the bus. One per partition.
 class vmbus {
 public:
-  // `hypercalls` and `controller` (this core's SynIC) outlive the object, as do the slots,
-  // which are nothing else's: one per offer to remember, and one per GPADL, of which an open
-  // channel has one and a network device one more. When they are used up the bus takes more
-  // from `more`, a page at a time, on its core and from poll() too; either span may be empty.
-  // Without `more` what is given is all there is. The caller has enabled vmbus_source on
-  // `controller`, with a vector whose handler makes this core's loop go round.
+  // `hypercalls` and `controller` (this core's SynIC) outlive the object, as do the slots, which
+  // are nothing else's: one per offer to remember, and one per GPADL, of which an open channel has
+  // one and a network device one more. When they are used up the bus takes more from `more`, a page
+  // at a time, on its core and from poll() too; either span may be empty. Without `more` what is
+  // given is all there is. The caller has enabled vmbus_source on `controller`, with a vector whose
+  // handler makes this core's loop go round.
   template <partition_access Access>
   vmbus(exec::executor& executor, port_ref hypercalls, basic_synic<Access>& controller,
         std::span<offer_slot> offers, std::span<gpadl_slot> gpadls,
@@ -140,13 +141,15 @@ public:
   // connected() says whether that was before the version was agreed, or before the last offer.
   // Throws: `io_failure`: `no_vmbus`; `no_common_version`; `contact_refused`; `host_timeout`;
   // `host_unreachable`; or the hypervisor's status. `protocol_failure` (`bad_version_reply`).
-  // `state_conflict` (`bus_connected`) when connected, and for good once a version proposed
-  // was not answered, by timeout or cancellation: a late answer could be taken for another's.
+  // `state_conflict` (`bus_connected`) when connected, and once a version proposed was not
+  // answered, by timeout or cancellation, until a disconnect() is: a late answer could be taken
+  // for another's.
   task<std::optional<vmbus_version>> connect(vmbus_config config, io::cancel_token token = {});
 
   // Has the host forget this guest. Every channel ends, and all memory is the guest's again.
-  // False if canceled. Does nothing on a bus that is not connected; waits again where an
-  // earlier call gave up, as an answer that comes late still counts.
+  // False if canceled. Does nothing on a bus that is not connected. Where an earlier call gave up
+  // it waits again, as an answer that comes late still counts; and the host is asked again when it
+  // could not be told, or was still busy with a contact that it had not answered.
   // Throws: `io_failure` (`host_timeout`, `host_unreachable`, or the hypervisor's status): the
   // memory stays the host's.
   task<bool> disconnect(io::cancel_token token = {});
@@ -177,7 +180,8 @@ public:
   // the memory comes rescind_linger later at the earliest.
   // Empty if canceled, or if the channel was not open: canceled memory is released later.
   // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the channel is closed, and the
-  // memory released when the host lets go of it.
+  // memory released when the host lets go of it. `out_of_space` from the call itself, without
+  // memory for its one frame: nothing has begun then. The same for unshare().
   task<lease> close(vmbus_channel& channel, io::cancel_token token = {});
 
   // Shares `memory` (its whole storage, page aligned) with the device behind `offer`, and
@@ -190,6 +194,11 @@ public:
   // Gives it up without waiting, for a destructor: the memory is released once the host lets
   // go of it.
   void release(std::uint32_t id) noexcept;
+  // Keeps memory that packets in `channel`'s ring named to the host, for a driver that is done with
+  // it when the host may not be: it is released together with the channel's rings, at once if the
+  // host has let go of those. For a channel that was open, closed since or not, and one piece for
+  // each time that it was: it panics at a second.
+  void hold(const vmbus_channel& channel, lease memory) noexcept;
 
   // Takes the host's messages and posts what is due. For the event loop.
   bool poll() noexcept;
@@ -211,7 +220,8 @@ private:
   friend class vmbus_channel;
   using stage = gpadl_slot::stage;
   using opening = offer_slot::opening;
-  // lost: the host did not answer a contact or an unload, so what it thinks is unknown.
+  // lost: the host did not answer a contact, or could not be told of an unload, so what it thinks
+  // is unknown. Only an unload that it answers ends that.
   enum class phase : std::uint8_t { idle, contacting, connected, unloading, lost };
   // What the bus itself has to post next.
   enum class request : std::uint8_t { none, contact, offers, unload };
@@ -228,7 +238,7 @@ private:
   void ask(request what) noexcept;
   bool contacted(wait_outcome outcome);
   task<bool> created(gpadl_slot& share, io::cancel_token token);
-  task<lease> take_back(gpadl_slot& share, io::cancel_token token);
+  task<lease> take_back(vmbus_channel* channel, gpadl_slot* of, io::cancel_token token);
   offer_slot& live_offer(const channel_offer& offer);
   gpadl_slot& begin_share(offer_slot& offer, lease memory);
   gpadl_slot& owned_share(std::uint32_t id) noexcept;
@@ -241,6 +251,7 @@ private:
   // vmbus_poll.cpp: what is said to the host and heard from it.
   void handle(const message& received) noexcept;
   bool accept(const host_message& heard) noexcept;
+  bool accept_late_version(const host_message& heard) noexcept;
   bool accept_offer(const channel_offer& offer) noexcept;
   bool accept_rescind(std::uint32_t relid) noexcept;
   bool accept_open_result(const host_message& heard) noexcept;
@@ -272,8 +283,9 @@ private:
   bool due_ = false; // something may be waiting to be posted
   // The answer to request_, or to the last one posted; reset when a request is made.
   bool answered_ = false;
-  std::uint16_t request_status_ = 0;  // the hypercall's, if it could not be posted at all
-  std::uint16_t post_status_ = 0;     // of the last message posted, or not
+  bool contact_owed_ = false;        // the host has not answered the last contact, and nobody waits
+  std::uint16_t request_status_ = 0; // the hypercall's, if it could not be posted at all
+  std::uint16_t post_status_ = 0;    // of the last message posted, or not
   std::optional<host_message> reply_; // to a contact
 
   vmbus_version version_{};

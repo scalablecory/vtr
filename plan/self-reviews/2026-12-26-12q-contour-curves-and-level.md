@@ -49,6 +49,17 @@
 - A test wanted the same number after a jump in the song. The jump is a peak itself, of a
   height that depends on when it comes, so it is held to a range now.
 
+- After the merge, the test of looks failed on another machine: a scroll bar under the
+  table of numbers came with a longer number, at a few widths of the window that depend on
+  the letters. The test has ten widths, and none of them met it here. A scan of every
+  width found it in two minutes. The test now holds what does not depend on the width: how
+  wide the table is.
+- `website_curves_test_runner` failed once in a gate, and I reported it as "passed in
+  every later run". Its message named no file, so nothing could be learned from it
+  afterwards; the wait now says what did not arrive.
+- The loss at the edge of a jump was given as 1.8 dB from steady tones. The two songs were
+  at hand then, and would have shown at once that it is rare in music.
+
 ## The work product
 
 - `live.hpp` has 470 lines and does two jobs, `curve` and `live`. The next addition should
@@ -81,6 +92,8 @@
   that its beginning is what counts.
 - **rule (tests.md):** what a visitor can choose while something plays is tested chosen in
   the middle of it, not only before it begins.
+- **rule (tests.md):** a test that nothing moves also compares the width of what can
+  scroll: whether a scroll bar comes depends on the letters and the window.
 - **script:** `no_shell_edits.py` could follow a variable that is set to a literal path
   outside the repository in the same command.
 - **script:** `check.py test --write` for a page test's expected text.

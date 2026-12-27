@@ -256,6 +256,11 @@ public:
   // Memory as every function here sees it.
   [[nodiscard]] Dma& dma() noexcept { return dma_; }
 
+  // For a driver whose registers lie in several BARs, which open() cannot give (virtio's): how the
+  // bridge turns the address of a BAR into the processor's, and what maps that.
+  [[nodiscard]] const host_bridge& bridge() const noexcept { return bridge_; }
+  [[nodiscard]] Map& mapper() noexcept { return map_; }
+
 private:
   using registers_type = detail::registers_of<Map>;
   [[nodiscard]] registers_type map(bus_addr at, std::uint64_t size) noexcept;

@@ -2,14 +2,12 @@
 // the used entry and resuming the caller, against the simulated device (whose copy to its
 // RAM disk is included). A 4 KiB read, and a 4 KiB write, and both with timed_disk's limit.
 // Its clock is a number that stands still: reading a real one is not included.
-#include "sim_blk_device.hpp"
-#include "sim_device.hpp" // host_dma
-
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/virtio/blk.hpp>
+#include <vtr/virtio/testing/sim_blk_device.hpp>
 #include <vtr/virtio/timed_disk.hpp>
 
 using namespace vtr;

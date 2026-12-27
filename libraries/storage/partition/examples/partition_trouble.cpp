@@ -24,10 +24,10 @@ image_type good_disk() {
   return image;
 }
 
-void show(const char* what, image_type image, unsigned failing_reads = 0) {
+void show(const char* what, image_type image, std::uint64_t bad_block = ~std::uint64_t{0}) {
   std::printf("-- %s\n", what);
   disk_type disk({.volatile_cache = false}, image, {}, {});
-  disk.fail_next(failing_reads);
+  disk.fail_reads(bad_block, 1);
   vtr::start_detached(listing::show(disk));
   while (disk.poll()) {
   }
@@ -58,5 +58,6 @@ int main() {
   show("block 0 erased", image);
 
   show("a blank disk", image_type(1 << 20));
-  show("a disk that fails once", good, 1);
+  show("block 0 cannot be read", good, 0);
+  show("the first copy cannot be read", good, 1);
 }

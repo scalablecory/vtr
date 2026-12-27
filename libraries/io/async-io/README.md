@@ -99,6 +99,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   limit is `timed_out` (decision 0243).
 - `no.hpp`: which results are a "no" (`is_answer`, `can_say_no`), for a limit and a race;
   `outcome_of`, where a result keeps its code (decision 0252).
+- `must.hpp`: `must`, a request whose failure ends the task: every code is thrown, also
+  those that a plain await returns, and `finished<T>` is what comes back (decision 0265).
 - `link_change.hpp`: `link_change`, which waits until a network card's cable is plugged in
   or pulled out, for any `link_device` (decision 0246).
 - `testing/report.hpp`: result reporting for the contract suites and
@@ -336,10 +338,11 @@ what the loop does next.
 
 ## Verification
 
-- `async_io_test` (one executable of nine sources): cancellation, op tables and
+- `async_io_test` (one executable of ten sources): cancellation, op tables and
   generations, the slot awaiter, addresses, `pause_until`, the kinds of every code, the
   growing table (7 cases), the accept gate (8 cases), `within` (17 cases), `link_change`
-  (3 cases), the legacy forms, the `stream` prototype and the adapters (27 cases).
+  (3 cases), `must` (5 cases), the legacy forms, the `stream` prototype and the adapters
+  (27 cases).
 - `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
 - `async_io_adapter_allocation_test` (2 cases): the adapter's state and frames under
   allocation refusal.

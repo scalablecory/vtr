@@ -268,7 +268,19 @@ stack) go together.
         `libraries/net/ntp/include/vtr/ntp/pool.hpp`, `dns::named_pool`, and the join in
         `platforms/web-host/common/include/vtr/web_host/ntp_service.hpp`. New:
         libraries/net/ntp-keeper, namespace `vtr::ntp`. `ntp` is the Linux lead's.
-    - [ ] Slice 6: `ntp::ask(net, name)`, once.
+    - [x] Slice 6: `ntp::ask(net, name)`, once, in `libraries/net/ntp-keeper/`: on Linux,
+          Windows, a machine without an operating system and a made-up network.
+      - [ ] An image that asks on QEMU: it is compiled for the no-OS presets, and run on
+            simulated cables (`door_diary_runs`).
+      - [ ] First numbers of `ntp_keeper_bench`, on a quiet machine.
+      - [ ] `ntp::client::sample` lacks the server's root delay and dispersion, so no
+            caller can say how good it is; with both, `ask` could stand on `query`. `ntp`
+            is the Linux lead's.
+      - [ ] A wall clock finer than a millisecond in `net::network` (`unix_ms`): 0.5 ms of
+            each `compared_answer::error` are the clock's reading.
+      - [ ] On a Linux without IPv6 a UDP socket cannot be bound (`net-linux` binds the
+            IPv6 one for both families), so `ask` ends there with `no_way` after `within`.
+            Read in the code, not run on such a machine.
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
@@ -368,10 +380,21 @@ stack) go together.
       - [x] `/` leads to the first page of a table that has nothing there, the server's
         lines have that page's address, and a taken port is told by its number (decision
         0266, items 15 to 17; `web_server_front_page_test`, `web_server_test`).
-      - [ ] A password and a shorter fingerprint (decision 0266, items 1 to 11) are
-        designed and not built: first a person tries them at home. With it comes an example
-        that has a name and https together, with its bytes and its frame, which nobody has
-        measured.
+      - [x] `web::password` lets in only who has the password that the server made, asked
+        for by a page of the server's own, and a line has the beginning and the end of the
+        certificate's fingerprint (decision 0266, items 1 to 11;
+        `web_server_password_test`, `web_server_sign_in_test`, `web_server_sign_in_fuzz`).
+        `porch_lamp_home` has a name, https and a password; its bytes and frames are in
+        the record's item 19.
+        - [ ] A phone, and a browser other than Edge, have not opened the page that asks.
+        - [ ] Copies of the password and of the cookie stay in `http`'s receive buffer,
+          its arena and its response, and in the system's console buffer: nobody wipes
+          them (`http`, the Linux lead's).
+        - [ ] With a password a connection's frame has 13,448 bytes with Clang, against
+          7,520 over https alone. Two changes in `http` bring it to 7,712 (decision 0266,
+          item 19): `stream_request` stays out of the connection's frame, and `mixed`
+          takes a handler that is not awaited; then `guarded_handler`'s call returns
+          nothing for a table of plain functions.
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.
@@ -380,6 +403,20 @@ stack) go together.
         not look at a stream's function (`web`, the Linux lead's).
       - Holds 1: a server is one call, with the program's own objects.
       - Holds 3: port, reach, limits, times, https and the key's place are options.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `ntp-keeper` ([guide](../libraries/net/ntp-keeper/USAGE.md)): new with decision
+      0261: the time kept by itself, from several servers by their names. Target example:
+      examples/door_log.cpp (new): the record's F, a door's logger that knows when it does
+      not know the time.
+      - "A clock that is kept right while the program runs, from several servers" breaks
+        4: wanted `ntp::time_keeper time(net, {.servers = {...}})` (slice 6 above).
+      - "NTS (RFC 8915): an answer that proves who gave it" breaks 4: wanted
+        `ntp::ask(net, name, {.proven = true})`, after phase 13's NTS.
+      - Holds 1: a question is one call with the server's name.
+      - Holds 2: each failure is thrown with a text that says which step failed, and an
+        offset says its direction.
+      - Holds 3: the count of questions, the time limit, the port and a resolver of one's
+        own are options; a machine without an operating system takes the same line.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
@@ -2177,18 +2214,54 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             one (`any_drive_away_test`); a card that is exchanged in a USB reader keeps
             its files also when the reader says only "reset" or its answer is lost
             (`any_drive_reader_test`).
-      - [ ] Behind a blank first block, a disk with only another system's partition, or
-            with a volume that begins at an unusual place, is not seen and is erased.
-      - [ ] On a disk that tears a sector within itself, a cut in the first write of a
-            format can leave a first block that nobody knows: only `erase_whole_disk()`
-            takes that disk again.
-      - [ ] With a card detect that is tied to ground, the first call after an exchange
-            throws `was_away`, and one that needs no request answers for the old card.
+      - [x] `erase_and_format()` takes a blank medium that it has looked at (up to 39 MiB),
+            or one whose single partition for files holds a whole FAT, exFAT or NTFS volume
+            with no other system's mark beside it, and refuses the rest (decision 0267;
+            `drive_erase_test`, `drive_theirs_test`).
+        - [ ] Data only between the places that are looked at is erased, and so is a system
+              that is not in `foreign_marks.hpp` behind a volume that is still whole.
+        - [ ] The places of md, LVM, ZFS, btrfs, LUKS, GEOM, DRBD and Apple's marks are from
+              their documents and headers: no image of the real tools was tried (they are
+              not on the PC).
+        - [ ] A program that never erases grew by 864 bytes of code, 0.5 % (`drive_size_1`
+              against main at 6fa764adf): most of it tells a first copy of a table that
+              cannot be read from a damaged one, and notes the type of the partition.
+        - [ ] An image that erases with a drive grew by 38.9 KB of symbols
+              (`kernel_guides_note_demo`, 1,345.4 to 1,384.3 KB), one that calls only
+              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The foreign
+              marks are a table already, of 1.3 KB (`mark_kinds`). 27.0 KB are the bodies
+              and the clean-up of coroutines. The next step, in this order, about 15 KB of
+              the 38.9 together (estimated from the image's symbols, nothing tried):
+          - [ ] `names_exfat_volume()` is 5.4 KB, as it copies 512 bytes with 523 loads of
+                a byte, to put 55AAh at their end. It needs the jump and the name, 11
+                bytes: about 5 KB less.
+          - [ ] `is_whole_volume()`, `fat_by_region()`, `find_foreign_mark()`,
+                `find_data()` and the reads of `begin_format()` are five loops that read a
+                place and judge it. One coroutine that reads, and plain functions that
+                name the next place and judge the bytes: 6 to 7 KB less.
+          - [ ] The drive's own steps of an erase are a coroutine each, with 0.8 KB or so
+                for its start and clean-up whatever it does. Four of them have one caller
+                and can go into it: 3 to 4 KB less. `tests/frames.json` says what the
+                frames pay.
+      - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
+            and just that goes (`examples/drive_erase.cpp`).
+      - [x] A format that is cut at any byte of any write is known as begun, or the medium is
+            as it was (decision 0267 items 7 and 8; `partition_format_test`,
+            `drive_erase_test`).
+        - [ ] An exFAT volume with a damaged second boot region, cut within the first write
+              of its format, asks a person again.
+      - [ ] `open()`, `append()` and `keep()` mount an old FAT volume that holds together,
+            also when another system uses the disk now: a file goes into clusters that the
+            FAT calls free. Every system does so (the lead, 2026-12-26: it stays); the README
+            names the hazard.
+      - [x] A card detect that is tied to ground costs one call after an exchange, which
+            writes nothing to the next card (decision 0267 item 12; `any_drive_away_test`).
       - [x] A name in every alphabet costs no search for each of its letters: a `load()`
             took 10 to 29 % more instructions than on 2026-12-25, a `keep()` 19 to 22 %,
             and now 4 to 6 % fewer and up to 1 % more (`drive_bench` with
             `tools/perf/insn.py`).
-      - [ ] No test compiles a device without either and sees it refused.
+      - [x] A device with neither way to tell an exchange is refused by the compiler
+            (`drive_unusable_*`).
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile
             there.
@@ -2223,7 +2296,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `kernel_guides_note_demo` holds three copies of a drive, a type of device each,
             and each had grown by about 15 KB (the search beside a damaged partition, the
             exchange of a card, the repairs). One copy only asks `holds()`.
-      - [ ] A program with two types of device has nearly all of a drive's code twice.
+      - [ ] A program with two types of device has nearly all of a drive's code twice:
+            342.0 KB of code where one type has 191.7 (a `fat::drive` that calls `append()`,
+            Clang 20 at `-O2`, a probe of 2026-12-26). The linker's `--icf=all` takes only 11
+            of it. One device type in front of both (a virtual call and a coroutine frame for
+            each request) makes it 196.0 KB, and costs a program that does not use it nothing.
+            Proposed for `block`, as a class that a program names itself. The probe's has
+            only reads, writes and flushes: what tells that a card was exchanged
+            (`find_medium`, `medium_sign`, the counts of media) has to go through it too, or
+            a drive would write to the wrong card. `kernel_guides_note_demo` would be its
+            first user.
       - [ ] One type for "the medium I knew", which the drive and both file systems keep
             each in its own way.
       - [x] No other loop on `done()` has the fault of `exec::run` (Clang's elided frame with
@@ -2284,13 +2366,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `table::copies_differ`.
       - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
             volume were both found (`whose_disk_test`).
-      - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable or
-            of another disk. A program should not offer a repair for a failed read.
+      - [x] `table::primary` and `table::backup` say whether a copy is sound, damaged,
+            unreadable or of another disk, so a program offers no repair for a failed read.
       - [x] `build_gpt` refuses a partition past the end of the disk, two that overlap and a
             type of zeros, with nothing written.
-      - [ ] `build_mbr` drops a fifth entry without a word, and checks none of the four
-            (tried).
-      - [ ] Between dropped partitions no overlap is looked for (the README says so).
+      - [x] `build_mbr` refuses a fifth entry, and each that the reader would refuse or not
+            see, with nothing written.
+      - [x] Each dropped partition is compared with the kept ones, so what is given overlaps
+            nothing. Two dropped ones are not compared: that would take memory for all, and
+            nobody is given them (the header and the README say so).
+      - Holds 2: each error and each state of a copy has a text, and what makes a table
+        refuses with nothing written.
       - Holds 3: how many partitions are kept is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
@@ -3276,6 +3362,18 @@ does not follow. Not `color`, `theme` and `text-grid`.
         breaks 1: wanted `auto logger = log::to(clock, sink);`.
       - Holds 3: another display is another view, and the log and its task are added
         without a change to the grid.
+- [ ] `raster` ([guide](../libraries/media/raster/USAGE.md)): a drawing said once, and shapes
+      with corners. Target example: examples/raster_target.cpp (new): the tide gauge of
+      `examples/raster_file.cpp` with its line told once, and an arrow at its last value.
+      - `line.stroke(places, 3, raster::ends::round);` breaks 1: the program says it twice,
+        once to count. Wanted: a call that takes the drawing and a way to get memory, such as
+        `raster::shape line(width, height, draw, get_bytes);`.
+      - "corners (a curve is always smooth" breaks 3: wanted `shape.fill(corners)`.
+      - Holds 2: a line is one call with its places and its width, and a share is a number
+        from 0 to 1.
+      - Holds 4: dashes, ends, areas and columns are there for who asks, and pixels of any
+        kind.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
@@ -3676,67 +3774,124 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: a build that cannot have it is refused, with the reason.
       - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
-      take their own memory, and an adapter that comes back by itself.
-      Target example: examples/hyperv_target.cpp (new): the diary with a machine made in one
-      line, and no size chosen by hand.
-      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: wanted
-        `controller.start(*offer, pages)`, with a page source as `vmbus` takes one, and
-        `read_host_time` the same.
-      - `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
-        breaks 1: wanted `hv::machine m(line);` and `m.run(program, controller);`. The web
-        host's `hyperv_boot.hpp` and the demos write the same set-up.
-      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the bus's
-        processor and two equal rings unless the caller says otherwise.
-      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the item
-        of `virtio`.
-      - `mute.time.silent = true;` breaks 2: `host_timeout` says "VMBus: the host did not
-        answer in time" for the bus, the time service, a disk controller and an adapter
-        alike; wanted a text that names the device.
-      - `vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,`
-        breaks 4: wanted `hv::kept_adapter`, from the web host's `hyperv_adapter.hpp`.
-      - "Of the integration services: all but the time (shutdown" breaks 4: wanted
-        `co_await hv::shutdown_requested(...)`.
+- [x] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
+      take their own memory, and an adapter that comes back by itself (decision 0265,
+      items 5 to 10). Target example: `hal/hyperv/examples/boot_diary.hpp`: the diary with
+      a machine made in one line, and no size chosen by hand.
+      - [x] `hv::machine vm;` and `vm.run(program, controller);`, on the simulated host
+            `hv::testing::machine` (`hyperv_guest_test`, `guides_hyperv_qemu`).
+      - [x] `controller.start(vm.first(hv::scsi_class))`: memory from the machine, two
+            equal rings and the bus's processor unless an option says otherwise.
+      - [x] `io::must`, as in the item of `virtio`.
+      - [x] Each text names its device: "the disk controller did not answer in time".
+      - [x] `hv::kept_adapter`, a network card that outlives its adapters
+            (`hyperv_kept_adapter_test`).
+      - [x] `co_await hv::shutdown_requested(vm)` (`hyperv_shutdown_test`,
+            `hyperv_shutdown_fuzz`).
+      - [x] A real Hyper-V has run `machine` and `kept_adapter`: Windows 11's, on
+            2026-12-26, two images, one run each. After 47 MB of writes without a flush
+            `run` came back 0 ms after the program's end, with no trouble. The adapter was
+            taken away at 20 s; its memory was settled after 1026 ms, and no page stayed
+            with the host. In the 3 s after it the host changed 0 bytes of the 464 pages,
+            and 0 again after a stop under heavy sending. The adapter came back at 45 s
+            and the network with it, and so it did in the second run after the stop. The
+            guide's image kept its diary on the boot disk.
+            - [ ] `shutdown_requested` has not run there: the runner of the Windows PC has
+                  no polite stop, and the owner decides about a change to it. To look at:
+                  a stop and a restart that Hyper-V asks for, whether the wish comes again
+                  on a channel that was opened anew, and what Hyper-V shows when a yes is
+                  not kept.
+            - [ ] Whether the host sends out memory that it gave back: that needs a
+                  capture on the host after a stop under heavy sending.
+            - [ ] A second start of the guide's diary, which tells the time before.
+      - [ ] `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: a
+            controller that `run` was not given blames the host after ten seconds, and
+            loses its rings. Wanted: `vm.run(write_diary(vm, controller, where, say))`, or
+            a panic that says what is missing, as `kept_adapter` has it.
+      - [ ] `static std::array<std::byte, 2048> buffer;` breaks 1: wanted
+            `co_await card.receive(stop)`, with a buffer of the machine's.
+      - [ ] "Addresses, names and sockets in one object" breaks 4: wanted a board for this
+            machine, so that it is `net::machine net(board);`. To start from: the concepts
+            `machine_card` and `board` in `net_config/machine.hpp`. `kept_adapter` has
+            what the first asks for (`link_up`, and `link_changed` for `io::link_change`).
+            The board has the events of `hv::machine`, `loop()`, the processor's random
+            numbers as entropy, and `make_card(frames)`, which returns the card. That is
+            made where it lies and not moved, and it asks its machine for memory while the
+            machine is on the bus: so either `net::machine`'s program runs inside
+            `hv::guest::run`, or the board joins and leaves the bus. It needs a component
+            above `hyperv` and `net-config`; `examples/fridge/pc_board.hpp` is a board for
+            a PC, and `net-config-testing`'s `office_board.hpp` one for tests.
+      - [ ] hello-web's adapter has a recovery of its own beside `kept_adapter`
+            (`platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp`, 274
+            lines, with the pause, the memory and the restart that `kept_adapter` has
+            too). What it has besides, its lines on the console and its counters, would
+            stay. The file is the Linux lead's.
+      - [ ] The other integration services: the heartbeat, by which Hyper-V shows that the
+            machine is well, key-value pairs and backup.
       - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
         the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a
         defect.
-- [ ] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
-      program that needs no file of `memcpy`.
-      Target example: examples/uefi_target.cpp (new): the stick that tells what computer it
-      is in, with one file, and its greeting read from the stick.
-      - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
-        wanted `taken.memory`.
-      - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
+- [x] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
+      program that needs no file of `memcpy` (decision 0265, items 11 to 13).
+      Target example: `hal/uefi/examples/uefi_first.cpp`: one file, and its greeting
+      read from the stick.
+      - [x] `uefi::take_computer(*firmware, image)`: a `std::expected` with the memory map
+            as `->memory` (`uefi_take_computer_test`).
       - [x] The three `describe`s return one kind of text.
-      - "Other boot services (events, file access" breaks 4: wanted
-        `uefi::read_file(*firmware, image, u"settings.txt")`.
-      - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
-        wanted a component with the C functions that compiled code calls, which
-        `platforms/uefi-common/src/runtime.cpp` keeps for the two platforms.
+      - [x] `uefi::read_file(*firmware, image, u"greeting.txt")`, in the firmware's memory
+            or in an array (`uefi_read_file_test`, `uefi_read_file_fuzz`,
+            `guides_uefi_qemu`).
+      - [x] `c-functions`, the C functions that compiled code calls, in `libraries/core/`
+            (`c_functions_test`, `c_functions_no_calls` on each no-OS preset).
+      - [ ] `const auto say = [&](std::size_t size) { screen.write(std::string_view(text, size)); };`
+            breaks 1: wanted `screen.print("clock:  %lld seconds since 1970\n", ...)`.
+      - [ ] `extern "C" unsigned vtr_cpu_index() noexcept { return 0; } // this program has one processor`
+            breaks 5: wanted a default that a platform with several processors replaces.
+      - [ ] "writing a file, and a list of what is in a directory" breaks 4: wanted
+            `uefi::write_file(*firmware, image, u"report.txt", text)`, and a list.
+            What it writes to is somebody's stick, so it needs the rule of
+            `.claude/rules/drivers.md`, "Demos that write".
+      - [ ] Four platforms and `hal/wasm` have C functions of their own:
+            `platforms/uefi-common`, `platforms/mps2-an505`, `platforms/riscv32-virt` and
+            `platforms/rp2350-gpsdo-hat`, each in src/runtime.cpp. Those that are no
+            faster than `c-functions` could link it. The platforms are the Linux lead's.
+      - Holds 2: every answer that can fail is a `std::expected`, and each error has a
+        text.
       - Holds 3: the retry rules take any firmware, so a test scripts one.
       - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
-- [ ] `virtio` ([guide](../hal/virtio/USAGE.md)): a device that one call starts, and a
-      disk that nobody waits for without end.
-      Target example: examples/virtio_target.cpp (new): the start counter on a disk found
-      and started in two lines, with a time limit and no guard of its own.
-      - `vtr::io::raise_failure(read.status.error());` breaks 1: wanted
-        `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`. It
-        belongs to `async-io`, and every program with one request at a time gains it.
-      - `registers.set_msix(0, interrupt) &&` breaks 1: wanted
-        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
-      - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
-        `virtio::is_disk(device)`. The web host and the storage demo write the same line.
+- [x] `virtio` ([guide](../hal/virtio/USAGE.md)): `virtio::disk` and `virtio::card`, each
+      a device that one call starts, and that nobody waits for without end (decision 0265,
+      items 1 to 4). The start counter of `examples/virtio_first.cpp` and
+      `examples/virtio_disk.cpp` is the target example.
+      - [x] `io::must(...)`, in `async-io`: the value of one request, or a throw.
+      - [x] `disk.start(place, {.interrupt = line})`, with the rings from the page heap
+            (`virtio_disk_test`, `virtio_card_test`, `virtio_memory_test`,
+            `guides_virtio_qemu`).
+      - [x] `virtio::is_disk` and `virtio::is_card`.
       - [x] `describe(started.error())` says why a disk or a card does not start.
       - [x] `virtio::timed_disk` ends each request after `{.time_limit = seconds(30)}` with
             `timed_out`, and asks the device once a second, while it has work, whether it has
             given up (`virtio_timed_disk_test`, `guides_virtio_qemu`).
-      - An MSI-X entry for a disk's configuration change, as `net_config::config_vector` is:
-        a disk without work that gives up is noticed at its next request.
-      - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
-        `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
-      - Holds 3: the transport and the DMA domain are types that the caller gives, so the
-        same driver runs on the model, on x86-64 and on Arm.
+      - [x] The interrupt for a changed configuration: a disk without work that gives up is
+            switched off within a second.
+      - [x] The models are public, in a simulated machine
+            (`vtr/virtio/testing/sim_pc.hpp`).
+      - [ ] The storage demo (`examples/storage-demo/uefi.cpp`) and the web host write the
+            search for the device's numbers and the start by hand: they could use
+            `virtio::disk`, `is_disk` and `is_card`. The web host's file
+            (`platforms/web-host/uefi/include/vtr/web_host/virtio_nic.hpp`) is the Linux
+            lead's.
+      - [ ] A disk that grows while the machine runs: the interrupt for it arrives already,
+            and the new size is read at the next start only.
+      - [ ] `static card_type card(m.pc, m.loop, buffers); // 32 KB, too large for most`
+            breaks 1: nearly all of the object is the lists of the buffers that are in the
+            card. Wanted: they lie beside the rings, in memory from the page heap.
+      - [ ] A board for a virtual machine, so that an address, names and sockets are
+            `net::machine net(board);` in place of the guide's four coroutines.
+            `virtio::card` has what the concept `machine_card` asks for
+            (`net_config/machine.hpp`); the board needs a component above `virtio` and
+            `net-config`.
       - Held by the release check: `vtr/virtio/blk.hpp blk_config`,
         `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.
 

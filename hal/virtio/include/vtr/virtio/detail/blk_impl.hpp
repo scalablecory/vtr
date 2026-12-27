@@ -91,7 +91,8 @@ bool blk_device<T, Dma, QueueDepth, Watch>::poll() noexcept {
   if (!running_ || !q_.has_used())
     return false;
   bool any = false;
-  for (std::uint16_t n = q_.used_count(); n > 0 && running_; --n) {
+  // Who is resumed may start the device again: its new queue has no answers yet.
+  for (std::uint16_t n = q_.used_count(); n > 0 && running_ && q_.has_used(); --n) {
     const used_elem e = q_.pop_used();
     any = true;
     complete_used(e);
@@ -165,6 +166,9 @@ io::result<bool> blk_device<T, Dma, QueueDepth, Watch>::submit(slot& s, const pa
     return std::unexpected(io::error::closed);
   if (p.k == kind::flush) {
     ++stats_.flushes;
+    if constexpr (Watch::account_type::counts_writes)
+      if (watch_.account.tell_loss())
+        return std::unexpected(io::error::io_failure);
     if (!(features_ & blk_feature::flush)) {
       s.result = 0; // write-through: nothing to flush
       return true;
@@ -217,6 +221,9 @@ template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDep
 void blk_device<T, Dma, QueueDepth, Watch>::post(std::uint16_t t, std::uint32_t type,
                                                  std::uint64_t sector, std::uint32_t bytes,
                                                  bool device_writes) noexcept {
+  if constexpr (Watch::account_type::counts_writes)
+    if (type == blk_req::flush)
+      watch_.account.flush_sent(t);
   std::byte* rec = record(t);
   std::memcpy(rec, &type, 4);
   std::memset(rec + 4, 0, 4);
@@ -242,6 +249,20 @@ void blk_device<T, Dma, QueueDepth, Watch>::post(std::uint16_t t, std::uint32_t 
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+void blk_device<T, Dma, QueueDepth, Watch>::count_answer(
+    [[maybe_unused]] std::uint16_t triple, [[maybe_unused]] const payload& asked,
+    [[maybe_unused]] std::int64_t result) noexcept {
+  if constexpr (Watch::account_type::counts_writes) {
+    if (result < 0 || !g_.volatile_cache)
+      return;
+    if (asked.k == kind::flush || asked.flushing)
+      watch_.account.flush_done(triple);
+    else if (asked.k == kind::write)
+      watch_.account.write_done();
+  }
+}
+
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
 void blk_device<T, Dma, QueueDepth, Watch>::complete_used(const used_elem& e) noexcept {
   if (e.id % 3 != 0 || e.id / 3 >= triples_ || !in_use_[e.id / 3]) {
     ++stats_.bad_used;
@@ -253,9 +274,9 @@ void blk_device<T, Dma, QueueDepth, Watch>::complete_used(const used_elem& e) no
     ++stats_.bad_used;
     return;
   }
-  payload& p = s->payload;
   const auto st =
       std::to_integer<std::uint8_t>(*reinterpret_cast<volatile const std::byte*>(record(t) + 16));
+  payload& p = s->payload;
   const std::uint32_t need = (p.k == kind::read && !p.flushing ? p.bytes : 0) + 1;
   std::int64_t result = p.k == kind::flush || p.flushing ? 0 : std::int64_t{p.bytes};
   if (st == blk_req::ok && e.len < need) {
@@ -271,6 +292,7 @@ void blk_device<T, Dma, QueueDepth, Watch>::complete_used(const used_elem& e) no
     ++stats_.bad_status;
     result = err(io::error::io_failure);
   }
+  count_answer(t, p, result);
   if (p.mapped) {
     dma_->unmap(s->buffer, p.k == kind::read ? machine::dma_read_direction(s->buffer)
                                              : machine::dma_direction::to_device);
@@ -295,6 +317,8 @@ void blk_device<T, Dma, QueueDepth, Watch>::stop(io::error e) noexcept {
   if (!stop_device(*t_))
     panic("virtio-blk: the device did not reset; its buffers cannot be released");
   running_ = false;
+  if constexpr (Watch::account_type::counts_writes)
+    watch_.account.switched_off(e != io::error::closed);
   // First everything is given up, then who waits is told: a program that is resumed may call
   // init, and its new requests take the tags again.
   io::op_id stopped[QueueDepth]{};

@@ -3,19 +3,18 @@
 
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
-#include <vtr/pci/pci.hpp>
+#include <vtr/pci/host.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
 // guide: machine
 namespace hw = vtr::x86_64; // the processor's side of an image
+using pc_type = vtr::pci::host<hw::pci_config_access, hw::uncached_mmio, hw::identity_dma>;
 
 struct vm_machine {
-  hw::pci_config_access& config;           // the way to the PCI devices' settings
-  const vtr::pci::host_bridge& bridge;     // where the processor sees their registers
+  pc_type& pc;                             // the way to the PCI devices
   vtr::exec::executor& loop;               // runs the tasks
   vtr::exec::interrupt_source& interrupts; // brings the devices' interrupts to them
   hw::idle_source& idle;                   // sleeps until an interrupt
   hw::tsc_clock& clock;
 };
-using pci_device = vtr::pci::device<hw::pci_config_access>;
 // guide: end

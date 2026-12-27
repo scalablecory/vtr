@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `read_file.hpp`: a whole file of the medium that the program was started from, in memory
+  of the firmware's that stays the program's, or in an array of the caller's (decision
+  0265), fuzzed by `uefi_read_file_fuzz`.
+- `take_computer.hpp`: `exit_boot_services` with `boot_firmware` in one call, whose answer
+  is the memory map or a reason. The two platforms keep the parts.
+- The guide's program greets with a file of its stick, and links `c-functions` in place of
+  a file with `memcpy` of its own, which is gone.
 - The three `describe`s have one form: `describe(rtc_absent)` returns a `const char*` too,
   and `describe(map_error)` says which of the six faults a memory map has, where it said
   "malformed UEFI memory descriptor" for all.

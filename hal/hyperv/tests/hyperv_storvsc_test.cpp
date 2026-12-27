@@ -197,6 +197,18 @@ TEST_CASE("a stop gives up on what the host does not complete, and gets its data
   CHECK_EQ(write.how, said(errc::timed_out));
   CHECK_EQ(f.data.out(), std::size_t{0});
 }
+TEST_CASE("a controller whose host does not let go is lost until it has") {
+  fixture f;
+  CHECK_EQ(f.ready(), ok);
+  f.host.late[hv::channel_message_type::gpadl_teardown] = vtr::time::seconds(30);
+  CHECK_EQ(f.stop(), said(hv::error::host_timeout));
+  CHECK_EQ(f.stop(), ok); // nothing to do
+  CHECK(f.start() != ok);
+  f.host.late.clear();
+  f.pass(vtr::time::seconds(60));
+  CHECK_EQ(f.stop(), ok);
+  CHECK_EQ(f.ready(), ok);
+}
 TEST_CASE("a controller destroyed without a stop releases nothing the host still has") {
   fixture f;
   CHECK_EQ(f.ready(), ok);

@@ -133,7 +133,8 @@ guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 teaches; and `malloc-shim`, which a program is started with and does not call. From batch
 14 `sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins
 and buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is
-how the chip is found, and no board here starts with it yet.
+how the chip is found, and no board here starts with it yet. From phase 12m
+`c-functions`, which a program links and does not call.
 
 ## Who does it
 
@@ -1047,6 +1048,8 @@ parts of the same area, each closed as a batch.
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
       - `theme` came with its guide in phase 12g's (j6a) (2026-12-24): an informed demo.
+      - `raster` came with its guide in phase 12q (2026-12-26): an informed demo. No second
+        reader has seen it.
 - [x] Batch 13a, the Linux backends: `hal/linux`. All eight have their guide, all
       informed demos, each tried by a fresh reader.
   - [x] `uring`, the last of the batch, in the full form: an informed demo. Two hundred

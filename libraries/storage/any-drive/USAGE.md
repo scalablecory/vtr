@@ -280,15 +280,16 @@ vtr::task<void> make_new(auto& drive) {
 }
 ```
 
-- **`erase_and_format` erases,** and no other call does. Put it behind a button, and say
-  there what goes: the volume that this drive would take, or else the only partition that
-  is meant for files, or a card that is not divided. The new volume is of the kind that
-  was there. A card without one gets FAT up to 32 GB and exFAT above, as PCs expect.
-- **`erase_whole_disk`** erases **the whole card with all of its partitions.** A card that
-  comes out of another computer can need it: `erase_and_format` refuses when only another
-  system's partitions are there, when more than one could be meant, when the list of them
-  is damaged, and when the card may hold files though its beginning does not say where.
-  Give it a button of its own.
+- **`erase_and_format` erases** a blank card, or a card or disk whose one partition for
+  files is FAT, exFAT or NTFS, with everything on it: a Windows disk in a USB adapter too,
+  and a Raspberry Pi's card, which then no longer starts the Pi. Put it behind a button
+  that says so. The new volume is of the kind that was there. A card without one gets FAT
+  up to 32 GB and exFAT above, as PCs expect.
+- **It refuses everything else**: another system's partitions or files, more than one
+  partition that could be meant, a damaged list of them. Then show the person what is
+  there with `partition_to_erase`, and take just that with `erase_partition`
+  ([an example](../drive/USAGE.md#before-you-erase)), or give **the whole card with all of
+  its partitions** to `erase_whole_disk`, behind a button of its own.
 - **On a card with one volume of each kind** the drive takes the one with the `.ours`
   file. When neither has it, or both do, it takes none. If all of your disks have a GPT,
   name the partition: `{.ours = log, .partition = u"orchard"}`.

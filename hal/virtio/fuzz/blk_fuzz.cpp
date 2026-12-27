@@ -5,13 +5,11 @@
 // the features (event index, FLUSH, 4 KiB blocks). The driver must not crash, must not
 // complete a request twice, must keep its DMA mappings balanced, and after shutdown every
 // buffer is back in its pool.
-#include "sim_blk_device.hpp"
-#include "sim_device.hpp" // host_dma
-
 #include <cstdint>
 #include <vtr/coro/detached.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/virtio/blk.hpp>
+#include <vtr/virtio/testing/sim_blk_device.hpp>
 
 using namespace vtr;
 using driver = virtio::blk_device<virtio::testing::sim_blk_device, virtio::testing::host_dma, 8>;

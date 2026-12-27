@@ -5,7 +5,9 @@
 //  - after a keep() that returned, load() gives its bytes, and what is on the disk before it does
 //    not matter: a file beside, a table, a volume that needs a repair;
 //  - after an append() that returned, the file ends with its bytes;
-//  - the same after erase_and_format(), which then has to work, and so do directories.
+//  - an erase_and_format() that threw has written nothing, and partition_to_erase() writes
+//    nothing; erase_partition() writes nothing outside of its partition;
+//  - after an erase the drive keeps files and makes directories.
 #pragma once
 
 #include <algorithm>
@@ -18,6 +20,7 @@
 #include <vector>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/drive/erase.hpp>
 #include <vtr/drive/listing.hpp>
 #include <vtr/exec/run.hpp>
 
@@ -72,6 +75,24 @@ void keep_and_append(device& disk, Drive& drive, std::span<char> memory) {
     check(found && found->ends_with(added));
 }
 
+// The partition that a person would be shown, and then erased: only its bytes change.
+template <class Drive>
+void erase_shown(device& disk, Drive& drive, std::span<std::byte> media) {
+  const std::vector<std::byte> before(media.begin(), media.end());
+  partition_there there;
+  const bool shown = returned(disk, drive.partition_to_erase(), &there);
+  check(std::equal(before.begin(), before.end(), media.begin()));
+  if (!shown)
+    return;
+  const std::uint64_t first = there.part.first * block_size, end = first + there.bytes;
+  check(first >= block_size && first < end && end <= media.size());
+  (void)returned(disk, drive.erase_partition(there)); // one that is too small is refused
+  check(std::equal(before.begin(), before.begin() + static_cast<std::ptrdiff_t>(first),
+                   media.begin()));
+  check(std::equal(before.begin() + static_cast<std::ptrdiff_t>(end), before.end(),
+                   media.begin() + static_cast<std::ptrdiff_t>(end)));
+}
+
 // `Drive`: a drive over `device`. The disk is `media`, which it writes to.
 template <class Drive>
 void use_disk(std::span<std::byte> media) {
@@ -106,9 +127,13 @@ void use_disk(std::span<std::byte> media) {
     (void)returned(disk, drive.close());
   }
   (void)returned(disk, drive.repair());
+  const std::vector<std::byte> used(media.begin(), media.end());
   bool erased = returned(disk, drive.erase_and_format());
-  if (!erased)
+  if (!erased) { // refused: nothing is written
+    check(std::equal(used.begin(), used.end(), media.begin()));
+    erase_shown(disk, drive, media);
     erased = returned(disk, drive.erase_whole_disk());
+  }
   if (erased) {
     check(returned(disk, drive.keep(path, kept)));
     check(returned(disk, drive.load(path, memory), &found));

@@ -68,14 +68,30 @@ inline bool parts_fit(std::span<const gpt_spec> parts, const gpt_layout& layout)
   }
   return true;
 }
+// The same for the entries of an MBR, by parse_mbr()'s rules.
+inline bool entries_fit(std::span<const mbr_entry> entries, std::uint64_t disk_blocks) noexcept {
+  if (entries.size() > 4)
+    return false;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const mbr_entry& entry = entries[i];
+    if (!entry.used() || (entry.status != 0 && entry.status != 0x80) || entry.first == 0 ||
+        (entry.type != 0xee && std::uint64_t{entry.first} + entry.count > disk_blocks))
+      return false;
+    for (const mbr_entry& other : entries.first(i))
+      if (overlap(entry.first, entry.count, other.first, other.count))
+        return false;
+  }
+  return true;
+}
 } // namespace detail
 
 // Writes a whole GPT into `image` (image.size() / block_size blocks). False, with nothing
 // written, if the image is too small, there are more partitions than entries, or a partition
 // has a type of zeros (a reader takes it for an unused entry), ends before it starts, leaves
 // the usable range (layout_for) or overlaps another.
-inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, const guid& disk,
-                      std::span<const gpt_spec> parts, std::uint32_t entry_count = 128) noexcept {
+[[nodiscard]] inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size,
+                                    const guid& disk, std::span<const gpt_spec> parts,
+                                    std::uint32_t entry_count = 128) noexcept {
   const std::uint64_t blocks = image.size() / block_size;
   const gpt_layout l = layout_for(blocks, block_size, entry_count);
   if (blocks < 2 * l.array_blocks + 4 || parts.size() > entry_count || !detail::parts_fit(parts, l))
@@ -119,13 +135,22 @@ inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, cons
 // Writes an MBR with up to four entries into `sector` (512 bytes), keeping its first 440
 // bytes (boot code), unless it is the boot sector of a FAT, exFAT or NTFS volume: those bytes
 // then describe the volume, which would go on being found beside the table, and are cleared.
-inline void build_mbr(std::span<std::byte> sector, std::span<const mbr_entry> entries,
-                      std::uint32_t disk_signature) noexcept {
+//
+// False, with nothing written, for what parse_mbr() would refuse or not see: more than four
+// entries, a sector of under 512 bytes, or an entry without a type or a length, with a status that
+// is neither 0 nor 0x80, that begins in block 0, ends outside the disk, or overlaps another. The
+// table does not say how large the disk is: without `disk_blocks` only the 2^32 blocks count that
+// an MBR can name. An entry of type 0xEE makes the disk one with a GPT, and may be longer.
+[[nodiscard]] inline bool build_mbr(std::span<std::byte> sector, std::span<const mbr_entry> entries,
+                                    std::uint32_t disk_signature,
+                                    std::uint64_t disk_blocks = std::uint64_t{1} << 32) noexcept {
+  if (sector.size() < 512 || !detail::entries_fit(entries, disk_blocks))
+    return false;
   if (is_volume_boot_record(sector))
     std::memset(sector.data(), 0, 440);
   store_le32(sector.data() + 440, disk_signature);
   std::memset(sector.data() + 444, 0, 66);
-  for (std::size_t i = 0; i < entries.size() && i < 4; ++i) {
+  for (std::size_t i = 0; i < entries.size(); ++i) {
     std::byte* e = sector.data() + mbr_entry_offset + 16 * i;
     e[0] = std::byte{entries[i].status};
     e[4] = std::byte{entries[i].type};
@@ -134,6 +159,7 @@ inline void build_mbr(std::span<std::byte> sector, std::span<const mbr_entry> en
   }
   sector[510] = std::byte{0x55};
   sector[511] = std::byte{0xaa};
+  return true;
 }
 
 } // namespace vtr::partition

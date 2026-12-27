@@ -233,7 +233,7 @@ TEST_CASE("an MBR's partition is taken, and has no name") {
   v.format();
   const pt::mbr_entry entries[] = {{.type = 0x0c, .first = 2048, .count = 4096},
                                    {.type = 0xef, .first = 2048 + 4096, .count = 4096}};
-  pt::build_mbr(std::span(v.bytes).first(512), entries, 7);
+  REQUIRE(pt::build_mbr(std::span(v.bytes).first(512), entries, 7));
   card with(v.bytes);
   CHECK(rig(&with).append("1\n").ok());
   CHECK(loaded(with, ours) == "1\n");
@@ -306,14 +306,14 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
       {drive_error::other_partitions,
        [](std::vector<std::byte>& b) {
          const pt::mbr_entry entry{.type = 0x83, .first = 2048, .count = 1024};
-         pt::build_mbr(std::span(b).first(512), {&entry, 1}, 7);
+         REQUIRE(pt::build_mbr(std::span(b).first(512), {&entry, 1}, 7));
        }},
       {drive_error::lost_table,
        [](std::vector<std::byte>& b) {
          const pt::gpt_spec spec{.type = pt::type_guid::basic_data, .first = 2048, .last = 3000};
          pt::guid disk{};
          disk.bytes[0] = 9;
-         pt::build_gpt(b, 512, disk, {&spec, 1});
+         REQUIRE(pt::build_gpt(b, 512, disk, {&spec, 1}));
          std::fill_n(b.begin(), 512, std::byte{0});
        }},
   };
@@ -330,13 +330,18 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
     CHECK(run(r.in, r.on.holds(ours)).value == false);
     CHECK_EQ(r.in.changes(), 0u);
     CHECK(one.bytes() == bytes);
-    // And a person may have it erased; where partitions are or were, only by saying so.
+    // And a person may have it erased; where partitions are or were, or something that nobody
+    // knows, only by saying so.
     if (disk.want == drive_error::other_partitions || disk.want == drive_error::lost_table) {
       CHECK(run(r.in, r.on.erase_and_format()).is(disk.want));
       CHECK(one.bytes() == bytes);
       CHECK(run(r.in, r.on.erase_whole_disk()).ok());
-    } else {
+    } else if (disk.want == drive_error::nothing_known || disk.want == drive_error::empty_table) {
       CHECK(run(r.in, r.on.erase_and_format()).ok());
+    } else { // the volumes here are only a first block
+      CHECK(run(r.in, r.on.erase_and_format()).is(drive_error::may_hold_files));
+      CHECK(one.bytes() == bytes);
+      CHECK(run(r.in, r.on.erase_whole_disk()).ok());
     }
     CHECK(r.append("1\n").ok());
   }
@@ -484,7 +489,7 @@ TEST_CASE("erase_and_format() takes a whole disk whose table has no partition, a
   // A damaged table of the old kind may have had partitions.
   std::vector<std::byte> bytes(4096 * 512);
   const pt::mbr_entry past_the_end{.type = 0x83, .first = 2048, .count = 1u << 20};
-  pt::build_mbr(std::span(bytes).first(512), {&past_the_end, 1}, 7);
+  REQUIRE(pt::build_mbr(std::span(bytes).first(512), {&past_the_end, 1}, 7));
   card damaged(bytes);
   rig s(&damaged);
   CHECK(!run(s.in, s.on.erase_and_format()).ok());

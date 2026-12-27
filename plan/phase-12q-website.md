@@ -496,10 +496,21 @@ Claude's reading:
   - It costs more than the SVG did: `examples/website/README.md` has the sizes, and a
     frame of the moving curve took 1.4, 1.8 and 2.2 ms at scales of 1, 1.5 and 2, where it
     was 0.9 (headless, with the card, the machine not quiet).
-  - [ ] The drawing belongs into a library: coverage of a stroke and of an area, as a part
-    of `canvas`, whose `stroke` goes by distance, segment by segment. `canvas` does not
-    build for 32-bit WebAssembly (`log`'s memory needs 64-bit pointers), so the site takes
-    its `light.hpp` alone.
+  - [x] What draws is a library, `raster` (decision 0268): how much of each pixel a stroke
+    or an area covers, in memory of the caller's. The owner (2026-12-26): "once the current
+    changes making them render properly are done and pushed, immediately start on this new
+    componentization part." The site's 392 compared pictures are the same to the bit. The
+    module is 32.8 KB, where it was 26.3: any number of crossings, gaps, far places, and
+    sharp bends, whose outer side was cut off.
+    - [ ] Faster, in WebAssembly and native (the owner, 2026-12-26): "then, once
+      componentization is done and pushed, start an optimization path testing both wasm and
+      native to make it run faster." `tools/perf/browser_bench.py raster_bench` and
+      `website_ink_bench` measure it; no number is from a quiet machine yet.
+    - [ ] An exactly upright flat end, or side of an area, is placed to 1/8 of a pixel. The
+      finer way is there (`shape::add`'s `fine`); with it 32 of the 392 pictures change, by
+      up to 1/8 in single pixels.
+    - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
+    - [ ] It has not run on a real display.
   - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
     printer.
 
@@ -520,10 +531,14 @@ Claude's reading:
     level for 13.7 and 15.9 % of the time in the two songs, by 6.8 and 5.3 dB at most. The
     page says it.
   - A jump in the song keeps the level, so that a passage played again is as loud as
-    before; a pause of over two seconds and another song begin anew. The edge of a jump or
-    a short pause is a peak, too, and can take the level down a little for good: with loud
-    steady tones by up to 1.8 dB. For a song that needs
+    before; a pause of over two seconds and another song begin anew. For a song that needs
     less than 3 dB of room, loud is as steady, never softer.
+  - The edge of a jump or a short pause is a peak, too, and can take the level down for
+    good: with loud steady tones by up to 1.8 dB. In the two songs it hardly does. Against
+    the same places faded out and in over 50 ms, 160 jumps and pauses at `orange` and red,
+    the movement at rest, cost 0.21 dB at most and 0.01 on average. With the movement all
+    the way up, 2 of 80 cost more than 0.3 dB, 0.98 and 0.32. A fade of 3 or 10 ms at the
+    edge does not help there (0.93 and 0.84), so there is none.
   - A saved file has the steady level, and the page says so: the way down depends on the
     knobs, jumps and pauses while it played. The other way is a file that sinks from its
     first second on, as a song does that is played through.
@@ -532,5 +547,16 @@ Claude's reading:
     two channels, 48 kHz, the machine not quiet). The module grew from 49 to 55 KB.
   - [ ] Nobody has listened to it on the page.
   - [ ] Tried in Edge alone, not in another browser or on a phone.
+
+- [x] The numbers under the picture of Contour keep their width, so a turned knob moves
+  nothing. "+18.3" made the table wider than "+9.7", and in windows of a few widths (943
+  to 952 with the runner's letters here, 829 with this system's) it got a scroll bar then,
+  which pushed the page down by 15 pixels. `website_contour_looks_test` compares the
+  table's width at each setting now, not only the places at ten widths of the window.
+  - [ ] `website_curves_test_runner` waited 20 s in vain for the first picture of a page,
+    once, in a gate with 20 page tests at a time. It did not happen again in 150 runs,
+    four page tests at a time, nor with answers up to a second late. A lost connection for
+    `contour.js` gives the same failure, but nothing shows that it was one. `until`
+    (`tools/browser/page.js`) now names what did not arrive: read that when it fails next.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

@@ -309,21 +309,22 @@ def shape_problems(name, text):
             out.append('"%s" shows nothing that a test holds' % WORKS)
         return out
     count = [(t, titles.count(t)) for t in FIXED if titles.count(t) != 1]
-    if count:
-        return out + ['%s section "%s"' % ('more than one' if n else 'no', t)
-                      for t, n in count]
-    if [t for t in titles if t in FIXED] != list(FIXED) or titles[0] != FIRST or \
-            titles[-1] != STANDS:
-        return out + ['its sections are not in the order: %s, the tasks, %s' %
-                      (FIRST, ', '.join(FIXED[1:]))]
-    first = blocks(dict(found)[FIRST])
-    if not first or first[0].kind != 'example' or first[0].region or \
-            not (first[0].path or '').endswith('.cpp'):
-        out.append('"%s" does not start with a whole example' % FIRST)
-    elif not any(b.kind == 'output' for b in first):
-        out.append('"%s" does not show what the program prints' % FIRST)
-    tasks = found[1:titles.index(WRONG)]
-    if not tasks:
+    out += ['%s section "%s"' % ('more than one' if n else 'no', t) for t, n in count]
+    if not count and ([t for t in titles if t in FIXED] != list(FIXED) or titles[0] != FIRST or
+                      titles[-1] != STANDS):
+        out.append('its sections are not in the order: %s, the tasks, %s' %
+                   (FIRST, ', '.join(FIXED[1:])))
+    # What the sections that are there lack is said too, so that one run names all.
+    if FIRST in titles:
+        first = blocks(dict(found)[FIRST])
+        if not first or first[0].kind != 'example' or first[0].region or \
+                not (first[0].path or '').endswith('.cpp'):
+            out.append('"%s" does not start with a whole example' % FIRST)
+        elif not any(b.kind == 'output' for b in first):
+            out.append('"%s" does not show what the program prints' % FIRST)
+    end = titles.index(WRONG) if WRONG in titles else len(found)
+    tasks = [(t, body) for t, body in found[:end] if t not in FIXED]
+    if not tasks and not count:
         out.append('no task section between "%s" and "%s"' % (FIRST, WRONG))
     out += ['the task "%s" shows no code' % t for t, body in tasks
             if not any(b.kind == 'example' for b in blocks(body))]
@@ -443,20 +444,20 @@ def squeeze(text):
 
 def grade_problems(d, text):
     """What is wrong with the grade and the frictions it rests on."""
-    grade = grade_of(text)
+    grade, out = grade_of(text), []
     if grade is None:
-        return ['"%s" has no line `Grade: **%s**.`' % (STANDS, '** or **'.join(GRADES))]
+        out.append('"%s" has no line `Grade: **%s**.`' % (STANDS, '** or **'.join(GRADES)))
     found, missing = frictions(text), gaps(text)
     if grade == 'shippable':
         return ['shippable, and yet `%s` breaks point %d' % f for f in found + missing]
-    if not found + missing:
-        return ['an informed demo names no friction: "- `<example line>` breaks <point>: why"']
+    if grade and not found + missing:
+        out.append('an informed demo names no friction: "- `<example line>` breaks <point>: why"')
     readme = pathlib.Path(d) / 'README.md'
     says = squeeze(readme.read_text(encoding='utf-8')) if readme.is_file() else ''
     shown = [squeeze(f.read_text(encoding='utf-8', errors='replace'))
              for f in sorted((pathlib.Path(d) / 'examples').rglob('*')) if f.is_file()]
-    out = ['`%s`: no example has this line' % code for code, _ in found
-           if not any(squeeze(code) in s for s in shown)]
+    out += ['`%s`: no example has this line' % code for code, _ in found
+            if not any(squeeze(code) in s for s in shown)]
     out += ['"%s": README.md does not say this' % gap for gap, _ in missing
             if squeeze(gap) not in says]
     out += ['"%s": quote enough of README.md to say what is missing' % gap

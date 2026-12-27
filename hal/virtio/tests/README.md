@@ -5,7 +5,8 @@ in `mutations.json` (`tools/mutate.py --spec hal/virtio/tests/mutations.json`).
 
 ## virtio_test (virtio-net)
 
-`tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`):
+`tests/virtio_test.cpp` against a simulated device model (`tests/sim_device.hpp`, which is
+`include/vtr/virtio/testing/sim_net_model.hpp` and netstack's segmentation):
 
 - initialization and negotiation failures, the packet contract, ring wraparound with
   out-of-order completion, hostile used ids, backpressure, small receive buffers,
@@ -47,7 +48,8 @@ value inside each limit and the first outside, here and in `virtio_blk_test`.
 
 ## virtio_blk_test (virtio-blk)
 
-`tests/blk_test.cpp` against a simulated device (`tests/sim_blk_device.hpp`): negotiation
+`tests/blk_test.cpp` against a simulated device
+(`include/vtr/virtio/testing/sim_blk_device.hpp`): negotiation
 and geometry, the shared block contract (`io/testing/block_contract.hpp`) with a
 write-back cache and again with 4 KiB blocks, write-through and a small queue,
 LBA-to-sector translation, FUA as a write then a flush, the device's error statuses, a
@@ -66,6 +68,17 @@ of the oldest; one request that is lost among others that are answered; limits b
 second and between two looks; a durable write whose flush gets no answer; a disk that
 gives up, and one that leaves the bus; 40 starts after a limit; a shutdown; and for how
 long the processor may sleep, with an interrupt and without.
+
+## virtio_disk_test and virtio_card_test
+
+`tests/virtio_disk_test.cpp` (18 cases) and `tests/virtio_card_test.cpp` (9 cases), on
+`sim_pc`, whose devices are in PCI slots, interrupt by programmed messages, and record a
+bus that is given to a device before its reset. The shared block and packet contracts; the
+start's failures one by one, each with no page and no buffer kept and the bus taken away;
+devices that are silent, give up with and without requests, are pulled out and put back,
+or whose interrupt line is broken; `find_medium`; and the flush that fails once after
+writes that may be lost. `tests/virtio_memory_test.cpp` (2 cases): a start without a page,
+and 2000 starts, refused ones among them, from a page heap that gets no more.
 
 ## Fuzz targets
 

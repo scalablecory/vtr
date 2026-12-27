@@ -15,7 +15,12 @@
 // Faults: a message type left unanswered, answered twice or answered late; no buffers for a
 // number of posts; refusals; and `say`, which sends the guest any bytes. A withdrawn channel's
 // requests are answered as OpenVMM does or not at all (`answers_rescinded`), and its device
-// stops using the shared memory at the rescind or, as OpenVMM's, later (`closes_after`).
+// stops using the shared memory at the rescind or, as OpenVMM's, later (`closes_after`). An unload
+// that comes before a late answer to the contact is not heard, as by OpenVMM.
+// Assumes: a contact that is left unanswered (`mute`) has connected the guest all the same; and
+// an unload ends every device at once, also one that was withdrawn and would still write
+// (`closes_after`), so that its answer leaves no late write behind; what the host had answered the
+// teardown of by then is the guest's from the unload on.
 // Does not model: monitor pages, subchannel requests, moving a channel to another processor,
 // protocol 6.0's optional features, the throttling of a guest that signals too much.
 #pragma once
@@ -114,6 +119,7 @@ struct host_channel {
   bool gone = false;   // revoked, and the device has let go of the memory
   bool paused = false; // the device reads nothing until vmbus_host::resume
   std::uint32_t gpadl = 0, in_page = 0;
+  std::uint32_t last_open = 0; // the OPEN answered last, by the guest's number for it
   std::vector<std::byte> user;
   std::uint32_t target_vp = 0;
   std::uint32_t guest_read = 0, host_write = 0; // the host's own indices
@@ -127,6 +133,8 @@ struct host_channel {
 class vmbus_host {
 public:
   vmbus_host(hypervisor& hv, virtual_loop& loop) : hv_(&hv), loop_(&loop) {}
+  [[nodiscard]] hypervisor& hyper() const noexcept { return *hv_; }
+  [[nodiscard]] virtual_loop& clock() const noexcept { return *loop_; }
 
   // --- what a test sets ----------------------------------------------------------------
   std::set<std::uint32_t> versions = {0x40000, 0x40001, 0x50000, 0x50001,
@@ -144,6 +152,7 @@ public:
   std::map<channel_message_type, vtr::time::duration> late;
   vtr::time::duration delay = vtr::time::microseconds(10); // of every answer
   int refuse_gpadls = 0;
+  int refuse_signals = 0;        // the next so many, by the hypervisor: nobody hears them
   bool answers_rescinded = true; // teardowns and GPADLs of a withdrawn channel
   // From a rescind until the device lets go of the memory. When it does it writes to the ring
   // the guest reads, every byte of its data: a last packet, for all the guest knows.
@@ -345,6 +354,8 @@ private:
   std::vector<host_device*> waiting_;      // to be offered when their last channel is released
   std::uint64_t offers_made_ = 0;
   bool offered_ = false;
+  std::uint32_t connecting_ = 0; // the version of a contact whose answer is still to come
+  bool contact_answered_ = true; // or there was none
 };
 static_assert(vtr::hyperv::hypercall_port<vmbus_host>);
 

@@ -1,7 +1,13 @@
 // Minimal microbenchmark harness (decision 0008). Prints the machine header required by
-// design/performance-targets.md, then one line per benchmark: name, iterations, ns/op.
+// design/performance-targets.md, then one line per benchmark: name, iterations, ns/op. As a
+// WebAssembly module the same source runs in a browser (browser.hpp);
+// tools/perf/browser_bench.py puts both beside each other.
 #pragma once
 
+#include <vtr/bench/measured.hpp>
+#ifdef __wasm__
+#include <vtr/bench/browser.hpp>
+#else
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -21,46 +27,10 @@
 
 namespace vtr::bench {
 
-// Has the compiler make `v`: for a result nothing else reads.
-template <class T>
-inline void do_not_optimize(T const& v) {
-  asm volatile("" : : "r,m"(v) : "memory");
-}
-// Has the compiler make `value` and then forget what it knows about it: for an input, which
-// would otherwise be a known constant that the measured code is specialized for.
-// do_not_optimize only reads its argument, so a constant passed through it stays known.
-template <class T>
-inline void hide(T& value) {
-  asm volatile("" : "+m"(value) : : "memory");
-}
-inline void clobber() { asm volatile("" : : : "memory"); }
-
-// True during a `--quick` smoke run (ctest's `<name>_smoke`). A benchmark whose problem
-// size makes the smoke run slow picks a smaller size for it with `size()`, so the
-// measured size is not shrunk to fit the smoke timeout (review 2026-12-09, C-G6).
-inline bool& smoke_flag() {
-  static bool quick = false;
-  return quick;
-}
-inline bool smoke() { return smoke_flag(); }
-template <class T>
-inline T size(T smoke_size, T measured_size) {
-  return smoke() ? smoke_size : measured_size;
-}
-
-struct entry {
-  std::string_view name;
-  void (*fn)(std::uint64_t iterations);
-};
-
 inline std::vector<entry>& registry() {
   static std::vector<entry> r;
   return r;
 }
-
-struct registrar {
-  registrar(std::string_view n, void (*f)(std::uint64_t)) { registry().push_back({n, f}); }
-};
 
 #ifdef _WIN32
 // The processor's brand string, from CPUID leaves 0x80000002 to 0x80000004.
@@ -206,6 +176,17 @@ inline int main(int argc, char** argv) {
 
 } // namespace vtr::bench
 
+#define VTR_BENCH_MAIN                                                                             \
+  int main(int argc, char** argv) { return ::vtr::bench::main(argc, argv); }
+#endif
+
+namespace vtr::bench {
+// Puts a benchmark into the registry before the program starts.
+struct registrar {
+  registrar(std::string_view name, void (*fn)(std::uint64_t)) { registry().push_back({name, fn}); }
+};
+} // namespace vtr::bench
+
 #define VTR_BENCH_CAT2(a, b) a##b
 #define VTR_BENCH_CAT(a, b) VTR_BENCH_CAT2(a, b)
 #define BENCHMARK(name, iters)                                                                     \
@@ -213,5 +194,3 @@ inline int main(int argc, char** argv) {
   static ::vtr::bench::registrar VTR_BENCH_CAT(vtr_bench_reg_, __LINE__){                          \
       name, &VTR_BENCH_CAT(vtr_bench_, __LINE__)};                                                 \
   static void VTR_BENCH_CAT(vtr_bench_, __LINE__)(std::uint64_t iters)
-#define VTR_BENCH_MAIN                                                                             \
-  int main(int argc, char** argv) { return ::vtr::bench::main(argc, argv); }

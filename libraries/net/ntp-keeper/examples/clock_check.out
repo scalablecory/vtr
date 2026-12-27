@@ -1,0 +1,6 @@
+$ clock_check time.lab.example
+this computer's clock is 1.2... s behind, give or take ...
+$ clock_check private.example
+private.example: it does not tell this machine the time
+$ clock_check nowhere.example
+nowhere.example: there is no such name

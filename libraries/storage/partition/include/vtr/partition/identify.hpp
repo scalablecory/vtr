@@ -23,20 +23,23 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/partition/begin_format.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace vtr::partition {
 
-// The answers of identify().
+// The answers of identify() and first_block_says().
 enum class contents : std::uint8_t {
-  table,          // a partition table in block 0: read_table() reads it, or says what is wrong
-  empty_table,    // an MBR with no partition and no program in it, as a tool leaves a new one
-  lost_table,     // a copy of a GPT, and nothing in block 0 that leads to it or is a volume
-  fat,            // a FAT volume on the whole disk, without a table
-  exfat,          // the same with exFAT
-  ntfs,           // the same with NTFS
-  nothing_known,  // only zeros, or only ones, in all of the blocks that were read
-  something_else, // other bytes
+  table,             // a partition table in block 0: read_table() reads it, or says what is wrong
+  empty_table,       // an MBR with no partition and no program in it, as a tool leaves a new one
+  lost_table,        // a copy of a GPT, and nothing in block 0 that leads to it or is a volume
+  fat,               // a FAT volume on the whole disk, without a table
+  exfat,             // the same with exFAT
+  ntfs,              // the same with NTFS
+  nothing_known,     // only zeros, or only ones, in all of the blocks that were read
+  something_else,    // other bytes
+  unfinished_format, // a format has begun to write over it (first_block_says() only)
+  not_read,          // for a caller whose reads failed, or who did not look; said by none of these
 };
 
 // The same for the person who runs the program.
@@ -59,8 +62,17 @@ enum class contents : std::uint8_t {
     return "nothing known is on this disk";
   case contents::something_else:
     return "this disk holds something that this program does not know";
+  case contents::unfinished_format:
+    return "a format of this disk was begun and not finished";
+  case contents::not_read:
+    return "what this disk holds cannot be read";
   }
   return "unknown contents";
+}
+
+// Whether it is a volume without a table around it.
+constexpr bool is_volume(contents what) noexcept {
+  return what == contents::fat || what == contents::exfat || what == contents::ntfs;
 }
 
 // The volume that seems to begin with this block, by its boot sector: fat, exfat or ntfs. Nothing
@@ -100,20 +112,39 @@ constexpr bool is_empty_mbr(std::span<const std::byte> s) noexcept {
          std::ranges::all_of(s.first(440), zero) && std::ranges::all_of(s.subspan(444, 66), zero);
 }
 
+// Whether one of the four places has a type and one of the two values that an entry begins with:
+// the messages of a FAT volume's start program, which lie there too, are text. With `disk_bytes` it
+// also has to begin on a disk of that size, in the smallest blocks that there are.
+constexpr bool has_entry(std::span<const std::byte> s,
+                         std::uint64_t disk_bytes = ~std::uint64_t{0}) noexcept {
+  for (std::size_t at = mbr_entry_offset; at < 510; at += 16)
+    if (const mbr_entry one = entry_at(s, at);
+        one.used() && (one.status == 0 || one.status == 0x80) && one.first < disk_bytes / 512)
+      return true;
+  return false;
+}
+
 } // namespace detail
 
 // What the first block of a disk says to a program that is about to write over the whole disk.
-// Unlike identify(), it also says what a block was that has lost only the mark at its end, which
+// **It is no permission:** a volume that it names may be long gone (whole_volume.hpp), and other
+// systems leave this block as it was (foreign_marks.hpp).
+//
+// Unlike identify(), it also says what a block was that has lost only the 55AAh at its end, which
 // makes read_table() call the disk one without a table: `lost_table` when its four entries are
 // sound, and the volume (volume_in()) that begins there. A format that was cut short leaves such a
-// volume. `nothing_known`: only zeros, or only ones; `empty_table`: the mark, and no entry, though
-// a program may stand there; `table`: the mark and an entry, sound or not; `something_else`: all
-// else. `block` has at least 512 bytes, and gets the mark if it has none.
+// volume. `unfinished_format`: all of the mark of begin_format.hpp is in it, and so no entry of a
+// table. `nothing_known`: only zeros, or only ones, but for a part of that mark; `empty_table`: the
+// 55AAh, and no entry, though a program may stand there; `table`: the 55AAh and an entry, sound or
+// not; `something_else`: all else. A block that begins like a FAT volume and has a table's entry is
+// a table: a PC's start program leaves the fields of the volume that was there before. One that has
+// exFAT's or NTFS's name is that volume here, and is_whole_volume() looks at the entry. `block` has
+// at least 512 bytes, and gets the 55AAh if it has none.
 constexpr contents first_block_says(std::span<std::byte> block,
                                     std::uint64_t disk_blocks) noexcept {
-  const std::byte fill = block[0];
-  if ((fill == std::byte{0} || fill == std::byte{0xff}) &&
-      std::ranges::all_of(block, [fill](std::byte b) { return b == fill; }))
+  if (has_format_mark(block))
+    return contents::unfinished_format;
+  if (is_blank_but_for_mark(block))
     return contents::nothing_known;
   const bool marked = block[510] == std::byte{0x55} && block[511] == std::byte{0xaa};
   block[510] = std::byte{0x55};
@@ -121,7 +152,8 @@ constexpr contents first_block_says(std::span<std::byte> block,
   const std::expected<mbr, error> found = parse_mbr(block, disk_blocks);
   if (found && (!found->empty() || found->protective()))
     return marked ? contents::table : contents::lost_table;
-  if (const auto volume = volume_in(block))
+  if (const auto volume = volume_in(block);
+      volume && (*volume != contents::fat || !detail::has_entry(block)))
     return *volume;
   if (!marked)
     return contents::something_else;

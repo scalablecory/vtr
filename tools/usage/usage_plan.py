@@ -90,14 +90,18 @@ def api_items(text, d):
 
 def api_problems(item, guide, held):
     """What the 12m item of a component lacks. `held` lists the release check's findings that
-    only a change of code can end; the guide lists them too."""
+    only a change of code can end; the guide lists them too. Without an item it says all that one
+    must have, and a guide that has frictions and no grade is taken for an informed demo, so that
+    one run names everything."""
     grade = usage_guide.grade_of(guide)
-    demo = grade == 'informed demo'
+    demo = grade == 'informed demo' or grade is None and bool(
+        usage_guide.frictions(guide) + usage_guide.gaps(guide))
+    out, has = [], usage_guide.squeeze(item)
     if not item:
         why = ['it is an informed demo'] if demo else []
         why += ['ratchet.json holds "%s"' % held[0]] if held else []
-        return ['no item of phase 12m links its guide, and ' + ' and '.join(why)] if why else []
-    out, has = [], usage_guide.squeeze(item)
+        if why:
+            out.append('no item of phase 12m links its guide, and ' + ' and '.join(why))
     if demo:
         out += ['its 12m item lacks the friction `%s`' % code
                 for code, _ in usage_guide.frictions(guide)

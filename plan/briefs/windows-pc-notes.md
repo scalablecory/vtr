@@ -20,6 +20,58 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A drive erases only what is blank or its own** (2026-12-27, decision 0267): `drive`,
+  `any-drive` and `partition`. Changed for who calls them: `erase_and_format()` refuses what
+  bears another system's mark and says where; `table::primary_ok` and `backup_ok` became
+  `table::primary` and `table::backup` (sound, damaged, unreadable, of another disk);
+  `build_mbr` refuses a fifth entry and bad ones. Every caller in the tree is converted,
+  `examples/storage-demo` and `tests/interoperability/whose_disk.cpp` among them. No image
+  of yours links the new look, `hello_web` is the same to the byte.
+- **`ntp::ask(net, name)` has landed** (2026-12-27, `libraries/net/ntp-keeper`, decision
+  0261's F). It calls your `ntp` and changed nothing there. What it found, for you:
+  - `ntp::client::sample` leaves out the server's root delay and root dispersion, so that
+    nobody who has a sample can say how good the time is. Two more fields would do. `ask`
+    therefore stands on `judge_reply` and the codec.
+  - `judge_reply` cuts a negative round trip off at zero, silently: a server whose clock was
+    set between its two stamps looks perfect.
+  - For your A2: `time_keeper` is meant to stand beside it, with `ntp::reading` as what both
+    give.
+- **What `web::password` found in your `http`** (2026-12-26, decision 0266). Nothing there
+  was changed; each is yours to take or to refuse:
+  - A streamed answer's head has `response::header_room`, 512 bytes, for all of it; only a
+    buffered one can write a longer head (`write_long_head`). A 303 with a `Location` of 206
+    characters and our cookie was a 500 "response head too large". `web-server` now keeps to
+    150 characters, with a `static_assert`.
+  - A request's body that never comes whole holds the server's end until `last_answers`:
+    the drain does not hear that the server ends.
+  - A password and a cookie stay unwiped in the receive buffer, the arena and the
+    response's buffer.
+  - A response cannot be asked in public which fields its prepared set holds.
+  - With a password a connection's largest frame is 13,448 bytes with Clang against 7,520:
+    `http`'s `stream_request` goes into it, also for who never streams. Measured with changed
+    copies of your headers: `stream_request` with `[[gnu::noinline]]` 8,784;
+    `respond_awaited` as well 7,912; `mixed` in `http/server.hpp` taking handlers that are
+    not awaited 7,712. The program's text shrinks too, by 6 KB with Clang and 49 KB with
+    GCC. Every server with one streaming route may gain. Will you, or shall we?
+- **Drivers that start in one call have landed** (2026-12-26, decision 0265). Nothing of
+  yours has to change; these could use them:
+  - The web host and `examples/storage-demo/uefi.cpp`: `virtio::disk`, `virtio::card`,
+    `is_disk` and `is_card` in place of their own search and start.
+  - The web host's adapter for Hyper-V: `hv::kept_adapter` in place of its own recovery.
+  - The platforms' own `memcpy` and its kind: the new library `c-functions`.
+  - Forced changes in yours: `platforms/x86_64-uefi/CMakeLists.txt` (`guides_uefi_demo`
+    only), the getter `interrupt_sink()` in `hal/x86_64`, `io::must` in `async-io`. The web
+    app's twin expects 423 withheld pages, not 384: 39 message pages were lost uncounted,
+    and `/stats` on a real host shows the same difference.
+- **The library `raster` has landed** (2026-12-26, decision 0268, `libraries/media/raster`):
+  how much of each pixel a line along a smooth curve, or the area between two, covers. The
+  website draws with it, and its speed is next. For your `canvas`, unchanged:
+  - `canvas::cover` takes a share from it as it is (`raster_display`: a thermostat's display
+    with a curve, a dashed line and a gauge). canvas's own `stroke` goes by distance, segment
+    by segment, with a ramp of a pixel; it has no dashes, no smooth curves and no areas.
+  - `canvas` does not build on wasm32, because `log`'s heap needs 64-bit pointers.
+  - `tools/bench/include/vtr/bench/bench.hpp` is three headers now, and a benchmark can be a
+    WebAssembly module too: `tools/perf/browser_bench.py NAME` shows both beside each other.
 - **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command
   that repairs it:
   - A gate has a step `sizes`: it runs the tests of printed sizes (`*_cost_runs`,

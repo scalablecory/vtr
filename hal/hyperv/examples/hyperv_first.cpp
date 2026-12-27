@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <format>
+#include <string>
 
 namespace {
 
@@ -14,27 +15,25 @@ std::string in_words(std::int64_t seconds) {
 }
 
 void say(std::int64_t now, std::int64_t before) {
-  std::printf("switched on at %s UTC", in_words(now).c_str());
-  if (before != 0)
-    std::printf(", and before that at %s", in_words(before).c_str());
-  std::puts("");
+  std::printf("switched on at %s UTC, ", in_words(now).c_str());
+  if (before == 0)
+    std::puts("and never before");
+  else
+    std::printf("and before that at %s\n", in_words(before).c_str());
 }
 
-vtr::task<void> program(vm_devices& vm) {
-  try {
-    const char* problem = co_await write_diary(vm, {.lun = 1}, &say);
-    if (problem != nullptr)
-      std::printf("no diary: %s\n", problem);
-  } catch (const vtr::failure& failed) {
-    std::printf("no diary: %s\n", failed.what());
-  }
+void switch_on(simulated_pc& pc) {
+  hv::testing::machine vm(pc.host);
+  hv::storvsc controller(vm);
+  if (!vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller))
+    std::puts("the disk is somebody else's, left alone");
 }
 
 } // namespace
 
 int main() {
   simulated_pc pc("switched"); // the word that makes the disk ours
-  pc.run(program);
+  switch_on(pc);
   pc.clock.follow(pc.clock.now() + vtr::time::seconds(9 * 3600)); // nine hours later
-  pc.run(program);
+  switch_on(pc);
 }

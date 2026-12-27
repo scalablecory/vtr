@@ -1,8 +1,10 @@
-// A moment as a date and a time of day, and as text (decision 0249).
+// A moment as a date and a time of day, and as text (decision 0249); and a clock's error as
+// text.
 //
 //   civil(utc, minutes_east)               year, month, day, hour, minute, second
 //   format(utc, {.digits, .minutes_east})  a text such as 19:03:02.125+01:00 after its date
 //   format_tai(moment, {.digits})          the same for a moment on the TAI scale
+//   format(offset)                         "1.250 s behind", "40.000 ms ahead"
 //
 // The inserted second is 23:59:60, and 00:59:60 an hour to the east. Digits are cut off
 // and not rounded, as a clock's display does it: a text never names a second that has not
@@ -18,8 +20,11 @@
 #include <string_view>
 
 #include <vtr/core/panic.hpp>
+#include <vtr/time/text.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
 #include <vtr/timebase/timescale.hpp>
+#include <vtr/timebase/units.hpp>
 #include <vtr/wide/wide.hpp>
 
 namespace vtr::timebase {
@@ -129,6 +134,46 @@ private:
 // 2017). For UTC ask a leap_table first.
 [[nodiscard]] constexpr moment_text format_tai(instant tai, const text_format& how = {}) noexcept {
   return format(utc_time{tai.seconds(), tai.fraction(), false}, how);
+}
+
+// The text of one offset, with its length.
+class offset_text {
+public:
+  [[nodiscard]] constexpr const char* c_str() const noexcept { return text_.data(); }
+  [[nodiscard]] constexpr std::string_view view() const noexcept { return {text_.data(), size_}; }
+
+private:
+  friend constexpr offset_text format(offset off) noexcept;
+  constexpr void put(std::string_view part) noexcept {
+    for (const char c : part)
+      text_[size_++] = c;
+  }
+
+  std::array<char, 16 + 7 + 1> text_{}; // "2562047 h 47 min", " behind", a zero
+  std::size_t size_ = 0;
+};
+
+// How far a clock is from right, to put after "the clock is": time::text's words, and the
+// direction. It is rounded to the last digit shown (minutes, from an hour on), and "0 ns" has no
+// direction; one over 290 years is shown as that. An offset that is not finite panics.
+[[nodiscard]] constexpr offset_text format(offset off) noexcept {
+  VTR_ASSERT(off.finite());
+  constexpr double longest = 9.2e18; // ns, which a time::duration still holds
+  const double exact = off.size().ns() + 0.5;
+  std::int64_t ns = static_cast<std::int64_t>(exact < longest ? exact : longest);
+  constexpr std::int64_t second = 1'000'000'000;
+  const std::int64_t digit = ns >= 3600 * second ? 60 * second
+                             : ns >= 60 * second ? second
+                             : ns >= second      ? 1'000'000
+                             : ns >= 1'000'000   ? 1'000
+                                                 : 1;
+  ns += digit / 2;
+  ns -= ns % digit;
+  offset_text out;
+  out.put(time::text(time::nanoseconds(ns)).view());
+  if (ns != 0)
+    out.put(off.ahead() > s(0) ? " ahead" : " behind");
+  return out;
 }
 
 } // namespace vtr::timebase

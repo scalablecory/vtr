@@ -112,11 +112,20 @@ class Shape(Tree):
             with self.subTest(title):
                 self.one('no section "%s"' % title, '## %s\n' % title, '### x\n')
         self.one('more than one section', '## Set a limit', '## Testing your program')
-        self.one('order', '## A first program', '## Before\n\n## A first program')
+        got = self.problems('## A first program', '## Before\n\n## A first program')
+        self.assertEqual(len(got), 2, got)  # and "Before" shows no code
+        self.assertIn('order', got[0])
         self.one('order', 'Grade:', '## After\n\nGrade:')
         swapped = GUIDE.replace(ug.WRONG, '@').replace(ug.TESTING, ug.WRONG).replace(
             '@', ug.TESTING)
         self.assertIn('order', ug.shape_problems('x', swapped)[0])
+
+    def test_a_missing_section_hides_nothing_that_the_others_lack(self):
+        text = GUIDE.replace('## %s\n' % ug.TESTING, '### x\n').replace(
+            '<!-- output: examples/first.out -->\n', '').replace(
+            '<!-- example: examples/task.cpp#limit -->\n', '')
+        self.assertEqual([p.split('"')[1] for p in ug.shape_problems('x', text)],
+                         [ug.TESTING, ug.FIRST, 'Set a limit'])
 
     def test_a_heading_in_code_is_no_section(self):
         got = self.problems('int main() {\n  count', '## When it goes wrong\n  count')
@@ -506,6 +515,10 @@ class Grades(Tree):
                          ('Grade:', 'Grade: **shippable**.\nGrade:')):
             with self.subTest(new):
                 self.one('has no line `Grade: **shippable** or **informed demo**.`', old, new)
+        got = ug.grade_problems(self.d, GUIDE.replace('Grade: **informed demo**.', '').replace(
+            'breaks 3', 'breaks 9'))
+        self.assertEqual(len(got), 2, got)  # what the frictions lack is said in the same run
+        self.assertIn('points 1 to 5', got[1])
         moved = GUIDE.replace('Grade: **informed demo**.', '').replace(
             'It counts.', 'Grade: **informed demo**.')
         self.assertIsNone(ug.grade_of(moved))

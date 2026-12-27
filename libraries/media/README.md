@@ -18,6 +18,7 @@ deeper.
 | [`signal-filter`](signal-filter/README.md) | Second-order sections run over any row of numbers, independent of audio formats and sample rates |
 | [`text-grid`](text-grid/README.md) | A scrolling text grid in the vtr-8x16 font over a caller's framebuffer, any 8-8-8 or bit-mask pixel format |
 | [`canvas`](canvas/README.md) | Anti-aliased shapes, linear-light blending and text on a back buffer, presented to a framebuffer; the zoned display of the log's operations |
+| [`raster`](raster/README.md) | How much of each pixel a smooth line, a dashed one or the area between two curves covers, in the caller's memory |
 | [`filter-design`](filter-design/README.md) | Filters by name as section coefficients, and their response |
 | [`audio-sample`](audio-sample/README.md) | PCM and float sample conversion, dither, and the units and sounds that the others share |
 | [`wav`](wav/README.md) | WAV files, whole, by blocks, or without files; their samples through `audio-sample` |

@@ -1,4 +1,4 @@
-// How a drive finds, mounts, repairs, makes and leaves its volume. The declarations and
+// How a drive finds, mounts, repairs and leaves its volume. The declarations and
 // contracts are in `../drive.hpp`, which includes this file at its end.
 #pragma once
 
@@ -62,6 +62,8 @@ constexpr error not_ours(partition::contents what) noexcept {
   case partition::contents::nothing_known:
     return error::nothing_known;
   case partition::contents::something_else:
+  case partition::contents::unfinished_format: // identify() does not say these
+  case partition::contents::not_read:
     break;
   }
   return error::other_contents;
@@ -144,30 +146,6 @@ task<void> basic_drive<D, System, Clock>::repair() {
 }
 
 template <io::block_device D, class System, class Clock>
-task<void> basic_drive<D, System, Clock>::erase_and_format(typename System::format_options how) {
-  co_await turns_.wait();
-  call now(*this);
-  now.opened = !open_;
-  drop();
-  cause failed = co_await format_volume(how, false);
-  failed = co_await end(now, failed);
-  if (failed)
-    detail::raise_cause(failed);
-}
-
-template <io::block_device D, class System, class Clock>
-task<void> basic_drive<D, System, Clock>::erase_whole_disk(typename System::format_options how) {
-  co_await turns_.wait();
-  call now(*this);
-  now.opened = !open_;
-  drop();
-  cause failed = co_await format_volume(how, true);
-  failed = co_await end(now, failed);
-  if (failed)
-    detail::raise_cause(failed);
-}
-
-template <io::block_device D, class System, class Clock>
 task<bool> basic_drive<D, System, Clock>::would_go_on() {
   co_await turns_.wait();
   call now(*this);
@@ -219,7 +197,7 @@ auto basic_drive<D, System, Clock>::begin_held(bool goes_on) -> task<cause> {
 // else nothing that was read before is true any more. It costs a request only on a device that
 // has_to_be_asked(), and after a request that failed: a wire that is tied to ground says nothing.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::same_medium() -> task<cause> {
+auto basic_drive<D, System, Clock>::same_medium(bool may_be_unreadable) -> task<cause> {
   if (std::exchange(asked_, false))
     co_return cause{};
   if constexpr (detail::tells_of_medium<D> || detail::counts_medium<D>) {
@@ -231,7 +209,11 @@ auto basic_drive<D, System, Clock>::same_medium() -> task<cause> {
         const auto got = co_await window_.read_blocks(0, 1, vtr::lease::borrow(work().first(size)));
         if (got.status)
           break;
-        if (detail::medium_is_gone(got.status.error()) || --left == 0)
+        const bool is_gone = detail::medium_is_gone(got.status.error());
+        --left;
+        if (left == 0 && !is_gone && may_be_unreadable)
+          break; // the medium has answered, and the number is of the one that did
+        if (left == 0 || is_gone)
           co_return device_failure(got.status.error());
       }
     }
@@ -441,7 +423,9 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
       vtr::lease block = vtr::lease::borrow(sectors());
       auto reading = partition::read_table(window_, block);
       found = co_await std::move(reading);
-      if (found || found.error() != partition::error::io)
+      // A first copy that could not be read may be sound: that is the device's failure.
+      if (found ? found->primary != partition::copy_state::unreadable
+                : found.error() != partition::error::io)
         break;
     }
     if (looked) {
@@ -485,11 +469,12 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
   if (found->dropped != 0 && (chosen != nullptr || partition_.empty()))
     co_return error::which_partition; // one that was not looked at could be meant too
   // After the choice, so that erase_and_format() knows of two that fit.
-  if (found->k == partition::kind::gpt && !found->primary_ok)
+  if (found->k == partition::kind::gpt && found->primary != partition::copy_state::sound)
     co_return error::first_copy_damaged;
   if (chosen == nullptr)
     co_return partition_.empty() ? error::other_partitions : error::no_such_partition;
   window_.take(chosen->first, chosen->count);
+  for_files_ = detail::is_for_files(*chosen);
   co_return cause{};
 }
 
@@ -570,14 +555,16 @@ auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& foun
 
 template <io::block_device D, class System, class Clock>
 template <class Other>
-task<volumes_there> basic_drive<D, System, Clock>::look() {
+task<volumes_there> basic_drive<D, System, Clock>::look(bool may_be_unreadable) {
   co_await turns_.wait();
   call now(*this);
   now.opened = true; // for the memory, however it ends
   drop();
   volumes_there there;
   const cause failed = co_await find_volume<Other>(&there);
-  if (failed && !says_other_contents(failed))
+  const bool is_enough = may_be_unreadable && failed.from == cause::origin::device &&
+                         window_.geometry().block_count != 0;
+  if (failed && !says_other_contents(failed) && !is_enough)
     detail::raise_cause(failed);
   co_return there;
 }
@@ -595,7 +582,7 @@ auto basic_drive<D, System, Clock>::what_is_there() -> task<cause> {
   co_return detail::not_ours(*found);
 }
 
-// --- repairing and making one ---
+// --- repairing one ---
 
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::repair_volume() -> task<cause> {
@@ -611,110 +598,6 @@ auto basic_drive<D, System, Clock>::repair_volume() -> task<cause> {
     co_return why(repaired.error());
   report_ = report;
   co_return cause{};
-}
-
-// Where a new volume goes on a disk whose partitions hold none that open() would take: in the only
-// one of a type for files. On a disk whose table is empty it is the whole disk.
-template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::find_room() -> task<cause> {
-  window_.take_all();
-  vtr::lease block = vtr::lease::borrow(sectors());
-  auto reading = partition::read_table(window_, block);
-  const auto found = co_await std::move(reading);
-  if (!found)
-    co_return window_.failure() ? device_failure(*window_.failure()) : cause(found.error());
-  // One of the old kind has an entry then, of a partition for others that nothing says a word of.
-  if (found->partitions().empty())
-    co_return found->k == partition::kind::gpt ? cause{} : cause(error::other_partitions);
-  const partition::partition_info* only = nullptr;
-  for (const partition::partition_info& part : found->partitions()) {
-    if (!may_be_meant(part) || !detail::is_for_files(part))
-      continue;
-    if (only != nullptr)
-      co_return error::which_partition;
-    only = &part;
-  }
-  if (only == nullptr)
-    co_return error::other_partitions;
-  window_.take(only->first, only->count);
-  co_return cause{};
-}
-
-// Whether nothing speaks against writing over a whole disk without a partition: may_hold_files when
-// something does. A volume that begins in its first block may go, also one that a format which was
-// cut short has left. It reads the places where most first partitions begin; what is only
-// elsewhere, or is no FAT, exFAT or NTFS, is not seen behind a first block that is blank.
-template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::is_free() -> task<cause> {
-  if (const cause failed = co_await read_first_block(0))
-    co_return failed;
-  const io::block_geometry shape = window_.geometry();
-  switch (partition::first_block_says(sectors().first(shape.block_size), shape.block_count)) {
-  case partition::contents::fat:
-  case partition::contents::exfat:
-  case partition::contents::ntfs:
-    co_return cause{};
-  case partition::contents::lost_table:
-  case partition::contents::something_else:
-    co_return error::may_hold_files;
-  case partition::contents::table: // a GPT without a partition, as find_room() says
-  case partition::contents::empty_table:
-  case partition::contents::nothing_known:
-    break;
-  }
-  const cause there = co_await what_is_there();
-  if (there == cause(error::lost_table) || !says_other_contents(there))
-    co_return there;
-  // At 1 MiB, also in blocks of 4096 bytes, at 4, 8 and 16 MiB, and where disks of 63 sectors a
-  // track had it.
-  for (const std::uint64_t start : {63, 256, 2048, 8192, 16384, 32768}) {
-    if (start >= shape.block_count)
-      break;
-    if (const cause failed = co_await read_first_block(start))
-      co_return failed;
-    if (partition::volume_in(first_block()))
-      co_return error::may_hold_files;
-  }
-  co_return cause{};
-}
-
-template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::format_volume(typename System::format_options how, bool whole)
-    -> task<cause> {
-  cause unclear = co_await find_volume();
-  if (whole) {
-    if (!unclear || says_other_contents(unclear))
-      unclear = partition_.empty() ? cause{} : cause(error::no_such_partition);
-    window_.take_all();
-  } else if (unclear == cause(error::other_partitions)) {
-    unclear = co_await find_room();
-  } else if (!unclear && beside_damaged_) {
-    unclear = co_await is_shown_ours();
-  }
-  if (!whole && !unclear && window_.has_all())
-    unclear = co_await is_free();
-  if (unclear)
-    co_return unclear;
-  {
-    // One write of a block after another takes minutes on a large card.
-    detail::page_memory large(16 * page_bytes);
-    auto formatting =
-        System::format(window_, large.bytes().empty() ? sectors() : large.bytes(), how);
-    const auto formatted = co_await std::move(formatting);
-    if (window_.may_hold_memory())
-      large.leak();
-    if (!formatted)
-      co_return why(formatted.error());
-  }
-  if (const cause failed = co_await mount(false))
-    co_return failed;
-  if (ours_.empty())
-    co_return cause{};
-  const auto made = co_await open_or_make(ours_);
-  if (!made)
-    co_return made.error();
-  const auto synced = co_await volume_.sync();
-  co_return synced ? cause{} : why(synced.error());
 }
 
 } // namespace vtr::drive

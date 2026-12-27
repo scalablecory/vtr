@@ -40,10 +40,13 @@ the lead's messages are lost with it. This file stays.
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web`, and for a web page `check_site.py` (two minutes,
-  both letters); then fuzzing, in a job of its own; then the
-  mutations; then commit everything, `check.py warm NAME`, and the gate last. Each job
-  reports on its own: a chain hides a fault until its end. A fuzz target whose program is
+  and the footprint diff of `hello_web` and of an image that links the change, and for a web page `check_site.py` (two minutes,
+  both letters); the composition twins and the other users of a library that behaves
+  differently or changed a public header (their footprint tests too), which its own gate
+  does not run (`check.py list --users NAME` prints the commands); then fuzzing, in a job
+  of its own, with a look at how many inputs it tried; then the mutations; then commit
+  everything, `check.py warm NAME`, and the gate last. Each job reports on its own: a
+  chain hides a fault until its end. A fuzz target whose program is
   built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
   before it, for a later commit, a build tree configured again or a push to main voids that
   pass. A tick that names a cause says whether the fault was seen again.
@@ -68,6 +71,9 @@ the lead's messages are lost with it. This file stays.
   and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
   change. Run it once before the first item too: a failure there is main's, and the report
   says so.
+- **The component's whole set on linux-gcc** (`check.py test --component-set NAME`, a
+  minute or two) runs after the first commit that changes what a library does, and after
+  the last: it has the benchmarks and examples that no chosen test names.
 - **A finished item is committed** before the next one begins, its tests green, also when
   one gate comes at the end for all: until then only the working tree holds it.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
@@ -153,6 +159,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   design or decision record.
 - Rules load from the main checkout, so they can name a tool your branch lacks: when one
   does, merge main before the work it applies to.
+- This file changes while you work, and you have the text you were started with: after each
+  merge of main read `git diff ORIG_HEAD -- .claude/agents/vtr-worker.md`.
 - Code work starts with `tools/lint/source_lint.py` and `tools/size/size_check.py` on the
   component's headers and the test files you will add to, to see which limits are tight;
   split a file at its limit first, as a move. Start `cmake --preset linux-clang` in the
@@ -180,6 +188,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   at run time, or the promise needs a reading of all code there is, send that page to the
   lead for a reader first: a type that closes the set is usually the answer. In a mixed
   batch such an item comes after the small ones.
+- Code that answers before the program's own (a guard, a filter, a sign-in): before its
+  cases, list what the server holds for a request (a place, a buffer, a frame, its own
+  end) and try each with a client that never finishes. The frame of who does not need the
+  costly part is measured at the first build; a number far over the record's is taken
+  apart at once, in a changed copy of the headers when the cause is another lead's.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
   moment, and is tested with two at once before it is reported.
 - A library that gets an option, or a public class that gets a data member, runs the
@@ -683,7 +696,8 @@ with that file's labels, never from memory; one whose run has not ended is not w
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;
 - the mutations, the spec file, and whether each was killed;
-- the gates run and their results;
+- the gates run and their results; a failure called old or main's is one whose log you
+  read, with the plan line that has it;
 - what you copied or adapted from another component, with both paths;
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`);
 - the decision records you added, with their numbers;

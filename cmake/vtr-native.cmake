@@ -64,16 +64,22 @@ endfunction()
 # prints the failing instruction's address and no callers.
 set(VTR_CRASH_CALLERS -Wl,-u,vtr_crash_callers CACHE INTERNAL "")
 
-# vtr_uefi_image(NAME n SOURCES ... DEPS ... [APP_SOURCES ...] [NOT_BUILT]
+# vtr_uefi_image(NAME n SOURCES ... DEPS ... [APP_SOURCES ...] [FILES ...] [NOT_BUILT]
 #                [SHORT_CRASH_TRACE])
 # Produces <n>.elf, <n>.efi and <n>.img (FAT ESP with EFI/BOOT/BOOTX64.EFI, or
-# BOOTAA64.EFI on AArch64). NOT_BUILT: left out of the build (EXCLUDE_FROM_ALL) and of
+# BOOTAA64.EFI on AArch64). FILES go into the root directory of <n>.img, for a program that
+# reads them through the firmware. NOT_BUILT: left out of the build (EXCLUDE_FROM_ALL) and of
 # the unwind check, for an image whose test is its link error. APP_SOURCES, the
 # application's own among the SOURCES: an image with a name table (decision 0107 item 10)
 # classes its functions by them, and its build fails when it cannot (trace_names.py).
 function(vtr_uefi_image)
-  cmake_parse_arguments(A "NOT_BUILT;SHORT_CRASH_TRACE" "NAME" "SOURCES;DEPS;APP_SOURCES"
-    ${ARGN})
+  cmake_parse_arguments(A "NOT_BUILT;SHORT_CRASH_TRACE" "NAME"
+    "SOURCES;DEPS;APP_SOURCES;FILES" ${ARGN})
+  set(files "")
+  foreach(f IN LISTS A_FILES)
+    get_filename_component(f ${f} ABSOLUTE)
+    list(APPEND files ${f})
+  endforeach()
   set(app_sources "")
   if(A_APP_SOURCES)
     set(app_sources --source-root ${VTR_ROOT} --app-sources)
@@ -87,6 +93,9 @@ function(vtr_uefi_image)
   # elf2efi.py and trace_names.py run after the link: a change to either relinks too.
   set_target_properties(${A_NAME} PROPERTIES SUFFIX ".elf" LINK_DEPENDS
     "${VTR_ROOT}/tools/image-builder/uefi.ld;${VTR_ROOT}/tools/image-builder/elf2efi.py;${VTR_ROOT}/tools/image-builder/trace_names.py")
+  if(files) # they are copied after the link too
+    set_property(TARGET ${A_NAME} APPEND PROPERTY LINK_DEPENDS ${files})
+  endif()
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_warnings vtr_profile)
   target_link_options(${A_NAME} PRIVATE
     -Wl,-T,${VTR_ROOT}/tools/image-builder/uefi.ld -Wl,--no-dynamic-linker
@@ -106,7 +115,7 @@ function(vtr_uefi_image)
             $<$<BOOL:$<TARGET_PROPERTY:${A_NAME},VTR_TRACE_LINES>>:--lines> # vtr_throw_trace's
     COMMAND ${VTR_ROOT}/tools/image-builder/mkesp.sh
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
-            ${VTR_UEFI_ARCH}
+            ${VTR_UEFI_ARCH} ${files}
     VERBATIM COMMAND_EXPAND_LISTS)
   if(A_NOT_BUILT)
     set_target_properties(${A_NAME} PROPERTIES EXCLUDE_FROM_ALL TRUE)

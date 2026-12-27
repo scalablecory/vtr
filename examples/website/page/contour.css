@@ -111,6 +111,9 @@
 .wide { overflow-x: auto; }
 .curve table { border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; margin-top: 0.5rem; }
 .curve th, .curve td { padding: 0.25rem 0.9rem 0.25rem 0; text-align: right; white-space: nowrap; }
+/* Room for "+18.3" in each: or a turned knob makes the table wider, and where that no longer fits, a
+   scroll bar pushes the page down. */
+.curve td { box-sizing: content-box; min-width: 5ch; }
 .curve th:first-child { text-align: left; }
 .curve thead th { font-weight: 400; color: var(--text-soft); }
 

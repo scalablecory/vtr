@@ -55,6 +55,8 @@ shows (M5) have landed.
   - [ ] AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`, with the constant-time check and
         the RFC's vectors (moved from phase 10 on 2026-12-13; the TLS exporter is done
         there).
+  - [ ] `ntp::ask` and later `ntp::time_keeper` with it, over `tls-connect`: today they
+        believe whoever answers (`ntp-keeper`'s README, "Nothing proves who answered").
 - [x] The full client under load: a sample taken late no longer hides the server's rate
       (carried from phase 9's outer CI through phase 10; moved here on 2026-12-13, the
       owner). History: `ntp_full_interop_chrony` failed once in phase 9's outer CI

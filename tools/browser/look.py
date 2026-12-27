@@ -18,7 +18,11 @@ then copies the built folder over DIR. The page is in a frame, so it can be narr
 browser's window. The old picture is deleted first, so one that is there is new.
 
 --sheet FILE.png puts the pictures side by side on one, with their names, at half their size
-(--scale N), and with --before DIR those of an earlier --out above them. Exit status:
+(--scale N), and with --before DIR those of an earlier --out above them.
+
+--both-letters makes each picture twice, NAME in the letters that the system has and beside it
+NAME-runner in those of GitHub's runner, which are wider: words that fit in one are cut off in the
+other. Exit status:
 0 all made, 1 not (it says which, and what the site did not have), 77 no browser. Tests:
 tools/tests/test_look.py; mutations: tools/tests/look_mutations.json."""
 import argparse
@@ -114,6 +118,16 @@ def picture(text):
             out['wait'] = float(value)
         else:
             raise Bad('no such word: %s' % word)
+    return out
+
+
+def in_both(wanted):
+    """The pictures WANTED, each without the word `runner` followed by the same with it."""
+    out = []
+    for want in wanted:
+        out.append(want)
+        if not want['runner']:
+            out.append({**want, 'name': want['name'] + '-runner', 'runner': True})
     return out
 
 
@@ -217,6 +231,7 @@ def main(argv):
     parser.add_argument('--build', metavar='PRESET:TARGET')
     parser.add_argument('--from', dest='built', type=Path, metavar='DIR')
     parser.add_argument('pictures', nargs='+', metavar='PICTURE')
+    parser.add_argument('--both-letters', action='store_true')
     parser.add_argument('--sheet', type=Path, metavar='FILE.png')
     parser.add_argument('--before', type=Path, metavar='DIR')
     parser.add_argument('--scale', type=float, default=0.5, metavar='N')
@@ -227,6 +242,10 @@ def main(argv):
         parser.error('--sheet takes a FILE.png without a space in its name, --scale more than 0')
     try:
         wanted = [picture(text) for text in args.pictures]
+        wanted = in_both(wanted) if args.both_letters else wanted
+        names = [want['name'] for want in wanted]
+        if len(set(names)) < len(names):
+            raise Bad('two pictures of one name: %s' % ', '.join(names))
         if args.sheet and args.sheet.resolve() in [
                 (args.out / (want['name'] + '.png')).resolve() for want in wanted]:
             raise Bad('--sheet is one of the pictures: %s' % args.sheet)
