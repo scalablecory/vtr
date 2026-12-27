@@ -376,18 +376,23 @@ class ZonedLayoutTest(unittest.TestCase):
 
     def test_side_by_side_the_code_is_in_the_last_zones_corner(self):
         # 1280x800, four lanes: Time's area at x 645, 615 wide, from 494, 292 high; its body
-        # from 653 to 1252 across and 524 to 778 down, less the corner's 160 at its right.
+        # from 653 to 1252 across and 524 to 778 down, the corner at its bottom right.
         bodies, scale, corner = st.zoned_places(1280, 800, 4, [9, 9, 0], code=160)
         self.assertEqual(corner, (1092, 778 - 152, 160, 152, True, True))
-        self.assertEqual(bodies[2], (653, 524, 599 - 160, 254))
+        self.assertEqual(bodies[2], (653, 524, 599, 254))
         self.assertEqual(bodies[1][2], 615 - 16)  # Network keeps its width
-        # Without the code, Time's rows run to its body's right end.
-        self.assertEqual(st.zoned_places(1280, 800, 4, [9, 9, 0])[0][2][2], 599)
         self.assertIsNone(st.zoned_places(1280, 800, 4, [9, 9, 0])[2])
-        # The rows read where they are drawn: as many, at the narrower width.
+        # Time's 12 rows from 526, 21 high: rows 0 to 3 end by 610, above the corner's top
+        # (626), and keep the body's width; row 4 (610 to 631) and those under it overlap the
+        # corner and stop at its left edge. Network's rows, beside the corner's band, do not.
         rows = st.zoned_layout(1280, 800, 4, [9, 9, 0], code=160)[0]
         self.assertEqual([r[3] for r in rows], [12, 12, 12])
-        self.assertEqual(rows[2][2], 439)
+        left, top, w, _ = rows[2]
+        widths = [st.row_width(corner, left, top + r * 21, w, 21) for r in range(12)]
+        self.assertEqual(widths, [599] * 4 + [1092 - 653] * 8)
+        self.assertEqual(st.row_width(corner, rows[1][0], top + 11 * 21, rows[1][2], 21),
+                         rows[1][2])
+        self.assertEqual(st.row_width(None, left, top + 11 * 21, w, 21), w)
 
     def test_stacked_the_code_is_a_column_beside_the_last_rows_zones(self):
         # 800x600: the second row 192 high from 394, from x 20 to 780; its zones stop short.

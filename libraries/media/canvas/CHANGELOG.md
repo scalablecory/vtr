@@ -14,7 +14,8 @@ unlicensed (decision 0001).
   Usage guide unchanged: the guide's lanes are one category each; hello-web's display is
   the example of an OTHER lane.
 - Changed: the scan code moves from the waterfall's corner to the bottom right of the last
-  row of zones (the last zone's corner, its rows stopping short of it, or a column beside
+  row of zones (the last zone's corner, the rows beside it stopping short of it and those
+  above it whole, or a column beside
   stacked zones), and the waterfall's tracks run the full width. `scan_code_lanes` is
   gone; `valid()` refuses `scan_code` when a 1280 by 720 screen's last row cannot hold the
   code, and a screen too short draws the caption alone.

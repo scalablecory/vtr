@@ -2015,13 +2015,14 @@ line), each part's absence still proven by a footprint gate.
             lanes against eight at 1280 by 800 (the waterfall's rule at four lanes, the
             zones' rows from 9, 9, 9 to 12, 12, 12).
       - [x] The code's corner: at the bottom right of the last row of zones, Time's
-            corner side by side (its rows stopping short), a column beside stacked zones
+            corner side by side (the rows beside it stopping short of it, those above it
+            at the zone's whole width), a column beside stacked zones
             (800 by 600), the caption alone on a row too short (the status bar keeps the
             address), the tracks to the margin; `scan_code_lanes` gone, `valid()` refusing
             a 1280 by 720 screen's last row too short for the code
             (`detail::place_zones`, shared with the layout). The screens that draw no code
             are in canvas's README, Limits; neither QEMU screen the tests boot is among
-            them. `canvas_scan_test` (7 cases); `screen_text.py`'s `zoned_places` mirrors
+            them. `canvas_scan_test` (8 cases); `screen_text.py`'s `zoned_places` mirrors
             the corner, and `hello_web_qemu` reads the code there.
       - [x] The dashboard's panel (`waterfall.js`): the same four lanes, each bar in its
             category's colour, the canvas as tall as its lanes (94 pixels, set by the

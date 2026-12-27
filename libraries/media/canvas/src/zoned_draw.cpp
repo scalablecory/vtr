@@ -178,7 +178,6 @@ zoned_places place_zones(const zoned_config& config, std::int32_t wide,
       const auto zone = static_cast<std::size_t>(last - 1);
       corner_in(out, body_of(out.zones[zone], scale), scale);
       out.code_on_panel = true;
-      out.body_cut[zone] = code_width * scale;
     }
     row_top += height + gap;
     first = last;
@@ -211,10 +210,8 @@ void zoned_sink::lay_out() noexcept {
   lane_shown_.fill(lane_pitch_for(0) * scale); // every lane idle until a bar comes
   status_columns_ = static_cast<std::uint32_t>(std::max<std::int32_t>(
       0, (wide - 2 * margin * scale - status_counts * scale) / (glyph_width * scale)));
-  for (std::size_t z = 0; z < config_.zones.size(); ++z) {
+  for (std::size_t z = 0; z < config_.zones.size(); ++z)
     lay_out_zone(z, places.zones[z]);
-    zones_[z].body.width = std::max<std::int32_t>(0, zones_[z].body.width - places.body_cut[z]);
-  }
 }
 
 void zoned_sink::lay_out_zone(std::size_t zone, const rect& area) noexcept {
@@ -602,17 +599,20 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
                           time::instant now) noexcept {
   const zoned_palette& colors = config_.palette;
   const std::int32_t scale = layout_.scale;
-  zone_rows_t& z = zones_[zone];
-  const rect area{z.body.left,
-                  z.body.bottom() - static_cast<std::int32_t>(z.rows - row) * layout_.row_height,
-                  z.body.width, layout_.row_height};
+  zone_rows_t& held = zones_[zone];
+  rect area{held.body.left,
+            held.body.bottom() - static_cast<std::int32_t>(held.rows - row) * layout_.row_height,
+            held.body.width, layout_.row_height};
+  // A row beside the scan code's corner stops short of it; one above it keeps its width.
+  if (!area.intersect(layout_.code).empty())
+    area.width = std::max<std::int32_t>(0, layout_.code.left - area.left);
   char took[24];
   std::string_view elapsed;
   signature sig;
   const bool chained = shown != nullptr && in_chain(*shown);
-  z.chain[row] = chained;
+  held.chain[row] = chained;
   const bool yours = shown != nullptr && visitors(*shown);
-  z.you[row] = yours;
+  held.you[row] = yours;
   if (shown != nullptr) {
     const bool live = shown->state == line_state::live;
     if (shown->state != line_state::event) {
@@ -628,9 +628,9 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     if (live)
       sig.add((now - time::instant{}).ns / frame_interval.ns % ring_phases);
   }
-  if (sig.value == z.sig[row])
+  if (sig.value == held.sig[row])
     return;
-  z.sig[row] = sig.value;
+  held.sig[row] = sig.value;
   ++stats_.rows_drawn;
   fill(canvas_, area, colors.panel);
   if (shown == nullptr) {

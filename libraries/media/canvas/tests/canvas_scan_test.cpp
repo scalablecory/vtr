@@ -190,6 +190,35 @@ TEST_CASE("zoned display: side by side, the scan code is in the Time zone's corn
   CHECK_EQ(s.pixel(1280 - layout::margin - layout::lane_counts - 40, 85), colors.track);
 }
 
+TEST_CASE("zoned display: Time's rows above the scan code keep the zone's whole width, and "
+          "those beside it stop short of it") {
+  screen s(with_code);
+  REQUIRE(s.sink.drawing());
+  fill_zones(s);
+  const scan_symbol code = code_of("http://192.168.100.31");
+  s.sink.scan_code(&code, "vtr.local");
+  CHECK(s.paint());
+  // Time's 12 rows end at the body's foot (778), each 21 high: rows 0 to 3 (526 to 610) are
+  // above the corner's top (626), rows 4 to 11 beside it.
+  const zoned_palette colors;
+  const std::int32_t rows_top = 778 - 12 * layout::row_height, above = 4 * layout::row_height;
+  REQUIRE(rows_top + above <= beside.top);
+  REQUIRE(rows_top + above + layout::row_height > beside.top);
+  // Above it: each row drawn whole, its duration at the zone's right end, over the corner's
+  // columns; row 4, the first beside it, has none there.
+  // (fill_zones's lines fill Time's rows from 2 down.)
+  for (std::int32_t row = 2; row < 4; ++row)
+    CHECK(count(s, colors.text_faint, beside.left, rows_top + row * layout::row_height,
+                layout::code_width, layout::row_height) > 0);
+  CHECK_EQ(count(s, colors.text_faint, beside.left, rows_top + above, layout::code_width,
+                 layout::row_height),
+           0);
+  // Beside it: their durations end left of it.
+  CHECK(count(s, colors.text_faint, beside.left - 120, rows_top + above, 120, layout::row_height) >
+        0);
+  CHECK_EQ(foreign(s, beside, corner_high, colors.panel), 0);
+}
+
 TEST_CASE("zoned display: stacked, the scan code is in a column beside Network and Time, "
           "which stop short of it") {
   screen s(with_code, 800, 600);

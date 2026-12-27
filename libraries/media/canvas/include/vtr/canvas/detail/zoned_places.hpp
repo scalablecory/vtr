@@ -14,15 +14,13 @@ namespace vtr::canvas::detail {
 // Where the zones and the code go on a screen of a given size.
 struct zoned_places {
   std::int32_t scale = 1;
-  std::int32_t waterfall_end = 0; // the waterfall's bottom, its rule included
-  // Each zone's area, and the pixels its body gives up at its right for the code's corner
-  // inside it.
-  std::array<rect, max_zones> zones{};
-  std::array<std::int32_t, max_zones> body_cut{};
+  std::int32_t waterfall_end = 0;      // the waterfall's bottom, its rule included
+  std::array<rect, max_zones> zones{}; // each zone's area
   // With scan_code, the code's corner (empty without): at the bottom right of the last zone's
-  // body when that zone spans its row's height (code_on_panel), else a column at the right of
-  // the last row of zones, whose zones stop short of it. `code_whole`: the corner holds the
-  // code and its caption; when the row is too short for them, it holds the caption alone.
+  // body when that zone spans its row's height (code_on_panel; the rows beside the corner
+  // stop short of it, those above it do not), else a column at the right of the last row of
+  // zones, whose zones stop short of it. `code_whole`: the corner holds the code and its
+  // caption; when the row is too short for them, it holds the caption alone.
   rect code{};
   bool code_on_panel = false;
   bool code_whole = false;

@@ -144,11 +144,11 @@ struct zoned_config {
   time::duration window = time::seconds(4); // the waterfall's span
   time::instant uptime_origin{};            // printed as +0.000 before a UTC offset
   // A corner for a QR code that a phone scans and its caption (zoned_sink::scan_code),
-  // layout::code_width wide, at the bottom right of the last row of zones: in the last zone's
-  // band when it spans its row's height (zones side by side, or alone in their row), whose
-  // rows stop short of it; else (zones stacked, on a screen narrower than
-  // layout::beside_min_width) a column at the row's right, which its zones stop short of. A
-  // row too short for the code holds its caption alone (Limits in the README).
+  // layout::code_width wide, at the bottom right of the last row of zones: in the last zone's band
+  // when it spans its row's height (zones side by side, or alone in their row), whose rows beside
+  // it stop short of it and whose rows above it keep their width; else (zones stacked, on a screen
+  // narrower than layout::beside_min_width) a column at the row's right, which its zones stop short
+  // of. A row too short for the code holds its caption alone (Limits in the README).
   bool scan_code = false;
   // The newest request's chain marked: a strip in its lane's colour at the left of each row
   // whose operation is that request (the newest start in a `served` lane whose parent is

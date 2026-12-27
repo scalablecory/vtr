@@ -33,9 +33,9 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
   ring's drops; only what changed repainted, nothing for a still screen.
 - With `zoned_config::scan_code`, a QR code at the bottom right of the last row of zones
   (the host's address for a phone to open, from `qr`), with a caption under it: in the
-  last zone's corner, its rows stopping short of it, or, where that row's zones are
-  stacked, in a column beside them; drawn again only when the host gives another code or
-  caption.
+  last zone's corner, the rows beside it stopping short of it and those above it whole,
+  or, where that row's zones are stacked, in a column beside them; drawn again only when
+  the host gives another code or caption.
 - With `zoned_config::chain`, the newest request's chain marked: a strip of its lane's
   colour at the left of the rows of that request (the newest start in a `served` lane not
   under another request), the operations it runs under and those under it, by the
@@ -183,9 +183,10 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   with 1, 2, 3 and 8 bars and with every lane busy, its step a frame within the height, an
   event's tick, zones side by side, pinning, slots run out, counts, the marks' pixels,
   repaint only of what changed, and the paint task's timing.
-- `canvas_scan_test` (7 cases): the scan code read back module by module with its quiet
+- `canvas_scan_test` (8 cases): the scan code read back module by module with its quiet
   zone and caption, in Time's corner side by side at 1280 by 800 and in a column beside
-  the stacked zones at 800 by 600, no zone text under it and the tracks to the margin; a
+  the stacked zones at 800 by 600, no zone text under it and the tracks to the margin;
+  Time's rows above it drawn whole and those beside it short of it; a
   screen too short drawing the caption alone, the status bar's address still drawn; drawn
   again only for a new code or caption; a blank corner without one; none without
   `scan_code`, the rows running under its place; `valid()` at the last row's least height.

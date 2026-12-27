@@ -399,9 +399,10 @@ def zoned_places(width, height, lanes, weights, code=0):
     places them: ([(left, top, width, height)] of each zone's body, the scale, and the
     corner as (left, top, width, height, whole, on_panel), or None without CODE (its width
     at scale 1: zoned_code). The corner is at the bottom right of the last row of zones: in
-    the last zone's body when that zone spans its row's height (on_panel; the body then
-    narrower by it), else a column at the row's right that its stacked zones stop short of;
-    `whole` when it holds the code and its caption, not the caption alone."""
+    the last zone's body when that zone spans its row's height (on_panel; the rows beside
+    it stop short of it, row_width), else a column at the row's right that its stacked
+    zones stop short of; `whole` when it holds the code and its caption, not the caption
+    alone."""
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
     lane_top, margin, inset = LANE_TOP * s, L['margin'] * s, L['zone_inset'] * s
     waterfall_end = lane_top + lanes * L['lane_pitch'] * s + L['waterfall_foot'] * s
@@ -449,9 +450,17 @@ def zoned_places(width, height, lanes, weights, code=0):
             bodies.append(body_of(left, zone_top, zone_w, zone_h))
         if code and last_row and not column:  # in the last zone's body, at its corner
             corner = corner_in(*bodies[-1], True)
-            bodies[-1][2] -= code_w
         y += h + gap
     return [tuple(body) for body in bodies], s, corner
+
+
+def row_width(corner, left, top, w, h):
+    """The width of a row at (LEFT, TOP), W by H, as draw_row cuts it: up to the corner's
+    left edge when the row overlaps the corner (zoned_places), else W."""
+    if corner and left < corner[0] + corner[2] and corner[0] < left + w and \
+            top < corner[1] + corner[3] and corner[1] < top + h:
+        return max(0, corner[0] - left)
+    return w
 
 
 def zoned_layout(width, height, lanes, weights, code=0):
@@ -518,16 +527,18 @@ def read_zones(rgb, width, height, lanes, weights, font=None, code=0):
     """What each zone of a zoned display shows: per zone, its shown rows top to bottom as
     dicts (state, start, category, label, words: the state's text, took: the duration,
     chain: in the newest request's chain, you: the visitor's own), an empty row as None.
-    CODE is the scan code's corner's width (zoned_code), which the last row's text stops
-    short of."""
+    CODE is the scan code's corner's width (zoned_code), which the rows beside it stop
+    short of (row_width)."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
     zones, s, row_h = zoned_layout(width, height, lanes, weights, code)
+    corner = zoned_places(width, height, lanes, weights, code)[2]
     box, out = L['mark_box'] * s, []
-    for left, top, w, rows in zones:
+    for left, top, zone_w, rows in zones:
         shown = []
         for r in range(rows):
             y0 = top + r * row_h
+            w = row_width(corner, left, y0, zone_w, row_h)
             mark_left, mark_top = left + 4 * s, y0 + (row_h - box) // 2
             paper = _pixel(rgb, width, mark_left + box + 3 * s, y0 + 1)
             ty = y0 + (row_h - GLYPH_H * s) // 2

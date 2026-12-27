@@ -115,11 +115,15 @@ class Screen:
                                                   weights, code=code)
         self.bar = reader.L['status_height'] * scale
         self.rows = []  # (text, (x, y, width, height))
+        corner = reader.zoned_places(self.width, self.height, self.lane_count, weights,
+                                     code=code)[2]
         for (left, top, wide, _), rows in zip(places, zones):
             for i, row in enumerate(rows):
                 if row:
                     text = '%s %s: %s' % (row['category'], row['label'], row['words'])
-                    self.rows.append((text, (left, top + i * high, wide, high)))
+                    y = top + i * high  # a row beside the code's corner stops short of it
+                    self.rows.append(
+                        (text, (left, y, reader.row_width(corner, left, y, wide, high), high)))
         self.lanes = self.find_lanes(reader, rgb, scale)
         self.text = '\n'.join([reader.read_status(rgb, self.width, self.height),
                                reader.read_counts(rgb, self.width, self.height),
