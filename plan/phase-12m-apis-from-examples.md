@@ -2228,8 +2228,21 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
               cannot be read from a damaged one, and notes the type of the partition.
         - [ ] An image that erases with a drive grew by 38.9 KB of symbols
               (`kernel_guides_note_demo`, 1,345.4 to 1,384.3 KB), one that calls only
-              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The largest
-              piece is `names_exfat_volume()`, 5.4 KB: look at that one first.
+              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The foreign
+              marks are a table already, of 1.3 KB (`mark_kinds`). 27.0 KB are the bodies
+              and the clean-up of coroutines. The next step, in this order, about 15 KB of
+              the 38.9 together (estimated from the image's symbols, nothing tried):
+          - [ ] `names_exfat_volume()` is 5.4 KB, as it copies 512 bytes with 523 loads of
+                a byte, to put 55AAh at their end. It needs the jump and the name, 11
+                bytes: about 5 KB less.
+          - [ ] `is_whole_volume()`, `fat_by_region()`, `find_foreign_mark()`,
+                `find_data()` and the reads of `begin_format()` are five loops that read a
+                place and judge it. One coroutine that reads, and plain functions that
+                name the next place and judge the bytes: 6 to 7 KB less.
+          - [ ] The drive's own steps of an erase are a coroutine each, with 0.8 KB or so
+                for its start and clean-up whatever it does. Four of them have one caller
+                and can go into it: 3 to 4 KB less. `tests/frames.json` says what the
+                frames pay.
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
             and just that goes (`examples/drive_erase.cpp`).
       - [x] A format that is cut at any byte of any write is known as begun, or the medium is
