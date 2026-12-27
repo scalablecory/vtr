@@ -304,8 +304,9 @@ A `service_browser` and a `machine_name` stay, so they throw nothing of this. Th
 again by themselves, and `printers.trouble()` and `name.now().trouble` say what is in the
 way: an `mdns::trouble`, which `describe` puts in words, and `mdns::trouble::none` while
 one network at least works. No news comes for it, so a program that shows it looks now and
-then, for example after each `next(5_s)`. What `run`, `next` and `find_services` do throw
-is `out_of_space`, when there is no memory to go on.
+then, for example after each `next(5_s)`, or in a task of its own that waits with
+`co_await net.loop().sleep_for(1_s, stop)`. What `run`, `next` and `find_services` do
+throw is `out_of_space`, when there is no memory to go on.
 
 What no error tells you: **a firewall that drops the answers looks like nobody there.**
 Windows asks its user once whether a new program may be reached. And a wireless network

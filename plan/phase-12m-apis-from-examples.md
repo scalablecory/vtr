@@ -349,6 +349,10 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
+      - [ ] An image that has a browser has some 34 KB more code than with the one before
+            (`freestanding_link_probe`: 33,984 bytes on `kvm-x86_64`, 34,816 on
+            `qemu-aarch64`); one without
+            (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
       - [ ] A printer that speaks four ways over both families costs 5,856 bytes, for the
             texts and for a list over all links beside the tables. What less would do is
             not looked for.

@@ -834,7 +834,11 @@ parts of the same area, each closed as a batch.
   - [ ] `neighbors`, new with decision 0261 (G): an informed demo. `today:` by hand
         `avahi-browse` or `dns-sd -B`; in a program Avahi's client library over D-Bus, or
         Windows' `DnsServiceBrowse`: not measured, since both need the system's service.
-        Written without its two readers yet.
+        A newcomer wrote a program that follows speakers, with a test, from the guide
+        alone: it worked once three names that they had guessed were right (how to wait,
+        how to pull a neighbor's plug, how a token is asked). The guide says the first two
+        now. A second reader held it against the code; the remarks are worked in.
+    - [ ] No second newcomer has read it since.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
   - [x] `tls-stream`: an informed demo. Today: OpenSSL; `openssl s_client
         -verify_hostname`, asked for the wrong name, printed the mismatch, then sent the
