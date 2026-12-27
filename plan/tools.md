@@ -516,6 +516,13 @@ Done:
   oracle's path rather than its included files: web-host headers every twin includes made
   most of hello-web's spec count as affected (3.7 to 23.6 h). (12g j display,
   2026-12-26.)
+- [ ] **A51.** A closing selection that fits the tier: `mutate.py --spec F --near-hunks N
+  --since BASE` (entries the branch did not add whose quoted line lies within N lines of a
+  changed hunk) and `--only never-ran`, each ending "M of N" with the reason for every entry
+  left out. `--since origin/main --skip-proven` selected all 307 of http2's entries (27 to
+  112 min), since per-item runs had proven entries at uncommitted code; a scratch script's
+  near-hunk selection took 68 over three specs and found the one survivor. (Phase 11 review
+  fixes, 2026-12-26.)
 
 ## B. check.py test, build and list
 
@@ -687,6 +694,12 @@ Done:
   "ninja: error: unknown target 'acpi_example'"; the PC lead the same day; tools batch 12.)
 
 ## C. check.py gate and lint
+
+- [ ] **C24.** `check.py gate`'s estimate prices a step with no time in this worktree from
+  another worktree's time for the same step (the freestanding probes and a sanitizer build
+  are the same work everywhere), and the deps step from the last `ci.sh deps` when a commit
+  followed it. The http2 gate said 10 min 01 s and took 20 min 21 s. (Phase 11 review
+  fixes, 2026-12-26.)
 
 - [x] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
   recorded time, and else names those without: it had said 34 s for a gate of 4 min 45 s.

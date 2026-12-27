@@ -41,6 +41,12 @@ the lead's messages are lost with it. This file stays.
   `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
   its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
   fault until its end. A fuzz target whose program is built may run beside the mutations.
+  Commit everything before `ci.sh deps`: a later commit voids its pass and the gate runs it
+  again (four minutes).
+- **Price the closing mutation pass at the start:** `mutate.py --estimate --since
+  origin/main` before the first item. When it selects more than the tier holds, the
+  per-item runs prove only each item's new entries, and the close takes the entries near
+  the changed hunks and those never run (`plan/tools.md` A51 until it is a mode).
 - **Keep the documents for the waits:** the plan's lines, the CHANGELOG and the report are
   written while mutations and fuzzing run, not before.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks

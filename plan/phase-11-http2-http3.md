@@ -117,6 +117,12 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           the PING's ACK"; "h2 stop: a client that never acknowledges the PING gets the
           final GOAWAY after linger". Matrix rfc9113 #69. The report's six wrong comments
           and README lines are corrected (with H2R-1, H2R-2, H2R-3 and H2R-5).
+    - [ ] `same_authority` and `same_normalized` (Host against `:authority` after RFC 3986
+          6.2) are mirrored in `http2/src/connection_headers.cpp` and http3's
+          `src/request.cpp`, 1,335 and 687 bytes each in hello_web on kvm-x86_64: one copy
+          in `http`, which neither library's other users then pay twice.
+    - [ ] `http2/src/server_impl.hpp` is at the 1,000-line file limit: split it along its
+          seams (stop and GOAWAY, dispatch, writing) before its next change.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the
