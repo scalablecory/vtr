@@ -129,8 +129,8 @@
  },
  {
   "file": "libraries/net/network-testing/src/made_up_ports.cpp",
-  "from": "                                   : net_->udp_nowhere(to.port());",
-  "to": "                                   : ipv4_endpoint{net_->udp_number(at), to.port()};",
+  "from": "      here ? ipv4_endpoint{net_->udp_number(at), to.port()} : net_->udp_nowhere(to.port());",
+  "to": "      ipv4_endpoint{net_->udp_number(at), to.port()};",
   "test": "network_testing_test",
   "filter": "a datagram to another machine is lost",
   "why": "a datagram to a machine that has no socket fails, where a system says nothing"
@@ -272,5 +272,12 @@
   "why": "a server that writes to somebody who does not read never ends"
  },
  {"file": "libraries/net/network-testing/src/made_up_links.cpp", "from": "awake + net.links.asleep, awake};", "to": "awake, awake};", "test": "network_testing_links_test", "filter": "slept", "why": "a test cannot let its machine sleep"},
- {"file": "libraries/net/network-testing/src/made_up_links.cpp", "from": " && watch_.sleeps(read_clocks(*net_)) == sleeps_ &&", "to": " &&", "test": "network_testing_links_test", "filter": "slept", "why": "a sleep does not end the wait for changes"}
+ {"file": "libraries/net/network-testing/src/made_up_links.cpp", "from": " && watch_.sleeps(read_clocks(*net_)) == sleeps_ &&", "to": " &&", "test": "network_testing_links_test", "filter": "slept", "why": "a sleep does not end the wait for changes"},
+ {"file": "libraries/net/network-testing/src/datagram_server.cpp", "from": "of->silent || !cable_in)", "to": "!cable_in)", "test": "network_testing_test", "filter": "a datagram is lost on the way there", "why": "a silent machine's datagram server answers"},
+ {"file": "libraries/net/network-testing/src/datagram_server.cpp", "from": "of->silent || !cable_in)", "to": "of->silent)", "test": "network_testing_test", "filter": "a datagram is lost on the way there", "why": "datagrams go through a cable that is out"},
+ {"file": "libraries/net/network-testing/src/datagram_server.cpp", "from": "      if (!cable_in)\n        return;", "to": "", "test": "network_testing_test", "filter": "a datagram is lost on the way there", "why": "an answer arrives through a cable pulled out while it was on its way"},
+ {"file": "libraries/net/network-testing/src/datagram_server.cpp", "from": "if (each->of == of && each->port == to.port())", "to": "if (each->of == of)", "test": "network_testing_test", "filter": "one datagram server at a port", "why": "a server hears what goes to another port of its machine"},
+ {"file": "libraries/net/network-testing/src/datagram_server.cpp", "from": "  std::erase(state_->net.datagram_doors, &state_->door);", "to": "", "test": "network_testing_test", "filter": "one datagram server at a port", "preset": "linux-asan", "why": "a server that is gone still hears"},
+ {"file": "libraries/net/network-testing/src/made_up_network.cpp", "from": "static_cast<std::uint64_t>(net_->world.now().ns);", "to": "static_cast<std::uint64_t>(net_->world.now().ns / 1'000'000 * 1'000'000);", "test": "network_testing_test", "filter": "the date is the test's", "why": "the nanoseconds are whole milliseconds"},
+ {"file": "libraries/net/network-testing/src/datagram_server.cpp", "from": "  world.after(late, [this,", "to": "  world.after(late - late, [this,", "test": "network_testing_test", "filter": "hears who asks", "why": "a late answer is on time"}
 ]

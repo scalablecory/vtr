@@ -196,6 +196,56 @@ TEST_CASE("qr: a fixed text's symbol is built at compile time and is the run-tim
   static_assert(high.version() == 3); // 16 bytes: past 2-H's 14
 }
 
+TEST_CASE("qr: a symbol type bounded at version 7 or at 6 encodes what the unbounded one does") {
+  // Version 7 is the first with version information (7.10): a bound of 7 draws it, one of 6
+  // none (its symbols have none to draw).
+  const std::string_view seven =
+      "http://[2001:db8:1111:2222:3333:4444:5555:6666]/vtr-local/0123456789/"
+      "abcdefghijklmnopqrstuvwxyz";
+  const std::string_view six = "http://[2001:db8:1111:2222:3333:4444:5555:6666]/";
+  const auto bounded7 = qr::encode<7>(seven, {.level = qr::ecc::low, .min_version = 7});
+  const auto unbounded7 = qr::encode(seven, {.level = qr::ecc::low, .min_version = 7});
+  const auto bounded6 = qr::encode<6>(six, {.level = qr::ecc::low, .min_version = 6});
+  const auto unbounded6 = qr::encode(six, {.level = qr::ecc::low, .min_version = 6});
+  REQUIRE(bounded7.has_value());
+  REQUIRE(unbounded7.has_value());
+  REQUIRE(bounded6.has_value());
+  REQUIRE(unbounded6.has_value());
+  CHECK_EQ(bounded7->version(), 7);
+  CHECK_EQ(bounded6->version(), 6);
+  bool same7 = true, same6 = true;
+  for (int y = 0; y < bounded7->size(); ++y)
+    for (int x = 0; x < bounded7->size(); ++x)
+      same7 = same7 && bounded7->dark(x, y) == unbounded7->dark(x, y);
+  for (int y = 0; y < bounded6->size(); ++y)
+    for (int x = 0; x < bounded6->size(); ++x)
+      same6 = same6 && bounded6->dark(x, y) == unbounded6->dark(x, y);
+  CHECK(same7);
+  CHECK(same6);
+}
+
+TEST_CASE("qr: a symbol's modules view has its size and modules, whatever its bound; a default "
+          "view is no symbol") {
+  // Version 2 in a symbol bounded at 2 and at 3: one view type, the same modules.
+  const auto small = qr::encode<2>("http://10.0.2.15", {.min_version = 2});
+  const auto large = qr::encode<3>("http://10.0.2.15", {.min_version = 2});
+  REQUIRE(small.has_value());
+  REQUIRE(large.has_value());
+  const qr::modules a = small->view(), b = large->view();
+  CHECK_EQ(a.size(), 25);
+  CHECK_EQ(b.size(), 25);
+  int dark = 0;
+  for (int y = 0; y < 25; ++y)
+    for (int x = 0; x < 25; ++x) {
+      CHECK_EQ(a.dark(x, y), small->dark(x, y));
+      CHECK_EQ(b.dark(x, y), small->dark(x, y));
+      dark += a.dark(x, y) ? 1 : 0;
+    }
+  CHECK(dark > 0);
+  CHECK(dark < 25 * 25);
+  CHECK_EQ(qr::modules{}.size(), 0);
+}
+
 TEST_CASE("qr: bytes and a string_view of the same text give one symbol") {
   const std::uint8_t bytes[] = {0x00, 0xFF, 0x80, 'a'};
   const std::optional<qr::symbol<1>> from_bytes =

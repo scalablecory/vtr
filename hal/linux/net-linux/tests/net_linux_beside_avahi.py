@@ -12,6 +12,11 @@ the link that asks (avahi leaves out the link-local one, also without the progra
 program's service is found on coffee.local. After the program has ended the computer's name is
 as before. Exits 77 where avahi-daemon is not installed.
 
+In same-later avahi starts when the neighbors have heard the name announced twice. Between the
+two it can take the second for a conflict, and call the computer coffee-2: avahi compares with
+the records that it has not asked for yet, and has no link-local address among them. That is an
+open fault of the program (plan, 12m, slice 7), which this test does not show.
+
 usage: net_linux_beside_avahi.py PROGRAM same-first|same-later|other"""
 import json
 import os
@@ -29,12 +34,36 @@ import netns  # noqa: E402
 import run_dir  # noqa: E402
 
 LINKS = {'a': 1, 'b': 2}
+PATIENCE = 10  # seconds for one answer, on a busy computer too
 
 
 def ask_here(name, link):
     """What this computer is told for `name`.local on `link`: all addresses."""
-    print(json.dumps(sorted((netns.mdns_query(name, 1.5, 1, every=True) or []) +
-                            (netns.mdns_query(name, 1.5, 28, link, every=True) or []))))
+    print(json.dumps(sorted((netns.mdns_query(name, PATIENCE, 1, every=True) or []) +
+                            (netns.mdns_query(name, PATIENCE, 28, link, every=True) or []))))
+
+
+def listen_here(address):
+    """Says so when it listens on the link of `address`, and when coffee.local has been announced
+    twice there: the second time comes a second after the first (RFC 6762 8.3)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(('224.0.0.251', 5353))
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                 socket.inet_aton('224.0.0.251') + socket.inet_aton(address))
+    # Only this link's: Linux gives a socket what others of the computer have joined for.
+    s.setsockopt(socket.IPPROTO_IP, 49, 0)  # IP_MULTICAST_ALL
+    s.settimeout(30)
+    print('listens', flush=True)
+    first = None
+    while True:
+        data = s.recv(9000)
+        if not data[2] & 0x80 or b'\x06coffee\x05local' not in data:
+            continue
+        if first is not None and time.monotonic() - first >= 0.9:
+            break
+        first = first or time.monotonic()
+    print('twice', flush=True)
 
 
 def name_at(data, at):
@@ -54,7 +83,7 @@ def ask_services_here():
     """What offers _http._tcp here: [instance, host, port], of the first answer that says it."""
     question = struct.pack('!6H', 7, 0, 1, 0, 0, 0) + b'\x05_http\x04_tcp\x05local\0'
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(3)
+    s.settimeout(PATIENCE)
     s.sendto(question + struct.pack('!HH', 12, 1), ('224.0.0.251', 5353))
     while True:
         data, _ = s.recvfrom(9000)
@@ -76,7 +105,7 @@ def sh(command):
     return subprocess.run(command, shell=True, check=True, capture_output=True, text=True).stdout
 
 
-def until(what, holds, seconds=20):
+def until(what, holds, seconds=30):
     end = time.monotonic() + seconds
     while not holds():
         if time.monotonic() > end:
@@ -102,6 +131,16 @@ class Neighbors:
 
     def do(self, command):
         return sh(f'nsenter -n -t {self.space.pid} sh -c "{command}"')
+
+    def listen(self):
+        """One listener on each link; each has begun."""
+        heard = [subprocess.Popen(['nsenter', '-n', '-t', str(self.space.pid), sys.executable,
+                                   os.path.abspath(__file__), '--listen', f'10.0.{number}.2'],
+                                  stdout=subprocess.PIPE, text=True)
+                 for number in LINKS.values()]
+        for each in heard:
+            check('a listener', each.stdout.readline(), 'listens\n')
+        return heard
 
     def ask(self, link, *what):
         """What the neighbor on `link` is told: for a NAME its addresses, else who serves pages."""
@@ -173,6 +212,8 @@ def check_names(neighbors, holders, when):
 
 
 def main():
+    if sys.argv[1] == '--listen':
+        return listen_here(sys.argv[2])
     if sys.argv[1] == '--ask':
         return ask_here(*sys.argv[2:]) if len(sys.argv) == 4 else ask_services_here()
     program_path, manner = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -183,10 +224,14 @@ def main():
     sh('ip link set lo up; mount -t tmpfs none /run; mkdir /run/avahi-daemon')
     neighbors = Neighbors()
     called = 'kitchen' if manner == 'other' else 'coffee'
-    program = None
+    program = avahi = None
     try:
         if manner == 'same-later':
+            heard = neighbors.listen()
             program = Program(program_path)
+            for each in heard:
+                check('announcements', each.stdout.readline(), 'twice\n')
+                each.wait(PATIENCE)
             check_names(neighbors, {'coffee': 'program'}, 'the program alone')
         avahi = Avahi(called)
         if program is None:
@@ -210,6 +255,8 @@ def main():
         if program is not None:
             print('\n'.join(program.said()))
             program.process.kill()
+        if avahi is not None:
+            print(avahi.log(), flush=True)
         neighbors.space.kill()
     print('ok')
 

@@ -60,7 +60,7 @@ struct part {
 };
 // A card with a partition table, and a volume in each of the partitions.
 template <std::size_t Count>
-void divide(test_card& card, const std::array<part, Count>& parts) {
+bool divide(test_card& card, const std::array<part, Count>& parts) {
   std::array<vtr::partition::mbr_entry, Count> entries;
   std::uint32_t first = 2048;
   for (std::size_t i = 0; i < Count; ++i) {
@@ -70,7 +70,7 @@ void divide(test_card& card, const std::array<part, Count>& parts) {
     std::memcpy(card.memory.data() + std::size_t{first} * 512, volume.data(), volume.size());
     first += blocks;
   }
-  vtr::partition::build_mbr(std::span(card.memory).first(512), entries, 0x6a7e);
+  return vtr::partition::build_mbr(std::span(card.memory).first(512), entries, 0x6a7e);
 }
 
 int main() {
@@ -80,9 +80,9 @@ int main() {
   vtr::exec::run(small.erase_and_format(), fat.card);
   vtr::exec::run(large.erase_and_format(), exfat.card);
   const part a_fat{0x06, &fat}, an_exfat{0x07, &exfat};
-  divide(sold, std::array{an_exfat});
-  divide(both, std::array{a_fat, an_exfat});
-  divide(pulled, std::array{a_fat});
+  if (!divide(sold, std::array{an_exfat}) || !divide(both, std::array{a_fat, an_exfat}) ||
+      !divide(pulled, std::array{a_fat}))
+    return 1;
   std::memcpy(other.memory.data(), "a film", 6);
 
   vtr::exec::run(gate(fat.card, "FAT"), fat.card);

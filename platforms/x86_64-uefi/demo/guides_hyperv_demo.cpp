@@ -18,8 +18,11 @@ const char* keep_diary(hv::scsi_address where,
 namespace {
 
 void say(std::int64_t now, std::int64_t before) {
-  vtr::platform::print("switched on at %lld, and before that at %lld\n",
-                       static_cast<long long>(now), static_cast<long long>(before));
+  vtr::platform::print("switched on at %lld, ", static_cast<long long>(now));
+  if (before == 0)
+    vtr::platform::print("and never before\n");
+  else
+    vtr::platform::print("and before that at %lld\n", static_cast<long long>(before));
 }
 
 } // namespace

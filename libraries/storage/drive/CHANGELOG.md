@@ -6,6 +6,19 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed (decision 0267): `erase_and_format()` erased a disk of Linux, of a RAID or of any
+  system that it did not know when the first block was blank, or was left from an old
+  volume. A blank medium is looked at now, up to 39 MiB of it. A volume has to hold
+  together, with no other system's mark beside it, and its partition has to have a type
+  for files. In doubt it is `may_hold_files`. A format that a power cut broke off at any
+  byte is known as one, or the medium is as it was. The stop is asked for once more
+  directly before the first write. New: `erase_and_format(how, look)`, which can be
+  stopped and tells where it met something; `partition_to_erase()` and
+  `erase_partition(shown)`, for a program that asks a person first, with
+  `error::not_as_shown`; `vtr/drive/erase.hpp`. `erase_whole_disk()` needs no block that
+  can be read. Hazards named: "`erase_and_format()` erases a disk of Windows",
+  "`erase_and_format()` does not see everything", "An old FAT volume can be mounted on a
+  disk that another system uses now".
 - Fixed: on a drive held open, a card that was at a PC meanwhile could lose what the PC
   had written. An `append` that was tried again cut its file back to the length before,
   and a call after a `keep()` wrote an old sector of the directory over the PC's. Nothing
@@ -17,16 +30,15 @@ unlicensed (decision 0001).
   looked. In a slot without the wire that tells of cards this costs a read of one block
   for each call on an open drive; elsewhere nothing. `keep()` on an open FAT drive takes
   13 flushes, where it took 12. Hazards named: "A card that goes away in the middle of an
-  `append()`", "A card detect wire that is tied to ground", "A card that is exchanged in a
+  `append()`", "A card detect that is tied to ground", "A card that is exchanged in a
   USB reader".
 - Fixed: `erase_and_format()` erased the whole disk with all partitions when none of them
   held this file system, also when a cut in an earlier `erase_and_format()` had left it
   so, and when the table was damaged or had lost its mark. It takes the only partition for
   files then, or refuses. A disk without a table is erased only when its first block is
   blank or a volume's and nothing else speaks for files; else the new
-  `error::may_hold_files`. New: `erase_whole_disk()`, for a person who means that. Hazards
-  named: "`erase_and_format()` erases another system's volume", "`erase_and_format()` does
-  not see everything behind a blank first block", "`erase_whole_disk()` asks for nothing".
+  `error::may_hold_files`. New: `erase_whole_disk()`, for a person who means that. Hazard
+  named: "`erase_whole_disk()` asks for nothing".
 - Fixed: each card that was pulled out of an open drive cost 8 KB of memory for good
   (exFAT: 16 KB), on an `sd::card` and a USB stick. Memory is given up only when the
   controller shut down.

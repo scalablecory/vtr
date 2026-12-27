@@ -369,11 +369,12 @@ class Estimate(unittest.TestCase):
     def test_the_load_and_the_jobs_lie_beside_each_time(self):
         def beside():
             return gate_record.load(self.root, 'beside.json')['deps']
-        gate_record.took(self.root, [('deps', 1)], {'deps': 3.24},
-                         {'CMAKE_BUILD_PARALLEL_LEVEL': '2'})
-        self.assertEqual(beside(), [[3.2, '2']])
-        gate_record.took(self.root, [('deps', 2)], env={})
-        self.assertEqual(beside(), [[3.2, '2'], [0, os.cpu_count()]])
+        with patch.object(os, 'sched_getaffinity', return_value=range(4)):  # of more, by taskset
+            for asked, noted in (('2', 2), ('9', 4), (None, 4)):
+                gate_record.took(self.root, [('deps', 1)], {'deps': 3.24}, {
+                    'CMAKE_BUILD_PARALLEL_LEVEL': asked} if asked else {})
+                self.assertEqual(beside()[-1], [3.2, noted])
+        self.assertEqual(len(beside()), 3)
         for secs in range(9):
             self.took(('deps', secs))
         self.assertEqual(len(beside()), len(gate_record.load(self.root, 'times.json')['deps']))
@@ -405,6 +406,25 @@ class Estimate(unittest.TestCase):
         self.assertEqual(times.of('tests p a')[:2], (10, 100))
         self.assertGreater(times.of('deps')[0], 10)
 
+    def test_the_lint_step_is_priced_by_its_own_jobs(self):
+        def took(seconds, jobs):
+            gate_record.took(self.root, [('lint', seconds), ('deps', seconds)],
+                             env={'VTR_TIDY_JOBS': jobs})
+        gate_record.took(self.root, [('lint', 50)])
+        gate_record.save(self.root, 'tidy.json', {})  # an older tool's: taken as it is
+        took(100, '4')
+        took(30, '8')
+
+        def of(step, jobs):
+            return gate_price.Times(self.root, [], (0, 1), jobs).own[step]
+        self.assertEqual(of('lint', 4), [50, 100, 60])
+        self.assertEqual(of('lint', 2), [50, 200, 120])
+        self.assertEqual(of('deps', 2), [100, 30])
+        self.took(('lint', 1), root=self.others[0])  # with those of this process
+        with patch.object(os, 'sched_getaffinity', return_value=range(2)), \
+                patch.dict(os.environ, VTR_TIDY_JOBS=''):
+            self.assertEqual(gate_price.Times(self.root, []).own['lint'], [50, 200, 120])
+
     def test_the_oldest_time_that_is_left_of_many_is_no_build_from_nothing(self):
         self.same_machine.side_effect = FACTOR
         for secs in range(10, 10 + gate_record.KEPT):
@@ -414,9 +434,12 @@ class Estimate(unittest.TestCase):
                          9 + gate_record.KEPT)
 
     def test_the_present_is_what_a_gate_notes(self):
-        with patch.object(gate_price.os, 'getloadavg', return_value=(1, 2, 3)):
-            self.assertEqual(gate_price.present({'CMAKE_BUILD_PARALLEL_LEVEL': '3'}), (2, '3'))
-            self.assertEqual(gate_price.present({}), (2, os.cpu_count()))
+        with patch.object(gate_price.os, 'getloadavg', return_value=(1, 2, 3)), \
+                patch.object(os, 'sched_getaffinity', return_value=range(4)):
+            for asked, jobs in (('3', 3), ('32', 4), ('x', 4)):
+                self.assertEqual(gate_price.present({'CMAKE_BUILD_PARALLEL_LEVEL': asked}),
+                                 (2, jobs))
+            self.assertEqual(gate_price.present({}), (2, 4))
             self.took(('deps', 5))
             gate_price.Times(self.root)
         self.assertEqual(self.same_machine.call_args.args[1][0], 2)
@@ -448,6 +471,19 @@ class Estimate(unittest.TestCase):
         self.assertEqual(why, 'likely over the 20 minutes for the end of a batch; the longest '
                               'steps: tests p a 11 min 40 s, tests p b 8 min 20 s, tests p c '
                               '6 min 40 s')
+
+    def test_near_the_limit_the_component_that_weighs_most_is_known(self):
+        self.took(('deps', 100), ('tests p a', 100), ('tests p b', 400), ('tests p b', 700))
+        own = {n: ['tests p ' + n] for n in 'ab'}
+
+        def heaviest(*names, steps=('deps', 'tests p a', 'tests p b')):
+            return gate_price.heaviest(gate_price.Times(self.root, []), steps,
+                                       {n: own[n] for n in names})
+        self.assertIsNone(heaviest('a', 'b'))  # at most 900 s, likely less
+        self.took(('lint', 1))
+        steps = ('deps', 'lint', 'tests p a', 'tests p b')
+        self.assertEqual(heaviest('a', 'b', steps=steps), 'b')
+        self.assertIsNone(heaviest('b', steps=steps))
 
 
 class Gate(gate_fakes.Alone):
@@ -579,6 +615,17 @@ class Gate(gate_fakes.Alone):
             gate_record.took(gate.ROOT, dear)
             ci.return_value = True
             self.assertEqual(self.gate(same=[[]])[0], 0)
+
+    def test_near_the_limit_it_runs_and_names_what_to_gate_first_next_time(self):
+        note = '[note] it may take over 15 minutes. b weighs most (15 min 00 s): when nothing ' \
+               'changes it any more, gate it before the end of the batch, beside your work on ' \
+               'the rest: tools/check.py gate b --only lint,tests,release'
+        with patch.object(gate_record, 'in_ci', return_value=False):
+            for asked, said in (({}, True), ({'yes': True}, False), ({'only': 'tests'}, False),
+                                ({'component': 'b'}, False)):
+                gate_record.took(gate.ROOT, [('tests p a', 5), *[('tests p b', 900)] * 9])
+                status, out = self.gate(same=[[]], **asked)
+                self.assertEqual((status, note in out), (0, said), (asked, out))
 
     def test_the_price_leaves_out_what_a_check_will_leave_out(self):
         gate_record.took(gate.ROOT, [('deps', 1000), ('tests p a', 1), ('standalone a', 1100)])

@@ -1,10 +1,13 @@
 // What a made_up_network consists of, for this component's sources.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +15,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/op_table.hpp>
+#include <vtr/net/testing/datagram_server.hpp>
 #include <vtr/net/testing/detail/links_state.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
@@ -35,6 +39,13 @@ struct door {
   const host* of;                       // null: this machine's
   std::deque<made_up_stream> arrived{}; // connections that nobody has accepted yet
   std::deque<io::op_id> waiting{};      // accepts
+};
+
+// A UDP port of another machine, its server's.
+struct datagram_door {
+  const host* of = nullptr;
+  std::uint16_t port = 0;
+  std::function<void(const heard_datagram&)> hears;
 };
 
 // Who can say what a server waits for.
@@ -68,6 +79,15 @@ struct network_state {
                                                  const io::ipv6_address& receiver) const;
   // A port for datagrams that nobody gets.
   io::ipv4_endpoint udp_nowhere(std::uint16_t port);
+
+  // --- UDP to other machines (src/datagram_server.cpp) --------------------------------------
+  // The server that a datagram to `to` reaches now; null when it is lost.
+  [[nodiscard]] const datagram_door* datagram_door_at(const io::ipv6_endpoint& to) const noexcept;
+  // From this machine to another, and from another's to this one after `late`.
+  void datagram_leaves(const io::ipv6_endpoint& from, const io::ipv6_endpoint& to,
+                       std::span<const std::byte> bytes);
+  void datagram_comes(const io::ipv6_endpoint& from, const io::ipv6_endpoint& to,
+                      std::vector<std::byte> bytes, time::duration late);
 
   // --- connections --------------------------------------------------------------------------
   // Throws: state_conflict (address_in_use).
@@ -114,6 +134,9 @@ struct network_state {
   sim::datagram_network datagrams{devices, {.refuse_unbound = true}};
   std::vector<sim::datagram_socket> udp_sinks; // udp_nowhere's
   std::map<io::ipv6_address, io::ipv4_address> udp_numbers;
+  std::vector<datagram_door*> datagram_doors; // the servers' own
+  // For each address and port of a server that said something: who says it here.
+  std::map<io::ipv4_endpoint, sim::datagram_socket> other_sockets;
 
   std::deque<host> hosts;       // they stay where they are
   std::vector<door*> doors;     // the open ones

@@ -29,7 +29,8 @@ enum class error : std::uint8_t {
   unsuitable_alignment, // the device wants buffers at multiples of more than 4096 bytes
   no_card_detect,       // changed() in a slot without the wire that tells of a card
   was_away,             // the medium was taken out, or changed, since the drive was opened
-  may_hold_files,       // no table, but signs of one or of a volume: only erase_whole_disk() erases
+  may_hold_files,       // erase_and_format(): something is written there, and nobody knows what
+  not_as_shown,         // erase_partition(): not the partition that partition_to_erase() gave
 };
 
 // What happened, for the person who runs the program.
@@ -60,7 +61,7 @@ enum class error : std::uint8_t {
   case error::which_partition:
     return "more than one partition of this disk could be meant: the program has to name one";
   case error::no_such_partition:
-    return "this disk has no partition of the name that the program wants";
+    return "this disk does not have the partition that the program wants";
   case error::first_copy_damaged:
     return "the first copy of the partition table is damaged, and the second may be an old one: "
            "a tool that repairs partition tables can help";
@@ -82,8 +83,10 @@ enum class error : std::uint8_t {
     return "the card was taken out meanwhile: save again what you were saving, "
            "it may not be on the card";
   case error::may_hold_files:
-    return "this disk may hold somebody's files, though its beginning does not say where: see that "
-           "it is the right one, and erase_whole_disk() erases all of it";
+    return "this disk may hold somebody's files, or what is left of an earlier system: see that "
+           "it is the right one before it is erased";
+  case error::not_as_shown:
+    return "this is not the partition that was shown before: look again at what would be erased";
   }
   return "unknown error";
 }
@@ -122,6 +125,7 @@ constexpr errc to_errc(error why) noexcept {
   case error::unsuitable_alignment:
   case error::no_card_detect:
   case error::may_hold_files:
+  case error::not_as_shown:
     break;
   }
   return errc::unsupported;

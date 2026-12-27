@@ -424,7 +424,13 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   above it is put together by hand.
 - Of the integration services: heartbeat, key-value pairs and backup; hibernation, which
   is refused; and following the host's time after the first reading (decision 0209).
-- `machine`, `kept_adapter` and `shutdown_requested` on a real Hyper-V: not tried.
+- `machine` and `kept_adapter` have run on a real Hyper-V once (Windows 11, 2026-12-26). A
+  leave after 47 MB of unflushed writes took no measurable time. An adapter that was taken
+  away let go of its memory after 1026 ms, and the network came back with the next
+  adapter. In 3 s the host changed no byte of the 464 pages returned, neither then nor
+  after a stop while frames were being sent. Not tried there: `shutdown_requested`, that
+  is a stop or a restart that Hyper-V asks for; whether the host still sends out memory
+  that it gave back; a second start of the guide's diary.
 - Memory whose physical address is not its virtual one: what the host reads is listed by
   address, as in every image here.
 - Auto-EOI, polled sources, periodic and lazy timers, timers 1 to 3, the APIC's registers

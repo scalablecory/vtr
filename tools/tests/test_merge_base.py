@@ -56,6 +56,20 @@ class MergeBase(unittest.TestCase):
         self.git('checkout', '-q', 'work')
         self.assertIn(' is 2 commit(s) ahead', merge_base.behind(self.dir.name))
 
+    def test_the_files_in_conflict_until_they_are_added(self):
+        self.assertEqual(merge_base.unmerged(self.dir.name), [])
+        self.git('checkout', '-q', '-b', 'other', self.one)
+        Path(self.dir.name, 'own').write_text('another\n')
+        Path(self.dir.name, 'below').mkdir()
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'other')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git('merge', 'work')
+        self.assertEqual(merge_base.unmerged(self.dir.name), ['own'])
+        self.assertEqual(merge_base.unmerged(self.dir.name + '/below'), ['own'])
+        self.git('add', 'own')
+        self.assertEqual(merge_base.unmerged(self.dir.name), [])
+
     def test_without_a_main_there_is_none(self):
         self.git('branch', '-m', 'main', 'trunk')
         self.assertEqual(self.with_main(), (None, None))

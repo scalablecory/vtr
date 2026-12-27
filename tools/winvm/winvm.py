@@ -11,6 +11,8 @@ our audio effect, from which form of installation, and does the removal leave no
     ask SCRIPT.ps1... run scripts of ours in the machine, one start each, and print what they
                       say. --from base (as before any effect), fresh, or last (as it was left);
                       --with FILE...: these are in $Stick\\ask too
+    link TARGET...    link programs of the preset windows-clang for the machine alone, where they
+                      may listen beyond loopback, into FOLDER/programs; `ask --with` takes them
     report            what was found so far
     delete            remove the machine
 
@@ -24,8 +26,10 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import answer  # noqa: E402
 import disc  # noqa: E402
 import experiment  # noqa: E402
+import for_machine  # noqa: E402
 import installer  # noqa: E402
 import machine  # noqa: E402
 import proof  # noqa: E402
@@ -77,6 +81,7 @@ def parse(argv):
     run.add_argument('--iso', type=Path, required=True)
     run.add_argument('--again', nargs='+', default=[], metavar='PART')
     run.add_argument('--only', nargs='+', metavar='PART', choices=installer.PARTS)
+    commands.add_parser('link').add_argument('targets', nargs='+', metavar='TARGET')
     asks = commands.add_parser('ask')
     asks.add_argument('scripts', nargs='+', type=Path, metavar='SCRIPT.ps1')
     asks.add_argument('--from', dest='snapshot', default='base',
@@ -99,8 +104,27 @@ def ask(its, args):
         print(re.sub(r'[^\x20-\x7e\n]', '?', said))
 
 
+def link(home, targets):
+    """Builds each program as it is, then links it for the machine. Starts nothing."""
+    import check
+    try:
+        for_machine.folder(home)  # refused before a build
+        if not check.build('windows-clang', targets):
+            return 1
+        for target in targets:
+            made = for_machine.link(home, BUILT, target, answer.COMPUTER)
+            print(f'[ok] {target}, without the guard against listening beyond loopback, for the '
+                  f'machine alone: {made}')
+    except for_machine.Refused as why:
+        print(f'winvm: {why}', file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv=None):
     args = parse(argv)
+    if args.command == 'link':
+        return link(args.home, args.targets)
     vm = machine.Machine(args.home, args.images)
     try:
         if args.command in ('prove', 'check', 'run', 'ask'):

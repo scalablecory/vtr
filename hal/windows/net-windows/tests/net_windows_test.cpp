@@ -89,6 +89,7 @@ TEST_CASE("net windows: the system's network passes the suite, over IPv6 and ove
 
 TEST_CASE("net windows: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());
+  CHECK(net::testing::has_fine_time<system_network>());
 }
 
 TEST_CASE("net windows: a burst of connects reaches a server of this computer that is busy") {

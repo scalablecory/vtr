@@ -1036,17 +1036,12 @@ line), each part's absence still proven by a footprint gate.
             ff02::fb too). `hello_web_mdns_linux` (A and AAAA, avahi-resolve and
             avahi-browse, the leaf served once vtr.local is served naming it, a moved
             address announced).
-        - [ ] partial: the leaf's first issue naming vtr.local is not proven.
-              `hello_web_mdns_linux` looks at the leaf only after the ready lines by the
-              name, and by then the mDNS part's name watch (`secure_server::named`) has
-              renamed and reissued it, so the first issue's name is never seen:
-              `examples/hello-web/tests/mutations.json` #235 (`self_signed_identity(label_)`
-              to `self_signed_identity(nullptr)`) is an expected survivor with that reason.
-              What is proven: a client served after the name is served gets a leaf naming
-              vtr.local. Claude's reading: a step that takes the leaf on 8443 by address
-              before the name is served (after the `https` serving line, before the ready
-              lines by the name) would close it; the window is short, so the step needs
-              the name watch held back, or the first issue's names printed.
+        - [x] The leaf's first issue naming vtr.local is proven: the name watch
+              (`secure_server::named`) reissues, and prints a fingerprint again, only for a
+              name the leaf does not cover, so `hello_web_mdns_linux` checks that the one
+              fingerprint printed all run is the served leaf's (which names vtr.local).
+              The mutant that issues the first leaf with no name (`self_signed_identity(
+              nullptr)`) is killed now (`examples/hello-web/tests/mutations.json`).
       - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
@@ -1112,16 +1107,32 @@ line), each part's absence still proven by a footprint gate.
                 `hello_web_qemu_no_rtc` runs the ping where the link-local bind can come
                 first; the ping would add 3 s to each other boot and test the race nowhere
                 more. The alternative was the ping in every lab.
-          - [ ] `hello_web_qemu_no_rtc` waits 30 s for the lease (`LEASE_AFTER_DHCP_S`,
-                raised from 15 s after 1 of 5 boots failed: dnsmasq ACKed the next
-                DISCOVER 10 s after it started, and the lease line follows the RFC 5227
-                probe of up to 7 s). The bound fails again if dnsmasq starts after the
-                client's fourth DISCOVER (~29 s after power-on). Claude's reading: cycle
-                the link after dnsmasq starts, which is deterministic but tests the
-                link-return path instead; or start dnsmasq at a fixed point before it.
-          - [ ] netstack: fold `src/stack_udp_from.cpp` into `src/stack_udp.cpp` when next
-                touched; the linker drops an uncalled `send_from`, so the file saves
-                nothing.
+          - [x] `hello_web_qemu_no_rtc` starts dnsmasq at a fixed point: a packet socket
+                on tap0 (`tests/dhcp_watch.py`) sees the client's DISCOVERs, and once the
+                image has bound its 169.254/16 address (its console line), dnsmasq starts
+                2 s before the earliest moment the next DISCOVER may leave (RFC 2131 4.1's
+                4 s doubled, +/- 1 s), which is the fourth. The lease's bound,
+                `LEASE_AFTER_DHCP_S`, is 18 s from dnsmasq's start, down from 30. The ping
+                race stays and is now there every run: tap0 shows the OFFER 3.0 s after
+                its DISCOVER (dnsmasq's ping, which never crosses tap0: no host answers
+                its ARP) and the 169.254/16 address announced 14.4 s before the OFFER;
+                each REQUEST from 0.0.0.0, which the test now requires. Claude's decision:
+                waiting for the bind keeps the race in every run; it costs the test 16 s
+                (DISCOVER 3 comes before the bind), 44 s instead of 27; the alternative,
+                the next DISCOVER after the checks, left the race out (a run showed no
+                169.254/16 address before the OFFER). 5 of 5 passed (44.0 / 46.9 / 50.4 s,
+                under its 60 s limit with load up to 10.8). Cases: test_hello_lab's
+                DhcpWatchTest and StartBeforeDiscoverTest; a dhcp mutant sending the
+                REQUEST from the bound address, with `hello_web_qemu_no_rtc` as its
+                oracle.
+            - [ ] The test takes 44 to 50 s against its 60 s limit. Claude's reading (the
+                  worker's self-review): a shorter `link_local::after` in this image's
+                  lab build would bind before the third DISCOVER and bring it to about
+                  30 s with the race kept; it changes web-host's defaults, which the
+                  batch could not touch.
+          - [x] netstack: `udp_socket::send_from` is folded into `src/stack_udp.cpp`
+                (`src/stack_udp_from.cpp` is gone, its 4 mutation entries moved); the
+                linker drops an uncalled `send_from` all the same.
           - [x] Every host's client sends its ciaddr-0 messages from 0.0.0.0 (RFC 2131
                 4.1), not only a `broadcast_host`'s: INIT-REBOOT's REQUEST after a link
                 returns on console_dhcp_host (hello_minimal) left from the address it
@@ -1245,8 +1256,9 @@ line), each part's absence still proven by a footprint gate.
               a unique local address, so with both open Happy Eyeballs' winner followed
               the answers' order (one run in three went IPv4). Its mutation (the UEFI
               host's `fetch6_servers` dropping DHCPv6's servers) killed there.
-          - [ ] partial: x86-64 alone (the test is registered for x86_64; qemu-aarch64's
-                build of `hello_web_events6` is not booted in an IPv6 lab).
+          - [x] On qemu-aarch64 too: `hello_web_events6_qemu` is registered for both
+                architectures; 5 of 5 passed there (14.2 / 16.1 / 20.5 s, after a first
+                pass of 13.4 s). Its mutation entry is proven on kvm-x86_64 only.
       - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
             `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
             (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
@@ -2590,16 +2602,32 @@ line), each part's absence still proven by a footprint gate.
             screendump (screen_text's `read_code`, a decoder of versions 1 and 2) and
             compares it with the status bar's address, and the caption with the name;
             test_screen_text's ScanCodeReadTest, over a symbol libzbar also decodes.
-        - [ ] The sink's code members (a `scan_symbol` of 82 bytes, the caption's 48 and
-              three flags) are in every `zoned_sink`, with `scan_code` or without:
-              strict pay-for-use would make the code a template argument or a part the
-              host gives. Only hello_web builds the sink today, and it selects the code.
-        - [ ] A version 2 symbol's encoder still links `draw_version` (446 bytes on
-              kvm-x86_64), which no version below 7 calls: `if constexpr` on the bound
-              would drop it.
-        - [ ] An image with an IPv6 address and no IPv4 lease leaves the corner blank:
-              the code holds IPv4 alone (`http://[...]` for SLAAC's address would need
-              version 3 or 4).
+        - [x] The sink's code is a part the host gives: `canvas::scan_corner` (the code
+              as a `qr::modules` view and its caption), which `zoned_sink::scan_code`
+              takes by pointer, so a sink without `scan_code` holds 8 bytes of it:
+              `zoned_sink` 36,856 to 36,744 bytes on x86-64 (GCC).
+          - [ ] A sink without `scan_code` still holds the corner's 8-byte pointer;
+                strict pay-for-use would put it behind `[[no_unique_address]]` and the
+                feature (no shipped image builds such a sink today).
+        - [x] A symbol type bounded below version 7 links no `draw_version` (`if
+              constexpr` on the bound): hello_web -446 bytes of it on kvm-x86_64, -396 on
+              qemu-aarch64.
+        - [x] With no IPv4 lease and `web::ipv6`, the corner holds `http://[` and the
+              global or ULA address `]/` (byte mode, version 3 at L; the corner 168 high
+              while it is shown, laid out and drawn again, then back to 152); bound 3 only
+              in an image with `web::ipv6`. Claude's decision: a 169.254/16 address counts
+              as no lease, and with no IPv6 address either the corner still holds its
+              code, as before (a phone on the link can open it); no code only with no
+              address at all. The lead kept it at the merge: a phone on a link with no
+              DHCP self-assigns a 169.254/16 address too, so the code still opens the page
+              (the alternative, a blank corner, was the brief's wording). Cases:
+              canvas_scan_test's version 3 cases at 1280 by 800 and 800 by 600 and its
+              blank corner, `hello_web_qemu`'s IPv4 code, and `hello_web_qemu_ipv6_code`
+              (dnsmasq ignores DHCPv4; the code, read back with screen_text's decoder, now
+              of versions 1 to 3, is `http://[SLAAC]/`, 19.7 s on kvm-x86_64). Against the
+              batch's base (`footprint.py diff --symbols`, all of the batch): hello_web
+              .text +560 on kvm-x86_64 and +0 on qemu-aarch64; hello_minimal and
+              web_app_uefi +0 on both.
       - [x] A visitor's own request highlighted: the dashboard tags itself (seven base-36
             characters from `crypto.getRandomValues`) and adds `?you=` to every request it
             makes, `/log`'s included; the routes ignore the query, so no answer changes.
@@ -2632,20 +2660,55 @@ line), each part's absence still proven by a footprint gate.
             lines in order, the platform's and the NIC's at the instants the console
             printed, the clock's within 10 ms of NTP's adjustment line, none on the
             console), on kvm-x86_64 and qemu-aarch64.
-        - [ ] The address's and the clock's steps are each recorded once by a flag
-              (`boot_seen`); no test renews the lease or loses it before the first
-              address, so a second record would pass unseen.
-        - [ ] A Hyper-V machine (machine_clock other than the platform's clock) records
-              no "platform ready" step: its stage counters are not on the stack's clock.
-              `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-              `check_boot_screen` on main for it (the Web zone's boot rows lack "platform
-              ready" and "NIC up": the Hyper-V composition does not feed `host_log.hpp`'s
-              `record_early_boot`), found by the (j8) worker on 2026-12-26.
-        - [ ] `hello_web_hyperv_dns6_late_qemu` fails on main: "the responder was not told
-              of fd00:… within 5 s" (the (j8) worker, 2026-12-26).
-        - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
-              start column is cut, so the first screen shows the newest steps without
-              their times.
+        - [x] The address's and the clock's steps are recorded once each whatever the lease
+              and the clock do next: the flags are `web_host::boot_steps`
+              (`common/.../boot_steps.hpp`, which host_log.hpp holds with
+              web::zoned_display), tested hosted in hello_web_events_twin: "the address's
+              boot step is recorded once when the lease is renewed, lost and bound again",
+              "a lease lost before the first address records no step until an address is
+              bound", "the clock's boot step is recorded once, at its first
+              synchronization".
+        - [x] A Hyper-V machine records the "platform ready" and "NIC up" steps:
+              `hello_web_hyperv` is built with `VTR_WEB_HOST_EVENT_LOG`, as vtr_app's
+              EVENT_LOG builds hello_web, so uefi.hpp's start notes the NIC; and
+              host_boot.hpp's `platform_ready(clock)` puts the platform's stage counter on
+              the stack's clock where that is not the platform's (decision 0208's found
+              machine): it reads both clocks and places the step as long before the
+              host's reading as the counter is before the CPU's. The machine's console line
+              says how far Hyper-V's clock reads from the CPU's ("reading the CPU's clock
+              -23.104 ms"), and `check_boot_log` adds it to the "boot:" total before its 2
+              ms check, which now runs on Hyper-V too. With the boot screen passing, the
+              busy share failed on both machines: found_nic's own run loops now time their
+              idle waits (run_loop's `Timed`). `hello_web_hyperv_qemu` and
+              `hello_web_hyperv_on_kvm_qemu` pass on kvm-x86_64 (30.0 s, 28.8 s).
+          - [ ] netvsc's loop times its idle waits too, but no QEMU test runs it (QEMU offers
+                no network adapter on its VMBus): its mutation entry is an expected
+                survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
+        - [x] `hello_web_hyperv_dns6_late_qemu`'s "the responder was not told of fd00:…
+              within 5 s" was the test's: in the failing run (the (j8) worker's log) the
+              routes were checked while the responder's claim of the lease's address was
+              still announcing, so its own announcement timer woke it at +9.367 s, it read
+              the SLAAC address before the host's IPv6 hook did (the hook's console line at
+              +9.496 s), and its "#3 cancelled" line fell between the address set and the
+              new claim, which `check_announced_late` does not allow. Not seen again in 10
+              runs on main before the change. `scenario_dns6_late` now starts RAs once every
+              claim on the console has ended (`wait_claims_ended`), the premise its check
+              states. After it, 5 of 5 each: `hello_web_hyperv_dns6_late_qemu` (18.0 to 23.8
+              s), `hello_web_hyperv_on_kvm_dns6_late_qemu` (18.3 to 19.5 s),
+              `hello_web_qemu_dns6_late` (18.0 to 20.1 s). The PC's four failed logs of
+              2026-12-25 show the same order (the address "(2 of 3, added)", "#3 (2.7 s)
+              cancelled", a new claim, within 0.3 s); the lead chose the test's premise
+              over widening `check_announced_late`'s pattern, which would also pass a
+              responder that missed the address.
+        - [x] On qemu-aarch64's 800x600 screen the boot steps show with their times.
+              Measured first: the Web zone held the five steps and its 744-pixel rows
+              had no start column (rows under 900 had none). A row from 700 to 900
+              pixels now shows its start to the second, in 9 glyphs, with the narrow
+              state, so the label keeps 38 glyphs; only rows under 700 (beside a zone or
+              the stacked code column) have none. `hello_web_qemu` on qemu-aarch64 reads
+              the starts `+5`, `+5`, `~08:12:13`, `~08:12:22`, `~08:12:23`, in order
+              (29.3 s). Cases: canvas_scan_test's 800-wide case, test_screen_text's
+              short-start row. The pictures (1280 by 800) do not change: no retake.
       - [ ] What a live operation waits on ("timer, 180 ms left"): not built. The waits
             the event log already sees say it now: "reading body" and "streaming" for a
             request, "sending N" for a held response, a pending NTP query. The waits a

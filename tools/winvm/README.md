@@ -26,6 +26,22 @@ start of the machine, the first on the snapshot `base` and each other on what th
 before left. It prints what the script says, and how much quieter the soft tone was if the
 script played it (`Do-play`). A script may use all that `guest/job.ps1` has.
 
+`link TARGET...` makes a program of the preset `windows-clang` that may listen beyond
+loopback, for the machine alone:
+
+```sh
+tools/winvm/winvm.py --home FOLDER link porch_lamp_home
+tools/winvm/winvm.py --home FOLDER ask QUESTION.ps1 \
+  --with FOLDER/programs/porch_lamp_home.test-machine-only.exe
+```
+
+Each other Windows program of the tree is linked with a guard that ends it when it would
+let another computer in, so that Windows' firewall asks nobody anything; the build's own
+program keeps it. In this one `only_here.cpp` stands in its place: the first line that the
+program prints says what it is, and on any computer but this machine it ends there, before
+a constructor or `main` has run. `FOLDER` has to be outside of every checkout. A test that
+steers the guard (`refuse_binds`) cannot be linked so.
+
 ## The machine
 
 QEMU with KVM, firmware with Microsoft's keys and Secure Boot, a TPM 2.0 (`swtpm`), 6
@@ -91,6 +107,7 @@ picture for each half minute.
 - `infs.py`: the installation files of each form, and the catalogues' lists.
 - `guest/agent.ps1`, `guest/job.ps1`, `guest/installer.ps1`: what runs inside. They refuse
   any other computer.
+- `for_machine.py`: what `link` does. `only_here.cpp`: the guard of the programs it makes.
 - `proof.py`: what `prove` shows. `on_windows.py`, `inf_read.cpp`: what this computer's
   Windows can say of the files, which it only reads.
 
@@ -104,6 +121,11 @@ the Windows SDK, and go into the machine only.
 - `tools/tests/test_winvm.py`, with its mutations in `tools/tests/winvm_mutations.json`:
   the measuring, the limits, the files, and the order of the steps against a model of
   Windows.
+- `tools/tests/test_winvm_link.py`, its mutations in the same file: `link` puts the
+  machine's guard where the other stood, leaves the build as it was, and refuses a folder
+  in a checkout. Tried by hand, in a program without network code: `only_here.cpp` ends it
+  before its constructors unless the computer's name and maker are both the machine's. No
+  linked program has run in the machine yet.
 - `winvm.py prove` (about a minute) starts the machine 12 times. Secure Boot refuses an
   unsigned program and starts one of Microsoft's; the firmware measures into the TPM; a
   tone that is played on the sound card is in the recording at its level; a small Linux

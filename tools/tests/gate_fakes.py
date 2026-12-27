@@ -1,13 +1,14 @@
 """For the tests of `check.py gate` that replace its steps with fakes: a gate that neither looks
-at this checkout's files or this machine's load, nor reads or writes what gates here remember
-(tools/gate_record.py)."""
+at this checkout's files, this machine's load or its clock, nor reads or writes what gates here
+remember (tools/gate_record.py)."""
 import contextlib
 import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gate  # noqa: E402
@@ -32,11 +33,14 @@ class Alone(unittest.TestCase):
         self.watch.tests.return_value = contextlib.nullcontext()
         self.elsewhere = self.put('elsewhere', return_value=[])
         self.unjudged = self.put('unjudged_entries', return_value=[])
+        self.unmerged = self.put('unmerged', gate.merge_base, return_value=[])
         self.behind = self.put('behind', gate.merge_base, return_value=None)
         self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
         self.put('deps_again', gate.gate_record, return_value=None)
         # A price is higher on a busy machine (tools/gate_price.py), which this one may be.
         self.put('getloadavg', os, return_value=(1, 1, 1))
+        # The gate times each build itself, and even a fake one takes 0.1 s on a busy machine.
+        self.put('time', new=Mock(wraps=time, monotonic=lambda: 0.0))
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()
         self.addCleanup(one.stop)

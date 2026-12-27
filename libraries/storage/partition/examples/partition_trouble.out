@@ -1,7 +1,7 @@
 -- a bit changed in the first copy
 type          first      blocks  name
 Linux            64         960  data
-the first copy of the table is not good
+the first copy of the table is damaged
 -- and one in the second
 the partition table is damaged: its checksum does not match
 -- copied to a larger disk
@@ -15,5 +15,9 @@ the partition table does not fit this disk: it may be a copy of a larger one
 this disk was divided into partitions, and a part of the list of them is gone: a tool that repairs partition tables may bring it back
 -- a blank disk
 nothing known is on this disk
--- a disk that fails once
+-- block 0 cannot be read
 the disk could not be read: check it and its connection
+-- the first copy cannot be read
+type          first      blocks  name
+Linux            64         960  data
+the first copy of the table could not be read, and may be sound

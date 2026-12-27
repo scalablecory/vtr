@@ -109,6 +109,32 @@ constexpr utc_time at(std::int64_t year, unsigned month, unsigned day, int secon
 std::string text(const utc_time& t, const text_format& how = {}) { return format(t, how).c_str(); }
 } // namespace
 
+TEST_CASE("timebase text: an offset says how much, and which way") {
+  CHECK_EQ(format(behind(s(1.25))).view(), "1.250 s behind");
+  CHECK_EQ(format(ahead(ms(40))).view(), "40.000 ms ahead");
+  CHECK_EQ(format(ahead(ms(-40))).view(), "40.000 ms behind");
+  CHECK_EQ(format(ahead(s(86400))).view(), "24 h ahead");
+  // 0.0043 s has no exact double; the nearest is below it, and must not show 4.299.
+  CHECK_EQ(format(behind(s(0.0043))).view(), "4.300 ms behind");
+  // Rounded to what is shown, over the border between two units too.
+  CHECK_EQ(format(behind(s(86399.9998))).view(), "24 h behind");
+  CHECK_EQ(format(behind(s(7170))).view(), "2 h behind");
+  CHECK_EQ(format(behind(s(3599.6))).view(), "1 h behind");
+  CHECK_EQ(format(behind(s(90.4))).view(), "1 min 30 s behind");
+  CHECK_EQ(format(behind(s(59.9996))).view(), "1 min behind");
+  CHECK_EQ(format(behind(s(1.2346))).view(), "1.235 s behind");
+  CHECK_EQ(format(behind(us(1234.6))).view(), "1.235 ms behind");
+  CHECK_EQ(format(behind(ns(1234))).view(), "1.234 us behind");
+  CHECK_EQ(format(offset{}).view(), "0 ns");
+  CHECK_EQ(format(behind(ps(400))).view(), "0 ns");
+  CHECK_EQ(format(behind(ps(600))).view(), "1 ns behind");
+  const offset_text far = format(behind(s(1e300)));
+  CHECK_EQ(far.view(), "2555555 h 33 min behind");
+  CHECK_EQ(std::string_view(far.c_str()), far.view());
+  CHECK(vtr::testing::panics([] { static_cast<void>(format(ahead(s(HUGE_VAL)))); }));
+  CHECK(vtr::testing::panics([] { static_cast<void>(format(ahead(s(std::nan(""))))); }));
+}
+
 TEST_CASE("timebase text: a moment is a date and a time of day, east and west of UTC") {
   const utc_time t = at(2026, 12, 24, 18 * 3600 + 3 * 60 + 2);
   CHECK_EQ(text(t), "2026-12-24 18:03:02");

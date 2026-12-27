@@ -50,6 +50,8 @@ to 4). This file is how tests are written here.
 
 ## Cases
 
+- A test of a simulation over time uses items with different start times and checks a
+  quantity from a late step: one filled in key order from one start shows no starvation.
 - When a test takes another's place, the old one's mutation entries run on the new one
   before the old one goes.
 - A test that fails once with no mutant in it is explained before the next commit, "under
@@ -88,15 +90,17 @@ to 4). This file is how tests are written here.
 - A rule with "no", "every" or "all" gets the list of its things before its tests, and a
   case for each: mutants change what is there and do not find what is missing. For counted
   objects that leave a component, each is tested as the last one held.
-- A stand-in for a system refuses what that system is documented to refuse. A rule about a
-  finished file is tested on the file, not on the options that made it.
+- A stand-in for a system refuses what that system is documented to refuse, in both ways
+  that the real one fails (a value and a throw), for one address and for all. A rule about
+  a finished file is tested on the file, not on the options that made it.
 - A review's repro becomes a case that is seen to fail on the old code before the fix.
 - A template that keeps a caller's T is tested with one whose constructor and move throw.
 - A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void. An entry
   whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
   changes, though its own lines did not.
 - A mutant that survives may mean that the code is not needed: look for an input that needs
-  it before writing a test for it.
+  it before writing a test for it. `"expect": "survives"` goes into an entry after a run
+  that showed it, never by guess.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.
@@ -432,6 +436,9 @@ before its item is ticked: a hosted test has a stack that hides an overflow.
 A page test reads what a timer draws only after waiting for that drawing (the row it
 checks), not for an earlier event of the same update: on a loaded machine the earlier
 event comes first.
+
+The repair of a test that fails on a busy machine is shown by making the machine slow on
+purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
 
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
 its margin there, so what loads "when near" gets `root: document` and a test at the margin's

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `udp_socket::send_from` lives in `src/stack_udp.cpp` beside `send_to` and
+  `send_as`; `src/stack_udp_from.cpp` is gone. A program that does not call it still
+  links none of it.
+
 - Added: `stack::end_connections`, which ends every connection, IPv6 ones too, with
   `connection_aborted`: for a machine whose cable was pulled out. A program that does not
   call it does not link it.

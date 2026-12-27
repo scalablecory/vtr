@@ -28,12 +28,15 @@ class window {
   struct noted {
     window* of;
     Request request;
+    bool skipped = false; // skip_reads(): it says nothing about the medium
     bool await_ready() noexcept { return request.await_ready(); }
     decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
       return request.await_suspend(waiter);
     }
     auto await_resume() {
       auto done = request.await_resume();
+      if (skipped)
+        return done;
       if constexpr (requires { done.status; }) {
         if (!done.status)
           of->failed(done.status.error());
@@ -46,12 +49,12 @@ class window {
     }
   };
   template <class Make>
-  auto note(Make make) {
+  auto note(Make make, bool skipped = false) {
     if constexpr (requires(const D& device) {
                     { device.ready() } -> std::same_as<bool>;
                   })
       refuses_ = !device_->ready();
-    return noted<decltype(make())>{this, make()};
+    return noted<decltype(make())>{this, make(), skipped};
   }
 
 public:
@@ -82,6 +85,9 @@ public:
   // those after it. A medium that was away can be there again at once, and what a volume has in
   // its memory must not get to it.
   void stop_at_failure(bool on) noexcept { stops_ = on; }
+  // While `on`, no read gets to the medium, and each fails: for a format of one with blocks that
+  // cannot be read, which would else be the last request.
+  void skip_reads(bool on) noexcept { skips_ = on; }
   // A request ended with `closed`: the device shut down, perhaps without a sign that it lets go
   // of its last buffers (usb/host.hpp). So until new_memory().
   [[nodiscard]] bool may_hold_memory() const noexcept { return shut_down_; }
@@ -96,11 +102,14 @@ public:
   [[nodiscard]] io::block_geometry geometry() const noexcept { return shape_; }
   auto read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
                    io::cancel_token stop = {}) {
-    return note([&] {
-      return io::make_legacy_block_op(buffer, [&] {
-        return device_->read_blocks(on_device(lba, count), count, std::move(buffer), stop);
-      });
-    });
+    return note(
+        [&] {
+          return io::make_legacy_block_op(buffer, [&] {
+            const std::uint64_t at = skips_ ? ~std::uint64_t{0} : on_device(lba, count);
+            return device_->read_blocks(at, count, std::move(buffer), stop);
+          });
+        },
+        skips_);
   }
   auto write_blocks(std::uint64_t lba, vtr::lease data, io::cancel_token stop = {},
                     io::block_write how = io::block_write::none) {
@@ -134,6 +143,7 @@ private:
   std::optional<errc> failure_;
   bool all_ = false;
   bool stops_ = false; // stop_at_failure()
+  bool skips_ = false; // skip_reads()
   // The device was not ready() when it got the last request: it refused it, and its controller
   // never saw the memory. sd::card and msc::disk say `closed` then too.
   bool refuses_ = false;

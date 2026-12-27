@@ -39,7 +39,8 @@ int main() {
   std::puts("                     frames");
 
   const partition::mbr_entry mbr{.type = 0x0c, .first = 2048, .count = 8192};
-  partition::build_mbr(std::span(image).first(512), {&mbr, 1}, /*disk_signature=*/1);
+  if (!partition::build_mbr(std::span(image).first(512), {&mbr, 1}, /*disk_signature=*/1))
+    return 1;
   measure("an MBR", image);
 
   using partition::guid;

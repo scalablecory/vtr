@@ -52,9 +52,10 @@ void load_n(bool open, std::uint64_t n) {
 }
 
 // 32 GB, of which the memory has the beginning, with the tables and the first files, and the end.
-// A request between them is out of the memory's range, and fails.
+// Between them a read finds zeros, for a format looks there first, and a write is out of the
+// memory's range, and fails.
 struct big_disk : device {
-  static constexpr std::uint64_t blocks = 62'500'000, at_the_end = 1024;
+  static constexpr std::uint64_t blocks = 62'500'000, at_the_end = 8192, longest_read = 2048;
   using device::device;
   [[nodiscard]] io::block_geometry geometry() const noexcept {
     io::block_geometry shape = device::geometry();
@@ -63,7 +64,10 @@ struct big_disk : device {
   }
   auto read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease into,
                    io::cancel_token stop = {}) noexcept {
-    return device::read_blocks(in_memory(lba), count, std::move(into), stop);
+    const std::uint64_t held = device::geometry().block_count - at_the_end;
+    const bool is_between = lba >= held && lba < blocks - at_the_end;
+    return device::read_blocks(is_between ? held - longest_read : in_memory(lba), count,
+                               std::move(into), stop);
   }
   auto write_blocks(std::uint64_t lba, vtr::lease from, io::cancel_token stop = {},
                     io::block_write how = {}) noexcept {

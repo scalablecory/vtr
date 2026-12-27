@@ -1139,6 +1139,7 @@ def run_found(args, preset, infos, fresh, several):
         return 0 if priced else print_plan(build_dir, per_test)
     if too_long:
         return DID_NOT_RUN
+    record_result(preset, None, None, None, None, None)  # the tree's state, while it builds
     if whole_tree or targets:
         if not may_build(preset, per_test, fresh, getattr(args, 'full', False)):
             return DID_NOT_RUN
@@ -1310,6 +1311,8 @@ def tell_test(args, preset, name, ran):
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
+    if args.filter is None:  # a FILTER's run is part of the test's
+        record_result(preset, name, got, st, out, secs)
     known = got == 'skip' and told_known_skip(preset, name, what, out, secs)
     if not known:
         report_test(args, preset, name, what, got, st, out, secs, log)
@@ -1318,6 +1321,16 @@ def tell_test(args, preset, name, ran):
     if getattr(args, 'show', None):
         show_lines(args.show, out, log)
     return KNOWN_SKIPS if known else int(got != 'ok')
+
+
+def record_result(preset, name, got, st, out, secs):
+    """Into the history of runs (tools/ci/history/); never fails the run. Without a `name`
+    it takes the tree's state, in the background."""
+    try:
+        from ci.history import record
+    except Exception:  # noqa: BLE001
+        return
+    record.from_check(ROOT, preset, name, got, st, out, secs)
 
 
 def report_test(args, preset, name, what, got, st, out, secs, log):
@@ -1446,11 +1459,11 @@ def tidy_units(files):
 
 
 def run_parallel(cmd, units, log, per_call=4):
-    """Runs cmd + a few of `units` at a time, VTR_TIDY_JOBS (default: the core count)
-    calls at once; the outputs go to `log` in the order of `units`. Returns what run()
-    does."""
+    """Runs cmd + a few of `units` at a time, VTR_TIDY_JOBS calls at once (default: one for each
+    processor that this may use); the outputs go to `log` in the order of `units`. Returns what
+    run() does."""
     from concurrent.futures import ThreadPoolExecutor
-    jobs = int(os.environ.get('VTR_TIDY_JOBS') or os.cpu_count() or 1)
+    jobs = processors.tidy_jobs()
     chunks = [units[i:i + per_call] for i in range(0, len(units), per_call)]
     start = time.monotonic()
 
@@ -1697,6 +1710,7 @@ if __name__ == '__main__':  # gate.py imports `check`: that is this module, not 
 import gate  # noqa: E402  `gate` and `precheck`
 import gate_price  # noqa: E402  the time for the end of a batch
 import listing  # noqa: E402  `list`
+import processors  # noqa: E402  how many this may use
 import reach  # noqa: E402  what a header change reaches
 import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
 import known_skips  # noqa: E402  the tests that this machine cannot run
@@ -2008,6 +2022,9 @@ def main():
     ls.add_argument('--tests', metavar='NAME|DIR|REGEX',
                     help='only the names of tests, separated by commas for `check.py test`: '
                          'of the component NAME, added below DIR, or that REGEX finds')
+    ls.add_argument('--users', metavar='NAME',
+                    help='the tests of the twins, hosts and images that the component NAME is in, '
+                         'as commands to run before its gate (about 20 s)')
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

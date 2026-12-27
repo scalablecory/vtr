@@ -14,6 +14,7 @@ import gate  # noqa: E402
 import gate_checks  # noqa: E402  the probes
 import gate_progress  # noqa: E402
 import gate_record  # noqa: E402  the files of build/gate
+import processors  # noqa: E402  how many the builds may use
 import registry  # noqa: E402  header sets
 
 BUILT = 'warm.json'  # in build/gate: {preset: the components that were built there once}
@@ -53,7 +54,7 @@ def shares(count, env=os.environ):
     """(how many presets at a time, the jobs of each) for `count` presets: together no more jobs
     than one build would have."""
     given = env.get('CMAKE_BUILD_PARALLEL_LEVEL', '')
-    jobs = int(given) if given.isdigit() and int(given) else os.cpu_count() or 1
+    jobs = int(given) if given.isdigit() and int(given) else processors.usable()
     side = min(count, SIDE_BY_SIDE, jobs)
     return side, jobs // side
 

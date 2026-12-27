@@ -95,8 +95,8 @@ private:
   detail::door* door_ = nullptr; // the backend's; null once closed
 };
 
-// A UDP socket. Datagrams reach the sockets of this machine alone; what goes to another one is
-// lost, as nobody there answers.
+// A UDP socket. Datagrams reach the sockets of this machine, and on another one a
+// datagram_server (vtr/net/testing/datagram_server.hpp); where there is none they are lost.
 class made_up_socket {
   using below = sim::datagram_socket;
 

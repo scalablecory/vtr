@@ -120,13 +120,15 @@ class Lab:
                         '--address=/pool.ntp.org/' + HOST_ADDR6]
         return options
 
-    def start_dnsmasq(self, ipv6=None, ping=False):
+    def start_dnsmasq(self, ipv6=None, ping=False, lease=True):
         """Starts dnsmasq, in the place of the one running; IPV6=False leaves out RAs and
         DHCPv6 in a lab that has IPv6; PING keeps its ping of an address before it offers it
-        in an IPv4 lab (the OFFER 3 s after the DISCOVER)."""
+        in an IPv4 lab (the OFFER 3 s after the DISCOVER); LEASE=False: it ignores every
+        client's DHCP (no host is known to it), so the image gets no IPv4 lease."""
         self.stop_dnsmasq()
         six = self.ipv6 if ipv6 is None else ipv6
-        self.dns = netns.Dnsmasq('tap0', dns_port=53, extra=self.dnsmasq_options(six, ping))
+        extra = self.dnsmasq_options(six, ping) + ([] if lease else ['--dhcp-ignore=tag:!known'])
+        self.dns = netns.Dnsmasq('tap0', dns_port=53, extra=extra)
 
     def stop_dnsmasq(self):
         if self.dns:
