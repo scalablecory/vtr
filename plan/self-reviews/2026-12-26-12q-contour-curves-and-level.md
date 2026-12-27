@@ -12,8 +12,9 @@
 - For the curves, measuring first settled the question: the owner asked about linear
   light, and the pictures showed two faults, 5 grays at an edge and a middle that wanders
   by 0.28 of a pixel. Light alone would have mended the smaller one.
-- The curves were committed for the first time when they were finished. A page of drafts and a
-  served copy stood in the scratch folder meanwhile, and each change was made in both.
+- The curves were committed for the first time when they were finished. A page of drafts
+  and a served copy stood in the scratch folder meanwhile, and each change was made in
+  both.
 - For the loud level, 60 s of both demo songs went through a native draft before the page
   was touched. That chose one `headroom` for all three voices, the limiter on what is
   heard alone, and 40 dB a second for the way up. None of it was built twice.
@@ -61,8 +62,8 @@
 ## Scripts and tools
 
 - A program that plays a file through `live.hpp` and prints the level at chosen seconds
-  was written in the scratch folder and rebuilt by hand for each draft. As an example program
-  of `contour-wav` it would let anybody check another demo song.
+  was written in the scratch folder and rebuilt by hand for each draft. As an example
+  program of `contour-wav` it would let anybody check another demo song.
 - `check.py test` prints the last lines of a page test's difference; for the whole I read
   the log each time. A `--write` that takes the page's text as the expected file, once it
   has been read, would save copying lines by hand.
