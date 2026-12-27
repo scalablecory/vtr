@@ -20,6 +20,7 @@ import gate_fakes  # noqa: E402
 import gate_progress  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
+CARELESS_NAMES = gate.gate_checks.careless_names
 DIRS = {'core': 'libraries/core/core', 'tcp': 'libraries/net/tcp'}
 PASSED = '1/1 Test #1: a_test ....   Passed    0.50 sec\n100% tests passed, 0 tests failed ' \
          'out of 1\n'
@@ -79,6 +80,66 @@ class Gate(gate_fakes.Alone):
         self.assertEqual((status, self.ran), (0, ['lint', 'deps'] + self.TCP + self.PROBES))
         self.assertIn('all steps passed', out[-1])
         self.assertNotIn('NOT RUN', '\n'.join(out))
+
+    def careless(self, failing='none', changed='examples/a.cpp', **args):
+        """run_gate() of tcp with that file changed, and the command of its careless step."""
+        with patch.object(gate.gate_checks, 'careless_names', wraps=lambda names, dirs, _: (
+                CARELESS_NAMES(names, dirs, {dirs['tcp'] + '/' + changed}))):
+            return self.run_gate(failing, **args)
+
+    def test_a_changed_example_is_run_carelessly_after_the_tests(self):
+        status, out = self.careless()
+        self.assertEqual((status, self.ran),
+                         (0, ['lint', 'deps'] + self.TCP + ['careless'] + self.PROBES))
+        self.assertNotIn('[skip] careless', '\n'.join(out))
+        for changed in ('tests/a.cpp', 'examples.md'):
+            status, out = self.careless(changed=changed)
+            self.assertEqual((status, 'careless' in self.ran), (0, False))
+            self.assertIn('[skip] careless: no example of a library or driver here changed since '
+                          'main', out)
+
+    def test_a_careless_fault_fails_the_gate_and_stops_nothing(self):
+        status, out = self.careless('careless')
+        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
+        self.assertIn('gate tcp: careless failed (shared by all)', out)
+        self.assertEqual(self.ran[-len(self.PROBES):], self.PROBES)
+        status, out = self.careless('careless', only='careless')
+        self.assertEqual((status, self.ran), (1, ['careless']))
+        self.assertEqual(self.careless(only='careless')[0], 0)
+        self.careless(only='lint')
+        self.assertEqual(self.ran, ['lint'])
+        status, out = self.careless('lint')  # not after a gate has stopped
+        self.assertEqual((status, self.ran), (1, ['lint']))
+        self.assertIn('careless, link probe', out[-2])
+
+    def test_whose_examples_are_run_carelessly(self):
+        dirs = {'a': 'libraries/net/a', 'ab': 'libraries/net/ab', 'd': 'hal/d',
+                'p': 'platforms/p', 'app': 'examples/app'}
+        changed = {d + '/examples/x.cpp' for n, d in dirs.items() if n != 'a'}
+        self.assertEqual(CARELESS_NAMES(list(dirs), dirs, changed), ['ab', 'd'])
+        self.assertEqual(CARELESS_NAMES(list(dirs), dirs, None), [])
+
+    def test_the_command_of_the_careless_step(self):
+        with patch.object(gate.gate_checks.merge_base, 'with_main', return_value=('b5e', 'm')), \
+                patch.object(check, 'ensure_configured', return_value=True) as configured, \
+                patch.object(gate, 'gate_script', return_value=False) as script:
+            self.assertFalse(gate.gate_checks.careless(['a', 'b']))
+            configured.assert_called_once_with('linux-gcc')
+            self.assertEqual(script.call_args.args[1][1:], [
+                'tools/usage/careless.py', '--component', 'a,b', '--since', 'b5e', '--bad',
+                '--seconds', '100'])
+            configured.return_value = False
+            script.reset_mock()
+            self.assertFalse(gate.gate_checks.careless(['a']))
+            script.assert_not_called()
+
+    def test_what_no_time_was_left_for_is_said_by_a_gate_that_passed(self):
+        said = '$ x\ncareless: not tried, no time was left after 50 s: a\ncareless: 0 bad\n'
+        with patch.object(check, 'run', return_value=(0, said, 1.0)), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(gate.gate_script('careless', ['x']))
+        self.assertIn('\ncareless: not tried, no time was left after 50 s: a\n', out.getvalue())
+        self.assertNotIn('0 bad', out.getvalue())
 
     def test_the_mutation_entries_without_a_verdict_come_before_the_last_line(self):
         self.unjudged.return_value = ['[note] 2 entries']

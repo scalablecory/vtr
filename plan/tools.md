@@ -2829,11 +2829,6 @@ Done:
 - [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
   price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
   of tools batch 16; the open sub-items of N109.)
-- [ ] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its log
-  made `grep` hide every bad line); `--bad` prints the bad lines only, and those that are
-  known stand in a list with their reasons, so that its exit status speaks of new ones, as
-  a gate needs; "a full disk" says which file was lost, stdout or one that the program
-  writes. (12m end-of-output, 2026-12-26.)
 - [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
   the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
   a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was
@@ -2842,6 +2837,11 @@ Done:
 - [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
   base revision too, and says whether the machine code is the same. (12o third color,
   2026-12-26.)
+- [x] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its
+  log made `grep` hide every bad line); `--bad` prints the bad lines only, and those that
+  are known stand in `tools/usage/careless_known.json` with their reasons and count for
+  nothing, until one is repaired and still listed; "a full disk" says which file was lost,
+  or `stdout`. (12m end-of-output, 2026-12-26.)
 - [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
   names and prints the README's size table, or says that the table is old; and a gate
   says when a test is far past its usual time ("still running, usually 1 s"). (12m
@@ -2887,12 +2887,9 @@ Done:
         that a mutation run left in `build/`. `--all` runs every example once, where a
         search of the sources chose before: that had left out those that read their input
         by `scanf` or name their words other than `argv`, with 19 bad runs among them.
-  - [ ] `check.py gate` runs it over a component's changed examples, since nothing runs it
-        today. The command is there:
-        `tools/usage/careless.py --component NAME --since REV`, exit 0 (none changed, or
-        none bad), 1 (bad) and 2 (nothing could be run: no such revision, a build that
-        fails, a mutation run in the tree). What it could not try it lists, and does not
-        fail for it. The line in `tools/gate.py` waits for a merge.
+  - [x] `check.py gate` runs it over the changed examples of a library or driver, for 50 s
+        a component after they are built (the step `careless`). A new bad line fails the
+        gate; a known one does not, and what no time was left for is named.
   - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
         examples, most of them the network's, which want a peer. A cage with a peer in it
         is a larger work.

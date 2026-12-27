@@ -12,6 +12,7 @@ import check  # noqa: E402  its functions, read when a check runs (it imports ga
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import gate  # noqa: E402  (it imports this module)
 import gate_record  # noqa: E402  the steps that passed on these files
+import merge_base  # noqa: E402
 import registry  # noqa: E402  cmake/registry.json
 import sweep  # noqa: E402  each changed public header alone
 from mutate import proven  # noqa: E402  the content of the tree's files
@@ -26,6 +27,7 @@ PROBES = ('vtr_freestanding_probe', 'freestanding_link_probe')
 # The presets of them that `precheck` builds: the ones that fail most, for their sizes differ.
 PROBE_32_BIT = ('qemu-cortex-m', 'qemu-riscv32')
 WINDOWS = 'windows-clang'
+CARELESS_SECONDS = 50  # for the examples of one component, after they are built
 
 
 def windows_note(dirs):
@@ -48,6 +50,23 @@ def windows_note(dirs):
     return missing and '[note] not passed on windows-clang at this code: %s; tools/check.py ' \
         'gate %s --presets windows-clang --only tests' % (
             ', '.join(missing), ','.join(missing)) or None
+
+
+def careless_names(names, dirs, changed):
+    """The libraries and drivers among `names` whose examples the branch changed: the ones that the
+    gate runs as a careless reader does (tools/usage/careless.py). `changed`: the files, or None
+    when there is no main to compare with."""
+    return [n for n in names if dirs[n].startswith(('libraries/', 'hal/')) and
+            any(f.startswith(dirs[n] + '/examples/') for f in changed or ())]
+
+
+def careless(names):
+    """Runs the changed examples of `names` with bad names, files and a full disk, on linux-gcc.
+    What the time of CARELESS_SECONDS a component does not reach is named and fails nothing; nor
+    does a fault that careless_known.json lists."""
+    return check.ensure_configured('linux-gcc') and gate.gate_script('careless', [
+        sys.executable, 'tools/usage/careless.py', '--component', ','.join(names), '--since',
+        merge_base.with_main(ROOT)[0], '--bad', '--seconds', str(CARELESS_SECONDS * len(names))])
 
 
 def contract_sources(preset):
