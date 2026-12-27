@@ -44,7 +44,8 @@ Usage guide unchanged: its device has one name.
 - A usage guide (`USAGE.md`) and three examples whose output is tested, in place of
   `validate.cpp`, whose verifier accepted every signature.
 - Known hazards, now in the README; the code is as it was: "A valid chain is no proof of
-  possession."
+  possession." It joins "No revocation", "Chain building compares names byte for byte",
+  "Wildcards and public suffixes" and "Time is the caller's".
 - `verify_chain`, `match_host` and `check_name_constraints` are `[[nodiscard]]`: a dropped
   answer is a certificate nobody checked.
 - New: a DER writer (`der_writer.hpp`, `der::writer`) and `issue` (`issue.hpp`), which

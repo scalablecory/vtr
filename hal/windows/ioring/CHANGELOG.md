@@ -20,4 +20,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   Unbuffered reads and writes of a file wait while that file is flushed;
   Cached transfers copy on the port's thread;
   Writing a part of a file that was never written holds the thread;
-  A refused registration holds the thread.
+  A refused registration holds the thread;
+  Two programs that make one file longer at the same moment.

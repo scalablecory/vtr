@@ -2,7 +2,7 @@
 """Instructions per operation of a benchmark, under callgrind: a count the load does not change.
 
   insn.py BENCH_BINARY [--filter TEXT | --exact NAME] [--iterations N] [--by-function K]
-          [--base OTHER | --base-rev [REV] | --base-headers DIR]
+          [--base OTHER | --base-rev [REV] | --base-headers DIR] [--limit MINUTES]
   insn.py --image ELF [--by-function K]
 
 Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
@@ -13,7 +13,10 @@ build/PRESET is built first, so that it is the tree as it is and not what was bu
 counted when that fails. A copy of it elsewhere is counted as it is. Prints one line per benchmark
 whose name holds TEXT (`--filter`; default every benchmark), or for the one named NAME (`--exact`).
 A name that other benchmarks' names hold runs them too, as the binary selects by substring: their
-instructions, measured apart, are taken off.
+instructions, measured apart, are taken off. Each line comes as soon as its benchmark is counted.
+After `--limit MINUTES` (5; 0 for none), from when the programs are built, valgrind is stopped and
+the last line names the benchmark that it was in: one that does much work per operation needs
+fewer `--iterations`.
 
 `--by-function K` adds the K functions with the largest self cost per operation (the same
 difference, function by function; names without their file, so a function inlined in several places
@@ -47,6 +50,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -67,10 +71,20 @@ PLAIN = ('glibc.cpu.hwcaps=-AVX2,-AVX,-BMI2,-ERMS,-FSRM,-SSE4_1,-SSE4_2,-SSSE3'
          ':glibc.cpu.x86_non_temporal_threshold=0xc0000')
 
 
+# When the counting ends, on time.monotonic's clock (--limit); None: never (counts.py's tests
+# have a limit of ctest's).
+UNTIL = None
+
+
+def left():
+    """The seconds until the limit, for a program's run: subprocess.TimeoutExpired then."""
+    return None if UNTIL is None else max(0.001, UNTIL - time.monotonic())
+
+
 def names(binary, filt):
     """The benchmark names the binary runs under `filt` (one zero-iteration run)."""
     cmd = [binary, '--iterations', '0'] + (['--filter', filt] if filt else [])
-    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=left()).stdout
     return [m.group(1) for m in map(NAME.match, out.splitlines()) if m]
 
 
@@ -79,7 +93,7 @@ def callgrind(binary, name, iterations, out_dir):
     out = os.path.join(out_dir, f'cg.{os.getpid()}.{len(os.listdir(out_dir))}')
     cmd = ['valgrind', '--tool=callgrind', f'--callgrind-out-file={out}', binary,
            '--iterations', str(iterations), '--filter', name]
-    run = subprocess.run(cmd, capture_output=True, text=True,
+    run = subprocess.run(cmd, capture_output=True, text=True, timeout=left(),
                          env={**os.environ, 'GLIBC_TUNABLES': PLAIN})
     if run.returncode != 0:
         sys.exit(f'insn: {" ".join(cmd)} failed:\n{run.stderr[-2000:]}')
@@ -93,7 +107,7 @@ def by_function(path):
     """Self instructions by function name (file prefix and object suffix dropped)."""
     out = subprocess.run(['callgrind_annotate', '--auto=no', '--show-percs=no',
                           '--threshold=100', path], capture_output=True, text=True,
-                         check=True).stdout
+                         check=True, timeout=left()).stdout
     costs = {}
     for line in out.splitlines():
         m = LINE.match(line)
@@ -194,7 +208,11 @@ def main(argv=None):
     base.add_argument('--base-headers', metavar='DIR',
                       help="compare with the same binary built with DIR's files in place of the "
                            'headers of their names')
+    p.add_argument('--limit', type=float, default=5, metavar='MINUTES',
+                   help='the counting ends after these (default 5; 0: no limit)')
     a = p.parse_args(argv)
+    if a.limit < 0:
+        p.error('--limit takes minutes, or 0 for no limit')
     if bool(a.binary) == bool(a.image):
         p.error('give a BENCH_BINARY or --image ELF')
     if a.image:
@@ -242,9 +260,17 @@ def count(a, at, tmp, old):
             sys.exit(f'insn: {e}')
         print(f'insn: base {sha[:12]}' + (f'; note: {note}' if note else ''), file=sys.stderr)
         a.base = build_at.program(sha, at[1], at[-1], old, ROOT)
-    for name in selected:
-        per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
-        old_cost = a.base and measure(a.base, name, a.iterations, tmp, 0)
+    global UNTIL
+    UNTIL = time.monotonic() + a.limit * 60 if a.limit else None  # after what was built
+    for done, name in enumerate(selected):
+        try:
+            per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
+            old_cost = a.base and measure(a.base, name, a.iterations, tmp, 0)
+        except subprocess.TimeoutExpired:
+            sys.exit(f'insn: stopped at the limit of {a.limit:g} min in {name!r}: {done} of '
+                     f'{len(selected)} benchmarks counted. Go on with fewer operations '
+                     f'(--iterations {max(1, a.iterations // 10)}), one benchmark (--exact NAME) '
+                     'or more time (--limit MINUTES)')
         if a.base and not old_cost:
             print(f'{name}: {per_op:.1f} instructions per operation (the base has none)')
         elif a.base:
@@ -259,6 +285,7 @@ def count(a, at, tmp, old):
                 print(f'  {each:9.1f}  {fn[:120]}')
             rest = sum(r[0] for r in rows[a.by_function:])
             print(f'  {rest:9.1f}  (the rest)')
+        sys.stdout.flush()  # into a file too: a long run shows how far it is
     return 0
 
 

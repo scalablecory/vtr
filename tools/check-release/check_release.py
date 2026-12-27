@@ -19,7 +19,8 @@ items and the scans, since its target, tests and version are its covering compon
                lines below
   changelog    CHANGELOG.md with a "## <version>" entry; for a preview or stable version
                from 0.4.0 on, the entry names every "Known hazards" title of the README
-               (plan phase 7: no README lists a hazard the release notes do not)
+               (plan phase 7: no README lists a hazard the release notes do not); of any
+               other, the whole file does, once it has a "- Known hazards:" item
   footprint    the footprint gate the README names is a registered test
 and the README and convention scans of readme_checks.py (files, names-line, identifiers,
 matrices, headings, test-files, config-valid, freestanding, case-counts). Without --only, it also
@@ -206,6 +207,21 @@ def check_header_set(comp, tests):
     return missing
 
 
+LISTS_HAZARDS = re.compile(r'^\s*- Known hazards?\b[^\n:]*:', re.M | re.I)
+
+
+def unnamed_hazards(readme, notes):
+    """The titles of the README's "Known hazards" that NOTES, a text of its CHANGELOG, has not.
+    Neither the case nor where a line breaks counts, nor code quotes or the mark at the end."""
+    def words(text):
+        return ' '.join(text.replace('`', '').split())
+    hazards = re.search(r'^## Known hazards\n(.*?)(?=^## |\Z)', readme, re.M | re.S)
+    titles = re.findall(r'^- \*\*(.+?)\*\*', hazards.group(1) if hazards else '', re.M | re.S)
+    named = words(notes).lower()
+    return [title for title in (words(t).rstrip('.:,;') for t in titles)
+            if title.lower() not in named]
+
+
 def check(comp, tests):
     if comp['kind'] == 'header-set':
         return check_header_set(comp, tests)
@@ -248,11 +264,11 @@ def check(comp, tests):
         # A hazard found after the release is named in the next release's notes.
         if '## Unreleased' in log:
             entry += log.split('## Unreleased', 1)[1].split('\n## ', 1)[0]
-        hz = re.search(r'^## Known hazards\n(.*?)(?=^## |\Z)', text, re.M | re.S)
-        for title in re.findall(r'^- \*\*(.+?)\*\*', hz.group(1) if hz else '', re.M):
-            if title.rstrip('.:').lower() not in entry.lower():
-                missing.append('release notes for %s do not name the hazard "%s"' %
-                               (version.group(1), title.rstrip('.:')))
+        missing += ['release notes for %s do not name the hazard "%s"' % (version.group(1), title)
+                    for title in unnamed_hazards(text, entry)]
+    elif version and LISTS_HAZARDS.search(changelog.read_text()):
+        missing += ['CHANGELOG.md lists hazards, and not the README\'s "%s"' % title
+                    for title in unnamed_hazards(text, changelog.read_text())]
     for title, pat in SECTIONS:
         if not re.search(pat, text, re.M):
             missing.append('README section ' + title)

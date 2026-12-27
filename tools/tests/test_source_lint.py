@@ -677,6 +677,38 @@ class FixedPool(unittest.TestCase):
                                    ratchet)), 1)
 
 
+class AnyPanic(unittest.TestCase):
+    """A test names the panic that it is about: `panics(` passes for any."""
+
+    IN = 'libraries/x/y/tests/y_test.cpp'
+
+    def found(self, text, path=IN, ratchet=None):
+        return [line for line, _, _ in fails(path, text, ('any-panic',), ratchet)]
+
+    def test_a_test_that_any_panic_passes_fails_with_its_line(self):
+        text = ('int a;\n  CHECK(testing::panics([] { f(); }));\n'
+                '  const bool died = vtr::testing::panics(\n      f);\n  return panics (f);\n')
+        self.assertEqual(self.found(text), [2, 3, 5])
+        for path in ('tests/web/a_test.cpp', 'hal/x/include/vtr/x/testing/contract.hpp'):
+            self.assertEqual(self.found(text, path), [2, 3, 5], path)
+
+    def test_one_that_names_its_panic_or_wants_none_passes(self):
+        self.assertEqual(self.found(
+            'const auto [died, said] = testing::panics_with([] { f(); });\n'
+            'CHECK(!testing::panics([] { f(); }));\nCHECK(! panics(f));\n// not panics(f)\n'
+            'CHECK(vm.panics(1));\nbool panics_late(int);\nCHECK(others::panics(f));\n'), [])
+
+    def test_what_is_no_test_passes(self):
+        for path in ('tools/testing/include/vtr/testing/panics.hpp', 'hal/x/src/x.cpp'):
+            self.assertEqual(self.found('bool panics(F call) {\n', path), [], path)
+
+    def test_the_ones_there_are_pass_and_one_more_does_not(self):
+        held = {'any-panic': {self.IN: ['panics(']}}
+        self.assertEqual(self.found('CHECK(panics(f));\n', ratchet=held), [])
+        self.assertEqual(self.found('CHECK(panics(f));\nCHECK(panics(g));\n', ratchet=held), [2])
+        self.assertEqual(len(self.found('CHECK(true);\n', ratchet=held)), 1)
+
+
 class AwaitOperand(unittest.TestCase):
     """No operand joined after a co_await by &&, ||, ?: or a comma, and no co_await beside
     && or || in a loop condition: GCC 13 and 14 miscompile both

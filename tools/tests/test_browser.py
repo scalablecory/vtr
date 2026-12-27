@@ -294,6 +294,73 @@ class SaidTest(Tree):
         self.assertIn('the script of the page, or one that it imports, did not load', said)
         self.assertIn('not found: /no.js', said)
 
+    def test_a_report_whose_connection_is_lost_is_sent_again_and_counts_once(self):
+        takes = run_page.Request.do_POST
+        for read in (False, True):  # whether the server had it before the connection ended
+            for body, passed, text in (('report(true, "all");', 0, 'all'),
+                                       ('report(false, "two");', 1, 'two'),
+                                       ('throw Error("three");', 1, 'Error: three'),
+                                       ('setTimeout(() => { throw Error("four"); });'
+                                        'setTimeout(report, 20, true, "all");', 1,
+                                        'Error: four')):
+                left = [2]
+
+                def loses(request, left=left, read=read):
+                    if left[0] == 0:
+                        takes(request)
+                        return
+                    left[0] -= 1
+                    if read:
+                        with mock.patch.object(request, 'answer'):
+                            takes(request)
+                    request.close_connection = True
+                    request.connection.shutdown(socket.SHUT_RDWR)
+
+                self.file('a.html', '<!DOCTYPE html><script type="module">'
+                                    'import { report } from "/_test/page.js";%s</script>' % body)
+                out = io.StringIO()
+                with self.subTest(body=body, read=read), \
+                        mock.patch.object(run_page.Request, 'do_POST', loses), \
+                        contextlib.redirect_stdout(out):
+                    status = run_page.main(['--mount', '/', self.dir, '--timeout', '10', 'a.html'])
+                    self.assertEqual((status, left), (passed, [0]), out.getvalue())
+                    self.assertIn(text, out.getvalue())
+                    self.assertNotIn('Failed to fetch', out.getvalue())
+
+    def test_what_is_seen_in_sight_and_reached_by_a_finger(self):
+        self.file('in.html', '''<!DOCTYPE html><style>body { margin: 0 }
+            div, a { position: absolute; left: 0; width: 80px; display: block }</style>
+            <div id="top" style="top:0;height:20px"></div>
+            <div id="last" style="top:180px;height:20px"></div>
+            <div id="low" style="top:181px;height:20px;left:100px"></div>
+            <div id="high" style="top:-1px;height:20px;left:100px"></div>
+            <div id="far" style="top:500px;height:40px"></div>
+            <div id="gone" style="top:40px;height:40px;visibility:hidden"></div>
+            <div style="display:none"><b id="inside">b</b></div>
+            <a id="big" style="top:60px;height:29px"><b style="display:block;height:29px"></b></a>
+            <a id="slim" style="top:100px;height:27px"></a>
+            <a id="under" style="top:130px;height:40px"></a>
+            <div style="top:160px;height:10px"></div>
+            <a id="over" style="top:130px;height:40px;left:200px"></a>
+            <div style="top:130px;height:10px;left:200px"></div>''')
+        self.file('a.html', '''<!DOCTYPE html>
+            <iframe src="in.html" style="width:300px;height:200px;border:0"
+                    onload="window.there = true"></iframe>
+            <script type="module">
+            import { inSight, isSeen, reached, report, until } from "/_test/page.js";
+            await until(() => window.there, "the frame");
+            const all = [...document.querySelector("iframe").contentDocument
+                         .querySelectorAll("[id]")];
+            const named = (is) => all.filter((each) => is(each)).map(({ id }) => id).join(" ");
+            const taller = all.filter((each) => reached(each, 13)).map(({ id }) => id).join(" ");
+            report(false, [named(isSeen), named(inSight), named((each) => reached(each)),
+                           taller].join("|"));</script>''')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run_page.main(['--mount', '/', self.dir, '--timeout', '20', 'a.html'])
+        self.assertIn('\ntop last low high far big slim under over|top last big slim under over|'
+                      'big|big slim\n', out.getvalue())
+
     def test_an_error_without_a_text_is_told_by_its_own_words(self):
         self.file('in.html', '<!DOCTYPE html>')
         self.file('x.css', 'p { color: red }')

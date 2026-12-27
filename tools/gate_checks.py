@@ -267,7 +267,8 @@ def cmd_precheck(args):
     if note:
         print(note)
     print('precheck %s: %s' % (args.component, 'FAILED (%s)' % ', '.join(failed) if failed else
-                               'passed (no test ran: the gate is `check.py gate`)'))
+                               'passed (no test ran: the gate is `check.py gate`; nor '
+                               'clang-tidy: `check.py lint`)'))
     return 1 if failed else 0
 
 

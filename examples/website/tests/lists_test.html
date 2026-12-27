@@ -5,8 +5,9 @@
 <iframe id="page" src="/vtr/libraries.html"></iframe>
 <script type="module">
 // The lists come from the tree, so what is reported here holds for a longer list as well.
-import { letters, report, until } from "/_test/page.js";
+import { letters, reached, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
+import { reader } from "/_test/words.js";
 import { looks, ringed, texts } from "./contrast.js";
 
 const lines = [];
@@ -15,7 +16,11 @@ const frame = document.getElementById("page");
 const { tree, press, type } = await connect();
 let page, doc;
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
-const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const eyes = reader(); // looks at the words after each change
+const drawn = async () => {
+  await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+  eyes.look(page);
+};
 const arrive = async (file) => {
   await until(() => frame.contentDocument?.readyState === "complete" && frame.contentWindow.location.pathname === `/vtr/${file}`, file);
   [page, doc] = [frame.contentWindow, frame.contentDocument];
@@ -94,10 +99,7 @@ say("  again without words", `all are shown: ${shown().length === whole}, in the
 frame.style.width = "390px";
 await drawn();
 find(".areas").scrollIntoView({ block: "center" });
-const missed = all(".areas a").filter((each) => {
-  const { left, right, top, bottom } = each.getBoundingClientRect(), at = (y) => doc.elementFromPoint((left + right) / 2, (top + bottom) / 2 + y);
-  return ![-15, 15].every((y) => at(y) === each);
-});
+const missed = all(".areas a").filter((each) => !reached(each, 15));
 say("  the areas for a finger", `at least 10: ${all(".areas a").length >= 10}, missed: ${missed.map((each) => each.textContent).join(" ") || "none"}`);
 frame.style.width = "1280px";
 await drawn();
@@ -152,5 +154,6 @@ say("  the squares of a board", `in one line, to be compared: ${heights.size ===
 await way();
 await looksAndWidths();
 
+say("words that cannot be read, in any of these states", eyes.told());
 report(true, lines.join("\n") + "\n");
 </script>

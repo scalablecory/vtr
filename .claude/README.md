@@ -215,6 +215,7 @@ second as a pointer.
 | Python is found once, in `cmake/vtr.cmake` (`rules/cmake.md`) | checked | `check.py lint`: `find-python` |
 | No `.value()` on `std::optional` or `std::expected` in library code (`rules/code.md`; decision 0096 item 11) | ratcheted | `check.py lint`: `value-call` |
 | No `&&`, `\|\|`, `?:` or comma operand after a `co_await`, and no `co_await` beside `&&` or `\|\|` in a loop condition (`rules/code.md`; GCC 13 and 14 miscompile both) | ratcheted | `check.py lint`: `await-operand` |
+| A test of a panic asks for its message: `panics_with(`, not `panics(` (`rules/tests.md`) | ratcheted | `check.py lint`: `any-panic` |
 | No function of the exception runtime both `[[noreturn]]` and `noexcept` (`rules/toolchain.md`, Cortex-M) | checked | `check.py lint`: `noreturn-nothrow`; `cortex_m_propagating_saves` on qemu-cortex-m |
 | No `fixed_buffer_pool` in a composition under `platforms/` or `examples/` outside simulations and tests (`rules/compositions.md`; decision 0113 item 7) | checked | `check.py lint`: `fixed-pool` |
 

@@ -132,3 +132,4 @@ one that is not played moves: none
 a refused one moves: none
   a long sentence: ; over other words: false
   a long sentence: ; over other words: false
+words that cannot be read, in any of these states: none

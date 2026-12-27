@@ -471,11 +471,9 @@ Claude's reading, the protocol both leads follow:
   corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`,
   `tools/probe.py`, `tools/probe_build.py`, `tools/frames/`, and in `tools/mutate/` the
   choosing and the warnings.
-- **PC lead, tools batch 22** (2026-12-27): N147 in `tools/check.py` (a build folder that
-  exists follows its preset), H62, E67 with D30 in `tools/footprint/`, N143 in
-  `tools/browser/` with the page tests of `examples/website/`, N144's rest in
-  `tools/lint/`, N145's `--amend`, N146. A62 and A76 in `tools/mutate/`: choosing and
-  compiling only, not the verdicts' recording.
+- **PC lead, tools batch 22** (2026-12-27): has landed (N143, N144, N146, N147, N151, H62,
+  E67, A62, A76). What stays: corrections of it. What it asks of your next merge is in
+  the notes.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with

@@ -40,6 +40,13 @@
                                                  once, for it is kept in build/bases, for
                                                  the three revisions used last. Exits 2 when
                                                  a build fails
+  footprint.py diff --symbols --patch FILE [--base REV] TARGET[,TARGET...] ...
+                                                 what a change that is only being tried
+                                                 costs: each TARGET at REV (HEAD) against the
+                                                 same with FILE (`git diff > FILE`) applied,
+                                                 both built in temporary worktrees; nothing
+                                                 here is edited or built, and what is not
+                                                 committed here is in neither
   footprint.py diff --symbols ... --match REGEX  totals and changes of the names REGEX finds
                                                  alone (demangled, with their template
                                                  arguments). Exits 2 when it finds none
@@ -68,11 +75,13 @@
                                                  dependency closure; exits 1 on violation
 """
 import argparse
+import functools
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -574,18 +583,53 @@ def base_files(sha, targets, preset, workdir, root):
     return dirs
 
 
+def patched_files(tree, sha, targets, preset, out, root):
+    """{target: its file} built in `tree`, a worktree of the commit `sha` with a patch, and
+    copied into `out`; {} when it does not build, which is said."""
+    import check as check_py  # here, as in base_files
+    out = os.path.join(out, preset)
+    os.makedirs(out)
+    print('footprint: with the patch, %s: building %s' % (preset, ', '.join(targets)), flush=True)
+    try:
+        build_at.in_worktree(check_py, sha, preset, targets, out, tree)
+    except build_at.Failed as e:
+        build_at.keep_log(e, root, 'patch-')
+        print('footprint: ' + '\n  '.join(['with the patch it does not build', *e.excerpt] + (
+            ['log: ' + e.log] if e.log else [])))
+        return {}
+    return {t: os.path.join(out, os.path.basename(build_at.built_file(
+        os.path.join(tree, 'build', preset), t))) for t in targets}
+
+
+def patch_diff(patch, rev, targets, presets, workdir=None, root=ROOT, **more):
+    """base_diff of what the file `patch` costs: each target built at `rev` (None: HEAD) against
+    the same with the patch, in a temporary worktree, so nothing here is edited or built."""
+    if build_at.git(root, 'status', '--porcelain', '-uno').stdout.strip():
+        print('footprint: [note] what is not committed here is in neither program')
+    try:
+        with build_at.patched(rev or 'HEAD', patch, root, workdir) as (sha, tree), \
+                tempfile.TemporaryDirectory(prefix='vtr-patched-') as out:
+            return base_diff(sha, targets, presets, workdir, root=root, **more, heads=lambda p:
+                             patched_files(tree, sha, targets, p, out, root))
+    except build_at.Failed as e:
+        print('footprint: ' + '\n  '.join([e.why, *e.excerpt]))
+        return None
+
+
 def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROOT,
-              show_all=False, disasm=None, match=None, compare=None):
+              show_all=False, disasm=None, match=None, compare=None, heads=None):
     """symbol_diff, or `compare`, of each target and preset built at `rev` (None: the merge base
     with main; a base is built once and kept, in a temporary git worktree in `workdir`, made when
     it does not exist) against the target built in `root`. Returns the changed rows of all, or
     None when a build failed; the other diffs are still shown. `disasm(BASE, HEAD, NAME)`,
     when given, prints more of each and says whether it found anything: None too when it
     found nothing in any, or `match` no name in any. What was compared is recorded, for
-    `check.py precheck` (tools/footprint_due.py)."""
+    `check.py precheck` (tools/footprint_due.py). `heads(PRESET)`, when given ({target: file}),
+    makes the programs that are compared with the base, in place of a build in `root`, and
+    `rev` is then a commit id; nothing is recorded, for they are not of this tree."""
     import footprint_due  # here, as check in base_files
     try:
-        sha, note = merge_base.base_revision(root, rev)
+        sha, note = (rev, None) if heads else merge_base.base_revision(root, rev)
     except LookupError as e:
         print('footprint: %s' % e)
         return None
@@ -596,9 +640,14 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
     changed, ok, summary, matched, named = [], True, [], disasm is None, not match
     for preset in presets:
         dirs, shown = base_files(sha, targets, preset, workdir, root), []
-        files = footprint_due.digests(root, sha, footprint_due.since.changed_files(sha, root))
+        files = {} if heads else footprint_due.digests(
+            root, sha, footprint_due.since.changed_files(sha, root))
+        made = heads(preset) if heads and dirs else None
+        if heads and not made:  # it is said
+            ok = False
+            continue
         for target in targets if dirs else ():
-            head = build_target(root, target, preset)
+            head = made[target] if heads else build_target(root, target, preset)
             base = head and os.path.join(dirs[target], os.path.basename(head))
             if not base or not os.path.exists(base):
                 print('footprint: %s' % ('%s is not among the files of %s at %s' % (
@@ -616,6 +665,9 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
             named = named or rows is not None
             if disasm:
                 matched = disasm(base, head, '%s-%s' % (preset, target)) or matched
+            if heads and rows == [] and not (match or ignore):
+                print('[note] the patch changes the size of nothing in %s: does it link what is '
+                      'changed?' % target)
         ok = ok and dirs is not None
         if shown:
             footprint_due.record(root, files, shown, preset)
@@ -653,7 +705,10 @@ def main(argv=None):
     d.add_argument('b', nargs='?', help='the other binary')
     d.add_argument('--base', metavar='REV',
                    help='with --symbols and without B: compare with A built at REV (default: '
-                        'the merge base with main)')
+                        'the merge base with main; HEAD with --patch)')
+    d.add_argument('--patch', metavar='FILE',
+                   help='with --symbols and without B: compare A at the base with the same and '
+                        'FILE applied, in a scratch copy')
     d.add_argument('-p', '--preset', default='linux-clang',
                    help='without B: the preset, or several with commas between them')
     d.add_argument('--workdir', help='without B: where the temporary worktree goes '
@@ -699,6 +754,9 @@ def main(argv=None):
                      args.no_larger)
     if (args.base and args.b) or (args.b is None and not args.symbols):
         ap.error('diff takes A B, or --symbols [--base REV] TARGET[,TARGET...]')
+    if args.patch is not None and (args.b or not os.path.isfile(args.patch)):
+        ap.error('--patch takes a file and a target to build, not two binaries' if args.b else
+                 '--patch: no file %s' % args.patch)
     if args.b is None and os.path.isfile(args.a):
         ap.error('%s is a file: name the binary to compare it with, or a target' % args.a)
     if args.match is not None:
@@ -725,9 +783,10 @@ def main(argv=None):
     if args.symbols:
         compare = function_diff if args.by_function else symbol_diff
         if args.b is None:
-            rows = base_diff(args.base, args.a.split(','), args.preset.split(','), args.workdir,
-                             args.top, args.ignore, disasm=disasm, compare=compare,
-                             root=ROOT, match=args.match, show_all=args.all)
+            made = functools.partial(patch_diff, args.patch) if args.patch else base_diff
+            rows = made(args.base, args.a.split(','), args.preset.split(','), args.workdir,
+                        top=args.top, ignore=args.ignore, disasm=disasm, compare=compare,
+                        root=ROOT, match=args.match, show_all=args.all)
         else:
             rows = compare(args.a, args.b, args.top, args.ignore, match=args.match,
                            show_all=args.all)

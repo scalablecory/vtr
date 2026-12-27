@@ -1,0 +1,115 @@
+[
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a presets file's includes are not read",
+  "from": "    for name in data.get('include', []):",
+  "to": "    for name in []:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a parent's value wins over the preset's own",
+  "from": "values = {**theirs, **values}",
+  "to": "values = {**values, **theirs}",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a preset's toolchain file is not compared",
+  "from": "    if 'toolchainFile' in preset:",
+  "to": "    if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a value of the environment is compared as text, and never equal",
+  "from": "if any(kind or macro not in known for",
+  "to": "if any(macro not in known and not kind for",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a value that ends in a space is read with the cache's quotes",
+  "from": "if len(value) > 1 and value[0] == value[-1] == \"'\":",
+  "to": "if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a variable that a CMake file sets configures again on every call",
+  "from": "             and not (before.get(v) == value and v in kept and kept[v] == has.get(v))]",
+  "to": "             ]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a preset's change of a variable that a CMake file sets is not seen",
+  "from": "not (before.get(v) == value and v in kept",
+  "to": "not (v in kept",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "a value set by hand goes with the variable that the preset no longer gives",
+  "from": "                    if v not in now and has.get(v) == value]",
+  "to": "                    if v not in now and v in has]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/preset_cache.py",
+  "why": "two processes configure one folder at once",
+  "from": "        if fcntl:\n",
+  "to": "        if False:\n",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "an existing folder keeps what its preset said before",
+  "from": "    if configured_here(preset) and not preset_cache.differing(ROOT, preset):",
+  "to": "    if configured_here(preset):",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "a process that waited configures once more",
+  "from": "        if here and not differs:\n            return True",
+  "to": "        if False:\n            return True",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "what a folder was configured with is not known when somebody else configured it",
+  "from": "        preset_cache.remember(ROOT, preset)\n        return True",
+  "to": "        return True",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "a new toolchain file is configured over the old cache; survives because CMake 4.5.1 deletes the cache itself then (\"You have changed variables that require your cache to be deleted\"), which 3.28, the oldest we take, was not asked",
+  "expect": "survives",
+  "from": "not here or any(v == preset_cache.TOOLCHAIN for v, _, _ in differs)):",
+  "to": "not here):",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "a variable that the preset no longer gives stays in the cache",
+  "from": "        return configure(preset, [v for v, _, wants in differs if wants is None])",
+  "to": "        return configure(preset)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "a search for a new test configures beside another configure",
+  "from": "        with configuring(preset):\n            again = configure(preset)",
+  "to": "        if True:\n            again = configure(preset)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "a build whose regeneration failed configures beside another configure",
+  "from": "        with configuring(preset):\n            cst, _, _ =",
+  "to": "        if True:\n            cst, _, _ =",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_preset_cache.py"
+ }
+]

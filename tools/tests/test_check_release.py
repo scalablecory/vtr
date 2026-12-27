@@ -168,6 +168,39 @@ class FootprintGate(unittest.TestCase):
                          ['footprint gate gate_b (not a registered test)'])
 
 
+class HazardsInTheChangelog(unittest.TestCase):
+    README = ('## Known hazards\n\n- **A `run` that waits\n  for all.** Text.\n'
+              '- **Two at once:** x\n\n## Verification\n\n- **No hazard.** y\n')
+
+    def unnamed(self, log, version='0.1.0', level='experimental'):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = make(tmp, {'CMakeLists.txt': 'project(x VERSION %s)\n' % version,
+                           'CHANGELOG.md': log,
+                           'README.md': 'Status: %s (%s).\n' % (level, version) + self.README})
+            found = check_release.check({'name': 'x', 'dir': str(d), 'kind': 'hosted'}, set())
+        return [line for line in found if 'hazard' in line]
+
+    def test_a_list_of_them_names_each_title_of_the_readme(self):
+        one = 'CHANGELOG.md lists hazards, and not the README\'s "Two at once"'
+        start = '## Unreleased\n\n- Known hazards (README): a run that\n  waits for all'
+        old = '\n\n## 0.1.0\n\n- First.\n'
+        self.assertEqual(self.unnamed(start + '.' + old), [one])
+        self.assertEqual(self.unnamed(start + '; two at a time.' + old), [one])
+        self.assertEqual(self.unnamed(start + '; "Two\n  at once."' + old), [])
+        # One named at an earlier version, or in a sentence of its own, is named.
+        self.assertEqual(self.unnamed(start + '.' + old + '- "Two at once" is a hazard.\n'), [])
+
+    def test_a_changelog_without_a_list_may_leave_them_out(self):
+        self.assertEqual(self.unnamed('## 0.1.0\n\n- A known hazard is gone: "Three".\n'), [])
+
+    def test_the_notes_of_a_release_name_all_also_one_over_two_lines(self):
+        log = '## 0.4.0\n\n- Two at once.\n\n## 0.1.0\n\n- A run that waits for all.\n'
+        self.assertEqual(self.unnamed(log, '0.4.0', 'preview'), [
+            'release notes for 0.4.0 do not name the hazard "A run that waits for all"'])
+        self.assertEqual(self.unnamed(
+            '## Unreleased\n\n- A run that waits for all.\n\n' + log, '0.4.0', 'preview'), [])
+
+
 class Identifiers(unittest.TestCase):
     def find(self, text, **kw):
         with tempfile.TemporaryDirectory() as tmp:

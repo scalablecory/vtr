@@ -106,6 +106,7 @@ examples and failure table show.
   examples/stream_hello.cpp to `tests/http2_hello_server.cpp` and
   `tests/http2_stream_hello_server.cpp` (their targets unchanged); the per-test evidence
   moved from the README to `tests/README.md`.
+- Known hazards (README): Buffered and awaited handlers get whole bodies.
 - Known hazard named: a streamed write that finds no response buffer is not answered
   (found by the guide's reader; the stream waits for `read_timeout`).
 - Added: a handler's `response_written(std::uint32_t)` is told each stream once its last

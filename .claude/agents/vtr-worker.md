@@ -627,7 +627,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   checks first meet the branch.
 - Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
   commits what is staged, or the changes of the paths alone, when all its checks pass.
-  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)
+  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps;
+  `--commit FILE --amend [PATH...]` makes your last commit again.)
   Ten seconds after a first failure it ends the checks that still run and names them; `-k`
   waits for all, to see every failure in one run. It looks at the message first, then runs
   the plan, document, index, decision, Python and mutation-spec checks that the change
