@@ -4,6 +4,7 @@
 
 #include <array>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/net/testing/datagram_server.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
 
 namespace {
@@ -363,4 +364,114 @@ TEST_CASE("network-testing: a datagram to another machine is lost") {
   };
   const auto lab = net.address_of("lab.example");
   CHECK(net::run(net, [&](auto& on) { return sends(on, lab); })); // and nobody says so
+}
+
+namespace {
+
+// Sends "hello" to `to`, and gives every answer of the next ten seconds, with who sent it and
+// after how many milliseconds.
+task<std::string> greet(made_up_network& on, io::ipv6_endpoint own, io::ipv6_endpoint to) {
+  auto socket = on.bind(own);
+  const time::instant begin = on.loop().now();
+  (void)co_await socket.send_to(text_lease("hello"), to);
+  std::string all;
+  while (true) {
+    std::array<std::byte, 64> room;
+    const auto got = co_await io::within(on.loop(), begin + 10_s - on.loop().now(), [&](auto stop) {
+      return socket.receive_from(lease::borrow(room), stop);
+    });
+    if (!got.status)
+      co_return all;
+    const auto bytes = got.buffer.bytes();
+    all += std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()) + " " +
+           (got.status->source == to ? "from there" : "from elsewhere") + " after " +
+           std::to_string((on.loop().now() - begin).count_ms()) + "; ";
+  }
+}
+
+} // namespace
+
+TEST_CASE("network-testing: a datagram server hears who asks, and answers when it likes") {
+  made_up_network net;
+  std::string heard;
+  net::testing::datagram_server lab(net, "lab.example", 53, [&](auto& self, const auto& got) {
+    heard += std::to_string(got.bytes.size()) + " bytes from " + io::text(got.from).c_str() + "; ";
+    self.says(got, std::as_bytes(std::span("one", 3)));
+    self.says(got, std::as_bytes(std::span("two", 3)), 2_s);
+  });
+  const std::string answers = "one from there after 20; two from there after 2020; ";
+  const io::ipv6_endpoint six(net.address_of("lab.example"), 53);
+  CHECK_EQ(net::run(net, [&](auto& on) { return greet(on, {{}, 5000}, six); }), answers);
+  CHECK_EQ(heard, "5 bytes from [2001:db8::2]:5000; ");
+
+  heard.clear(); // the same machine by its other address, from a socket with an address
+  const io::ipv6_endpoint four(
+      io::ipv6_address::mapped(io::ipv4_address::from_octets(198, 18, 0, 1)), 53);
+  const auto own = io::ipv6_address::mapped(io::ipv4_address::from_octets(192, 0, 2, 2));
+  CHECK_EQ(net::run(net, [&](auto& on) { return greet(on, {own, 5001}, four); }), answers);
+  CHECK_EQ(heard, "5 bytes from [::ffff:192.0.2.2]:5001; ");
+}
+
+TEST_CASE("network-testing: a datagram is lost on the way there, and on the way back") {
+  made_up_network net;
+  int heard = 0;
+  net::testing::datagram_server lab(net, "lab.example", 53, [&](auto& self, const auto& got) {
+    ++heard;
+    self.says(got, got.bytes, 1_s);
+  });
+  const io::ipv6_endpoint there(net.address_of("lab.example"), 53);
+  const auto asks = [&](auto& on) { return greet(on, {}, there); };
+
+  net.silence("lab.example");
+  CHECK_EQ(net::run(net, asks), "");
+  net.silence("lab.example", false);
+  net.unplug();
+  CHECK_EQ(net::run(net, asks), "");
+  net.plug_in();
+  CHECK_EQ(heard, 0);
+  net.after(5_ms, [&] { net.unplug(); }); // while the question is on its way
+  CHECK_EQ(net::run(net, asks), "");
+  CHECK_EQ(heard, 0);
+  net.plug_in();
+  net.after(500_ms, [&] { net.unplug(); }); // before it answers
+  CHECK_EQ(net::run(net, asks), "");
+  CHECK_EQ(heard, 1);
+  net.plug_in();
+  net.after(1015_ms, [&] { net.unplug(); }); // while the answer is on its way
+  CHECK_EQ(net::run(net, asks), "");
+  CHECK_EQ(heard, 2);
+  net.plug_in();
+  CHECK_EQ(net::run(net, asks), "hello from there after 1020; ");
+}
+
+TEST_CASE("network-testing: a machine has one datagram server at a port, for as long as it lives") {
+  made_up_network net;
+  const auto silent = [](auto&, const auto&) {};
+  int heard = 0;
+  const auto counts = [&](auto&, const auto&) { ++heard; };
+  {
+    net::testing::datagram_server lab(net, "lab.example", 53, silent);
+    const net::testing::datagram_server beside(net, "lab.example", 54, counts);
+    const net::testing::datagram_server other(net, "other.example", 53, counts);
+    bool taken = false;
+    bool no_name = false;
+    try {
+      const net::testing::datagram_server again(net, "lab.example", 53, silent);
+    } catch (const state_conflict& e) {
+      taken = e.is(errc::address_in_use);
+    }
+    try {
+      const net::testing::datagram_server nowhere(net, "no name", 53, silent);
+    } catch (const invalid_argument&) {
+      no_name = true;
+    }
+    CHECK(taken);
+    CHECK(no_name);
+    const io::ipv6_endpoint port_54(net.address_of("lab.example"), 54);
+    CHECK_EQ(net::run(net, [&](auto& on) { return greet(on, {}, port_54); }), "");
+    CHECK_EQ(heard, 1);
+  }
+  const io::ipv6_endpoint there(net.address_of("lab.example"), 53);
+  CHECK_EQ(net::run(net, [&](auto& on) { return greet(on, {}, there); }), "");
+  CHECK_EQ(heard, 1);
 }

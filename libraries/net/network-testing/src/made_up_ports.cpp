@@ -211,9 +211,14 @@ io::completion<io::datagram_info<ipv6_endpoint>> made_up_socket::receive_awaiter
 io::slot_awaiter<sim::datagram_socket::send_ops>
 made_up_socket::send_to(vtr::lease data, const ipv6_endpoint& to, io::cancel_token stop) {
   const ipv6_address at = reachable(to.address());
-  const ipv4_endpoint number = net_->side_of(at) == detail::side::here
-                                   ? ipv4_endpoint{net_->udp_number(at), to.port()}
-                                   : net_->udp_nowhere(to.port());
+  const bool here = net_->side_of(at) == detail::side::here;
+  if (!here) {
+    const ipv6_address own = is_any(at_.address()) ? net_->own_towards(at) : at_.address();
+    net_->datagram_leaves({own, at_.port()}, {at, to.port()}, data.bytes());
+  }
+  // The simulator's part takes what goes to another machine too, and nobody gets it there.
+  const ipv4_endpoint number =
+      here ? ipv4_endpoint{net_->udp_number(at), to.port()} : net_->udp_nowhere(to.port());
   return socket_.send_to(std::move(data), number, stop);
 }
 

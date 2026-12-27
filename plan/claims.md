@@ -351,10 +351,9 @@ Claude's reading, the protocol both leads follow:
   and `hal/uefi`, and the new `libraries/core/c-functions`: decision 0265 has landed. The
   calls that your platforms use stay as they are; what they could use now is in the notes to
   you. What stays: what the real Hyper-V answers, the open items in 12m, corrections.
-- **PC lead, what time is it, by a server's name** (2026-12-27, decision 0261's F, the first
-  half of slice 6): `ntp::ask(net, "time.lab.example")` over any `net::network`, in a new
-  component ntp-keeper in `libraries/net/`. Your `ntp` is called as it is and not changed; the
-  clock that is kept right (`time_keeper`) waits for your A2.
+- **PC lead, what time is it, by a server's name** (2026-12-27, decision 0261's F):
+  `ntp::ask(net, "time.lab.example")` has landed in `libraries/net/ntp-keeper`, which the PC
+  keeps for corrections. The clock that is kept right (`time_keeper`) waits for your A2.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.

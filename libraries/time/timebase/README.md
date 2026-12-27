@@ -54,7 +54,8 @@ Footprint gate: `timebase_footprint`.
   fractional frequency offset, composable and invertible); `slew` (removing an offset at
   a bounded rate, never stepping or going backwards).
 - `include/vtr/timebase/text.hpp`: `civil` (the date and the time of day of a UTC time),
-  `format` and `format_tai` (a moment as text, in the returned object).
+  `format` and `format_tai` (a moment as text, in the returned object), and `format` of an
+  `offset` ("1.250 s behind").
 - `include/vtr/timebase/units.hpp`: `fine_duration` (`s`, `ms`, `us`, `ns`, `ps`, or a
   `time::duration`), `offset` (`ahead`, `behind`), `parts` (`per_million`,
   `per_billion`) and `rate` (`fast`, `slow`); `required<T>`, a value that a
@@ -98,7 +99,8 @@ here); smeared leap seconds (a `slew` can implement one).
   inverse and its period changes; rate maps and slews.
 - `timebase_units_test` (`tests/timebase_units_test.cpp`): each unit's scale and direction
   and what does not convert; texts against the C library's calendar over 20,000 moments
-  and offsets, the inserted second in other zones, cut digits, and the longest text.
+  and offsets, the inserted second in other zones, cut digits, the longest text, and
+  an offset's direction and its limits.
 - Mutations of both: `tests/mutations.json`.
 
 ## Benchmarks

@@ -1,7 +1,7 @@
-// Compiled only in the freestanding profiles, beside probe.cpp: network, tls-connect and
-// web-client are templates over a network, and no library source builds them. So they are
-// compiled here for every freestanding target, the 32-bit ones included, on a network of a
-// board's kind that is broken. Built, never run.
+// Compiled only in the freestanding profiles, beside probe.cpp: network, tls-connect,
+// web-client and ntp-keeper are templates over a network, and no library source builds them. So
+// they are compiled here for every freestanding target, the 32-bit ones included, on a network of
+// a board's kind that is broken. Built, never run.
 #include "broken_board.hpp"
 
 #include <cstddef>
@@ -9,6 +9,7 @@
 
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/ntp/ask.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/web/client.hpp>
 
@@ -23,7 +24,11 @@ task<std::size_t> visit(board& net, tls::connect_options secure, io::cancel_toke
   const std::string_view text = co_await page.text();
   web::client web(net, {.authorities = secure.authorities, .clock = secure.clock});
   auto other = co_await web.post("https://lab.example/", "21.5", {}, stop);
-  co_return text.size() + (line ? 1 : 0) + (sealed ? 1 : 0) + (other ? 1 : 0);
+  const ntp::answer told = co_await ntp::ask(net, "time.example");
+  const auto later = co_await ntp::ask(net, names, "time.example", {.exchanges = 2}, stop);
+  const auto known = static_cast<std::size_t>(told.at(net.loop().now()).utc().posix);
+  co_return text.size() + (line ? 1 : 0) + (sealed ? 1 : 0) + (other ? 1 : 0) + known +
+      (later ? 1 : 0);
 }
 
 } // namespace network_freestanding

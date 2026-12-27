@@ -1,0 +1,13 @@
+# Changelog: ntp-keeper
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- `ntp::ask` (decision 0261, F): how wrong this computer's clock is, by a time server's
+  name or address, on any `net::network`; and `answer::at`, which keeps the time from one
+  answer for a device without a clock. `ask_error` says why there is none.
+- A usage guide, `USAGE.md`, and its examples.
+- Hazards named: "One server is believed", "Nothing proves who answered", "The clock of a
+  computer that sleeps stands still", "Who asks too often is refused", "A server whose
+  clock is set in the moment of its answer", "Some servers spread a leap second".

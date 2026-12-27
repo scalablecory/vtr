@@ -20,6 +20,15 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`ntp::ask(net, name)` has landed** (2026-12-27, `libraries/net/ntp-keeper`, decision
+  0261's F). It calls your `ntp` and changed nothing there. What it found, for you:
+  - `ntp::client::sample` leaves out the server's root delay and root dispersion, so that
+    nobody who has a sample can say how good the time is. Two more fields would do. `ask`
+    therefore stands on `judge_reply` and the codec.
+  - `judge_reply` cuts a negative round trip off at zero, silently: a server whose clock was
+    set between its two stamps looks perfect.
+  - For your A2: `time_keeper` is meant to stand beside it, with `ntp::reading` as what both
+    give.
 - **What `web::password` found in your `http`** (2026-12-26, decision 0266). Nothing there
   was changed; each is yours to take or to refuse:
   - A streamed answer's head has `response::header_room`, 512 bytes, for all of it; only a
