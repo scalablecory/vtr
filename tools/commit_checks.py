@@ -3,11 +3,15 @@
 
     tools/commit_checks.py --message FILE && git commit -F FILE
     tools/commit_checks.py && git commit ...
+    tools/commit_checks.py --commit FILE [PATH...]
     tools/commit_checks.py --since REV      the branch's change since it left REV
     tools/commit_checks.py --all            every check, whatever changed
 
 With --message the message is looked at first, and nothing runs when git would not take the file
-or it does not end with a Co-Authored-By line.
+or it does not end with a Co-Authored-By line. --commit does that too, and commits when every
+check passed: the changes of the PATHs (files or directories, new and deleted files included)
+and nothing else, or without one what is staged. The checks still read the whole tree, so two
+commits can come from one state of it, and a part that needs the rest is not noticed.
 
 The change is what differs from HEAD (staged, unstaged and untracked files, a deleted or
 renamed file under its old name too). Each check has one line:
@@ -49,8 +53,8 @@ runs these checks and the rest.
 While tools/mutate.py runs in this checkout, or has left a mutant in it, nothing is checked:
 what is staged then may be a mutant, and the checks would read one.
 
-Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV), a message that is no good or
-that refusal."""
+Exit: 0 all passed (and committed), 1 one failed or git did not commit, 2 a usage error (an
+unknown REV, nothing to commit), a message that is no good or that refusal."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -174,20 +178,59 @@ def bad_message(path):
     return None
 
 
+def nothing_to_commit(root, paths):
+    """Why a commit of `paths`, or of what is staged, would hold nothing of one of them, or None."""
+    if not paths:
+        return None if git(root, 'diff', '--cached', '--name-only') else \
+            'nothing is staged, and no PATH is given'
+    for path in paths:
+        if not git(root, 'status', '--porcelain', '--untracked-files=all', '--', path):
+            return '%s has no change' % path
+    return None
+
+
+def commit(root, message, paths):
+    """Commits `paths`, or what is staged; whether git did."""
+    message = os.path.abspath(message)
+    for cmd in ([['add', '-A', '--', *paths]] if paths else []) + \
+            [['commit', '-F', message, *(['--', *paths] if paths else [])]]:
+        p = subprocess.run(['git', *cmd], cwd=root, capture_output=True, text=True)
+        if p.returncode:
+            print('[FAIL] git %s: %s' % (cmd[0], (p.stdout + p.stderr).rstrip()))
+            return False
+    held_files = names(git(root, 'show', '--format=', '--name-only', '-z', 'HEAD') or '')
+    left = len(changed(root, 'HEAD') or ())
+    print('[ok] committed %s: %d file(s)%s' % (
+        (git(root, 'log', '-1', '--format=%h %s') or '').strip(), len(held_files),
+        '; %d changed file(s) are left' % left if left else ''))
+    return True
+
+
 def main(argv=None, root=ROOT, checks=CHECKS):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--since', metavar='REV', default='HEAD')
     ap.add_argument('--all', action='store_true')
     ap.add_argument('--message', metavar='FILE')
+    ap.add_argument('--commit', metavar='FILE')
+    ap.add_argument('paths', nargs='*', metavar='PATH')
     a = ap.parse_args(argv)
-    why = a.message is not None and bad_message(a.message)
+    if a.paths and a.commit is None:
+        ap.error('a PATH goes with --commit FILE')
+    if a.commit is not None and (a.message is not None or a.since != 'HEAD'):
+        ap.error('--commit takes neither --message nor --since')
+    message = a.message if a.commit is None else a.commit
+    why = message is not None and bad_message(message)
     if why:
-        print('[FAIL] the message file %s %s; nothing was checked' % (a.message, why))
+        print('[FAIL] the message file %s %s; nothing was checked' % (message, why))
         return 2
     why = held.refusal(root, held.COMMIT)
     if why:
         print(why)
+        return 2
+    why = a.commit is not None and nothing_to_commit(root, a.paths)
+    if why:
+        print('[FAIL] %s; nothing was checked' % why)
         return 2
     base = git(root, 'merge-base', a.since, 'HEAD')
     if base is None:
@@ -219,6 +262,15 @@ def main(argv=None, root=ROOT, checks=CHECKS):
                           if line.startswith('[note]')), end='')
     for name, cmd, out in failed:
         print('==> %s: %s\n%s\n==> end of %s' % (name, ' '.join(cmd), out.rstrip(), name))
+    if a.commit is not None:
+        if failed:
+            print('[note] nothing was committed')
+            return 1
+        why = held.refusal(root, why=held.COMMIT)  # a mutation run may have begun meanwhile
+        if why:
+            print(why)
+            return 2
+        return 0 if commit(root, a.commit, a.paths) else 1
     rest = not_staged(root)
     if rest and a.since == 'HEAD':
         print('[note] %d changed file(s) not staged, and checked all the same: %s%s' % (

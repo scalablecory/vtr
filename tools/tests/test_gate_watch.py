@@ -55,9 +55,9 @@ class Watch(unittest.TestCase):
         with self.watch.tests(str(self.log), str(self.dir), 'tests p c'):
             self.at(0, '    Start 1: quick\n    Start 2: other\n1: Start 9: said\n')
             self.assertEqual(
-                self.at(50, '1/2 Test #1: quick ......   Passed    0.50 sec\n'),
-                '[note] tests p c: other is still running after 50.0 s, and it has no recorded '
-                'time here\n')
+                self.at(119, '1/2 Test #1: quick ......   Passed    0.50 sec\n'), '')
+            self.assertEqual(self.at(120), '[note] tests p c: other is still running after 2 min '
+                                           '00 s, and it has no recorded time here\n')
         self.assertEqual(self.at(500), '')
 
     def test_a_line_that_is_half_written_is_read_when_it_is_whole(self):

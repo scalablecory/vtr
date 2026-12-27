@@ -31,6 +31,7 @@ class Alone(unittest.TestCase):
         self.unjudged = self.put('unjudged_entries', return_value=[])
         self.behind = self.put('behind', gate.merge_base, return_value=None)
         self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
+        self.put('deps_again', gate.gate_record, return_value=None)
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()
         self.addCleanup(one.stop)

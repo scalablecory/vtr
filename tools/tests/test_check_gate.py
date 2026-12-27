@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -325,6 +326,34 @@ class DepsPassed(gate_fakes.Alone):
     def test_it_runs_without_one_and_when_it_is_asked_for(self):
         self.assertEqual(self.run_gate(None, None)[0], ['deps'])
         self.assertEqual(self.run_gate('12:34', 'deps')[0], ['deps'])
+
+    def test_it_says_why_a_pass_on_record_does_not_count(self):
+        with patch.object(gate.gate_record, 'deps_again', return_value='x was built'):
+            self.assertIn('[note] deps runs again: x was built\n', self.run_gate(None, None)[1])
+            self.assertNotIn('runs again:', self.run_gate(None, 'deps')[1])
+
+
+class DepsAgain(unittest.TestCase):
+    def test_what_ended_a_pass(self):
+        deps, record = gate.deps_passed, gate.gate_record
+        with tempfile.TemporaryDirectory() as root, patch.object(deps, 'tree', lambda _: self.tree):
+            self.tree = 'one'
+            for name in ('linux-gcc', 'linux-asan'):
+                Path(root, 'build', name).mkdir(parents=True)
+                Path(root, 'build', name, 'build.ninja').write_text('x')
+            self.assertIsNone(record.deps_again(root))  # there was none
+            self.assertTrue(deps.record(root, 'one'))
+            self.assertIsNone(record.deps_again(root))
+            self.tree = 'two'
+            self.assertRegex(record.deps_again(root), r'^a file, main or origin/main changed '
+                                                      r'since it passed at \d\d:\d\d$')
+            Path(root, 'build/linux-asan/build.ninja').write_text('more')
+            self.assertRegex(record.deps_again(root), r'^linux-asan was configured since it '
+                                                      r'passed at \d\d:\d\d \(')
+            Path(root, 'build/linux-gcc/build.ninja').unlink()
+            self.assertIn('linux-asan, linux-gcc were', record.deps_again(root))
+            with patch.object(record.time, 'time', return_value=time.time() + 90000):
+                self.assertIn('over a day old', record.deps_again(root))
 
 
 class Script(unittest.TestCase):

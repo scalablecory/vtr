@@ -454,6 +454,9 @@ def cmd_gate(args):
         progress.leave_out('deps')
     elif 'deps' in steps and not progress.stopped:
         progress.start('deps')
+        why = None if getattr(args, 'only', None) else gate_record.deps_again(ROOT)
+        if why:
+            print('[note] deps runs again: ' + why, flush=True)
         deps_ok = gate_script('deps', ['tools/ci.sh', 'deps'])
         if not deps_ok:
             progress.stop('deps')
