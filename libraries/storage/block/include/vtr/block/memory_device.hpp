@@ -156,6 +156,9 @@ class memory_device {
   };
 
 public:
+  // Nobody can put another medium in (vtr/drive/drive.hpp).
+  static constexpr bool medium_stays = true;
+
   struct read_ops : ops_common {
     using params_type = read_params;
     using result_type = io::completion<std::size_t>;

@@ -20,10 +20,18 @@ bool printable_ascii(std::string_view s) noexcept {
   return true;
 }
 
-void check(const leaf_profile& p) {
+// The names of issue_for_names. A certificate without them takes a span of no extent, so that
+// its writer has no code for them.
+using no_more = std::span<const std::string_view, 0>;
+
+template <class More>
+void check(const leaf_profile& p, More more_names) {
   bool good = !p.common_name.empty() && p.common_name.size() <= max_common_name &&
               printable_ascii(p.common_name);
   good = good && (p.dns_name.empty() || valid_dns_name(p.dns_name, false));
+  if constexpr (More::extent != 0)
+    for (const std::string_view more : more_names)
+      good = good && valid_dns_name(more, false);
   for (const auto address : p.ip_addresses)
     good = good && (address.size() == 4 || address.size() == 16);
   // The serial with its top bit cleared must not be zero (RFC 5280 4.1.2.2: positive).
@@ -70,7 +78,8 @@ void end(writer& w, open_extension x) {
   w.close(x.extension);
 }
 
-void extensions(writer& w, const leaf_profile& p) {
+template <class More>
+void extensions(writer& w, const leaf_profile& p, More more_names) {
   const auto outer = w.open(der::tag::context_constructed(3));
   const auto list = w.open(der::tag::sequence);
   auto x = begin(w, detail::oid::basic_constraints, true);
@@ -88,12 +97,16 @@ void extensions(writer& w, const leaf_profile& p) {
   x = begin(w, detail::oid::subject_key_id, false);
   w.octets(p.subject_key_id);
   end(w, x);
-  if (!p.dns_name.empty() || !p.ip_addresses.empty()) {
+  if (!p.dns_name.empty() || !more_names.empty() || !p.ip_addresses.empty()) {
     x = begin(w, detail::oid::subject_alt_name, false);
     const auto names = w.open(der::tag::sequence);
     if (!p.dns_name.empty())
       w.element(der::tag::context(static_cast<std::uint8_t>(name_type::dns_name)),
                 std::as_bytes(std::span(p.dns_name)));
+    if constexpr (More::extent != 0)
+      for (const std::string_view more : more_names)
+        w.element(der::tag::context(static_cast<std::uint8_t>(name_type::dns_name)),
+                  std::as_bytes(std::span(more)));
     for (const auto address : p.ip_addresses)
       w.element(der::tag::context(static_cast<std::uint8_t>(name_type::ip_address)), address);
     w.close(names);
@@ -101,6 +114,32 @@ void extensions(writer& w, const leaf_profile& p) {
   }
   w.close(list);
   w.close(outer);
+}
+
+template <class More>
+std::span<const std::byte> write(const leaf_profile& p, More more_names,
+                                 std::span<const std::byte> spki, std::span<std::byte> out) {
+  check(p, more_names);
+  writer w(out);
+  const auto tbs = w.open(der::tag::sequence);
+  const auto version = w.open(der::tag::context_constructed(0));
+  w.integer(2); // v3
+  w.close(version);
+  std::byte serial[16];
+  std::memcpy(serial, p.serial.data(), sizeof(serial));
+  serial[0] &= std::byte{0x7f}; // positive (RFC 5280 4.1.2.2)
+  w.unsigned_integer(serial);
+  algorithm(w);           // signature, equal to the outer signatureAlgorithm (4.1.1.2)
+  name(w, p.common_name); // issuer
+  const auto validity = w.open(der::tag::sequence);
+  w.time(p.not_before);
+  w.time(p.not_after);
+  w.close(validity);
+  name(w, p.common_name); // subject
+  w.encoded(spki);
+  extensions(w, p, more_names);
+  w.close(tbs);
+  return w.written();
 }
 
 } // namespace
@@ -121,27 +160,13 @@ namespace detail {
 
 std::span<const std::byte> write_tbs(const leaf_profile& p, std::span<const std::byte> spki,
                                      std::span<std::byte> out) {
-  check(p);
-  writer w(out);
-  const auto tbs = w.open(der::tag::sequence);
-  const auto version = w.open(der::tag::context_constructed(0));
-  w.integer(2); // v3
-  w.close(version);
-  std::byte serial[16];
-  std::memcpy(serial, p.serial.data(), sizeof(serial));
-  serial[0] &= std::byte{0x7f}; // positive (RFC 5280 4.1.2.2)
-  w.unsigned_integer(serial);
-  algorithm(w);           // signature, equal to the outer signatureAlgorithm (4.1.1.2)
-  name(w, p.common_name); // issuer
-  const auto validity = w.open(der::tag::sequence);
-  w.time(p.not_before);
-  w.time(p.not_after);
-  w.close(validity);
-  name(w, p.common_name); // subject
-  w.encoded(spki);
-  extensions(w, p);
-  w.close(tbs);
-  return w.written();
+  return write(p, no_more(), spki, out);
+}
+std::span<const std::byte> write_tbs_for_names(const leaf_profile& p,
+                                               std::span<const std::string_view> more_names,
+                                               std::span<const std::byte> spki,
+                                               std::span<std::byte> out) {
+  return write(p, more_names, spki, out);
 }
 
 std::span<const std::byte> wrap_certificate(std::size_t tbs_size,

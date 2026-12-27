@@ -172,10 +172,10 @@ public:
   keyboard(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {}
   keyboard(const keyboard&) = delete;
   keyboard& operator=(const keyboard&) = delete;
-  // The controller has the address of the pipe that run() reads. Between two reads, for up to
-  // poll_period, the mistake is not seen here.
+  // The controller has the address of the pipe that run() reads, and between two reads run()
+  // waits for its time in here.
   ~keyboard() {
-    if (in_.busy) [[unlikely]]
+    if (running_ != 0) [[unlikely]]
       vtr::panic("usb: a keyboard was destroyed while run() read it (stop run() first)");
   }
 
@@ -245,6 +245,7 @@ public:
   task<void> run(io::cancel_token stop, vtr::lease buffer, Read read) {
     if (!ready_)
       co_return;
+    const inside guard(running_);
     while (!stop.requested()) {
       // One packet per read: a report fills a packet, so a longer request would run on
       // into the next report. (start() took only endpoints of at most 64 bytes.)
@@ -277,6 +278,14 @@ public:
   time::duration poll_period = time::milliseconds(10);
 
 private:
+  // Counts a run() for as long as its coroutine is there.
+  struct inside {
+    explicit inside(std::uint8_t& counter) noexcept : count(&counter) { ++counter; }
+    inside(const inside&) = delete;
+    inside& operator=(const inside&) = delete;
+    ~inside() { --*count; }
+    std::uint8_t* count;
+  };
   void take(std::span<const std::byte> b) noexcept {
     if (b.size() < 8) {
       ++stats_.bad_reports;
@@ -339,6 +348,7 @@ private:
   std::size_t head_ = 0, count_ = 0;
   keyboard_stats stats_{};
   bool ready_ = false;
+  std::uint8_t running_ = 0; // the run() calls that have not ended
 };
 
 } // namespace vtr::usb::hid

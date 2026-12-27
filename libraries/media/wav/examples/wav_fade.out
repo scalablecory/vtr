@@ -1,0 +1,4 @@
+$ ./wav_fade song.wav faded.wav
+faded.wav: 3.0 seconds
+$ ./wav_fade song.wav ./song.wav
+./song.wav: this is the file that is being read: write to another one, and rename it then

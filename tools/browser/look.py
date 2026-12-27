@@ -7,6 +7,7 @@ A PICTURE is one argument, "NAME PATH WIDTHxHEIGHT [WORD...]": PATH is the page'
 the site, with its ? and #; the words are any of
     light | dark      what the person asked their system for (light)
     bars              with scroll bars
+    runner            in the letters of GitHub's runner (letters.js)
     at=SELECTOR       scrolled to that element
     click=SELECTOR    that element is clicked first; more than one, in their order
     wait=SECONDS      before the picture (1)
@@ -37,7 +38,7 @@ FRAME = """<!DOCTYPE html><title>look</title>
 <style>body{margin:0;background:#888}iframe{display:block;border:0}img{position:absolute}</style>
 <iframe id="page" width="%d" height="%d" src="%s"></iframe><img src="/_test/hold" alt="">
 <script>
-const { at, clicks, wait } = %s, page = document.getElementById("page");
+const { at, clicks, runner, wait } = %s, page = document.getElementById("page");
 const rest = (ms) => new Promise((done) => setTimeout(done, ms));
 const say = (passed, text) =>
   fetch("/_test/report", { method: "POST", body: JSON.stringify({ passed, text }) });
@@ -46,6 +47,7 @@ page.onload = async () => {
   const find = (what) => page.contentDocument.querySelector(what) ?? none(what);
   try {
     await rest(300);
+    if (runner) await (await import("/_test/letters.js")).dress(page.contentWindow);
     for (const what of clicks) { find(what).click(); await rest(200); }
     if (at) find(at).scrollIntoView();
     await rest(wait * 1000);
@@ -70,13 +72,15 @@ def picture(text):
     if '/' in name or width < 1 or height < 1:
         raise Bad('no such name or size: %s' % text)
     out = {'name': name, 'path': '/' + path.lstrip('/'), 'size': (width, height),
-           'looks': ['light'], 'at': '', 'clicks': [], 'wait': 1.0}
+           'looks': ['light'], 'runner': False, 'at': '', 'clicks': [], 'wait': 1.0}
     for word in parts[3:]:
         key, _, value = word.partition('=')
         if word in ('light', 'dark'):
             out['looks'][0] = word
         elif word == 'bars':
             out['looks'].append(word)
+        elif word == 'runner':
+            out['runner'] = True
         elif key == 'at' and value:
             out['at'] = value
         elif key == 'click' and value:
@@ -90,7 +94,7 @@ def picture(text):
 
 def frame(want):
     """The page around the page of WANT, a picture()."""
-    asked = json.dumps({key: want[key] for key in ('at', 'clicks', 'wait')})
+    asked = json.dumps({key: want[key] for key in ('at', 'clicks', 'runner', 'wait')})
     return FRAME % (*want['size'], html.escape(want['path']), asked.replace('<', '\\u003c'))
 
 

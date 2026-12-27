@@ -71,7 +71,9 @@ TEST_CASE("xhci: a USB stick pulled out during a read fails it and gives its buf
 }
 
 TEST_CASE("xhci: a USB stick whose status never comes is recovered, its toggles in step") {
-  rig f(at_speed(usb::speed::super));
+  storage_options o = at_speed(usb::speed::super);
+  o.removable = false; // of a medium that can be another one by then, find_medium() comes first
+  rig f(o);
   REQUIRE(f.start().has_value());
   REQUIRE(f.write(5, 1, 0x61).ok());
   f.stick.status_faults = {usb::testing::status_fault::never};

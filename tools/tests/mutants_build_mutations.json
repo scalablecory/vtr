@@ -1,6 +1,6 @@
 [
  {"file": "tools/mutants_build.py", "why": "a mutant that does not build passes", "from": "    return 1 if broken else 0", "to": "    return 0", "cmd": "python3 tools/tests/test_mutants_build.py"},
- {"file": "tools/mutants_build.py", "why": "a mutant is blamed for a file that does not build", "from": "            if got == 'invalid' and not m", "to": "            if False and not m", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/mutants_build.py", "why": "a mutant is blamed for a file that does not build", "from": "        if got == 'invalid' and not m", "to": "        if False and not m", "cmd": "python3 tools/tests/test_mutants_build.py"},
  {"file": "tools/mutants_build.py", "why": "an entry that was not compiled is not named", "from": "    for (spec, why), indices in by.items():", "to": "    for (spec, why), indices in ():", "cmd": "python3 tools/tests/test_mutants_build.py"},
  {"file": "tools/mutants_build.py", "why": "one that a run has judged is compiled again", "from": "           if verdict not in BUILT and (spec", "to": "           if (spec", "cmd": "python3 tools/tests/test_mutants_build.py"},
  {"file": "tools/mutants_build.py", "why": "without namespaces a compiler reads the file, not the mutant", "from": "            elif not m['file'].endswith('.py') and not pool.side:", "to": "            elif False:", "cmd": "python3 tools/tests/test_mutants_build.py"},

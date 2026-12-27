@@ -28,7 +28,10 @@ at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
 
 Entry points: `sd::card(host, timers)`, `init(cancel)` (also as `find_medium(cancel)`, the
 name under which a `fat::drive` looks for a card), `geometry()`, `read_blocks`,
-`write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`; `sd::high_speed_card`, the
+`write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`, and `medium_sign()` over a
+controller that has `card_sign()` (`sd::detecting_host`), for a drive's `changed()`;
+`medium_finds()`, how often a card was found, by which a drive knows that it was away;
+`sd::high_speed_card`, the
 same with `high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller`
 and `sd::high_speed_host` concepts, `sd::request` and `sd::submit`.
 
@@ -175,8 +178,8 @@ the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within a w
 within the switch. `sd_refused_test`: requests whose coroutine frames are refused;
 `sd_frames`: the frames' sizes. `sd_volume_test`: a FAT volume over either card, through
 `io::legacy_block_device`, one whose card is exchanged within a sync, a `fat::drive` that
-looks for either card by itself, and a locked card, which only a slot that obeys the
-switch refuses to write. `sdhci_test`
+looks for either card by itself and tells the next one that is put in, and a locked card,
+which only a slot that obeys the switch refuses to write. `sdhci_test`
 runs the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
 QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers. Per-test evidence:
 `tests/README.md`; mutation specs, each killed by the test it names:

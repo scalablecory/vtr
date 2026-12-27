@@ -60,6 +60,18 @@ def length(seconds):
     return '%.0f min' % (seconds / 60) if seconds >= 90 else '%.0f s' % seconds
 
 
+def one_run(root, preset, names, jobs, others):
+    """(seconds of the build, seconds of the tests, how many of them were never timed) of one run
+    of the tests `names`, for `check.py test --dependents`. A test that this checkout never ran
+    takes what the slowest of the checkouts `others` took for it on this preset."""
+    tree, there = Tree(root, preset, jobs), {}
+    for other in others:
+        for name, secs in cost.test_costs(os.path.join(other, 'build', preset)).items():
+            there[name] = max(secs, there.get(name, 0))
+    tree.costs = {**there, **tree.costs}
+    return *tree.run(sorted(names)), sum(n not in tree.costs for n in names)
+
+
 def estimate(root, commands, jobs):
     """The lines that say how long `commands`, (preset, word, options, tests), will take."""
     presets, notes, late = {}, [], []

@@ -341,6 +341,32 @@ TEST_CASE("hid: destroying a keyboard panics while run() reads it") {
   CHECK(text.contains("usb: a keyboard was destroyed while run() read it"));
 }
 
+TEST_CASE("hid: destroying a keyboard panics while run() waits between two reads") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  f.fn.press(0, {0x0b});
+  {
+    const auto reading = fixture::run_kbd(f.kbd, {});
+    reading.handle().resume();
+    while (f.ex.run_ready(32) > 0 || f.hc.poll()) {
+    }
+    CHECK_EQ(f.kbd.stats().reports, 1u); // read, and the next read has its time to wait for
+    CHECK(!reading.done());
+    const auto [aborted, text] = vtr::testing::panics_with([&] {
+      std::destroy_at(&f.kbd);
+      std::_Exit(0);
+    });
+    CHECK(aborted);
+    CHECK(text.contains("usb: a keyboard was destroyed while run() read it"));
+  }
+  // Without the coroutine it may go.
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    std::destroy_at(&f.kbd);
+    std::_Exit(0);
+  });
+  CHECK(!aborted);
+}
+
 TEST_CASE("hid: an endpoint of more than 64 bytes is not taken") {
   keyboard_model m;
   auto big = m.configurations[0];

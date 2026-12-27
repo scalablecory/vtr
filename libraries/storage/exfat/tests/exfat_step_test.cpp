@@ -154,6 +154,12 @@ struct move {
   const char *from, *to, *grown; // `grown` gets a few bytes, not synced, before the rename
   std::vector<std::byte> had;
 };
+// How often the power fails at one write. Without optimization the case takes over a minute.
+#if defined(__OPTIMIZE__)
+constexpr std::uint64_t draws = 8;
+#else
+constexpr std::uint64_t draws = 2;
+#endif
 enum class after_cut { no_such_step, powered, looked }; // powered: fewer writes than `cut`
 
 // A rename broken off, then the file grows and the power fails at one of the writes that makes.
@@ -235,8 +241,8 @@ TEST_CASE("exfat step: a file that grows after a rename was broken off survives 
     for (const fault kind : every_fault)
       for (std::size_t n = 1;; ++n) {
         after_cut end = after_cut::powered;
-        for (std::uint64_t draw = 0;; ++draw) { // which writes a cut loses: eight draws each
-          end = grows_after(m, start, kind, n, 1 + draw / 8, draw * 31 + n);
+        for (std::uint64_t draw = 0;; ++draw) { // which writes a cut loses
+          end = grows_after(m, start, kind, n, 1 + draw / draws, draw * 31 + n);
           if (end != after_cut::looked)
             break;
           ++cuts;

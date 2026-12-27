@@ -6,7 +6,7 @@ import sys
 
 ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/netns').is_dir())
 sys.path.insert(0, str(ROOT / 'libraries/net/dns/examples'))
-from small_network import A, enter, run  # noqa: E402
+from small_network import A, enter, loses, run  # noqa: E402
 
 enter({'attic.example': [(A, '127.0.0.2')], 'cellar.example': [(A, '127.0.0.3')],
        'garage.example': [(A, '127.0.0.4')]})
@@ -20,3 +20,4 @@ for _ in range(4):
     caller.connect_ex(('127.0.0.4', 80))
     waiting.append(caller)
 run('attic.example', 'cellar.example', 'garage.example', 'moon.example')
+loses('attic.example')

@@ -2480,7 +2480,12 @@ Done:
 - [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
   show a given record kind, and how many console lines a request makes; with a
   display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
-  console filter. (12g j observe, 2026-12-26.)
+  console filter. (12g j observe, 2026-12-26.) The feed to `/log` carries an aside marker
+  too, so log.js filters by the flag, not by matching words. (12g j extras, 2026-12-26.)
+- [ ] **J29.** `check.py gate --base REV`: names which failures the merge base has too, so
+  main's failing tests are told from the branch's at once; and `commit_checks.py` reminds
+  of an image's kvm-x86_64 test list when a commit changes code the image links. (12g j
+  extras, 2026-12-26: three failures, all main's, found only at the closing gate.)
 
 ## K. README image and screenshots
 
@@ -2556,6 +2561,13 @@ Done:
   2026-12-18.)
 - [ ] **K12.** `screenshots.py --dashboard-only --hold S` boots the image and keeps it up
   for probing. (From the dashboard screenshot self-review, 2026-12-18.)
+- [ ] **K13.** A per-frame report of a GIF trial (bytes a frame, what changed in it) with
+  the budget projected, so a held page's cost is known before a second trial; and
+  `make_site_test --docs DIR` over a trial's frames, with `make_site.py` reading the lane
+  count and the QR corner from the console's `display:` line instead of copies. (12g j
+  extras, 2026-12-26: five GIF trials, a reader fixed after the locked retake.)
+- [ ] **K14.** A theme-recipe trial script: each recipe's least differences under the
+  four visions and its contrasts, without a probe per guess. (12g j extras, 2026-12-26.)
 
 Done:
 
@@ -2658,6 +2670,12 @@ Done:
     its comment.
 - [x] `build-target:` labels on the interop and script tests, `build-nothing`, and
   `tools/tests/build_target_labels.py linux-gcc --check` in `ci.sh deps` (bbaeaa933).
+- [ ] **M60.** A test with `REFUSES_NTH` compiles the sources of every library below it
+  into itself, so weak definitions meet strong ones: `throw-trace`'s `uncaught.cpp`
+  replaces `coro`'s `escaped_detached`, and on Windows `web`'s `error_page.cpp` does not
+  link. `libraries/net/web-server/CMakeLists.txt` filters both out by hand for
+  `web_server_memory_test`. Wanted: `_vtr_refuses_nth` in `cmake/vtr.cmake` leaves such
+  sources in their libraries. (From the Windows PC's `web::serve` worker, 2026-12-26.)
 
 ## N. Other tools
 
@@ -2805,32 +2823,138 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N111.** Small ones for pages: the comparison of places as a function in
-  `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
-  console's errors when a page gives no report; and `precheck` names every component that
-  the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
-- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
-  test's fixtures require and builds what is missing (five whole runs did not try
-  `wav_meter`, whose input another test writes); it ends with one list of all that was not
-  tried, each with its reason; it does not run programs that a mutation run left in
-  `build/`; and `check.py gate` runs it over a component's changed examples, since nothing
-  runs it today. (From the self-review of careless.py's second part, 2026-12-26.)
-- [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
-  over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
-  to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
-  tests of what uses a component. (From the self-review of the coroutine lifetimes,
+- [ ] **N121.** `tools/repeat.py TEST_FILE`: one test file eight at a time for N rounds, with
+  the first failures printed: how a test that fails 4 times of 200 is found and proven
+  repaired. (Self-review of tools batch 16, 2026-12-26.) `tools/repeat.py N -- COMMAND`
+  too, with the spread of the times and the log of the slowest run and of each failure.
+  (12m careless-gate, 2026-12-26.)
+- [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
+  price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
+  of tools batch 16; the open sub-items of N109.)
+- [ ] **N129.** `merge.py tests` and the gate know the tests that read a changed file of
+  another directory: hello-web's pictures were retaken, `website_hello_test` reads their
+  rows, and nothing named it, so that it failed on main. And a preset in which no changed
+  component has a test is no failure of `merge.py tests --run` when the others ran. (The
+  PC's lead, 2026-12-26.)
+- [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
+  the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
+  a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was
+  given two conflicted specs, where it ends in a traceback. (12o studio-redesign,
   2026-12-26.)
-- [ ] **N108.** Small ones of the gate: `check.py test` runs a list of names in one ctest call
-  where the names need no filter, so that `-j` counts; `--check-spec` remarks on a variable
-  that the CMake reader does not know only when it could change the answer; and
-  tests/freestanding's `storage_probe.cpp` (54 s) and `device_probe.cpp` (40 s) are split,
-  which each cold gate waits for. (From the self-review of tools batch 15, 2026-12-26.)
-- [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's
-  change made stale (a type changed, and old entries no longer compiled, seen at the end).
-  `tools/mutants_build.py` compiles new entries within a time; the touched ones need the
-  entries of each file that includes a changed header too. (From the self-review of
-  Windows' trust, 2026-12-26; that `commit_checks.py` leaves alone the lines and mutation
-  entries that a merge brings landed with tools batch 15.)
+- [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
+  base revision too, and says whether the machine code is the same. (12o third color,
+  2026-12-26.)
+- [x] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its
+  log made `grep` hide every bad line); `--bad` prints the bad lines only, and those that
+  are known stand in `tools/usage/careless_known.json` with their reasons and count for
+  nothing, until one is repaired and still listed; "a full disk" says which file was lost,
+  or `stdout`. (12m end-of-output, 2026-12-26.)
+- [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
+  names and prints the README's size table, or says that the table is old; and a gate
+  says when a test is far past its usual time ("still running, usually 1 s"). (12m
+  any-drive, 2026-12-26.)
+- [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
+  one sheet; and a gate's note on changed files names the exact mutation entries to run.
+  (12q runner-letters, 2026-12-26.)
+- [ ] **N125.** `tools/fuzz/campaign.py --merge` keeps the committed seeds that have names (it
+  deleted them and brought about 900 files), and its text says what it deletes. (12o
+  third color, 2026-12-26.)
+- [ ] **N123.** A `*_fuzz_replay` test has a limit near its usual time (most end within a
+  second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
+  `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a
+  whole preset. (12m, files on a card of any kind, 2026-12-26.)
+- [ ] **N115.** The gate of a component with a new public header runs
+  `consumer_every_library` (half a minute): two libraries had one name in one namespace,
+  and only the outer tier's dependents saw it, after 16 minutes. (The PC's lead, at the
+  merge of `web::serve`, 2026-12-26.)
+- [ ] **N114.** `tools/check.py test A,B -p P` ends with a count, `6 of 13 passed, 7 not in
+  this preset`; and `gate --presets P --only tests` leaves out, with a line, a component
+  that has no test there, where it fails today. (From the self-review of 12l's
+  careless.py, 2026-12-26.)
+- [ ] **N113.** `tools/check.py warm NAME[,NAME]` builds side by side what a gate of these
+  components will need, and the gate's estimate says when the tree is cold: a gate of eight
+  took 29 minutes, 17 of them builds one after another, and 9 min 26 s once built. (From
+  the self-review of `web::serve`, 2026-12-26.)
+- [ ] **N112.** `tools/check.py affected-tests -p all`: every preset that has a test of the
+  header, and the gate runs those of a `testing/` header, the images' included. A changed
+  contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of
+  coro's second batch, 2026-12-26.)
+- [ ] **N111.** Small ones for pages. (From the self-review of Contour's movement,
+  2026-12-26.)
+  - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
+    the controls and what each is about, it says what else moved.
+  - [ ] `website_contour_looks_test` still has a comparison of its own.
+  - [ ] `run_page.py` prints the console's errors when a page gives no report.
+  - [ ] `precheck` names every component that the branch changed.
+- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
+  of careless.py's second part, 2026-12-26.)
+  - [x] It runs the tests that a test's fixtures require and builds what is missing (five
+        whole runs did not try `wav_meter`, whose input another test writes); it ends with
+        one list of all that was not tried, each with its reason; it does not run programs
+        that a mutation run left in `build/`. `--all` runs every example once, where a
+        search of the sources chose before: that had left out those that read their input
+        by `scanf` or name their words other than `argv`, with 19 bad runs among them.
+  - [x] `check.py gate` runs it over the changed examples of a library or driver, for 50 s
+        a component after they are built (the step `careless`). A new bad line fails the
+        gate; a known one does not, and what no time was left for is named.
+  - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
+        examples, most of them the network's, which want a peer. A cage with a peer in it
+        is a larger work.
+  - [ ] It prints the seconds of each part when a run is more than 10 s over its limit (one
+        run limited to 9 s took 61 s, unexplained; look first at `Pool.terminate()`, which
+        waits for its workers without a bound), and takes results as they come, so that a
+        slow example hides no bad line behind it. (12m careless-gate, 2026-12-26.)
+- [ ] **N117.** What a removed worktree's gates and mutations took stays known:
+  `build/gate/times.json` and mutate's times go with the worktree, so no checkout here has
+  a time of a gate of `netstack` or `quic`, the longest ones, and `tools/gate_price.py`
+  prices them from other components. (Tools batch 16, 2026-12-26.)
+- [ ] **N118.** `commit_checks.py` says a failure when it has one: a line of 120
+  characters, found in 0.9 s, was told after the 65 s of the tool tests. (Tools batch 16.)
+- [ ] **N119.** `ci.sh deps` took 2 min 35 s of the 3 min 28 s of a warm gate of `arena`,
+  and 3 min 40 s of a cold one, since `tools/` had changed: the stages that a change of a
+  tool needs run side by side, or fewer. (`tools/ci/`; tools batch 16, 2026-12-26.)
+- [x] **N120.** `vtr-worker.md` says that `check.py gate` prices itself, and names `mutate.py
+  --touched` for a change of a type or a name. (Tools batch 16.)
+- [x] **N109.** `check.py gate` says its price first and, over 20 minutes, runs nothing
+  without `--yes`; it prints that command and that of a part which fits
+  (`tools/gate_price.py`). A new worktree's gate, the dearest one, had no estimate at all:
+  it takes the times of the repository's other checkouts. Half of 27 first gates in the
+  records here were within 30 % of it, from a quarter of the time to 1.6 times it, and
+  half of 20 second ones within 20 %. Real ones of `arena`: cold 4 min 1 s against 10 min
+  4 s (at a load of 28, with a changed tool), warm 3 min 58 s against 3 min 28 s; and
+  `fat` cold 13 min 26 s against 25 min 36 s. The line says when steps run here for the
+  first time, and that this has taken up to 4 times as long. And
+  `check.py test --dependents A,B` runs the tests of other components that are built from
+  these, as `affected-tests` finds them: 24 tests of `fat`'s users in 22 s; 620 of `ip`'s,
+  likely 49 minutes, are refused without `--yes`, in 13 s. (From the self-review of the
+  coroutine lifetimes, 2026-12-26; tools batch 16.)
+  - [ ] A cold gate that is priced under 20 minutes can take longer and is not stopped, as
+        that of `fat`: one other checkout had timed its steps (linux-asan 230 s, here 600
+        s). The price does not know the load, the jobs or what ccache holds.
+  - [ ] The build of `--dependents` is priced as if ccache held nothing: 4 minutes for
+        `fat`'s users, which took 22 s with their tests.
+- [x] **N108.** Small ones of the gate: `check.py test` looks a list of names up with one
+  ctest listing, not one for each: 120 tests in 45 s, not 160 s, and `--plan` of them in
+  1.6 s, not 52 s. (They ran side by side already, each in a ctest of its own for its log,
+  time limit and memory; one `ctest -j3` for them all took 33 s.) `--check-spec` remarks
+  on a variable that the CMake reader does not know only where a test depends on it: no
+  preset has such a remark now. And tests/freestanding's two longest probes are seven
+  files: a probe step from nothing took 49 s, not 65 s, on kvm-x86_64 (its longest file 16
+  s, not 59 s), and 50 s, not 53 s, on qemu-cortex-m, with 3 jobs. (From the self-review
+  of tools batch 15, 2026-12-26; tools batch 16.) Found beside: `--check-spec` over all
+  specs read 13 presets one after the other, 62 s of each `ci.sh deps`, and reads four at
+  a time now, 29 s.
+- [x] **N107.** `mutate.py --touched [REV]` names the entries that a branch's change left
+  without their line, and compiles the mutants of its new entries, of the changed files'
+  and of those of each file that includes a changed header, the likeliest first, in 220 s
+  (`tools/mutate/touched.py`). A new parameter of a function of `charconv`, behind 224
+  entries, took 42 s and named the two that it broke. (From the self-review of Windows'
+  trust, 2026-12-26; that `commit_checks.py` leaves alone the lines and mutation entries
+  that a merge brings landed with tools batch 15; tools batch 16.)
+  - [ ] A header of the lowest libraries is behind thousands (`lease.hpp`: 6,390, of which
+        251 were reached): it says so and exits 3; `--yes` takes them all, in hours.
+  - [ ] A header that no unit of the entry's preset has been built with here is
+        `not known`: the include graph could name a unit that includes it.
 - [x] **N106.** `check.py gate` says at its start how many commits main is ahead; and it no
   longer prints "not passed on windows-clang at this code" for components whose
   windows-clang tests just passed: the note's digest left the header sets out, which the
@@ -2857,12 +2981,14 @@ Done:
         line).
   - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`) ends with an
         uncaught exception for a directory; `uring_disk` returns 0 after
-        `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
-        `fat_card` and `partition_file`, return 0 when their output cannot be written;
-        `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
-        leaves half a picture there and does not say so.
-  - [ ] An example that is not built counts as bad: `--all` says so, but does not build
-    it.
+        `failed: I/O failure`; `http_fetch`, `quic_hq` and `whos_there`, and of the
+        drives' `fat_card` and `partition_file`, return 0 when their output cannot be
+        written; `fat_first` and `exfat_first` return 0 on a full disk; `grid_first`
+        (`text-grid`) leaves half a picture there and does not say so. `contour_listen`
+        (`contour`) takes `4,5` and `4x` for 4, writes over a song that is called
+        `contour.wav.part`, and fails without a word when the band's file cannot be
+        written.
+  - [x] An example that is not built is built first (N110).
   - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
         an example finds below its directory, and two runs at once.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks

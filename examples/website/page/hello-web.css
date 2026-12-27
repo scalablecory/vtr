@@ -33,14 +33,20 @@ button.option {
 button.option:hover { background: var(--accent-tint); }
 button.option[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); text-decoration: none; }
 
-.screen { position: sticky; top: 0.75rem; } /* beside a line further down, too */
+/* Beside a line further down, too. The words of a chosen line take the place of the caption, which
+   has room for the longest, so nothing below them moves. */
+.screen { position: sticky; top: 0.75rem; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.screen > :not(.glass) { grid-area: 2 / 1; }
+.glass.asked ~ figcaption { visibility: hidden; }
+.room { display: grid; visibility: hidden; }
+.room > div { grid-area: 1 / 1; }
+#close { display: none; }
 .glass { position: relative; background: #060d0b; }
 .glass img { display: block; width: 100%; height: auto; }
 .glass svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
 .glass.asked svg { opacity: 1; }
 .glass path { fill: rgb(0 0 0 / 0.62); fill-rule: evenodd; }
-.answer:not(:empty) { padding-top: 0.6rem; font: 1.0625rem/1.45 var(--plain); }
-#program .answer { padding: 0.4rem 0 0 4ch; } /* an empty line of the program follows */
+.answer, .room { padding-top: 0.6rem; font: 1.0625rem/1.45 var(--plain); }
 .part { font-weight: 600; }
 samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-soft); }
 .screen samp { display: none; } /* they can be read in the picture above */
@@ -56,7 +62,8 @@ samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); whit
 .examples { margin-bottom: 0.75rem; color: var(--text-soft); }
 .examples button { margin: 0 0.4rem 0.4rem 0; padding: 0.15rem 0.6rem; font: 0.875rem var(--code); color: var(--text); background: var(--raised); border: 1px solid var(--outline); }
 .examples button:hover { background: var(--accent-tint); }
-#steps { min-height: 6.6em; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; } /* four lines: what is below stays */
+/* As high as the longest way of the table's paths, four lines here: what is below stays. */
+#steps { height: 6.6em; overflow: auto; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; }
 #lengths { width: 100%; border-collapse: collapse; font: 0.8125rem/1.6 var(--code); }
 #lengths tbody { border-top: 1px solid var(--border); }
 #lengths th { padding: 0.15rem 1rem 0.15rem 0; text-align: left; vertical-align: top; font-weight: 600; }
@@ -108,21 +115,49 @@ samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); whit
 .sizes > p { margin-bottom: 1.5rem; }
 .sizes details:last-child { border-bottom: 1px solid var(--border); }
 
+@media (max-width: 74rem) { #steps { height: 8.2em; } }
+@media (max-width: 26rem) { #steps { height: 9.8em; } }
+@media (max-width: 23.75rem) { #steps { height: 11.4em; } }
+@media (max-width: 20.5rem) { #steps { height: 12.7em; } }
 @media (max-width: 62rem) {
   .throws, .pair { grid-template-columns: minmax(0, 1fr); }
-  #steps { min-height: 8.1em; } /* five lines */
   .machine { grid-template-columns: minmax(0, 1fr) min(50%, 72vh * 1.6); }
 }
 /* One column (hello-web.js has the same condition). The screen stays in sight while the lines below
-   it are chosen, and leaves them more than half of the window. */
+   it are chosen, and leaves them more than half of the window. The words lie over the window's
+   bottom, and leave a line between them and the screen. */
 @media (max-width: 40rem), (max-width: 62rem) and (orientation: portrait) {
   .machine { grid-template-columns: minmax(0, 1fr); }
   .screen { display: contents; }
   .glass { order: -2; position: sticky; top: 0; z-index: 1; }
   .glass img { max-height: 40vh; object-fit: contain; }
-  .screen > :not(.glass) { order: -1; }
+  .screen > figcaption { grid-area: auto; order: -1; }
+  .glass.asked ~ figcaption { visibility: visible; }
+  .room, .say:has(.answer:empty), .say.past { display: none; }
+  .say {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 0.75rem;
+    align-items: start;
+    max-height: 40vh;
+    overflow: auto;
+    padding: 0 0 0.75rem var(--side);
+    /* A shade along the edge, until the words are scrolled to their end. */
+    background:
+      linear-gradient(transparent, var(--raised) 60%) 0 100% / 100% 3rem no-repeat local,
+      linear-gradient(transparent, rgb(0 0 0 / 0.18)) 0 100% / 100% 1.5rem no-repeat,
+      var(--raised);
+    border-top: 3px solid var(--accent-text);
+  }
+  #close { display: block; position: sticky; top: 0; width: 3rem; height: 3rem; padding: 0; background: var(--raised); border: 0; font-size: 1.75rem; line-height: 1; }
+  .say samp { display: block; } /* the picture is small here */
+  :root:has(.glass.asked) { scroll-padding-block: 41vh; } /* the Tab key brings nothing under them */
 }
 @media (max-width: 40rem) {
+  .throws iframe { height: min(36rem, 75vh); } /* down to its first triangle */
   .sizes summary, .sizes tr { grid-template-columns: minmax(0, 1fr); }
   .sizes details { padding-left: 1.1rem; } /* the mark's place */
 }

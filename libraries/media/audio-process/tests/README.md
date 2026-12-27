@@ -17,8 +17,9 @@ cascade's review is `plan/reviews/2026-12-12-contour-api-code.md`.
 
 ## Mutations
 
-This library's mutations are kept in the composition's specs, which also hold the other
-audio libraries' (each entry names its file and test):
+The examples' mutations are in `tests/mutations.json`. The library's are kept in the
+composition's specs, which also hold the other audio libraries' (each entry names its
+file and test):
 
 - `examples/contour-wav/api-mutations.json` (4 entries for this library),
 - `examples/contour-wav/dynamics-mutations.json` (3),

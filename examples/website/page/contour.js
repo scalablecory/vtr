@@ -201,7 +201,7 @@ function speak() {
   label();
   sound?.node.port.postMessage({ voice: now });
   $("save").textContent = KEPT[now];
-  $("save").disabled = now === "original";
+  $("save").disabled = now === "original" || !form;
   $("saved").textContent = "";
 }
 function place() {
@@ -245,7 +245,7 @@ function known(found) {
   const channels = { 1: "mono", 2: "stereo" }[form.channels] ?? `${form.channels} channels, heard here as two`;
   $("form").textContent = `${clock(form.seconds)}, ${channels}, ${form.rate.toLocaleString("en")} Hz`;
   label();
-  $("save-it").hidden = false;
+  $("save").disabled = voice() === "original";
   begin(form.rate);
 }
 // What the file is, and how far it is turned down: `carried`, or as the workers find it, each in
@@ -320,7 +320,8 @@ function leave() {
   file = form = null;
   rooms = [];
   starts = false;
-  for (const id of ["player", "silent", "save-it", "refused", "now", "softer"]) $(id).hidden = true;
+  for (const id of ["player", "silent", "refused", "now", "softer"]) $(id).hidden = true;
+  $("save").disabled = true;
   $("quieter").hidden = false;
   for (const id of ["saved", "form"]) $(id).textContent = "";
 }

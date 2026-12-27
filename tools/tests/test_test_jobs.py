@@ -49,12 +49,17 @@ class Run(unittest.TestCase):
     def test_as_many_run_at_a_time_as_asked_and_no_more(self):
         lock, now, most = threading.Lock(), [0], [0]
         both = threading.Barrier(2, timeout=30)  # broken unless two run at a time
+        third = threading.Event()
 
-        def run(_):
+        def run(t):
             with lock:
                 now[0] += 1
                 most[0] = max(most[0], now[0])
+                if now[0] > 2:
+                    third.set()
             both.wait()
+            if t[0] in ('t0', 't1'):
+                third.wait(1)  # a third that may run has the time to begin, on a busy machine too
             with lock:
                 now[0] -= 1
             return 0, '', 1.0
@@ -126,6 +131,23 @@ class Run(unittest.TestCase):
                 self.run_all([test('a')], 2, None)
         leave.assert_called_once_with(130)
 
+    def test_an_interrupt_in_the_start_of_a_thread_ends_it_and_another_error_does_not(self):
+        late = RuntimeError('release unlocked lock')
+        late.__context__ = KeyboardInterrupt()
+        for error, left in ((late, 1), (RuntimeError('a defect'), 0)):
+            with patch.object(test_jobs.ThreadPoolExecutor, 'submit', side_effect=error), \
+                    patch.object(test_jobs.os, '_exit', side_effect=SystemExit) as leave, \
+                    self.assertRaises((SystemExit, RuntimeError)):
+                self.run_all([test('a')], 2, None)
+            self.assertEqual(leave.call_count, left)
+
+    def test_no_wait_for_a_test_is_without_an_end(self):
+        # A signal that comes just before such a wait is not heard: a few of a thousand
+        # interrupts, so the test below cannot show it.
+        with patch.object(test_jobs, 'wait', wraps=test_jobs.wait) as waits:
+            self.run_all([test('a')], 2, lambda _: (0, '', 1.0))
+        self.assertEqual([c.args[1] for c in waits.call_args_list], [1])
+
     def test_an_interrupt_ends_it_without_waiting_for_the_tests(self):
         code = ('import sys, time; sys.path.insert(0, %r); import test_jobs\n'
                 'def run(t):\n    print("up", flush=True)\n    time.sleep(60)\n'
@@ -174,8 +196,8 @@ class Check(unittest.TestCase):
                 patch.object(check, 'refreshed', return_value=True), \
                 patch.object(check, 'planned_steps', return_value=0), \
                 patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
-                patch.object(check, 'find_test', side_effect=lambda _, n: (['/x'],
-                                                                          self.TESTS[n])), \
+                patch.object(check, 'find_tests', return_value={
+                    n: (['/x'], props) for n, props in self.TESTS.items()}), \
                 patch.object(check, 'build', return_value=True), \
                 patch.object(check, 'keep_failed', side_effect=lambda log: log), \
                 patch.object(check, 'run', side_effect=run), \

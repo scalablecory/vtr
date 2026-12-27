@@ -274,8 +274,8 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         in turn, and every time the tasks already started end and the refusal is thrown.
         `exec::task_scope` stays for a scope that is a member; left between two spawns by
         a throw it panics, a hazard in the executor's README.
-    - [ ] The aarch64 kernel's `uart_demo` still spawns several tasks in a `task_scope`,
-          so a refused frame there panics.
+    - [x] The aarch64 kernel's `uart_demo` starts its tasks in an `exec::with_scope`: a
+          refused frame stops those that run and ends the demo as failed.
   - [x] An object passed after `std::allocator_arg`, or returned by
         `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error
         that names what it lacks (`coro_frames_refused_1` to `_11`), at no cost in an

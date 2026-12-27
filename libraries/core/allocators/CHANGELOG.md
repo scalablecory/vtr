@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: AddressSanitizer reports a use of a block that went back to `default_pool`, a
+  coroutine's frame above all, and a block freed twice. The pool takes its memory in large
+  chunks, so it saw neither. Images are the same to the byte.
 - Changed (decision 0256): `std_allocator` and `memory_resource_adapter` throw
   `std::bad_alloc` when there is no memory, where they ended the program.
 - Known hazard (README): "A container on `std_allocator` may throw `std::bad_alloc`"

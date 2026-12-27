@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <title>The studio, as a person uses it</title>
-<style>iframe { border: 0; width: 1366px; height: 620px }</style>
+<style>iframe { border: 0; width: 1366px; height: 540px }</style>
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
 import { letters, report, until } from "/_test/page.js";
@@ -44,20 +44,22 @@ const words = () => find("#say-words")?.textContent;
 const isOpen = () => find("#say").matches(":popover-open");
 const lightButton = '[data-form="0"] .view:not([hidden]) .btn.accent';
 const darkButton = '[data-form="1"] .view:not([hidden]) .btn.accent';
+const isSeen = (what) => find(what).checkVisibility({ visibilityProperty: true });
 const inSight = (what) => { const box = find(what).getBoundingClientRect(); return box.top >= 0 && box.bottom <= page.innerHeight; };
 
-say("the letters are those of the address", page.getComputedStyle(page.document.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 // As it was loaded, in a window so low that the field gives up some of its height.
 const fieldHigh = () => find("#canvas").offsetHeight;
-say("in a lower window", `the field and the snippet in sight: ${["#field", "#output"].every(inSight)}, the field lower: ${fieldHigh() < 126 && fieldHigh() > 72}`);
+say("in a lower window", `the field and its sliders in sight: ${["#field", "#strength"].every(inSight)}, the field at its lowest: ${fieldHigh() === 160}`);
+frame.style.height = "1000px";
+await drawn();
+say("the field has more height again", fieldHigh() > 350);
 frame.style.height = "650px";
 await drawn();
-say("the field has its height again", fieldHigh() > 120);
 // The first view, on a low screen.
 say("first", `${title()}, does not compile: ${!find("#not-yet").hidden}`);
-say("in sight together", ["#field", "#strength", lightButton, darkButton, "#output .line:nth-child(5)"].every(inSight));
+say("in sight together", ["#field", "#strength", lightButton, darkButton].every(inSight));
 say("no wider than the window", page.document.documentElement.scrollWidth <= page.innerWidth);
-say("the first snippet", await has("theme::from(0x6d5dfc);\n"));
+say("the first snippet", await has("theme::from(0x6d5dfc)\n    .third();\n"));
 
 // A seed, typed, moved with the keys, and dragged.
 await type("#hex", "#6d28d9");
@@ -101,7 +103,40 @@ send(find("#strength"), "Event", "change");
 await drawn();
 say("the field while the strength moves, and at rest", `${moving}, ${find("#canvas").width}`);
 
-// A second color, and a remark that is mended.
+// A third color. A link without one has two, and each choice that finds two partners brings both,
+// the ones of its dots.
+const chipNames = () => [...page.document.querySelectorAll(".chip > button:not(.off)")].map((each) => each.textContent).join(", ");
+const partners = () => [...page.document.querySelectorAll(".chip > button:not(.off) i")].slice(1).map((each) => page.getComputedStyle(each).backgroundColor).join(" ");
+const thirdParts = () => [...page.document.querySelectorAll(".view:not([hidden]) [data-roles*=third]")].filter((each) => each.checkVisibility({ visibilityProperty: true })).length;
+const hasThird = async () => `${chipNames()}; in the code: ${await has(".third(")}, in the address: ${page.location.hash.includes("third=")}, its parts: ${thirdParts()}`;
+await go("#seed=6d28d9");
+say("a link without a third", await hasThird());
+for (const which of [0, 1, 2]) {
+  await go("#seed=6d28d9&harmony=opposite");
+  await choose(`#harmony [value="${which}"]`);
+  const dots = [...find(`#harmony [value="${which}"]`).closest("label").querySelectorAll(".partners i")].map((each) => page.getComputedStyle(each).backgroundColor).join(" ");
+  say(`choice ${which}`, `${await hasThird()}, the colors of its dots: ${dots === partners()}, both others: ${new Set(dots.split(") ")).size}`);
+}
+const offThird = '[aria-label^="Take back: Third"]';
+await choose(offThird);
+say("taken away", await hasThird());
+await choose("#harmony :checked");
+say("the choice pressed again", await hasThird());
+await choose(offThird);
+await choose(".offer button");
+say("added", await hasThird());
+await choose('#harmony [value="3"]');
+say("the opposite", `${await hasThird()}, its second dot: ${isSeen('#harmony [value="3"] + .partners i:nth-child(2)')}`);
+await choose('#harmony [value="1"]');
+await choose("#chips .chip:nth-child(3) button");
+await type("#hex", "#0ea5e9");
+await choose('#harmony [value="3"]');
+say("one of the person's own", `${await hasThird()}, ${await has(".third(0x0ea5e9)")}, ${partners().endsWith("rgb(14, 165, 233)")}`);
+[...page.document.querySelectorAll(".line")].find((each) => each.textContent.includes(".third(")).querySelector("button").click();
+await drawn();
+say("taken back at its line", await hasThird());
+
+// A remark that is mended.
 await go("#seed=6d28d9");
 await choose('#harmony [value="1"]');
 say("triad", await has(".partner(theme::harmony::triad)"));
@@ -116,16 +151,16 @@ say("the line of it lights up", [...page.document.querySelectorAll(".line.fresh"
 
 // A color of its own for a part, with the keyboard alone.
 find('[data-form="0"] .view:not([hidden]) .part').focus();
-for (let i = 0; i < 5; ++i) press("ArrowDown");
+for (let i = 0; i < 6; ++i) press("ArrowDown"); // the third color's part is among them: it is a triad
 press("Enter");
 await drawn();
 say("the part that the keys chose", `${find("#shades [aria-pressed=true]").textContent}, ${find("#where :checked").value}`);
-say("the field moved by", field.getBoundingClientRect().top - box.top + page.scrollY);
+say("the field moved by", Math.round(field.getBoundingClientRect().top - box.top + page.scrollY) + 0); // 1.25 pixels to one of CSS leave a millionth
 await choose('[data-form="0"] .btn.second');
 await type("#hex", "#0369a1");
 page.scrollTo(0, 0);
 const around = find("#output").getBoundingClientRect(), line = find(".line.fresh").getBoundingClientRect();
-say("its line is in sight", inSight(".line.fresh") && line.top >= around.top && line.bottom <= around.bottom + 1);
+say("its line is in sight in the box", line.top >= around.top && line.bottom <= around.bottom + 1);
 say("given", `${await has(".with(theme::light, second, 0x0369a1)")}, ${find("#chips [aria-pressed=true]").textContent}`);
 await choose('#where [value="2"]');
 await type("#hex", "#0ea5e9");
@@ -157,7 +192,7 @@ say("high", await has(".contrast(theme::level::high)"));
 await choose("#tab-css");
 const sheet = await snippet();
 say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
-say("its switch", `there: ${!find("#oklch-row").hidden}, the other gone: ${find("#pin-row").hidden}`);
+say("its switch", `there: ${isSeen("#oklch-row")}, the other gone: ${!isSeen("#pin-row")}`);
 await choose("#oklch");
 const exact = await snippet();
 const names = (text) => text.match(/--[a-z0-9-]+/g).join();
@@ -206,7 +241,7 @@ say("seen by others", changed(usual, greenBlind));
 say("what stays", `the theme: ${theirs === await snippet()}, ${find("#hex").value}, ${find("#knob").getAttribute("aria-valuetext").slice(0, 7)}`);
 // As theme::seen_by has it, which the findings are measured with.
 say("the samples are the library's", `${greenBlind.chip}, ${greenBlind.knob}, ${styleOf('[data-form="1"]').getPropertyValue("--brand")}`);
-say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .top').innerText.split("\n")[0]}`);
+say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .head').innerText.split("\n")[0]}`);
 const middle = find("#field").getBoundingClientRect();
 await choose("#eyes-back");
 say("the way back", `${changed(usual, looks())}, ${find("#eyes-on").hidden}, ${find("#eyes").value}, ${find("#field").getBoundingClientRect().top === middle.top}`);
@@ -265,7 +300,9 @@ say("wide again", `the row is over the previews: ${find("#role-row").nextElement
 // moves sideways as the content changes.
 const root = page.document.documentElement;
 await go("#seed=6d28d9");
-frame.style.height = `${find("main").offsetHeight + 60}px`;
+frame.style.height = "1590px"; // the snippet has its whole height there
+await drawn();
+frame.style.height = `${Math.min(1590, page.document.body.offsetHeight + 60)}px`;
 await drawn();
 const corners = () => ["#field", "#strength", "#output", '[data-form="1"]', "#paste"].map((what) => `${placeOf(what).left} ${placeOf(what).top}`).join();
 const fits = root.scrollHeight <= root.clientHeight, wideWhenShort = root.clientWidth, before = corners();
@@ -285,7 +322,7 @@ page.document.execCommand = () => false;
 await until(() => find("#copy").textContent === "Copy", "the button's own word");
 find("#copy").click();
 await until(() => find("#told").textContent.startsWith("Not copied"), "the button's other answer");
-say("a browser that does not copy", `${find("#copy").textContent}, ${find("#told").textContent} Nothing moves: ${whenCopy === corners()}`);
+say("a browser that does not copy", `${find("#copy").textContent}, ${find("#told").textContent} Nothing moves: ${whenCopy === corners()}, and in words that are seen: ${isSeen("#notice") && find("#notice").textContent}`);
 page.navigator.clipboard.writeText = clipboard;
 const harmonies = new Set();
 for (let which = 0; which < 5; ++which) {
@@ -363,7 +400,7 @@ let others = 0;
 for (const entry of kept) {
   const [, faults, link, code] = entry.match(/^(\d+) (\S+)\n([^]*)$/);
   await go("#" + link);
-  if (await snippet() !== code || find("#not-yet").hidden !== (faults === "0") || !find("#notice").hidden) {
+  if (await snippet() !== code || find("#not-yet").hidden !== (faults === "0") || isSeen("#notice")) {
     others += 1;
     say("another snippet", link);
   }

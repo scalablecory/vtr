@@ -37,6 +37,7 @@ STRANGER = b'somebody else made this\n'
 
 # In a mount namespace: all that can be written becomes read-only, but for one directory.
 CAGE = '''keep=$1 where=$2; shift 2
+ip link set lo up 2>&-  # an example that is server and client in one
 mount --bind "$keep" "$keep" || exit 125
 while read -r _ at type how _; do
   case $type in proc|sysfs|cgroup*|dev*|binfmt_misc|configfs) continue;; esac
@@ -510,6 +511,15 @@ def left(trial, result, good):
                   (size > 0 or n in good.files))
 
 
+def lost(trial, result, good):
+    """What a run on a full disk did not write and said nothing of: files, or stdout."""
+    if result.status != 0 or trial.kind not in ('lost', 'limit'):
+        return []
+    if trial.kind == 'lost':
+        return ['stdout']
+    return sorted(n for n in good.files if result.holds.get(n) != good.files[n])
+
+
 def verdict(trial, result, good, line):
     """`bad`, `look` or `ok` for one run."""
     kind, status, said = trial.kind, result.status, result.said
@@ -526,8 +536,8 @@ def verdict(trial, result, good, line):
         return 'look' if result.changed else 'ok'
     if result.changed and not (by_design and (status == 0 or kind == 'lost')):
         return 'bad'
-    if kind == 'limit' and left(trial, result, good):
-        return 'bad'
+    if kind == 'limit' and (half := left(trial, result, good)):  # `take.wav.part` says what it is
+        return 'look' if said and all(n.endswith('.part') for n in half) else 'bad'
     if status != 0:  # with an exception's own text, `std::bad_alloc`, nobody finds the file
         if not said or said.startswith('std::') or kind in ('path', 'pieces', 'after'):
             return 'bad'

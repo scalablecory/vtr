@@ -16,13 +16,13 @@ what each library is for, how they depend on each other and what conventions the
 |---|---|
 | [`core/`](core/README.md) | core, wide, wide-text, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
 | [`io/`](io/README.md) | async-io, executor, simulation |
-| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, network, network-testing, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, quic, http3, ntp, phy |
+| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, network, network-testing, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, web-server, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
 | [`media/`](media/README.md) | audio, audio-effect, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas |
 | [`security/`](security/README.md) | crypto, x509, x509-crypto, tls, tls-stream, tls-connect |
-| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor, kept, drive |
-| [`formats/`](formats/README.md) | json |
+| [`storage/`](storage/README.md) | block, partition, fat, exfat, sd, sdio, flash, spi-nor, kept, drive, any-drive |
+| [`formats/`](formats/README.md) | json, qr |
 
 Host-OS, device and machine code is not here but in [`hal/`](../hal/README.md) (decision
 0025); its README lists what is there.
@@ -65,6 +65,7 @@ unavoidable.
 | `libraries/net/netstack` | `vtr::netstack` | `<vtr/net/...>` | `vtr::net` |
 | `libraries/net/network` | `vtr::network` | `<vtr/net/...>` | `vtr::net` |
 | `libraries/net/web-client` | `vtr::web-client` | `<vtr/web/...>` | `vtr::web` |
+| `libraries/net/web-server` | `vtr::web-server` | `<vtr/web/...>` | `vtr::web` |
 | `libraries/security/tls-connect` | `vtr::tls-connect` | `<vtr/tls/...>` | `vtr::tls` |
 | `libraries/core/allocators` | `vtr::allocators` | `<vtr/allocators/...>` | `vtr::alloc` |
 | `libraries/core/arena` | `vtr::arena` | `<vtr/arena/...>` | `vtr::alloc` (decision 0114: `alloc::arena`) |

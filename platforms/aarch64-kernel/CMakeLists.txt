@@ -264,7 +264,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   vtr_qemu_test(NAME kernel_gem_zcu102_qemu IMAGE kernel_gem_demo TIMEOUT 120
     ARGS ${zcu102} EXPECT "PHY 23 ID 0x01410cc2, loopback" "contract identity: ok"
     "contract transmit: ok" "contract receive: ok" "contract cancel_receive: ok"
-    "contract transmit_refuses: ok" "contract tagged_frame: ok"
+    "contract abandoned_receive: ok" "contract transmit_refuses: ok" "contract tagged_frame: ok"
     "gem: 67 frames around rings of 32"
     "gem: 40 frames sent at a ring of 32: 32 received in order, then one more after the restart"
     "gem: caught a refused frame and a receive after shutdown" "gem demo ok")

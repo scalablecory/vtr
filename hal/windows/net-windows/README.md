@@ -15,6 +15,8 @@ own. `net-linux` has the same names, so a program's source is the same on both.
 - Says why there are no sockets: another program's layer in the place of Windows' own, or
   Windows gives none.
 - Reaches IPv4 addresses on a machine without IPv6.
+- `ctrl_c` waits for the person at the console to end the program, so that it can end in
+  order (`web::serve` does); `tell` prints a line for them.
 
 [net-linux's guide](../../linux/net-linux/USAGE.md) shows it in use: the source is the
 same.
@@ -30,6 +32,14 @@ Footprint gate: none (hosted, on Windows alone)
 - `include/vtr/net/system_network.hpp`: the object, its errors and `run`.
 - `src/system_network.cpp`: making the port and saying why there is none; what a connection
   asks for; IPv4 connections where there is no IPv6; the time of day.
+- `src/console.cpp`: Ctrl-C and Ctrl-Break, and lines for the console.
+- `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file for
+  its user, the system and administrators, replaced whole, by one writer at a time. The
+  lock is a file beside it, `house.key.lock`, which goes with the lock. A program that is
+  killed while it writes leaves another there for good, with the secret in it and for the
+  same people: `house.key` with a dot, sixteen digits and `.new` behind it. It may be
+  removed. It does not look whether others can read or change a file that somebody else
+  has made.
 
 ## Ownership, cancellation, allocation
 
@@ -74,7 +84,7 @@ packets.
   `local_endpoint()` give no usable address.
 - Link-local IPv6 addresses (`fe80::`) on a machine with several adapters: an endpoint does
   not say which one is meant.
-- Ending the program in order at Ctrl-C.
+- Ending the program in order when its window is closed, or the person logs off.
 
 ## Verification
 
@@ -82,6 +92,10 @@ packets.
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; no IPv6, no sockets and another program's layer
   (**by injection only**). Mutations: `tests/mutations.json`.
+- `net_windows_console_test` (2 cases), in a console of its own without a window: Ctrl-C and
+  Ctrl-Break heard by all who wait; the second one ends the program.
+- `net_windows_secret_file_test` (4 cases): a file that is written, read and replaced for
+  its user alone, threads that write it at once, its lock, and what cannot be done.
 - `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
   `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
   the last gives the sizes on Windows (`tests/guide_cost.out`).

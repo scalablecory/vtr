@@ -173,7 +173,8 @@ TEST_CASE("fat: a file's first bytes and a directory cost a write and a flush mo
       made = made && f.put(numbered("/B", i), bytes);
     return made;
   });
-  expect_cost("a directory", 5, 4, [&] { return f.mkdir("/D").has_value(); });
+  expect_cost("a directory, which has its whole name or none", 5, 4,
+              [&] { return f.mkdir("/D").has_value(); });
   expect_cost("a file written anew", 6, 5, [&] { return f.put("/B0", bytes).has_value(); });
 }
 
@@ -454,8 +455,12 @@ TEST_CASE("fat: a format cut short leaves nothing that mounts") {
     for (int i = 0; i < 10; ++i)
       REQUIRE(f.put(numbered("/d/", i), pattern(5, 2000)));
   });
-  const std::vector<std::byte> zeros(used.size()), other(used.size(), std::byte{0x55});
-  for (const auto* old : {&zeros, &other, &used})
+  // `other`: a first sector with the signature and no volume, as a partition table is.
+  std::vector<std::byte> other(used.size(), std::byte{0x55});
+  other[511] = std::byte{0xaa};
+  const std::vector<std::byte> zeros(used.size());
+  const std::vector<std::byte>* const disks[] = {&zeros, &other, &used};
+  for (const auto* old : disks)
     for (const tear_shape shape : shapes) {
       int unclean = 0;
       const int cuts = cut_each_write<disk>(

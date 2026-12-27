@@ -62,8 +62,9 @@ task<std::pair<std::size_t, std::size_t>> left_behind(net::system_network& net) 
     return static_cast<std::size_t>(
         std::count_if(room, room + sizeof(block), [](std::byte b) { return b != std::byte{0}; }));
   };
+  const tls::detail::remembering_authenticator checks(theirs.authorities());
   auto* const one = ::new (room) block(net.loop(), std::move(*chance), tls::clock_ref(theirs.clock),
-                                       theirs.authorities(), std::move(*to), "server.test", {});
+                                       checks, std::move(*to), "server.test", {});
   const std::size_t before = not_zero();
   block::destroy(one);
   const std::size_t after = not_zero();

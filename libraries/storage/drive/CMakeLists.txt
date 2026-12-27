@@ -5,13 +5,23 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # A medium with its volume, for any file system (decision 0245). Header-only. `fat` and `exfat`
 # depend on it for their drive.hpp; only the tests here depend on them.
 vtr_library(NAME drive KIND portable HEADER_ONLY
-  DEPS core allocators buffer charconv coro async-io partition)
+  DEPS core allocators buffer charconv coro async-io partition timebase)
 # Each test is built for FAT, and once more for exFAT (tests/kit.hpp).
 vtr_test(NAME drive_test SOURCES tests/drive_test.cpp tests/drive_open_test.cpp
   DEPS drive block fat)
 vtr_test(NAME drive_open_exfat_test SOURCES tests/drive_open_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_files_test SOURCES tests/drive_files_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_files_exfat_test SOURCES tests/drive_files_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_tree_test SOURCES tests/drive_tree_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_tree_exfat_test SOURCES tests/drive_tree_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_guests_test SOURCES tests/drive_guests_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_guests_exfat_test SOURCES tests/drive_guests_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_sweep_test SOURCES tests/drive_sweep_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_sweep_exfat_test SOURCES tests/drive_sweep_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_changed_test SOURCES tests/drive_changed_test.cpp
+  DEPS drive block fat executor simulation)
+vtr_test(NAME drive_changed_exfat_test SOURCES tests/drive_changed_test.cpp
+  DEPS drive block exfat executor simulation)
 vtr_test(NAME drive_step_test SOURCES tests/drive_step_test.cpp DEPS drive block fat REFUSES_NTH)
 vtr_test(NAME drive_step_exfat_test SOURCES tests/drive_step_test.cpp DEPS drive block exfat
   REFUSES_NTH)
@@ -26,13 +36,14 @@ foreach(test drive_refused_test drive_refused_exfat_test)
     target_compile_definitions(${test} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
   endif()
 endforeach()
-foreach(test drive_open_exfat_test drive_files_exfat_test drive_step_exfat_test
-        drive_refused_exfat_test)
+foreach(test drive_open_exfat_test drive_files_exfat_test drive_tree_exfat_test
+        drive_guests_exfat_test drive_sweep_exfat_test
+        drive_changed_exfat_test drive_step_exfat_test drive_refused_exfat_test)
   if(TARGET ${test})
     target_compile_definitions(${test} PRIVATE DRIVE_TESTS_EXFAT)
   endif()
 endforeach()
-# The coroutine frames in drive_files_test and drive_files_exfat_test, as linux-gcc and
+# The coroutine frames in drive_step_test and drive_step_exfat_test, as linux-gcc and
 # linux-clang build them, against tests/frames.json. Mirrored in
 # libraries/storage/fat/CMakeLists.txt: change both.
 set(drive_frames_key "")
@@ -44,22 +55,37 @@ elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
        CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
   set(drive_frames_key "Clang-RelWithDebInfo")
 endif()
-if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive_files_test)
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive_step_test)
   add_test(NAME drive_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py
-    check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:drive_files_test>
+    check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:drive_step_test>
     ${drive_frames_key})
-  set_tests_properties(drive_frames PROPERTIES LABELS "build-target:drive_files_test"
+  set_tests_properties(drive_frames PROPERTIES LABELS "build-target:drive_step_test"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
   add_test(NAME drive_exfat_frames COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/frames/frames.py check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json
-    $<TARGET_FILE:drive_files_exfat_test> ${drive_frames_key}-exfat)
+    $<TARGET_FILE:drive_step_exfat_test> ${drive_frames_key}-exfat)
   set_tests_properties(drive_exfat_frames PROPERTIES
-    LABELS "build-target:drive_files_exfat_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+    LABELS "build-target:drive_step_exfat_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
+# Strict pay-for-use: a program that only reads files has none of the code that writes them. Not
+# under a sanitizer, whose names are others.
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  add_library(drive_reads_probe OBJECT tests/drive_reads_probe.cpp)
+  target_link_libraries(drive_reads_probe
+    PRIVATE vtr_drive vtr_block vtr_fat vtr_exfat vtr_warnings vtr_profile)
+  add_test(NAME drive_reads_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_OBJECTS:drive_reads_probe>
+    --forbid "basic_drive<.*>::(repair_volume|settle|change|mount_again|begin_held|end)[(<]"
+    --forbid "volume<.*>::(open|create|create_entry|truncate|mkdir|remove|rename|allocate)[(]"
+    --forbid "volume<.*>::(write|write_bytes|free_chain|delete_entry|delete_set)[(]"
+    --require "basic_drive<.*>::holds[(]")
+  set_tests_properties(drive_reads_footprint PROPERTIES
+    LABELS "footprint;build-target:drive_reads_probe" TIMEOUT 60)
 endif()
 vtr_example(NAME drive_first SOURCES examples/drive_first.cpp DEPS drive block fat exfat executor
   OUTPUT examples/drive_first.out)
-vtr_example(NAME drive_either SOURCES examples/drive_either.cpp
-  DEPS drive block fat exfat partition executor OUTPUT examples/drive_either.out)
+vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat executor
+  OUTPUT examples/drive_days.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
 vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor)

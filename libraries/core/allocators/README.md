@@ -95,6 +95,8 @@ Each header opens with its contract; these lines say only what lives where.
   pointer), no public type; the family's tests and benchmark reach it directly.
 - `include/vtr/allocators/detail/parked_blocks.hpp`: the free blocks the default pool has
   sorted by chunk (decision 0235), no public type.
+- `include/vtr/allocators/detail/free_block.hpp`: a free block's link and, under
+  AddressSanitizer, its poison, no public type.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
@@ -120,6 +122,11 @@ Providers and heaps never track ownership beyond their own bookkeeping; freeing 
 heap did not allocate, or freeing twice, panics (block tags). Allocators of the family
 take back what they handed out, with its size: a foreign pointer or a wrong size is
 undefined (the page heap asserts its range). Nothing waits, so nothing can be cancelled.
+
+Under AddressSanitizer `default_pool` poisons a block from its free until it is taken
+again, so a read or a write of a coroutine's frame that is gone, or a second free, is
+reported (`use-after-poison`). The block freed last is the next one given out, and once it
+is, an old pointer to it is not found. Other builds have no code for it.
 
 ### Errors
 
@@ -275,7 +282,9 @@ first for a size past `max_request` too (decision 0256 item 20). Nothing else he
 - `allocators_giveback_test` (9 cases): the default pool's chunks given back.
 - `allocators_burst_test` (13 cases): what giving a burst back costs, in blocks looked at,
   in all and in one free, in four orders; what stays after it; none for a level load.
-- The last four also run under linux-tsan, and the pool's under linux-asan.
+- `allocators_poison_test` (4 cases): under linux-asan, a freed block is hidden until it
+  is taken again, on every way through the pool; elsewhere nothing is.
+- The last five also run under linux-tsan, and the pool's under linux-asan.
 - The examples' output, compared line for line, but for the times of `allocators_speed`.
 - Mutations: `tests/mutations.json`.
 

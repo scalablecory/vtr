@@ -6,7 +6,7 @@
   of the file `from`, by any name or as the `.part` that is written first. A program that
   loads a sound and saves it asks this; without it, `take.wav.part` saved as `take.wav` was
   gone afterwards.
-  Usage guide unchanged: its programs do not save what they read by a name that is given.
+  The guide has it in a new part, "Change a recording", with `examples/wav_fade.cpp`.
 - `wav_meter` says when its numbers did not reach their file, and ends with 1.
 - A sound to a file and back in one call: `load`, `save`, `open` and `create` in
   `file.hpp`; `from_bytes` and `to_bytes` for a file in memory; `input` and `output` over a

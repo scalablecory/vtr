@@ -381,6 +381,9 @@ private:
   static constexpr std::size_t prp_at = identify_at + page_size;
 
 public:
+  // Nobody can put another medium in (vtr/drive/drive.hpp).
+  static constexpr bool medium_stays = true;
+
   // DMA memory init needs: the queues, an identify page and the PRP lists, 4 KiB aligned.
   static constexpr std::size_t memory_needed =
       prp_at + round_page(std::size_t{QueueDepth} * prp_list_entries * 8);

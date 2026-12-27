@@ -87,6 +87,7 @@ void check_ended(Fixture& f) {
   CHECK_EQ(f.buffers_free(), buf_count);
   CHECK_EQ(f.card.stats().exchanged, 1u);
   CHECK_EQ(f.card.stats().reidentified, 0u);
+  CHECK_EQ(f.card.medium_finds(), 1u); // init()'s: the other card was refused
 }
 
 // init() takes whatever card is there, and its requests run.
@@ -152,6 +153,7 @@ void taken_out_within_a_write(bool another) {
     CHECK(f.sc.block(15)[511] == std::byte{5});
     CHECK_EQ(f.card.stats().reidentified, 1u);
     CHECK_EQ(f.card.stats().exchanged, 0u);
+    CHECK_EQ(f.card.medium_finds(), 2u);
   }
 }
 
@@ -252,8 +254,10 @@ void failure_after_the_cid() {
   CHECK(next.status.error() == io::error::timed_out);
   CHECK(!f.card.exchanged());
   f.sc.no_answer.clear();
+  CHECK_EQ(f.card.medium_finds(), 1u); // a card that did not answer is not found
   CHECK(f.read(1).status.has_value());
   CHECK_EQ(f.card.stats().reidentified, 1u);
+  CHECK_EQ(f.card.medium_finds(), 2u);
 }
 
 } // namespace

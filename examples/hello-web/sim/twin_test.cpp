@@ -260,6 +260,11 @@ TEST_CASE("hello-web twin: the dashboard's style sheet is the theme's, light and
   CHECK(sheet.body.find("@media(prefers-color-scheme:dark){:root{--ground:#") !=
         std::string_view::npos);
   CHECK(sheet.body.find("body{margin:0;background:var(--ground)") != std::string_view::npos);
+  // What log.js colours a line's parts with (its logLevel, logMark and lanes).
+  for (std::string_view property :
+       {"--text:", "--text-soft:", "--text-faint:", "--info-text:", "--warning-text:",
+        "--danger-text:", "--success-text:", "--lane-0:", "--lane-6:"})
+    CHECK_EQ(sheet.body.find(property) != std::string_view::npos ? "" : property, "");
 }
 
 TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the series' exact "

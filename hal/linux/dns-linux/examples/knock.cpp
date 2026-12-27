@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/system_resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -40,6 +41,7 @@ int main(int argc, char** argv) try {
   dns::system_resolver names(ring, loop, chance);
   const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
   vtr::exec::run(loop, knock(ring, loop, names, argv[1], port), ring);
+  return vtr::end_of_output();
 } catch (const vtr::failure& e) { // a file that cannot be read, or no sockets
   return std::puts(e.what()), 1;
 }

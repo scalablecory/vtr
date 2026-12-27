@@ -104,12 +104,69 @@ stack) go together.
           bytes, a wait, a close, a reset, a byte a second): `net::testing::server`, of E.
       - [ ] It speaks TCP. `dns`' tests want one that answers datagrams: on the made-up
             network UDP reaches this machine alone.
-    - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
+    - [x] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
-          limit.
+          limit, and its error says whether the cable, the address, the name server or the
+          other end is missing (`net_machine_test`). It passes `network`'s contract in an
+          image (`fridge_network_contract_qemu`), and the record's fridge is a program,
+          an image and a test (`examples/fridge/`: `fridge_test`, `fridge_qemu`,
+          `fridge_cable_qemu`, `fridge_server_qemu`).
+      - [x] After each return of the cable the routers are asked again, and an IPv6
+            address that none repeats goes, with its connections (`net_machine_test`,
+            "carried to another network, its IPv6 connections end and its address goes").
+      - [ ] `partial`: a machine with a DHCPv6 server's address alone, moved within ten
+            seconds to a network with a router and a silent DHCPv6 server, keeps that
+            address until its lease ends. DHCPv6's Confirm gets no answer there (RFC 8415
+            18.2.3); the router's prefixes could tell.
+      - [ ] The office of `net-config-testing` answers a name question from its nearer
+            IPv6 address and not from the one asked at, and its router answers no
+            solicitation. `udp6_socket` has no `send_from` as `udp_socket` has.
+      - [ ] It has been tried with the simulated card and the e1000e of QEMU alone. The
+            other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
+            `lan95xx`, `usb`'s ECM) have not run under it.
+      - [ ] A machine with a fixed address, or without IPv6.
+      - [ ] It does not tell its `machine_name` that the cable is back: a machine that
+            returns with the same address does not ask again whether its name is taken,
+            unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
+      - [ ] `mdns`: when a second program on the same computer gives up the name that this
+            one has too, its goodbye makes the neighbors forget it. The one that stays has
+            to announce it again (RFC 6762 6.6, a MUST), and `responder::from_self` drops
+            that goodbye unread. Read, not tested. Goes with G.
     - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
           and PCI bus in one object, where each image's `main` makes six parts by hand.
-          The Linux lead's files.
+          The Linux lead's files. What it has to hold is `examples/fridge/pc_board.hpp`,
+          which goes then (`net::board` is its concept); in `image.cpp` the line
+          `static pc_board<e1000::e1000e_chip> pc;` becomes `static platform::pc pc;`,
+          and the others stay as they are.
+    - [ ] Four things that slice 5 found in `netstack` and works around (the Linux lead's
+          files):
+      - [ ] The stack takes a packet from the cable whose source is the machine's own
+            address, when its Ethernet source is another card's (`stack_input.cpp` and
+            `stack_ipv6.cpp` refuse multicast, broadcast and loopback sources; read, not
+            tested). RFC 1122 3.2.1.3 rules out only some sources; a program that trusts
+            its own address is what suffers. Wanted: dropped and counted, as
+            `bad_source` is.
+      - [ ] It has no loopback: `net::machine` reaches itself through a neighbor that
+            does not exist (`net_config/detail/self_reach.hpp`).
+      - [ ] A read whose token was requested before it began gives data that is there;
+            `net::network` promises that too only for a cancel that comes later.
+      - [ ] A listener on port 0 is not given a free port; `net::machine` looks for one.
+    - [x] `stack::end_connections()` in `netstack`, for `net::machine`: every connection
+          ends with `connection_aborted` at this end. With the cable in, each sends the
+          reset of an ABORT call (RFC 9293 3.10.5) while the address is still the
+          machine's, and nothing later; with the cable out nothing is sent, as the
+          machine drops the frames. A program that does not call it links nothing of it
+          (its own source file; `netstack_ipv6_test`, "end_connections ends IPv4 and IPv6
+          connections").
+    - [x] `stack::look_at_link` and `stack::ask_routers_again` in `netstack`, for
+          `net::machine`: no check and no question while the cable is out; when it is in
+          again, up to three router solicitations, 4 s apart (RFC 4861 6.3.7), and DAD of
+          the addresses whose check was interrupted, or of all on another link (RFC 4862
+          5.4). Linked only by a call (its own source file; `netstack_ipv6_test`, the
+          cases of `netstack_ask_routers_test.cpp`).
+      - [ ] Other programs on a real card do not call it: an image that starts before its
+            link is up sends its DAD and its solicitations into nothing, and has an IPv6
+            address when the router next speaks by itself. The Linux lead's.
     - [ ] The guides' examples take `exec::run(ring, launch)` or the network in place of a
           ring, a clock and an executor of their own.
   - [ ] B. `web::client` (record, "B. A page or an API by its URL"): what 12i's B2 plans
@@ -133,12 +190,44 @@ stack) go together.
         `libraries/net/web/include/vtr/web/router.hpp`,
         `libraries/net/http/include/vtr/http/server.hpp`. New: libraries/net/web-server,
         namespace `vtr::web`.
-    - [ ] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
-          as one option, none set unless told, and an end that answers the open requests.
-    - [ ] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
+    - [x] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
+          as one option, none set unless told, and an end that answers the open requests
+          (`libraries/net/web-server/include/vtr/web/serve.hpp`).
+    - [x] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
           `web::kept_in(...)`, which keeps key and certificate in a file or in flash
-          (`libraries/security/x509-crypto/include/vtr/x509-crypto/own_certificate.hpp`,
+          (`libraries/net/web-server/include/vtr/web/https.hpp`,
           `kept::value`), so that a browser trusts a device once.
+      - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
+            a connection waits for ever: TSM-1, the Linux lead's, with a patch.
+      - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
+      - [ ] On Windows nobody looks whether others can read a key's file that somebody
+            else has made.
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+    - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
+          can stop taking connections for as long as one of its own stays open. After an
+          accept without a free descriptor `io::accept_gate` waits for one of the server's
+          connections to end, without a timer, when it has any. That is right when its
+          connections hold the descriptors. When something else in the process, or another
+          process (ENFILE), had taken them and gives them back, nothing of the server's
+          ends, and nobody gets in while an events page or a kept connection stays open.
+          Seen with a program that opened files up to its limit for a moment beside
+          `web::serve`. That server now tells the gate that it has no connections, so it
+          tries again after `accept_backoff`
+          (`libraries/net/web-server/include/vtr/web/detail/server.hpp`, `active`), at the
+          cost of ten failed accepts a second while there is none. All other servers over
+          the gate still wait. A fix for all: `wait_for_close` gets a bound, the later of
+          `accept_backoff` and, say, a second.
+    - [ ] Every nested `co_await` in the tree: Clang places the frame of an awaited callee
+          in its caller's, once per call site, side by side though only one runs at a
+          time. Seen first in `http` (the Linux lead's), whose idle connection takes 12.0
+          KiB with Clang and 6.4 KiB with GCC. Its locals are not the cause.
+          `connection::run` is 5,712 bytes, 136 of them its own: `one_request` 4,344,
+          `send_error` 648 and `finish` 584. `send_error` is in it three times and `send`,
+          536 bytes, five times. GCC's `run` is 216 bytes. To see it:
+          `tools/frames/frames.py list build/linux-clang/vtr/web-server/porch_lamp 'connection.*run' --nested`,
+          with `libraries/net/web-server/examples/porch_lamp.cpp` as the program. A fix to
+          check: one call site for the answers that refuse, or frames of the rare callees
+          that are taken when they run.
     - [ ] HTTP/2, HTTP/3 and the certificate that follows the addresses, out of
           `platforms/web-host/`, with 12i's A1. The Linux lead's files.
   - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
@@ -147,19 +236,21 @@ stack) go together.
     - [x] Slice 1: the stream as one object that owns transport, buffers and state;
           `tls::connect` and `tls::over(net, stream, name)`, `finish()`, and the mail
           example (`libraries/security/tls-connect/examples/mail_hello.cpp`).
-    - [ ] Trusting one exact certificate. A device that made its own (`x509-crypto`'s
-          `own_certificate`) is refused also when that certificate is in `.authorities`,
-          because it has no mark of an authority (`tls_connect_test`, "a device's own
-          certificate"). A client of `web::serve`'s kept certificate (slice 4) needs it.
-          Wanted: an option that names the certificate, compared byte for byte in place of
-          the chain, with its dates still checked.
+    - [x] Trusting one exact certificate: `connect_options::exactly`, compared byte for
+          byte in place of the chain, with its dates and its key still checked, and
+          `web::client`'s option of the same name.
+      - [ ] Whoever does not use it pays for it: 40 bytes in each client and 32 in each
+            secure connection, for the fingerprint. Accepted for now: a connection has
+            59,072 bytes, and the option is one that a program sets when it runs.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
     - [x] Slice 3: `net::testing::made_up_network` is a `net::network` that a test makes
           up, with names, a clock, a date, a cable and an authority of its own
           (`libraries/net/network-testing/`). It passes the contract suite of the systems'
           networks. The office stays for programs on the native stack.
-      - [ ] `net::testing::office` is a `net::network` too, with slice 5's `net::machine`.
+      - [x] A program for a `net::network` runs in `net::testing::office` too, on slice
+            5's `net::machine` with a `net::testing::office_board`
+            (`net_config_testing_test`, `net_machine_test`).
       - [ ] A program that waits for what never comes ends the whole test program, and the
             tests after it do not run. An exception needs a way to destroy tasks that
             wait: `exec::executor` keeps no list of the frames that it spawned, and
@@ -205,8 +296,6 @@ stack) go together.
         item.
       - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
         `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
-      - "Ending the program in order at Ctrl-C." breaks 4: wanted a token that Ctrl-C sets
-        (slice 4 above).
       - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -228,14 +317,29 @@ stack) go together.
       - Holds 1: a page is one call with its address, and a client is one line.
       - Holds 2: each failure is thrown with a text that says which step failed.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-server` ([guide](../libraries/net/web-server/USAGE.md)): new with
+      decision 0261. Target example: examples/porch_lamp_https.cpp, for strangers too.
+      - "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: wanted
+        `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+      - "Without memory for a frame of its sender the program ends," breaks 2: wanted that
+        the connection is closed, as over http (TSM-1).
+      - "Several threads: a second server on the same port, in a thread of its own."
+        breaks 4: wanted `web::threads{4}`.
+      - What its author would miss first for a device at home, in this order (2026-12-26):
+        a name in place of an address (0261's G, joined to `serve` in one line); a password
+        with a limit on guesses, since `from_everywhere` lets everybody on the network in;
+        a short way to trust the device's own certificate, its fingerprint shown where it
+        can be compared; a limit on connections that comes with `from_everywhere`, and
+        TSM-1; then page text and live updates with less code.
+      - Holds 1: a server is one call, with the program's own objects.
+      - Holds 3: port, reach, limits, times, https and the key's place are options.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
       - `out.set_region(0, static_cast<std::uint32_t>(bye.size()));` breaks 1: wanted
         `io::write_text(mail, "a1 LOGOUT\r\n")`, of the `async-io` item.
       - `while (const auto line = lines.next(rest)) {` breaks 1: wanted
         `io::read_line(mail)`, of the same item.
-      - "Trusting one exact certificate" breaks 4: wanted `{.exactly = its_certificate}`
-        (D above).
       - Holds 2: each reason to refuse a server has a text and a kind of its own.
       - Holds 3: time limit, authorities, clock and protocols are options with defaults,
         and the resolver is one argument.
@@ -306,6 +410,82 @@ stack) go together.
         name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
+- [ ] Shared: one call for the end of a program that prints, `vtr::end_of_output` in
+      `<vtr/core/output.hpp>` (2026-12-26, from 12l's examples; the PC's lead chose form A
+      below: what `main` returns stands in `main`).
+      - [x] The call, hosted only: in an image it does not exist. `core`'s own guide has
+            it in its first program.
+      - [x] The 39 examples of the PC's components that asked `fflush` or `ferror` by hand
+            end with it, and their guides show it.
+      - [x] `fat_card`, `partition_file`, `whos_there`, `knock`, `dns_first`, `fetch`,
+            `trains`, `x509_crypto_server` and four Windows examples end with it too.
+            `fat_first` and `exfat_first` lost the file that they write, not stdout: each
+            writes `card.img.part` (`camera.img.part`), gives it the good name when it is
+            whole, and otherwise says so and ends with 1.
+      - [ ] Not moved over, as others work there, though each returns 0 when its output is
+            lost: the Linux lead's `http_fetch` and `quic_hq`, and `theme_lanes`, which
+            prints a picture.
+      - [x] Which examples need it (the PC's lead, 2026-12-26): one whose answer to what
+            somebody typed goes to stdout. One that takes no word and no input and writes
+            no file tells a story to a person, and is left as it is; `careless.py` counts
+            them in one line that says so.
+      - [ ] A program without an end is not helped: `nmea_where` on a live receiver goes
+            on for days after the disk is full. It has to ask in its loop.
+
+      The user is somebody who writes a command-line program and types `> sum.txt` behind
+      it. When the disk is full, `printf` and `main`'s `return 0` both say that all went
+      well. The examples had lines like these:
+
+      ```cpp
+      if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+        return std::perror("the sum cannot be written"), 1;
+      return good ? 0 : 1;
+      ```
+
+      That was also not quite right. When a flush in the middle of the program has failed,
+      the one at the end returns 0; and with an unbuffered output it always does. Only
+      `std::ferror(stdout)` still knows. A person should not have to know that.
+      - **A, taken: what `main` returns.** One line in place of three, in the same
+        place, and it says what it does:
+
+        ```cpp
+        return vtr::end_of_output(good ? 0 : 1);        // charconv_first
+        return vtr::end_of_output();                    // nmea_where, which returned nothing
+        return vtr::end_of_output(same ? 0 : 1, 2);     // crypto_first: 1 is "not the same",
+                                                        // so lost output has to be 2
+        ```
+
+        It flushes, asks `ferror` too, writes "the output cannot be written: No space left
+        on device" to stderr, or "some of the output could not be written" when the reason
+        is no longer known, and returns the second number (1 unless given) in place of
+        the first. It does nothing for a `return 0` further up, nor for `std::exit`.
+      - **B: a guard, `main`'s first line.** `vtr::fail_on_lost_output();`, or with `(2)`.
+        Every way out is covered, `std::exit` too, and nobody can forget one. But it works
+        from `std::atexit`: the status that `main` returns is no longer the program's,
+        which a reader of `main` does not see; a handler cannot change the status but with
+        `_Exit`, so what would run after it does not run. For a program with many ways to
+        succeed.
+      - **C: nothing in `main`;** including the header is enough, by a static object. The
+        shortest guide, and the wrong one: an include with an effect, a global initializer
+        that strict pay-for-use forbids, no way to say `crypto_first`'s 2 (it gave 1), and
+        it is gone without a word when somebody tidies the include away.
+      - Tried: the three examples in all three forms, with GCC and Clang into `/dev/full`,
+        and on Windows with a standard output that cannot be written (`charconv_first` and
+        `crypto_first`; `nmea_where` is not built there). Each returned 0 when all was
+        well and failed with the reason when not. Windows says "Bad file descriptor" in
+        that trial; a disk that is really full was not tried there. `crypto_first` for
+        Windows grew by 28 KB, `charconv_first` by 0.5 to 1.
+      - What others do. Python flushes at its end, reports the error and exits with 120
+        (B, in the runtime); perl does the same with 1; `echo`, `awk` and `sort` fail with
+        a message, GNU's by `atexit(close_stdout)` (B). These were run. Known but not run
+        here: Rust's `println!` panics at the failed write, and Go's `fmt.Println` returns
+        an error that hardly anybody reads, so a Go program is silent as in C.
+      - A program that a person copies needs the header with it, as it needs the other
+        `vtr` headers that it includes. `acpi` and `devicetree` stand without `core`, so
+        their examples link a second library for this line, and their guides say so.
+      - A header with an inline function and no source, though the lead's brief had one:
+        `core` is header-only, and a source would make it an archive that every component
+        links. No other header includes it.
 
 Each batch of 12l appends its components' items under its own heading below.
 
@@ -315,10 +495,8 @@ Each batch of 12l appends its components' items under its own heading below.
       give up. For: a program that has an event loop, whose answers come as callbacks.
       Target example: examples/coro_errors.cpp. The earlier target is what the guide's own
       programs do now: `coro_example.cpp`, `coro_memory.cpp` and this one.
-      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
-        breaks 1: wanted a start that returns an owner,
-        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
-        goes.
+      - `page.handle().resume();` breaks 1: the start of a task that stays in its variable
+        is spelled with a raw handle.
       - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
         task throws goes to the one handler.
       - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
@@ -331,28 +509,37 @@ Each batch of 12l appends its components' items under its own heading below.
         (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
         is called, and a hidden "current" allocator would be a load for every coroutine of
         every program.
-  - [ ] A started task that its owner can give up. What was tried first is given up
-        (2026-12-26): `vtr::start_owned(task)` for any `vtr::task` that waits for
-        callbacks alone, which found out by a walk over the task's frames, and a count,
-        whether all its waits can be let go. A fresh reader broke it with programs. A task
-        that another one awaits by reference outlives the owner, and a later answer jumps
-        into a freed frame; two errors can cancel in the count. An owner with static
-        lifetime panics at a normal exit, since the table of callbacks goes first. A
-        destructor that answers a sibling, or a move assignment from within one, breaks
-        the giving up. A wait begun through `open_scope` is not seen, a task with an
-        over-aligned result is refused wrongly, and each answer looks through the thread's
-        past peak of callbacks (98 us after 10,000). No coroutine type of its own either:
-        once an await takes its task (below), a `vtr::task` that waits for callbacks is
-        given up by destroying it, so a second type would only forbid what already works.
-        Two programs, a shop's page and a lamp that fades, were written with `vtr::task`
-        as the owner, and need nothing else but a start.
-    - [ ] That start, `vtr::start_in(showing_, show(product), report)` or a better name,
-          for tasks that wait for `vtr::callback`s. It has to let a page open the next one
-          from inside its own run or its failure handler, which frees the frame that runs:
-          a prototype does, by marking the run while a callback's answer lasts. Its limit:
-          a task resumed by anything else is not marked. The conditions are the lead's of
-          2026-12-26: free for images and for programs without it, one thread, and both
-          programs in the guide.
+  - [x] A started task that its owner can give up, without a new function (2026-12-26):
+        the owner keeps a `vtr::task`, starts it with `handle().resume()`, and gives it up
+        by assigning to it or by going. Each awaiter answers for itself: it lets go, or
+        panics by name. A page that is followed by another one returns which, and the one
+        who owns the pages loops, so the frame that runs has ended before the next begins.
+        Both programs are in coro's guide: a shop's pages and a lamp that fades
+        (`coro_give_up.cpp`).
+    - [x] Closed without the change: a call that gives up any task, also from inside its
+          own run. It was built twice, and a fresh reader broke each with programs.
+          `vtr::start_owned(task)` walked the task's frames and counted whether all its
+          waits were callbacks. A task that another one awaited by reference outlived the
+          owner, two errors cancelled in the count, a wait through `open_scope` was not
+          seen, and each answer looked through the thread's past peak of callbacks (98 us
+          after 10,000). `vtr::start_in(variable, task)` counted from the table of
+          callbacks and marked what ran. A run whose frame got the address of one that had
+          ended went on after its owner, a part of a `when_all` that destroyed the owner
+          left its sibling to run in freed memory, a coroutine that waited for two
+          callbacks counted twice, and correct programs panicked from 25 joins within one
+          another on. The one cause: whether a task may go was worked out from outside, by
+          a count, where only each awaiter knows it. Nobody had asked for it by name. It
+          is worth another look with a program that cannot return its next step.
+    - [ ] A `task` that empties its variable before it destroys the frame, on assignment
+          and at its end, costs `hello_web` 1300 bytes of symbols on kvm-x86_64 (485 of
+          them the assignment's) and 328 on qemu-aarch64 (288).
+    - [ ] A callback's awaiter that is kept in a variable and awaited with an explicit
+          `co_await std::move(named)` still compiles, and its coroutine can go on while it
+          is being destroyed. Awaited by its name it does not compile.
+    - [ ] The address sanitizer sees a freed frame until its memory is taken again. It
+          does not see one whose address a new frame has got, nor a frame from another
+          allocator than `default_pool`. Freed blocks held back for a while under it would
+          show the first; the price is the tests that count blocks.
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
@@ -368,10 +555,10 @@ Each batch of 12l appends its components' items under its own heading below.
           transfer or request, since the controller has its address, and so does an owner
           of one: a card, a bus of `sdio`, a stick, a disk, a keyboard, a hub, an ECM
           device and a LAN95xx.
-      - [ ] Two of these checks do not see a coroutine that waits for its timer: a
-            keyboard's `run()` between two reads (up to `poll_period`), and a hub's
-            `reset()` between two looks at the port. A counter of their own would, for a
-            word in each object.
+      - [x] They see a coroutine that waits for its timer too: a keyboard's `run()`
+            between two reads, and a hub's reset or enumeration between two looks at the
+            port. A count in each says that somebody is inside; the keyboard's took a byte
+            that was padding, the hub's was there.
       - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
             kept until the device is done with it. `ecm_device` and `lan95xx::device`
             panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
@@ -381,6 +568,11 @@ Each batch of 12l appends its components' items under its own heading below.
             shrinks by as much. A second receive at a time would be refused, as in the
             other drivers; now it is queued. A frame that the cancel no longer stops is
             best dropped: kept, its buffer could outlive its pool.
+            Why it is not built (2026-12-26): no program would use it. netstack's receive
+            loop and every demo end their receive with a cancel token, which both drivers
+            obey, and a program that abandons one is told by name. It becomes worth its
+            bytes with the first program that gives up a task that receives from one of
+            these devices.
     - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
           memory for its sender ends the program or hangs. The patch beside the review waits
           for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
@@ -395,7 +587,7 @@ Each batch of 12l appends its components' items under its own heading below.
         back, takes a failure through `done.fail`, and drops a late or second call
         (decision 0252 item 14).
     - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
-          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          `one_question` of `coro_cost` has 168 bytes against 112 (GCC, debug) and 80
           (Clang, optimized).
   - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
         around it from memory that the program names, and one way to hear of a refusal
@@ -1242,8 +1434,8 @@ Each batch of 12l appends its components' items under its own heading below.
       Target example: examples/web_target.cpp (new): the lamps, their switch and their
       changes in thirty lines, with no pool, no `snprintf` and no polling loop.
       - `vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
-        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(home,
-        executor, at)`.
+        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(net, home)`,
+        which `web-server` has now (0261, C): the guide's first program is to use it.
       - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
         a result that takes the literal.
       - `size += each.name.size() + std::strlen(": off\n");` breaks 1: wanted
@@ -1687,6 +1879,15 @@ and is not changed, so nothing that is new here is used by an image yet.
         and an event.
       - "A long outage makes the next poll late" breaks 4: wanted a `max_poll_interval`
         default that recovers within the hour.
+- [ ] `net-config` ([guide](../libraries/net/net-config/USAGE.md)): a device's program
+      needs a board that somebody else wrote. Target example: `examples/fridge/image.cpp`:
+      the fridge's `main` without a header of its own for the PC below it.
+      - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
+        slice 5's other half (the Linux lead's files).
+      - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
+      - Holds 2: each failure says in words which part is missing.
+      - Holds 3: the parts can be taken alone, and a test's office takes the same program.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
       `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket
@@ -1902,19 +2103,83 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 - [ ] `drive` ([guide](../libraries/storage/drive/USAGE.md)): take the card that somebody
       puts in, with FAT or exFAT, by one object, and learn when another one comes.
-      Target example: examples/drive_any.cpp (new): the orchard gate's log on whichever card
-      is in the slot, with no question of its kind.
-      - `vtr::task<bool> is_for_exfat(auto& fat_drive) {` breaks 3: wanted
-        `vtr::any_drive drive(card, {.ours = log});`.
-      - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: wanted a drive that
-        makes a mark of its own.
-      - "Waiting until a card comes" breaks 4: wanted `co_await drive.changed();`.
-      - "Making directories, reading a file in parts and listing files" breaks 4: wanted
-        `drive.list("/logs")`.
+      Target example: examples/drive_first.cpp (it is there): the washing room's coins on
+      either kind of card. `any-drive` has the one for a card of a kind that nobody knows.
+      - [x] `vtr::any_drive drive(card, clock, {.ours = log});` takes either kind (item
+            `any-drive` below; decision 0262).
+      - [x] `co_await drive.changed(stop)` waits until a card is put in, and tells each
+            once (`drive_changed_test`). `sd::card`, `sd::high_speed_card` over `sdhci`,
+            and `usb::stick` can tell; a device that cannot does not compile.
+      - [x] `list("/logs")`, `read(path, at, memory)`, `make_directory` with its parents
+            and `remove` (`drive_tree_test`, with 720 to 1,760 power cuts for each that
+            writes).
+      - [x] Dates of files from a clock, `free_bytes()`, and calls of several coroutines
+            that take turns (`drive_tree_test`).
+      - [x] A look-up's frames take 5.1 KB with Clang where they took 18.
+      - [x] A drive over a block device that neither finds its medium (`find_medium()`)
+            nor says that it stays (`medium_stays`) does not compile.
+            `sd::high_speed_card` had lacked the first, and only a QEMU run showed it.
+      - [x] A card that was at a PC while the drive was open keeps what the PC wrote
+            (`any_drive_away_test`: at each command of a call, in slots with the wire,
+            without it, and with one tied to ground), also from the user of `volume()`
+            over an `sd::card`. Between two calls an exchange is no failure.
+      - [x] `erase_and_format()` leaves other systems' partitions (`drive_guests_test`),
+            and `erase_whole_disk()` is for who means all of it. A disk whose table is
+            damaged, or whose beginning nobody knows, is refused with `may_hold_files`.
+      - [x] `remove()` and `keep()` take no file of a card that was put in for the open
+            one (`any_drive_away_test`); a card that is exchanged in a USB reader keeps
+            its files also when the reader says only "reset" or its answer is lost
+            (`any_drive_reader_test`).
+      - [ ] Behind a blank first block, a disk with only another system's partition, or
+            with a volume that begins at an unusual place, is not seen and is erased.
+      - [ ] On a disk that tears a sector within itself, a cut in the first write of a
+            format can leave a first block that nobody knows: only `erase_whole_disk()`
+            takes that disk again.
+      - [ ] With a card detect that is tied to ground, the first call after an exchange
+            throws `was_away`, and one that needs no request answers for the old card.
+      - [ ] No test compiles a device without either and sees it refused.
+      - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
+            came: the board's wire for it is not read, so `changed()` does not compile
+            there.
+      - `vtr::fat::drive fat(small_card, {.ours = coins});` breaks 1: the reader has to
+        know why a drive wants a file's name. The old wish, a drive that makes a mark of
+        its own, is closed without the change: a mark such as `/vtr-drive.txt` is one that
+        every program with this library would take for its own, and then repair a
+        stranger's card without a question. Without `.ours` a used card stays at
+        `needs_repair` until a person answers; with it, no file has to be invented, for
+        the log is the mark.
+      - `co_await drive.remove(std::string(directory) + "/" + std::string(file.name));`
+        breaks 1: wanted `co_await drive.remove(file.path());`.
       - Holds 2: each failure is thrown, with a text for the person at the machine.
+      - Holds 3: the same calls on every block device, over FAT, exFAT or either.
+      - Holds 4: what a program with files on a card does is one call each.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-  - [ ] A compile check, for each block device in the tree, that a drive finds its medium:
-        `sd::high_speed_card` lacked `find_medium()`, and only a QEMU run showed it.
+- [ ] `any-drive` ([guide](../libraries/storage/any-drive/USAGE.md)): keep files on
+      whatever card somebody puts in, FAT or exFAT, by one object, and learn when another
+      one comes. Target example: examples/drive_any.cpp (it is there): the orchard gate's
+      log, and the people who change its cards.
+      - [x] `vtr::any_drive` has the calls of `drive` and looks at each which of the two
+            is there; a new volume is FAT up to 32 GB and exFAT above (`any_drive_test`).
+      - `co_await drive.append(log, ""); // makes the file, and so the card ours` breaks
+        1: the reader has to know why. A mark by the drive itself: see `drive`.
+      - "Telling a card that is exchanged in a USB reader" breaks 4: wanted that `changed`
+        asks the reader (TEST UNIT READY, and its unit attention).
+      - Holds 2: each failure is thrown, with a text for the person at the machine.
+      - Holds 3: the same calls on every block device.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+      - [ ] No real card, slot or stick was tried.
+      - [x] A program that only reads links no code that writes (`drive_reads_footprint`).
+            `kernel_guides_note_demo` holds three copies of a drive, a type of device each,
+            and each had grown by about 15 KB (the search beside a damaged partition, the
+            exchange of a card, the repairs). One copy only asks `holds()`.
+      - [ ] A program with two types of device has nearly all of a drive's code twice.
+      - [ ] One type for "the medium I knew", which the drive and both file systems keep
+            each in its own way.
+      - [x] No other loop on `done()` has the fault of `exec::run` (Clang's elided frame with
+            tail calls; `bug-reports/clang/002-elided-frame-tail-call/`): of 727 sources with
+            coroutines, built by Clang 20 at `-O2`, 54 have an elided frame, and the tail
+            calls left beside one touch no frame. The look was at the code after all
+            inlining, and at no program outside the tree.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.
@@ -1991,10 +2256,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         plain way to write it fails there only.
       - [x] `sd::card` in its usual form is under a file system, and the partition is found by
             the drive.
-      - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks
-        4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone misleads: it is
-        true only from the second failure on, also for the same card when it could not be
-        read just then, and false again after an `init` that failed.
+      - [x] A drive waits for a card: `drive.changed()`, over `card.medium_sign()`.
+      - `if (!card.ready()) { // what the program remembers is of a card that is gone`
+        breaks 4: wanted `co_await card.changed()` without a drive too. `exchanged()`
+        alone misleads: it is true only from the second failure on, also for the same card
+        when it could not be read just then, and false again after an `init` that failed.
       - `struct never_idle {` breaks 4: wanted one in the library.
       - "SPI mode, card removal events" breaks 4: wanted both.
       - "UHS modes (1.8 V signalling, tuning)" breaks 4: wanted 1.8 V where the board has it.
@@ -2104,18 +2370,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `sd::high_speed_card` had no `find_medium()`, so a drive never looked for that
             card (`sd_volume_test`). No image keeps the trial.
       - [ ] A drive was not run on a real card or a stick.
-      - `constexpr const char* mark = "/cellar-log.id";` breaks 1: the reader has to invent a
-        file by which a drive knows its card. Wanted: a drive that makes one itself.
+      - `constexpr const char* mark = "/cellar-log.id";` breaks 1: a log of many files
+        needs a file by which the drive knows its card. That the drive makes one itself is
+        closed without the change (item `drive`).
       - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
         breaks 1: wanted `co_await volume.write(file, file.size, line);`.
       - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
         breaks 1: wanted `fat::volume volume(card);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `(co_await volume.remove(path_of(all.oldest))).value();` breaks 2:
-        wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
-        is there, `fat::describe`).
-      - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
+      - `(co_await volume.mkdir("/2026")).value();` breaks 2: wanted a thrown
+        `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
+        `fat::describe`).
+      - `while (const auto entry = co_await volume.next(place))` breaks 2: wanted an empty
         `std::optional` at the end.
       - [x] The volume of an ordinary card is found by the drive: `find_volume` with its three
             objects is gone from the guide.
@@ -2128,14 +2395,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] Settings are kept whole by `drive.keep`, without two files that take turns.
       - [x] `volume.rename(from, to)`: a power cut leaves one name or both, never neither
             (`fat_rename_test`; decision 0245 item 16). A directory keeps its place.
-      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
-      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
-        `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
-      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
-        and a scan's names are copied from frame to frame.
+      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`. A
+        drive has it.
+      - [x] Names are compared in every alphabet, as other systems do, for a volume that
+            asks for it: `volume<D, sectors, all_letters>` (`fat_names_test`; decision
+            0262).
+      - [x] An operation's frames take 4 KB at most with Clang, where they took 18
+            (`tests/frames.json`).
+      - [x] `volume.free_bytes()`, counted once for a mount (`fat_space_test`).
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `fat` keeps synced data when a power cut tears a directory sector, where its caller
       asks for it (`repair_options`); the plain `repair()` does not. The programs and
@@ -2205,13 +2474,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `struct record_head {` breaks 4: wanted
         `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
         record.
-      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
+      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`. A
+        drive has it.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.
-        What is left is not Clang's: all 62 coroutines `noinline` give `open` 18 KB, against
-        19 with the nine that are. A lookup's answer (`entry_info`, 1.1 KB) is copied from
-        frame to frame, and `open`, `create_entry` and `search` each hold one or more.
+      - [x] An operation takes 6 KB of coroutine frames at most with Clang, where it took
+            22: a lookup's name is no longer copied from frame to frame
+            (`tests/frames.json`).
+      - [x] `volume.free_bytes()` (`exfat_space_test`), and a volume that this library
+            formats has the specification's whole table of letters.
+      - [x] A file whose length needs more clusters than the volume has is `corrupt` where
+            its zeros begin, not zeros without end (`exfat_check_test`; `drive_exfat_fuzz`
+            found it as a hang).
       - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
             a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
             the card's format decides. Find out whether it can go over the volume in parts,

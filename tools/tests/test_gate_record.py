@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
 import gate_fakes  # noqa: E402
+import gate_price  # noqa: E402
 import gate_progress  # noqa: E402
 import gate_record  # noqa: E402
 
@@ -307,39 +308,87 @@ class Estimate(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.root = d.name
+        self.root, *self.others = (os.path.join(d.name, n) for n in 'abcdef')
+
+    def took(self, *times, root=None):
+        gate_record.took(root or self.root, times)
+
+    def sum(self, *steps):
+        return gate_price.Times(self.root, self.others).sum(steps)
+
+    def line(self, *steps):
+        return gate_price.line(gate_price.Times(self.root, self.others), steps)
 
     def test_a_step_s_own_times_else_the_middle_one_of_its_kind(self):
-        for secs in (10, 30):
-            gate_record.took(self.root, [('tests p a', secs), ('deps', 100)])
-        gate_record.took(self.root, [('tests p b', 50), ('tests q b', 900)])
-        self.assertEqual(gate_record.estimate(self.root, ['tests p a']), (10, 30, []))
-        self.assertEqual(gate_record.estimate(self.root, ['tests p c', 'deps']),
-                         (130, 130, []))
-        self.assertEqual(gate_record.estimate(self.root, ['release a', 'link probe x', 'deps']),
-                         (100, 100, ['release a', 'link probe x']))
+        for secs in (10, 15, 30):
+            self.took(('tests p a', secs), ('deps', 100))
+        self.took(('tests p b', 50), ('tests q b', 900), ('link probe y', 70))
+        self.assertEqual(self.sum('tests p a'), (10, 30, 15, []))
+        self.assertEqual(self.sum('tests p c', 'deps'), (115, 115, 115, []))
+        self.assertEqual(self.sum('release a', 'link probe x', 'deps'),
+                         (100, 100, 100, ['release a', 'link probe x']))
+
+    def test_what_this_checkout_never_ran_has_the_first_times_of_the_others(self):
+        for root, secs in zip(self.others, (500, 40, 60, 50, 1)):
+            self.took(('tests p a', secs), ('link probe x', 7), root=root)
+            self.took(('tests p a', 2), root=root)  # warm by then
+        self.assertEqual(self.sum('tests p a', 'link probe x'), (47, 67, 57, []))
+        self.assertEqual(self.sum('tests p new'), (50, 50, 50, []))
+        self.assertEqual(self.line('tests p a', 'tests p new'), 'estimate: likely 100.0 s '
+                         '(90.0 s to 110.0 s) for 2 steps, 1 of them guessed from other '
+                         'components; 2 of them run here for the first time, which has taken up '
+                         'to 4 times as long')
+        # After its first, which held a build from nothing, the others' later ones.
+        self.took(('tests p a', 90))
+        self.assertEqual(self.sum('tests p a'), (2, 90, 2, []))
+        self.took(('tests p a', 9), ('link probe x', 6))
+        self.assertEqual(self.sum('tests p a', 'link probe x'), (15, 96, 55.5, []))
+        for root in self.others:
+            self.took(('link probe x', 8), root=root)
+        self.assertEqual(self.sum('link probe x'), (6, 6, 6, []))
+
+    def test_the_others_are_the_repository_s_checkouts(self):
+        with patch.object(gate_price.mutate_times, 'worktrees', return_value=self.others):
+            self.took(('deps', 5), root=self.others[0])
+            self.assertEqual(gate_price.Times(self.root).likely(['deps']), 5)
+            # Records that are elsewhere are a test's: no checkout is asked.
+            with patch.object(gate_record, 'WHERE', self.root), \
+                    patch.object(gate_price.mutate_times, 'worktrees') as asked:
+                gate_price.Times(self.root)
+            asked.assert_not_called()
 
     def test_the_last_times_are_kept(self):
         for secs in range(1, 9):
-            gate_record.took(self.root, [('deps', secs)])
-        self.assertEqual(gate_record.estimate(self.root, ['deps']), (4, 8, []))
+            self.took(('deps', secs))
+        self.assertEqual(self.sum('deps'), (4, 8, 6, []))
 
     def test_the_line(self):
-        with patch.object(gate, 'ROOT', self.root):
-            self.assertIn('none, no step like these', gate.estimate_line(['deps']))
-            gate_record.took(self.root, [('deps', 1100), ('lint', 100)])
-            self.assertEqual(gate.estimate_line(['deps', 'lint']),
-                             'estimate: 20 min 00 s to 20 min 00 s for 2 steps')
-            gate_record.took(self.root, [('precheck', 1)])
-            self.assertEqual(
-                gate.estimate_line(['deps', 'lint', 'precheck', 'release a']),
-                'estimate: 20 min 01 s to 20 min 01 s for 4 steps, and release a, never timed '
-                'here; over the 20 minutes of the end of a batch: give it fewer components a '
-                'call')
-            # The time of half the steps or fewer is not the gate's.
-            self.assertEqual(
-                gate.estimate_line(['deps', 'lint', 'release a', 'tests p a']),
-                'estimate: none, 2 of 4 steps were never timed here: release a, tests p a')
+        self.assertIn('none, no step like these', self.line('deps'))
+        self.took(('deps', 1100), ('lint', 100))
+        self.assertEqual(self.line('deps', 'lint'), 'estimate: 20 min 00 s for 2 steps')
+        self.assertEqual(self.line('deps', 'lint', 'release a'),
+                         'estimate: 20 min 00 s for 3 steps, and release a, never timed')
+        # The time of half the steps or fewer is not the gate's, unless it is too long already.
+        self.assertEqual(self.line('deps', 'lint', 'release a', 'tests p a'),
+                         'estimate: none, 2 of 4 steps were never timed: release a, tests p a')
+        self.took(('precheck', 1))
+        self.assertIn('20 min 01 s for 6 steps', self.line('deps', 'lint', 'precheck', 'release a',
+                                                           'tests p a', 'standalone a'))
+
+    def test_a_gate_over_the_limit_is_cut_by_components(self):
+        self.took(('deps', 100), ('tests p a', 700), ('tests p b', 500), ('tests p c', 400))
+        own = {n: ['tests p ' + n] for n in 'abc'}
+
+        def over(*names):
+            return gate_price.over(gate_price.Times(self.root, []),
+                                   ['deps', *(s for n in names for s in own[n])],
+                                   {n: own[n] for n in names})
+        self.assertIsNone(over('a', 'c'))  # 1200 s are not over 20 minutes
+        why, part, rest = over('a', 'b', 'c')
+        self.assertEqual((part, rest), (['a', 'c'], ['b']))
+        self.assertEqual(why, 'likely over the 20 minutes for the end of a batch; the longest '
+                              'steps: tests p a 11 min 40 s, tests p b 8 min 20 s, tests p c '
+                              '6 min 40 s')
 
 
 class Gate(gate_fakes.Alone):
@@ -445,6 +494,57 @@ class Gate(gate_fakes.Alone):
         self.gate(same=[[]])
         self.assertIn('tests p a', gate_record.load(gate.ROOT, 'times.json'))
 
+
+    def test_one_that_likely_takes_too_long_runs_nothing_and_says_what_goes_on(self):
+        gate_record.took(gate.ROOT, [('tests p a', 700), ('tests p b', 600)])
+        argv = ['tools/check.py', 'gate', '--presets', 'p', 'a,b']
+        with patch.object(sys, 'argv', argv), patch.object(gate_record, 'in_ci',
+                                                           return_value=False) as ci:
+            status, out = self.gate(same=[[]])
+            self.assertEqual((status, self.tested), (check.DID_NOT_RUN, []))
+            self.prechecks.assert_not_called()
+            self.assertEqual(out[-6:], [
+                '[REFUSED] gate: likely over the 20 minutes for the end of a batch; the longest '
+                'steps: tests p a 11 min 40 s, tests p b 10 min 00 s, precheck 0.0 s:',
+                '    tools/check.py gate --yes --presets p a,b',
+                '  or a part that fits:', '    tools/check.py gate --presets p a',
+                '  and then:', '    tools/check.py gate --presets p b'])
+            # What passed on these files is no part of its price.
+            self.assertEqual(self.gate(same=[['a']])[0], 0)
+            dear = [('tests p a', 1300)] * 9  # again each time: a gate that ran keeps its own
+            for asked, runs in (({}, False), ({'yes': True}, True)):
+                gate_record.took(gate.ROOT, dear)
+                status, out = self.gate(same=[[]], component='a', **asked)
+                self.assertEqual((status, self.tested), (0, ['a']) if runs else (2, []))
+                self.assertNotIn('or a part', ''.join(out))
+            gate_record.took(gate.ROOT, dear)
+            ci.return_value = True
+            self.assertEqual(self.gate(same=[[]])[0], 0)
+
+    def test_the_price_leaves_out_what_a_check_will_leave_out(self):
+        gate_record.took(gate.ROOT, [('deps', 1000), ('tests p a', 1), ('standalone a', 1100)])
+        names = ['deps', 'tests p a', 'standalone a']
+
+        def long(passed=None, why=None, force=False, only=None):
+            out = io.StringIO()
+            with patch.object(gate.deps_passed, 'passed', return_value=passed), \
+                    patch.object(gate, 'changed_since_main', return_value=set()), \
+                    patch.object(gate, 'standalone_inputs', return_value=set()), \
+                    patch.object(gate_record, 'in_ci', return_value=False), \
+                    patch.object(sys, 'argv', ['tools/check.py', 'gate', 'a']), \
+                    patch.object(gate.gate_reach, 'standalone_why', return_value=why), \
+                    contextlib.redirect_stdout(out):
+                over = gate.too_long(argparse.Namespace(component='a', only=only), names,
+                                     {'a': [('tests', 'p'), ('standalone', None)]}, force,
+                                     {'a': 'libraries/a'}, {'a': names[1:]})
+            return over, out.getvalue().splitlines()[0]
+        self.assertEqual(long('12:34', None), (False, 'estimate: 1.0 s for 1 steps'))
+        self.assertEqual(long(None, None), (False, 'estimate: 16 min 41 s for 2 steps'))
+        self.assertEqual(long('12:34', 'x.cpp changed'),
+                         (False, 'estimate: 18 min 21 s for 2 steps'))
+        self.assertEqual(long('12:34', force=True)[1], 'estimate: 18 min 21 s for 2 steps')
+        self.assertTrue(long(None, 'x.cpp changed')[0])
+        self.assertTrue(long('12:34', 'x.cpp changed', only='deps,tests,standalone')[0])
 
     def test_a_green_gate_says_what_has_not_passed_on_windows(self):
         self.windows_note.return_value = '[note] windows'

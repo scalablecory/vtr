@@ -177,3 +177,6 @@ def run(*arguments):
         print('SKIP: no io_uring', flush=True)
         sys.exit(77)
     return done.returncode
+
+
+loses = small_network.loses  # with a full disk: for arguments that `run` was given before

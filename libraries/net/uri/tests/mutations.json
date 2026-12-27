@@ -360,6 +360,6 @@
  {"file": "libraries/net/uri/src/redirect.cpp", "from": "  if (!next->has_fragment && old->has_fragment) {", "to": "  if (old->has_fragment) {", "test": "uri_redirect_test", "filter": "the fragment is the new one", "why": "the old fragment replaces the new one"},
  {"file": "libraries/net/uri/src/redirect.cpp", "from": ".same_origin = same_origin(from, address)};", "to": ".same_origin = same_origin(address, address)};", "test": "uri_redirect_test", "filter": "is another origin", "why": "a password follows to another host"},
  {"file": "libraries/net/uri/src/redirect.cpp", "from": "whole.error() == outcome::no_room ? redirect_refusal::no_room", "to": "whole.error() == outcome::no_room ? redirect_refusal::malformed", "test": "uri_redirect_test", "filter": "a full arena", "why": "a full arena reads as a bad address"},
- {"file": "libraries/net/uri/examples/uri_first.cpp", "from": "std::fflush(stdout) != 0 || std::ferror(stdout)", "to": "std::fflush(stdout) != 0", "test": "uri_first_runs", "why": "one answer is lost on a full disk without a word"},
+ {"file": "libraries/net/uri/examples/uri_first.cpp", "from": "  return vtr::end_of_output(good ? 0 : 1);", "to": "  return good ? 0 : 1;", "test": "uri_first_runs", "why": "one answer is lost on a full disk without a word"},
  {"file": "libraries/net/uri/examples/uri_first.cpp", "from": "link.size() >= 4095", "to": "link.size() >= 4096", "test": "uri_first_runs", "why": "a link that a terminal has cut names the wrong server"}
 ]

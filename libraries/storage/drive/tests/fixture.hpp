@@ -66,8 +66,9 @@ public:
   // Of the requests from now on, the one of this number fails with `code`, from 1 on; 0: none.
   unsigned fail_at = 0, fail_count = 1;
   io::error code = io::error::io_failure;
-  bool failed = false;       // one did
-  bool flushes_fail = false; // each
+  io::error no_card = io::error::not_connected; // of a request before find_medium() found one
+  bool failed = false;                          // one did
+  bool flushes_fail = false;                    // each
   // A flush fails when these bytes were written since the last one, and how often that was.
   std::string_view never_saved{};
   unsigned not_saved = 0;
@@ -127,7 +128,7 @@ private:
   }
   void answer(bool fails) const {
     if (!known_)
-      io::raise_block_failure(io::error::not_connected);
+      io::raise_block_failure(no_card);
     if (fails && code != io::error::io_failure)
       io::raise_block_failure(code);
     if (fails)

@@ -3,6 +3,7 @@
 // Reads the lines of oscillator_first.cpp, for two weeks.
 #include <cstdio>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/oscillator/crystal.hpp>
 
 using namespace vtr;
@@ -51,6 +52,8 @@ int main() {
     last = now;
   }
   // guide: end
+  if (!std::feof(stdin) || last <= 7 * day)
+    return std::fputs("this needs three numbers a line, for two weeks\n", stderr), 1;
 
   std::puts(
       "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 560 380\" width=\"560\" "
@@ -72,4 +75,5 @@ int main() {
               "%.0f ms</text>\n"
               "<text x=\"150\" y=\"250\">kept at last week's rate</text></g>\n</svg>\n",
               at_last * 1e3);
+  return vtr::end_of_output();
 }

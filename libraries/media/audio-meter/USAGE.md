@@ -29,6 +29,7 @@ channel is like.
 #include <vtr/audio_meter/loudness.hpp>
 #include <vtr/audio_meter/meter.hpp>
 #include <vtr/audio_meter/true_peak.hpp>
+#include <vtr/core/output.hpp>
 #include <vtr/wav/file.hpp>
 
 namespace meters = vtr::audio_meter;
@@ -72,9 +73,7 @@ int main(int argc, char** argv) {
     std::printf("channel %u: peak %6.1f dB, average %6.1f dB, offset %+.2f\n", channel + 1,
                 peak.read(channel).value, r.rms_db(), r.dc);
   }
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the numbers"), 1;
-  return end ? 0 : 1;
+  return vtr::end_of_output(end ? 0 : 1);
 }
 ```
 

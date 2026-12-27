@@ -67,7 +67,8 @@ struct fixture {
   platform::idle_source& idle;
   nic_type& device() { return nic; }
   task<void> inject(std::span<const std::byte> f) {
-    lease l = pool.try_acquire();
+    // Not from `pool`, whose buffers the contract counts: a sent one is out until the next poll().
+    lease l = rx_pool.try_acquire();
     std::memcpy(l.append(static_cast<std::uint32_t>(f.size())).data(), f.data(), f.size());
     (void)transmit(std::move(l)); // looped back by the PHY
     co_return;

@@ -3,9 +3,13 @@ crystal, a line every ten minutes: the seconds since the start, how far the crys
 is off, in seconds, and the temperature. `week` is a week indoors; `two` goes on for a
 second one, and it gets cold; `cellar` is a week at one temperature."""
 import math
+import pathlib
 import random
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
+import example_trouble  # noqa: E402
 
 STEP, DAY = 600, 86400
 
@@ -35,4 +39,7 @@ def readings(kind):
 for kind in sys.argv[2:]:
     if len(sys.argv) > 3:
         print('%s:' % kind, flush=True)
-    subprocess.run([sys.argv[1]], input='\n'.join(readings(kind)).encode(), check=True)
+    given = '\n'.join(readings(kind)).encode()
+    subprocess.run([sys.argv[1]], input=given, check=True)
+    example_trouble.refuses([sys.argv[1]], b'', given + b'\n1300000 x 12\n')
+    example_trouble.reports_lost_output([sys.argv[1]], given)

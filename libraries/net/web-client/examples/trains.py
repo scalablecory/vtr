@@ -10,3 +10,4 @@ small_web.enter({'https://trains.example': {
     '/next?from=Den%20Haag': (200, {}, b'[{"to": "Delft", "minutes": "soon"}]')}})
 for station in ('Utrecht', 'Den Haag', 'Atlantis'):
     small_web.run(station)
+small_web.loses('Utrecht')

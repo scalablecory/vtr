@@ -5,7 +5,8 @@
 //
 // The screen, top to bottom: a status bar (the host's text at the left, the operations in flight
 // and served at the right); a waterfall of the last `window` (4 s), a lane per subsystem (a lane is
-// a log category), each operation a bar from its start to its end that grows while it is open; then
+// a log category), each operation a bar from its start to its end that grows while it is open,
+// and with zoned_config::scan_code a QR code at its right end, the host's caption under it; then
 // zones, bands (full-width, or side by side in a row) each holding some lanes' operations as lines
 // that evolve: an activity ring while live, a check when done, a cross when failed, a dash when
 // cancelled, a "?" when its end was lost, a dot for a one-shot event; its start time, category,
@@ -44,6 +45,7 @@
 #include <vtr/io/timer.hpp>
 #include <vtr/log/console.hpp>
 #include <vtr/log/record.hpp>
+#include <vtr/qr/qr.hpp>
 #include <vtr/text_grid/pixel.hpp>
 #include <vtr/time/time.hpp>
 
@@ -122,11 +124,43 @@ struct zoned_config {
   zoned_palette palette{};
   time::duration window = time::seconds(4); // the waterfall's span
   time::instant uptime_origin{};            // printed as +0.000 before a UTC offset
+  // A corner at the waterfall's right end for a QR code that a phone scans and its caption
+  // (zoned_sink::scan_code), which the tracks stop short of (layout::code_width).
+  bool scan_code = false;
+  // The newest request's chain marked: a strip in its lane's colour at the left of each row
+  // whose operation is that request (the newest start in a `served` lane whose parent is
+  // in none), its parents up to its root, or under it (row_view::chain).
+  bool chain = false;
+  // A visitor's own requests marked "you" at the end of their label: with a visitor_key
+  // (`you=`), the visitor is the tag after it in the newest start in a `served` lane whose
+  // label also holds visitor_stream (`/log?`: the stream a page opens once), and a row is
+  // theirs when its label holds the key, the tag and then a space, `&` or its end
+  // (row_view::you). A stream with a tag longer than visitor_tag_bytes, or none, leaves the
+  // visitor as it was. A row's label is drawn without the key's query parameters, anybody's
+  // (`/ntp?you=k3x9` reads `/ntp`): the tag is a mark, not part of the path a reader sees;
+  // row_view::label keeps it. No visitor_key: off.
+  std::string_view visitor_key{}, visitor_stream{};
 
   // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first
-  // not `beside`), each lane's zone one of them, a window above zero.
+  // not `beside`), each lane's zone one of them, a window above zero; with scan_code, at
+  // least scan_code_lanes lanes, whose height the code and its caption take.
   [[nodiscard]] bool valid() const noexcept;
 };
+
+// The QR code a zoned sink draws (zoned_config::scan_code): at most version 2, which holds
+// `http://` and any IPv4 address at level M. Drawn a layout::code_module square a module,
+// dark on the palette's text colour, with its quiet zone.
+using scan_symbol = qr::symbol<2>;
+// The fewest lanes whose waterfall is as tall as the code and its caption.
+inline constexpr std::size_t scan_code_lanes = 6;
+// How many parents the chain (zoned_config::chain) follows from a line, so a cycle of ids
+// (one reused while its old line is still shown) ends: more than a connection, its request
+// and what the request starts take.
+inline constexpr int chain_depth = 8;
+// The longest visitor tag kept (zoned_config::visitor_key).
+inline constexpr std::size_t visitor_tag_bytes = 16;
+// The bytes of the code's caption kept; a longer one is cut with an ellipsis.
+inline constexpr std::size_t code_caption_bytes = 48;
 
 // What a line is in now.
 enum class line_state : std::uint8_t {
@@ -176,6 +210,10 @@ public:
   // 100, a larger value taken as 100), drawn beside the operations in flight; a sink never
   // given one draws none (a host that cannot measure it shows nothing, never 0).
   void busy(std::uint8_t percent) noexcept;
+  // With zoned_config::scan_code: draws `code` in the corner (copied; null: the corner
+  // blank) and `caption` under it (at most code_caption_bytes kept). Without, it does
+  // nothing.
+  void scan_code(const scan_symbol* code, std::string_view caption) noexcept;
   // From `since` on, start times show UTC, as log_sink::set_utc_offset.
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     clock_.set(utc_minus_monotonic, false, since);
@@ -217,6 +255,8 @@ public:
     std::uint32_t id = 0;
     line_state state = line_state::live;
     bool pinned = false;
+    bool chain = false; // in the newest request's chain (zoned_config::chain)
+    bool you = false;   // the visitor's own (zoned_config::visitor_key)
     std::string_view start, category, label, text;
   };
   // Row `row` (0 at the top) of zone `zone` as the last paint showed it.
@@ -228,8 +268,9 @@ public:
 
 private:
   struct line {
-    std::uint32_t id = 0;    // its operation's id; 0: a free slot
-    std::uint32_t order = 0; // when it was made, in the sink's count of lines
+    std::uint32_t id = 0;     // its operation's id; 0: a free slot
+    std::uint32_t parent = 0; // its operation's parent's id (0: none, or an event)
+    std::uint32_t order = 0;  // when it was made, in the sink's count of lines
     time::instant started{}, ended{};
     line_state state = line_state::live;
     std::uint8_t lane = 0;
@@ -251,18 +292,30 @@ private:
     std::array<std::uint64_t, zone_lines> sig{}; // each row's signature as last drawn
     std::array<std::int16_t, zone_lines> slot{}; // each row's line slot (-1: empty), last paint
     std::array<bool, zone_lines> pinned{};       // whether that row was pinned
+    std::array<bool, zone_lines> chain{};        // whether it was marked in the chain
+    std::array<bool, zone_lines> you{};          // whether it was marked the visitor's
     std::uint64_t header_sig = 0;
     rect area{}, header{}, body{};
   };
   struct layout_t {
     std::int32_t scale = 1;
     rect status{}, waterfall{}, tracks{};
+    rect code{};                      // the scan code's corner (empty without scan_code)
+    std::int32_t waterfall_right = 0; // where the waterfall's lanes and caption end
     std::int32_t lane_top = 0, lane_pitch = 0;
     std::int32_t row_height = 0;
   };
 
   [[nodiscard]] int lane_of(std::uint16_t category) const noexcept;
   line* find(std::uint32_t id) noexcept;
+  [[nodiscard]] const line* find(std::uint32_t id) const noexcept;
+  // Whether `entry` is in the newest request's chain (zoned_config::chain): it, a parent of
+  // it, or under it, each step within chain_depth.
+  [[nodiscard]] bool in_chain(const line& entry) const noexcept;
+  // Whether `entry`'s label is the visitor's (zoned_config::visitor_key), and begin's taking
+  // of a new visitor from a stream's start.
+  [[nodiscard]] bool visitors(const line& entry) const noexcept;
+  void take_visitor(std::string_view label) noexcept;
   bar* find_bar(std::size_t lane, std::uint32_t id) noexcept;
   [[nodiscard]] std::uint8_t free_sub_row(std::size_t lane, time::instant at,
                                           const bar& self) const noexcept;
@@ -277,6 +330,8 @@ private:
                    std::array<bool, zone_lines>& pinned) const noexcept;
   void draw_frame() noexcept;
   void draw_status() noexcept;
+  // The scan code's corner, when what it shows changed since it was last drawn.
+  void draw_code() noexcept;
   bool draw_waterfall(time::instant now) noexcept;
   // Moves each lane's shown height a step toward the one its bars in the window ask for
   // (zoned_draw.cpp: lane_slots' rule); true while one still moves.
@@ -323,11 +378,19 @@ private:
   std::uint32_t lines_made_ = 0;     // every line made, for their order
   std::uint32_t live_ = 0;           // lines live now
   std::uint32_t untracked_live_ = 0; // operations started with no slot, not yet ended
+  std::uint32_t chain_root_ = 0;     // with chain: the newest request's id (begin sets it)
+  char visitor_[visitor_tag_bytes];  // with visitor_key: the visitor's tag (take_visitor)
+  std::uint8_t visitor_used_ = 0;    // its bytes; 0: no visitor
   std::uint64_t served_ = 0;
-  std::uint64_t status_sig_ = 0; // the status bar as last drawn
-  bool changed_ = true;          // something to draw: set by the model, cleared by paint
-  bool painted_ = false;         // the frame (backgrounds, labels) is drawn
-  bool bars_shown_ = false;      // the last frame showed a bar in the window
+  std::uint64_t status_sig_ = 0;                      // the status bar as last drawn
+  scan_symbol code_{scan_symbol(1, qr::ecc::medium)}; // the scan code, while has_code_
+  bool has_code_ = false;                             // scan_code gave one
+  char code_caption_[code_caption_bytes];
+  std::uint8_t code_caption_used_ = 0;
+  bool code_dirty_ = true;  // the corner to draw: a new code or caption, or a new frame
+  bool changed_ = true;     // something to draw: set by the model, cleared by paint
+  bool painted_ = false;    // the frame (backgrounds, labels) is drawn
+  bool bars_shown_ = false; // the last frame showed a bar in the window
   zoned_stats stats_{};
   io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
 };

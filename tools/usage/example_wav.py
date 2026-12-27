@@ -9,8 +9,8 @@ formula, runs the example on it, and measures what it wrote with code that is no
 
 In a line for `show`, `./NAME` is the example. `folder` and `show` serve any other file too.
 
-Users: libraries/media/{audio-dynamics,audio-meter,signal-envelope,signal-filter,signal-resample},
-libraries/core/core and libraries/formats/json, each in examples/."""
+Users: libraries/media/{audio-dynamics,audio-meter,signal-envelope,signal-filter,signal-resample,
+wav}, libraries/core/core and libraries/formats/json, each in examples/."""
 import array
 import contextlib
 import math

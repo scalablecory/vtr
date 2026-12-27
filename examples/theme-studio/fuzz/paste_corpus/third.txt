@@ -1,0 +1,11 @@
+#include <vtr/theme/checked.hpp>
+
+namespace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .third()
+    .with(theme::dark, third, 0xc08457)
+    .exempt(third, accent);
+constexpr theme::checked<look> colors;

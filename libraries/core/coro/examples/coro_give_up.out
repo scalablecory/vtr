@@ -1,0 +1,8 @@
+20 ms: product 2: 200 cents, 2 in stock
+60 ms: product 5: 500 cents, 5 in stock
+80 ms: no product 3: connection refused
+1100 ms: product 1: 100 cents, 1 in stock
+1100 ms: level 1
+1105 ms: level 2
+1107 ms: level 1
+1112 ms: level 0

@@ -37,6 +37,17 @@
 
 namespace vtr::web::detail {
 
+// What the network says is wrong with this machine, if it is one that knows (net::trouble_of).
+template <class Network>
+std::optional<error> own_trouble(const Network& net) noexcept {
+  const auto told = net::trouble_of(net);
+  if (!told)
+    return std::nullopt;
+  return *told == net::connect_error::no_cable     ? error::no_cable
+         : *told == net::connect_error::no_address ? error::no_address
+                                                   : error::not_running;
+}
+
 // What the requests of one client have in common.
 template <net::network Network, class Names>
 struct common {
@@ -55,6 +66,7 @@ struct common {
   Network* net;
   Names* names; // null: the network's own, made for each lookup
   tls::trust authorities = {};
+  tls::exact_certificate exactly = {};
   tls::time_source clock = {};
   kept_text host = {}; // whom the last request was at
   std::array<std::optional<idle_connection>, max_idle> idle = {};
@@ -207,7 +219,9 @@ private:
         end_well();
         co_return std::nullopt;
       }
-      give_up(stop.requested() ? error::cut_off : why(got.error()));
+      const error found = stop.requested() ? error::cut_off : why(got.error());
+      const bool went_silent = found == error::cut_off || found == error::timed_out;
+      give_up(went_silent ? own_trouble(*shared_->net).value_or(found) : found);
     }
     if (!stop.requested())
       raise_error(*broken);
@@ -219,6 +233,9 @@ private:
     const auto found = place_of(address, words);
     if (!found)
       return found;
+    // Over http anybody can answer. A redirect does not come here: from https it never leads there.
+    if (!found->secure && shared_->exactly.given())
+      return std::unexpected(error::exactly_without_https);
     if constexpr (WithTls)
       if (found->secure && !x509::reference_identity::from_host(found->name))
         return std::unexpected(error::bad_address); // no certificate can be for it
@@ -355,6 +372,7 @@ private:
     Network& net = *shared_->net;
     const tls::connect_options how{.within = config_.head_timeout,
                                    .authorities = shared_->authorities,
+                                   .exactly = shared_->exactly,
                                    .clock = shared_->clock,
                                    .alpn = protocols};
     if (shared_->names != nullptr)

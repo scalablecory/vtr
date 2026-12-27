@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 #include <vtr/dns/system_resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/random/system.hpp>
@@ -37,9 +38,7 @@ int main(int argc, char** argv) try {
   dns::system_resolver resolver(ring, loop, chance);
   bool all_found = argc > 1;
   vtr::exec::run(loop, look_up(resolver, std::span(argv, argc).subspan(1), all_found), ring);
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the addresses cannot be written"), 1;
-  return all_found ? 0 : 1;
+  return vtr::end_of_output(all_found ? 0 : 1);
 } catch (const vtr::failure& e) { // a file that cannot be read, or no sockets
   return std::puts(e.what()), 1;
 }

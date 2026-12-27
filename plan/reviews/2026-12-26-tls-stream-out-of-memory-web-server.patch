@@ -1,0 +1,30 @@
+web-server: the case for an empty pool over https, which passes once TSM-1 is fixed
+
+Kept here because it fails until then (the program ends), and a skip is never for a test
+that fails: 2026-12-26-tls-stream-out-of-memory.md. For `git apply`, with that fix. The
+README's Verification then counts one case more, and its sentence on TSM-1 goes.
+
+--- a/libraries/net/web-server/tests/web_server_memory_test.cpp
++++ b/libraries/net/web-server/tests/web_server_memory_test.cpp
+@@ -209,6 +209,21 @@
+   }
+ }
+
++TEST_CASE("web server: a block refused at any step of a secure request costs that one alone") {
++  for (const std::size_t count : {std::size_t{1}, refuse_nth::every_later}) {
++    seen all;
++    bool more = true;
++    for (std::size_t n = 1; more; ++n) {
++      REQUIRE(n < too_many_steps);
++      short_scene<refused_block> at(get("/think"), all, n, count);
++      play<noting_api>(at, ask_in_secret<refused_block>, kept);
++      more = at.shortage.reached;
++    }
++    CHECK(all.answered >= 1);
++    CHECK(all.closed >= 1);
++  }
++}
++
+ TEST_CASE("web server: without a page for its keys a secure connection is closed at once") {
+   seen all;
+   short_scene<no_pages> at(get("/porch"), all);

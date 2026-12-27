@@ -3,6 +3,7 @@
 #include "small_programs.hpp"
 
 #include <array>
+#include <vtr/coro/when_all.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
 
 namespace {
@@ -264,6 +265,88 @@ TEST_CASE("network-testing: expect_failure names both failures, the time and the
   CHECK_EQ(said(net, throws_a_number, net::connect_error::no_such_name),
            "expected the failure \"there is no such name\", and it was something that is no "
            "std::exception, after 0 s (seed 1)");
+}
+
+namespace {
+// After a second: the keys, or, with a source, the end of the wait for them.
+task<void> press_or_stop(made_up_network& net, io::cancel_source* stop) {
+  (void)co_await net.loop().sleep_for(1_s);
+  if (stop == nullptr)
+    net.press_ctrl_c();
+  else
+    stop->request_cancel();
+}
+task<void> two_wait(made_up_network& net) {
+  net.tell("before");
+  const auto before = net.loop().now();
+  const auto [first, second, pressed] =
+      co_await when_all(net.ctrl_c(), net.ctrl_c(), press_or_stop(net, nullptr));
+  CHECK(first);
+  CHECK(second);
+  CHECK(net.loop().now() - before >= 1_s);
+  net.tell("after");
+}
+task<void> one_is_stopped(made_up_network& net) {
+  io::cancel_source stop;
+  const auto [heard, stopped] =
+      co_await when_all(net.ctrl_c(stop.token()), press_or_stop(net, &stop));
+  CHECK(!heard);
+}
+} // namespace
+
+TEST_CASE("network-testing: Ctrl-C reaches all who wait for it, and what a program tells is kept") {
+  made_up_network net;
+  net::run(net, two_wait);
+  REQUIRE(net.told().size() == 2u);
+  CHECK_EQ(net.told()[0], "before");
+  CHECK_EQ(net.told()[1], "after");
+}
+
+TEST_CASE("network-testing: a wait for Ctrl-C can be stopped, and nobody waits after it") {
+  made_up_network net;
+  net::run(net, one_is_stopped);
+  // A test that presses the keys of a program that does not listen has a mistake.
+  const auto [panicked, text] = testing::panics_with([&] { net.press_ctrl_c(); });
+  CHECK(panicked);
+  CHECK(text.find("the program does not wait for it") != std::string::npos);
+}
+
+TEST_CASE("network-testing: a file with a secret is kept, cut to the room, and refused if locked") {
+  made_up_network net;
+  std::array<std::byte, 8> room{};
+  CHECK(!net.read_secret("house.key", room).has_value());
+  const std::string_view key = "secret";
+  net.write_secret("house.key", std::as_bytes(std::span(key)));
+  const auto whole = net.read_secret("house.key", room);
+  REQUIRE(whole.has_value());
+  CHECK_EQ(whole->size, 6u);
+  CHECK(!whole->others_can_read);
+  CHECK(std::memcmp(room.data(), key.data(), 6) == 0);
+  const auto cut = net.read_secret("house.key", std::span(room).first(2));
+  REQUIRE(cut.has_value());
+  CHECK_EQ(cut->size, 2u);
+  CHECK(net.lock_secret("house.key").has_value());
+
+  net.files()["house.key"].others_can_read = true;
+  CHECK(net.read_secret("house.key", room)->others_can_read);
+  net.write_secret("house.key", {}); // a new file, which only its writer can read
+  CHECK(!net.read_secret("house.key", room)->others_can_read);
+  net.disk_without_rights();
+  net.write_secret("house.key", {});
+  CHECK(net.read_secret("house.key", room)->others_can_read);
+  CHECK(net.read_secret("house.key", room)->others_can_write);
+  net.files()["house.key"].locked = true;
+  const auto reads = [](auto& on) -> task<void> {
+    std::array<std::byte, 8> bytes;
+    (void)on.read_secret("house.key", bytes);
+    co_return;
+  };
+  const auto writes = [](auto& on) -> task<void> {
+    on.write_secret("house.key", {});
+    co_return;
+  };
+  expect_failure(net, reads, net::secret_file_error::cannot_read);
+  expect_failure(net, writes, net::secret_file_error::cannot_write);
 }
 
 TEST_CASE("network-testing: a datagram to another machine is lost") {

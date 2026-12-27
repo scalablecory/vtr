@@ -10,10 +10,10 @@ what a screen reader gets:
   link "Boards"
   link "Source on GitHub"
   heading "C++ from scratch, down to the bare machine"
-  heading "This C++ file boots as a web server"
+  heading "This C++ program boots as a web server"
   image "The server's own screen: bars for what it is doing, and a line for each request, connection and clock query."
   button "Pause"
-  link "See what each line does"
+  link "See what each line of code does"
   heading "One color makes this page's theme"
   slider "Hue" = 38 degrees
   link "Open the theme studio"
@@ -26,7 +26,7 @@ what a screen reader gets:
   link "The libraries"
   link "The boards"
   link "The plan"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | pause | See what each line does | hue | studio | bass | Hear it on a song | The libraries | The boards | The plan
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | pause | See what each line of code does | hue | studio | bass | Hear it on a song | The libraries | The boards | The plan
 without a ring that is seen: none
 an arrow on the hue: moved: true, another color: true, says: 40 degrees
 back: the color: true, the focus is on: hue

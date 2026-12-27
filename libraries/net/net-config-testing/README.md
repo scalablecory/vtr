@@ -15,9 +15,12 @@ up, over `net::run` or `web::client`, is tested with
   server, an IPv6 router and a name server, whose manners a test changes at any time.
 - Neighbors with names and services, which are switched off or lose their power.
 - The machine's own cable, unplugged and plugged in again.
+- `office_board`: one more machine there, for a program that runs on `net::machine`: the
+  program is tested as it is, `net::run` included.
 - Time is a number, so an hour takes none, and the same seeds give the same run.
 
-API: `vtr/net_config/testing/office.hpp` (`net::testing::office`).
+API: `vtr/net_config/testing/office.hpp` (`net::testing::office`),
+`vtr/net_config/testing/office_board.hpp` (`net::testing::office_board`).
 
 Untrusted input: none
 Footprint gate: `net-config-testing_footprint`
@@ -29,6 +32,8 @@ Footprint gate: `net-config-testing_footprint`
 - `include/vtr/net_config/testing/neighbor.hpp`: `neighbor`, a machine with a name.
 - `include/vtr/net_config/testing/pluggable_card.hpp`: `pluggable_card`, the machine's
   network card, whose cable can be out.
+- `include/vtr/net_config/testing/office_board.hpp`: `office_board`, a machine of the
+  office for `net::machine`.
 
 ## Ownership, cancellation, allocation
 An `office` owns its network, its servers and its neighbors; the program's objects are
@@ -45,9 +50,10 @@ What the simulator throws goes through. The office is as it was after each of th
 | `add_machine` | `state_conflict` (`address_in_use`) for a number that is taken or that the office keeps; `invalid_argument` for 0 and 255 |
 | `laptop_finds` | `invalid_argument` for what is no name under `.local` |
 
-Two mistakes of the program under test are panics with a text that says which: a task that
+Mistakes of the program under test are panics with a text that says which: a task that
 goes round without waiting while time should go by (a million turns of the loop in which
-the clock does not move), and one that still runs an hour after `finish`.
+the clock does not move), one that still runs an hour after `finish`, and a program on an
+`office_board` that has not ended after a day of the office.
 
 ## Limits and frames
 `office::max_neighbors`, thirty, with the addresses 10.0.0.10 to 10.0.0.49.
@@ -57,21 +63,22 @@ the clock does not move), and one that still runs an hour after `finish`.
   awaits only what is ready at once, never gives the loop a turn in which the office could
   notice it. Give the test a time limit of its own.
 - **Nobody tells the machine of its cable.** The network stack has no notion of a link
-  that is down, so after `unplug` a program learns of it from what no longer answers. In
-  an image it may hear of it from the card's driver, which the office does not have.
+  that is down, so after `unplug` a program on `office::machine` learns of it from what no
+  longer answers, or asks `office::card.link_up()`. `net::machine` on an `office_board`
+  watches its card.
 
 ## Not supported
 - More than one cable, and a router that sends anything on.
 - Losing or delaying frames by a member of its own: `office.network.seg.config()` has the
   cable's faults.
-- A card that tells its program that the cable is out.
 
 ## Verification
-`net_config_testing_test` (13 cases): two runs with one seed, tasks that do not end or do
-not wait, neighbors that go and come back or are refused, numbers that are taken, and the
-machine without its cable, each way. The servers' manners are the causes in
-`net_config_test`, whose cases each name one, and which fails when a server does something
-else. Mutations: `tests/mutations.json`.
+`net_config_testing_test` (14 cases): two runs with one seed, tasks that do not end or do
+not wait, neighbors that go and come back or are refused, numbers that are taken, the
+machine without its cable, each way, and a program on an `office_board` that never ends.
+What works on that board is `net_machine_test` in `net-config`. The servers' manners are
+the causes in `net_config_test`, whose cases each name one, and which fails when a server
+does something else. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 `net_config_testing_bench`: an office made, an hour of its time with a router in it, and

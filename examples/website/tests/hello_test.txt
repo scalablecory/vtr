@@ -1,12 +1,11 @@
-the letters are those of the address: true
 lines to choose: 15
 at first: Pause, answer: ""
-a line: screen.png, dimmed: true, rows left bright: 3, says HTTP/3: true, its size: true
+a line: screen.png, dimmed: true, rows left bright: 6, says HTTP/3: true, its size: true
 another: pressed: web::h2{},
 the same again: screen.gif, dimmed: false, answer: ""
 web::https{}: rows left bright: 4 | TLS handshake from a client: handshake, ALPN http/1.1 | HTTP a client GET /fail HTTP/1.1 TLS: threw: 500 | HTTP a client POST /items HTTP/1.1 TLS: 201 | NET HTTPS client a client: HTTP/1.1 · 2 requests…
-web::h2{}: rows left bright: 4 | TLS handshake from a client: handshake, ALPN h2 | HTTP a client GET /stability HTTP/2: 200 | HTTP a client GET /log HTTP/2: … | NET HTTPS client a client: HTTP/2 · 1 request…
-web::h3{}: rows left bright: 3 | TLS QUIC handshake from a client: handshake, ALPN h3 | HTTP a client GET /items/2 HTTP/3: 200 | HTTP a client GET /metrics HTTP/3: 200
+web::h2{}: rows left bright: 4 | TLS handshake from a client: handshake, ALPN h2 | HTTP a client GET /stability HTTP/2: 200 | HTTP a client GET /log HTTP/2: streaming… | NET HTTPS client a client: HTTP/2 · 1 request…
+web::h3{}: rows left bright: 6 | TLS QUIC handshake from a client: handshake, ALPN h3 | HTTP a client GET /items/2 HTTP/3: 200 | HTTP a client GET /metrics HTTP/3: 200 | NET QUIC client a client: closed after 2 requests
 a line that the screen does not show: nothing is dimmed: true, says so: true
 Escape: screen.gif
 paused: screen.png, Play
@@ -42,14 +41,18 @@ text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
 text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
 390 wide: no wider than the window: true
 320 wide: no wider than the window: true
-a line there: its words come after it: true, with the rows: true, the screen in sight: true
-wide again: under the screen: true, without the rows: true
+a line there: its words at the bottom of the window: true, with the rows: true, the screen in sight: true
+wide again: under the screen: true, without the rows: true, a button to close them: false
+closed: answer: "", the keyboard is on the line: true
 the error page: refused: , scripts: false, limited at 1280 and 390: true,true, "the order could not ship", a fold opens: true, asks for: 0
 the sizes 1280 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 700 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 390 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 320 wide: bars: true, long enough: true, uneven: false, cut: none
 windows: 108, one column and two columns, wrong: none
+a line whose words are in sight moves the window: none
+pressing moves: none
+steps that have to be scrolled: none
 asked for beyond its own folder: none
 links of its own: some: true, broken: none
 links elsewhere: https://github.com/scalablecory/vtr

@@ -75,6 +75,15 @@ public:
     if (this->is_running())
       client_.start_over();
   }
+  // The cable was out for a moment, and the machine is most likely where it was: keeps the
+  // address, and what is open, and asks the server whether it still holds (RFC 2131 3.2). A
+  // server that says no takes it away; when nobody answers it is kept until its time is over.
+  void cable_back() noexcept {
+    if (this->is_running())
+      client_.confirm();
+  }
+  // How often a server has given or confirmed an address.
+  [[nodiscard]] std::uint32_t leases() const noexcept { return client_.leases(); }
 
 private:
   detail::dhcp_part<dhcp_host_adapter, Pages> client_;

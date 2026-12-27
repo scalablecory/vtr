@@ -226,6 +226,14 @@ clean.
 `tests/exfat_lookup_test.cpp`: a lookup against a listing over 300 damaged directories
 (wrong checksums, types, hashes, one name twice), and the search for a free cluster
 against one that tests a bit at a time: random bitmaps, and a volume filled over and over.
+Names in capitals and small letters of three alphabets on a volume that `format` made.
+Names so long that their entries lie in two sectors, over every call that writes entries.
+
+## exfat_space_test
+
+`tests/exfat_space_test.cpp`: `free_bytes()` against the checker's count on nine volumes,
+each a cluster smaller, with a file's bits in the cache alone; whole requests; a request
+that fails, and the count after it.
 
 ## exfat_run_test
 

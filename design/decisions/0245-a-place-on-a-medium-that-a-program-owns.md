@@ -267,14 +267,19 @@ Read on 2026-12-24; nothing is copied.
     on the new volume, empty and safe, so a card that the program made is always known.
     Only a card from a shop asks for `repair()`, when its first use of all was broken off:
     by a pull, or because the volume could not be unmounted.
-- **11. Nobody's disk is formatted by a retry.** `erase_and_format()` is the only call
-  that does it, and its name says so. It takes the volume that `open` would take, and
-  leaves the other partitions; when none holds this file system it erases the whole disk,
-  and when two fit, or none has the name in `.partition`, nothing. An open that finds no
-  volume says what is there:
-  `partition::identify(disk)` tells a table, FAT, exFAT, NTFS, nothing known and
-  "something else" apart. That is also the answer to the partition guide's wish for four
-  answers.
+- **11. Nobody's disk is formatted by a retry.** `erase_and_format()` and
+  `erase_whole_disk()` are the only calls that do it, and their names say so. The first
+  takes the volume that `open` would take, and leaves the other partitions. When none
+  holds this file system it takes the only partition of a type for files; a cut in the
+  middle of a format leaves such a one, and a second try must not take the neighbors for
+  it. It takes a whole disk that has no table, or an empty one, and erases nothing when
+  two fit, when all partitions are for something else, when none has the name in
+  `.partition`, or when the table is damaged. The second erases the whole disk whatever is
+  on it, for a person who has said just that. One call for both was the alternative, and
+  it let a button for "this card" erase another system's partitions. An open that finds no
+  volume says what is there: `partition::identify(disk)` tells a table, FAT, exFAT, NTFS,
+  nothing known and "something else" apart. That is also the answer to the partition
+  guide's wish for four answers.
   - It reads the first 34 blocks (the MBR, and the GPT behind it), the last 33 (the second
     GPT), and block 2048, where most first partitions begin.
   - It has two answers more than that list: `empty_table`, an MBR without partitions, and
@@ -282,8 +287,24 @@ Read on 2026-12-24; nothing is copied.
   - `nothing_known` is a disk with only zeros, or only ones, in all of these. Its text is
     "nothing known is on this disk": most of it was not read, so no text calls it blank or
     advises to format it. A second GPT without the first is a damaged table.
-  - A table with a damaged first copy is still asked for two that fit, and they are not
-    erased. One that cannot be read at all counts as none, since nobody knows what it had.
+  - A table that is damaged, in one copy or in both, had partitions that somebody may want
+    back, so only `erase_whole_disk()` erases such a disk.
+  - **A disk without a table is erased whole only if nothing speaks against it.** An MBR
+    whose 55AAh is gone reads as no table, and so does one that is all zeros. So
+    `erase_and_format()` refuses (`may_hold_files`) a first block that it does not know,
+    one with sound entries and without the mark, and a disk with a FAT, exFAT or NTFS
+    volume at block 63, 256, 2048, 8192, 16384 or 32768. An extended partition without
+    another in it is refused too. A blank first block with nothing at these places goes
+    on, since a new card is so: a disk with only a Linux partition and a blank first block
+    is missed. To ask at every disk without a volume was the alternative, and a new card
+    is the most common of those.
+  - **A format that was cut short is not somebody else's disk.** From its first write to
+    its last one, `format` of `fat` and `exfat` keeps in the first sector the boot sector
+    of the new volume without its signature. Nothing mounts it, and `erase_and_format()`
+    knows it and starts again. Zeros there would have looked blank, and what an old
+    partition left at the places above would then speak against the program's own format.
+    A sector that is torn within itself in the first write can be neither, and is
+    refused.
 - **12. `append(path, bytes)`** makes the file if there is none, and returns when the
   bytes are safe. **`keep(path, bytes)`** replaces a file whole. **`load(path, memory)`**
   gives the bytes, or nothing for no such file. The caller's memory is the limit on what a
@@ -467,7 +488,7 @@ then for `exfat`. The batch can end after any of them.
 Costs accepted: on blocks two writes and two flushes for each save, against one of each,
 and 16 KiB for a place; in flash two small programs more at the first save after a start,
 and nine pages of each erase unit for marks; on both, at that first save, a whole copy
-even for an equal value; for a `keep` 12 flushes of the device on FAT and 7 on exFAT,
+even for an equal value; for a `keep` 13 flushes of the device on FAT and 7 on exFAT,
 against 2 for an `append`, 3 and 2 more for opening and closing, and the file's room twice
 (counted by `drive_files_test`). `keep` is for settings and not for films.
 

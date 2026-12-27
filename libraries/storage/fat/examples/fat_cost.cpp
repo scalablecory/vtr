@@ -29,6 +29,7 @@ struct bench {
   std::vector<std::uint64_t> bitmap = std::vector<std::uint64_t>(1024);
   card_type card{{.volatile_cache = false}, memory, {}, {}};
   fat::file file;
+  fat::entry_info entry; // the name last listed
 
   vtr::lease bytes(std::uint32_t count) {
     vtr::lease all = vtr::lease::borrow(buffer);
@@ -124,9 +125,9 @@ vtr::task<bool> read_much(std::allocator_arg_t, counting_frames&, bench& on, vol
   co_return (co_await volume.read(on.file, 0, on.bytes(0))).first.has_value();
 }
 
-vtr::task<bool> next_name(std::allocator_arg_t, counting_frames&, bench&, volume_type& volume) {
+vtr::task<bool> next_name(std::allocator_arg_t, counting_frames&, bench& on, volume_type& volume) {
   fat::dir_cursor place = volume.list(volume.root());
-  co_return (co_await volume.next(place)).has_value();
+  co_return (co_await volume.next(place, on.entry)).has_value();
 }
 
 vtr::task<bool> remove_file(std::allocator_arg_t, counting_frames&, bench&, volume_type& volume) {

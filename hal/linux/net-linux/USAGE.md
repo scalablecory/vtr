@@ -113,6 +113,7 @@ task<void> tell(auto& net, std::span<const std::string_view> hosts) {
 int main(int argc, char** argv) try {
   const std::vector<std::string_view> hosts(argv + 1, argv + argc);
   net::run([&](auto& net) { return tell(net, hosts); });
+  return end_of_output();    // 1 when a full disk did not take all of it
 } catch (const failure& e) { // this system gives no sockets
   return std::puts(e.what()), 1;
 }
@@ -176,7 +177,8 @@ algorithm is off). Write a message whole, or many small packets go.
   `exec::with_scope`, which stops it with the rest.
 - On a machine without IPv6, connections go out over IPv4, and `listen` and `bind` throw.
 
-Ctrl-C ends the program at once, as it does any other.
+Ctrl-C ends the program at once, as it does any other. One that wants to say good-bye
+first waits for it with `co_await net.ctrl_c(stop)`, beside its work.
 
 ## Testing your program
 
@@ -330,5 +332,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `co_await io::write_text(*visitor, "somebody comes\n");`.
 - "Listeners and UDP sockets on a machine without IPv6" breaks 4: a server cannot run
   there. Wanted: `net.listen` opens an IPv4 socket.
-- "Ending the program in order at Ctrl-C." breaks 4: open connections are cut off. Wanted:
-  a token that Ctrl-C sets.

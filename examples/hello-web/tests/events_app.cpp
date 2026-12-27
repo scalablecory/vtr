@@ -122,21 +122,28 @@ int vtr::platform::app_main() noexcept {
   // Linux test holds six plain ones and sees the seventh answered 503 while HTTPS still
   // serves (events_linux_test.py's LIMIT: change both).
   const web::connection_limit limit{8};
+  // The UEFI console's queue: the QEMU test's burst is ten /log reads back to back, each
+  // four console lines (its connection's and its request's starts and ends) within about
+  // 5 ms, after the fetches' lines and before an HTTPS connection's. At 115,200 baud the
+  // console sends a line of about 65 bytes in 6 ms, so it falls about 70 lines behind
+  // there: twice the default (64 records, 12 KiB of the page heap) holds it with room.
+  // Other hosts have no such queue and ignore it.
+  const web::event_log events{.console_records = 128};
 #if defined(HELLO_EVENTS_IPV6)
-  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::event_log{}, live, web::ipv6{}, limit);
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, events, live,
+                       web::ipv6{}, limit);
 #elif defined(HELLO_EVENTS_H2)
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h2{},
-                       web::event_log{}, live, limit);
+                       events, live, limit);
 #elif defined(HELLO_EVENTS_H3)
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h3{},
-                       web::event_log{}, live, limit);
+                       events, live, limit);
 #elif defined(HELLO_EVENTS_UNCOVERED)
   // A name the leaf (vtr.local alone) does not cover: the host panics at start.
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::mdns("uncovered"), web::event_log{}, live, limit);
+                       web::mdns("uncovered"), events, live, limit);
 #else
-  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)},
-                       web::event_log{}, live, limit);
+  return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, events, live,
+                       limit);
 #endif
 }

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `host::card_sign()`: another number for each card that is put in, by which a drive's
+  `changed()` tells it (`sd::detecting_host`; decision 0262).
+  Usage guide unchanged: a program asks its drive, and the guides of `drive` and
+  `any-drive` show it.
 - `describe(init_error)`: why the slot does not start, in words for the person who runs the
   program. Its codes can be thrown (`to_errc`, `domain_of`), which `raspberry-pi`'s
   `card_slot` does.

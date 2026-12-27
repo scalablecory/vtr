@@ -31,7 +31,7 @@ let module = null, lightness = 0, strength = 0, start = 0, changed = false, fram
 
 function wear() {
   frame = 0;
-  back.hidden = !changed;
+  back.classList.toggle("away", !changed);
   const degrees = module.call("hue_at", hue.value / 100);
   hue.setAttribute("aria-valuetext", `${Math.round(degrees)} degrees`);
   if (!changed) {

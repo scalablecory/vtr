@@ -218,6 +218,52 @@ x509::certificate_list made_up_network::authorities() {
 }
 made_up_time& made_up_network::wall_clock() noexcept { return state_->wall; }
 
+task<bool> made_up_network::ctrl_c(io::cancel_token stop) {
+  detail::network_state::key_waiter self{io::linked_cancel_source(stop)};
+  state_->at_the_key.push_back(&self);
+  // For no time, so that the loop sees whether the program waits for nothing else.
+  (void)co_await state_->program_loop.sleep_until(time::instant::max(), self.wake.token());
+  std::erase(state_->at_the_key, &self);
+  co_return self.pressed;
+}
+void made_up_network::press_ctrl_c() noexcept {
+  if (state_->at_the_key.empty())
+    vtr::panic("made_up_network: Ctrl-C, and the program does not wait for it: it would end here");
+  const std::vector<detail::network_state::key_waiter*> all = state_->at_the_key;
+  for (detail::network_state::key_waiter* const each : all) {
+    each->pressed = true;
+    each->wake.source().request_cancel();
+  }
+}
+void made_up_network::tell(std::string_view line) noexcept { state_->told.emplace_back(line); }
+const std::vector<std::string>& made_up_network::told() const noexcept { return state_->told; }
+std::map<std::string, made_up_file, std::less<>>& made_up_network::files() noexcept {
+  return state_->files;
+}
+std::optional<secret_file> made_up_network::read_secret(std::string_view path,
+                                                        std::span<std::byte> out) {
+  const auto at = state_->files.find(path);
+  if (at == state_->files.end())
+    return std::nullopt;
+  const made_up_file& file = at->second;
+  if (file.locked)
+    raise<io_failure>(secret_file_error::cannot_read);
+  const std::size_t size = std::min(file.bytes.size(), out.size());
+  std::copy_n(file.bytes.begin(), size, out.begin());
+  return secret_file{.size = size,
+                     .others_can_read = file.others_can_read,
+                     .others_can_write = file.others_can_write};
+}
+void made_up_network::write_secret(std::string_view path, std::span<const std::byte> bytes) {
+  made_up_file& file = state_->files[std::string(path)];
+  if (file.locked)
+    raise<io_failure>(secret_file_error::cannot_write);
+  file = {.bytes = {bytes.begin(), bytes.end()},
+          .others_can_read = state_->disk_without_rights,
+          .others_can_write = state_->disk_without_rights};
+}
+void made_up_network::disk_without_rights() noexcept { state_->disk_without_rights = true; }
+
 void made_up_network::add_host(std::string_view name) { (void)state_->add(name); }
 void made_up_network::silence(std::string_view name, bool silent) {
   if (state_->find(name) == nullptr)

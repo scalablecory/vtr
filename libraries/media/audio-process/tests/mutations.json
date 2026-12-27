@@ -1,0 +1,4 @@
+[
+ {"file": "libraries/media/audio-process/examples/process_first.cpp", "from": "    return std::printf(\"telephone.wav: %s\\n\", describe(saved.error())), 1;", "to": "    return 1;", "test": "process_first_runs", "why": "nobody hears why there is no sound"},
+ {"file": "libraries/media/audio-process/examples/process_fuzz.cpp", "from": "    return std::printf(\"fuzz.wav: %s\\n\", describe(saved.error())), 1;", "to": "    return 1;", "test": "process_fuzz_runs", "why": "nobody hears why there is no sound"}
+]

@@ -1,6 +1,7 @@
 """What `check.py gate` remembers in build/gate/: the tests and standalone builds that passed,
 with the content of everything they were built from, so that a component whose files are the
-same is not tested again; and how long each step took, for the estimate it prints first.
+same is not tested again; and how long each step took, for the estimate that it prints first
+(tools/gate_price.py).
 
 A step's `directories` are those of the components it was built from: whose files ninja lists
 for the programs it built, with the headers that each object included, and whose files or
@@ -258,27 +259,3 @@ def took(root, steps):
         data[step] = [*data.get(step, []), round(seconds, 1)][-KEPT:]
     if steps:
         save(root, 'times.json', data)
-
-
-def kind(step):
-    """A step without its component: `tests linux-gcc arena` is `tests linux-gcc`."""
-    words = step.split()
-    return ' '.join(words[:2] if words[0] == 'tests' else words[:1])
-
-
-def estimate(root, steps):
-    """(seconds at least, at most, the steps without any time): a step's own last times, else
-    the middle one of its kind."""
-    data = load(root, 'times.json')
-    low = high = 0.0
-    unknown = []
-    for step in steps:
-        times = data.get(step)
-        if not times:
-            like = sorted(t for s, ts in data.items() if kind(s) == kind(step) for t in ts)
-            if step.startswith('link probe ') or not like:
-                unknown.append(step)
-                continue
-            times = [like[len(like) // 2]]
-        low, high = low + min(times), high + max(times)
-    return low, high, unknown

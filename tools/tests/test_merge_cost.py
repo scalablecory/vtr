@@ -124,6 +124,19 @@ class Estimate(unittest.TestCase):
             '[note] q: CMake files changed since it was configured, so its build is not in the '
             'estimate'])
 
+    def test_one_run_takes_from_other_checkouts_what_this_one_never_timed(self):
+        self.tree('p', {'a': 10})
+        here, self.root = self.root, self.root + '/other'
+        self.tree('p', {'a': 500, 'b': 90})
+        self.tree('q', {'c': 500})
+        there, self.root = self.root, here
+        with mock.patch.object(merge_cost.cost, 'ninja_commands', side_effect=self.commands), \
+                mock.patch.object(merge_cost.cost, 'tree_prices'), \
+                mock.patch.object(merge_cost.tiers, 'listing', return_value={'tests': []}):
+            self.assertEqual(merge_cost.one_run(here, 'p', ['a', 'b'], 1, []), (0, 20, 1))
+            self.assertEqual(merge_cost.one_run(here, 'p', ['b', 'a'], 1, [there]), (0, 100, 0))
+            self.assertEqual(merge_cost.one_run(here, 'p', ['a', 'c'], 1, [there])[2], 1)
+
     def test_no_run_has_no_estimate(self):
         self.assertEqual(self.estimate(), [])
 

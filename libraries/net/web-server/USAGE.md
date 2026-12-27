@@ -1,0 +1,355 @@
+# web-server: a web page or an API inside your own program
+
+Your program knows something that people want to see, or does something that they want to
+change: a lamp, a kettle, the state of a long job. With one call it also serves that over
+the web, in the same thread and with the same objects, so there is nothing to lock and
+nothing to install beside it. It serves this machine alone until you say otherwise, and
+Ctrl-C ends it after the last answer. For a site made of files, or one with a certificate
+that every browser trusts, put a finished server such as nginx or Caddy in front, or use
+that alone.
+
+It runs on Linux with io_uring and on Windows.
+
+## A first program
+
+A lamp that can be asked and switched:
+
+<!-- example: examples/porch_lamp.cpp -->
+```cpp
+// Serves the lamp on the porch to this machine.
+#include "porch.hpp"
+
+#include <print>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/serve.hpp>
+
+int main() try {
+  house home;
+  net::run([&](auto& net) { return web::serve<lamp_api>(net, home); });
+} catch (const failure& e) { // the port is taken
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+What the lamp does, and at which addresses, stands in a header, so that a test can have it
+too:
+
+<!-- example: examples/porch.hpp -->
+```cpp
+// The lamp on the porch: GET /porch, PUT /porch/on, PUT /porch/off. The programs that serve it
+// include this, and so does their test.
+#pragma once
+
+#include <string_view>
+#include <vtr/web/results.hpp>
+#include <vtr/web/routes.hpp>
+
+using namespace vtr;
+
+struct house {
+  bool porch = false;
+};
+
+std::string_view porch(const house& home) { return home.porch ? "on\n" : "off\n"; }
+
+web::no_content_t turn_on(house& home) {
+  home.porch = true;
+  return web::no_content();
+}
+web::no_content_t turn_off(house& home) {
+  home.porch = false;
+  return web::no_content();
+}
+
+struct lamp_api : web::routes<web::get<"/porch", porch>, web::put<"/porch/on", turn_on>,
+                              web::put<"/porch/off", turn_off>> {};
+```
+
+<!-- output: examples/porch_lamp.out -->
+```text
+$ ./porch_lamp &
+serving on http://127.0.0.1:8080/
+$ curl localhost:8080/porch
+off
+$ curl -X PUT localhost:8080/porch/on
+$ curl localhost:8080/porch
+on
+$ curl localhost:8080/cellar
+Not Found
+$ ./porch_lamp
+another program serves on this port already: end that one, or take another port with web::port
+$ fg
+./porch_lamp
+^C
+```
+
+A handler is a function. It gets the program's own `house` because it names it as a
+parameter, and what it returns is the answer. [`web`](../web/USAGE.md) has the rest of
+what a route can take and give: parts of the path, a query, JSON, events that go on.
+
+Link `vtr::web-server` and `vtr::net-system`, the network of the system you build for.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Let the phones in the house use it, over https
+
+`web::from_everywhere` lets other machines in. Then nobody should read along, so
+`web::https` comes with it. No authority has to sign anything: the server makes a
+certificate of its own, and keeps it with its key in a file.
+
+<!-- example: examples/porch_lamp_https.cpp -->
+```cpp
+// The lamp on the porch for the phones in the house, over https, with a key that stays.
+#include "porch.hpp"
+
+#include <cstdio>
+#include <print>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/web/serve.hpp>
+
+int main(int argc, char** argv) try {
+  if (argc != 2)
+    return std::puts("usage: porch_lamp_https NAME-OR-ADDRESS-OF-THIS-MACHINE"), 1;
+  house home;
+  net::run([&](auto& net) {
+    return web::serve<lamp_api>(net, home, web::from_everywhere{}, web::called{argv[1]},
+                                web::https{.credentials = web::kept_in("porch.key")});
+  });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/porch_lamp_https.out -->
+```text
+$ ./porch_lamp_https 10.0.0.7 &
+its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+serving on https://127.0.0.1:8080/ and for other machines
+$ curl http://10.0.0.7:8080/porch
+This server speaks https: write https:// before the address.
+$ curl https://10.0.0.7:8080/porch 2>&1 | head -1
+curl: (60) SSL certificate problem: self...signed certificate
+$ openssl s_client -connect 10.0.0.7:8080 </dev/null 2>/dev/null | openssl x509 >porch.pem
+$ curl --cacert porch.pem https://10.0.0.7:8080/porch
+off
+$ fg
+./porch_lamp_https 10.0.0.7
+^C
+$ ./porch_lamp_https 10.0.0.7 &
+its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+serving on https://127.0.0.1:8080/ and for other machines
+$ curl --cacert porch.pem https://10.0.0.7:8080/porch
+off
+$ ls -l porch.key | cut -c1-10
+-rw-------
+$ fg
+./porch_lamp_https 10.0.0.7
+^C
+```
+
+- **A browser warns the first time,** because nobody vouches for this certificate. It
+  shows the fingerprint that the server has printed. If they are the same, going on is
+  safe, and the browser remembers it.
+- **The file `porch.key` is the server.** Whoever has it can pose as this server. Where
+  others on the machine can read or change it, the server says so at its start. On Windows
+  it does not look: name a place in your own user folder, where nobody but you and the
+  administrators can read. Back it up, or remove it to begin anew; then the browsers ask
+  again.
+- **Give the file's whole path** in a program that is not always started from the same
+  folder. Servers with the same names in `web::called` may share one file, and are the
+  same server to a browser then; others get a file each. A link by that name is followed,
+  until the server has to write a new certificate: then the new file takes the link's
+  place.
+- **`web::called` names the server** as people write it: a name, or this machine's
+  address, `fd00::7` with or without brackets. With other names at the next start, or in
+  another order, the key stays, but the certificate is made anew, and browsers ask once
+  more.
+- **Say how many you let in** with `web::limits{.connections = 200}`. Without it a crowd
+  can take all memory, at 64 KiB and more for each connection over https, or all
+  descriptors, of which a Linux program often has 1024. One machine is crowd enough: a
+  client that connects and says nothing keeps its place for 30 seconds
+  (`web::times::silence`). Who comes when the places are taken is told so over http; over
+  https the connection is closed.
+- **A program that asks this server** trusts it, and nobody else, by the fingerprint that
+  the server printed: `web::client web(net, {.exactly = "SHA-256 AB:CD:..."})`, with all
+  of it ([web-client](../web-client/USAGE.md)). After a new certificate it is another one.
+
+**With `web::from_everywhere` it is everybody.** There is no password: whoever reaches the
+port may switch the lamp. In a home behind a router that is your family and your guests;
+on a machine with a public address it is the world. Without it, it is still every program
+on this machine, those of its other users too.
+
+**Pages of other websites** are open in the same browser as yours. What they may do here:
+
+- Change something with a PUT, POST or DELETE: no, that is a 403. Your own page may, when
+  it was opened at the name or address, and the port, that it asks. If it comes from
+  another name or port, or through another server in front of this one, put its name in
+  `web::called`. A server for this machine alone also takes changes from every page that
+  this machine itself serves, at any port.
+- Send a GET: yes, so a GET must change nothing. The browser does not show them the
+  answer.
+- Come under a name of their own that points to your machine, and read your answers: not
+  on a server for this machine alone, which answers to `localhost`, to addresses and to
+  the names in `web::called`, and to others with a 421. One for everybody cannot tell such
+  a name from yours; over https the browser stops at the certificate.
+
+A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
+place of [`kept`](../../storage/kept/USAGE.md).
+
+## Go on with your own work meanwhile
+
+A kettle warms its water whether or not somebody asks. Both run in the same thread, and
+the first one to end ends the other. This is the middle of
+[`kettle.cpp`](examples/kettle.cpp):
+
+<!-- example: examples/kettle.cpp#beside -->
+```cpp
+// The program's own work, which a real kettle does with a heater and a thermometer.
+task<void> keep_warm(exec::executor& loop, kettle& it, io::cancel_token stop) {
+  while (co_await loop.sleep_for(100_ms, stop))
+    it.celsius += (it.celsius < it.wanted) - (it.celsius > it.wanted);
+}
+
+task<void> run_kettle(auto& net, kettle& it) {
+  co_await exec::when_any(
+      [&](auto stop) {
+        return web::serve<kettle_api>(net, it, web::limits{.connections = 50, .body_bytes = 200},
+                                      stop);
+      },
+      [&](auto stop) { return keep_warm(net.loop(), it, stop); });
+}
+```
+
+<!-- output: examples/kettle.out -->
+```text
+$ ./kettle &
+serving on http://127.0.0.1:8080/
+$ curl localhost:8080/kettle
+{"celsius":20,"wanted":20}
+$ curl -X PUT --json '{"wanted": 23}' localhost:8080/kettle
+{"celsius":20,"wanted":23}
+$ curl localhost:8080/kettle
+{"celsius":23,"wanted":23}
+$ curl -X PUT --json '{"wanted": 120}' localhost:8080/kettle
+Unprocessable Content
+$ fg
+./kettle
+^C
+off, at 23 degrees
+```
+
+`web::serve` returns when Ctrl-C has been pressed and the last answer is out, so the line
+behind `net::run` is the place for a last word. A second Ctrl-C skips it: what must not be
+lost is saved when it changes. To end the server from your program, let
+the work beside it return: `when_any` then stops the server through `stop`, and the open
+requests still get their answers. The options and `stop` can stand in any order.
+
+**One thread serves all.** A handler that computes for a second holds up everybody for
+that second, and so does your own work beside the server. One that waits, for a file or
+another server, is a coroutine and holds up nobody; what it knew of your objects may have
+changed when it goes on. Give what it waits for its `io::cancel_token`, a parameter as the
+others, or the server's end waits for it.
+
+**Say what is too much.** `web::limits` has no limit on connections and requests unless
+you set one. Here the fifty-first connection is told to come back later, and a body of
+more than 200 bytes is refused before the handler sees it. `web::times` says how long the
+server waits for whom, and `web::port{80}` where it serves.
+
+**What it costs.** A program that does not name `web::https` links nothing of TLS. A
+connection that waits takes 6.4 KiB of memory with GCC and 12.0 KiB with Clang, and half a
+KiB more after its first request. It reads into a buffer of 16 KiB of which only the used
+pages count. Over https each connection has 64 KiB more. While a request is answered it
+also holds 4 KiB for the answer, and what its handler takes from the request's arena: a
+long answer is there whole until the client has read it. A body is there whole too before
+the handler sees it, on every route. A client that keeps back the last byte of a body of
+64 KiB, the most without `web::limits{.body_bytes = ...}`, holds 100 KiB for as long as
+`web::times::body` lets it.
+
+## When it goes wrong
+
+Before it serves, `web::serve` throws, with a text for people as you saw above:
+
+- `vtr::state_conflict`: the port is taken (`web::serve_error::port_taken`), or this
+  system does not allow it (`port_refused`), which is so for 80 on most Linux systems. Or
+  the file that should hold the key holds something else
+  (`web::https_error::key_foreign`).
+- `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense.
+- `vtr::malformed_data`: the kept key is damaged (`key_damaged`). Put a copy back, or
+  remove the file. The server never writes over a file that it does not understand.
+- `vtr::io_failure`: the key's file cannot be read or written, or there are no random
+  numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring.
+- `vtr::out_of_space`: there is not even memory to begin.
+
+Once it serves, a client that is slow, silent or sends nonsense loses its own connection,
+and the server goes on. When a handler throws, its client gets a 500 without the reason,
+and you get a line with it: `GET /porch failed: the lamp does not answer`. There is one
+such line a second, which counts those that it stands for. `web::tells{...}` takes these
+lines in place of the console.
+
+When memory runs out a request gets a 503, or its connection is closed, and nobody waits.
+Over https that is not yet so: a machine whose memory is full can end the program, or
+leave a connection that never ends. `web::limits` keeps clients from filling it.
+
+**The end.** Ctrl-C, or `kill` on Linux, lets nobody new in, answers the requests that are
+open, for up to five seconds, and closes the rest. A second Ctrl-C ends the program at
+once. A service on Windows and a board have no Ctrl-C: there your own stop token is the
+only way to an orderly end, and without it the process just ends.
+
+## Testing your program
+
+`web::testing::caller` asks your API as a client does, on a network that the test makes
+up. No port is used, so tests can run side by side, and your objects are there to look at:
+
+<!-- example: examples/porch_lamp_test.cpp -->
+```cpp
+// The test of the lamp's API, on a network that the test makes up.
+#include "porch.hpp"
+
+#include <print>
+#include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/web/testing/caller.hpp>
+
+int main() {
+  net::testing::made_up_network net;
+  house home;
+  auto lamp = web::testing::caller<lamp_api>(net, home);
+
+  const bool turned_on = lamp.put("/porch/on").status == 204 && home.porch;
+  const bool says_so = lamp.get("/porch").body == "on\n";
+  const bool turned_off = lamp.put("/porch/off").status == 204 && !home.porch;
+  const bool no_cellar = lamp.get("/cellar").status == 404;
+
+  std::println("on {}, says so {}, off {}, no cellar {}", turned_on, says_so, turned_off,
+               no_cellar);
+  return turned_on && says_so && turned_off && no_cellar ? 0 : 1;
+}
+```
+
+<!-- output: examples/porch_lamp_test.out -->
+```text
+on true, says so true, off true, no cellar true
+```
+
+It takes the options too, `caller<lamp_api>(net, home, web::limits{...})`, but not
+`web::https`. `told()` has the lines about handlers that failed. Link
+`vtr::network-testing` in the test.
+
+## Where it stands
+
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only,
+and nothing in it asks who you are.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: strangers'
+  browsers warn. Wanted:
+  `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+- "Without memory for a frame of its sender the program ends," breaks 2: over https a full
+  machine can end the server. Wanted: that connection is closed, as over http.
+- "Several threads: a second server on the same port, in a thread of its own." breaks 4:
+  one processor core is all that it uses. Wanted: `web::threads{4}`.

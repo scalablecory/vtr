@@ -29,6 +29,7 @@ This program lists what is on an image or a real disk. It only reads, through Li
 
 #include <cstdio>
 #include <exception>
+#include <vtr/core/output.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/uring/block.hpp>
@@ -48,8 +49,9 @@ int main(int argc, char** argv) try {
   vtr::io::legacy_block_device<vtr::uring::block_file> disk{
       vtr::uring::block_file::open(ring, argv[1], {.read_only = true})};
   vtr::exec::run(loop, listing::show(disk), ring);
+  return vtr::end_of_output(); // 1 when a full disk did not take all of it
 } catch (const std::exception& e) {
-  std::printf("%s: %s\n", argv[1], e.what());
+  std::fprintf(stderr, "%s: %s\n", argv[1], e.what());
   return 1;
 }
 ```
@@ -387,8 +389,8 @@ a table: 2224 bytes
 ```text
                      bytes of   reads
                      frames
-an MBR                10320        1
-a GPT                 10320       67
+an MBR                 6224        1
+a GPT                  7504       67
 a table: 2224 bytes
 ```
 

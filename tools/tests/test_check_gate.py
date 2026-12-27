@@ -540,8 +540,8 @@ class Changed(gate_fakes.Alone):
         # The outer tier tests the changed components alone, so neither note may name it.
         self.assertNotIn('ci.sh outer', out)
         self.assertIn('are not gated (`tools/ci.sh last-line` tests them)', out)
-        self.assertIn('(before the last line only `tools/check.py affected-tests HEADER` '
-                      'finds their tests)', out)
+        self.assertIn('(before the last line only `tools/check.py test --dependents ip` '
+                      'runs their tests)', out)
 
     def test_nothing_runs_when_git_cannot_tell_or_a_component_is_named(self):
         for changed, kw in ((None, {}), (set(), {'component': 'tcp'})):

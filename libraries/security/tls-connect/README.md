@@ -18,11 +18,14 @@ is for clients. A server, or a program that places each buffer itself, uses `tls
 - A text for each reason to refuse a server: expired, not yet valid, for another name,
   from nobody that is trusted, distrusted by the system. There is no option that turns the
   check off.
+- For a device that made its own certificate, `exactly`: that one certificate, and no
+  other, named by its bytes or by its SHA-256 fingerprint as a person reads it.
 - A list that comes from a system also says whom the system distrusts, and finds an
   authority that it did not show (`x509::system_trust`; today `x509-windows`).
 
 API: `vtr/tls/connect.hpp` (`connect`, `over`, `connect_options`, `trust`,
-`time_source`), `vtr/tls/connect_error.hpp` (`connect_error`), `vtr/tls/secure_stream.hpp`
+`time_source`), `vtr/tls/exact_certificate.hpp` (`exact_certificate`),
+`vtr/tls/connect_error.hpp` (`connect_error`), `vtr/tls/secure_stream.hpp`
 (`secure_stream`).
 
 Examples: `examples/mail_hello.cpp` (what a mail server is), `examples/lamp_app_test.cpp`
@@ -34,6 +37,7 @@ Footprint gate: `tls-connect_footprint`
 ## Files
 
 - `include/vtr/tls/connect.hpp`: the calls and their options.
+- `include/vtr/tls/exact_certificate.hpp`: the one certificate that `exactly` names.
 - `include/vtr/tls/connect_error.hpp`: why there is no secure connection.
 - `include/vtr/tls/secure_stream.hpp`: the stream.
 - `include/vtr/tls/detail/connect_steps.hpp`: finding, connecting, shaking hands.
@@ -81,21 +85,20 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 ## Not supported
 
 - Servers, client certificates, TLS 1.2, resuming a session.
-- Trusting one exact certificate: a device's own, which no authority signed, is refused
-  also when it is in the list.
 - An authority that Windows would have to fetch. Nobody asks Microsoft.
 - An authority with an RSA key of less than 2048 bits: a server under it is refused, also
   when the authority is in the list. Windows still has such roots.
 
 ## Verification
 
-- `tls_connect_test` (22 cases), against servers on the loopback interface: a word there
+- `tls_connect_test` (27 cases), against servers on the loopback interface: a word there
   and back; ALPN; a certificate out of its dates, for another name, from nobody, a
-  device's own, one that a system distrusts; one whose authority only the system knows, or
+  device's own, one that a system distrusts; `exactly`, with the right one and each wrong
+  one, by its bytes and by its fingerprint; one whose authority only the system knows, or
   is in the list expired, with another key, with a date or with a key that is too small; a
   clock that was never set; each thing that a server can do wrong; what a bare network
-  lacks; a stop and the time limit at each step; streams that go while they send, and
-  behind a goodbye that nobody takes.
+  lacks; a stop and the time limit at each step, and whose fault that was; streams that go
+  while they send, and behind a goodbye that nobody takes.
 - `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.

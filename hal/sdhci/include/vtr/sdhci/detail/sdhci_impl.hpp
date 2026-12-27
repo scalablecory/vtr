@@ -118,6 +118,7 @@ bool host<B>::poll() noexcept {
   if (ev) {
     r_.template write<reg::interrupt_status>(ev);
     removed_ = (ev & bits::int_card_remove) != 0;
+    ++detects_;
     any = true;
   }
   for (int round = 0; round < 64; ++round) {

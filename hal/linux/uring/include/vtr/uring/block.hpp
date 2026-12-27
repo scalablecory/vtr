@@ -81,6 +81,9 @@ struct block_flush_ops : ops_base, io::block_failures {
 // top of this file.
 class block_file {
 public:
+  // Nobody can put another medium in (vtr/drive/drive.hpp).
+  static constexpr bool medium_stays = true;
+
   block_file() noexcept = default;
   // Opens `path` (a regular file, or a block device node).
   // Throws: `invalid_argument` (invalid_argument) for a block size that is not a power of

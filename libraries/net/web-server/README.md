@@ -1,0 +1,178 @@
+# web-server
+
+Status: experimental (0.1.0). Decision 0261 (C).
+
+Names: target `vtr::web-server`, include `<vtr/web/...>`, namespace `vtr::web`.
+
+A web server in your own program: a page or an API beside what else it does. One call
+serves a table of `web`'s routes with the program's own objects, on this machine alone
+until told otherwise, and ends with Ctrl-C after the last answer. It runs on Linux and
+Windows, on a network that a test makes up, and compiles for boards.
+
+[USAGE.md](USAGE.md) shows it in use.
+
+- Port 8080, or `web::port`; for other machines with `web::from_everywhere`.
+- An orderly end, by Ctrl-C, `kill` or the program's token: nobody new, then the requests
+  that are open, then the program.
+- Limits at run time: connections, requests, the sizes of a request, and every wait.
+- A line for the person at the console: where it serves, which handler failed and why.
+- A test calls the API in one line, without a port of the system.
+- Another website cannot use a server that is for this machine alone (DNS rebinding).
+- https with one option, `web::https`: a certificate that the server makes for itself,
+  kept in a file or in flash, so that a browser is asked to trust it once.
+
+API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
+`from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
+`vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/https.hpp` (`https`, `kept_in`),
+`vtr/web/kept_identity.hpp` (`kept_identity`), `vtr/web/https_error.hpp` (`https_error`);
+for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
+[`network-testing`](../network-testing/README.md)'s network.
+
+Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
+`examples/porch_lamp_https.cpp` (the same for other machines, over https),
+`examples/kettle.cpp` (a server beside the program's own work),
+`examples/porch_lamp_test.cpp` (testing such a program).
+
+Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
+Footprint gate: `web-server_footprint`, `web_server_plain_footprint`
+
+## Files
+
+- `include/vtr/web/serve.hpp`: the call, and what it promises.
+- `include/vtr/web/serve_options.hpp`: what it can be told.
+- `include/vtr/web/serve_error.hpp`: why it does not start.
+- `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
+- `include/vtr/web/https_error.hpp`: why there is no https.
+- `include/vtr/web/kept_identity.hpp`: the server's key and certificate as they are kept,
+  and the format of the file.
+- `include/vtr/web/detail/own_identity.hpp`, `src/own_identity.cpp`: makes the key and the
+  certificate, and looks at a kept one.
+- `include/vtr/web/testing/caller.hpp`: calls an API in a test.
+- `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
+- `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
+  connections, whom it refuses, its lines.
+- `include/vtr/web/detail/called.hpp`, `src/called.cpp`: what `web::called` takes, and
+  which hosts it means.
+- `include/vtr/web/detail/own_text.hpp`, `src/own_text.cpp`: a text that an option keeps.
+
+## Ownership, cancellation, allocation
+
+The network and the state objects outlive the call, and so do the memory in
+`web::arenas_from` and a place in `web::kept_in`. All else is copied: a text in
+`web::called` or `web::kept_in` takes a block of the default pool each, which `serve`
+keeps to its end, and may be gone before it starts. `serve` returns when its last
+connection has ended, so nothing of it is left then.
+
+The token, or Ctrl-C, ends it in this order: the listener; connections without a request;
+connections with one, after their answer; after `times::last_answers` (5 s) everything
+that is left, whose handlers' tokens then say so. Only a handler that waits without its
+token can hold the end up longer, and the server says that it waits.
+
+Each connection has a frame, and a receive buffer of `limits::receive_bytes`, from the
+default pool and pages; a request takes a response buffer of 4 KiB and an arena, and gives
+them back. A body lies in memory whole before its handler, or a route that takes none,
+sees it: 99.6 KiB for one of 64 KiB whose last byte does not come, for `times::body`. An
+answer that nobody reads is held whole for `times::sending`. When there is no memory a
+request gets 503 at once, or its connection is closed; a 500, when it was the handler that
+got none.
+
+With `web::https` each connection has 64 KiB of pages more, for its keys and records,
+wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
+sender the program ends, or that connection never does: `partial`, a defect of
+`tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
+
+The server's own key is wiped when `serve` ends, and so are the copies that it makes. What
+a place of `kept::value` copies in its own frames is not.
+
+### Errors
+
+`serve` throws before it serves: `state_conflict` for a port that is taken or not
+allowed, `invalid_argument` for `limits` or `times` that make no sense, and what the
+network's `listen` throws. With `web::https` also `https_error`: a kept key that is
+damaged, a file that is something else, a name that no certificate can have; and what
+reading or writing the file throws. Nothing that was kept is written over then. Afterwards
+nothing that a client does is a failure. What a handler throws is a 500 to its client,
+without the text, and a line for the user: one a second, the last failure of a second with
+the number of those before it.
+
+An accept that fails for want of a descriptor is tried again each tenth of a second.
+
+## Limits and frames
+
+A connection that waits takes 12.0 KiB of memory with Clang 20 and 6.4 KiB with GCC 14
+(1000 connections to `porch_lamp` on Linux, resident memory before and after); half a KiB
+more once it has had a request. Its address space is the 16 KiB buffer more. Up to 16
+connections over `limits::connections` are read for a second, so that they get their 503;
+the ones after that are closed.
+
+## Known hazards
+
+- **`web::from_everywhere` is everybody.** There is no password, and no encryption without
+  `web::https`: who reaches the machine reads and uses the server.
+- **Without it, it is every program on this machine**, those of its other users too: the
+  system does not keep them from a loopback address.
+- **A GET that changes something can be sent by any website.** A page that somebody opens
+  may send one to this server, though it cannot read the answer; the server refuses its
+  other methods. A route that changes something takes PUT, POST or DELETE.
+- **A website can read a server for everybody by a name of its own.** It has that name
+  point to the server's address (DNS rebinding), and a visitor's browser then takes the
+  server for the website. The server cannot tell such a name from one that its owner gave
+  it, so it answers, and takes changes from it too. With `web::https` the browser stops at
+  the certificate; else what only some may see needs a password of the program's.
+- **A page behind another name is another website's.** Where a server in front changes the
+  Host or its port, or a page is opened by one name and asks another, its PUT, POST and
+  DELETE are refused until `web::called` has the name of the page.
+- **Some other pages of the same machine may change things too.** Without
+  `web::from_everywhere` that is every page of this machine, at any port. With it, it is a
+  page of the same host and port; one over `http` and one over `https`, each at its usual
+  port, are not told apart. A name in `web::called` is allowed at any port.
+- **One client can take every place.** There is no limit on connections unless
+  `web::limits` sets one; then the program's descriptors are the limit, and a client that
+  says nothing holds one for 30 s (`times::silence`).
+- **A handler that computes holds up everybody.** All connections share one thread.
+- **Who can read the key's file can pose as the server.** On Linux it is made for its user
+  alone, and the server warns when others can read or change it, or own it. On Windows it
+  is made for the user, the system and administrators, and the server does not look again.
+- **Where files have no locks, a certificate can be lost.** Servers that start at the same
+  moment with one key file agree on what is in it, since one at a time makes it. On a file
+  system without locks, such as NFS, or when another program holds the lock for over 2
+  seconds, each may write the file once, and one that was not the last serves a
+  certificate that no file has: at its next start browsers ask again. No start waits
+  longer.
+## Not supported
+
+- HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
+- Several threads: a second server on the same port, in a thread of its own.
+
+## Verification
+
+- `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
+  read, that send a hundred requests in one piece, or no HTTP.
+- `web_server_caller_test` (4 cases): `web::testing::caller`.
+- `web_server_test` (22 cases), on a network that the test makes up: who is served, names
+  that only point here, pages of other websites and ports, each limit, failures, lines, a
+  machine without other programs, one without descriptors for a while.
+- `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
+  streaming requests, with a handler that takes no notice, and by both ways at once.
+- `web_server_https_test` (22 cases): who believes the certificate; a kept one after a
+  restart, with other names, out of its dates, damaged at each byte, locked, open to
+  others, made by two at once; what stays of the key on the stack (21 cases where that
+  cannot be looked at); the end during a handshake; clients that speak no TLS.
+- `web_server_refused_1` to `web_server_refused_6`: an object that no handler takes, and
+  an option that is there twice, do not compile. Mutations: `tests/mutations.json`.
+- `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,
+  refused in turn, then all from there on; no page for a buffer or for a secure
+  connection; no memory to begin.
+- `web_server_system_test` (3 cases): the system's sockets and files, with `web-client`,
+  over http and https; four servers in threads that start at once with one file.
+- `porch_lamp_runs`, `porch_lamp_https_runs`, `kettle_runs`, asked by curl;
+  `porch_lamp_test_runs`.
+- `web_server_plain_footprint`: without `web::https` nothing of TLS or certificates is
+  linked.
+- `serve_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
+
+## Benchmarks
+
+`web_server_bench`: a page of four bytes over a connection that stays, over one of eight,
+and over a new one, with client and server in one thread. No numbers from a quiet machine
+yet.

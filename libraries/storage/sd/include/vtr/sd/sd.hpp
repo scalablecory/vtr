@@ -243,6 +243,14 @@ concept high_speed_host = host_controller<H> && requires(H& h, const H& ch, bool
   { h.set_high_speed(on) } -> std::same_as<io::result<void>>;
 };
 
+// A host controller whose slot has a wire that tells of cards. card_sign() is 0 without a card, and
+// with one a number that stays while that card does and is another for the next. Nothing: this slot
+// does not have the wire after all.
+template <class H>
+concept detecting_host = host_controller<H> && requires(const H& ch) {
+  { ch.card_sign() } -> std::same_as<std::optional<std::uint32_t>>;
+};
+
 // A host controller that can say how the lock switch of the card in its slot stands. The
 // switch is a slide on the card's edge; the card does not know of it, so only a slot with a
 // wire for it can tell, and nothing but the host keeps a locked card from being written.

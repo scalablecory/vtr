@@ -4,6 +4,7 @@
 // two parts and its chunk list (detail/chunk_carver.hpp), and the parked blocks
 // (detail/parked_blocks.hpp).
 #include <vtr/allocators/detail/chunk_carver.hpp>
+#include <vtr/allocators/detail/free_block.hpp>
 #include <vtr/allocators/detail/parked_blocks.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/testing/testing.hpp>
@@ -90,7 +91,7 @@ std::size_t free_burst(const std::vector<block>& blocks) {
 std::size_t walk_lists() {
   std::size_t n = 0;
   for (std::size_t b = 0; b < detail::bucket_count; ++b)
-    for (void* p = *detail::this_state()->pool.head(b); p; p = *static_cast<void**>(p))
+    for (void* p = *detail::this_state()->pool.head(b); p; p = pool_detail::next_free(p))
       ++n;
   return n;
 }

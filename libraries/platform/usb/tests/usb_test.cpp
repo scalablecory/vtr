@@ -923,6 +923,50 @@ TEST_CASE("usb: destroying a hub panics while a request of it runs") {
   CHECK(text.contains("usb: a hub was destroyed while a request ran"));
 }
 
+namespace {
+// Goes on until everything waits for a time.
+void run_to_a_wait(bench& b) {
+  while (b.ex.run_ready(64) > 0 || b.hc.poll()) {
+  }
+}
+bool panics_destroyed(hub& h) {
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    std::destroy_at(&h);
+    std::_Exit(0);
+  });
+  return aborted && text.contains("usb: a hub was destroyed while a request ran");
+}
+} // namespace
+
+TEST_CASE("usb: destroying a hub panics while a port's reset waits for its time") {
+  hub_bench x;
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(hub_up(x, r)));
+  REQUIRE(r.has_value());
+  CHECK(!x.h.busy());
+  {
+    const auto resetting = x.h.reset_port(2, {});
+    resetting.handle().resume();
+    run_to_a_wait(x.b);
+    CHECK(!x.hd.ep0.busy); // no request runs
+    CHECK(!resetting.done());
+    CHECK(x.h.busy());
+    CHECK(panics_destroyed(x.h));
+  }
+  CHECK(!x.h.busy()); // it went with the coroutine
+
+  io::cancel_source stop;
+  lease scratch = x.b.pool.try_acquire();
+  const auto bringing_up = x.h.enumerate_port(2, 2, scratch, x.d, stop.token());
+  bringing_up.handle().resume();
+  run_to_a_wait(x.b);
+  stop.request_cancel(); // the reset's coroutine ends, and the port is given its time
+  run_to_a_wait(x.b);
+  CHECK(!x.hd.ep0.busy);
+  CHECK(!bringing_up.done());
+  CHECK(panics_destroyed(x.h));
+}
+
 TEST_CASE("usb: ECM behind a hub passes the packet contract's transmit and receive") {
   hub_bench x;
   io::result<void> r = std::unexpected(io::error::closed);

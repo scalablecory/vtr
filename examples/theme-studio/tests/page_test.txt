@@ -1,28 +1,37 @@
-the letters are those of the address: true
-in a lower window: the field and the snippet in sight: true, the field lower: true
-the field has its height again: true
+in a lower window: the field and its sliders in sight: true, the field at its lowest: true
+the field has more height again: true
 first: Everything here can be read and told apart, does not compile: false
 in sight together: true
 no wider than the window: true
 the first snippet: true
-seed typed: true, #seed=6d28d9&made=7d9e8796, rgb(109, 40, 217)
+seed typed: true, #seed=6d28d9&third=found&made=e74679be, rgb(109, 40, 217)
 half a color: true, the box has #6d28d9
 one key: hue 294, true
-undone: #seed=6d28d9&made=7d9e8796
+undone: #seed=6d28d9&third=found&made=e74679be
 done again: true
 drawn for 20 moves: 1
 the address while dragging: true
 dragged: hue 209, true
 the field while the strength moves, and at rest: 100, 300
+a link without a third: Your color, Second colorfound for you, Add a third color; in the code: false, in the address: false, its parts: 0
+choice 0: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
+choice 1: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
+choice 2: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2, the colors of its dots: true, both others: 2
+taken away: Your color, Second colorfound for you, Add a third color; in the code: false, in the address: false, its parts: 0
+the choice pressed again: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2
+added: Your color, Second colorfound for you, Third colorfound for you; in the code: true, in the address: true, its parts: 2
+the opposite: Your color, Second colorfound for you; in the code: false, in the address: false, its parts: 0, its second dot: false
+one of the person's own: Your color, Second colorfound for you, Third color; in the code: true, in the address: true, its parts: 2, true, true
+taken back at its line: Your color, Second colorfound for you; in the code: false, in the address: false, its parts: 0
 triad: true
-remark: One thing to look at
+remark: One remark on this theme
 it says: The main button is hard to see on a field or menu. The first way out has the keyboard: Make the main button lighter#8044f2
 now and after: rgb(109, 40, 217), rgb(128, 68, 242)
 mended: true, Everything here can be read and told apart, rgb(128, 68, 242), closed: true
 the line of it lights up: true
 the part that the keys chose: Main button, 0
 the field moved by: 0
-its line is in sight: true
+its line is in sight in the box: true
 given: true, Second buttonlight
 for both: true, false
 taken back at its line: true
@@ -62,7 +71,7 @@ done: the field in sight: false, the part moved by 0, the row: false
 wide again: the row is over the previews: shown
 copied, nothing moves: true
 another color chosen, the chips stay: true, chosen: true
-a browser that does not copy: Failed, Not copied. Select the text to copy it. Nothing moves: true
+a browser that does not copy: Failed, Not copied. Select the text to copy it. Nothing moves: true, and in words that are seen: Your browser did not let the page copy. Select the text to copy it.
 each second color, nothing moves: true
 the bar of the page: fits: true, then does not: true, as wide: true, a bar that takes room: true
 with a fault and a row of colors too long for its place: there: true, true, nothing moves: true

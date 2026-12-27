@@ -94,6 +94,15 @@ class NewEntries(unittest.TestCase):
                       out)
         self.assertEqual(status, 0)
 
+    def test_each_of_a_long_list_is_judged_and_none_is_prepared_after_the_time(self):
+        self.spec(self.old, self.entry('a.cpp', 'return 1;', 'return 1'),
+                  *(self.entry('a.cpp', 'return 1;', 'return %d;' % n) for n in range(2, 9)))
+        self.assertIn(' 8 new, 7 built, 1 did not', self.run_it('-j', '1')[1])
+        with patch.object(mutants_build.compile_, 'Check') as begun:
+            status, out = self.run_it('--seconds', '0')
+        self.assertEqual((status, begun.call_count), (0, 0))
+        self.assertIn(' 8 new, 0 built, 0 did not, 8 not known', out)
+
     def test_an_entry_that_a_run_has_judged_is_not_compiled_again(self):
         self.spec(self.old, self.entry('a.cpp', 'return 1;', 'return 1'))
         for verdict, new in (('survived', 0), ('killed', 0), ('invalid', 1), (None, 1)):

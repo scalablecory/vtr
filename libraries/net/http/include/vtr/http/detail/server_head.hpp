@@ -164,8 +164,9 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
   ck.raw = head_size;
   while (head.body != framing::none) {
     if (head.body == framing::length) {
-      if (b.gathered != nullptr ? gather_from(in, 0, head.content_length, b)
-                                : in.size() >= head_size + head.content_length)
+      if (b.gathered != nullptr
+              ? gather_from(in, 0, static_cast<std::size_t>(head.content_length), b)
+              : in.size() >= head_size + head.content_length)
         break;
     } else {
       const chunk_step step = decode_chunks(in, head_size, b.body_size, ck, lim);
@@ -281,7 +282,7 @@ bool connection<Stream, Timers, Handler, Frames>::gather_from(vtr::lease& in, st
                                                               std::size_t length,
                                                               body_read& b) noexcept {
   std::byte* base = in.bytes().data();
-  const std::size_t n = std::min(in.size() - from, length - b.body_size);
+  const std::size_t n = std::min<std::size_t>(in.size() - from, length - b.body_size);
   if (n != 0)
     std::memcpy(b.gathered + b.body_size, base + from, n);
   b.body_size += n;

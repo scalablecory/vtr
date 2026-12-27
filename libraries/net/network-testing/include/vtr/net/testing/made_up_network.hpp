@@ -19,16 +19,22 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/secret_file.hpp>
 #include <vtr/net/testing/expect_failure.hpp>
 #include <vtr/net/testing/made_up_chance.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
@@ -46,6 +52,14 @@ struct made_up_config {
   // message is cut with some seeds only.
   bool in_pieces = false;
   [[nodiscard]] bool valid() const noexcept { return one_way > time::duration::zero(); }
+};
+
+// A file with a secret on the made-up machine.
+struct made_up_file {
+  std::vector<std::byte> bytes;
+  bool others_can_read = false;
+  bool others_can_write = false;
+  bool locked = false; // it can be neither read nor written
 };
 
 // The time of day. It moves with the network's time.
@@ -92,6 +106,19 @@ public:
   // trusts. The program looks at a certificate as it does everywhere.
   [[nodiscard]] x509::certificate_list authorities();
   [[nodiscard]] made_up_time& wall_clock() noexcept;
+  // As on a system's network: true when the test presses Ctrl-C, false once `stop` is.
+  task<bool> ctrl_c(io::cancel_token stop = {});
+  // A line for the person who runs the program; `told` has them all.
+  void tell(std::string_view line) noexcept;
+  // As on a system's network; `files` has them all, and no disk.
+  [[nodiscard]] std::optional<secret_file> read_secret(std::string_view path,
+                                                       std::span<std::byte> out);
+  void write_secret(std::string_view path, std::span<const std::byte> bytes);
+  // Nobody else writes here, so there is always one, and it keeps nobody out.
+  struct secret_lock {};
+  [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view /*path*/) noexcept {
+    return secret_lock{};
+  }
 
   // --- what the test says -------------------------------------------------------------------
 
@@ -118,6 +145,16 @@ public:
   // The date is now this one, at noon (UTC); a new network has 1 July 2026. A certificate is
   // good from the day before the server shows it, for 90 days.
   void set_date(int year, unsigned month, unsigned day);
+  // Everybody who waits in `ctrl_c` hears of it. Panics when nobody does, for then it would
+  // end the program.
+  void press_ctrl_c() noexcept;
+  // What the program told the person who runs it, line by line.
+  [[nodiscard]] const std::vector<std::string>& told() const noexcept;
+  // The files with secrets on this machine, by their paths, for the test to read and to change.
+  [[nodiscard]] std::map<std::string, made_up_file, std::less<>>& files() noexcept;
+  // From now on others can read and change each file that is written, as on a stick, which has
+  // no rights.
+  void disk_without_rights() noexcept;
 
   // Lets what is on its way arrive, for a look at a server after the program has ended. The
   // servers' own questions (`heard`, `requests`) do it.

@@ -70,8 +70,8 @@ int main() {
   vtr::wav::sound file; // mono, 48000 samples a second
   file.samples = tune;
   file.samples.insert(file.samples.end(), called.begin(), called.end());
-  if (!vtr::wav::save("telephone.wav", file))
-    return 1;
+  if (const auto saved = vtr::wav::save("telephone.wav", file); !saved)
+    return std::printf("telephone.wav: %s\n", describe(saved.error())), 1;
   std::puts("telephone.wav: 4 seconds, the last 2 through the telephone");
 }
 ```

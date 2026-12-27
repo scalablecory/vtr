@@ -43,7 +43,8 @@ API, from the highest level to the lowest:
   `resume_after_data` and `feed` until `complete`, and `finish` at the end of the input.
   `feed` is what completes a reader, so call it once even when `window` is 0.
 
-Examples: `examples/wav_chime.cpp` (a sound to a file), `examples/wav_record.cpp` (a
+Examples: `examples/wav_chime.cpp` (a sound to a file), `examples/wav_fade.cpp` (a file
+loaded, changed and saved under another name), `examples/wav_record.cpp` (a
 stream whose length is not known in advance), `examples/wav_meter.cpp` (a file read in
 bounded memory), `examples/wav_flash.cpp` (a sound without files),
 `examples/wav_picture.cpp` (the guide's picture).

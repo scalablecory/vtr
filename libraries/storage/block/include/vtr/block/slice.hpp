@@ -18,6 +18,9 @@ namespace vtr::block {
 template <io::block_device D>
 class slice {
 public:
+  // Whether nobody can put another medium in (vtr/drive/drive.hpp): as the inner device says.
+  static constexpr bool medium_stays = requires { requires D::medium_stays; };
+
   // [first, first + count) must lie within the inner device.
   slice(D& inner, std::uint64_t first, std::uint64_t count) noexcept
       : inner_(&inner), first_(first), count_(count) {

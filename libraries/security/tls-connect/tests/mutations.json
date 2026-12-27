@@ -98,8 +98,8 @@
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp",
-  "from": "  if (options.authorities.given())",
-  "to": "  if (options.authorities.given() && !options.authorities.given()->certificates().empty())",
+  "from": "  if (options.authorities.given() || options.exactly.given()) {",
+  "to": "  if ((options.authorities.given() && !options.authorities.given()->certificates().empty()) || options.exactly.given()) {",
   "test": "tls_connect_test",
   "filter": "what the network does not know",
   "why": "an empty list of authorities is taken for none given, so the system's are trusted"
@@ -119,5 +119,6 @@
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "    x509::heeding_verifier heeds(signatures, trusted_);", "to": "    const x509::trusted_view nobody;\n    x509::heeding_verifier heeds(signatures, nobody);", "test": "tls_connect_test", "filter": "that the system distrusts", "why": "a server that the system distrusts is believed"},
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "!trusted_.distrusts(own) && x509", "to": "(!trusted_.distrusts(own) || true) && x509", "test": "tls_connect_test", "filter": "only the system knows", "why": "the system is asked about a server that it distrusts"},
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "    return why != x509::error::too_many_certificates && why", "to": "    return why == x509::error::unknown_issuer && why", "test": "tls_connect_test", "filter": "authority of that name is no help", "why": "an expired authority, or one with another key, hides the good one of its name"},
- {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "check(trusted_.certificates_for(*own));", "to": "check(trusted_.certificates());", "test": "tls_connect_test", "filter": "until its date", "why": "an authority with a date counts for nobody"}
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "check(trusted_.certificates_for(*own));", "to": "check(trusted_.certificates());", "test": "tls_connect_test", "filter": "until its date", "why": "an authority with a date counts for nobody"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp", "from": "  if (const auto own = net::trouble_of(net))", "to": "  if (const auto own = net::trouble_of(net); own && false)", "test": "tls_connect_test", "filter": "out of time, the machine's own trouble is named", "why": "a server is not told to be slow when the machine's cable is out", "preset": "linux-clang"}
 ]

@@ -1,6 +1,9 @@
 // vtr::callback: the answer, a failure and the undo, and a `done` that is called twice, too
 // late, or after another wait has got its place (callback.hpp).
+#include <array>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -13,6 +16,7 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/coro/callback.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace {
@@ -304,6 +308,48 @@ TEST_CASE("callback: a wait allocates nothing, however often its place is used")
   CHECK(one.place != two.place);
   CHECK(vtr::detail::take_wait(one) == &here);
   CHECK(vtr::detail::take_wait(two) == &there);
+}
+
+namespace {
+template <class Question>
+concept awaited_where_it_lies = requires(Question& q) {
+  q.operator co_await();
+} || requires(Question& q) { operator co_await(q); } || requires(Question& q) { q.await_ready(); };
+template <class Question>
+concept awaited_at_once =
+    requires(Question&& q) { static_cast<Question &&>(q).operator co_await().await_ready(); };
+} // namespace
+TEST_CASE("callback: one that is kept in a variable cannot be awaited there") {
+  const auto begin = [](vtr::callback_done<int>) {};
+  using question = decltype(vtr::callback<int>(begin));
+  CHECK(awaited_at_once<question>);
+  CHECK(!awaited_where_it_lies<question>);
+}
+
+namespace {
+vtr::task<void> says_when_taken_back() {
+  co_await vtr::callback(
+      [](auto) { return []() noexcept { std::fputs("taken back\n", stderr); }; });
+}
+} // namespace
+TEST_CASE("callback: tasks with static lifetime take their questions back when the program ends") {
+  const auto end = vtr::testing::run_in_child(
+      [](void*) {
+        // More than the table's first row holds. The table goes with the thread, so first.
+        static std::array<vtr::task<void>, 40> pages;
+        for (vtr::task<void>& page : pages) {
+          page = says_when_taken_back();
+          page.handle().resume();
+        }
+        std::exit(7);
+      },
+      nullptr, true);
+  CHECK(end.how == vtr::testing::child_end::kind::exited);
+  CHECK_EQ(end.code, 7);
+  std::size_t taken_back = 0;
+  for (std::size_t at = 0; (at = end.text.find("taken back", at)) != std::string::npos; ++at)
+    ++taken_back;
+  CHECK_EQ(taken_back, 40u);
 }
 
 TEST_CASE("callback: begin takes a done, and an undo that throws nothing") {

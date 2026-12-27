@@ -1,0 +1,36 @@
+// Calls of web::serve that must not compile, one for each VTR_CASE from 1 on; case 0 compiles
+// (web_server_refused_N in CMakeLists.txt, which has the texts).
+#include <string_view>
+#include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/web/serve.hpp>
+
+using namespace vtr;
+
+struct house {};
+std::string_view porch(const house&) { return "off\n"; }
+struct api : web::routes<web::get<"/porch", porch>> {};
+
+task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop);
+task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop) {
+#if VTR_CASE == 0
+  co_await web::serve<api>(net, home, web::port{80}, web::limits{}, web::times{}, web::https{},
+                           web::called{"a.example", "b.example"}, stop.token());
+#elif VTR_CASE == 1 // the source for its token
+  co_await web::serve<api>(net, home, stop);
+#elif VTR_CASE == 2 // a number for a port
+  int port = 80;
+  co_await web::serve<api>(net, home, port);
+#elif VTR_CASE == 3
+  co_await web::serve<api>(net, home, web::port{80}, web::port{81});
+#elif VTR_CASE == 4
+  co_await web::serve<api>(net, home, web::called{"a.example"}, web::called{"b.example", "c"});
+#elif VTR_CASE == 5
+  co_await web::serve<api>(net, home, web::https{},
+                           web::https{.credentials = web::kept_in("house.key")});
+#elif VTR_CASE == 6
+  const auto one = web::tells{[](std::string_view) noexcept {}};
+  const auto other = web::tells{[](std::string_view) noexcept {}};
+  co_await web::serve<api>(net, home, one, other);
+#endif
+}

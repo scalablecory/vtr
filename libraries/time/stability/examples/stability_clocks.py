@@ -2,9 +2,13 @@
 line each second, in nanoseconds. `day`, `short` and `holes` are a crystal against a GPS
 receiver: a day, 25 minutes of it, and the day with 40 seconds missing ("-") and one reading
 50 us wrong. `three` is a receiver and two crystals, all read by one counter."""
+import pathlib
 import random
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
+import example_trouble  # noqa: E402
 
 DAY = 86400
 
@@ -52,3 +56,6 @@ for kind in sys.argv[2:]:
     lines = '\n'.join(' '.join('-' if x is None else '%d' % round(x) for x in row)
                       for row in zip(*readings(kind)))
     subprocess.run([sys.argv[1]], input=lines.encode(), check=True)
+if 'three' in sys.argv[2:]:
+    example_trouble.refuses([sys.argv[1]], b'1 2 3\n4 x 6\n7 8 9\n')
+example_trouble.reports_lost_output([sys.argv[1]], b'1 2 3\n' * 5)

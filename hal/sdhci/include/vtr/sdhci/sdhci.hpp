@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -259,6 +260,13 @@ public:
       return true;
     return (r_.template read<reg::present>().raw() & bits::ps_card_inserted) != 0;
   }
+  // The card detect for sd::detecting_host: 0 without a card, and with one a number that is another
+  // after each insertion and removal that poll() saw. Nothing for a slot without the wire.
+  std::optional<std::uint32_t> card_sign() const noexcept {
+    if (o_.card_detect_broken)
+      return std::nullopt;
+    return card_present() ? 2 * detects_ + 1 : 0;
+  }
   // The level of the slot's lock switch wire (sd::lock_switch_host; 2.2.9, SDWP#). It says
   // nothing on a board without the wire, so sd::card asks only a host in sd::obeys_lock.
   bool write_protected() const noexcept {
@@ -379,6 +387,7 @@ private:
   time::clock_ref clock_{no_clock_};
   options o_{};
   std::uint32_t version_ = 0, base_hz_ = 0, clock_hz_ = 0;
+  std::uint32_t detects_ = 0; // insertions and removals that poll() saw
   intrusive_list<sd::request> q_;
   sd::request* cur_ = nullptr;
   phase phase_ = phase::inhibit;

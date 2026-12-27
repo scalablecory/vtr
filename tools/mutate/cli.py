@@ -71,6 +71,10 @@ def parse_args(doc, argv=None):
                     help='with --check-spec: the specs this branch changed since REV '
                     '(default main), whose entries\' files it changed, or whose tests or '
                     'cases it may have renamed')
+    ap.add_argument('--touched', nargs='?', const='', metavar='REV',
+                    help='run no oracle: name the entries that the branch\'s change since REV '
+                    '(default: where it left main) left without their line, and those whose '
+                    'mutant does not compile now, also of files that include a changed header')
     ap.add_argument('--list', action='store_true',
                     help='print the selected entries per spec, and run nothing')
     ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
@@ -319,6 +323,14 @@ def run_main(doc, argv, root, held):
                                                 or a.append_to or a.restore or a.union):
         ap.error('--list, --indices and --estimate show what a run would do: not with '
                  '--check, --check-spec, --append-to, --restore or --union')
+    if a.touched is not None:
+        if (spec_list or a.file or a.since or a.only or a.match or a.by_test or a.append_to or a.at
+                or a.check or a.check_spec is not None or a.restore or a.union or a.preset
+                or a.rerun_failed is not None or a.list or a.estimate or a.indices):
+            ap.error('--touched picks the entries itself, in this checkout, each on its own '
+                     'preset, and runs no oracle: only REV, --yes and -j go with it')
+        from . import touched  # it imports tools/mutants_build.py, which imports this package
+        return touched.main(root, a.touched or None, a.yes, max(1, a.jobs))
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))

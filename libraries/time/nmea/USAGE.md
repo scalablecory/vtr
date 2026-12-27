@@ -18,6 +18,7 @@ Linux: `stty -F /dev/ttyUSB0 9600 raw -echo`, then `./nmea_where < /dev/ttyUSB0`
 // Prints where you are, from what a GPS receiver sends to standard input.
 #include <chrono>
 #include <cstdio>
+#include <vtr/core/output.hpp>
 #include <vtr/nmea/receiver.hpp>
 
 using namespace vtr;
@@ -40,8 +41,7 @@ int main() {
   }
   if (!heard) // not a receiver, or at another speed
     return std::puts(describe(gps.position(now()).error())), 1;
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the positions"), 1;
+  return vtr::end_of_output();
 }
 ```
 
@@ -89,9 +89,7 @@ while (std::fgets(line, sizeof line, stdin)) {
   if (const auto time = gps.time(now())) {
     std::printf("%s UTC, good to %.0f s\n", timebase::format(time->utc).c_str(),
                 time->good_to.seconds());
-    if (std::fflush(stdout) != 0) // into a file, on a full disk
-      return std::perror("the time"), 1;
-    return 0;
+    return vtr::end_of_output();
   }
 }
 ```

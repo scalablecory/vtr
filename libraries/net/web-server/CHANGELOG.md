@@ -1,0 +1,26 @@
+# Changelog: web-server
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental: `web::serve`, a web server in one's own program, over plain HTTP
+  (decision 0261), with its options `port`, `from_everywhere`, `called`, `limits`,
+  `times`, `tells` and `arenas_from`, and `serve_error`.
+- `web::testing::caller`, with which a program tests its own API.
+- `web::https`: TLS 1.3 with a certificate that the server makes for itself, and
+  `web::kept_in`, which keeps it in a file or in a place of `kept::value`. Who asks over
+  plain HTTP there is told to write `https://`.
+- An object that no handler takes, and an option that is there twice, do not compile.
+- A usage guide, `USAGE.md`, with its programs: `porch_lamp`, `porch_lamp_https`, `kettle`
+  and `porch_lamp_test`.
+- Known hazard (README): Who can read the key's file can pose as the server.
+- Known hazard (README): `web::from_everywhere` is everybody.
+- Known hazard (README): Without it, it is every program on this machine.
+- Known hazard (README): A GET that changes something can be sent by any website.
+- Known hazard (README): A website can read a server for everybody by a name of its own.
+- Known hazard (README): A page behind another name is another website's.
+- Known hazard (README): Some other pages of the same machine may change things too.
+- Known hazard (README): Where files have no locks, a certificate can be lost.
+- Known hazard (README): One client can take every place.
+- Known hazard (README): A handler that computes holds up everybody.

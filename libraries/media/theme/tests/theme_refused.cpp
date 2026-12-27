@@ -1,8 +1,8 @@
 // Programs that must not compile, each for the reason that its test expects to read in the
-// compiler's message (CMakeLists.txt). Cases 0, 12 and 14 compile.
+// compiler's message (CMakeLists.txt). Cases 0, 12, 14 and 18 compile.
 #include <vtr/theme/checked.hpp>
 #include <vtr/theme/css.hpp>
-#if VTR_CASE >= 14
+#if VTR_CASE == 14 || VTR_CASE == 15
 #include <vtr/theme/unrounded.hpp>
 #endif
 
@@ -18,6 +18,10 @@ constexpr auto look = theme::from(0x6d28d9)
                           .add(track, theme::mix(surface, text, 0.08).carries(text))
                           .add(lane, theme::categories().readable_on(track, theme::for_marks))
                           .expect(0x7d9e8796);
+// Remarks are refused where there are any: this theme has one, in the dark.
+constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
+[[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
+#elif VTR_CASE == 18                   // compiles: two more numbers
 // The fingerprint is that of the seeds, also where an override changes what follows from them.
 // A page and a danger of one's own are ordinary things to ask.
 constexpr auto changed = theme::from(0x6d28d9)
@@ -26,9 +30,8 @@ constexpr auto changed = theme::from(0x6d28d9)
                              .with(danger, 0xff5555)
                              .expect(0x7d9e8796);
 [[maybe_unused]] constexpr theme::checked<changed> changed_colors;
-// Remarks are refused where there are any: this theme has one, in the dark.
-constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
-[[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
+// It has a third color where the recipe asks for one: another number than with two.
+constexpr auto look = theme::from(0xdc2626).partner(0x0ea5e9).third().expect(0x96cc2e08);
 #elif VTR_CASE == 12 || VTR_CASE == 14 // compiles, and so does its style sheet in oklch()
 // Much for one constant expression: at this contrast most colors move, with a green brand
 // `info` too, and eight colors to keep clear of leave a set few hues.
@@ -61,6 +64,10 @@ constexpr auto look =
     theme::from(0x6d28d9).add(lane, theme::categories().readable_on(track, theme::for_marks));
 #elif VTR_CASE == 13 // more colors than there is room for
 constexpr auto look = theme::from(0x6d28d9).add(theme::role_set{"many", 80}, theme::distinct());
+#elif VTR_CASE == 16 // the one harmony that has no third color
+constexpr auto look = theme::from(0x6d28d9).partner(theme::harmony::complement).third();
+#elif VTR_CASE == 17 // a role of the third color, in a theme that did not ask for one
+constexpr auto look = theme::from(0x6d28d9).with(third_text, 0x123456);
 #elif VTR_CASE == 9  // one mode, read without an object
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
 constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0];
@@ -68,7 +75,7 @@ constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0]
 constexpr auto look = theme::from(0x6d28d9).add(lane, theme::categories());
 #endif
 
-#if VTR_CASE >= 14
+#if VTR_CASE == 14 || VTR_CASE == 15
 constexpr theme::unrounded<look> colors;
 #elif VTR_CASE != 9
 constexpr theme::checked<look> colors;

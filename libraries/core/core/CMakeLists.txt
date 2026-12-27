@@ -7,6 +7,7 @@ vtr_test(NAME core_test SOURCES tests/core_test.cpp DEPS core)
 vtr_test(NAME core_intrusive_test SOURCES tests/core_intrusive_test.cpp DEPS core)
 vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
 vtr_test(NAME core_bytes_test SOURCES tests/core_bytes_test.cpp DEPS core)
+vtr_test(NAME core_output_test SOURCES tests/core_output_test.cpp DEPS core)
 if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
   # What a header refuses does not compile and says why: tests/<name>.cpp, whose case 0 is
   # what it takes and compiles, and whose case N gives the Nth of the texts.
@@ -30,6 +31,15 @@ if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
     "could not convert|excess elements" "this kind has no usual code"
     "this kind has no usual code" "give the enum 16 bits at most"
     "is_listed.*error::dry" "is_listed.*error::wet")
+  foreach(environment IN ITEMS hosted freestanding)
+    set(source ${CMAKE_CURRENT_SOURCE_DIR}/tests/core_output_refused.cpp)
+    add_test(NAME core_output_${environment} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -f${environment} -I${CMAKE_CURRENT_SOURCE_DIR}/include ${source})
+    set_tests_properties(core_output_${environment} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${source}")
+  endforeach()
+  set_tests_properties(core_output_freestanding PROPERTIES PASS_REGULAR_EXPRESSION
+    "end_of_output.* is not a member of|no member named 'end_of_output'")
 endif()
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
 vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core

@@ -319,6 +319,33 @@ TEST_CASE("sdhci: a removed card fails requests with not_connected") {
   CHECK(!f.drv.card_present());
 }
 
+TEST_CASE("sdhci: the card's sign is 0 without one, and another for each card that is put in") {
+  fixture f;
+  REQUIRE(f.up);
+  static_assert(sd::detecting_host<decltype(f.drv)>);
+  const auto first = f.drv.card_sign();
+  REQUIRE(first);
+  CHECK(*first != 0);
+  CHECK(f.read(1).status.has_value());
+  CHECK(f.drv.card_sign() == first); // as long as it stays
+  f.dev.remove_card();
+  CHECK(f.drv.card_sign() == 0u); // the level, before poll() has seen anything
+  f.drv.poll();
+  CHECK(f.drv.card_sign() == 0u);
+  f.dev.inserted = true;
+  f.drv.poll();
+  CHECK(f.drv.card_sign().value_or(0) != 0);
+  CHECK(f.drv.card_sign() != first);
+  f.drv.shutdown();
+  CHECK(f.drv.card_sign() == 0u);
+
+  sdhci::options no_wire;
+  no_wire.card_detect_broken = true;
+  fixture blind({}, {}, no_wire, false);
+  REQUIRE(blind.ok);
+  CHECK(!blind.drv.card_sign());
+}
+
 TEST_CASE("sdhci: the lock switch is read from its wire, and a plain host leaves the card be") {
   fixture f;
   REQUIRE(f.up);

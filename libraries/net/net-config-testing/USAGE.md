@@ -274,6 +274,10 @@ no server answers when the ten minutes are over. Once the cable is back, everyth
 returns without a restart, and that is the line to test for in a program of your own. What
 the machine sends without its cable is lost, and so is what the others say meanwhile.
 
+A program on `net::machine` is told, for the machine looks at its card. It comes into the
+office on a `net::testing::office_board`, and `net.card()` has its cable:
+[its guide](../net-config/USAGE.md#a-first-program) begins with such a test.
+
 ## When it goes wrong
 
 - **"a task of the test still runs, an hour after its stop was requested".** It was not

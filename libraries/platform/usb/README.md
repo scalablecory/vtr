@@ -169,24 +169,24 @@ buffer (cancellation is not reclamation). A coroutine that is destroyed while it
 runs panics, a read of a stick and an ECM receive included: cancel it, then await it. The
 contract of `io::packet_device` lets such a receive be abandoned, with the buffer kept
 until the device is done with it; the ECM driver does not do that. An ECM device, a stick,
-a disk, a keyboard or a hub destroyed while a request of it runs panics too. A transfer
-begun after `shutdown()` needs one more `poll()` to complete. Cancel callbacks only
-mark the transfer; completions are delivered from `poll()`, never from inside `submit` or
-a cancel callback. A transfer that failed keeps its pipe until its completion has run, so
-the driver can cancel what waits behind it before any of that starts;
-`transfer::untouched` then says whether the device took none of an OUT's packets, false
-wherever the controller cannot tell. Only coroutine frames are allocated ("Limits and
-frames"): the queue is intrusive, the ECM driver has `Slots` fixed transmit slots
-(default 16) and borrows its notification buffer from itself. That buffer is a DMA target:
-it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its cache
-maintenance meets no field the CPU writes during the transfer (the object is then
-64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
-`hub_device` keeps no buffer: each status read takes a lease from the pool it was made
-with for as long as it runs, so requests may overlap; with the pool empty the read fails
-at once with `no_buffer_space` (counted in `no_buffer()`). A request without a data stage
-takes none. `hub_watcher` keeps one lease of that pool for its status-change read (for as
-long as nothing changes, on a controller that does not report NAKs) and needs one more for
-its port reads.
+a disk, a keyboard or a hub destroyed while a request of it runs panics too, a keyboard
+also between two reads of its `run()` and a hub while it resets a port. A transfer begun
+after `shutdown()` needs one more `poll()` to complete. Cancel callbacks only mark the
+transfer; completions are delivered from `poll()`, never from inside `submit` or a cancel
+callback. A transfer that failed keeps its pipe until its completion has run, so the
+driver can cancel what waits behind it before any of that starts; `transfer::untouched`
+then says whether the device took none of an OUT's packets, false wherever the controller
+cannot tell. Only coroutine frames are allocated ("Limits and frames"): the queue is
+intrusive, the ECM driver has `Slots` fixed transmit slots (default 16) and borrows its
+notification buffer from itself. That buffer is a DMA target: it is `dma_line` (64) bytes
+aligned to 64, so on a non-coherent controller its cache maintenance meets no field the
+CPU writes during the transfer (the object is then 64-aligned too). Every other IN buffer
+is a pool slot (64-aligned, whole lines). `hub_device` keeps no buffer: each status read
+takes a lease from the pool it was made with for as long as it runs, so requests may
+overlap; with the pool empty the read fails at once with `no_buffer_space` (counted in
+`no_buffer()`). A request without a data stage takes none. `hub_watcher` keeps one lease
+of that pool for its status-change read (for as long as nothing changes, on a controller
+that does not report NAKs) and needs one more for its port reads.
 
 Each ECM send holds a deadline (`T::deadline`, one executor timer per slot in use) and a
 cancel source in its slot. At the deadline the transfer is canceled; the slot and its
@@ -208,7 +208,9 @@ buffers. What it keeps from one request to the next, and what ends it:
   canceled: ended by a recovery that succeeds (the next request does it first), `start()`
   or `detach()`.
 - The use of a medium: ended by sense data that says it is gone or another, and by a
-  failed command whose sense data cannot be read; begun by `find_medium()`.
+  failed command whose sense data cannot be read; begun by `find_medium()`. Where the unit
+  says that its medium can be taken out (`info().id.removable`, as most sticks do), also
+  by a reset that it reports, and by a command that broke off or ran over its limit.
 - Writes in the stick's cache: ended by a `flush()` that succeeds. When the stick may have
   lost them (it reports a reset, a power loss or a deferred error, its medium went, or
   `detach()` or `start()` was called), the next `flush()` or `fua` write fails with
@@ -501,13 +503,13 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (52 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (55 cases, the
 block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
 over the register models, and QEMU's `usb-storage` over both controllers with FAT and
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. `usb_sockets_test` (12 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+the root ports. `usb_sockets_test` (13 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
 of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
 `kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases

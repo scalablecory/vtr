@@ -4,11 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: on a unit whose medium can be taken out, as INQUIRY says and most sticks say,
+  `msc::disk` ends the use of the medium when the unit reports a reset, and when a command
+  broke off for a fault or its limit: another card may be in the reader, and it need not
+  say so. Requests then fail with `not_connected` until `find_medium()`. The simulated
+  stick has `storage_options::removable`, true as before.
+- `usb::stick::medium_sign()` and `timers()`, by which a drive's `changed()` tells a stick
+  that is plugged in (decision 0262). A card that is exchanged in a reader is not told.
+  The guide names `any-drive` for sticks with exFAT.
 - Fixed: a coroutine destroyed while its transfer ran left the controller with the address
   of freed memory, which the completion then resumed. It panics now, for `usb::submit`
   and an ECM receive. `usb::transfer_waiter` is the part for a class driver's own awaiter.
 - An ECM device, a stick, a disk, a keyboard or a hub destroyed while a request of it runs
-  panics too.
+  panics too, and so does a keyboard while `run()` waits for its next read, and a hub
+  while a port's reset or enumeration waits. A hub is `busy()` for all of that time.
+  Usage guide unchanged: its programs keep both until the coroutines have ended.
 - A hub that is watched holds one frame less: that of the start, which had ended, stayed
   until the watch did.
   Usage guide unchanged: no call of it changes.

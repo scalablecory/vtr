@@ -16,6 +16,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   simulator's port; `stats()` and `fail()` are as before.
 - `office::add_machine(100)`: a bare machine, whose number is refused when somebody has
   it.
+- `testing/office_board.hpp` (decision 0261): `office_board`, a machine of the office on which
+  `net::machine` runs, so that a program for a computer of its own is tested as it is.
+  `pluggable_card` says whether its cable is in, as a driver does (`link_up`, `link_changed`).
 - Fixed: after `add_neighbor` had thrown, its machine stayed on the cable and the next
   neighbor got the same address. A neighbor's address was one that `add_host` had given
   away already, and the 31st neighbor was not refused. `laptop_finds` panicked for a name

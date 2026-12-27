@@ -86,6 +86,7 @@ public:
   std::string method = "GET", address, body;
   web::request_options options;
   tls::testing::test_credentials theirs;
+  tls::exact_certificate exactly;
   bool trusts = true, lookup_hangs = false;
   const x509::certificate_list* list = nullptr; // whom to believe instead of theirs
   bool secure_door_sleeps = false;              // takes connections, and shakes no hands
@@ -221,7 +222,8 @@ private:
       const tls::trust whom = w.list != nullptr ? tls::trust(*w.list)
                               : w.trusts        ? tls::trust(w.theirs.authorities())
                                                 : tls::trust(std::span<const x509::certificate>());
-      test_client web(on, names, {.authorities = whom, .clock = w.theirs.clock});
+      test_client web(on, names,
+                      {.authorities = whom, .exactly = w.exactly, .clock = w.theirs.clock});
       try {
         end = co_await client(w, web);
       } catch (const vtr::failure& e) {

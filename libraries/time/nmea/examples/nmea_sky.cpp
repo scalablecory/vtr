@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/nmea/nmea.hpp>
 
 namespace nmea = vtr::nmea;
@@ -85,6 +86,5 @@ int main() {
             "</svg>");
   if (sky.empty()) // the picture goes to standard output, so this does not
     return std::fputs("no satellite was reported\n", stderr), 1;
-  if (std::fflush(stdout) != 0)
-    return std::perror("the picture"), 1;
+  return vtr::end_of_output();
 }

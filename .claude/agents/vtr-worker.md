@@ -29,15 +29,14 @@ the lead's messages are lost with it. This file stays.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
-  repeats run once, at the end. A new entry's run that takes minutes, not seconds, waits
-  for the end too. The cheap checks of each image an item changes run with the item: its
-  kvm-x86_64 test list (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a
-  minute: the footprint and name-size budgets, the QEMU cases), so a budget an item breaks
-  fails beside its change, not in the closing gate. So does the gate: one call that names
-  all components, since each call repeats the deps step (100 s and more). With more than
-  four, gate each group as it is finished with `--only lint,tests,release`, and in the
-  closing call whatever changed since. A component in which only `testing/` changed:
-  `--only lint,release`, and its tests on one compiler.
+  repeats run once, at the end. So does the gate: one call that names all components,
+  since each call repeats the deps step (100 s and more). With more than four, gate each
+  group as it is finished with `--only lint,tests,release`, and in the closing call
+  whatever changed since. A component in which only tests changed that nothing else
+  includes: `--only lint,release`, and its tests on one compiler. A header under
+  `include/.../testing/` is included by others: run the tests that
+  `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
+  preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
   `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
   its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
@@ -46,6 +45,15 @@ the lead's messages are lost with it. This file stays.
   written while mutations and fuzzing run, not before.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
+- **What waits for the closing pass:** a new entry whose run takes minutes (every QEMU
+  oracle), and an entry `--check-spec` reports stale: update its quote and say in the
+  commit message that it has not run. "Its tests green" below means the item's tests, not
+  its mutation entries.
+- **What runs with each item:** the kvm-x86_64 test list of each image the item changes
+  (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a minute: the footprint
+  and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
+  change. Run it once before the first item too: a failure there is main's, and the report
+  says so.
 - **A finished item is committed** before the next one begins, its tests green, also when
   one gate comes at the end for all: until then only the working tree holds it.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
@@ -156,6 +164,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   at run time, or the promise needs a reading of all code there is, send that page to the
   lead for a reader first: a type that closes the set is usually the answer. In a mixed
   batch such an item comes after the small ones.
+- A repair of something shared (a file, a port, a clock) asks again who else has it at that
+  moment, and is tested with two at once before it is reported.
+- A library that gets an option runs its `*_cost_runs` with the option's first build.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -195,11 +206,21 @@ On the Windows PC (`uname -r` says `microsoft`):
   `check.py gate A,B,C --only release,lint` once, every component in one call (its tidy
   takes about 4 minutes, and a loop of calls repeats it), before any long gate: main
   brings new guide and page rules. After each commit that changes a library, run
-  `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
+  `check.py precheck` (it builds the 32-bit presets in seconds; a call that many examples
+  will use is built and checked in one of them first), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
-  Gate netstack and quic each alone, and price every gate first with
-  `tools/ci/cost.py estimate`: netstack took 21 minutes (a cold linux-asan build 6 of
-  them; keep linux-asan built in the background while developing), quic 23 (its interop
+  After a change of a type, a name or a signature in a header, `tools/mutate.py --touched`
+  names the mutation entries that it broke (exit 3: it could not try them all). After a
+  changed default or a new refusal of a library, grep `platforms/` and `examples/` for its
+  callers and boot their images: no component's gate does. A repair found on the way in a
+  component outside the brief gets a branch of its own when it can be merged alone.
+  Gate netstack and quic each alone. `check.py gate` prints its price first and, over 20
+  minutes, runs nothing: take the part that it names, not `--yes`; a cold or busy machine
+  takes two to three times as long as priced. When no component's own code changed (a batch
+  of tools), the closing gate takes one that is already built on all three compilers.
+  netstack took 11.5 minutes (21 with a cold linux-asan: keep
+  it built in the background while developing; after the last merge of main build the
+  gate's presets side by side again before the gate), quic 23 (its interop
   cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
   writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
   gate. A retake of screenshots or a GIF that you will commit comes after trial frames
@@ -294,19 +315,24 @@ On the Windows PC (`uname -r` says `microsoft`):
   batch until the answer. Asked to justify something already begun, say that it is begun,
   and answer as if it were not.
 - Work that the owner looks at while it is built: first the tests of what will not change;
-  the page's own mutations come after their last remark, its test of looks (contrast, words
-  cut off or on each other, narrow widths) with its first version, and a fresh reader
-  before each time they see it, who uses it: presses every control and says what moved or
-  changed that should not. The report names that reader, or says that there was none. A page
-  that waits for remarks is merged meanwhile. A request of
-  theirs that changes the files under test ends the running check. Looks go to them as a
-  file made by hand, before the code that makes it.
+  a layout starts as two or three sketches at the size of their own window, made by hand,
+  which they choose from before any test, reader or code. Then come its test of looks
+  (contrast, words cut off or on each other, narrow widths) and a fresh reader before each
+  time they see it, who uses it: presses every control and says what moved or
+  changed that should not. The report names that reader, or says that there was none. The
+  page's own mutations come after their last remark; a page that waits for remarks is
+  merged meanwhile. A request of theirs that changes the files under test ends the running
+  check. A wish about one of several equal things is tried on the others too.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
   is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A
+  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
+  is compared with what the tree says is done, the owner's own words too ("lets not oversell
+  what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
   remark that a sentence is unclear is answered first with "can it go?". Text that answers
   what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
-  nothing) and their answers, read by somebody else before the code.
+  nothing) and their answers, read by somebody else before the code. A control with
+  choices is first a table, each choice and what it does, sent to the lead: a choice that
+  does less than its neighbors shows there.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
@@ -427,8 +453,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   that is not a background job of yours, run `tools/wait.py --pid PID --cap 0` as one (in
   the foreground a call waits at most 100 s, then prints the command that resumes). When a
   turn ends while a job runs, say which job and that the report is still to come.
-- Never filter a check's output to its last lines; read the log it names, or its
-  summary, whole.
+- Never filter a check's output to its last lines or to those that match `FAIL`: a test
+  that is not in a preset is neither. Read the log it names, or its summary, whole. A
+  commit message names a preset only from the log's line for that test.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.
@@ -541,8 +568,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `--no-edit`. Never push.
 - Run a new fuzz target, or an old one with a new check, for real at its first commit, not
   at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
-  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
-  it found to the committed corpus. Review specs
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` puts
+  what covers something new in the place of the committed corpus and deletes seeds, named
+  ones too: `git status` before the commit, and put those back. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.

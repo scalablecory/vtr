@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/robust/moments.hpp>
 #include <vtr/robust/quantile.hpp>
 
@@ -20,6 +21,8 @@ int main() {
     most.add(ms);
     kept.push_back(ms);
   }
+  if (!std::feof(stdin) || kept.empty())
+    return std::fprintf(stderr, "time %zu is no number\n", kept.size() + 1), 1;
   std::printf("average              %6.1f ms\n", every.mean());
   std::printf("half were faster than %5.1f ms\n", half.value());
   std::printf("99%% were faster than %6.1f ms\n", most.value());
@@ -28,4 +31,5 @@ int main() {
   std::sort(kept.begin(), kept.end());
   std::printf("sorted, it is %.1f and %.1f ms\n", kept[kept.size() / 2],
               kept[kept.size() * 99 / 100]);
+  return vtr::end_of_output();
 }

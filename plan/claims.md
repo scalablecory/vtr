@@ -180,8 +180,8 @@ Claude's reading, the protocol both leads follow:
   corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
   (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides:
-  decisions 0241 and 0245 have landed whole; what stays is the open items of the batch and
-  later corrections.
+  decisions 0241, 0245 and 0262 (a drive for any card, `any-drive`) have landed whole; what
+  stays is the open items of the batch and later corrections.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,
@@ -240,15 +240,16 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 3**,
-  the network and `web::client` on Linux, on Windows and in a test: `network`, `net-linux`,
-  `net-windows`, `network-testing`, `web-client`, `tls-connect` and the redirect rules in
-  `uri`; the PC keeps these for corrections, with `hal/windows/x509-windows` and `x509`'s
-  lists of authorities and of distrusted certificates.
-  **Now: slice 4**, `web::serve` over plain HTTP and `web::https{}` with HTTP/1.1, in a new
-  component libraries/net/web-server, over `web` and `http` as they are; and **slice 5**,
-  `net::machine` in `libraries/net/net-config`. `platform::pc` and `platforms/` stay yours:
-  slice 5 shows its program in an image of its own under an `examples/` directory.
+  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 5**,
+  the network and `web::client` on Linux, on Windows and in a test, and `web::serve` with
+  `web::https{}` over HTTP/1.1: `network`, `net-linux`, `net-windows`, `network-testing`,
+  `web-client`, `web-server`, `tls-connect`, the redirect rules in `uri` and `x509`'s
+  `issue_for_names`; the PC keeps these for corrections, with `hal/windows/x509-windows` and
+  `x509`'s lists of authorities and of distrusted certificates. `net::machine` is in
+  `libraries/net/net-config`, its program in `examples/fridge/`. **Now: slice 7**, a name
+  such as `coffee.local` for a program on Linux and Windows: `libraries/net/mdns`,
+  `net-config` and a new component `neighbors`.
+  `platform::pc` and `platforms/` stay yours.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
   planned or under way, say so here.
@@ -285,8 +286,16 @@ Claude's reading, the protocol both leads follow:
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
   `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
-  page of Contour too; what stays is the open items. It reads and never changes your
-  guides, hello-web's source and the README. The next free decision number is 0260.
+  page of Contour too, and the studio's new look with a third color in
+  `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
+  stays is the open items. It reads and never changes your guides, hello-web's source and
+  the README. The PC's next free decision number is 0264.
+  - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
+    display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
+    `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
+    mark the QUIC client rows under Network), `lines.toml`'s h3 `rows` gained `QUIC client`,
+    with `make_site_test` expecting the finale's QUIC row and allowing earlier ones, and a
+    mutation entry. Change them as you see fit.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -299,15 +308,18 @@ Claude's reading, the protocol both leads follow:
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
-  of `coro` and `sync` and later corrections. **Now** in `coro`: freed frames
-  that the address sanitizer sees, and repairs of `task`; `start_in` will not land, two
-  readers broke it. One forced addition in yours,
+  of `coro` and `sync` and later corrections. One forced addition in yours,
   `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
   `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
-- **PC lead, tools batch 16** (2026-12-26): N107, N108 and N109 of `plan/tools.md`:
-  `tools/mutate.py` and `tools/mutate/`, `tools/gate.py`, `tools/check.py`,
-  `tools/mutants_build.py`, and the two probes of `tests/freestanding/` that are split.
-  Not `tools/ci/`.
+- **PC lead, 12m: files, log and network changes on a desktop system** (2026-12-26):
+  `hal/windows/ioring`, `iphelper`, `log-windows` and `random-windows`, `hal/linux/log-linux`
+  and `random-linux`, and `from(source)` in `libraries/core/random`. `libraries/core/log`,
+  `iocp`, `uring` and `async-io` are called as they are.
+- **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
+  `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
+  `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new
+  tool that repeats a command, and where compile-only tests are registered. Not `tools/ci/`,
+  `tools/hooks/`, `tools/interop/` or `tools/screenshots/`, yours.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

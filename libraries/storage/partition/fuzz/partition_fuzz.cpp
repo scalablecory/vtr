@@ -30,6 +30,14 @@ task<void> run(device& d, lease& s, bool& done) {
   const auto what = co_await pt::identify(d, s);
   if (!what || (*what == pt::contents::table) != (!t || t->k != pt::kind::none))
     __builtin_trap();
+  // first_block_says() too, and it knows each volume that identify() knows.
+  std::byte first[512];
+  std::memcpy(first, image, sizeof first);
+  const auto says = pt::first_block_says(first, d.geometry().block_count);
+  if ((says == pt::contents::table) != (*what == pt::contents::table) ||
+      (pt::volume_in(std::span<const std::byte>(image, 512)) && *what != pt::contents::table &&
+       says != *what))
+    __builtin_trap();
   done = true;
 }
 } // namespace

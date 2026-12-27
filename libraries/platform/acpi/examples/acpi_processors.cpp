@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include <vtr/acpi/acpi.hpp>
+#include <vtr/core/output.hpp>
 
 namespace acpi = vtr::acpi;
 
@@ -96,6 +97,5 @@ int main(int argc, char** argv) {
                pc.madt().processors);
   plan(pc, 0, 64);
   // guide: end
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
+  return vtr::end_of_output();
 }

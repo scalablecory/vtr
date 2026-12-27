@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/stability/confidence.hpp>
 #include <vtr/stability/streaming.hpp>
 
@@ -72,6 +73,8 @@ int main() {
     curves[2].add(seconds, each.c);
   }
   // guide: end
+  if (!std::feof(stdin)) // the picture would show the seconds before that line alone
+    return std::fputs("a line does not have three whole numbers\n", stderr), 1;
 
   std::puts("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 620 420\" width=\"620\" "
             "font-family=\"sans-serif\" font-size=\"13\" fill=\"#666666\">\n"
@@ -94,4 +97,5 @@ int main() {
                 "<text x=\"518\" y=\"%.0f\" fill=\"#191919\">%s</text>\n",
                 c.points.c_str(), c.color, c.end + 4, c.name);
   std::puts("</svg>");
+  return vtr::end_of_output();
 }

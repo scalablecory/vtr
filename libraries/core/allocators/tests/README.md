@@ -81,6 +81,24 @@ other case in the binary uses, so its free lists start empty of it.
 
 Mutations: `mutations.json` (the `giveback` entries).
 
+## allocators_poison_test
+
+`tests/allocators_poison_test.cpp`: what AddressSanitizer sees of the default pool's free
+blocks, over the chunked page heap also under linux-asan. In other builds the same cases
+show that nothing is hidden.
+
+- A block freed on its own thread is hidden from the first byte to the last, its
+  neighbours are not, and it is shown when it is taken again.
+- One freed on another thread is hidden but for the two words that its owner reads, then
+  wholly once the owner has merged it, and shown when it is taken, also by the allocation
+  that merged it.
+- 24,000 blocks, every other one freed, so that the pool sorts them by chunk, and taken
+  again; then all freed, and the pages of the chunks that went back taken by somebody
+  else: none hidden.
+- In a child process, a read of a freed block and a second free: both are reported.
+
+Mutations: `mutations.json` (the `poison` entries, on linux-asan).
+
 ## allocators_burst_test
 
 `tests/allocators_burst_test.cpp` (decision 0235: what giving a burst back costs), counted

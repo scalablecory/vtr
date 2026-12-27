@@ -169,6 +169,55 @@ TEST_CASE("web testing server: each way to fail is the failure that it says") {
   CHECK(fails_with(web::error::timed_out));
 }
 
+namespace {
+// A network that knows what is wrong with its machine.
+struct troubled_network : made_up_network {
+  std::optional<net::connect_error> told;
+  [[nodiscard]] std::optional<net::connect_error> trouble() const noexcept { return told; }
+};
+} // namespace
+
+TEST_CASE("web client: the machine's own trouble is named in place of a server that is silent") {
+  troubled_network net;
+  web::testing::server lab(net, "https://lab.example");
+  web::testing::server plain(net, "http://lab.example");
+  const auto ask_plain = [](auto& on) { return request(on, "GET", "http://lab.example/", ""); };
+  lab.answer("/", "hello");
+  plain.answer("/", "hello");
+  plain.plays("/torn", {step::says("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n")});
+  for (const auto& [told, why] :
+       {std::pair{net::connect_error::no_cable, web::error::no_cable},
+        std::pair{net::connect_error::no_address, web::error::no_address},
+        std::pair{net::connect_error::not_running, web::error::not_running}}) {
+    net.told = told;
+    for (const std::size_t at : {std::size_t{0}, std::size_t{40}}) { // its head, its body
+      lab.hang_after(at);
+      expect_failure(net, ask, why);
+      lab.works_again();
+      plain.hang_up_after(at);
+      expect_failure(net, ask_plain, why);
+      plain.works_again();
+    }
+    lab.refuse_connections();
+    expect_failure(net, ask, why);
+    lab.works_again();
+    lab.certificate_expired(); // a server that answered is to blame itself
+    expect_failure(net, ask, web::error::certificate_expired);
+    lab.works_again();
+    expect_failure( // and so is one whose body makes no sense
+        net, [](auto& on) { return request(on, "GET", "http://lab.example/torn", ""); },
+        web::error::not_http);
+  }
+  net.told = net::connect_error::no_name_server;
+  net.names_silent();
+  expect_failure(
+      net, [](auto& on) { return request(on, "GET", "https://lab.example/", "", 1_min); },
+      web::error::no_name_server);
+  net.names_silent(false);
+  lab.hang_after(0);
+  expect_failure(net, ask, web::error::timed_out);
+}
+
 TEST_CASE("web testing server: what drips arrives in the end") {
   made_up_network net;
   web::testing::server lab(net, "https://lab.example");

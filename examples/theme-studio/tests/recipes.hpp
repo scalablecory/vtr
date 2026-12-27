@@ -26,6 +26,17 @@ inline constexpr recipe_of recipes[] = {
     {"seed=808080&second=ffff00"},
     {"seed=16a34a&contrast=high"},
     {"seed=e11d48&harmony=triad&contrast=high&pin=1"},
+    // A third color: of each harmony that has one, beside a second of one's own, and given.
+    {"seed=6d5dfc&third=found"},
+    {"seed=6d28d9&harmony=triad&third=found"},
+    {"seed=0f766e&harmony=analogous&third=found&contrast=high"},
+    {"seed=dc2626&second=0ea5e9&third=found&pin=1"},
+    {"seed=1e88e5&harmony=opposite&third=00c26e"},
+    {"seed=808080&third=found&dark.third=c08457&both.third-text=7c3f12&series=3"},
+    {"seed=6d28d9&third=oklch-0.70165-0.22602-158.12"},
+    {"seed=oklch-0.70165-0.22602-158.12&harmony=triad&third=found"},
+    {"seed=6d28d9&third=6d30d9", "l"},
+    {"seed=6d28d9&third=6d30d9", "s"},
     // Colors that were given, for one form and for both.
     {"seed=6d28d9&dark.accent=8044f2"},
     {"seed=6d28d9&light.ground=fff8f0&dark.ground=101418"},
@@ -82,6 +93,7 @@ inline constexpr recipe_of recipes[] = {
      "&dark.danger=b00020&leave=accent.danger&pin=1"},
     {"seed=0f766e&light.ground=ffffff&light.surface=202020"},
     {"seed=0f766e&light.success=b91c1c&dark.focus=0e1a19"},
+    {"seed=6d5dfc&third=found&both.on-third=ffb0b0"},
     {"seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12"},
 };
 

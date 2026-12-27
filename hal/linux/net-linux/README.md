@@ -16,6 +16,8 @@ puts together the io_uring sockets (`uring`), the executor, the system's names
 - Says why there are no sockets: a kernel without io_uring, an old one, a rule that
   forbids it, or no memory.
 - Reaches IPv4 addresses on a machine without IPv6.
+- `ctrl_c` waits for the person at the console to end the program, so that it can end in
+  order (`web::serve` does); `tell` prints a line for them.
 
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
 `system_time`). In CMake `net-system` stands for it.
@@ -33,6 +35,13 @@ Footprint gate: `net-linux_footprint`
 - `include/vtr/net/system_network.hpp`: the object, its errors and `run`.
 - `src/system_network.cpp`: making the ring and saying why there is none; IPv4 connections
   where there is no IPv6.
+- `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
+  neither does not link it.
+- `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file
+  that only its user can read, replaced whole, by one writer at a time. Linked by who
+  calls them (`web-server`, for its key). A program that is killed while it writes leaves
+  a file beside it for good, with the secret in it and for the same user alone:
+  `house.key` with a dot, sixteen digits and `.new` behind it. It may be removed.
 
 ## Ownership, cancellation, allocation
 
@@ -66,7 +75,6 @@ connected or accepted: a program that writes a byte at a time sends as many pack
 - Listeners and UDP sockets on a machine without IPv6: `listen` and `bind` throw there.
 - The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` and
   `local_endpoint()` give no usable address.
-- Ending the program in order at Ctrl-C.
 
 ## Verification
 
@@ -75,6 +83,12 @@ connected or accepted: a program that writes a byte at a time sends as many pack
   busy server; the unspecified address.
 - `net_linux_start_test` (3 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
+- `net_linux_console_test` (5 cases): Ctrl-C and `kill` heard by all who wait, given back
+  afterwards, and left alone where they are ignored or the program's own; a line for a pipe
+  whose reader has gone.
+- `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
+  its user alone, threads that write it at once, its lock between threads and programs,
+  what an interrupted write leaves, and what cannot be done.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.

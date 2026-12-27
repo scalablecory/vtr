@@ -1,0 +1,14 @@
+$ ./kettle &
+serving on http://127.0.0.1:8080/
+$ curl localhost:8080/kettle
+{"celsius":20,"wanted":20}
+$ curl -X PUT --json '{"wanted": 23}' localhost:8080/kettle
+{"celsius":20,"wanted":23}
+$ curl localhost:8080/kettle
+{"celsius":23,"wanted":23}
+$ curl -X PUT --json '{"wanted": 120}' localhost:8080/kettle
+Unprocessable Content
+$ fg
+./kettle
+^C
+off, at 23 degrees
