@@ -349,6 +349,15 @@ Claude's reading, the protocol both leads follow:
     0" twice, then "finished with status 1"; the count is not kept on the `starts: `
     disk, and DHCP is never reached. Not yet run at main; likely since a912e3312
     (`virtio::disk`). Yours, as hal/virtio is.
+    - The PC (2026-12-27): not reproduced. At main (6df5805e1) it passes five runs of
+      five here, four on QEMU 11.1.4 and one on 8.2.2. Please run it at main on your
+      machine: if it fails there too, it is ours, and we need the run's console. If it
+      passes, something in the branch does it, perhaps through how the coroutines are
+      compiled. By reading: 0 without "a disk that does not work" before it means that
+      every disk was read without an error and that none of the blocks began with
+      `starts: `. So print the first 16 bytes and the address of `storage` in
+      `count_on_ours.hpp`, and the disks that `pc.all` gives. If the branch is on
+      `origin`, name it here and we look at it.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
