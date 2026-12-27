@@ -101,7 +101,13 @@ of Contour uses it. The file never leaves the browser.
 - `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
   with Contour, and with an ordinary boost that is as strong at 60 Hz
   (`page/ordinary.hpp`: a peak that stands there, and Contour's own treble), all equally
-  loud at 1 kHz. `page/player.js` runs it in the browser's audio thread. It measures how
+  loud at 1 kHz. It has two levels. The steady one is that of the visitor above. At the
+  loud one, all three begin 3 dB down, or less where the steady one is, and
+  `audio::headroom` ([audio](../../libraries/media/audio/README.md)) takes them down
+  together by 1 dB a second while any of them has no room. A peak that comes sooner is
+  pressed by a limiter that looks 10 ms ahead, in what is heard alone. After two seconds
+  of a pause it begins anew; a jump keeps the level. A saved file always has the steady
+  level. `page/player.js` runs it in the browser's audio thread. It measures how
   long a block takes there and does no more at once than fits in a third of the time: on a
   slow computer a turned knob is heard later, and nothing crackles. When not even the
   least work fits, it says so, and the song goes on as it is.

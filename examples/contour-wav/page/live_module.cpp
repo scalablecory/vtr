@@ -39,6 +39,11 @@ VTR_WASM_EXPORT(hear) void hear(unsigned which) {
   VTR_ASSERT(which <= 2);
   playing().hear(static_cast<wav_app::voice>(which));
 }
+// A `wav_app::level`: 0 the steady one, as at first, 1 the loud one.
+VTR_WASM_EXPORT(choose) void choose(unsigned which) {
+  VTR_ASSERT(which <= 1);
+  playing().choose(static_cast<wav_app::level>(which));
+}
 VTR_WASM_EXPORT(make_room) void make_room(double db) { playing().make_room(db); }
 VTR_WASM_EXPORT(room_db) double room_db() { return playing().room_db(); }
 // Where the block of a channel is, 128 numbers of 32 bits: `play` takes them from there and leaves

@@ -19,7 +19,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     # A folder's address gives its index.html, as on GitHub Pages. With ?runner the page has the
     # letters of GitHub's runner (tools/browser/page.js).
     foreach(page first_test hello_test keys_test lists_test contour_looks_test contour_test curves_test
-        bare_test calm_test)
+        level_test bare_test calm_test)
       foreach(more "" runner)
         set(name website_${page})
         set(address ${page}.html)
