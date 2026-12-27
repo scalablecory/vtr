@@ -234,14 +234,14 @@ class PagesTest(Folder):
         status, lines = self.main(*asked)
         self.assertEqual((status, lines[:-1]), (0, told))
         self.assertTrue(lines[-1].endswith(': 0 with a fault'), lines)
-        # A mark is for its own kind, and what stands beside it is a fault also when it says "kept".
-        self.page('a.html', kept + '<div data-kept="small-type"><button>: kept, d</button></div>'
-                  '<div data-kept="low"><p>e</p></div>', style)
+        # A mark is for its own kind, and a word of the page that says "kept" is none.
+        self.page('a.html', kept + '<div data-kept="low"><p>d</p></div>', style)
+        self.page('b.html', '<div data-kept="small-type"><button>: kept, e</button></div>', style)
         status, lines = self.main(*asked)
-        self.assertEqual((status, lines[:-1]), (1, [
-            told[0], '/a.html  every width: low for a finger, 20: ": kept, d" in div button',
-            told[1], '/a.html  every width: small type, 11.0: "e" in div p']))
-        self.assertTrue(lines[-1].endswith(': 1 with a fault'), lines)
+        self.assertEqual((status, lines[:-1]), (1, told + [
+            '/a.html  every width: small type, 11.0: "d" in div p',
+            '/b.html  every width: low for a finger, 20: ": kept, e" in div button']))
+        self.assertTrue(lines[-1].endswith(': 2 with a fault'), lines)
 
     def test_a_page_test_tells_the_faults_of_every_state_once(self):
         self.page('in.html', '<p id="b">a word', '#b{width:300px;overflow:hidden}')
