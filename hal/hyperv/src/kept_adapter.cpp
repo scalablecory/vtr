@@ -19,15 +19,16 @@ constexpr std::size_t pages_for(std::size_t bytes) noexcept {
 } // namespace
 
 kept_adapter::kept_adapter(guest& vm, adapter_options options) noexcept
-    : vm_(&vm), options_(options), nic_(vm.loop(), vm.bus(), vm.interrupts()),
+    : device(vm), options_(options), nic_(vm.loop(), vm.bus(), vm.interrupts()),
       why_(describe(guest_error::no_adapter)) {
   VTR_ASSERT(options.valid());
-  vm.device_made();
+  if (vm.running())
+    panic("kept_adapter: run() has begun without it: make it before run()");
 }
 
 kept_adapter::~kept_adapter() {
   VTR_ASSERT(waiter_ == nullptr);
-  vm_->device_gone();
+  check_free();
 }
 
 netvsc_slots kept_adapter::slots() const noexcept {
@@ -46,7 +47,7 @@ std::size_t kept_adapter::withheld_pages() const noexcept {
   return pages_gone_ + (nic_.lost() ? shared_pages() : 0);
 }
 
-bool kept_adapter::host_silent() const noexcept {
+bool kept_adapter::waits_in_vain() const noexcept {
   return silent_ && !lost_ && (!nic_.idle() || vm_->bus().find_offer(network_class));
 }
 
@@ -92,7 +93,7 @@ void kept_adapter::ended(const vtr::failure& why) noexcept {
   why_ = why.what();
   if (silent_) {
     why_ = describe(guest_error::adapter_silent);
-    if (nic_.idle()) // it did not even open, and stop() knows nothing of the rings
+    if (nic_.idle()) // it did not even open, and give_back() knows nothing of the rings
       pages_gone_ += 2 * options_.ring_pages;
   } else if (why.is(error::channel_ended) || why.is(error::offer_gone)) {
     why_ = describe(guest_error::adapter_gone);
@@ -100,7 +101,7 @@ void kept_adapter::ended(const vtr::failure& why) noexcept {
 }
 
 // A conversion boundary (decision 0096 item 17): a failure becomes why_, and the next try.
-task<void> kept_adapter::keep(io::cancel_token stop) {
+task<void> kept_adapter::keep_going(io::cancel_token stop) {
   exec::executor& loop = vm_->loop();
   time::duration pause = first_pause;
   unsigned next = 0; // which of the offers to try
@@ -117,7 +118,7 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
     } catch (const vtr::failure& why) {
       ended(why);
     }
-    // Asked to end, it leaves what remains to stop().
+    // Asked to end, it leaves what remains to give_back().
     while (!stop.requested() && !nic_.idle() && !lost_) {
       try {
         const netvsc_memory back = co_await nic_.stop(stop);
@@ -150,7 +151,7 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
   kept_ = false;
 }
 
-task<void> kept_adapter::stop() { return finish_stop(nic_.stop()); }
+task<void> kept_adapter::give_back() { return finish_stop(nic_.stop()); }
 task<void> kept_adapter::finish_stop(task<netvsc_memory> stopping) {
   const bool there = !nic_.idle();
   const netvsc_memory back = co_await std::move(stopping);
@@ -162,10 +163,10 @@ task<void> kept_adapter::finish_stop(task<netvsc_memory> stopping) {
   }
 }
 
-// Before a wait that only keep() can end.
+// Before a wait that only keep_going() can end.
 void kept_adapter::check_kept() const noexcept {
   if (!kept_ && !lost_)
-    panic("kept_adapter: it waits for ever unless run() has it: vm.run(program(card), card)");
+    panic("kept_adapter: outside of the machine's run() it would wait for ever");
 }
 
 io::outcome<void> kept_adapter::try_transmit(lease frame) {
@@ -182,7 +183,7 @@ io::outcome<void> kept_adapter::try_transmit(lease frame) {
   return {};
 }
 
-bool kept_adapter::poll() noexcept {
+bool kept_adapter::poll_device() noexcept {
   const bool any = nic_.poll();
   waits_.wake();
   // Last, as what it resumes may destroy the object.
@@ -202,6 +203,10 @@ bool kept_adapter::receive_awaiter::finish() noexcept {
   if (canceled_ || card_->lost_)
     return true;
   auto taken = card_->nic_.try_receive(result_.buffer);
+  while (taken && skips_long_ && taken->status == std::unexpected(io::error::message_too_long)) {
+    result_.buffer = std::move(taken->buffer);
+    taken = card_->nic_.try_receive(result_.buffer);
+  }
   if (!taken)
     return false;
   result_ = std::move(*taken);
@@ -231,6 +236,22 @@ io::completion<std::size_t> kept_adapter::receive_awaiter::await_resume() {
     raise<io_failure>(guest_error::adapter_kept);
   }
   return io::packet_received(std::move(result_));
+}
+
+kept_adapter::frame_awaiter kept_adapter::receive(io::cancel_token stop) {
+  if (page_.capacity() == 0)
+    page_ = vm_->pages(1); // more than a frame: this layer asks for an MTU of 1500
+  page_.clear();
+  return {*this, std::move(page_), stop};
+}
+
+std::optional<std::span<const std::byte>> kept_adapter::frame_awaiter::await_resume() {
+  auto got = receive_.await_resume();
+  kept_adapter& card = *receive_.card_;
+  card.page_ = std::move(got.buffer);
+  if (!got.status)
+    return std::nullopt;
+  return card.page_.bytes();
 }
 
 } // namespace vtr::hyperv

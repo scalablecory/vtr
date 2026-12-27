@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- A machine knows its devices (decision 0269): `vm.run(program)` takes no list, as each
+  device is made with its machine. New: `disk_controller`, whose `start()` finds the first
+  controller by itself, `device`, the base for another driver, and
+  `kept_adapter::receive(stop)`, for a program that has no buffers. `guest::poll` and
+  `guest::wait` make a machine an event source for who has the loop. `storvsc` alone no
+  longer takes a machine. The hazard "A device that `run` was not given hears nothing" is
+  gone.
 - A machine in one object (decision 0265): `machine` for an image and `testing::machine`
   on the simulated host, both a `guest`, whose `run` joins the bus, runs a program, stops
   its devices and leaves again, whatever goes wrong. `storvsc::start`,

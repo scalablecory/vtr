@@ -1,6 +1,6 @@
 # hyperv
 
-Status: experimental (0.1.0). Decisions 0200 to 0203, 0209 and 0265.
+Status: experimental (0.1.0). Decisions 0200 to 0203, 0209, 0265 and 0269.
 
 Names: target `vtr::hyperv`, include `<vtr/hyperv/...>`, namespace `vtr::hyperv`.
 
@@ -17,14 +17,18 @@ API, for a program:
 - `vtr/hyperv/guest.hpp`: `guest`, the machine as a program sees it: `run`, `trouble`,
   `first`, `pages`, `loop`.
 - `vtr/hyperv/machine.hpp`: `machine`, the `guest` of an image.
+- `vtr/hyperv/disk_controller.hpp`: `disk_controller`, a machine's SCSI controller, whose
+  disks are `storvsc_disk`s.
 - `vtr/hyperv/kept_adapter.hpp`: `kept_adapter`, a network card that stays while the
   host's adapters come and go.
 - `vtr/hyperv/shutdown.hpp`: `shutdown_requested`, which waits for the host's wish that
   the machine goes off or starts again; `answer_shutdown`, the service's messages.
-- `vtr/hyperv/storvsc.hpp` and `vtr/hyperv/time_sync.hpp` (below), whose `start`, `open`
-  and `read_host_time` also take a machine, or a place that `first` found.
+- `vtr/hyperv/storvsc.hpp` and `vtr/hyperv/time_sync.hpp` (below), whose
+  `storvsc_disk::open` and `read_host_time` also take a machine.
 - `vtr/hyperv/guest_error.hpp`: `guest_error`, the codes of these, each text naming the
   device.
+- `vtr/hyperv/device.hpp`: `device`, what a driver derives from to be known to its
+  machine.
 
 And for who makes a machine or a driver from parts:
 - `vtr/hyperv/features.hpp`: `discover()` finds the interface by its signature and gives
@@ -80,8 +84,11 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/guest.hpp`, `src/guest.cpp`: the machine as its program sees it, and
   the run, from joining the bus to leaving it; `src/guest_clock.cpp` and
   `src/guest_storage.cpp`, the calls of the clock and the disks that take a machine;
-  `include/vtr/hyperv/detail/guest_run.hpp`, what `run` knows of a device and of the
-  program's result.
+  `include/vtr/hyperv/detail/guest_run.hpp`, the program's result;
+  `include/vtr/hyperv/detail/run_end.hpp`, the rules of a run's end, as values: what it
+  gives, what it tells, and how long it waits.
+- `include/vtr/hyperv/device.hpp`: the base of a machine's devices, and their life.
+- `include/vtr/hyperv/disk_controller.hpp`: the SCSI controller as such a device.
 - `include/vtr/hyperv/guest_error.hpp`: the codes and texts of that layer, a domain of
   their own.
 - `include/vtr/hyperv/machine.hpp`, `src/machine.cpp`: the machine of an image;
@@ -153,8 +160,10 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   tests kill.
 
 ## Ownership, cancellation, allocation
-A `guest` is made before its devices and destroyed after them; a `kept_adapter` that is
-left behind makes the machine panic. It gives devices memory from the page heap, in whole
+A `guest` is made before its devices and destroyed after them; a device that is left
+behind makes the machine panic, and so does one that is destroyed while `run` works with
+it. A `disk_controller` may be made in the program, a `kept_adapter` only before `run`. It
+gives devices memory from the page heap, in whole
 pages, which comes back when they stop. A `machine` takes four pages for itself, and one
 at a time for the bus's records. What a silent host keeps is lent to nobody else; the
 machine gets it back when the host lets it go, at the end of this `run` or of a later one,
@@ -245,8 +254,9 @@ not lose it.
   as below.
 - `kept_adapter`: an adapter that ends or does not start is no failure but a cable that is
   out, with `why_gone()`. `receive` and `try_transmit` throw `io_failure` (`adapter_kept`)
-  when the host keeps the memory of an adapter that it still offers. It panics when `run`
-  was not given it, as the wait would have no end. Its conversion boundary is `keep`.
+  when the host keeps the memory of an adapter that it still offers. Outside of
+  the machine's `run` it panics, as the wait would have no end. Its conversion boundary is
+  the work beside the program that keeps it.
 - `shutdown_requested`: `out_of_space`. A service that is missing, silent or makes no
   sense is met again after a pause.
 - Every constructor, `require`, `require_hyperv` and `vp_index`: `invalid_argument`
@@ -312,7 +322,7 @@ its records. It tries again after 1 s, then 2, 4 and so on up to 60. `shutdown_r
 takes four pages for its rings and one for a message. An owed signal is repeated every 100
 ms. Measured in `guides_hyperv_demo` (Clang 20), these layers' frames have 56 to 1,328
 bytes; `run` holds some 1 KB while the program runs, and a `kept_adapter` some 2 KB. The
-objects: `machine` 1,912 bytes, `kept_adapter` 1,032, `storvsc` 9,776.
+objects: `machine` 1,936 bytes, `kept_adapter` 1,112, `disk_controller` 9,824.
 
 VMBus: 8190 pages to a piece of shared memory, so just under 32 MiB for a channel's two
 rings; channel ids up to 2047; a packet up to 512 KiB, or the ring's data less 16 bytes.
@@ -400,8 +410,6 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 - **The yes to a shutdown is a promise.** The host does not switch the machine off after
   it: a program that does not, or `platform::reset()`s on `off`, leaves a machine that
   Hyper-V shows as not reacting. "Turn Off", "Reset" and `Restart-VM` send no wish.
-- **A device that `run` was not given hears nothing.** A `storvsc` then ends with "did not
-  answer in time" after 10 s and loses its rings; a `kept_adapter` panics.
 
 ## Not supported
 - Arm64 Hyper-V: discovery, hypercalls and register access differ (decision 0200, item 2).

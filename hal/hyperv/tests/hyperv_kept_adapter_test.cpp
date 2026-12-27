@@ -23,17 +23,16 @@ using hv::channel_message_type;
 using vtr::time::milliseconds;
 using vtr::time::seconds;
 
-struct net {
+struct bare_net {
   sim::hypervisor hypervisor;
   sim::virtual_loop clock;
   sim::vmbus_host host{hypervisor, clock};
   sim::netvsp first{host}, second{host};
   sim::machine vm{host};
-  hv::kept_adapter card{vm};
   vtr::time::instant start = clock.now();
 
-  net() { second.mac[5] = 4; }
-  ~net() {
+  bare_net() { second.mac[5] = 4; }
+  ~bare_net() {
     for (const std::string& each : host.violations)
       CHECK_EQ(each, std::string("no violation"));
   }
@@ -42,6 +41,9 @@ struct net {
     clock.after(vtr::time::duration{static_cast<std::int64_t>(when * 1e9)}, what);
   }
   [[nodiscard]] double now() const { return static_cast<double>((clock.now() - start).ns) / 1e9; }
+};
+struct net : bare_net {
+  hv::kept_adapter card{vm};
 };
 
 // What the cable did: the second, and why it was out or the last byte of the address.
@@ -57,7 +59,7 @@ vtr::task<void> watch(net& on, history& out, vtr::time::duration span) {
   while (const auto in = co_await vtr::io::link_change(on.card, on.vm.loop(), stop.token()))
     out.push_back({on.now(), *in ? std::to_string(on.card.mac().bytes[5]) : on.card.why_gone()});
 }
-vtr::task<void> wait(net& on, vtr::time::duration span) {
+vtr::task<void> wait(bare_net& on, vtr::time::duration span) {
   (void)co_await on.vm.loop().sleep_for(span);
 }
 // The sizes of the first `count` frames, and how the last receive ended.
@@ -107,7 +109,7 @@ TEST_CASE("kept_adapter: one that is taken away is a cable that is out, and the 
   on.at(5, [&] { on.host.rescind(on.first.device); });
   on.at(20, [&] { on.host.add(on.second.device); });
   history seen;
-  on.vm.run(watch(on, seen, seconds(30)), on.card);
+  on.vm.run(watch(on, seen, seconds(30)));
   check(seen, {{0, "3"}, {5, said(hv::guest_error::adapter_gone)}, {20, "4"}});
   CHECK_EQ(on.card.adapters(), std::uint64_t{2});
   CHECK_EQ(on.vm.pages_out(), 0);
@@ -119,7 +121,7 @@ TEST_CASE("kept_adapter: a receive waits across the adapters") {
   on.at(5, [&] { on.host.rescind(on.first.device); });
   on.at(20, [&] { on.host.add(on.second.device); });
   on.at(25, [&] { on.second.arrive(sim::frame_bytes(99)); });
-  const auto sizes = on.vm.run(receive(on, 1), on.card);
+  const auto sizes = on.vm.run(receive(on, 1));
   CHECK(sizes == std::vector<std::size_t>{99});
   CHECK(on.now() >= 25);
 }
@@ -130,7 +132,7 @@ TEST_CASE("kept_adapter: frames come in their order, and one too long is said") 
   on.at(1, [&] {
     on.first.arrive({sim::frame_bytes(60), sim::frame_bytes(1514), sim::frame_bytes(61)});
   });
-  const auto sizes = on.vm.run(receive(on, 3, 1000), on.card);
+  const auto sizes = on.vm.run(receive(on, 3, 1000));
   CHECK(sizes == std::vector<std::size_t>({60, 0, 61}));
 }
 
@@ -139,7 +141,7 @@ TEST_CASE("kept_adapter: a receive ends when it is asked to, with and without an
     net on;
     if (there)
       on.host.add(on.first.device);
-    CHECK(on.vm.run(receive_until(on, seconds(3)), on.card).empty());
+    CHECK(on.vm.run(receive_until(on, seconds(3))).empty());
     CHECK(on.now() >= 3);
     CHECK(on.now() < 3.1);
   }
@@ -155,7 +157,7 @@ TEST_CASE("kept_adapter: frames are sent, and those without an adapter are lost 
     (void)co_await at.vm.loop().sleep_for(seconds(9));
     CHECK(at.card.try_transmit(outgoing()).has_value());
   };
-  on.vm.run(send(on), on.card);
+  on.vm.run(send(on));
   CHECK_EQ(on.first.sent.size(), std::size_t{1});
   CHECK_EQ(on.card.frames_lost(), std::uint64_t{1});
 }
@@ -167,7 +169,7 @@ TEST_CASE("kept_adapter: the switch port's cable, and what is said of it") {
   on.at(3, [&] { on.first.say_link(false); });
   on.at(6, [&] { on.first.say_link(true); });
   history seen;
-  on.vm.run(watch(on, seen, seconds(10)), on.card);
+  on.vm.run(watch(on, seen, seconds(10)));
   check(seen, {{0, "3"}, {3, said(hv::guest_error::adapter_unplugged)}, {6, "3"}});
   CHECK_EQ(on.card.adapters(), std::uint64_t{1});
 }
@@ -178,7 +180,7 @@ TEST_CASE("kept_adapter: a host that says nothing any more is started anew, by i
   on.at(4, [&] { on.first.mute_rndis = {8}; }); // the keepalives
   on.at(30, [&] { on.first.mute_rndis.clear(); });
   history seen;
-  on.vm.run(watch(on, seen, seconds(60)), on.card);
+  on.vm.run(watch(on, seen, seconds(60)));
   REQUIRE(seen.size() >= 3);
   CHECK_EQ(seen[1].what, said(hv::guest_error::adapter_silent));
   CHECK_EQ(seen.back().what, std::string("3"));
@@ -196,7 +198,7 @@ TEST_CASE("kept_adapter: a silence that is over, or long ago, does not hurry the
         on.host.mute = {channel_message_type::gpadl_teardown};
     });
     on.at(30, [&] { on.first.mute_rndis.clear(); });
-    on.vm.run(wait(on, seconds(200)), on.card);
+    on.vm.run(wait(on, seconds(200)));
     CHECK(on.vm.trouble() == nullptr);
     CHECK(on.now() >= 203);
   }
@@ -216,7 +218,7 @@ TEST_CASE("kept_adapter: a host that is silent about one that it took away is no
       out = at.now();
       (void)co_await at.vm.loop().sleep_for(seconds(now ? 1 : 100));
     };
-    on.vm.run(until_given_up(on, given_up, just_now), on.card);
+    on.vm.run(until_given_up(on, given_up, just_now));
     CHECK(given_up > 5);
     CHECK((on.vm.trouble() != nullptr) == just_now);
   }
@@ -236,7 +238,7 @@ TEST_CASE("kept_adapter: after an adapter that worked the next is tried soon aga
     on.host.add(on.second.device);
   });
   history seen;
-  on.vm.run(watch(on, seen, seconds(250)), on.card);
+  on.vm.run(watch(on, seen, seconds(250)));
   REQUIRE(seen.size() == 3);
   CHECK(seen[0].when >= 31); // the tries were 1, 2, 4, 8 and 16 s apart
   CHECK_EQ(seen[2].what, std::string("4"));
@@ -255,7 +257,7 @@ TEST_CASE("kept_adapter: a receive that was canceled before takes no frame") {
     const auto sizes = co_await receive(at, 1);
     co_return sizes.at(0);
   };
-  CHECK_EQ(on.vm.run(twice(on), on.card), std::size_t{99});
+  CHECK_EQ(on.vm.run(twice(on)), std::size_t{99});
 }
 
 TEST_CASE("kept_adapter: an adapter that does not start is tried after 1, 2, 4 s and so on") {
@@ -275,7 +277,7 @@ TEST_CASE("kept_adapter: an adapter that does not start is tried after 1, 2, 4 s
     }
     co_return out;
   };
-  const auto when = on.vm.run(starts(on), on.card);
+  const auto when = on.vm.run(starts(on));
   // 0, then 1, 2, 4, 8, 16, 32, 60, 60 s later each.
   const std::vector<double> wanted = {0, 1, 3, 7, 15, 31, 63, 123, 183, 243};
   REQUIRE(when.size() == wanted.size());
@@ -315,7 +317,7 @@ TEST_CASE("kept_adapter: a host that keeps the memory of an adapter it offers en
     }
     CHECK(thrown);
   };
-  on.vm.run(listen(on, text), on.card);
+  on.vm.run(listen(on, text));
   CHECK_EQ(text, said(hv::guest_error::adapter_kept));
   // The leave was answered, so all is back, and the next run has a network.
   CHECK(on.vm.trouble() == nullptr);
@@ -324,7 +326,7 @@ TEST_CASE("kept_adapter: a host that keeps the memory of an adapter it offers en
   on.first.mute_rndis.clear();
   on.host.mute.clear();
   history seen;
-  on.vm.run(watch(on, seen, seconds(2)), on.card);
+  on.vm.run(watch(on, seen, seconds(2)));
   REQUIRE(!seen.empty());
   CHECK_EQ(seen[0].what, std::string("3"));
 }
@@ -337,12 +339,12 @@ TEST_CASE("kept_adapter: an adapter whose memory the host keeps counts whole, ru
     on.host.mute = {channel_message_type::gpadl_teardown};
     on.host.late[channel_message_type::unload] = seconds(30);
   });
-  on.vm.run(wait(on, seconds(2)), on.card);
+  on.vm.run(wait(on, seconds(2)));
   CHECK(on.vm.trouble() != nullptr);
   CHECK_EQ(on.card.withheld_pages(), std::size_t{423});
   std::string text;
   try {
-    on.vm.run(wait(on, seconds(2)), on.card);
+    on.vm.run(wait(on, seconds(2)));
   } catch (const vtr::io_failure& failed) {
     text = failed.what();
   }
@@ -351,7 +353,7 @@ TEST_CASE("kept_adapter: an adapter whose memory the host keeps counts whole, ru
   on.host.mute.clear();
   on.host.late.clear();
   on.clock.follow(on.clock.now() + seconds(60));
-  on.vm.run(wait(on, seconds(2)), on.card);
+  on.vm.run(wait(on, seconds(2)));
   CHECK_EQ(on.card.withheld_pages(), std::size_t{0});
   CHECK_EQ(on.vm.pages_out(), 0);
 }
@@ -387,7 +389,7 @@ TEST_CASE("kept_adapter: each adapter gets memory, also when the host keeps that
     of_card = on.card.withheld_pages();
     CHECK(on.card.link_up());
   });
-  on.vm.run(wait(on, seconds(1200)), on.card);
+  on.vm.run(wait(on, seconds(1200)));
   // Of an adapter's memory what was shared, and the 39 pages with the driver's own messages.
   const std::size_t set = 2 * 64 + 256 + 39;
   CHECK_EQ(withheld, 10 * set);
@@ -407,15 +409,15 @@ TEST_CASE("kept_adapter: each adapter gets memory, also when the host keeps that
     swap();
   });
   on.at(100, [&] { of_card = on.card.withheld_pages(); });
-  on.vm.run(wait(on, seconds(101)), on.card);
+  on.vm.run(wait(on, seconds(101)));
   CHECK_EQ(of_card, set);
 }
 
 TEST_CASE("kept_adapter: a new card for each try costs no memory, however late the host answers") {
-  net on;
+  bare_net on;
   on.host.late[channel_message_type::unload] = seconds(3);
   on.host.add(on.first.device);
-  const auto fail = [](net& at) -> vtr::task<void> {
+  const auto fail = [](bare_net& at) -> vtr::task<void> {
     (void)co_await at.vm.loop().sleep_for(seconds(2));
     throw std::runtime_error("the program's own");
   };
@@ -423,7 +425,7 @@ TEST_CASE("kept_adapter: a new card for each try costs no memory, however late t
     hv::kept_adapter card(on.vm);
     std::string text;
     try {
-      on.vm.run(fail(on), card);
+      on.vm.run(fail(on));
     } catch (const std::exception& failed) {
       text = failed.what();
     }
@@ -444,7 +446,7 @@ TEST_CASE("kept_adapter: a silent adapter that was taken away since does not hur
     on.host.add(on.first.device);
     on.at(4, [&] { on.first.mute_rndis = {2, 8}; }); // the next one does not start
     on.at(100, [&] { on.host.rescind(on.first.device); });
-    on.vm.run(wait(on, seconds(3700)), on.card);
+    on.vm.run(wait(on, seconds(3700)));
     CHECK(on.vm.trouble() == nullptr);
     CHECK_EQ(std::string(on.card.why_gone()), said(hv::guest_error::adapter_silent));
     CHECK(on.now() >= 3703); // the leave had its three seconds
@@ -471,7 +473,7 @@ TEST_CASE("kept_adapter: the frames under way when an adapter is taken away are 
       }
       (void)co_await at.vm.loop().sleep_for(seconds(60));
     };
-    on.vm.run(send(on, back), on.card);
+    on.vm.run(send(on, back));
     CHECK_EQ(back, answers ? 20 : 0); // a silent host keeps them
     CHECK_EQ(on.card.frames_lost(), std::uint64_t{20});
   }
@@ -484,7 +486,7 @@ TEST_CASE("kept_adapter: after one that does not start the next is tried at once
   on.host.add(on.first.device);
   on.host.add(on.second.device);
   history seen;
-  on.vm.run(watch(on, seen, seconds(100)), on.card);
+  on.vm.run(watch(on, seen, seconds(100)));
   check(seen, {{0, "4"}});
 }
 
@@ -499,7 +501,7 @@ TEST_CASE("kept_adapter: a silent host stays the reason while its answer is owed
       why.emplace_back(on.card.why_gone());
       withheld = on.card.withheld_pages();
     });
-  on.vm.run(wait(on, seconds(41)), on.card);
+  on.vm.run(wait(on, seconds(41)));
   CHECK(why == std::vector<std::string>(3, said(hv::guest_error::adapter_silent)));
   CHECK_EQ(withheld, std::size_t{128}); // the rings, once
   CHECK(on.now() >= 42);                // and so the leave has a second
@@ -521,22 +523,144 @@ TEST_CASE("kept_adapter: a program that ends as its card is lost ends within a s
       out_ended = at.now();
     }
   };
-  on.vm.run(until_lost(on, ended), on.card);
+  on.vm.run(until_lost(on, ended));
   CHECK(ended > 1);
   CHECK(on.now() >= ended + 1);
   CHECK(on.now() < ended + 1.5);
 }
 
-TEST_CASE("kept_adapter: a card that run() was not given says so, and does not wait for ever") {
+TEST_CASE("kept_adapter: outside of run() a receive and a look at the cable say so") {
   CHECK(vtr::testing::panics([] {
     net on;
-    (void)on.vm.run(receive(on, 1));
+    std::array<std::byte, 64> room;
+    (void)on.card.receive(vtr::lease::borrow(room)).await_ready();
   }));
   CHECK(vtr::testing::panics([] {
     net on;
-    history seen;
-    on.vm.run(watch(on, seen, seconds(1)));
+    (void)on.card.link_changed();
   }));
+}
+
+TEST_CASE("kept_adapter: one that is made after run() has begun says so") {
+  const auto make = [](bare_net& at) -> vtr::task<void> {
+    const hv::kept_adapter late(at.vm);
+    co_return;
+  };
+  CHECK(vtr::testing::panics([&] {
+    bare_net on;
+    on.vm.run(make(on));
+  }));
+  bare_net on;
+  on.vm.run(wait(on, seconds(1)));
+  const hv::kept_adapter between(on.vm); // and between two runs it may be made
+}
+
+TEST_CASE("kept_adapter: one that is destroyed while run() keeps it says so") {
+  CHECK(vtr::testing::panics([] {
+    bare_net on;
+    std::optional<hv::kept_adapter> card(on.vm);
+    on.at(1, [&] { card.reset(); });
+    on.vm.run(wait(on, seconds(2)));
+  }));
+  bare_net on;
+  std::optional<hv::kept_adapter> card(on.vm);
+  on.vm.run(wait(on, seconds(2)));
+  card.reset();
+  on.vm.run(wait(on, seconds(2))); // the machine has forgotten it
+}
+
+namespace {
+struct frame_log {
+  std::vector<std::size_t> sizes;
+  std::vector<int> last; // each frame's last byte
+  bool ended = false;
+};
+// With the card's own page, until `count` frames came or `stop`.
+vtr::task<void> look(net& on, std::size_t count, vtr::io::cancel_token stop, frame_log& out) {
+  while (out.sizes.size() < count) {
+    const auto frame = co_await on.card.receive(stop);
+    if (!frame) {
+      out.ended = true;
+      co_return;
+    }
+    out.sizes.push_back(frame->size());
+    out.last.push_back(std::to_integer<int>(frame->back()));
+  }
+}
+vtr::task<void> look_for(net& on, vtr::time::duration span, frame_log& out) {
+  vtr::io::cancel_source stop;
+  const vtr::exec::executor::deadline end(on.vm.loop(), stop, on.vm.loop().now() + span);
+  co_await look(on, 100, stop.token(), out);
+}
+} // namespace
+
+TEST_CASE("kept_adapter: a program without buffers sees each frame in the card's one page") {
+  net on;
+  on.host.add(on.first.device);
+  auto one = sim::frame_bytes(60), two = sim::frame_bytes(1514), three = sim::frame_bytes(61);
+  one.back() = std::byte{1}, two.back() = std::byte{2}, three.back() = std::byte{3};
+  // Nobody asked the host for a frame that is longer than a page: it is dropped.
+  on.at(1, [&] { on.first.arrive({one, sim::frame_bytes(4097), two}); });
+  on.at(5, [&] { on.host.rescind(on.first.device); });
+  on.at(20, [&] { on.host.add(on.second.device); });
+  on.at(25, [&] { on.second.arrive(three); }); // it waits across the adapters
+  frame_log seen;
+  on.vm.run(look_for(on, seconds(30), seen));
+  CHECK(seen.sizes == std::vector<std::size_t>({60, 1514, 61}));
+  CHECK(seen.last == std::vector<int>({1, 2, 3}));
+  CHECK(seen.ended); // and it says when it was stopped
+  CHECK(on.now() >= 30);
+  CHECK(on.now() < 30.1);
+  CHECK_EQ(on.vm.pages_out(), 1); // which the card has until it ends
+}
+
+TEST_CASE("kept_adapter: without memory for its page a receive throws, and the next one tries "
+          "again") {
+  net on;
+  on.host.add(on.first.device);
+  on.at(4, [&] { on.first.arrive(sim::frame_bytes(60)); });
+  const auto both = [](net& at) -> vtr::task<int> {
+    int refused = 0;
+    (void)co_await at.vm.loop().sleep_for(seconds(2));
+    at.vm.no_memory = true;
+    frame_log seen;
+    try {
+      co_await look(at, 1, {}, seen);
+    } catch (const vtr::out_of_space& no) {
+      refused = no.is(hv::guest_error::no_memory);
+    }
+    at.vm.no_memory = false;
+    co_await look(at, 1, {}, seen);
+    CHECK_EQ(seen.sizes.size(), std::size_t{1});
+    co_return refused;
+  };
+  CHECK_EQ(on.vm.run(both(on)), 1);
+}
+
+TEST_CASE("kept_adapter: a page's receive throws when the network is lost, and works again in the "
+          "next run") {
+  net on;
+  on.host.add(on.first.device);
+  on.at(1, [&] {
+    on.first.rndis_status[8] = 0xc0000001; // a keepalive that is refused
+    on.host.mute = {channel_message_type::gpadl_teardown};
+  });
+  frame_log seen;
+  const auto until_lost = [](net& at, frame_log& out) -> vtr::task<bool> {
+    bool lost = false;
+    try {
+      co_await look(at, 1, {}, out);
+    } catch (const vtr::io_failure& why) {
+      lost = why.is(hv::guest_error::adapter_kept);
+    }
+    co_return lost;
+  };
+  CHECK(on.vm.run(until_lost(on, seen)));
+  on.host.mute.clear();
+  on.first.rndis_status[8] = 0;
+  on.at(1000, [&] { on.first.arrive(sim::frame_bytes(77)); });
+  on.vm.run(look(on, 1, {}, seen));
+  CHECK(seen.sizes == std::vector<std::size_t>{77});
 }
 
 TEST_CASE("kept_adapter: no memory is a reason, and is tried again") {
@@ -549,7 +673,7 @@ TEST_CASE("kept_adapter: no memory is a reason, and is tried again") {
     on.vm.no_memory = false;
   });
   history seen;
-  on.vm.run(watch(on, seen, seconds(20)), on.card);
+  on.vm.run(watch(on, seen, seconds(20)));
   CHECK_EQ(why, said(hv::guest_error::no_memory));
   REQUIRE(seen.size() == 1);
   CHECK_EQ(seen[0].what, std::string("3"));
@@ -563,7 +687,7 @@ TEST_CASE("kept_adapter: a program that ends while the host is silent ends withi
     on.host.mute = {channel_message_type::gpadl_teardown, channel_message_type::unload};
   });
   // The adapter has been given up for some seconds, and is being put back.
-  on.vm.run(wait(on, seconds(16)), on.card);
+  on.vm.run(wait(on, seconds(16)));
   REQUIRE(on.vm.trouble() != nullptr);
   CHECK_EQ(std::string(on.vm.trouble()), said(hv::guest_error::memory_kept));
   CHECK(on.now() >= 17);
@@ -575,7 +699,7 @@ TEST_CASE("kept_adapter: run after run") {
   on.host.add(on.first.device);
   for (int i = 0; i < 3; ++i) {
     history seen;
-    on.vm.run(watch(on, seen, seconds(2)), on.card);
+    on.vm.run(watch(on, seen, seconds(2)));
     CHECK(!seen.empty());
     CHECK_EQ(on.vm.pages_out(), 0);
   }

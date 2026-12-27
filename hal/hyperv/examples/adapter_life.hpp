@@ -3,8 +3,6 @@
 // hyperv_life.cpp.
 #pragma once
 
-#include <array>
-#include <cstddef>
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
@@ -19,13 +17,9 @@ using print_line = void (*)(const char* format, ...);
 // Tells of each frame until `stop`. The adapter may be taken away meanwhile, and another added.
 inline vtr::task<void> tell_frames(hv::kept_adapter& card, print_line print,
                                    vtr::io::cancel_token stop) {
-  static std::array<std::byte, 2048> buffer;
   try {
-    while (!stop.requested()) {
-      const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-      if (got.status) // or it was longer than the buffer, or we are to stop
-        print("a frame of %u bytes\n", static_cast<unsigned>(got.buffer.size()));
-    }
+    while (const auto frame = co_await card.receive(stop)) // valid until the next receive
+      print("a frame of %u bytes\n", static_cast<unsigned>(frame->size()));
   } catch (const vtr::io_failure& lost) {
     print("no network until the next start: %s\n", lost.what()); // the machine goes on without
   }

@@ -14,13 +14,13 @@ task<host_time> read_host_time(guest& vm) {
   std::optional<host_time>& told = vm.told_time();
   if (told)
     co_return *told;
-  const device_place place = vm.first(time_sync_class);
-  if (!place.offer)
+  const auto offer = vm.first(time_sync_class);
+  if (!offer)
     raise<io_failure>(guest_error::no_clock);
   lease rings = vm.pages(time_sync_ring_bytes / shared_page_bytes);
   try {
-    told = co_await read_host_time(vm.loop(), vm.bus(), vm.interrupts(), *place.offer,
-                                   std::move(rings), vm.vp(), vm.loop().now() + clock_patience);
+    told = co_await read_host_time(vm.loop(), vm.bus(), vm.interrupts(), *offer, std::move(rings),
+                                   vm.vp(), vm.loop().now() + clock_patience);
   } catch (const io_failure& why) {
     if (!why.is(error::host_timeout))
       throw;
