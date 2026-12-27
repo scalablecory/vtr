@@ -1991,8 +1991,13 @@ line), each part's absence still proven by a footprint gate.
           - A bar in OTHER keeps its own category's colour, and the zones' rows still
             name their category, so merging saves height without losing which operation
             a bar is. The theme keeps its eight colours, now used for the bars.
-          - The zones (Web, Network, Time) do not change; boot's steps still lead the Web
-            zone's first screen.
+          - The zones (Web, Network, Time) keep their categories and gain the freed height;
+            boot's steps still lead the Web zone's first screen. The space is checked: the
+            waterfall is four lanes tall on both panels.
+          - The QR code, which needs six lanes of height at the waterfall's right end, moves
+            to the Time zone's bottom-right corner at the same module size, and the Time
+            zone's text stops short of it. The alternative, a smaller code in the waterfall,
+            risked phones not scanning it.
           - The lane list changes in step: `colors.cpp`'s `lanes`, canvas's lane-to-category
             mapping (a lane of several categories), `waterfall.js`,
             `tools/test-runner/screen_text.py`, and the website's reader (`make_site.py`'s
