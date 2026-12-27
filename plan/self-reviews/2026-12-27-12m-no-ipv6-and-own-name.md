@@ -56,6 +56,13 @@
   arrive in the wrong state (a probe after the first answer, two programs whose probes
   never cross because the simulated cable delivers at once). The text of the case said
   "at once"; what ran was one after the other.
+- Two entries that I had committed as "not run" survived hours later. One was of the
+  urgent repair of the links' test, which had made its cases wait for a state: a quick
+  kernel has made the change before anybody looks, so nothing waited, and a program that
+  is never told of a carrier passed. The repair of a test needs its mutant before it is
+  called a repair. The other was `ask`'s: the case ended with an answer either way.
+- My report during the pause named mutation entries by the line numbers of the spec, not
+  by their index. `mutate.py --list` prints the index.
 - A case for "the name is looked at once" ran `run()` twice, and found an old fault: a
   second run within ten seconds had no name. No earlier case called `run()` twice in a
   row.
@@ -107,7 +114,10 @@
    too, before a wait is made longer.
 3. **Rule (`tests.md`):** a case that says "at the same moment" checks that the two
    events crossed (each side in the state that the title says), not only the end.
-4. **Agent (`vtr-worker.md`):** no unfinished item in the tree when an urgent commit may
+4. **Rule (`tests.md`):** a test that waits for a state also asks once that the change is
+   told, with the state already reached before it looks. Its mutant (never told) is run
+   with the repair, however urgent.
+5. **Agent (`vtr-worker.md`):** no unfinished item in the tree when an urgent commit may
    come: commit it with "not run", or keep its entries out of the spec.
-5. **Script:** the two under "Scripts and tools".
-6. **Code:** `wait_for_name` and `name()` return a copy (open in 12m).
+6. **Script:** the two under "Scripts and tools".
+7. **Code:** `wait_for_name` and `name()` return a copy (open in 12m).
