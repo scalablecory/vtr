@@ -229,18 +229,17 @@ std::uint16_t browse_table<Memory, Note>::write_known(dns::writer& w, std::size_
 }
 
 template <alloc::allocator Memory, class Note>
-template <class Ask>
-void browse_table<Memory, Note>::ask_about(service& s, Ask ask, bool missing,
+void browse_table<Memory, Note>::ask_about(service& s, detail::questions& out, bool missing,
                                            time::instant now) noexcept {
   const dns::name name = name_of(s);
   for (record_life* life : {&s.srv, &s.said})
     if (life->alive(now) && life->ask_at <= now &&
-        ask(name, life == &s.srv ? dns::type_srv : dns::type_txt))
+        out.ask(name, life == &s.srv ? dns::type_srv : dns::type_txt))
       plan(*life, now);
   if (!missing)
     return;
-  bool asked = !s.srv.alive(now) && ask(name, dns::type_srv);
-  if (lacks_text(s, now) && ask(name, dns::type_txt)) {
+  bool asked = !s.srv.alive(now) && out.ask(name, dns::type_srv);
+  if (lacks_text(s, now) && out.ask(name, dns::type_txt)) {
     asked = true;
     // Who does not answer the second question either has none (RFC 6763 6.1).
     if (s.text_by == time::instant::max() && ++s.text_asked == 2)
@@ -251,14 +250,13 @@ void browse_table<Memory, Note>::ask_about(service& s, Ask ask, bool missing,
 }
 
 template <alloc::allocator Memory, class Note>
-template <class Ask>
-void browse_table<Memory, Note>::ask_about(host& h, Ask ask, bool missing,
+void browse_table<Memory, Note>::ask_about(host& h, detail::questions& out, bool missing,
                                            time::instant now) noexcept {
   bool asked = false;
   for (const std::size_t kind : {0, 1}) {
     const bool soon = h.ask_at[kind] <= now;
     if ((!soon && !missing) || (kind == 1 && !ipv6_) ||
-        !ask(h.name, kind == 0 ? dns::type_a : dns::type_aaaa))
+        !out.ask(h.name, kind == 0 ? dns::type_a : dns::type_aaaa))
       continue;
     asked = true;
     if (soon) {
@@ -279,27 +277,19 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
   catch_up(now);
   dns::writer w(out);
   dns::header head;
-  w.write_header(head); // its room; the counts are known at the end
+  w.bytes(std::array<std::byte, 12>{}); // the room of the header, whose counts are known at the end
   if (known_next_ != nullptr)
     head.ancount = write_known(w, out.size(), now);
   if (head.ancount == 0) { // the known answers have gone, or ended meanwhile
-    bool full = false;
-    const auto ask = [&](const dns::name& name, std::uint16_t type) noexcept {
-      if (w.size() + name.size + 4 > out.size()) {
-        full = true;
-        return false; // it stays due, for the next message
-      }
-      w.write_question(name, type, dns::class_in);
-      ++head.qdcount;
-      return true;
-    };
+    detail::questions asked{.into = w, .room = out.size()};
     known_types_ = 0;
     for (std::size_t i = 0; i < types_.size(); ++i)
-      if (types_[i].size != 0 && types_[i].due() <= now && ask(name_of(types_[i]), dns::type_ptr)) {
+      if (types_[i].size != 0 && types_[i].due() <= now &&
+          asked.ask(name_of(types_[i]), dns::type_ptr)) {
         type_asked(i, now, now);
         known_types_ |= static_cast<std::uint8_t>(1u << i);
       }
-    while (!full && !asks_.empty()) {
+    while (!asked.full && !asks_.empty()) {
       time::timer_node* const first = asks_.first();
       subject& what = static_cast<subject&>(static_cast<detail::by_order&>(*first));
       host* const h = what.is_host ? static_cast<host*>(&what) : nullptr;
@@ -315,7 +305,7 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
         break;
       const std::size_t name =
           h != nullptr ? h->name.size : 1u + s->label[0] + types_[s->type].size;
-      if (head.qdcount != 0 && w.size() + 2 * (name + 4) > out.size())
+      if (asked.count != 0 && w.size() + 2 * (name + 4) > out.size())
         break; // both of its questions go together
       const bool missing = allowed && what.ask_missing <= now;
       if (missing) {
@@ -323,16 +313,17 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
         turn_ = std::max(turn_, what.turn);
       }
       if (h != nullptr)
-        ask_about(*h, ask, missing, now);
+        ask_about(*h, asked, missing, now);
       else
-        ask_about(*s, ask, missing, now);
+        ask_about(*s, asked, missing, now);
       if (h != nullptr)
         arrange(*h, now);
       else
         (void)arrange(*s, now);
     }
-    if (head.qdcount == 0)
+    if (asked.count == 0)
       return 0;
+    head.qdcount = asked.count;
     if (known_types_ != 0) {
       known_next_ = first_;
       head.ancount = write_known(w, out.size(), now);

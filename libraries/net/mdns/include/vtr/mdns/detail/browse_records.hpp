@@ -137,6 +137,25 @@ struct subject : hash_node, by_time, by_order {
   }
 };
 
+// The questions of a message that is being written.
+struct questions {
+  dns::writer& into;
+  std::size_t room; // of the whole message
+  std::uint16_t count = 0;
+  bool full = false; // one found no room: it stays due, for the next message
+
+  // False when there is no room.
+  [[gnu::cold]] bool ask(const dns::name& name, std::uint16_t type) noexcept {
+    if (into.size() + name.size + 4 > room) {
+      full = true;
+      return false;
+    }
+    into.write_question(name, type, dns::class_in);
+    ++count;
+    return true;
+  }
+};
+
 // An address of a host, an IPv4 one mapped.
 struct host_address : hash_node {
   host_address* next = nullptr;
