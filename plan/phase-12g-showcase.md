@@ -2656,8 +2656,18 @@ line), each part's absence still proven by a footprint gate.
           - [ ] netvsc's loop times its idle waits too, but no QEMU test runs it (QEMU offers
                 no network adapter on its VMBus): its mutation entry is an expected
                 survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
-        - [ ] `hello_web_hyperv_dns6_late_qemu` fails on main: "the responder was not told
-              of fd00:… within 5 s" (the (j8) worker, 2026-12-26).
+        - [x] `hello_web_hyperv_dns6_late_qemu`'s "the responder was not told of fd00:…
+              within 5 s" was the test's: in the failing run (the (j8) worker's log) the
+              routes were checked while the responder's claim of the lease's address was
+              still announcing, so its own announcement timer woke it at +9.367 s, it read
+              the SLAAC address before the host's IPv6 hook did (the hook's console line at
+              +9.496 s), and its "#3 cancelled" line fell between the address set and the
+              new claim, which `check_announced_late` does not allow. Not seen again in 10
+              runs on main before the change. `scenario_dns6_late` now starts RAs once every
+              claim on the console has ended (`wait_claims_ended`), the premise its check
+              states. After it, 5 of 5 each: `hello_web_hyperv_dns6_late_qemu` (18.0 to 23.8
+              s), `hello_web_hyperv_on_kvm_dns6_late_qemu` (18.3 to 19.5 s),
+              `hello_web_qemu_dns6_late` (18.0 to 20.1 s).
         - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
               start column is cut, so the first screen shows the newest steps without
               their times.

@@ -1683,12 +1683,38 @@ def scenario_dns6_only(run):
     return check_dns6_only(run.addr, run.lab.dnsmasq_log())
 
 
+CLAIM_START = re.compile(r'^\S+ [A-Z] mdns > #(\d+) claim ', re.MULTILINE)
+CLAIM_END = re.compile(r'^\S+ [A-Z] mdns < #(\d+) ', re.MULTILINE)
+# How long scenario_dns6_late waits for the responder's claims to end: a claim's probes and
+# announcements take about 3 s (RFC 6762 8.1, 8.3).
+CLAIMS_ENDED_S = 10
+
+
+def wait_claims_ended(out, wait_s):
+    """Waits up to WAIT_S for the console to show a claim of the responder and every claim it
+    began ended (served or cancelled), so that it has nothing due: whether it did."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        text = hello_lab.plain(out)
+        begun = set(CLAIM_START.findall(text))
+        if begun and begun <= set(CLAIM_END.findall(text)):
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
+
+
 def scenario_dns6_late(run):
     """--dns6-late: the lease is bound and the IPv4 hook has run when RAs and DHCPv6 start, so
-    only the IPv6 hook can tell the image that a DNS server has come."""
+    only the IPv6 hook can tell the image that a DNS server has come. They start once the
+    responder's claims have ended: one still announcing (the lease's address claimed after
+    vtr.local was served) wakes the responder by its own timer, which then reads the new
+    address itself before the hook can tell it."""
     run.check_routes()
     if re.search(r'DHCP(REPLY|ADVERTISE)|RTR-ADVERT', run.lab.dnsmasq_log()):
         return 'dnsmasq sent an RA or answered DHCPv6 before the routes'
+    if not wait_claims_ended(run.out, CLAIMS_ENDED_S):
+        return 'the responder\'s claims had not ended %.0f s after the routes' % CLAIMS_ENDED_S
     run.lab.start_dnsmasq(ipv6=True)
     # The image is judged from the first RA on: dnsmasq picks its moment.
     began = time.monotonic()
