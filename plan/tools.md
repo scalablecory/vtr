@@ -3094,7 +3094,7 @@ Done:
   to include, so a variant that splits one in two can be tried. (Tools batch 20,
   2026-12-27. First use: `tcp.hpp`, 1,091 lines, with its congestion control in a header
   of its own: no instruction and no frame changes.)
-- [ ] **N144.** What was not run is not told as run. (Self-review of the network program
+- [x] **N144.** What was not run is not told as run. (Self-review of the network program
   on Hyper-V, 2026-12-27.)
   - [x] `check.py gate` without `--only` fails, before its first step, while a mutation
     entry that the branch added has no verdict. It printed the list as a note: 41 entries
@@ -3102,8 +3102,9 @@ Done:
     whose oracle skipped when it was run on this machine stays a note.
   - [x] It marks a test that took over three quarters of its time limit: one took 58.5 s
     of 60 and passed, and failed the next gate after 11 minutes.
-  - [ ] `source_lint.py` asks for `panics_with` where a changed test says `panics(`, as a
-    ratchet: any panic passes the latter, and three of the batch's were the wrong one.
+  - [x] `source_lint.py` asks for `panics_with` where a test says `panics(`, as a ratchet
+    (`any-panic`; `tools/lint/backlog.py any-panic` counts what is left): any panic
+    passes the latter, and three of the batch's were the wrong one.
 - [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
   (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
   - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a
