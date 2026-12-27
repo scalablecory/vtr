@@ -51,7 +51,6 @@ foreach(x fetch upload)
     ASKS_NAMES OUTPUT examples/${x}.out DRIVER examples/${x}.py)
 endforeach()
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
-# GCC makes one for each read, so there the last digit depends on how the bytes arrive.
 set(web_cost_output "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING OR CMAKE_CXX_FLAGS)
   # no output to compare with

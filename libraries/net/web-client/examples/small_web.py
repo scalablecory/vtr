@@ -47,10 +47,11 @@ def _certificate(host):
              '-out', f'{host}.pem')
 
 
-def _context(host):
+def _context(host, tickets):
     """The server's side of TLS 1.3 for `host`."""
     _certificate(host)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.num_tickets = tickets
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.load_cert_chain(_where / f'{host}.pem', _where / f'{host}.key')
     return context
@@ -63,6 +64,7 @@ def _web_handler(pages):
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
         disable_nagle_algorithm = True
+        wbufsize = -1  # head and body go out in one write, so that they arrive in one read
 
         def do_GET(self):
             status, fields, body = pages.get(self.path, NO_PAGE)
@@ -131,12 +133,14 @@ def _write_for_windows(sites):
     (_where / 'small_web.txt').write_text('\n'.join(lines) + '\n')
 
 
-def enter(sites):
+def enter(sites, tickets=2):
     """Starts this script again in the network, and there a server for each of `sites`: an origin
     as 'https://name' with its pages, each a path with (status, fields, body), or as
     'imaps://name' with a function that talks to a client over two files. A name that begins with
     'false.' or 'our.' has a certificate of an authority that the system does not trust. The
-    examples find that authority as `ours.pem`."""
+    examples find that authority as `ours.pem`. An https server sends as many `tickets` as OpenSSL
+    does unless told, by themselves after the handshake: they may come with the answer or before
+    it, so a program that counts its reads wants none."""
     global _where
     if _for_windows():
         _where = pathlib.Path(run_dir.make('small_web'))
@@ -155,8 +159,8 @@ def enter(sites):
         handler = _line_handler(what) if scheme == 'imaps' else _web_handler(what)
         server = _Server((hosts[host], PORTS[scheme]), handler)
         if scheme != 'http':
-            server.socket = _context(host).wrap_socket(server.socket, server_side=True,
-                                                       do_handshake_on_connect=False)
+            server.socket = _context(host, tickets).wrap_socket(
+                server.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
