@@ -41,13 +41,13 @@ yesterday the steps were not there.
 **What I would do in another order:**
 
 - The rows of the size table first, then the choice of the steps. I began with
-  `names_exfat_volume()`, as the item said, and saw the large part an hour later than I
-  could have.
+  `names_exfat_volume()` and then built the one reader, as the item said, and took the
+  steps last. The reader's 2.6 KB might not have been built at all.
 - The 32-bit presets at the first build of a template, as my agent file says. I built them
   after the commit of 06:45, and two faults were there: an ambiguous `std::max`, and an
   internal error of GCC 13 on `co_await (this->*step)(...)`.
-- The fresh reader sooner. It worked for 21 minutes beside me, which was right, but only
-  after the documents were written.
+- The list of the old function's refusals before the first line of the new one (below,
+  "Rework"). The reader, who worked for 21 minutes beside me, had to find the lost one.
 
 ## Inefficiency
 
@@ -80,14 +80,15 @@ does not run clang-tidy, and I took its pass for one.
    `check.py warm partition,drive`. That was 21 idle minutes of the machine.
 3. After the mutations: `gate partition` whole, then
    `gate drive --only lint,tests,release`, then
-   `gate drive --only deps,standalone,consumer,sizes,probe`. Each fits in ten minutes on a
-   warm tree. The third took 11 min 33 s for both libraries, link probes included.
+   `gate drive --only deps,standalone,consumer,sizes,probe`. I expect ten
+   minutes or so for each on a warm tree (not run so); lint and the third together took 11
+   min 33 s for both libraries.
 4. `-k` only from the second gate on. In the first the cheap steps should stop the rest.
 
 Smaller things: `frames.py budget` adds `-async` to the key by itself. I gave
 `GNU-Debug-async` and got `GNU-Debug-async-async`, 270 lines that I had to take back. And
-the lead asked for my report while the five repeats still ran, since a loop of bare test
-programs shows no name of the worktree in the list of processes.
+the lead saw no process of mine and asked for the report while the five repeats still ran:
+they were a loop of bare test programs, which `check.py test` would have shown by name.
 
 ## Rework
 
