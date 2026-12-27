@@ -309,6 +309,11 @@ Claude's reading, the protocol both leads follow:
   `hal/windows/ioring`, `iphelper`, `log-windows` and `random-windows`, `hal/linux/log-linux`
   and `random-linux`, and `from(source)` in `libraries/core/random`. `libraries/core/log`,
   `iocp`, `uring` and `async-io` are called as they are.
+- **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
+  `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
+  `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new
+  tool that repeats a command, and where compile-only tests are registered. Not `tools/ci/`,
+  `tools/hooks/`, `tools/interop/` or `tools/screenshots/`, yours.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
