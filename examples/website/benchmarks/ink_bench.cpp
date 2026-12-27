@@ -1,9 +1,10 @@
 // What a step of a knob costs in the picture of Contour's page, as page/curve_ink.js makes it: the
-// fan of gray lines stays, the dashed line and the simple boost's are laid anew, and the area and
-// Contour's own line are drawn over all columns. And a step of the moving line, which changes a
-// quarter of them. At the picture's size on a screen of one pixel for each of the page's, and of
-// two. What each part costs is libraries/media/raster/benchmarks. The program and the module for a
-// browser are of this source.
+// fan of gray lines stays, and Contour's line, the simple boost's, the area between them and the
+// dashed line are all a little higher or lower than before. From the voices up the two lines are
+// one, as on the page. And a step of the moving line, which changes a quarter of the columns. At
+// the picture's size on a screen of one pixel for each of the page's, and of two. What each part
+// costs is libraries/media/raster/benchmarks. The program and the module for a browser are of this
+// source.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -18,7 +19,7 @@ namespace {
 namespace raster = vtr::raster;
 
 constexpr int most_wide = 2326, most_high = 864;
-constexpr std::size_t edges = 1 << 16, places = 81;
+constexpr std::size_t edges = 1 << 16, places = 361; // of page/contour_chart.js
 alignas(4) std::byte memory[ink::picture::bytes_for(most_wide, most_high, edges)];
 using curve = std::array<raster::place, places>;
 
@@ -36,9 +37,10 @@ curve hill(double height, int wide, int high) {
 template <int Scale>
 struct page {
   static constexpr int wide = most_wide / 2 * Scale, high = most_high / 2 * Scale;
-  // Contour's line at two settings, the simple boost's, and the deepest place's.
-  const std::array<curve, 2> own{hill(0.5, wide, high), hill(0.52, wide, high)};
-  const curve boost = hill(0.4, wide, high), deep = hill(0.3, wide, high);
+  using two = std::array<curve, 2>; // of one line, at two settings
+  const two own{hill(0.5, wide, high), hill(0.51, wide, high)};
+  const two boost{hill(0.4, wide, high), hill(0.408, wide, high)};
+  const two deep{hill(0.3, wide, high), hill(0.306, wide, high)};
   ink::picture picture;
 
   page() {
@@ -60,9 +62,9 @@ struct page {
     picture.over().stroke(through, width, raster::ends::flat, pattern);
     picture.lay(picture.over(), {color, 1});
   }
-  void draw(const curve& one, int begin, int end) {
+  void draw(const curve& one, const curve& other, int begin, int end) {
     picture.under().clear();
-    picture.under().between(one, boost);
+    picture.under().between(one, other);
     picture.over().clear();
     picture.over().stroke(one, 3 * Scale, raster::ends::round);
     picture.draw({0xc63b00, 1}, begin, end);
@@ -75,16 +77,16 @@ struct page {
     n = vtr::bench::size(std::min<std::uint64_t>(n, 5), n);
     for (std::uint64_t i = 0; i < n; ++i) {
       picture.clear_middle();
-      lay(deep, 2 * Scale, 0xa03000, {7 * Scale, 5 * Scale});
-      lay(boost, 2 * Scale, 0x221410, {});
-      draw(own[i % 2], 0, wide);
+      lay(boost[i % 2], 2 * Scale, 0x221410, {});
+      lay(deep[i % 2], 2 * Scale, 0xa03000, {7 * Scale, 5 * Scale});
+      draw(own[i % 2], boost[i % 2], 0, wide);
     }
   }
   void moving(std::uint64_t n) {
     n = vtr::bench::size(std::min<std::uint64_t>(n, 5), n);
-    draw(own[1], 0, wide);
+    draw(own[1], boost[0], 0, wide);
     for (std::uint64_t i = 0; i < n; ++i)
-      draw(own[i % 2], wide / 4, wide / 2);
+      draw(own[i % 2], boost[0], wide / 4, wide / 2);
   }
 };
 } // namespace
