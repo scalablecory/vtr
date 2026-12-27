@@ -1,4 +1,6 @@
 [
+ {"file": "tools/netns/cable_trial.py", "why": "a line that came before the cable did is not told", "from": "before[-1] if before else", "to": "before[-1] if False else", "cmd": "python3 -m unittest -q -f tools/tests/test_cable_trial.py"},
+ {"file": "tools/netns/cable_trial.py", "why": "a line that the program never said is taken for one that came before", "from": "    before = [at for at, who, line in said if who == 'program' and args.good and\n              args.good.search(line)]", "to": "    before = [at for at, who, line in said]", "cmd": "python3 -m unittest -q -f tools/tests/test_cable_trial.py"},
  {"file": "tools/netns/cable_trial.py", "why": "what the program said before the cable came back counts", "from": "at >= changed[-1] and args", "to": "args", "cmd": "python3 -m unittest -q -f tools/tests/test_cable_trial.py"},
  {"file": "tools/netns/cable_trial.py", "why": "a length after which the program says nothing passes", "from": "1 if failed else 0", "to": "0", "cmd": "python3 -m unittest -q -f tools/tests/test_cable_trial.py"},
  {"file": "tools/netns/cable_trial.py", "why": "a program that failed passes for one that says nothing", "from": "return 2 if broken else", "to": "return", "cmd": "python3 -m unittest -q -f tools/tests/test_cable_trial.py"},

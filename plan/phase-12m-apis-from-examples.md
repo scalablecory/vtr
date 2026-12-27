@@ -1944,6 +1944,12 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `start("the server has lost its records:");` breaks 3: wanted
         `config::reboot_attempts`, apart from `request_attempts`.
       - "Only the first name server of a lease" breaks 4: wanted `lease.dns_servers()`.
+      - [ ] `dhcp_watch` tells its address while the cable is out: the server had answered,
+        the cable went at 3 s, and the address came at 5.9 s (`tools/netns/cable_trial.py`,
+        2026-12-27, one run). Not looked into. A guess: the probes for another user of the
+        address (RFC 2131, 4.4.1) go out unheard and count as "nobody has it". To settle:
+        should a client wait for its link before it calls an address its own, and does
+        `net::leased_address` do the same?
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its

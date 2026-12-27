@@ -80,9 +80,16 @@ class Trials(unittest.TestCase):
             self.assertIn(' network  the cable is in\n', Path(d, '1.1.log').read_text())
         self.assertEqual(status, 1, out)
         self.assertRegex(out, r'^out for 0\.3 s: 0\.\d\d s after the cable changed\n'
-                              r'out for 1\.1 s: no such line in 1 s\n'
+                              r'out for 1\.1 s: no such line in 1 s: the last came at -?0\.\d\d s, '
+                              r'before that change, .*\n'
                               r'out for 1\.9 s: 0\.\d\d s after the cable changed\n'
                               r'cable_trial: 1 of 3 lengths without that line; each list is in ')
+
+    def test_a_line_that_never_came_may_need_more_time(self):
+        status, out = self.run_it(opened('echo begun; sleep 30'), '--cable', '0.2:off', '--after',
+                                  '0.2', '--good', 'back')
+        self.assertEqual((status, out.splitlines()[-1]), (
+            1, 'no such line in 0.2 s: a longer --after may show it'), out)
 
     def test_a_program_that_fails_is_no_answer(self):
         status, out = self.run_it('echo oh; exit 3', '--cable', '0.2:off', '--good', 'oh')

@@ -14,7 +14,12 @@ namespaces of its own (sweep.py), and needs no rights.
 
 --outage FROM TO STEP makes a trial of each length, in seconds, in which the cable comes back
 after the last `off`: some faults show in a few lengths alone. It says for each how long after
-the cable was back the first line of the program that REGEX finds came, or that none did.
+the cable was back the first line of the program that REGEX finds came, or that none did. A program
+that prints a line only when something changed prints none when it has all as before: pull the
+cable before its first such line, or read in the list what the network's server was asked.
+
+--after must be longer than the longest pause of the program. A DHCP client that is not told of the
+cable asks again after 4, 8, 16, 32 and then each 64 s, a second more or less (RFC 2131, 4.1): 70.
 
 --logs keeps each list, as 11.log for an outage of 11 s and cable.log without --outage.
 
@@ -89,6 +94,16 @@ def trial(program, changes, args, log):
     return None if why == 'passed' else why, said, good
 
 
+def nothing(said, args):
+    """What is said of a trial in which --good found no line after the cable's last change."""
+    before = [at for at, who, line in said if who == 'program' and args.good and
+              args.good.search(line)]
+    return 'no such line in %g s: %s' % (
+        args.after, 'the last came at %.2f s, before that change, and a program that tells only '
+        'what is new has nothing to say; see what the network says' % before[-1] if before else
+        'a longer --after may show it')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -123,7 +138,7 @@ def main(argv=None):
         for length, (why, said, good) in zip(lengths, pool.map(run, lengths)):
             if length is None:
                 print('\n'.join('%8.2f %s  %s' % line for line in said))
-            came = why or ('no such line in %g s' % args.after if good is None else
+            came = why or (nothing(said, args) if good is None else
                            '%.2f s after the cable changed' % good)
             broken += bool(why)
             failed += bool(args.good and not why and good is None)
