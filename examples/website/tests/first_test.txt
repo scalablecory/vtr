@@ -28,6 +28,7 @@ a slider that grows: 1280 wide, it
 the ways on: See what each line of code does -> hello-web.html, Open the theme studio -> theme-studio/, Hear it on a song -> contour.html
 the studio has the page's color: true
 a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&third=found&made=e74679be
+both themes over the studio's field, on a telephone: 390x844: true, 360x640: true
 the way on /vtr/: says that it is here: , too many lines: none, too faint: 0
 the way on /vtr/hello-web.html: says that it is here: hello-web, too many lines: none, too faint: 0
 the way on /vtr/theme-studio/: says that it is here: Theme studio, too many lines: none, too faint: 0

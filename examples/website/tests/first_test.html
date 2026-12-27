@@ -173,6 +173,20 @@ there("#pasted").dispatchEvent(new studio.InputEvent("input", { bubbles: true, i
 await drawnIn(studio);
 say("a snippet pasted there", `${(await snippet()).includes("theme::from(0x6d28d9)")}, its address: ${studio.location.pathname}${studio.location.hash}`);
 const asked = [page, studio].flatMap(names);
+// On a telephone, below the way between the pages too, a drag in the field is seen at once on both
+// themes: the glance at them and most of the field are in the first window.
+const shownAt = [];
+for (const [wide, high] of [[390, 844], [360, 640]]) {
+  other.style.width = `${wide}px`;
+  other.style.height = `${high}px`;
+  await drawnIn(studio);
+  studio.scrollTo(0, 0);
+  const [glance, field] = ["#glance", "#field"].map((what) => box(there(what)));
+  shownAt.push(`${wide}x${high}: ${glance.height > 0 && glance.bottom <= field.top && field.top + 0.75 * field.height <= high}`);
+}
+other.removeAttribute("style");
+await drawnIn(studio);
+say("both themes over the studio's field, on a telephone", shownAt.join(", "));
 
 // ---- the way between the pages, the same on each
 const arrive = async (address) => {

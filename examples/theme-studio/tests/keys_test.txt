@@ -12,7 +12,7 @@ at first: every control is there: true, without a name or a state: 0
   slider "Lightness" = 49 percent
   slider "Strength" = 79 percent
   radio "Neighbor"
-  radio "Triad" (checked)
+  radio "Evenly apart" (checked)
   radio "Near opposite"
   radio "Opposite"
   radio "My own"
@@ -100,7 +100,7 @@ a part is chosen: every control is there: true, without a name or a state: 0
   button "Third color found for you"
   button "Remove: Third color found for you"
   button "Main button light, follows" (pressed)
-  radio "Triad"
+  radio "Evenly apart"
   radio "Near opposite" (checked)
   button "Main button" (pressed)
   button "Its text"
@@ -125,7 +125,7 @@ a note is open: every control is there: true, without a name or a state: 0
   textbox "Color" = #6d28d9
   slider "Hue" = 293 degrees
   slider "Lightness" = 49 percent
-  radio "Triad" (checked)
+  radio "Evenly apart" (checked)
   radio "Near opposite"
   button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
   button "The main button is hard to see on a field or menu." (hasPopup dialog)
@@ -137,7 +137,7 @@ Escape: open: false, at the mark: true
 mended: Done: Make the main button lighter. Everything here can be read and told apart. At: notes-title
 to paste: every control is there: true, without a name or a state: 0
   button "Main button dark"
-  button "Remove: Main button dark"
+  button "Reset color: Main button dark"
   button "Remove: .partner(theme::harmony::triad)"
   button "Remove: .with(theme::dark, accent, 0x8044f2);"
   textbox "The snippet"
