@@ -272,12 +272,13 @@ class Artifacts(Campaign):
     def test_too_few_inputs_are_not_clean_and_nothing_is_merged(self):
         # (inputs run, two of them seeds; seconds; what the note asks for, None for clean)
         for n, (ran, seconds, asks) in enumerate((
-                (112, 60, 'tried 110 inputs in 60 s beside its seeds, under 10 a second: an input '
-                          'waits for something'),
-                (1001, 60, 'tried 999 inputs in 60 s beside its seeds, under 1,000: run it for '
-                           'longer, 61 s at this speed'),
-                (1002, 60, None), (2001, 200, 'under 10 a second'), (2002, 200, None),
-                (2, 60, 'tried 0 inputs'))):
+                (112, 60, 'ran 112 inputs in 60 s, 110 of them beside its seeds: under 10 a '
+                          'second. An input waits for something'),
+                (1001, 60, 'ran 1,001 inputs in 60 s, 999 of them beside its seeds: under 1,000. '
+                           'Run it for longer, 61 s at this speed'),
+                (502, 50, 'Run it for longer, 100 s at this speed'), (1002, 60, None),
+                (1999, 200, 'under 10 a second'), (2000, 200, None),
+                (2, 60, '0 of them beside its seeds'), (0, 60, 'ran 0 inputs'))):
             name = 'a%d_fuzz' % n
             seeds = self.target(name, {'hand': '~%d' % ran, generated('a'): 'a'})
             status, lines = self.main('--merge', '--smoke', '--seconds', str(seconds), name)
@@ -299,7 +300,8 @@ class Artifacts(Campaign):
         fuzzer = self.build / 'vtr/a_fuzz/a_fuzz'
         fuzzer.write_text(FUZZER.replace('#2 INITED', '#2 pulse '))
         self.assertEqual(self.main('--seconds', '60', 'a_fuzz')[0], 1)
-        self.assertIn('[TOO FEW] a_fuzz tried 0 inputs', '\n'.join(self.notes))
+        self.assertIn('[TOO FEW] a_fuzz ran 123,400 inputs in 60 s, 0 of them',
+                      '\n'.join(self.notes))
 
     def test_a_crash_fails_the_run_and_nothing_is_merged(self):
         seeds = self.target('a_fuzz', {'hand': '!', generated('a'): 'a'})

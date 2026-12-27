@@ -28,10 +28,10 @@ go to stderr: a target that ran under FEW inputs a second, whose clean result me
 an earlier reproducer, what was not merged, and how many files a merge added and deleted: 30 s of
 a target with 158 seeds added 477 and deleted 36, so look at `git status` before the commit.
 
-A run is "clean" only when it tried enough inputs beside the seeds that it loaded: LEAST in all,
-and LEAST_A_SECOND. Else its result is "too few inputs": the exit status is 1, nothing is merged
-(with a broken fixture the merge would delete the seeds that no longer cover anything), and a
-line on stderr says what to do.
+A run is "clean" only when it tried LEAST inputs beside the seeds that it loaded, and ran, seeds
+included as loading them takes time too, LEAST_A_SECOND. Else its result is "too few inputs": the
+exit status is 1, nothing is merged (with a broken fixture the merge would delete the seeds that no
+longer cover anything), and a line on stderr says what to do.
 """
 import argparse
 import concurrent.futures
@@ -142,21 +142,20 @@ def fuzz(binary, seconds, log, corpora_read, work):
 
 def too_few(r):
     """Whether the run `r` tried so few inputs that finding nothing says nothing."""
-    return r["tried"] < max(LEAST, LEAST_A_SECOND * r["seconds"])
+    return r["tried"] < LEAST or r["runs"] < LEAST_A_SECOND * r["seconds"]
 
 
 def what_to_do(r, binary):
     """The line for a run with too few inputs."""
-    slow = r["tried"] < LEAST_A_SECOND * r["seconds"]
-    line = "[TOO FEW] %s tried %s inputs in %d s beside its seeds, under %s: " % (
-        r["name"], format(r["tried"], ","), r["seconds"],
-        "%d a second" % LEAST_A_SECOND if slow else format(LEAST, ","))
-    if not slow:
-        return line + "run it for longer, %d s at this speed" % (
-            -(-LEAST * r["seconds"] // r["tried"]))
-    return line + ("an input waits for something, or does far too much. Look where the time goes, "
-                   "`%s -runs=1 ONE_SEED` in a debugger, and repair the target; then run this "
-                   "again" % binary)
+    line = "[TOO FEW] %s ran %s inputs in %d s, %s of them beside its seeds: under %%s" % (
+        r["name"], format(r["runs"], ","), r["seconds"], format(r["tried"], ","))
+    if r["runs"] >= LEAST_A_SECOND * r["seconds"]:
+        more = -(-(LEAST - r["tried"]) * r["seconds"] // r["runs"])
+        return line % format(LEAST, ",") + ". Run it for longer, %d s at this speed" % (
+            r["seconds"] + more)
+    return line % f"{LEAST_A_SECOND} a second" + (
+        ". An input waits for something, or does far too much: see where the time goes, `%s "
+        "ONE_SEED` in a debugger, and repair the target; then run this again" % binary)
 
 
 def merge_corpus(binary, seeds, extra, shared, work):

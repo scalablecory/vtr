@@ -85,6 +85,6 @@
  {"file": "tools/fuzz/campaign.py", "why": "a broken fixture's run is merged, which deletes seeds", "from": " and not too_few(r):", "to": ":", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
  {"file": "tools/fuzz/campaign.py", "why": "the seeds that a run loads count as tried", "from": "ran - int(seeds.group(1))", "to": "ran - 0 * int(seeds.group(1))", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
  {"file": "tools/fuzz/campaign.py", "why": "a run that never got past its seeds counts them", "from": " if seeds else 0,", "to": " if seeds else ran,", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
- {"file": "tools/fuzz/campaign.py", "why": "a short run of a few hundred inputs is clean", "from": "max(LEAST, LEAST_A_SECOND * r[\"seconds\"])", "to": "max(0, LEAST_A_SECOND * r[\"seconds\"])", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
- {"file": "tools/fuzz/campaign.py", "why": "a long run whose inputs each wait is clean", "from": "max(LEAST, LEAST_A_SECOND * r[\"seconds\"])", "to": "max(LEAST, 0 * r[\"seconds\"])", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"}
+ {"file": "tools/fuzz/campaign.py", "why": "a short run of a few hundred inputs is clean", "from": "r[\"tried\"] < LEAST or", "to": "r[\"tried\"] < 0 or", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"},
+ {"file": "tools/fuzz/campaign.py", "why": "a long run whose inputs each wait is clean", "from": "or r[\"runs\"] < LEAST_A_SECOND * r[\"seconds\"]", "to": "or r[\"runs\"] < 0", "cmd": "python3 -m unittest -q -f tools/tests/test_campaign.py"}
 ]
