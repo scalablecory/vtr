@@ -2843,6 +2843,17 @@ Done:
     ("linux-asan was configured since it passed at 13:05"; `gate_record.deps_again`).
   - [x] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
     part.
+  - [x] `merge.py tests` and the gate (step `sizes`, `tools/size_tests.py`) also run the tests
+    of other components that compare a size or a count of a program with the change in it
+    (`*_cost_runs`, `*_frames`, `*_bench_counts`): `dns-windows`' resolver grew by 152 bytes,
+    its gate and the check round passed, and `net_windows_guide_cost_runs` failed on main
+    for hours. With the resolver grown again the gate's step fails in 46 s.
+  - [x] Its cost for a change to `core` or `coro`: these reach all 36 of linux-clang's, 3 min
+    3 s when compiled anew (3 jobs, load 8 to 16). So 12 run on each preset, first those of
+    the components that name the changed one, and a line names the rest with their command.
+  - [x] `merge.py tests -p PRESET --run` of a preset that has no test of what changed says
+    "NOTHING RAN" and passes; a name that is no preset is refused, and a default run of
+    nothing is still a failure.
   - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
   (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first: it failed the

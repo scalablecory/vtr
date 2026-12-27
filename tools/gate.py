@@ -37,8 +37,8 @@ from mutate import unproven  # noqa: E402  the branch's mutation entries that ne
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'consumer', 'models', 'careless',
-              'probe')
+GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'consumer', 'models', 'sizes',
+              'careless', 'probe')
 # The presets that the two freestanding probes (gate_checks.PROBES) are built on.
 PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
                  'qemu-riscv32')
@@ -375,6 +375,10 @@ def cmd_gate(args):
     models = gate_checks.model_tests(names, dirs, changed_since_main(ROOT), {
         p for mine in own.values() for kind, p in mine if kind == 'tests'}) \
         if 'models' in steps else []
+    sizes = gate_checks.size_steps(names, dirs, changed_since_main(ROOT), {
+        p for n in names for kind, p in component_steps(
+            n, dirs[n], given.get(n) or args.presets, {'tests'}) if kind == 'tests'}) \
+        if 'sizes' in steps else {}
     # What the checks of precheck do for all components needs no step of its own.
     done = gate_checks.PROBE_32_BIT if early else ()
 
@@ -384,7 +388,8 @@ def cmd_gate(args):
     progress = gate_progress.Progress(
         ['precheck'] * early + [s for s in ('lint', 'deps') if s in steps] +
         [s for n in names if n not in same for s in plan(n)] +
-        ['consumer'] * bool(headers) + ['models'] * bool(models) + ['careless'] * bool(careless) +
+        ['consumer'] * bool(headers) + ['models'] * bool(models) + ['sizes'] * bool(sizes) +
+        ['careless'] * bool(careless) +
         ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None and p not in done],
         getattr(args, 'keep_going', False))
     for n in names:
@@ -404,6 +409,9 @@ def cmd_gate(args):
     if 'models' in steps and not models:
         print('[skip] models: no testing/ header here changed that reaches a test of another '
               'preset alone')
+    if 'sizes' in steps and not sizes:
+        print('[skip] sizes: no test of another component compares a size of a program with a '
+              'change here in it')
     if 'careless' in steps and not careless:
         print('[skip] careless: no example of a library or driver here changed since main')
     if too_long(args, progress.left, own, force_standalone, dirs, {
@@ -480,13 +488,16 @@ def cmd_gate(args):
             getattr(args, 'slowest', 0) or 0, progress=progress)))
         if memory:
             memory.keep(n, progress.built)
-    consumer_ok = models_ok = careless_ok = probe_ok = True
+    consumer_ok = models_ok = sizes_ok = careless_ok = probe_ok = True
     if headers and not progress.stopped:
         progress.start('consumer')
         consumer_ok = gate_checks.consumer()
     if models and not progress.stopped:
         progress.start('models')
         models_ok = gate_checks.models(models)
+    if sizes and not progress.stopped:
+        progress.start('sizes')
+        sizes_ok = gate_checks.sizes(sizes)
     if careless and not progress.stopped:
         progress.start('careless')
         careless_ok = gate_checks.careless(careless)
@@ -504,7 +515,7 @@ def cmd_gate(args):
             probe_ok = False
             progress.stop('its first failed build (the link probe on %s)' % preset)
     shared_ok = pre_ok and lint_ok and deps_ok and consumer_ok and models_ok and \
-        careless_ok and probe_ok
+        sizes_ok and careless_ok and probe_ok
     ok = shared_ok and all(v for _, v in verdicts)
     # Tests that skipped, and nothing else: the gate has failed all the same.
     verdict = progress.only_skips() if progress.skips and shared_ok and \
@@ -513,7 +524,7 @@ def cmd_gate(args):
         print(line)
     # A failed step may have ended early, so its time says nothing.
     good = {'precheck': pre_ok, 'lint': lint_ok, 'deps': deps_ok, 'careless': careless_ok,
-            'consumer': consumer_ok, 'models': models_ok,
+            'consumer': consumer_ok, 'models': models_ok, 'sizes': sizes_ok,
             **{'%s %s' % (step, n): False for n in names for step in failed[n]}}
     gate_record.took(ROOT, [(s, t) for s, t in progress.took if good.get(s, True)
                             and (probe_ok or not s.startswith('link probe '))], progress.loads)
@@ -538,7 +549,7 @@ def cmd_gate(args):
             print('gate %s: NOT RUN' % n)
     shared = [w for w, good in (('precheck', pre_ok), ('lint', lint_ok), ('deps', deps_ok),
                                 ('consumer', consumer_ok), ('models', models_ok),
-                                ('careless', careless_ok),
+                                ('sizes', sizes_ok), ('careless', careless_ok),
                                 ('the link probe', probe_ok))
               if not good]
     if shared:
