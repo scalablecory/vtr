@@ -67,7 +67,7 @@ along the curve; `bytes_for` is for a program that sets a limit of its own.
   one more for each end of a dash that is not far beyond the window. The number of edges
   in a column has no limit.
 - A pattern of dashes shorter than a pixel is drawn one pixel long, with the same share.
-- No coroutine frames. About 0.5 KB of stack for the edges of a slice.
+- No coroutine frames. About 1.5 KB of stack for the edges of a column.
 
 ### How exact a share is
 
@@ -84,15 +84,18 @@ places. A share is off by, of 1:
 The last are curves that turn back within a pixel or two, where the steps along the curve
 are what is off. Upright sides lie where they are told, to 0.001.
 
-Where over 31 edges begin or end in one column, it is not worked out exactly but looked at
-in 32 places from left to right, or in 16 when it has over 64 edges. **No bound is
-promised then.** Seen were, against the area within the shape's edges:
+A column of up to 64 edges is taken apart where nothing lies between what is above and
+what is below, as between the lines of a chart, and each part is worked out by itself. A
+part in which over 31 edges begin or end is not worked out exactly but looked at in 32
+places from left to right, and a column with over 64 edges in 16, or more where edges
+cross. **No bound is promised then.** Seen were, against the area within the shape's
+edges:
 
 | Shape | at most |
 |---|---|
 | the wave of a sound, 2 wide, a place at another height every 4 pixels | 0.060 |
 | the same 1 wide, with 4 to 300 places for each pixel | 0.058 |
-| 32 to 1025 areas below each other that begin and end in the same column | 0.062 |
+| 33 to 1025 areas below each other that begin and end in the same column; 32 are off by 0.001 | 0.062 |
 | shapes of random lines with hundreds of edges in a column | 0.1 |
 | 32 upright bars in one column, each 0.9 of the pitch wide | 0.1: 1 and not 0.90 |
 
@@ -139,8 +142,9 @@ rule, and mixing colors.
 
 ## Verification
 
-- `raster_test` (15 cases): every share of a chart's shapes, of random ones, of steep
-  lines that cross and of dense waves, against the area within the edges by a slow count;
+- `raster_test` (16 cases): every share of a chart's shapes, of random ones, of steep
+  lines that cross, of dense waves, and of lines and areas below and beside each other,
+  against the area within the edges by a slow count;
   what a stroke covers against 40 x 40 places in a pixel that are nearer to the curve than
   half the width; dashes, crossings, areas, the window, and a sweep from a later column.
 - `raster_input_test` (24 cases): the memory asked for, to the byte and with an edge less;

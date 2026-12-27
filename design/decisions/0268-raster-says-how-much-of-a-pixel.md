@@ -53,12 +53,13 @@ program that writes a picture. All choices below are Claude's.
   (`vtr_browser_benchmark`), and one command prints both, since what is fast in one need
   not be in the other.
 - **7. Exact where it can be, bounded where it cannot**: a column between two sides that
-  do not cross is worked out from its edges at once; another is cut where edges end or
-  cross. With more than 31 such places it is looked at in 32 places, or 16 with more than
-  64 edges. So a picture's usual columns cost least and are exact, at the price that a
-  column with dozens of lines has no bound for its error. Fewer places for thousands of
-  edges were tried: up to 3 times as fast, and the dense wave of a sound was off by up to
-  0.24 of a pixel, where it is off by 0.06.
+  do not cross is worked out from its edges at once; one of up to 64 edges is taken apart
+  where nothing lies between them, and each part worked out so; what is left is cut where
+  edges end or cross. With more than 31 such places it is looked at in 32 places, or 16 in
+  a column with more than 64 edges. So a picture's usual columns cost least and are exact,
+  at the price that a column with dozens of lines has no bound for its error. Fewer places
+  for thousands of edges were tried: up to 3 times as fast, and the dense wave of a sound
+  was off by up to 0.24 of a pixel, where it is off by 0.06.
 
 ## Consequences
 

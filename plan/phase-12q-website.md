@@ -508,12 +508,12 @@ Claude's reading:
       `website_ink_bench` measure it; no number is from a quiet machine yet.
     - [x] An exactly upright side, of a line, a flat end or an area, lies where it is
       told, to 0.001 of a pixel (`raster_input_test`).
-    - [ ] A column in which over 31 edges begin or end is looked at in 16 or 32 places, so
-      the dense wave of a sound is off by up to 0.06 of a pixel, and with 20 places for
-      each pixel it takes 16 s at 1920 x 1080. A way that could be exact and faster: add
-      the part that each edge has in the column with its own ends, as the closed form for
-      two sides does, for parts that do not lie over each other; where they do, the turns
-      between them still need an order. An agent's idea, not tried.
+    - [ ] A column with over 64 edges is looked at in 16 places, so the dense wave of a
+      sound is off by up to 0.06 of a pixel, and with 20 places for each pixel it takes 16
+      s at 1920 x 1080. A way that could be exact and faster: take it apart where nothing
+      lies between its edges, as a column of up to 64 is, which needs an order that takes
+      no room on the stack; and where they lie over each other, add the part that each
+      edge has with its own ends. An agent's idea, not tried.
     - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
     - [ ] It has not run on a real display.
   - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real

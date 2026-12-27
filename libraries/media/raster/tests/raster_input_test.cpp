@@ -387,11 +387,20 @@ TEST_CASE("raster: dashes far beyond the window are not drawn one by one, and th
   const auto out = stroked(level, 2, raster::ends::flat, {5, 3});
   check_near(sum(out), 60 * 2 * 5 / 8.0, 4);
   check_near(sum(stroked(near, 2, raster::ends::flat, {5, 3})), 60 * 2 * 5 / 8.0, 4);
-  // It begins 3000 patterns before the picture, so there is a dash from 0 to 5, a gap to 8, ...
-  const auto same = stroked({{-24000, 10}, {120, 10}}, 2, raster::ends::flat, {5, 3});
-  for (std::size_t x = 0; x < wide; ++x)
-    if (x % 8 == 2 || x % 8 == 6)
-      check_near(double{same[10 * wide + x]}, x % 8 == 2 ? 1 : 0, 0.01);
+  // One that begins 3000 patterns before the picture has a dash from 0 to 5, a gap to 8, ...; and
+  // those that begin some pixels sooner.
+  for (std::size_t sooner = 0; sooner < 8; ++sooner) {
+    const auto same = stroked({{-24000 - static_cast<float>(sooner), 10}, {120, 10}}, 2,
+                              raster::ends::flat, {5, 3});
+    for (std::size_t x = 0; x < wide; ++x)
+      if (const std::size_t at = (x + sooner) % 8; at == 2 || at == 6)
+        check_near(double{same[10 * wide + x]}, at == 2 ? 1 : 0, 0.01);
+  }
+  // Forty times one that is straight, of whose 120,000 dashes 30 are in the picture.
+  const auto start = std::clock();
+  for (int i = 0; i < 40; ++i)
+    CHECK(edges_of({{-120000, 10}, {120000, 10}}, 1, round_ends, {1, 1}) > 0);
+  CHECK(std::clock() - start < CLOCKS_PER_SEC); // of the processor's time
   // Two hundred ways of a quarter of a million dashes each.
   places ways;
   for (int i = 0; i < 200; ++i)

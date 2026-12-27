@@ -160,6 +160,49 @@ TEST_CASE("raster: a column with any number of edges that end in it is off by le
     }
 }
 
+TEST_CASE("raster: what lies below and beside each other in a column is the area, to 1/200") {
+  const auto off = [](auto draw) {
+    drawn it(wide, high, draw);
+    return farthest(shares::of(it.of), raster::sweep_parts::plain(it.of, 1024));
+  };
+  const auto area = [](raster::shape& of, float from, float to, float top, float bottom) {
+    of.between(places{{from, top}, {to, top}}, places{{from, bottom}, {to, bottom}});
+  };
+  // Lines one below the other, near enough that two share a pixel.
+  CHECK(off([](raster::shape& of) {
+          for (int i = 0; i < 10; ++i)
+            of.stroke(places{{0, 2 + 2.6f * static_cast<float>(i)},
+                             {30, 4 + 3.1f * static_cast<float>(i)},
+                             {60, 1 + 2.7f * static_cast<float>(i)}},
+                      1);
+        }) < 1 / 200.0);
+  // As many edges in one column as are taken apart, each area with other ends.
+  CHECK(off([&](raster::shape& of) {
+          for (int i = 0; i < 32; ++i) {
+            const auto down = 1.1f * static_cast<float>(i), aside = static_cast<float>(i) / 80;
+            area(of, 20.05f + aside, 20.95f - aside / 2, down + 1, down + 1.7f);
+          }
+        }) < 1 / 200.0);
+  // Beside each other in a column, both ways around; the second turns the other way.
+  for (const auto& [top, bottom] : {std::pair{5.5f, 30.3f}, {30.3f, 5.5f}})
+    CHECK(off([&, down = top, up = bottom](raster::shape& of) {
+            area(of, 20.1f, 20.4f, down, up);
+            area(of, 20.6f, 20.9f, up, down);
+          }) < 1 / 200.0);
+  // Four that turn both ways, of which the last edges are a fiftieth of a pixel wide.
+  CHECK(off([&](raster::shape& of) {
+          area(of, 21.86f, 21.15f, 1.375f, 2.25f);
+          area(of, 21.13f, 20.98f, 3.125f, 8.75f);
+          area(of, 21.93f, 21.16f, 0.125f, 4.375f);
+          area(of, 20.96f, 20.98f, 1.25f, 5.875f);
+        }) < 1 / 200.0);
+  // Two of other widths, whose widths times places are the same: 5 * 5 - 4 * 4 is 3 * 3.
+  CHECK(off([&](raster::shape& of) {
+          area(of, 20.5f, 20.625f, 1, 20);
+          area(of, 20, 20.375f, 22, 3);
+        }) < 1 / 200.0);
+}
+
 TEST_CASE("raster: a stroke covers of each pixel what is nearer to its curve than half its width") {
   // The grid itself is off by about 1/80 where an edge is nearly level.
   for (const double width : {1.0, 2.5, 7.5})
