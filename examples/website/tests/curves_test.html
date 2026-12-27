@@ -75,10 +75,10 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
     return Array.from({ length: 21 }, (_, i) => at(x, y - 10 + i)).filter((each) => `rgb(${each.slice(0, 3).join(", ")})` === color).length;
   };
   const thinner = across();
-  it.doc.querySelector('[value="boost"]').click();
+  it.page.chart.show("boost");
   await it.drawn();
   say("the simple boost is heard", `its line is the thick one: ${thinner <= 2 && across() >= 4 || [thinner, across()]}`);
-  it.doc.querySelector('[value="contour"]').click();
+  it.page.chart.show("contour");
   await it.turn("bass", 0.8);
   say("Contour again", it.right());
 
@@ -99,6 +99,11 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
   // A place that moved by less than 1/128 of a pixel is left where it was drawn.
   const off = pixels(it.svg).data.reduce((most, one, i) => Math.max(most, Math.abs(one - last[i])), 0);
   say("  drawn anew where it stands", `the same but for that: ${off <= 4 || off}, the SVG has it now: ${it.$("line").getAttribute("d") !== stood && it.right() === "true"}`);
+  const { data: anew } = pixels(it.svg);
+  await it.move(1.1);
+  const away = !same(pixels(it.svg).data, anew);
+  await it.move(0.971);
+  say("  away and back", `the picture as it was: ${away && same(pixels(it.svg).data, anew)}`);
   await it.move(1.1);
   const before = it.$("line").getAttribute("d");
   it.page.dispatchEvent(new it.page.Event("beforeprint"));
@@ -179,6 +184,17 @@ for (const [name, missing] of [
   const before = it.$("line").getAttribute("d");
   await it.move(1.1);
   say(name, `${it.who()}, it moves: ${it.$("line").getAttribute("d") !== before}, canvases: ${it.doc.querySelectorAll("canvas.ink").length}`);
+  await it[Symbol.asyncDispose]();
+}
+{ // It fails while another setting is drawn, and nothing draws the picture once more.
+  const it = await open();
+  const { Module } = it.page, { call } = Module.prototype;
+  Module.prototype.call = function (name, ...more) {
+    if (name === "lay") throw new it.page.Error("a trap");
+    return call.call(this, name, ...more);
+  };
+  await it.turn("bass", 0.5);
+  say("a trap at another setting", it.who());
   await it[Symbol.asyncDispose]();
 }
 { // It fails while it moves.

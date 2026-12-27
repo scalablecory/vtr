@@ -8,6 +8,7 @@ Contour again: true
 a movement: a dashed line: true, Contour's: true
   it moves: each step is seen: true, the SVG is left alone: true
   drawn anew where it stands: the same but for that: true, the SVG has it now: true
+  away and back: the picture as it was: true
 before printing: the SVG gets the line as it is: true
   on paper: .ink { display: none; }; the SVG's are hidden for not print
 700 wide: canvas, true
@@ -27,4 +28,5 @@ a screen of more colors: display-p3, canvas, one canvas: true, true
 without its module: SVG, it moves: true, canvases: 0
 without a canvas: SVG, it moves: true, canvases: 0
 when memory ends: SVG, it moves: true, canvases: 0
+a trap at another setting: SVG
 a trap on the way: SVG, with the line as it is: true
