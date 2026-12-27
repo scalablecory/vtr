@@ -585,9 +585,13 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
       --require "vtr_image_line")
     set_tests_properties(hello_web_footprint_trace_names PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
+    # Per function, so that a function more does not trip it and a longer encoding or
+    # name does: the table took 29.50 to 30.79 bytes a function as the image grew from
+    # 1,584 to 2,618 functions, 29.77 at this cap's last change; 32 leaves 1.7 times
+    # that spread.
     add_test(NAME hello_web_trace_names_size COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/image-builder/trace_names.py $<TARGET_FILE:hello_web>
-      --check-size --max-bytes 65536)
+      --check-size --max-bytes-per-function 32)
     set_tests_properties(hello_web_trace_names_size PROPERTIES
       LABELS "footprint;build-target:hello_web" TIMEOUT 60)
     # The image for KVM alone has nothing of the one that finds Hyper-V at boot

@@ -205,6 +205,33 @@ class Names(unittest.TestCase):
         self.assertEqual(trace_names.without_frame('_Z1gE9_Z1fv.Frame.actor'),
                          '_Z1gE9_Z1fv.Frame.actor')
 
+    def test_no_return_type_and_an_enclosing_functions_list_says_none_or_some(self):
+        self.assertEqual(trace_names.scoped('void g<...>()'), 'g<...>()')
+        self.assertEqual(trace_names.scoped('auto bool v<...>(T&)::s'), 'v<...>(...)::s')
+        self.assertEqual(trace_names.scoped('f(int, char) const::s::m'), 'f(...) const::s::m')
+        self.assertEqual(trace_names.scoped('f()::s::m'), 'f()::s::m')
+        self.assertEqual(trace_names.scoped("(anonymous namespace)::f(int)::'lambda'(int)::m"),
+                         "(anonymous namespace)::f(...)::'lambda'(int)::m")
+        # A constraint, an operator's name and a conversion's type are not return types.
+        self.assertEqual(trace_names.scoped('f(int) requires (c<...>)::n'),
+                         'f(...) requires (c<...>)::n')
+        self.assertEqual(trace_names.scoped('a::operator<'), 'a::operator<')
+        self.assertEqual(trace_names.scoped('a::operator unsigned long'),
+                         'a::operator unsigned long')
+        self.assertEqual(trace_names.scoped('f(int)::s', enclosing=False), 'f(int)::s')
+
+    def test_a_lambdas_function_is_shortened_unless_two_lambdas_would_share_a_name(self):
+        got = trace_names.short_names([
+            '_ZZ1fiENKUlvE_clEv', '_ZZ1fcENKUlvE_clEv', '_ZZ1gidENKUlcE_clEc', '_Z1gIiEvT_',
+            '_ZThn8_NSt17_Nested_exceptionI12order_failedED1Ev', '_ZdlPvm',
+            '_ZZSt9terminatevEN3$_08__invokeEc'])
+        self.assertEqual(got, [
+            b"f(int)::'lambda'()::operator()() const",
+            b"f(char)::'lambda'()::operator()() const",
+            b"g(...)::'lambda'(char)::operator()(...) const", b'g<...>(...)',
+            b'non-virtual thunk to std::_Nested_exception<...>::~_Nested_exception()',
+            b'operator delete(...)', b'std::terminate()::$_0::__invoke(...)'])
+
     def test_a_long_name_is_cut(self):
         long = '_Z' + str(300) + 'x' * 300 + 'v'
         self.assertEqual(len(trace_names.short_names([long])[0]), trace_names.MAX_NAME)
@@ -376,13 +403,25 @@ class Elf(unittest.TestCase):
         self.assertNotEqual(fingerprint(), changed)
         passing_check()
         with open(self.elf, 'rb') as f:
-            size = len(trace_names.table(f.read()))
+            written = trace_names.table(f.read())
+        functions = struct.unpack_from('<I', written, 12)[0]
+        self.assertGreater(functions, 1)  # so that a total and a share differ
+        each = len(written) / functions
         cli = [sys.executable, generator, self.elf]
-        for cap, expected in [(size, 0), (size - 1, 1)]:
-            result = subprocess.run(cli + ['--check-size', '--max-bytes', str(cap)],
-                                    capture_output=True)
-            self.assertEqual(result.returncode, expected)
-        for extra in [['--check-size'], ['--check-size', out, '--max-bytes', '65536'], []]:
+        # At the share, and a byte of the whole table under it: the cap is per function.
+        for cap, expected in [(each, 0), ((len(written) - 1) / functions, 1),
+                              (each + 1, 0), (len(written) / (functions + 1), 1)]:
+            result = subprocess.run(
+                cli + ['--check-size', '--max-bytes-per-function', repr(cap)],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+            self.assertIn('%d functions' % functions, result.stdout)
+            self.assertIn('%.2f bytes a function' % each, result.stdout)
+        for extra in [['--check-size'],
+                      ['--check-size', out, '--max-bytes-per-function', '64'],
+                      ['--check-size', '--max-bytes-per-function', '0'],
+                      ['--check-size', '--max-bytes-per-function', '-1'],
+                      ['--check-size', '--max-bytes', '65536'], []]:
             self.assertEqual(subprocess.run(cli + extra, capture_output=True).returncode, 2)
         with open(out, 'wb') as f:
             f.write(b'stale')
@@ -393,14 +432,17 @@ class Elf(unittest.TestCase):
             self.assertEqual(f.read(), expected)
         with open(self.elf, 'wb') as f:
             f.write(b'not ELF')
-        self.assertNotEqual(subprocess.run(cli + ['--check-size', '--max-bytes', '65536'],
-                                          capture_output=True).returncode, 0)
+        unreadable = subprocess.run(cli + ['--check-size', '--max-bytes-per-function', '64'],
+                                    capture_output=True, text=True)
+        self.assertNotIn(unreadable.returncode, (0, 2))  # refused, not a usage error
+        self.assertIn('not a little-endian ELF64', unreadable.stderr)
         bad = os.path.join(self.dir, 'bad.elf')
         shutil.copyfile(self.elf, bad)
         with open(self.elf, 'wb') as f:
             f.write(self.data)
-        bad_commands = [[sys.executable, generator, bad, '--check-size', '--max-bytes', '65536'],
-                        cli + ['--check-size', '--max-bytes', '0']]
+        bad_commands = [
+            [sys.executable, generator, bad, '--check-size', '--max-bytes-per-function', '64'],
+            cli + ['--check-size', '--max-bytes-per-function', '0.01']]
         for index, bad_command in enumerate(bad_commands):
             failed = ci.Ledger('failed-%d' % index)
             self.assertEqual(ci.pool_run([('size', 'failed-input', bad_command)], execute,
