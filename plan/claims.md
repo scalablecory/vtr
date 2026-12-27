@@ -389,20 +389,20 @@ Claude's reading, the protocol both leads follow:
   board for `net::machine`, in a new component above `hyperv` and `net-config`; `hv::machine`
   knows its devices without a list. `platforms/` and hello-web stay as they are.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
-  over any `net::network`, and the guide of `libraries/net/neighbors`. `mdns` is called as it
-  is.
+  over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
+  (`browse.hpp` and `detail/browse_*`).
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
   then, once componentization is done and pushed, start an optimization path testing both
   wasm and native to make it run faster."): `libraries/media/raster` has landed, decision
-  0268, and the site draws with it. Now its speed: `raster`, `examples/website/ink/` and the
-  benchmark's WebAssembly side in `tools/bench/` and `tools/perf/browser_bench.py`.
+  0268, the site draws with it, and its speed has landed too. What stays: corrections and
+  the open items of 12q, in `raster` and `examples/website/ink/`.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
   `examples/contour-windows` and the same choice on the website's page of Contour. What
-  stays: the numbers of two benchmarks, and corrections.
+  stays: corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
   corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,

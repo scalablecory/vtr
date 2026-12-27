@@ -502,13 +502,61 @@ Claude's reading:
     componentization part." The site's 392 compared pictures are the same to the bit. The
     module is 32.8 KB, where it was 26.3: any number of crossings, gaps, far places, and
     sharp bends, whose outer side was cut off.
-    - [ ] Faster, in WebAssembly and native (the owner, 2026-12-26): "then, once
-      componentization is done and pushed, start an optimization path testing both wasm and
-      native to make it run faster." `tools/perf/browser_bench.py raster_bench` and
-      `website_ink_bench` measure it; no number is from a quiet machine yet.
-    - [ ] An exactly upright flat end, or side of an area, is placed to 1/8 of a pixel. The
-      finer way is there (`shape::add`'s `fine`); with it 32 of the 392 pictures change, by
-      up to 1/8 in single pixels.
+    - [x] Faster, in WebAssembly and native. The owner (2026-12-26): "then, once
+      componentization is done and pushed, start an optimization path testing both wasm
+      and native to make it run faster." On a quiet machine (Ryzen 9 5950X, Edge headless,
+      2026-12-27), the page's script for a step of the bass knob: 3.2 ms before and 1.6
+      now at 1163 wide, 6.8 and 2.3 at 2343; with the line moving too 3.9 and 2.0, 8.5 and
+      3.3; the moving line alone 1.0 and 0.9, 2.3 and 1.5. What draws
+      (`website_ink_bench`), in ms, before and now:
+
+      | | native | browser |
+      |---|---|---|
+      | knob, 2326 x 864 | 8.19, 1.54 | 6.54, 2.03 |
+      | knob, 1163 x 432 | 1.60, 0.69 | 2.12, 0.98 |
+      | moving line, 2326 x 864 | 0.55, 0.23 | 0.56, 0.30 |
+      | moving line, 1163 x 432 | 0.19, 0.13 | 0.25, 0.18 |
+
+      The aim was a third for the knob and half for the line (Claude's, not the owner's).
+      The large picture is there or nearly; the small one is at 43 and 46 % for the knob and
+      69 and 71 % for the line, where the call and the mixing of what changed are most of
+      what is left, and a quarter of a millisecond is nothing that a person feels. The
+      changes: only the rows that change are drawn anew, colors are mixed by table, and a
+      column between two sides is worked out at once and not by slices. The module has 40.2
+      KB, where it had 32.8.
+      - Tried and dropped: fewer slices for thousands of edges (up to 3 times as fast, and
+        a dense wave off by up to 0.24 of a pixel); a coarser look at crossings (0.4 %);
+        keeping the page's computed styles (0.2 to 0.3 ms, but old colors can stay); an
+        edge's heights kept from one look to the next (nothing in the browser).
+      - [ ] Ten thin lines in one shape are only as fast as before within a few per cent
+        at 1163 x 432: 1.60 ms before and 1.66 now native, 2.15 and 2.20 in the browser.
+        At 2326 x 864 they are faster (3.87 and 3.13, 4.60 and 4.12). The time goes where
+        the lines lie almost on each other: a column there is cut where its edges end, and
+        each slice looks at all of them.
+      - [ ] SIMD was not tried. Of a knob's step at 2343 wide, 2.6 ms with its parts
+        timed, the module's drawing is 1.1, laying the picture in place 0.4 and
+        `putImageData` 0.3. So it would bring a few tenths of a millisecond, for bytes
+        that a visitor loads, and the module is near the 40 KB of 1,024 bytes that were
+        set for it.
+      - [ ] A program that does not know its shape's size draws it twice, once to count,
+        about a tenth of the work. A call of `shape` could take the drawing as a function,
+        draw into the memory that there is, and only when that is too small ask the
+        program's function for `bytes()` and draw again. An agent's idea, for when a
+        second program needs it: the drawing has to do the same both times, which cannot
+        be checked.
+    - [x] An exactly upright side, of a line, a flat end or an area, lies where it is
+      told, to 0.001 of a pixel (`raster_input_test`).
+    - [ ] A column with over 64 edges is looked at in 16 places, so the dense wave of a
+      sound is off by up to 0.06 of a pixel, and with 20 places for each pixel it takes 16
+      s at 1920 x 1080. A way that could be exact and faster: take it apart where nothing
+      lies between its edges, as a column of up to 64 is, which needs an order that takes
+      no room on the stack; and where they lie over each other, add the part that each
+      edge has with its own ends. An agent's idea, not tried.
+    - [ ] A program cannot ask beforehand whether a shape will take minutes, as `fits` and
+      `bytes` tell it about memory. An agent's idea, not tried: `shape` counts, for each
+      edge put in, the columns that it goes through, one addition for each edge, also while
+      it only counts and has no memory. The dense wave takes about 4 µs for each such pair of
+      an edge and a column, so a program compares the number with a limit of its own.
     - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
     - [ ] It has not run on a real display.
   - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real

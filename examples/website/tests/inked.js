@@ -23,8 +23,15 @@ export function pixels(svg) {
   };
 }
 
+// The SVG gets the curves as they are, as for paper: while the canvas has them it is not given them.
+export function written(svg) {
+  const page = svg.ownerDocument.defaultView;
+  page.dispatchEvent(new page.Event("beforeprint"));
+}
+
 // Whether the canvas has the thick line `path`, whole, in its color, and nothing of it beside it.
 export function has(svg, path) {
+  written(svg);
   const { at, sized } = pixels(svg), look = svg.ownerDocument.defaultView.getComputedStyle(path), half = parseFloat(look.strokeWidth) / 2;
   if (!sized) return "the canvas has another size";
   const color = look.stroke.match(/\d+/g).slice(0, 3).map(Number), long = path.getTotalLength(), wrong = [];
