@@ -52,13 +52,18 @@ program that writes a picture. All choices below are Claude's.
 - **6. The benchmark is one source**: the same file is a program and a WebAssembly module
   (`vtr_browser_benchmark`), and one command prints both, since what is fast in one need
   not be in the other.
+- **7. Exact where it can be, bounded where it cannot**: a column between two sides that
+  do not cross is worked out from its edges at once; another is cut where edges end or
+  cross. With more than 31 such places, and with more than 64 edges, it is looked at in a
+  fixed number of places, fewer the more edges there are. So a picture's usual columns
+  cost least and are exact, and what a stranger can make slow has a bound for each edge,
+  at the price that a column with dozens of lines has none for its error.
 
 ## Consequences
 
 A program that does not know its size draws twice, once to count: about a tenth of the
-work. The website's module is 6.5 KB larger, for items 3 and 4 and for what was drawn
-wrong at sharp bends. An exactly upright flat end is placed to 1/8 of a pixel: the finer
-way is there, and changes the site's pictures, which were to stay the same in this step.
+work. The website's module is 12.7 KB larger than with the drawing that it had before, for
+items 3, 4 and 7 and for what was drawn wrong at sharp bends.
 
 ## Evidence
 
@@ -66,4 +71,7 @@ way is there, and changes the site's pictures, which were to stay the same in th
   at many places, and while the line moves), hashed before and after: none differs.
 - 6000 random shapes against the code before it with its limit lifted, 20.7 million
   shares: none differed, before the disks at sharp bends were added.
+- Item 7: of the same 392 pictures 14,528 of 28,950,756 pixels changed by more than 1 of
+  255, and the shares of all kinds of shapes measured are nearer to the exact area, on
+  average and at most: `libraries/media/raster/README.md`, "How exact a share is".
 - `libraries/media/raster/tests/README.md`: accuracy; what the fuzzer found.

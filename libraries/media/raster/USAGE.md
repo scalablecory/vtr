@@ -129,8 +129,9 @@ drawn &= paint(on, shape, letters);
 
 `width` and `height` are the display's, `ground`, `warm`, `wanted` and `letters` are
 colors as `0xRRGGBB`. `bytes_for` gives the size of the memory when the program is built,
-for the number of edges that you allow. A curve has two for about every two pixels of its
-length, more in bends and round ends.
+for the number of edges that you allow. A curve has at most two for every one and a half
+pixels of its length, fewer where it is nearly straight, and some more in sharp turns and
+round ends.
 
 A gauge is a line whose places lie on a circle, which `arc` gives:
 
@@ -198,6 +199,11 @@ Input is never refused:
   With round ends it is a dot.
 - A picture's side below 0 or above 32768 is a mistake in the program, and panics.
 
+Do limit how many places you take from somebody you do not know. A line that goes from
+side to side of a picture 2000 times takes seconds to draw, where a chart's curve takes
+less than a millisecond; with 250 places it is below a fifth of a second in 1920 x 1080.
+The memory is a limit too: when `bytes` says more than you want to give, don't draw.
+
 A curve goes through every place, and a little beyond the highest one where it turns:
 leave room above. For the straight lines of a polygon, draw a stroke for each pair of
 places.
@@ -214,9 +220,7 @@ shares: a line 100 pixels long and 3 wide covers 300.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It draws the curves on the project's website, and it has met every kind of place that a
-fuzzer finds. It has not run on a real display, and its speed is not worked on yet. An
-upright end of a flat line, as a dash of a level one has, is placed to an eighth of a
-pixel.
+fuzzer finds. It has not run on a real display.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

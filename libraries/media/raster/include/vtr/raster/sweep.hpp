@@ -4,14 +4,18 @@
 //
 //   const bool drawn = raster::each_pixel(line, [&](int x, int y, float share) { ... });
 //
-// A share is the area of the pixel that lies within the shape's edges, not a count of samples. It
-// is off by 1/1700 on average from what lies within the curves, and by 1/180 at most; by 1/40 where
-// a line goes up steeply and turns, and by more only where one turns back within a few pixels.
-// Where many edges end or cross in one column, more than 31 or 16 of them, the area itself can be
-// off by 1/25 (detail/column.hpp).
+// A share is the area of the pixel that lies within the shape's edges, not a count of samples. For
+// a chart's curves it was off by 1/1700 on average, and by 1/180 at most; by 1/40 where a line goes
+// up steeply and turns (README.md, "How exact a share is", has what was measured, and how).
 //
-// However many edges lie in a column, all of them count: one with n takes about n log n steps, for
-// each of the slices into which it is cut.
+// There is no bound for every shape. Where over 31 edges begin or end in a column, it is looked at
+// in at most 32 places from left to right, in fewer with over 64 edges, and 4 with thousands. Lines
+// without order are then off by up to 1/10; a grating of upright bars as fine as these places can
+// be all of a pixel, or none.
+//
+// However many edges lie in a column, all of them count: one with n takes up to n log n steps for
+// each of the slices into which it is cut, so a hostile shape can take seconds (README.md, "What a
+// shape costs").
 #pragma once
 
 #include <algorithm>

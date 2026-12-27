@@ -307,15 +307,19 @@ TEST_CASE("raster: a line that turns back on itself, or sharply, is filled at th
     }
 }
 
-TEST_CASE("raster: an upright line is as wide as told, to 1/32 of a pixel on each side") {
+TEST_CASE("raster: upright sides of a line, a flat end and an area lie where told, to 1/500") {
   for (const float across : {20.0f, 20.3f, 20.64f, 20.9f})
     for (const float width : {0.5f, 1.0f, 3.3f}) {
-      const auto out = stroked({{across, -5}, {across, 45}}, width, raster::ends::flat);
-      for (int x = 15; x < 25; ++x) {
-        const double from = double{across} - double{width} / 2, to = from + double{width};
-        const double should = std::max(0.0, std::min(to, x + 1.0) - std::max(from, double(x)));
-        check_near(double{out[static_cast<std::size_t>(20 * wide + x)]}, should, 1 / 16.0 + 1e-3);
-      }
+      const float from = across - width / 2, to = across + width / 2;
+      const places top{{from, 5}, {to, 5}}, bottom{{from, 35}, {to, 35}};
+      for (const auto& out : {stroked({{across, -5}, {across, 45}}, width, raster::ends::flat),
+                              stroked({{from, 20.5f}, {to, 20.5f}}, 6, raster::ends::flat),
+                              covered([&](raster::shape& of) { of.between(top, bottom); })})
+        for (int x = 15; x < 25; ++x) {
+          const double left = std::max(double{from}, double(x));
+          const double should = std::max(0.0, std::min(double{to}, x + 1.0) - left);
+          check_near(double{out[static_cast<std::size_t>(20 * wide + x)]}, should, 1 / 500.0);
+        }
     }
 }
 

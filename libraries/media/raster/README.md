@@ -34,6 +34,9 @@ Footprint gate: `raster_footprint`.
 - `include/vtr/raster/curve.hpp`: places, and the smooth curve through them.
 - `include/vtr/raster/shape.hpp`: a shape as a list of edges, in the caller's memory.
 - `include/vtr/raster/sweep.hpp`: the shares of a shape's pixels, column by column.
+- `include/vtr/raster/detail/column.hpp`: one column, from its edges to the shares.
+- `fuzz/plain_area.hpp`, `fuzz/edge_area.hpp`: the slow counts that the fuzzer and the
+  tests compare with, by places in a pixel and by the shape's own edges.
 
 ## Ownership, cancellation, allocation
 
@@ -57,23 +60,58 @@ along the curve; `bytes_for` is for a program that sets a limit of its own.
 
 - A picture has up to 32768 pixels each way (`most_side`). A place is drawn as at most
   131072 pixels from the corner (`reach`), and a width as at most 32768.
-- 24 bytes for an edge, 4 for each column and row. A curve has an edge on each side for
-  about every 2 pixels of its length, more where it bends.
+- 24 bytes for an edge, 4 for each column and row. A curve has an edge on each side for at
+  most every 1.5 pixels of its length, fewer where it hardly bends, and more in a sharp
+  turn.
 - A piece between two places has at most 148 steps (`shape::most_steps`), and with dashes
   one more for each end of a dash that is not far beyond the window. The number of edges
-  in a slice has no limit; n of them take about n log n steps.
+  in a column has no limit.
 - A pattern of dashes shorter than a pixel is drawn one pixel long, with the same share.
 - No coroutine frames. About 0.5 KB of stack for the edges of a slice.
 
-What a share is off by, at most, beside a smooth curve and one of 60 places in a picture:
+### How exact a share is
 
-| Where | Off by |
-|---|---|
-| beside a curve | 1/500 |
-| beside a line that stands exactly upright | 1/32 for each side |
-| an exactly upright flat end, or side of an area | 1/8 |
-| the first and last row of the window, at a slope of 6 | 1/25 |
-| where edges cross or end within a slice | more, in single pixels |
+Measured against the exact area within the same curves, drawn with sixteen times as many
+places. A share is off by, of 1:
+
+| Shape | on average | at most |
+|---|---|---|
+| a chart's curves: lines 1, 2 and 6 wide, dashes, an area, two lines that cross | 0.0006 | 0.0054 |
+| a line 6 wide with a peak so steep that it turns within a few pixels | 0.0008 | 0.025 |
+| a line at the sides of a window with fractions of a pixel | 0.0017 | 0.031 |
+| lines and areas through 6 random places in 40 x 30 pixels | 0.0014 | 0.22 |
+
+The last are curves that turn back within a pixel or two, where the steps along the curve
+are what is off. Upright sides lie where they are told, to 0.001.
+
+Where over 31 edges begin or end in one column, it is not worked out exactly but looked at
+in 32 places from left to right; with over 64 edges in 16, with over 512 in 8 and with
+over 2048 in 4. **There is no bound then.** Seen were:
+
+- a sound's wave, 2 pixels wide with a place at another height every 4 pixels: up to 0.060
+  off from the area within its edges;
+- shapes of random lines with hundreds of edges in a column: 0.001 on average, 0.04 % of
+  the pixels by more than 0.04, none by more than 0.1;
+- 32 upright bars in one column, each 0.9 of the pitch wide: 1 and not 0.90, since every
+  place looked at is on a bar. The gaps can be all that is met as well.
+
+### What a shape costs
+
+A sweep goes through the edges of a column once for each slice, and puts them in order. An
+ordinary curve has a few in each. A line that goes back and forth has all its turns in
+each column, and somebody who chooses the places can make that slow. For a picture of 1920
+x 1080, on a Ryzen 9 5950X with other work:
+
+| Shape | edges | sweep |
+|---|---|---|
+| a wave from left to right through 2000 places | 544,000 | 25 ms |
+| back and forth across the picture 250 times | 70,000 | 0.18 s |
+| back and forth 1000 times | 279,000 | 1.1 s |
+| back and forth 2000 times, nearly level | 580,000 | 7.9 s |
+
+That is up to 14 µs for an edge. A program that draws places from a network limits how
+many it takes: up to 250 stay below a fifth of a second here. The memory that it gives is
+a limit too, since a shape that does not fit is not drawn (`bytes_for`).
 
 ## Known hazards
 
@@ -92,16 +130,17 @@ rule, and mixing colors.
 
 ## Verification
 
-- `raster_test` (11 cases): what a stroke covers of each pixel against a count of 40 x 40
-  places in it that are nearer to the curve than half the width; steep and round-ended
-  ones, dashes, crossings, the area between two curves, the window, and a sweep from a
-  later column.
-- `raster_input_test` (22 cases): the memory asked for, to the byte and with an edge less;
-  hundreds of lines through a slice; NaN, infinity and far places; equal places, thousands
-  in a pixel, a line that turns back; widths and dashes that are none; upright lines;
-  sides that panic, and the largest picture.
-- `raster_fuzz`: any bytes as numbers, and places in a small picture against a slow count
-  of strokes and areas (`fuzz/plain_area.hpp`).
+- `raster_test` (14 cases): every share of a chart's shapes, of random ones and of steep
+  lines that cross, against the area within the edges by a slow count; what a stroke
+  covers against 40 x 40 places in a pixel that are nearer to the curve than half the
+  width; dashes, crossings, areas, the window, and a sweep from a later column.
+- `raster_input_test` (24 cases): the memory asked for, to the byte and with an edge less;
+  hundreds of lines through a slice; NaN, infinity and far places; edges of any numbers;
+  equal places, thousands in a pixel, a line that turns back; widths and dashes that are
+  none; upright sides; sides that panic, and the largest picture.
+- `raster_fuzz`: any bytes as numbers, odd ones among good ones, and places in a small
+  picture against the slow counts of strokes and areas.
+- `raster_bench_counts` limits the instructions of nine benchmarks, a hostile line's too.
 - `raster_display_runs` holds the display's picture pixel by pixel.
   `vtr_freestanding_probe` has the calls on the no-OS presets, with 32 and 64 bits; the
   website's tests run it as WebAssembly.

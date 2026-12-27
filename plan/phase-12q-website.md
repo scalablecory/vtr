@@ -506,9 +506,8 @@ Claude's reading:
       componentization is done and pushed, start an optimization path testing both wasm and
       native to make it run faster." `tools/perf/browser_bench.py raster_bench` and
       `website_ink_bench` measure it; no number is from a quiet machine yet.
-    - [ ] An exactly upright flat end, or side of an area, is placed to 1/8 of a pixel. The
-      finer way is there (`shape::add`'s `fine`); with it 32 of the 392 pictures change, by
-      up to 1/8 in single pixels.
+    - [x] An exactly upright side, of a line, a flat end or an area, lies where it is
+      told, to 0.001 of a pixel (`raster_input_test`).
     - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
     - [ ] It has not run on a real display.
   - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
