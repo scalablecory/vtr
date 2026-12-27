@@ -8,10 +8,10 @@
 // a chart's curves it was off by 1/1700 on average, and by 1/180 at most; by 1/40 where a line goes
 // up steeply and turns (README.md, "How exact a share is", has what was measured, and how).
 //
-// There is no bound for every shape. Where over 31 edges begin or end in a column, it is looked at
-// in at most 32 places from left to right, in fewer with over 64 edges, and 4 with thousands. Lines
-// without order are then off by up to 1/10; a grating of upright bars as fine as these places can
-// be all of a pixel, or none.
+// No bound is promised for every shape. Where over 31 edges begin or end in a column, it is looked
+// at in 32 places from left to right, in 16 with over 64 edges. The dense wave of a sound was then
+// off by up to 1/16, and lines without order by up to 1/10; upright bars as fine as these places
+// can be all of a pixel, or none.
 //
 // However many edges lie in a column, all of them count: one with n takes up to n log n steps for
 // each of the slices into which it is cut, so a hostile shape can take seconds (README.md, "What a

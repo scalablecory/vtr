@@ -54,10 +54,11 @@ program that writes a picture. All choices below are Claude's.
   not be in the other.
 - **7. Exact where it can be, bounded where it cannot**: a column between two sides that
   do not cross is worked out from its edges at once; another is cut where edges end or
-  cross. With more than 31 such places, and with more than 64 edges, it is looked at in a
-  fixed number of places, fewer the more edges there are. So a picture's usual columns
-  cost least and are exact, and what a stranger can make slow has a bound for each edge,
-  at the price that a column with dozens of lines has none for its error.
+  cross. With more than 31 such places it is looked at in 32 places, or 16 with more than
+  64 edges. So a picture's usual columns cost least and are exact, at the price that a
+  column with dozens of lines has no bound for its error. Fewer places for thousands of
+  edges were tried: up to 3 times as fast, and the dense wave of a sound was off by up to
+  0.24 of a pixel, where it is off by 0.06.
 
 ## Consequences
 

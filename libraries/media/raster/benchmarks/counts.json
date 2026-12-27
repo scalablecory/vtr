@@ -1,14 +1,14 @@
 {
   "compiler": "Ubuntu Clang 20.1.2",
   "cases": {
-    "raster: thick line, 1163 x 432: edges": {"iterations": 37, "instructions": 135778.5},
-    "raster: thick line, 1163 x 432: shares": {"iterations": 6, "instructions": 789750.5},
-    "raster: ten thin lines, 1163 x 432: edges": {"iterations": 5, "instructions": 1048294.6},
-    "raster: ten thin lines, 1163 x 432: shares": {"iterations": 2, "instructions": 42525856.0},
-    "raster: dashed line, 1163 x 432: edges": {"iterations": 28, "instructions": 177734.8},
-    "raster: dashed line, 1163 x 432: shares": {"iterations": 6, "instructions": 777735.8},
-    "raster: area, 1163 x 432: edges": {"iterations": 43, "instructions": 116553.1},
-    "raster: area, 1163 x 432: shares": {"iterations": 7, "instructions": 727058.4},
-    "raster: back and forth 100 times, 1163 x 432: shares": {"iterations": 2, "instructions": 262236899.0}
+    "raster: thick line, 1163 x 432: edges": {"iterations": 37, "instructions": 135775.7},
+    "raster: thick line, 1163 x 432: shares": {"iterations": 6, "instructions": 789734.2},
+    "raster: ten thin lines, 1163 x 432: edges": {"iterations": 5, "instructions": 1048266.6},
+    "raster: ten thin lines, 1163 x 432: shares": {"iterations": 2, "instructions": 42525331.0},
+    "raster: dashed line, 1163 x 432: edges": {"iterations": 28, "instructions": 177733.7},
+    "raster: dashed line, 1163 x 432: shares": {"iterations": 6, "instructions": 777033.0},
+    "raster: area, 1163 x 432: edges": {"iterations": 43, "instructions": 116553.6},
+    "raster: area, 1163 x 432: shares": {"iterations": 7, "instructions": 727055.4},
+    "raster: back and forth 100 times, 1163 x 432: shares": {"iterations": 2, "instructions": 305250541.0}
   }
 }

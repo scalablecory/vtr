@@ -201,8 +201,11 @@ Input is never refused:
 
 Do limit how many places you take from somebody you do not know. A line that goes from
 side to side of a picture 2000 times takes seconds to draw, where a chart's curve takes
-less than a millisecond; with 250 places it is below a fifth of a second in 1920 x 1080.
+less than a millisecond; with 250 places it is a quarter of a second in 1920 x 1080.
 The memory is a limit too: when `bytes` says more than you want to give, don't draw.
+
+A recording has hundreds of samples for each pixel. Don't draw them all as one line, which
+takes minutes: find the highest and the lowest of each column, and draw `between` the two.
 
 A curve goes through every place, and a little beyond the highest one where it turns:
 leave room above. For the straight lines of a polygon, draw a stroke for each pair of

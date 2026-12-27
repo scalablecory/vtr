@@ -39,7 +39,7 @@ public:
       return;
     if (count > most_of_two || !two_sides(x, first)) {
       start();
-      slices(x, first, slices_for(count));
+      slices(x, first, count);
       if (!filled_ || whole_ >= whole_end_)
         whole_ = whole_end_ = high_ + 1;
       sign_ = 1;
@@ -143,14 +143,11 @@ private:
     return good && bottom - top < hair; // one lies on the other, and nothing is between them
   }
 
-  // Into how many slices a column is cut at most. Nobody can tell the lines of one with many edges
-  // apart, and each slice goes through all of them: a hostile shape has hundreds of thousands.
-  static constexpr int slices_for(int edges) noexcept {
-    return edges <= 64 ? most_slices : edges <= 512 ? 16 : edges <= 2048 ? 8 : 4;
-  }
-  // Cuts the column where edges begin or end, or into `most` slices of one width if there would be
-  // more, and up to half as often again where edges cross; adds the areas of each slice.
-  void slices(int x, std::int32_t& first, int most) noexcept {
+  // Cuts the column where edges begin or end, or into slices of one width if there would be more
+  // than `most_slices`, and up to half as often again where edges cross; adds the areas of each.
+  void slices(int x, std::int32_t& first, int edges) noexcept {
+    // Each slice goes through all edges. Fewer than these show in the dense picture of a sound.
+    const int even = edges <= 64 ? most_slices : most_slices / 2;
     const float left = std::max(static_cast<float>(x), inside_.left);
     const float right = std::min(static_cast<float>(x) + 1, inside_.right);
     filled_ = right - left == 1;
@@ -158,10 +155,10 @@ private:
       return;
     float cuts[most_slices + most_slices / 2]; // those to come, the next one last
     int count = 1;
-    int crossings = most / 2;
-    if (!where_edges_end(first, left, right, most, cuts, count)) {
-      for (count = 0; count < most; ++count)
-        cuts[count] = right - (right - left) * static_cast<float>(count) / static_cast<float>(most);
+    int crossings = most_slices / 2;
+    if (!where_edges_end(first, left, right, cuts, count)) {
+      for (count = 0; count < even; ++count)
+        cuts[count] = right - (right - left) * static_cast<float>(count) / static_cast<float>(even);
       crossings = 0;
     }
     for (float from = left; count > 0;) {
@@ -177,8 +174,8 @@ private:
     }
   }
   // The places from `right` down to `left` at which slices end: where an edge begins or ends. False
-  // when these are more than `most`.
-  bool where_edges_end(std::int32_t first, float left, float right, int most, float* cuts,
+  // when these are more than `most_slices`.
+  bool where_edges_end(std::int32_t first, float left, float right, float* cuts,
                        int& out_count) const noexcept {
     int count = 1;
     cuts[0] = right;
@@ -191,7 +188,7 @@ private:
           --place;
         if (cuts[place - 1] == each)
           continue;
-        if (count == most)
+        if (count == most_slices)
           return false;
         std::copy_backward(cuts + place, cuts + count, cuts + count + 1);
         cuts[place] = each;

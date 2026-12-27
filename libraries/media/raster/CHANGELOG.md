@@ -18,7 +18,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   sides, flat ends and the edges of a window lie where they are told. A curve has fewer
   edges where it hardly bends, and more where it does, so a shape can need more memory
   than before: `raster_display`'s largest has 312 edges, where it had 256.
-- A column with hundreds of edges is cut less often. `raster_bench_counts` holds what nine
-  benchmarks take, and the README says what a shape costs that somebody else chose.
+- Hundreds of edges in a column are put in order in half the steps. `raster_bench_counts`
+  holds what nine benchmarks take, and the README says what a shape costs that somebody
+  else chose, and which shapes have no bound for what a share is off by.
 - Known hazards: "A curve goes beyond its places", "Mixing the numbers of colors makes
   edges rough", "A shape without room looks like an empty one".

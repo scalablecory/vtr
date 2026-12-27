@@ -128,6 +128,38 @@ TEST_CASE("raster: steep lines that cross are the area within their edges, in la
   CHECK(std::fabs(double{shares::of(one.of)[148 * 640 + 318]} - 0.675) < 0.005);
 }
 
+TEST_CASE("raster: a column with any number of edges that end in it is off by less than 1/14") {
+  std::mt19937 random(9);
+  const auto part = [&random] { return static_cast<float>(random() % 4096) / 4096; };
+  const auto off = [](const raster::shape& of, const std::vector<float>& is) {
+    return farthest(is, raster::sweep_parts::plain(of, 128));
+  };
+  // The wave of a sound, with so many places for each pixel.
+  for (const auto& [each, tall] : {std::pair{4, 1000}, {20, 200}, {100, 200}, {300, 1000}}) {
+    places wave;
+    for (int i = 0; i <= 2 * each; ++i)
+      wave.push_back({static_cast<float>(i) / static_cast<float>(each),
+                      static_cast<float>(tall) * (0.05f + 0.9f * part())});
+    drawn it(2, tall, [&](raster::shape& of) { of.stroke(wave, 1); });
+    CHECK(off(it.of, shares::of(it.of)) < 1 / 14.0);
+  }
+  // Areas below each other that begin and end within one column, two edges each.
+  for (const int areas : {32, 33, 257, 1025})
+    for (int round = 0; round < 4; ++round) {
+      const float step = 1000 / static_cast<float>(areas);
+      const auto seed = random;
+      drawn it(1, 1000, [&](raster::shape& of) {
+        random = seed; // the same areas when it counts and when it draws
+        for (int i = 0; i < areas; ++i) {
+          const float from = 0.05f + part() * 0.35f, to = 0.5f + part() * 0.45f;
+          const float top = static_cast<float>(i) * step, bottom = top + step * 0.7f;
+          of.between(places{{from, top}, {to, top}}, places{{from, bottom}, {to, bottom}});
+        }
+      });
+      CHECK(off(it.of, shares::of(it.of)) < 1 / 14.0);
+    }
+}
+
 TEST_CASE("raster: a stroke covers of each pixel what is nearer to its curve than half its width") {
   // The grid itself is off by about 1/80 where an edge is nearly level.
   for (const double width : {1.0, 2.5, 7.5})

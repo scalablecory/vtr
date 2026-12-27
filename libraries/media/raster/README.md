@@ -85,15 +85,19 @@ The last are curves that turn back within a pixel or two, where the steps along 
 are what is off. Upright sides lie where they are told, to 0.001.
 
 Where over 31 edges begin or end in one column, it is not worked out exactly but looked at
-in 32 places from left to right; with over 64 edges in 16, with over 512 in 8 and with
-over 2048 in 4. **There is no bound then.** Seen were:
+in 32 places from left to right, or in 16 when it has over 64 edges. **No bound is
+promised then.** Seen were, against the area within the shape's edges:
 
-- a sound's wave, 2 pixels wide with a place at another height every 4 pixels: up to 0.060
-  off from the area within its edges;
-- shapes of random lines with hundreds of edges in a column: 0.001 on average, 0.04 % of
-  the pixels by more than 0.04, none by more than 0.1;
-- 32 upright bars in one column, each 0.9 of the pitch wide: 1 and not 0.90, since every
-  place looked at is on a bar. The gaps can be all that is met as well.
+| Shape | at most |
+|---|---|
+| the wave of a sound, 2 wide, a place at another height every 4 pixels | 0.060 |
+| the same 1 wide, with 4 to 300 places for each pixel | 0.058 |
+| 32 to 1025 areas below each other that begin and end in the same column | 0.062 |
+| shapes of random lines with hundreds of edges in a column | 0.1 |
+| 32 upright bars in one column, each 0.9 of the pitch wide | 0.1: 1 and not 0.90 |
+
+The last can be off by more: bars as fine as the places looked at are met by all of these,
+or by none.
 
 ### What a shape costs
 
@@ -105,13 +109,18 @@ x 1080, on a Ryzen 9 5950X with other work:
 | Shape | edges | sweep |
 |---|---|---|
 | a wave from left to right through 2000 places | 544,000 | 25 ms |
-| back and forth across the picture 250 times | 70,000 | 0.18 s |
-| back and forth 1000 times | 279,000 | 1.1 s |
-| back and forth 2000 times, nearly level | 580,000 | 7.9 s |
+| back and forth across the picture 250 times | 70,000 | 0.25 s |
+| back and forth 1000 times | 279,000 | 1.7 s |
+| back and forth 2000 times | 559,000 | 8.7 s |
+| 40 places, 1920 wide with round dashes of a pixel | 1,043,000 | 29 s |
+| the wave of a sound with 20 places for each pixel | 8,300,000 | 16 s |
+| the same with 300 places | 122,000,000 | 530 s |
 
-That is up to 14 µs for an edge. A program that draws places from a network limits how
-many it takes: up to 250 stay below a fifth of a second here. The memory that it gives is
-a limit too, since a shape that does not fit is not drawn (`bytes_for`).
+The last two are worked out from 48 columns. That is up to 27 µs for an edge. A program
+that draws places from a network limits how many it takes, and the memory that it gives is
+a limit too, since a shape that does not fit is not drawn (`bytes_for`). A sound with more
+than some samples for each pixel is drawn as the area between the highest and the lowest
+of each column.
 
 ## Known hazards
 
@@ -130,10 +139,10 @@ rule, and mixing colors.
 
 ## Verification
 
-- `raster_test` (14 cases): every share of a chart's shapes, of random ones and of steep
-  lines that cross, against the area within the edges by a slow count; what a stroke
-  covers against 40 x 40 places in a pixel that are nearer to the curve than half the
-  width; dashes, crossings, areas, the window, and a sweep from a later column.
+- `raster_test` (15 cases): every share of a chart's shapes, of random ones, of steep
+  lines that cross and of dense waves, against the area within the edges by a slow count;
+  what a stroke covers against 40 x 40 places in a pixel that are nearer to the curve than
+  half the width; dashes, crossings, areas, the window, and a sweep from a later column.
 - `raster_input_test` (24 cases): the memory asked for, to the byte and with an edge less;
   hundreds of lines through a slice; NaN, infinity and far places; edges of any numbers;
   equal places, thousands in a pixel, a line that turns back; widths and dashes that are
