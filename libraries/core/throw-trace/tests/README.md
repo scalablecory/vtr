@@ -30,7 +30,7 @@
   reentrant original destructor, the counter. linux-gcc, linux-clang (optimized),
   linux-asan, windows-clang; on Linux the standard library's throw is libstdc++.so's own,
   reached by interposition.
-- `throw_trace_awaited_test` (10 cases with `VTR_ASYNC_FRAMES`, 7 without): the chain from
+- `throw_trace_awaited_test` (11 cases with `VTR_ASYNC_FRAMES`, 7 without): the chain from
   three awaits deep, innermost first, ending at the detached starter, or at the top task
   when it is resumed by its handle; a `when_all` child's through the runner to the
   awaiting task; a `task_scope` child's up to its starter, kept through join's rethrow,
@@ -39,7 +39,9 @@
   its starter, each waiting task given by where it waits, and: a task resumed inside
   another's run records its own chain and the other's after it ends; a task that awaited
   one which parked is current again, and none is once all have stopped; a chain elided
-  into one frame (one allocation on an optimizing Clang) records each task at its await.
+  into one frame (one allocation on an optimizing Clang) records each task at its await;
+  a throw outside every task, in a record's place that had tasks, has none and takes the
+  chain of the task it is first rethrown in.
   linux-gcc, linux-clang and windows-clang (each frame read as the walk reads it, elided
   or not).
 - `throw_trace_image_test` (8 cases): actual image capture and slot accessor sources over

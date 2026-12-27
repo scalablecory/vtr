@@ -204,7 +204,7 @@ since a log that fails must not replace the failure it reports. That `catch (...
 ## Verification
 `tests/README.md` says what each test shows.
 - Hosted: `throw_trace_print_test` (22 cases), `throw_trace_test` (17 cases),
-  `throw_trace_awaited_test` (10 cases), `throw_trace_causes_test` (11 cases),
+  `throw_trace_awaited_test` (11 cases), `throw_trace_causes_test` (11 cases),
   `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
   `throw_trace_lines_test` (11 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).

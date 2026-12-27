@@ -207,6 +207,20 @@ vtr::task<void> elided_top(std::allocator_arg_t, counting_frames& frames, seen* 
     s->caught = true;
   }
 }
+
+// Rethrows, in a task, an exception thrown outside every task.
+vtr::task<void> rethrows(seen* s, std::exception_ptr thrown) {
+  co_await own_frame{&s->level[1]};
+  std::rethrow_exception(std::move(thrown));
+}
+vtr::task<void> catches_rethrown(seen* s, std::exception_ptr thrown) {
+  try {
+    co_await rethrows(s, std::move(thrown));
+  } catch (const std::runtime_error& e) {
+    keep(e, s->found);
+    s->caught = true;
+  }
+}
 #endif
 
 // A chain of `depth` coroutines over a leaf that throws.
@@ -347,6 +361,29 @@ TEST_CASE("throw-trace: a chain whose frames are elided into their callers recor
   CHECK_EQ(s.found.awaiters[1], awaiting(s, 1));
   CHECK_EQ(s.found.awaiters[2], awaiting(s, 0));
   CHECK(s.site[2] != 0 && s.site[2] != s.site[1]);
+}
+
+TEST_CASE("throw-trace: a throw outside every task, in the place of a record that had tasks, "
+          "takes the chain of the task it is first rethrown in") {
+  seen before;
+  vtr::start_detached(catches_three_deep(&before));
+  REQUIRE(before.found.awaited == 5u); // the place that the next record takes had tasks
+  std::exception_ptr thrown;
+  try {
+    throw_here("outside every task");
+  } catch (const std::runtime_error& e) {
+    const auto r = trace::find(e);
+    REQUIRE(r);
+    CHECK_EQ(r->awaited, 0u);
+    thrown = std::current_exception();
+  }
+  seen s;
+  vtr::start_detached(catches_rethrown(&s, std::move(thrown)));
+  REQUIRE(s.caught);
+  // The boundary it crosses gives it the chain from there: rethrows, the catching task, the
+  // starter.
+  CHECK_EQ(s.found.awaited, 3u);
+  CHECK_EQ(s.found.awaiters[0], s.level[1]);
 }
 #else
 TEST_CASE("throw-trace: an exception caught in the coroutine that threw it has no awaited "
