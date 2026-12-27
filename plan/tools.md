@@ -2890,6 +2890,11 @@ Done:
     chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
   - [ ] `rewrap.py --fix` leaves out what `plan.py write` and `indexes.py write` make, and
     `usage.py status` names all that is missing in one run. (The same.)
+  - [ ] `tools/registry.py`: a forward declaration alone does not make a namespace a
+    component's own: `class open_scope;` in `vtr::exec` broke `virtio_footprint` on three
+    compilers. (Self-review of the drivers in one call, 2026-12-26.)
+  - [ ] `check.py list --users NAME`: the twins, images and compositions' tests that use a
+    component, as commands to run before its gate. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).

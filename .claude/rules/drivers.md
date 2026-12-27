@@ -35,6 +35,9 @@ fuzzers of Linux then reach (`audio-effect` beside `audio-effect-windows`).
   measured time, as a footprint states its bytes.
 - A driver for a bound that expires says what the expiry leaves behind (a slot, a lease,
   shared memory), and a test repeats it more often than there are slots.
+- A driver that shares memory with a host or a device gets, beside its named cases, a run
+  of random machines from fixed seeds with one invariant: no memory goes back while the
+  other side may still write to it.
 - For each promise a driver keeps across calls (an unflushed write, a filter, a
   registration), the decision record lists what ends it, each with a test, and the
   simulated device can do each of those things: what the model cannot do, no test or fuzz

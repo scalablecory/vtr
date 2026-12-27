@@ -434,6 +434,9 @@ A page test reads what a timer draws only after waiting for that drawing (the ro
 checks), not for an earlier event of the same update: on a loaded machine the earlier
 event comes first.
 
+The repair of a test that fails on a busy machine is shown by making the machine slow on
+purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
+
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
 its margin there, so what loads "when near" gets `root: document` and a test at the margin's
 edge; and one frame shows one page for the whole test (after a second one Tab stops working).

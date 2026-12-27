@@ -41,8 +41,10 @@ the lead's messages are lost with it. This file stays.
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
   and the footprint diff of `hello_web`, and for a web page `check_site.py` (two minutes,
-  both letters); then fuzzing, in a job of its own; then the
-  mutations; then commit everything, `check.py warm NAME`, and the gate last. Each job
+  both letters); the composition twins and the other users of a library that behaves
+  differently or changed a public header (their footprint tests too), which its own gate
+  does not run; then fuzzing, in a job of its own, with a look at how many inputs it
+  tried; then the mutations; then commit everything, `check.py warm NAME`, and the gate last. Each job
   reports on its own: a chain hides a fault until its end. A fuzz target whose program is
   built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
   before it, for a later commit, a build tree configured again or a push to main voids that
@@ -688,7 +690,8 @@ with that file's labels, never from memory; one whose run has not ended is not w
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;
 - the mutations, the spec file, and whether each was killed;
-- the gates run and their results;
+- the gates run and their results; a failure called old or main's is one whose log you
+  read, with the plan line that has it;
 - what you copied or adapted from another component, with both paths;
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`);
 - the decision records you added, with their numbers;
