@@ -2493,6 +2493,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             table is, and the same call finishes after a power cut. `erase_whole_disk` is
             a person's word.
       - [x] `partition::repair(disk)` writes a damaged copy anew from the sound one.
+      - [ ] `make_table` and `repair` heal a first sector of 4096 bytes that cannot be read
+            also on a drive with blocks of 512 that refuses to write a part of it: they
+            write blocks 2 to 7 before block 0. `simulated_disk` takes such a write, so
+            nothing shows it; it wants an option of `torn_blocks_fail` first.
       - `.unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D01"),` breaks 1: wanted
         `build_gpt(image, 512, chance, parts)`.
       - "Changing a table that is there" breaks 4: wanted

@@ -128,9 +128,9 @@ with that name as a disk of its own: it begins at 0, ends where the partition do
 nothing written to it can land outside. The card must outlive it.
 
 **The function at the end of `make_table` writes what a new partition holds at first.** It
-runs before anybody can find the partition. So there is never a card with a partition and
-nothing in it, wherever the power goes: the next start does all of it again. Here it
-[claims the place](../kept/USAGE.md#keep-it-on-a-card-or-in-a-disk-image) for the
+runs before anybody can find the partition. So a first start leaves no card with a
+partition and nothing in it, wherever the power goes: the next one does all of it again.
+Here it [claims the place](../kept/USAGE.md#keep-it-on-a-card-or-in-a-disk-image) for the
 settings, since `kept` writes only to a place that is its own. Without such a function
 each partition begins with 1 MiB of zeros. Write it as a coroutine with `co_await` in it,
 as here: a `return kept_in(part).claim();` would hand out a task of something that is
@@ -266,8 +266,10 @@ nowhere.img: I/O failure
   here. For new sizes, copy the settings to some other place, erase, and write them back;
   until they are, that other place has the only ones.
 - **After a power cut or an `io_failure`, call the same function again.** `make_table` and
-  `repair` go on where they were. After `erase_whole_disk`, `make_table` may say that the
-  card is not blank: then the person has to press the button once more.
+  `repair` go on where they were. When `erase_whole_disk` did not return, the person has
+  to press the button once more: `make_table` may say that the card is not blank, or find
+  the old partitions, with the old settings in them. If the door is to forget its owner,
+  let it say "done" only after `erase_whole_disk` has returned.
 - **The card is taken out while a partition is open.** Its next request throws. Drop what
   `open` gave, and start again from the top with the new card. Any call of this library
   that looks for the new card makes the old partition work again, and it would then write

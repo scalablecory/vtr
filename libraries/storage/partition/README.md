@@ -195,10 +195,24 @@ is from documents and sources, and **none of it was tried**:
   the new card. Drop it when a request fails with `not_found`, `closed` or
   `not_connected`.
 - **An old second copy can come back.** On a card that had this program's table and was
-  given an MBR or a volume since, the second copy may still be there. While block 0 or
-  block 1 can be read, `make_table` refuses such a card. When both have gone bad, the card
-  looks like one of the program's own whose first sector was torn, and gets the old table
-  back.
+  given an MBR or a volume since, the second copy may still be there. While block 0 can be
+  read, `make_table` refuses such a card. When block 0 has gone bad for good, it refuses
+  only if block 1 can be read and is no longer the old table's. An MBR alone leaves the
+  old table in block 1, and one bad sector of 4096 bytes takes both blocks. The card then
+  looks like one of the program's own whose first sector was torn: it gets the old table
+  back, and the program writes where the new owner's data are.
+- **An erase that was cut off may have done nothing.** Until `erase_whole_disk` has
+  returned, the old partitions can still be there, and `make_table` on the program's own
+  card then succeeds with the old settings in them. So a device that is reset before it
+  is given away says "done" only after `erase_whole_disk` has returned.
+- **A disk that a cut format left, with a bad block at the mark of another system,** is
+  written over. Such a mark is what tells that somebody has used the disk since, and a
+  block that can never be read has none.
+- **A drive may refuse one block of a bad sector.** Where the drive's own sectors have
+  4096 bytes and its blocks 512, `make_table` and `repair` write blocks 2 to 7 before
+  block 0. A drive that has to read the sector for that, and cannot, may fail the write.
+  Then both throw `io_failure` each time. No simulated disk does this, and no real drive
+  was tried.
 - **No table found does not mean an empty disk.** `kind::none` is also the answer for a
   file system without a table, and for a disk with a whole GPT of which only block 0 was
   erased. Never format a disk because of it. `identify` tells these apart, but its

@@ -21,8 +21,9 @@
 // detail/repair_table.hpp, beside the code.
 //
 // **When the power goes** in one of them, call it again, also when the disk cannot read the sector
-// that was being written and says io_failure for it. (After erase_whole_disk(), make_table() may
-// refuse: then a person has to say it again.) Until a new table is whole, block 0 says that it is
+// that was being written and says io_failure for it. (An erase_whole_disk() that did not return is
+// to be said again by a person: make_table() may refuse the disk, or find its own old table still
+// there, with what was in the partitions.) Until a new table is whole, block 0 says that it is
 // not: no program takes the disk for one with partitions, or for one with a volume. Then all of it
 // is there at once. Before the first write, the old one is.
 //

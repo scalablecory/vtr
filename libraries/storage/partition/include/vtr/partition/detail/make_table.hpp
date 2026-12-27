@@ -11,7 +11,8 @@
 //      mark since (find_foreign_mark()). Every format of this project that was cut off leaves it, a
 //      drive's too: somebody has said then that all of the disk may go, and its table and the
 //      beginning of its first volume are gone. A system that is not in foreign_marks.hpp and leaves
-//      block 0 as it is would be written over, as by a drive (decision 0267).
+//      block 0 as it is would be written over, as by a drive (decision 0267), and so would one
+//      whose mark lies in a block that can never be read.
 //   3. Block 0 is one that write_block_0() leaves when it is cut off (is_begun_table()), and again
 //      without a foreign mark. Nobody else writes the mark's first part with the entry of a GPT
 //      behind it. A tool that takes the 55AAh and the names of both headers away from a finished
@@ -27,8 +28,9 @@
 //      block 0. When block 0 cannot be read, neither can block 1, or it has the first copy's
 //      header: each step after which block 0 can be torn leaves it so. A card that once had this
 //      table and was given a table or a volume of the old kind since still has the second copy. It
-//      is refused as long as one of the two blocks can be read; when both have gone bad, it would
-//      be given the first table back.
+//      is refused as long as block 0 can be read, or block 1 can and has something else in it. It
+//      would be given the first table back when both have gone bad, which one bad sector of 4096
+//      bytes does, and when block 0 has and a tool that wrote only there left block 1.
 //
 // What rests on a block that cannot be read is judged a second time, from the beginning, before
 // anything is written: a loose contact fails once and not again.

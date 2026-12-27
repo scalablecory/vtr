@@ -100,9 +100,20 @@ A disk with something on it whose format was cut within its first two writes, on
 that cannot read the torn sector, is refused by `make_table()`: nothing on it says that it
 may go. Who formatted or erased it does so again.
 
-A former card of the device whose blocks 0 and 1 have both gone bad gets the device's
-table back, whatever was written to it since. A block 0 that can be read and is wrong is
-left alone, even when both copies are sound: a person may have wiped it.
+A former card of the device whose blocks 0 and 1 have both gone bad, as one bad sector of
+4096 bytes does, gets the device's table back, whatever was written to it since. So does
+one whose block 0 alone has gone bad for good, when only an MBR was written since: nothing
+that can be read tells it from a finished table with a bad first block. The alternative,
+no way out for that device, was held worse than the rare case. A block 0 that can be read
+and is wrong is left alone, even when both copies are sound: a person may have wiped it.
+
+An `erase_whole_disk()` that was cut in its first writes may leave the device's own old
+table, which `make_table()` then finds in order. The header, the README and the guide say
+that nothing is erased until it has returned.
+
+A drive with sectors of 4096 bytes and blocks of 512 may refuse to write one block of a
+sector that it cannot read. The healing writes blocks 2 to 7 before block 0 and would
+then fail each time. The simulated disk does not do that; it is an open item.
 
 Each call may look for a new card. A partition that was opened on the card before then
 writes to the new one, since a `block::slice` has no room for the card's identity, and

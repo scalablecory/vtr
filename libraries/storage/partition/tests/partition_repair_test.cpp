@@ -149,8 +149,8 @@ TEST_CASE("repair: a sound copy that is another one when it is read again is not
       ++done;
     if (done < good)
       break;
-    ending<> written; // over a block of the second copy's list
-    start_detached(watched(block::write(disk, hurt.size() / 512 - 33, other), written));
+    ending<> written; // over a block of the second copy's list that has no entry
+    start_detached(watched(block::write(disk, hurt.size() / 512 - 23, other), written));
     while (disk.poll()) {
     }
     REQUIRE(written.good());
