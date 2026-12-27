@@ -6,12 +6,17 @@
 //   house home;
 //   net::run([&](auto& net) { return web::serve<lamp_api>(net, home); });
 //
-// It says "serving on http://127.0.0.1:8080/" and serves the table (vtr/web/routes.hpp) until
+// It says "serving on http://127.0.0.1:8080/porch" and serves the table (vtr/web/routes.hpp) until
 // Ctrl-C. The network and the program's state objects are borrowed, and outlive the call; the
 // handlers get them by their types. What else it can be told stands behind them
 // (vtr/web/serve_options.hpp), and a token of the program's own, in any order:
 //
 //   web::serve<lamp_api>(net, home, web::port{80}, web::from_everywhere{}, stop);
+//
+// The front page. Who types the address and nothing behind it asks for "/". A table that takes no
+// GET or HEAD there is served with one more route, which leads to its first page (302): the first
+// GET without a parameter, a predicate and a stream, "/porch" here. The line above has the address
+// of that page. With a "/" of its own, a "/{name...}", or no such page, a table is served as it is.
 //
 // Who reaches it. Only programs on this machine, unless `web::from_everywhere` is given (a
 // machine without an operating system has no others, so there it is everybody at once). And
@@ -66,6 +71,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/web/detail/called.hpp>
+#include <vtr/web/detail/front_page.hpp>
 #include <vtr/web/detail/server.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/routes.hpp>
@@ -242,7 +248,8 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   }();
   const auto all =
       std::tuple_cat(state, std::apply([](auto&... one) { return std::tie(one...); }, today));
-  auto app = std::apply([]<class... S>(S&... each) { return router<Api, S...>(each...); }, all);
+  auto app = std::apply(
+      []<class... S>(S&... each) { return router<served_table<Api>, S...>(each...); }, all);
 
   const auto& security = secured_with(options);
   using security_type = typename std::remove_cvref_t<decltype(security)>::secured_by;
@@ -254,22 +261,25 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type,
          name_type>
       it(net, app, told_by<Option...>::make(options), security, name,
-         option_of<port>(options).number, everybody, option_of<limits>(options),
+         option_of<port>(options).number, opened_at<Api>(), everybody, option_of<limits>(options),
          option_of<times>(options), arenas);
   if constexpr (names.size() != 0) {
     it.all().names = names;
     it.all().is_among = is_among;
   }
-  // The certificate is for it too, as the last of them (detail/server.hpp).
-  constexpr bool certified =
-      !std::same_as<name_type, without_name> && !std::same_as<security_type, in_the_clear>;
-  [[maybe_unused]] std::array<std::string_view, certified ? names.size() + 1 : 0> with_name;
-  if constexpr (certified) {
-    std::ranges::copy(names, with_name.begin());
-    with_name.back() = name.whole();
-    it.all().names = with_name;
+  // The certificate is for the names under .local too, as the last of them (detail/server.hpp).
+  if constexpr (!std::same_as<name_type, without_name> &&
+                !std::same_as<security_type, in_the_clear>) {
+    using local_type = typename name_type::certified;
+    const local_type local(name.whole());
+    std::array<std::string_view, names.size() + local_type::count> with_local;
+    std::ranges::copy(names, with_local.begin());
+    std::ranges::copy(local.all, with_local.begin() + names.size());
+    it.all().names = with_local;
+    co_await it.run(option_of<io::cancel_token>(options));
+  } else {
+    co_await it.run(option_of<io::cancel_token>(options));
   }
-  co_await it.run(option_of<io::cancel_token>(options));
 }
 
 } // namespace detail

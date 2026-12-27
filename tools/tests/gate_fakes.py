@@ -24,6 +24,7 @@ class Alone(unittest.TestCase):
         self.put('testing_presets', side_effect=lambda cdir, usual: usual)
         self.given = self.put('presets_with_tests', return_value={})
         self.new_headers = self.put('new_headers', gate.gate_checks, return_value=[])
+        self.size_steps = self.put('size_steps', gate.gate_checks, return_value={})
         self.model_tests = self.put('model_tests', gate.gate_checks, return_value=[])
         self.watch = self.put('Watch', gate.gate_watch).return_value
         self.watch.tests.return_value = contextlib.nullcontext()
@@ -31,6 +32,7 @@ class Alone(unittest.TestCase):
         self.unjudged = self.put('unjudged_entries', return_value=[])
         self.behind = self.put('behind', gate.merge_base, return_value=None)
         self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
+        self.put('deps_again', gate.gate_record, return_value=None)
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()
         self.addCleanup(one.stop)

@@ -153,7 +153,8 @@ frames.
 
 What a program links, in bytes, over the same program with the device alone (Clang 20,
 `-O2`, x86-64, `--gc-sections`, a `fat::drive` over `block::memory_device`), as
-`tools/footprint/size_table.py drive` measures it:
+`tools/footprint/size_table.py drive` measures it (within 2 % or 256 bytes, by the test
+`drive_size_table`):
 
 | the program | code | constants |
 |---|---|---|
@@ -163,8 +164,8 @@ What a program links, in bytes, over the same program with the device alone (Cla
 | or calls `keep()` | +7,648 | +176 |
 | calls `load()` alone, and so has no code that writes | 95,616 | 13,384 |
 
-Each further type of device has nearly all of this code once more. Of the first line
-75,840 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
+Each further type of device has nearly all of this code once more. Of the first line about
+75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
 each line: a program with one coroutine has them too, as its calls go through the same
 code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
 calls them.
@@ -275,4 +276,5 @@ takes no time. On 2026-12-25, preset linux-clang (Clang 20), a Ryzen 9 5950X (32
 under WSL2, quiet at a load of 1.6 at most, `drive_bench --cpu 6`, the median of three runs:
 64 bytes over FAT take 5.85 us to keep and 0.52 us to load on an open drive, 6.90 us and
 1.14 us on a closed one. A card's flushes take far longer ("Limits and frames" counts
-them).
+them). `drive_bench_counts` holds the instructions of each case within 5 %
+(`benchmarks/counts.json`).

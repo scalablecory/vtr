@@ -91,7 +91,8 @@ vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat
   OUTPUT examples/drive_days.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
-vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor)
+vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor
+  COUNTS benchmarks/counts.json)
 vtr_fuzz(NAME drive_fuzz SOURCES fuzz/drive_fuzz.cpp DEPS drive block fat executor
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME drive_exfat_fuzz SOURCES fuzz/drive_exfat_fuzz.cpp DEPS drive block exfat executor

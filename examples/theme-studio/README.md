@@ -160,7 +160,7 @@ sees it has P3.
   3840 pixel screen's: that the field is the largest thing on it, that there are three
   columns at most, that the title and the work have the same edges, that nothing pressed
   moves the rest, and that "Copy" is in the first window from 1280 by 800 on and the whole
-  snippet at 1920 by 950.
+  snippet at 1920 by 950, but for one row where the letters are wider than Windows'.
 - `theme_studio_page_test_runner`, and so the others: the same with the letters of
   GitHub's runner, which are a fifth wider than Windows'.
 - `theme_studio_screen_test` (the same way, in a browser told that its screen has Display

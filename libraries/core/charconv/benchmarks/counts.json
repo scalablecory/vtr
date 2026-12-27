@@ -1,0 +1,13 @@
+{
+  "compiler": "Ubuntu Clang 20.1.2",
+  "cases": {
+    "charconv: to_integer<int64_t> \"1234567\"": {"iterations": 10000, "instructions": 138.1},
+    "charconv: to_double \"12.25\" (short path)": {"iterations": 10000, "instructions": 200.1},
+    "charconv: to_double \"0.12345678901234567890\" (20 digits)": {"iterations": 6548, "instructions": 721.2},
+    "charconv: to_double tie at the least normal, 805 bytes (read twice)": {"iterations": 29, "instructions": 173520.5},
+    "charconv: format_double 0.1": {"iterations": 8290, "instructions": 455.1},
+    "charconv: format_integer<int64_t> -1234567": {"iterations": 10000, "instructions": 201.1},
+    "charconv: format_fixed 1234.5678 with 3 digits": {"iterations": 3414, "instructions": 1335.3},
+    "charconv: format_float 0.1f": {"iterations": 9377, "instructions": 382.1}
+  }
+}

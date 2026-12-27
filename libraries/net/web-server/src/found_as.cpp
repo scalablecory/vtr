@@ -32,36 +32,54 @@ found_as::found_as(std::string_view name, net::link_choice where)
 
 namespace detail {
 
-line name_line(std::string_view scheme, std::string_view whole, std::string_view name,
-               std::uint16_t port) noexcept {
+local_names::local_names(std::string_view whole) noexcept {
+  all[0] = whole;
+  const std::size_t own = whole.size() - local.size();
+  for (std::size_t i = 0; i < count - 1; ++i) {
+    char* const text = texts_[i];
+    std::ranges::copy(whole.substr(0, own), text);
+    text[own] = '-';
+    text[own + 1] = static_cast<char>('2' + i);
+    std::ranges::copy(local, text + own + 2);
+    all[i + 1] = {text, whole.size() + 2};
+  }
+}
+
+line name_line(const place_served& at, std::string_view whole, std::string_view name) noexcept {
   const std::string_view asked = whole.substr(0, whole.size() - local.size());
+  const bool secret = at.scheme == "https";
   line out;
-  out << "serving on " << scheme << "://" << name << local;
-  if (port != (scheme == "https" ? 443 : 80))
-    out << ":" << std::uint64_t{port};
-  out << "/";
-  if (!same_name(name, asked))
+  out << "serving on " << at.scheme << "://" << name << local;
+  if (at.port != (secret ? 443 : 80))
+    out << ":" << std::uint64_t{at.port};
+  out << at.page;
+  if (!same_name(name, asked)) {
+    // It is the asked one, a hyphen and a number from 2.
+    static_assert(last_certified_number == 9);
+    const bool certified = name.size() == asked.size() + 2;
     out << " (another machine is called " << asked
-        << (scheme == "https" ? ", and the certificate is for that name: browsers warn)" : ")");
+        << (secret && !certified ? "; browsers warn of its certificate)" : ")");
+  }
   return out;
 }
 
-line no_name_line(std::string_view scheme, std::string_view whole, mdns::trouble why,
-                  const std::optional<io::ipv6_endpoint>& at) noexcept {
+line no_name_line(const place_served& at, std::string_view whole, mdns::trouble why,
+                  const std::optional<io::ipv6_address>& host) noexcept {
   if (why != mdns::trouble::no_address)
-    return no_name_line(scheme, whole, mdns::describe(why), at);
+    return no_name_line(at, whole, mdns::describe(why), host);
   line out;
   out << whole << " waits for a network";
   return out;
 }
 
-line no_name_line(std::string_view scheme, std::string_view whole, const char* why,
-                  const std::optional<io::ipv6_endpoint>& at) noexcept {
+line no_name_line(const place_served& at, std::string_view whole, const char* why,
+                  const std::optional<io::ipv6_address>& host) noexcept {
   line out;
   out << "no name " << whole << ": " << why;
-  if (at)
-    out << ". Open " << scheme << "://"
-        << (at->is_v4() ? io::text(at->v4()).c_str() : io::text(*at).c_str()) << "/";
+  if (host) {
+    out << ". Open ";
+    add_address(out, at, *host);
+  }
   return out;
 }
 

@@ -289,7 +289,8 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0266 (0265: the drivers below).
+  the README. The PC's next free decision number is 0267 (0265: the drivers below; 0266:
+  the web server at home).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -325,17 +326,16 @@ Claude's reading, the protocol both leads follow:
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
   `examples/contour-windows`.
-- **PC lead, tools batch 18** (2026-12-26; batch 17 is on its way to main): N134, a limit on
-  counted instructions, then the rest of N122, N126 and N131, N135, N118 and N110 in
-  `plan/tools.md`: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+- **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
+  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
-  decision 0266. Now: a page at `/`, start lines that print its address, a taken port that
-  is named, a certificate that survives a rename. A password, and a short way to trust the
-  certificate, only after a trial on a phone. No limit that nobody configured.
-  `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
+  decision 0266. The first part has landed (`/` leads to the first page, the lines print
+  that page's address, a taken port is named, the certificate has lamp-2 to lamp-9). What
+  stays: a password, and a short way to trust the certificate, only after a trial on a
+  phone. No limit that nobody configured. `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
   they lack goes into the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and

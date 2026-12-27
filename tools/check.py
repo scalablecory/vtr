@@ -62,38 +62,36 @@ finds for its targets (a whole tree for a test with none), and the total for the
 and builds and runs nothing: a name that would rebuild half the tree shows first. A
 harness run in which no test case ran fails, and so does a test that was skipped.
 
-A whole tree is built only when asked for: `build` without a target needs `--all`, and
-`test` refuses one of over 600 steps for a test with no `build-target:` label unless
-`--full` is given; a build of over 300 steps is said before it starts.
-`test -p A,B` (or `-p no-os`, the five presets without an operating system) prints a line
-per preset, all output for one that fails, and leaves out with a `[skip]` line the tests a
-preset does not register; a TEST that none registers fails. `build -p A,B` builds on each.
-Several tests run at a time, as in the tiers: `-j N`, else as many as $CTEST_PARALLEL_LEVEL or
-$CMAKE_BUILD_PARALLEL_LEVEL says, else 8. Each has a ctest, a log and a time limit of its own;
-their lines come in the order asked for. A test with a RESOURCE_LOCK or a fixture, or labelled
-`quiet`, runs alone after the others, and so does again a QEMU test that ran out of time beside
-them (tools/test_jobs.py).
-`test --show REGEX` prints the matching lines of each test's output after its status line. A
-test that a signal ended says which one, and whether the kernel killed for memory meanwhile;
-every test's log ends with its peak resident size (`--show 'peak resident'`), which is never
-under ctest's own, about 16 MB. A TEST that only other presets register fails and names them.
-The logs of failed tests, configures and builds are kept, the last five of each test and
-preset (build/logs/*.failed-TIME*.log).
-`test --repeat N` prints one line per test: how many of N runs passed, their least, median
-and greatest time, and the load; `--load K` keeps K processors busy meanwhile. Every failed
-run's log is kept. `--before DIR` runs the test's command in turn with the files in DIR and
-with this tree's.
-`build --at REV --out DIR` makes those files: it builds TARGETs from REV's sources with
-REV's own CMake files in a temporary worktree, removed at the end however the run ends (one
-killed outright leaves it to the next run), and copies them to DIR with the logs. When REV
-is too old it says so and leaves nothing: it lacks the preset (its presets are listed), or
-its configure or build fails with this machine's tools (the first errors are shown). A
-binary that opens a source file by its compiled-in path does not find it afterwards.
-`includers` and `affected-tests` read the sources' #includes and build.ninja (tools/reach.py).
-An `[INCOMPLETE]` line (on stderr) says what they cannot know, and their count is then "at
-least": a preset that does not compile some of the sources, or is not configured, a generated
-header not written yet, a test that names no target. `affected-tests -p all` needs no build tree
-(tools/preset_reach.py): each preset that has such a test, with those that none before it has.
+A whole tree is built only when asked for: `build` without a target needs `--all`, and `test`
+refuses one of over 600 steps for a test with no `build-target:` label unless `--full` is given; a
+build of over 300 steps is said before it starts. `test -p A,B` (or `-p no-os`, the five presets
+without an operating system) prints a line per preset, all output for one that fails, and leaves out
+with a `[skip]` line the tests a preset does not register; a TEST that none registers fails.
+`build -p A,B` builds on each. Several tests run at a time, as in the tiers: `-j N`, else as many as
+$CTEST_PARALLEL_LEVEL or $CMAKE_BUILD_PARALLEL_LEVEL says, else 8. Each has a ctest, a log and a
+time limit of its own; their lines come in the order asked for. A test with a RESOURCE_LOCK or a
+fixture, or labelled `quiet`, runs alone after the others, and so does again a QEMU test that ran
+out of time beside them (tools/test_jobs.py). Each has a temporary directory of its own, and a
+`[note]` line names what it left there (not with --repeat); a failed test's stays until the next run
+(tools/test_tmp.py). `test --show REGEX` prints the matching lines of each test's output after its
+status line. A test that a signal ended says which one, and whether the kernel killed for memory
+meanwhile; every test's log ends with its peak resident size (`--show 'peak resident'`), which is
+never under ctest's own, about 16 MB. A TEST that only other presets register fails and names them.
+The logs of failed tests, configures and builds are kept, the last five of each test and preset
+(build/logs/*.failed-TIME*.log). `test --repeat N` prints one line per test: how many of N runs
+passed, their least, median and greatest time, and the load; `--load K` keeps K processors busy
+meanwhile. Every failed run's log is kept. `--before DIR` runs the test's command in turn with the
+files in DIR and with this tree's. `build --at REV --out DIR` makes those files: it builds TARGETs
+from REV's sources with REV's own CMake files in a temporary worktree, removed at the end however
+the run ends (one killed outright leaves it to the next run), and copies them to DIR with the logs.
+When REV is too old it says so and leaves nothing: it lacks the preset (its presets are listed), or
+its configure or build fails with this machine's tools (the first errors are shown). A binary that
+opens a source file by its compiled-in path does not find it afterwards. `includers` and
+`affected-tests` read the sources' #includes and build.ninja (tools/reach.py). An `[INCOMPLETE]`
+line (on stderr) says what they cannot know, and their count is then "at least": a preset that does
+not compile some of the sources, or is not configured, a generated header not written yet, a test
+that names no target. `affected-tests -p all` needs no build tree (tools/preset_reach.py): each
+preset that has such a test, with those that none before it has.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
 first says how long it will take, by the last times of its steps in this checkout. It then runs what
@@ -115,16 +113,18 @@ a component it requires, nothing under cmake/ and no tool its build runs changed
 base; `--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the
 QUIC path changed. The step `consumer` compiles all libraries' headers in one program when the
 branch has a new public header, and `models` runs the tests that a changed testing/ header reaches
-and only other presets have (an image's), six at most, the others named. The step `careless` runs
-the examples that the branch changed with bad names and files and a full disk
-(tools/usage/careless.py), for 50 s a component after they are built; it fails for a new fault, not
-for one that tools/usage/careless_known.json lists. With `--presets` a component that has no test on
-them is left out, with a line, when another has some: its verdict is `NOT TESTED`. `gate --changed`
-finds the components itself and also leaves out the tests and the link probe where the changed files
-cannot reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still
-open, a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no
-test. `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer,
-models, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
+and only other presets have (an image's), six at most, the others named. The step `sizes` runs the
+tests of other components that compare a size or a count of a program with the branch's change in it
+(tools/size_tests.py), twelve at most on each preset of this gate. The step `careless` runs the
+examples that the branch changed with bad names and files and a full disk (tools/usage/careless.py),
+for 50 s a component after they are built; it fails for a new fault, not for one that
+tools/usage/careless_known.json lists. With `--presets` a component that has no test on them is left
+out, with a line, when another has some: its verdict is `NOT TESTED`. `gate --changed` finds the
+components itself and also leaves out the tests and the link probe where the changed files cannot
+reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still open,
+a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no test.
+`--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer, models,
+sizes, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
 last line names the steps that ran, never "all steps passed". A gate of several components ends with
 a line per component, naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The
 default preset is linux-gcc.
@@ -1278,14 +1278,16 @@ def run_one_test(args, preset, build_dir, name, command, props):
 
 
 def started(args, preset, build_dir, name, command, props):
-    """Runs a test and prints nothing: (status, output, seconds, its log), or None as
-    test_command."""
+    """Runs a test and prints nothing: (status, output, seconds, its log, what it left in the
+    temporary directory), or None as test_command."""
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
         return None
     cmd, env, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
-    return *run(cmd, log, timeout=timeout, env=env, memory=True), log
+    env, folder = test_tmp.given(preset, env)
+    ran = run(cmd, log, timeout=timeout, env=env, memory=True)
+    return *ran, log, test_tmp.left(folder, ran[0] != 0)
 
 
 def told_known_skip(preset, name, what, out, secs):
@@ -1304,13 +1306,15 @@ def told_known_skip(preset, name, what, out, secs):
 def tell_test(args, preset, name, ran):
     """Prints what `started` gave; 0 when the test passed, KNOWN_SKIPS when this machine is known
     to skip it, 1 otherwise."""
-    st, out, secs, log = ran
+    st, out, secs, log, left = ran
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
     known = got == 'skip' and told_known_skip(preset, name, what, out, secs)
     if not known:
         report_test(args, preset, name, what, got, st, out, secs, log)
+    if left:
+        print('[note] %s left in the temporary directory: %s' % (what, left))
     if getattr(args, 'show', None):
         show_lines(args.show, out, log)
     return KNOWN_SKIPS if known else int(got != 'ok')
@@ -1702,6 +1706,7 @@ import source_lint  # noqa: E402  the source checks, size rule included (tools/l
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
 import repeat_test  # noqa: E402  `test --repeat`
 import test_jobs  # noqa: E402  several tests at a time
+import test_tmp  # noqa: E402  a temporary directory for each test
 import rewrap  # noqa: E402  the comment refill lint names (tools/lint/)
 from mutate import contain  # noqa: E402  a run that leaves no process behind (tools/mutate/)
 from mutate import spec as spec_tools  # noqa: E402  mutation specs (the package tools/mutate/)
