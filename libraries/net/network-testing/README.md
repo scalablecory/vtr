@@ -18,6 +18,8 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 - Machines with a name, that refuse, are silent, or have servers.
 - A server that plays a list of steps: right or wrong bytes, waits, a byte a second, a
   close, a reset, a cable pulled out in the middle.
+- A server that speaks UDP: a function called with each datagram, which answers late,
+  twice or not at all.
 - A web server that answers by path, over http and https, and has bad days.
 - Its own authority for certificates, trusted by this network alone, and a date.
 - Time is a number, so an hour takes none, and the same seed gives the same run.
@@ -27,8 +29,9 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
   `.local`, for a program over [`neighbors`](../neighbors/README.md).
 
 API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
-`vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/expect_failure.hpp`
-(`expect_failure`), `vtr/web/testing/server.hpp` (`web::testing::server`),
+`vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/datagram_server.hpp`
+(`datagram_server`), `vtr/net/testing/expect_failure.hpp` (`expect_failure`),
+`vtr/web/testing/server.hpp` (`web::testing::server`),
 `vtr/net/testing/made_up_neighbor.hpp` (`made_up_neighbor`).
 
 Example: `examples/many_seeds.cpp` (finds a bug that shows with some seeds only).
@@ -52,7 +55,9 @@ Footprint gate: `network-testing_footprint`
 - `src/made_up_links.cpp`, `src/made_up_neighbor.cpp`: the links and the machines on them.
 - `src/made_up_network.cpp`: connecting, time, and the text for a program that is stuck.
 - `src/made_up_ports.cpp`: addresses, accepting, UDP and names.
-- `src/server.cpp`, `src/web_server.cpp`: the two servers.
+- `include/vtr/net/testing/datagram_server.hpp`, `src/datagram_server.cpp`: a server that
+  speaks UDP, and the way there and back.
+- `src/server.cpp`, `src/web_server.cpp`: the two servers of connections.
 - `src/test_authority.cpp`: the certificates.
 
 ## Ownership, cancellation, allocation
@@ -84,15 +89,16 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   Give the program's calls a time limit, or run such a test in a process of its own.
 
 ## Not supported
-- UDP servers on other machines: a datagram to one is lost, as nobody there answers.
+- A datagram server that speaks first, or hears of a datagram that it sent and nobody
+  took.
 - HTTP/2, and a client certificate, in the web server.
 - A path that loses, reorders or delays: its streams are the simulator's, without TCP.
 
 ## Verification
-- `network_testing_test` (18 cases): the contract suite that the systems' networks pass
+- `network_testing_test` (21 cases): the contract suite that the systems' networks pass
   (`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left
-  out; machines, names, the cable, the date, the seed, Ctrl-C, files with a secret, and
-  the texts of `expect_failure`.
+  out; machines, names, the cable, the date, the seed, Ctrl-C, files with a secret,
+  datagram servers, and the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
 - `network_testing_links_test` (6 cases): the contract suite of a neighborhood
