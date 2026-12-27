@@ -1,4 +1,20 @@
-    4 s: 2001:db8::50 for 14400 s, name server 2001:db8::53
- 3604 s: 2001:db8::50 for 14400 s, name server 2001:db8::53
- 7200 s: no address
-addresses given back: 1
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add fd00::1/64 dev tap0
+# ip link set tap0 up
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 --enable-ra -F fd00::50,fd00::99 2> server.log &
+# ./dhcp6_first &
+waiting for a router's word
+this machine is fd00::6d for 86400 s
+  names: fd00::1
+# sleep 2; ping -c 1 fd00::6d
+PING fd00::6d (fd00::6d) 56 data bytes
+64 bytes from fd00::6d: icmp_seq=1 ttl=64 time=... ms
+
+--- fd00::6d ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = ... ms
+# kill %2
+this machine has no address
+# grep -o DHCPRELEASE.* server.log
+DHCPRELEASE(tap0) 00:03:00:01:02:00:00:00:00:02

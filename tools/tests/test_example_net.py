@@ -1,17 +1,37 @@
 """tools/netns/example_net.py: what a driver shows, and when it skips. The network itself is
-tested by its users, the examples of ethernet, ip, linklocal, mdns, tcp and udp.
+tested by its users, the examples of dhcp, dhcp6, ethernet, ip, linklocal, mdns, tcp and udp.
 Mutations: tools/tests/example_net_mutations.json."""
 import contextlib
 import io
+import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / 'netns'))
 import example_net as net  # noqa: E402
+
+PARTS = '''import pathlib, sys
+sys.path.insert(0, %r)
+import example_net as net
+folder = pathlib.Path(%r)
+
+
+def part(number):
+    print('part', number, flush=True)
+    (folder / str(number)).touch()
+    net.wait_until(lambda: len(list(folder.glob('[012]'))) == 3, 'alone')
+    if number == 1:
+        sys.exit(%d)
+
+
+net.side_by_side(lambda: part(0), lambda: part(1), lambda: part(2))
+'''
 
 
 class ExampleNet(unittest.TestCase):
@@ -22,6 +42,7 @@ class ExampleNet(unittest.TestCase):
         self.addCleanup(redirect.__exit__, None, None, None)
         for patch in (mock.patch.object(sys, 'argv', ['driver.py', '/a b/first']),
                       mock.patch.object(net, '_devices', []),
+                      mock.patch.object(net, '_jobs', {}),
                       mock.patch.object(net, '_sudo', False),
                       mock.patch.dict(net.os.environ)):
             patch.start()
@@ -123,6 +144,94 @@ class ExampleNet(unittest.TestCase):
         with self.assertRaises(SystemExit) as end:
             net.start('true')
         self.assertEqual(end.exception.code, 'ended at once: true')
+
+    def close(self, *programs):
+        for program in programs:
+            net._stop(program)
+            program.stdout.close()
+
+    def test_end_shows_the_job_as_the_shell_counts_it_and_the_last_words(self):
+        first = net.start('sleep 60', ready=False)
+        second = net.start("sh -c 'trap \"echo bye; exit 0\" TERM; echo ready; "
+                           "while :; do sleep 0.05; done'")
+        self.said.truncate(0)
+        self.said.seek(0)
+        net.end(second)
+        self.assertEqual(self.said.getvalue(), '# kill %2\nbye\n')
+        again = net.start('sleep 60', ready=False)
+        self.assertEqual(net._jobs, {first: 1, again: 2})
+        self.close(first, second, again)
+
+    def test_a_program_that_dies_of_the_kill_is_a_failure(self):
+        program = net.start('sleep 60', ready=False)
+        with self.assertRaises(SystemExit) as end:
+            net.end(program)
+        self.assertEqual(end.exception.code, 'kill does not end it well: sh -c exec sleep 60')
+        self.close(program)
+
+    def test_hear_shows_and_gives_a_line_and_ends_when_none_comes(self):
+        program = net.start('echo here I am', ready=False)
+        self.assertEqual(net.hear(program), 'here I am\n')
+        self.assertTrue(self.said.getvalue().endswith('&\nhere I am\n'))
+        with self.assertRaises(SystemExit) as end:
+            net.hear(program)
+        self.assertEqual(end.exception.code, 'ended without a word: sh -c exec echo here I am')
+        self.close(program)
+
+    def start_dnsmasq(self, listens, command='sleep 60'):
+        """start_dnsmasq() in a folder of its own, where `command` is run in dnsmasq's place."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        start = net.start
+
+        def stand_in(line, ready):
+            self.line = line
+            return start(command, ready)
+
+        with mock.patch.object(net.run_dir, 'make', return_value=folder.name), \
+             mock.patch.object(net, 'start', stand_in), \
+             mock.patch.object(net, '_listens', side_effect=listens) as asked:
+            try:
+                return net.start_dnsmasq('-i tap0', port=547)
+            finally:
+                self.assertEqual(asked.call_args.args, (547,))
+
+    def test_dnsmasq_is_kept_from_this_machines_settings_and_waited_for(self):
+        listens = [False, False, True]
+        program = self.start_dnsmasq(lambda port: listens.pop(0))
+        self.assertEqual(listens, [])
+        self.assertEqual(self.line,
+                         'dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 2> server.log')
+        self.close(program)
+
+    def test_dnsmasq_that_does_not_start_ends_the_driver_with_its_words(self):
+        with self.assertRaises(SystemExit) as end:
+            self.start_dnsmasq(lambda port: False, 'sh -c "echo bad option > server.log"')
+        self.assertEqual(end.exception.code, 'dnsmasq ended at once: bad option\n')
+
+    def test_listens_finds_a_udp_port_of_either_family(self):
+        for family, address in ((socket.AF_INET, '127.0.0.1'), (socket.AF_INET6, '::1')):
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.bind((address, 0))
+                self.assertTrue(net._listens(s.getsockname()[1]))
+        self.assertFalse(net._listens(0xfffff))
+
+    def side_by_side(self, last):
+        """A driver of three parts, of which each waits for the others."""
+        with tempfile.TemporaryDirectory() as folder:
+            driver = Path(folder) / 'driver.py'
+            driver.write_text(PARTS % (str(TOOLS / 'netns'), folder, last), encoding='utf-8')
+            return subprocess.run([sys.executable, str(driver)], stdout=subprocess.PIPE,
+                                  timeout=60, text=True, check=False)
+
+    def test_side_by_side_runs_all_at_once_and_shows_them_in_order(self):
+        done = self.side_by_side(0)
+        self.assertEqual((done.returncode, done.stdout), (0, 'part 0\npart 1\npart 2\n'))
+
+    def test_a_part_that_skips_or_fails_is_the_drivers_end(self):
+        for status in (77, 1):
+            self.assertEqual(self.side_by_side(status).returncode, status)
 
     def test_wait_until_ends(self):
         with self.assertRaises(SystemExit) as end, \

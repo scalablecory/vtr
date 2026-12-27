@@ -1,78 +1,57 @@
-// A machine without an address asks the network for one, uses it for two hours and gives it
-// back. The network, with its DHCP server, exists only in this program, where time is a number.
-#include "small_office.hpp"
+// A coffee machine without an address asks its network for one, keeps it until Ctrl-C and gives
+// it back. The network is Linux, with a DHCP server, at the other end of the TAP device tap0.
+#include "tap_machine.hpp"
 
 #include <cstdio>
 #include <vtr/dhcp/dhcp.hpp>
-#include <vtr/exec/when_all.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace dhcp = vtr::dhcp;
 namespace io = vtr::io;
 
-namespace {
-
-// Gives each address to the machine's network stack, and tells about it.
-class telling_host : public vtr::net::dhcp_host_adapter {
-public:
-  telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
-      : dhcp_host_adapter(machine), machine_(&machine), loop_(&loop) {}
-  // The client is gone: the network stack must not tell it anything. report_address_loss set this.
-  ~telling_host() { machine_->set_address_lost_hook(nullptr, nullptr); }
-
-  // We have an address, or may keep the one we have for longer.
+// Gives each address to the machine's network stack, and tells of it.
+struct telling_host : vtr::net::dhcp_host_adapter {
+  using dhcp_host_adapter::dhcp_host_adapter;
+  // We have an address, or may keep the one that we have for longer.
   void bind(const dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
-    char address[16] = {}, router[16] = {}, dns[16] = {};
-    io::format(lease.address, address);
-    io::format(lease.router, router);
-    io::format(lease.dns, dns);
-    std::printf("%5.0f s: %s/%d for %lld s, router %s, name server %s\n", seconds(), address,
-                lease.prefix_length, static_cast<long long>(lease.lease_time.ns / 1'000'000'000),
-                router, dns);
+    std::printf("this machine is %s/%d for %lld s\n", io::text(lease.address).c_str(),
+                lease.prefix_length, static_cast<long long>(lease.lease_time.ns / 1'000'000'000));
+    std::printf("  the way out: %s, names: %s\n", io::text(lease.router).c_str(),
+                io::text(lease.dns).c_str());
+    std::fflush(stdout);
   }
   // The address is no longer ours.
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
-    std::printf("%5.0f s: no address\n", seconds());
+    std::puts("this machine has no address");
+    std::fflush(stdout);
   }
-
-private:
-  [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
-  vtr::net::stack* machine_;
-  vtr::exec::executor* loop_;
 };
 
-// The program's own work. The client works beside it, until `stop`.
-vtr::task<void> work(vtr::exec::executor& loop, io::cancel_source& stop) {
-  (void)co_await loop.sleep_for(vtr::time::seconds(7200), stop.token());
-  stop.request_cancel();
-}
-
-vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
-                             vtr::random::key secret) {
+vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);
   if (!socket) {
     std::puts("another part of the program has the client's port already");
-    co_return;
+    co_return 1;
   }
   vtr::paged_buffer_pool<> buffers{2048};
-  telling_host host(machine, loop); // before the client, so that it goes after it
+  telling_host host(machine);
   dhcp::client client(*socket, loop, host, machine.mac(), buffers,
                       {.seed = secret, .hostname = "coffee-machine"});
-  vtr::net::report_address_loss(machine, client);
+  vtr::net::report_address_loss(machine, client); // when another machine takes the address
 
-  io::cancel_source stop; // when one of the two ends by an exception, this stops the other
-  co_await vtr::exec::when_all(stop, client.run(stop.token()), work(loop, stop));
+  co_await client.run(stop); // and your program beside it, in a vtr::exec::when_all
+  machine.set_address_lost_hook(nullptr, nullptr);
+  co_return 0;
 }
 
-} // namespace
-
 int main() {
-  small_office office;
-  const bool ran = office.run(machine_life(office.machine, office.loop, vtr::random::key{1, 2}));
-  std::printf("addresses given back: %u\n", office.server.releases);
-  return ran ? 0 : 1;
+  tap_machine machine("tap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}});
+  std::puts("asking for an address");
+  std::fflush(stdout);
+  io::cancel_source stop;
+  return machine.run(machine_life(machine.net, machine.loop, machine.secret(), stop.token()), stop);
 }

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program gets its address from dnsmasq on a TAP device
+  (`dhcp_first`), and the second says there what it meets (`dhcp_watch`): a server that
+  comes late, one without an address left, and one that changes its mind. The servers with
+  bad manners are `dhcp_manners`, under "Testing your program".
+
 - Added: a host may follow the exchange (`state_host`: an optional
   `state_changed(from, to, address)`, told of each change of the client's state after its
   bind or unbind, with the address the new state is about), so a log shows a lease's

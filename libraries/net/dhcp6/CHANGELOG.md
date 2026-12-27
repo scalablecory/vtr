@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program gets its address from dnsmasq on a TAP device
+  (`dhcp6_first`), and the second says there what it meets (`dhcp6_watch`): a router that
+  comes late, a server without an address left, and a network with other addresses. The
+  servers with bad manners are `dhcp6_manners`, under "Testing your program".
+
 - `client::first_mac`: the DUID of a client that was made before its card had an address.
 Usage guide unchanged: its machines have their address from the start.
 
