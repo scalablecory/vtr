@@ -192,6 +192,60 @@ TEST_CASE("mdns-browse: a name belongs to who announces it once the one before f
   CHECK_EQ(g.news.size(), 4u);
 }
 
+TEST_CASE("mdns-browse: whoever takes the names of one that fell silent holds their places") {
+  follower f(4);
+  for (const char* label : {"A", "B", "C"})
+    f.hear(message().printer(label, "same.local", laser), 1);
+  f.run(seconds(130)); // the host has ended, and the names are known still
+  for (const char* label : {"A", "B", "C"})
+    f.hear(message().printer(label, "same.local", laser), 2);
+  f.hear(message().printer("D", "d.local", laser), 3);
+  CHECK_EQ(f.table.stats().pushed_out, 0u);
+  // The second has three of four places: the newest of them is for who comes.
+  f.hear(message().printer("E", "e.local", other), 4);
+  CHECK_EQ(f.table.stats().pushed_out, 1u);
+  CHECK_EQ(f.table.stats().left_out, 0u);
+  CHECK_EQ(std::string(f.news.back().name), "E");
+}
+
+TEST_CASE("mdns-browse: a sender that has half of the places pushes nobody out") {
+  follower f(4);
+  f.hear(message().ptr(instance("A")), 1); // incomplete: a place that others may have
+  f.hear(message().printer("B", "b.local", laser), 2);
+  for (const char* label : {"C", "D"})
+    f.hear(message().printer(label, "c.local", laser), 3);
+  f.hear(message().printer("E", "c.local", laser), 3);
+  CHECK_EQ(f.table.stats().pushed_out, 0u);
+  CHECK_EQ(f.table.stats().left_out, 1u);
+  f.hear(message().printer("F", "f.local", other), 4);
+  CHECK_EQ(f.table.stats().pushed_out, 1u);
+}
+
+TEST_CASE("mdns-browse: one that the driver keeps makes room for nobody, incomplete or not") {
+  follower f(1);
+  f.table.heard(message().ptr(laser_name).bytes(), source(1), f.now,
+                [](std::span<const std::uint8_t>) { return true; });
+  f.hear(message().printer("Fax", "fax.local", other), 2);
+  f.hear(message().printer("Hall", "hall.local", other), 3);
+  CHECK_EQ(f.table.stats().pushed_out, 0u);
+  CHECK_EQ(f.table.stats().left_out, 1u);
+  CHECK_EQ(f.table.known(), 2u);
+}
+
+TEST_CASE(
+    "mdns-browse: a question for who found no memory does not put off the next ordinary one") {
+  follower f;
+  f.run(seconds(1200)); // the ordinary ones were 1, 2, 4, ... 512 s apart, the last at 1023 s
+  const instant said = f.now;
+  hear_without_memory(f, message().printer("Laser", "printer.local", laser));
+  f.run(seconds(1000));
+  const auto asked = f.times(type_name, dns::type_ptr, said);
+  REQUIRE(asked.size() == 2);
+  CHECK_EQ(asked[0], 1000);
+  CHECK(asked[1] > 840'000); // 1024 s after that one
+  CHECK(asked[1] < 850'000);
+}
+
 TEST_CASE("mdns-browse: a host's 16,000 addresses cost each message a step for each, not for each "
           "of its records") {
   follower f({.seed = {1, 2}, .type = "_ipp._tcp", .ipv6 = true});

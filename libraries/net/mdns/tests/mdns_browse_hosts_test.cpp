@@ -67,19 +67,22 @@ TEST_CASE("mdns-browse: after a jump of time a record is asked for once, not for
 }
 
 TEST_CASE("mdns-browse: a stranger's many names do not hold back the first question of another") {
-  follower f(mdns::no_limit);
-  message m;
-  for (int i = 0; i < 100; ++i)
-    m.ptr(instance("Fake " + std::to_string(i)));
-  f.hear(m, 66);
-  f.run(seconds(30)); // the repeated questions of them have begun
-  const dns::name real = instance("Real");
-  f.hear(message().ptr(real), 7);
-  const instant heard = f.now;
-  f.run(seconds(2));
-  const auto asked = f.times(real, dns::type_srv, heard);
-  REQUIRE(!asked.empty());
-  CHECK(asked[0] <= 120 + 2 * 167);
+  // After 1 s most of them wait for their first question, after 30 s for repeated ones.
+  for (const int after : {1, 30}) {
+    follower f(mdns::no_limit);
+    message m;
+    for (int i = 0; i < 100; ++i)
+      m.ptr(instance("Fake " + std::to_string(i)));
+    f.hear(m, 66);
+    f.run(seconds(after));
+    const dns::name real = instance("Real");
+    f.hear(message().ptr(real), 7);
+    const instant heard = f.now;
+    f.run(seconds(2));
+    const auto asked = f.times(real, dns::type_srv, heard);
+    REQUIRE(!asked.empty());
+    CHECK(asked[0] <= 120 + 2 * 167);
+  }
 }
 
 TEST_CASE("mdns-browse: sources that send at the same time have their questions in turn") {
