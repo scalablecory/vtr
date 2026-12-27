@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `look()` and what is built on it say `error::io`, nothing is known, of a disk that
+  has another size at the end than at the beginning, and `is_whole_volume()` judges block 0
+  as it was read by `volume_in()` again.
 - Fixed: `is_whole_volume()`, asked for a FAT volume on a disk whose first block names a
   size of sectors that no volume has, as after an exchange of the card, divided by zero or
   read a byte behind the block. It is false now.

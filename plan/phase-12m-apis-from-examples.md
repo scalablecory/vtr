@@ -2359,14 +2359,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                 dropped: 0.4 KB less, for 1.3 KB of frame held during the whole call.
           - [ ] A program with an `any_drive` still links all three ways of erasing, since
                 `erase_with()` chooses at run time. No image has one.
-          - [ ] `is_whole_volume()` asks for the size of the disk once, where it asked again
-                for each boot region of exFAT. Called on a device itself, during an exchange
-                for a card of another size, it can answer otherwise than before, wrongly in
-                both. A drive keeps one size for the whole look and is not affected.
-          - [ ] `fat_proof()` judges block 0 as it was read a second time, and takes 0
-                reserved sectors or 0 FATs, which `is_volume_boot_record()` refuses. On a
-                device that does not tell of an exchange, another card's block could count
-                as a whole FAT volume. Judge that block by the same function again.
+          - [x] A disk that has another size after `look()` than before was exchanged, and
+                the answer of `is_whole_volume()`, `find_foreign_mark()` and `find_data()` is
+                `error::io`: nothing is known. A drive keeps one size for the whole look and
+                was never affected. An exchange for a card of the same size only the device
+                can tell.
+          - [x] `is_whole_volume()` judges block 0 by `volume_in()` again when it is read a
+                second time, so that another card's block with 0 reserved sectors, 0 FATs or
+                no jump at its beginning is no whole FAT volume (`partition_format_test`).
           - [ ] `drive_exfat_fuzz` tried 4,553 inputs in 60 s, too few for its "clean" to
                 mean much (`drive_fuzz` 18,989, `partition_fuzz` 483,333).
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
