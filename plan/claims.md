@@ -475,8 +475,14 @@ Claude's reading, the protocol both leads follow:
   `tools/browser/` with the page tests of `examples/website/`, N144's rest in
   `tools/lint/`, N145's `--amend`, N146. A62 and A76 in `tools/mutate/`: choosing and
   compiling only, not the verdicts' recording.
+- **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
+  `web-client` item): kept https connections, a body from a file, and what a program needs
+  around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
+  their examples and guides. Nothing in your `tls-stream`, `tls`, `http` or `web`: what
+  they lack comes as a note.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
-  drive"): `libraries/storage/drive`, and in `fat` and `exfat` what a format reads.
+  drive"): has landed; what stays is the item's open sub-items and corrections, in
+  `libraries/storage/drive` and `partition`.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

@@ -3030,6 +3030,14 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
+  - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
+    differs by less than 1 % though the programs do different things: one of them links
+    the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`,
+    and it is about 29 KB still for an `any_drive` (105,272 and 105,288 bytes).
+  - [ ] `check.py precheck` says that it runs no clang-tidy, or runs it for changed
+    headers.
+  - [ ] `frames.py budget` refuses a key that ends in `-async` already.
 - [ ] **N147.** A build folder that exists follows its preset. When a preset gains or changes
   a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
   build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed
