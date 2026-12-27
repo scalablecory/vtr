@@ -3326,6 +3326,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [ ] "a real change, since the tests alter no setting" breaks 5: wanted a test in a
         virtual machine whose network it may change, for both watches. Until then nobody
         has seen Windows report a new name server to `name_settings_watch`.
+      - [ ] `name_settings_watch` rings for any value written under its keys; wanted: only
+        when the servers or suffixes are really others.
       - Holds 1: a watch takes the doorbell and nothing else.
       - Holds 4: addresses, connections, routes, name servers and suffixes.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.

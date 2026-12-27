@@ -132,6 +132,10 @@ sends the output, then raises the same failure), a cross-core completion, a fuzz
 await throws the failure: `coro/callback.hpp`), and tests. Each is named in its README.
 A handler in library code does no I/O and calls nothing that throws.
 
+A part that only makes something faster or sooner (a watch beside a regular look, a cache)
+does not make the constructor or the call fail: without it the slower way goes on, and an
+accessor says so (`dns-windows`' `watching()`).
+
 What takes a waiter off a list does nothing after it that can throw, or makes the failure
 that waiter's outcome: a waiter that is on no list waits for ever.
 
