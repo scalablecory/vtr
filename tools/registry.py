@@ -47,15 +47,22 @@ def freestanding(processor):
 
 
 _NS_RX = re.compile(r'^namespace vtr::(\w+)\b', re.M)
+# A namespace block with nothing but declarations of types that are defined elsewhere.
+_GAP = r'(?:\s|//[^\n]*\n|/\*.*?\*/)*'
+_FORWARD_RX = re.compile(
+    r'^namespace vtr::[\w:]+' + _GAP + r'\{' + _GAP +
+    r'(?:(?:template\s*<[^{};]*>\s*)?(?:class|struct|union|enum)\b[^{};()]*;' + _GAP + r')+\}',
+    re.M | re.S)
 
 
 def _opened(d):
     """(namespaces under vtr:: the component at d opens outside testing/ directories, those
-    its testing/ headers open)."""
+    its testing/ headers open). One that it opens only to declare a type of another component
+    (`namespace vtr::exec { class open_scope; }`) does not count."""
     names, in_testing = set(), set()
     for f in list(d.glob('include/**/*.hpp')) + list(d.glob('src/**/*.cpp')) + \
             list(d.glob('src/**/*.hpp')):
-        found = _NS_RX.findall(f.read_text(errors='replace'))
+        found = _NS_RX.findall(_FORWARD_RX.sub('', f.read_text(errors='replace')))
         (in_testing if 'testing' in f.relative_to(d).parts else names).update(found)
     return names, in_testing
 

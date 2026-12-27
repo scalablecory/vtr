@@ -2009,6 +2009,9 @@ def main():
     ls.add_argument('--tests', metavar='NAME|DIR|REGEX',
                     help='only the names of tests, separated by commas for `check.py test`: '
                          'of the component NAME, added below DIR, or that REGEX finds')
+    ls.add_argument('--users', metavar='NAME',
+                    help='the tests of the twins, hosts and images that the component NAME is in, '
+                         'as commands to run before its gate (about 20 s)')
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

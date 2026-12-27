@@ -1,0 +1,99 @@
+"""tools/component_users.py, `check.py list --users NAME`. The sources are a repository of the
+test's own, and what the CMake files say is given as the interpreter would (test_preset_reach.py's
+`preset`). Mutations: component_users_mutations.json."""
+import argparse
+import contextlib
+import io
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import component_users  # noqa: E402
+import listing  # noqa: E402
+from test_preset_reach import preset  # noqa: E402
+
+TREE = {
+    'hal/big-bus/include/vtr/bus.hpp': '',
+    'hal/big-bus/tests/own.cpp': '#include <vtr/bus.hpp>\n',
+    'libraries/net/near/include/vtr/near.hpp': '#include <vtr/bus.hpp>\n',
+    'libraries/net/near/tests/near.cpp': '#include <vtr/near.hpp>\n',
+    'examples/app/sim.cpp': '#include <vtr/near.hpp>\n',
+    'examples/app/other.cpp': '',
+}
+SOURCES = {'own': ['hal/big-bus/tests/own.cpp'], 'near': ['libraries/net/near/tests/near.cpp'],
+           'sim': ['examples/app/sim.cpp'], 'other': ['examples/app/other.cpp'],
+           'image': ['examples/app/sim.cpp']}
+# {preset: {test: (the directory of its CMake file, the program it runs)}}
+TESTS = {
+    'linux-gcc': {'big_bus_test': ('hal/big-bus', 'own'), 'near_test': ('libraries/net/near',
+                                                                        'near'),
+                  'app_sim_loss': ('examples/app', 'sim'), 'app_sim': ('examples/app', 'sim'),
+                  'app_sim_big_bus_host': ('examples/app', 'sim'), 'app_run': ('examples/app',
+                                                                               'own2'),
+                  'app_other': ('examples/app', 'other'), 'app_footprint': ('examples/app', 'sim')},
+    'kvm-x86_64': {'app_sim': ('examples/app', 'sim'), 'app_qemu': ('examples/app', 'image')},
+}
+
+
+class Users(unittest.TestCase):
+    def setUp(self):
+        there = tempfile.TemporaryDirectory()
+        self.addCleanup(there.cleanup)
+        self.root = os.path.realpath(there.name)
+        for path, text in TREE.items():
+            Path(self.root, path).parent.mkdir(parents=True, exist_ok=True)
+            Path(self.root, path).write_text(text)
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        self.tests, self.now = TESTS, None
+        for one in (patch.object(component_users.cmake_tests, 'interpret', side_effect=self.read),
+                    patch.object(component_users.cmake_tests, 'dirs_of', side_effect=lambda *_: {
+                        t: d for t, (d, _) in self.now.items()})):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def read(self, name, _):
+        if name == 'windows-clang' and self.tests is TESTS:
+            raise component_users.cmake_tests.Unsupported('x() is not known')
+        self.now = self.tests.get(name, {})
+        return preset(self.root, {**SOURCES, 'own2': SOURCES['sim']}, {},
+                      {t: ([p], []) for t, (_, p) in self.now.items()})
+
+    def show(self, name, directory):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = component_users.show(name, directory, self.root)
+        return status, out.getvalue().splitlines(), err.getvalue()
+
+    def test_commands_with_one_test_of_a_program_and_those_named_for_the_component(self):
+        status, out, err = self.show('big-bus', 'hal/big-bus')
+        self.assertEqual(out, [
+            'tools/check.py test -p linux-gcc app_run,app_sim_big_bus_host  # of 4',
+            'tools/check.py test -p kvm-x86_64 app_qemu'])
+        self.assertEqual(status, 1)  # one preset could not be read
+        self.assertIn('[INCOMPLETE] windows-clang: x() is not known', err)
+        self.assertIn('one test of each program', err)
+
+    def test_what_no_composition_has(self):
+        self.tests = {'linux-gcc': {'app_other': ('examples/app', 'other')}}
+        self.assertEqual(self.show('near', 'libraries/net/near'),
+                         (1, [], 'no composition has near\n'))
+
+    def test_list_takes_a_component_by_its_name(self):
+        args = argparse.Namespace(users='near', tests=None)
+        with patch.object(listing.check, 'component_dir', {'near': 'n/near'}.get), \
+                patch.object(component_users, 'show', return_value=0) as show, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(listing.cmd_list(args), 0)
+            show.assert_called_once_with('near', 'n/near', listing.check.ROOT)
+            args.users = 'nera'
+            self.assertEqual(listing.cmd_list(args), 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -22,5 +22,7 @@
   "cmd": "python3 -m unittest -q tools/tests/test_registry.py"},
  {"file": "tools/registry.py", "why": "namespace_of ignores the owners it is given",
   "from": "    owned = owners() if owned is None else owned", "to": "    owned = owners()",
-  "cmd": "python3 -m unittest -q tools/tests/test_registry.py"}
+  "cmd": "python3 -m unittest -q tools/tests/test_registry.py"},
+ {"file": "tools/registry.py", "why": "a type declared ahead makes its namespace the component's", "from": "_NS_RX.findall(_FORWARD_RX.sub('', f.read_text(errors='replace')))", "to": "_NS_RX.findall(f.read_text(errors='replace'))", "cmd": "python3 -m unittest -q -f tools/tests/test_registry.py"},
+ {"file": "tools/registry.py", "why": "a block with a declaration ahead and a definition is passed over", "from": "[^{};()]*;' + _GAP + r')+\\}'", "to": "[^{};()]*;' + _GAP + r')+'", "cmd": "python3 -m unittest -q -f tools/tests/test_registry.py"}
 ]

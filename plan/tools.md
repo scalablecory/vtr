@@ -2890,6 +2890,13 @@ Done:
   - [ ] That same gate would be priced at 15 min 7 s today, up to 22 min 49 s: nine in ten
     of the first times that the checkouts keep are older than the note of their jobs, and
     are taken as they are. It mends itself as they are replaced.
+  - [x] `tools/registry.py`: a type of another component declared ahead (`namespace vtr::exec
+    { class open_scope; }` in `hyperv`'s `guest.hpp`) does not make its namespace the
+    component's own: it broke `virtio_footprint` on three compilers. (The lead,
+    2026-12-27.)
+  - [x] `check.py list --users NAME`: the tests of the twins, hosts and images that a
+    component is in, as commands to run before its gate, which runs only its own: a worker
+    had missed `m1_sim_hyperv_host`. (The lead, 2026-12-27.)
   - [ ] `frames.py try TARGET --copy HEADER`: a program's frames with a changed copy of a
     header, beside those of the tree. (Self-review of the password, 2026-12-26.)
   - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it
