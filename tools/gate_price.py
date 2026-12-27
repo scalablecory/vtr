@@ -14,8 +14,14 @@ A time that was kept with the load and the jobs of its run (beside.json) is made
 ones. A build from nothing takes as many times longer as it has fewer jobs: eight builds of a small
 component's gate, without ccache, took 1.9 to 3 times as long with 1 job as with 3, and as long in
 all three at a time as one after another (13 minutes; 2026-12-26). More than 8 jobs were not
-measured and count as 8. A later time is mostly of tests, which 2 and 32 jobs gave the same 4 s. A
-load over the number of processors makes either longer in proportion: arithmetic, not measured."""
+measured and count as 8. A later time is mostly of tests, which 2 and 32 jobs gave the same 4 s.
+The lint step is mostly clang-tidy, which has jobs of its own (tidy.json): 12 sources took 11.8 s
+one after another and 3.4 s four at a time (2026-12-27). A load over the number of processors makes
+any of them longer in proportion: arithmetic, not measured.
+
+Jobs are never more than the processors that the gate may use (tools/processors.py). One under
+`taskset` with 4 of 32 once counted as 32 jobs: it was priced at 11 min 33 s and took 21 min 46
+s."""
 import os
 import statistics
 import sys
@@ -24,10 +30,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_progress  # noqa: E402  how seconds are printed
 import gate_reach  # noqa: E402  how a list is cut
 import gate_record  # noqa: E402  the times
+import processors  # noqa: E402  how many this gate may use
 from mutate import times as mutate_times  # noqa: E402  the repository's other checkouts
 
-# The time for the whole end of a batch (`CLAUDE.md`, "Three tiers").
-LIMIT = 20 * 60
+# The time for the whole end of a batch (`CLAUDE.md`, "Three tiers"), and the upper estimate from
+# which a component of several is better gated before the end (.claude/agents/vtr-worker.md, "More
+# changes between tests").
+LIMIT, NEAR = 20 * 60, 15 * 60
 # The steps whose first time is mostly a build, and the most jobs that make one shorter here.
 BUILDS = ('tests', 'link', 'standalone', 'consumer', 'models', 'sizes')
 MOST_JOBS = 8
@@ -35,13 +44,13 @@ MOST_JOBS = 8
 
 def present(env=os.environ):
     """(the load of the last 5 minutes, the jobs of a build), as gate_record.took notes them."""
-    return os.getloadavg()[1], env.get('CMAKE_BUILD_PARALLEL_LEVEL') or os.cpu_count()
+    return os.getloadavg()[1], processors.build_jobs(env)
 
 
-def kept(root, now):
+def kept(root, now, tidy):
     """{step: its times in the checkout `root`, oldest first}, each that has its load and jobs
-    made the time with those of `now`."""
-    beside = gate_record.load(root, 'beside.json')
+    made the time with those of `now`, and with `tidy` clang-tidy at a time."""
+    beside, tidied = (gate_record.load(root, n) for n in ('beside.json', 'tidy.json'))
     out = {}
     for step, times in gate_record.load(root, 'times.json').items():
         runs = beside.get(step, [])[-len(times):]
@@ -49,31 +58,41 @@ def kept(root, now):
         first = 0 if step.split()[0] in BUILDS and len(times) < gate_record.KEPT else None
         out[step] = [seconds * factor(run, now, i == first) if run else seconds
                      for i, (seconds, run) in enumerate(zip(times, runs))]
+        was = tidied.get(step, [])[-len(times):]
+        for i, n in enumerate(was, len(times) - len(was)):
+            if n:
+                out[step][i] *= fewer(n, tidy)
     return out
 
 
 def factor(then, now, builds):
     """How many times as long a step takes with the load and jobs `now` as with those `then`."""
     crowd = [max(1, load / os.cpu_count()) for load, _ in (then, now)]
-    jobs = [min(max(1, int(n)), MOST_JOBS) if str(n).isdigit() else MOST_JOBS
-            for _, n in (then, now)] if builds else (1, 1)
-    return crowd[1] / crowd[0] * jobs[0] / jobs[1]
+    return crowd[1] / crowd[0] * (fewer(then[1], now[1]) if builds else 1)
+
+
+def fewer(then, now):
+    """How many times as long something takes with `now` jobs as with `then`."""
+    a, b = (min(max(1, int(n)), MOST_JOBS) if str(n).isdigit() else MOST_JOBS
+            for n in (then, now))
+    return a / b
 
 
 class Times:
     """The seconds of a gate's steps by the records of the checkout `root` and, for what it never
     ran, of the checkouts `others` (by default the repository's; none in a test, whose records
-    are in one place), as they would be `now`: (the load, the jobs)."""
+    are in one place), as they would be `now`: (the load, the jobs), with `tidy` clang-tidy at a
+    time."""
 
-    def __init__(self, root, others=None, now=None):
+    def __init__(self, root, others=None, now=None, tidy=None):
         if others is None:
             others = [] if gate_record.WHERE else mutate_times.worktrees(root)
-        now = now or present()
-        self.own = kept(root, now)
+        now, tidy = now or present(), tidy or processors.tidy_jobs()
+        self.own = kept(root, now, tidy)
         # step: the oldest time that each other checkout kept, and the middle one of the rest
         self.first, self.later = {}, {}
         for other in others:
-            for step, times in kept(other, now).items():
+            for step, times in kept(other, now, tidy).items():
                 self.first.setdefault(step, []).extend(times[:1])
                 if times[1:]:
                     self.later.setdefault(step, []).append(statistics.median(times[1:]))
@@ -142,6 +161,14 @@ def line(times, steps):
         text += '; %d of them run here for the first time, which has taken up to 4 times as ' \
                 'long' % first
     return text
+
+
+def heaviest(times, steps, each):
+    """The component of several that takes longest, when `steps` may take over NEAR, else None: it
+    goes first on its own, beside work on the others. `each`: as for `over`."""
+    if len(each) < 2 or times.sum(steps)[1] <= NEAR:
+        return None
+    return max(each, key=lambda n: times.likely(each[n]))
 
 
 def over(times, steps, each):

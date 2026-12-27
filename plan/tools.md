@@ -2884,9 +2884,12 @@ Done:
   - [ ] `tools/browser/look.py` takes each picture in both letters, Windows' and those of
     GitHub's runner: words cut off in the wider ones were found only after the mutations.
     (Self-review of the theme studio's rough spots, 2026-12-26.)
-  - [ ] The gate's estimate counts the processors that it may use (`taskset`,
-    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s. Near the limit it names the
-    component that weighs most and can go first. (The same.)
+  - [x] The gate's estimate counts the processors that it may use (`taskset`,
+    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s, and noted 32 jobs where it had
+    4. Near the limit it names the component that weighs most and can go first. (The same.)
+  - [ ] That same gate would be priced at 15 min 7 s today, up to 22 min 49 s: nine in ten
+    of the first times that the checkouts keep are older than the note of their jobs, and
+    are taken as they are. It mends itself as they are replaced.
   - [ ] `frames.py try TARGET --copy HEADER`: a program's frames with a changed copy of a
     header, beside those of the tree. (Self-review of the password, 2026-12-26.)
   - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it

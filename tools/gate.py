@@ -639,9 +639,17 @@ def too_long(args, steps, own, force_standalone, dirs, each):
     cold = warm.note(times, each)
     if cold:
         print(cold, flush=True)
-    over = None if getattr(args, 'yes', False) or gate_record.in_ci(os.environ) else \
-        gate_price.over(times, steps, each)
+    if getattr(args, 'yes', False) or gate_record.in_ci(os.environ):
+        return False
+    over = gate_price.over(times, steps, each)
     if over is None:
+        first = None if getattr(args, 'only', None) else gate_price.heaviest(times, steps, each)
+        if first:
+            print('[note] it may take over %d minutes. %s weighs most (%s): when nothing changes '
+                  'it any more, gate it before the end of the batch, beside your work on the rest: '
+                  'tools/check.py gate %s --only lint,tests,release' % (
+                      gate_price.NEAR // 60, first, gate_progress.seconds(
+                          times.likely(each[first])), first), flush=True)
         return False
     why, part, rest = over
     check.refuse('gate: ' + why, '--yes')
