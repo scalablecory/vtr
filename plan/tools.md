@@ -3027,6 +3027,14 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
+  - [ ] `commit_checks.py` refuses a message whose subject the commit before has: twice in
+    two batches a commit took the text of the last one, because the Write of the new text
+    had been refused.
+  - [ ] `insn.py --base-rev` builds the tree's own binary first, as `--base-headers` does.
+    It can count an old one now.
+  - [ ] `plan.py` names the open items whose words a commit's subject or change has: three
+    requests of batch 20 were done long before.
 - [ ] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through
   `tools/frames/try_copy.py`) refuse a header that the tree does not have, so a variant that
   splits one in two cannot be tried. (Tools batch 20, 2026-12-27.)
@@ -3377,6 +3385,12 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
+- [ ] **N143.** One form of what page tests ask, from that self-review (2026-12-27).
+  - [ ] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
+    pixels beside the middle hit it), which the website's and the studio's tests each
+    write for themselves.
+  - [ ] `check_site.py audit`: per page, width and letters, what is wider than the window,
+    under 24 pixels high or under 12 pixels of type; `words.py` has the rest of it.
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
@@ -3395,7 +3409,9 @@ Done:
     `tools/browser/words.py --site DIR`. It found none on the site's 7 pages.
   - [ ] No test of the website runs it yet (`examples/website` belonged to another
     worker). `contour_looks_test.html` has checks of its own for its pictures, which
-    `words` of `tools/browser/words.js` could replace.
+    `words` of `tools/browser/words.js` could replace. A page test calls it after each
+    click that changes the page, where the faults that people met were; and it is tried
+    first on a revision that had such a fault.
 - [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands in
   both modes: how many changed, in which roles and by how much, and any new finding of
   `check`; and `tools/probe.py --base-rev REV`, a probe against the headers of a revision, as

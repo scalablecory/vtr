@@ -257,10 +257,12 @@ class ServerTest(Tree):
 
 
 # A frame in which no script runs, and a style sheet in it that may not be read: its error has
-# no text in the browser's event.
-MUTE = '''<!DOCTYPE html><iframe sandbox="allow-same-origin" src="in.html"></iframe>
+# no text in the browser's event. The frame may be there before the module runs.
+MUTE = '''<!DOCTYPE html>
+<script>const there = new Promise((done) => { window.shown = done; });</script>
+<iframe sandbox="allow-same-origin" src="in.html" onload="shown()"></iframe>
 <script type="module">
-await new Promise((done) => { document.querySelector("iframe").onload = done; });
+await there;
 const inside = document.querySelector("iframe").contentDocument;
 const link = inside.createElement("link");
 Object.assign(link, { rel: "stylesheet", href: `//127.0.0.1:${location.port}/x.css` });
@@ -335,11 +337,11 @@ class SaidTest(Tree):
     def test_a_failure_of_any_kind_names_what_did_not_arrive(self):
         self.file('in.html', '<!DOCTYPE html><script src="no.js"></script>')
         for ends in ('report(false, "two");', 'throw Error("two");'):
-            said = self.says('<!DOCTYPE html><iframe src="in.html"></iframe><script type="module">'
-                             'import { report } from "/_test/page.js";'
-                             'await new Promise((on) => { '
-                             'document.querySelector("iframe").onload = on; });' + ends +
-                             '</script>')
+            # The frame may be there before the module is.
+            said = self.says('<!DOCTYPE html><iframe src="in.html" onload="window.there = true">'
+                             '</iframe><script type="module">'
+                             'import { report, until } from "/_test/page.js";'
+                             'await until(() => window.there, "the frame");' + ends + '</script>')
             self.assertRegex(said, r'two(.|\n)*\n/no\.js did not arrive \(404\)\nnot found: ')
 
     def test_an_error_on_the_console_is_shown_when_no_report_comes(self):

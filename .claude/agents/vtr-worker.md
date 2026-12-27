@@ -370,15 +370,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   merged meanwhile. A request of theirs that changes the files under test ends the running
   check. A wish about one of several equal things is tried on the others too.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
-  is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
-  is compared with what the tree says is done, the owner's own words too ("lets not oversell
-  what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
-  remark that a sentence is unclear is answered first with "can it go?". Text that answers
-  what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
-  nothing) and their answers, read by somebody else before the code. A control with
-  choices is first a table, each choice and what it does, sent to the lead: a choice that
-  does less than its neighbors shows there.
+  is so now and what helps them. Leave out what is true but nobody would ask, and what
+  only answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25).
+  A claim is compared with what the tree says is done, the owner's own words too ("lets
+  not oversell what it hasn't done yet", 2026-12-26: vtr has not run on physical
+  hardware). A remark that a sentence is unclear is answered first with "can it go?". Text
+  that answers what somebody types is first a list by hand: ten careless inputs (nonsense,
+  one letter, nothing) and their answers, read by somebody else before the code. A control
+  with choices is first a table, each choice and what it does, sent to the lead: a choice
+  that does less than its neighbors shows there. Titles and labels go as a list, without
+  the page, to a reader who does not know it, before the commit. What a finger lands on is
+  28 pixels high or more.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
@@ -471,7 +473,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   --changed`, which a gate runs too); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
   `tools/lint/rewrap.py --fix FILE...` before each commit: it rewraps the paragraphs you
-  changed and leaves the others. Before writing a rule or claim, grep for the text it
+  changed and leaves the others. Before building a tool or an option, grep `tools/` for
+  the job it does (`changed copy`), not only for the name of the tool you were given; it
+  may exist. Before writing a rule or claim, grep for the text it
   replaces or contradicts; run `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits
   it too: for a change of documents alone it skips the configure and the tool tests that
   read no document. A file that does not exist yet (a proposal) is written as plain text,
@@ -607,7 +611,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never put a
   pipe between a check and `&&`: the status is then the last command's. A Write, a
   `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
-  its result first: a refused step does not stop the commit after it.
+  its result first: a refused step does not stop the commit after it. After a summary of
+  your context every file counts as unread, scratch files too: Read before the first
+  Write.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. In a sweep over components each component is a unit: commit it when its tests are
   green. A script that commits several stops at the first refusal and never merges.
