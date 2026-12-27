@@ -2851,18 +2851,28 @@ Done:
   - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
     `else`, in front of another await: both are in the program, and Clang keeps a frame for
     each.
-- [ ] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
-  - [ ] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
+- [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
+  - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
-  - [ ] A gate that runs `ci.sh deps` again although a pass is on record says why
-    ("linux-asan was configured since").
-  - [ ] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
+  - [x] A gate that runs `ci.sh deps` again although a pass is on record says why
+    ("linux-asan was configured since it passed at 13:05"; `gate_record.deps_again`).
+  - [x] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
     part.
-  - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
-  - [ ] `merge.py tests` and the gate also run the examples that print sizes
-    (`*_cost_runs`, `*_frames`) of the components that use a changed one, on each preset
-    that has them: `dns-windows`' resolver grew by 152 bytes, and `net-windows`'
-    `net_windows_guide_cost_runs` failed on main for hours. (Lead, 2026-12-26.)
+  - [x] `merge.py tests` and the gate (step `sizes`, `tools/size_tests.py`) also run the tests
+    of other components that compare a size or a count of a program with the change in it
+    (`*_cost_runs`, `*_frames`, `*_bench_counts`): `dns-windows`' resolver grew by 152 bytes,
+    its gate and the check round passed, and `net_windows_guide_cost_runs` failed on main
+    for hours. With the resolver grown again the gate's step fails in 46 s.
+  - [x] Its cost for a change to `core` or `coro`: these reach all 36 of linux-clang's, 3 min
+    3 s when compiled anew (3 jobs, load 8 to 16). So 12 run on each preset, first those of
+    the components that name the changed one, and a line names the rest with their command.
+  - [x] `merge.py tests -p PRESET --run` of a preset that has no test of what changed says
+    "NOTHING RAN" and passes; a name that is no preset is refused, and a default run of
+    nothing is still a failure.
+  - [x] What `check.py warm` saves on a cold tree: nothing with 3 jobs. The eight builds of
+    `arena`'s gate without ccache took 13 min 15 s side by side (3 presets, a job each) and 13
+    min 22 s one after another with all 3 jobs. What it brings then is that it runs while
+    something else is done.
   - [ ] A gate that refuses by its price and names its parts can run them one after the
     other with one `deps` and one lint (about 4 minutes). (12m's names, 2026-12-26.)
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
@@ -2876,16 +2886,34 @@ Done:
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)
   - [x] `careless.py`: "nothing was tried", and why, in place of "0 bad".
-  - [ ] `check.py test`.
-- [ ] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
-  component whose README has bench numbers keeps a counts.json beside its benches (case,
-  iterations, instructions on linux-clang), and a test of its own compares it by
-  `insn.py`. Over 5 % more fails, and the commit that wants it raises the count with its
-  reason; over 5 % fewer asks for the lower count. It takes about 1.4 s a case, with no
-  base to build, and runs where the component is gated. To find out first: whether another
-  processor counts the same, since `memset` and `memcpy` are chosen by it. `drive`'s calls
-  became 10 to 29 % dearer through a gate, a reader and a round of checks. (Self-review of
-  `any-drive`'s follow-ups, 2026-12-26.)
+  - [x] `check.py test`: each test gets a temporary directory of its own (`tools/test_tmp.py`,
+    TMPDIR, on Windows TMP and TEMP), and a `[note]` names what it left there. A failed
+    test's stays until the next run. All tests of `ioring`, `net-windows`, `net-linux`, `wav`
+    and `web-server` left nothing; the folders in Windows' own were `vtr-browser-*`, of page
+    tests that were stopped, and one of an old `net_windows_secret_file_test`.
+  - [ ] The gate, whose tests of a preset are one run of ctest, and `test --repeat` do not
+    look.
+- [x] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
+  `counts.json` beside a component's benches (case, iterations, instructions on
+  linux-clang), and `vtr_benchmark(... COUNTS ...)`, whose test `NAME_counts` compares it
+  by `insn.py` (`tools/perf/counts.py`). Over 5 % more fails, and the commit that wants it
+  raises the count with its reason; over 5 % fewer asks for the lower count. `drive`'s
+  calls had become 10 to 29 % dearer through a gate, a reader and a round of checks.
+  (Self-review of `any-drive`'s follow-ups, 2026-12-26; tools batch 18.)
+  - [x] How steady a count is: ten counts of each of nine cases, each with another
+    environment, lay within 0.024 % of each other at a load of 22 to 62, and a build from
+    nothing without ccache within 0.02 %. A case takes 1.2 to 3 s; the tests of `drive` (5
+    cases) and `fat` (6) took 5 and 10 s.
+  - [x] Another processor counted otherwise: a `rep movsb` counts once for each byte, so 64
+    KiB written to a file were 73,430 instructions here and 14,030 with it masked.
+    `insn.py` masks what differs, in every run.
+  - [x] Users: `drive`, `fat` and `charconv`. With `drive` as it was before the repair of
+    its names (a736b9195) the four calls are 18.4 to 35.6 % over the limit, and `fat`'s
+    `stat` 5.7 %.
+  - [ ] Tried with a masked processor only, not on another real one, nor with another
+    glibc or patch of Clang 20: a failure there names the compiler it was counted with.
+  - [ ] The other components whose README has bench numbers have no limit yet; one is added
+    with a few cases when its hot path is next touched.
 - [ ] **N130.** `winvm.py run`: `--again PART` also for a part that has no result yet; a line
   with the minutes when each start of the machine ends; `--short`, the 20 minutes that a
   batch needs (installed and removed, the card taken out, one place of the movement). And
@@ -2902,8 +2930,12 @@ Done:
   of tools batch 16; the open sub-items of N109.)
   - [x] The load and the jobs are kept (`build/gate/beside.json`), and the gate says when it
     has passed 20 minutes, with how many steps are left (`tools/gate_watch.py`).
-  - [ ] The price uses neither yet: no record of a time with its load existed to fit a
-    formula to.
+  - [x] The price uses both (tools batch 18): a first time goes by its jobs, as eight cold
+    builds with 1 job took 1.9 to 3 times as long as with 3, and every time by a load over
+    the number of processors.
+  - [ ] Only 21 times had been kept with their load, in two checkouts, none of them over the
+    number of processors and none a first one with other jobs. So how near the new price is
+    has not been measured, nor the load's half of it; count again after some twenty gates.
 - [x] **N129.** `merge.py tests` runs, and the gate names, the tests of a component whose
   script, page or CMake file names a changed file of another (`tools/named_files.py`):
   hello-web's pictures were retaken, `website_hello_test` reads their rows, and nothing
@@ -2935,7 +2967,7 @@ Done:
   are known stand in `tools/usage/careless_known.json` with their reasons and count for
   nothing, until one is repaired and still listed; "a full disk" says which file was lost,
   or `stdout`. (12m end-of-output, 2026-12-26.)
-- [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
+- [x] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
   names and prints the README's size table, or says that the table is old; and a gate
   says when a test is far past its usual time ("still running, usually 1 s"). (12m
   any-drive, 2026-12-26.)
@@ -2944,8 +2976,11 @@ Done:
   - [x] The size table: `tests/sizes.json` has the rows, `vtr_size_programs` the programs.
     `drive` has one, of which three rows of five differed from its README by 144 or 208
     bytes of code.
-  - [ ] [fat](../libraries/storage/fat/README.md)'s table, which has the same form, and a
-    check of the tables that nobody has to start.
+  - [x] [fat](../libraries/storage/fat/README.md)'s table: all five of its rows differed, the
+    first by 592 bytes. And a check of the tables that nobody has to start: the tests
+    `fat_size_table` and `drive_size_table` on linux-clang (tools batch 18). They fail over
+    2 % or 256 bytes, whichever is more; a gate runs them for a change below, too. Building
+    the six programs of one took 11 and 18 s, the comparison 0.3 s.
 - [x] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
   one sheet; and a gate's note on entries without a verdict names exactly those in its
   command. (12q runner-letters, 2026-12-26.)
@@ -3013,16 +3048,23 @@ Done:
   - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
         examples, most of them the network's, which want a peer. A cage with a peer in it
         is a larger work.
-  - [ ] It prints the seconds of each part when a run is more than 10 s over its limit (one
-        run limited to 9 s took 61 s, unexplained; look first at `Pool.terminate()`, which
-        waits for its workers without a bound), and takes results as they come, so that a
-        slow example hides no bad line behind it. (12m careless-gate, 2026-12-26.)
+  - [x] It prints the seconds of each part when a run is more than 10 s over its limit,
+        and takes results as they come, so that a slow example hides no bad line behind
+        it: the same 9 s over `fat,exfat,dns,web-client`, which showed 3 of 24 examples,
+        now show 6 and 8. The limit kills its processes, where `Pool.terminate()` waits
+        for them without a bound. (12m careless-gate, 2026-12-26; tools batch 18.)
+  - [ ] Why one run limited to 9 s took 61 s is still not known: the same command took 13
+        s in four runs of the old tool, and 13 and 15 s in two of the new one.
 - [ ] **N117.** What a removed worktree's gates and mutations took stays known:
   `build/gate/times.json` and mutate's times go with the worktree, so no checkout here has
   a time of a gate of `netstack` or `quic`, the longest ones, and `tools/gate_price.py`
   prices them from other components. (Tools batch 16, 2026-12-26.)
-- [ ] **N118.** `commit_checks.py` says a failure when it has one: a line of 120
+- [x] **N118.** `commit_checks.py` says a failure when it has one: a line of 120
   characters, found in 0.9 s, was told after the 65 s of the tool tests. (Tools batch 16.)
+  Each check is told as it ends, and ten seconds after the first failure those that still
+  run are ended and named, since who waits for the command sees nothing before its end;
+  `-k` waits for all, as `merge.py check` does. The same line is now told in 0.3 s, and
+  the command ends after 10.6 s. (Tools batch 18.)
 - [ ] **N119.** `ci.sh deps` took 2 min 35 s of the 3 min 28 s of a warm gate of `arena`,
   and 3 min 40 s of a cold one, since `tools/` had changed: the stages that a change of a
   tool needs run side by side, or fewer. (`tools/ci/`; tools batch 16, 2026-12-26.)
@@ -3043,7 +3085,8 @@ Done:
   coroutine lifetimes, 2026-12-26; tools batch 16.)
   - [ ] A cold gate that is priced under 20 minutes can take longer and is not stopped, as
         that of `fat`: one other checkout had timed its steps (linux-asan 230 s, here 600
-        s). The price does not know the load, the jobs or what ccache holds.
+        s). The price goes by the load and the jobs since N122, but does not know what
+        ccache holds.
   - [ ] The build of `--dependents` is priced as if ccache held nothing: 4 minutes for
         `fat`'s users, which took 22 s with their tests.
 - [x] **N108.** Small ones of the gate: `check.py test` looks a list of names up with one

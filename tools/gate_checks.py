@@ -16,6 +16,7 @@ import gate_record  # noqa: E402  the steps that passed on these files
 import merge_base  # noqa: E402
 import preset_reach  # noqa: E402  the tests of every preset that a header reaches
 import registry  # noqa: E402  cmake/registry.json
+import size_tests  # noqa: E402  the tests of others that a grown program fails
 import sweep  # noqa: E402  each changed public header alone
 from mutate import proven  # noqa: E402  the content of the tree's files
 from tidy_profiles import absent_here  # noqa: E402
@@ -121,6 +122,27 @@ def models(tests):
             print('[skip] models: %d of %d tests of %s that a changed testing/ header reaches '
                   '(the gate runs %d in all): tools/check.py test -p %s %s' % (
                       len(later), len(names), preset, MODEL_TESTS, preset, ','.join(later)))
+    return ok
+
+
+def size_steps(names, dirs, changed, presets):
+    """size_tests.of for what the branch changed of `names`, on the presets that this gate tests:
+    the tests of other components that compare a size of a program with the change in it."""
+    found, unknown = size_tests.of([f for f in changed or () if any(
+        f.startswith(dirs[n] + '/') for n in names)], sorted(presets), ROOT, {})
+    for one in unknown.items():
+        print('[note] which sizes on %s have the change in them is not known: %s' % one)
+    return found
+
+
+def sizes(found):
+    """Runs those tests; what is over the bound is named with its command."""
+    ok = True
+    for preset, (some, later) in found.items():
+        ok = gate.gate_script('sizes ' + preset, [
+            sys.executable, 'tools/check.py', 'test', ','.join(some), '-p', preset]) and ok
+        if later:
+            print(size_tests.left(preset, some, later))
     return ok
 
 

@@ -326,9 +326,8 @@ Claude's reading, the protocol both leads follow:
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
   `examples/contour-windows`.
-- **PC lead, tools batch 18** (2026-12-26; batch 17 is on its way to main): N134, a limit on
-  counted instructions, then the rest of N122, N126 and N131, N135, N118 and N110 in
-  `plan/tools.md`: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+- **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
+  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.

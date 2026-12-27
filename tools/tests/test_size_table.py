@@ -82,6 +82,27 @@ class SizeTable(unittest.TestCase):
             self.assertIn('  calls `a()`: 2 such rows\n  or `c()`: no such row\n', out)
         self.assertIn('written, but for: calls `a()`: 2 such rows; or `c()`: no such row\n', out)
 
+    BUILT = ['--built', *('/b/x_size_%d' % part for part in SIZES)]
+
+    def test_the_test_of_built_programs_builds_none_and_lets_a_number_be_a_little_old(self):
+        for old, status in (('75,840 | 1,000', 0), ('74,324 | 1,256', 0), ('77,356 | 744', 0),
+                            ('74,323 | 1,000', 1), ('77,357 | 1,000', 1), ('75,840 | 1,257', 1),
+                            ('75,840 | 743', 1), ('75,840 | none', 1)):
+            self.readme(['| calls `a()` | %s |' % old, *ROWS[1:]])
+            before = (self.dir / 'README.md').read_text()
+            got, out, built = self.run_it('x', *self.BUILT)
+            self.assertEqual((got, built, (self.dir / 'README.md').read_text()),
+                             (status, [], before), old)
+            self.assertIn('is old in 1 of 3' if status else 'has these 3 rows, or nearly', out)
+            self.assertEqual('size_table.py x --write puts them in' in out, bool(status))
+
+    def test_built_programs_need_every_row_and_every_program(self):
+        self.readme(ROWS[:2])
+        self.assertEqual(self.run_it('x', *self.BUILT)[0], 1)
+        self.readme(ROWS)
+        self.assertEqual(self.run_it('x', *self.BUILT[:-1])[:2],
+                         (2, 'size_table: not among --built: x_size_3\n'))
+
     def test_what_cannot_be_measured_is_no_pass(self):
         status, out, _ = self.run_it('x', builds=False)
         self.assertEqual((status, out), (2, 'size_table: the programs do not build\n'))

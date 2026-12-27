@@ -38,11 +38,12 @@ elsewhere), so that a refusal of bad input would say nothing. The last list name
 not tried, each with its reason. `lost` behind a file says that it was not written as in a good
 run, though the example ended with 0; `stdout lost`, the same of what it printed.
 
-`open` is a bad line that is known: tools/usage/careless_known.json has each with the reason why
-it stays, and the commit that repairs one takes it out. --bad prints the bad lines alone, as
-`check.py gate` runs it over a component's changed examples, with --seconds. A program that tells
-a story, and takes no word and no input and writes no file, is run once: nothing depends on its
-output, so it needs no vtr::end_of_output.
+`open` is a bad line that is known: tools/usage/careless_known.json has each with the reason why it
+stays, and the commit that repairs one takes it out. --bad prints the bad lines alone, as
+`check.py gate` runs it over a component's changed examples, with --seconds, which count from the
+end of the build; a run that took 10 s more than that says how long each of its parts took. A
+program that tells a story, and takes no word and no input and writes no file, is run once: nothing
+depends on its output, so it needs no vtr::end_of_output.
 
 Not tried: a path inside a word (--in=FILE), a directory as an input, files in directories below
 its own that the example finds by itself, a line of input that answers what the example said, and
@@ -59,6 +60,7 @@ import ctypes
 import io
 import json
 import multiprocessing
+from multiprocessing import connection
 import os
 import pathlib
 import re
@@ -83,6 +85,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 NO_TIME = 'no time was left'
 KINDS = 4  # kinds of command line that are repeated for one example
 JOBS = 3  # examples at a time
+OVER = 10  # seconds that a run may take beside its limit without saying which part took them
+FORK = multiprocessing.get_context('fork')
 DIRECTORY = 64 << 20  # bytes of a working directory that are copied
 SILENT = ('one that takes no word and no input, and writes no file: it tells its story to a '
           'person, and needs no end_of_output')
@@ -348,24 +352,74 @@ def in_turn(job):
     return out.getvalue(), result
 
 
-def in_time(jobs, at_a_time, seconds):
-    """Each job with what in_turn() returned of it, in their order; after `seconds`, unless that
-    is None, the rest is ended, and each stands as not tried."""
-    latest, late = seconds and time.monotonic() + seconds, []
+def answer(job, to, whole):
+    """In a process of its own: sends what in_turn() returns, or raised, to the one that waits.
+    Files go under `whole`."""
+    tempfile.tempdir = whole
+    try:
+        to.send(in_turn(job))
+    except Exception as e:  # pylint: disable=broad-exception-caught
+        to.send(RuntimeError('%s: %r' % (job[0], e)))
+
+
+class Parts:
+    """What each part of a run took."""
+
+    def __init__(self):
+        self.began = self.last = time.monotonic()
+        self.took = []
+
+    def end(self, name):
+        now = time.monotonic()
+        self.took.append((name, now - self.last))
+        self.last = now
+
+    def seconds(self):
+        return self.last - self.began
+
+    def line(self):
+        return 'careless: %.0f s: %s' % (self.seconds(), ', '.join(
+            '%s %.1f' % part for part in self.took))
+
+
+def in_time(jobs, at_a_time, seconds, parts):
+    """Each job with what in_turn() returned of it, as they end, so that a slow one hides nothing;
+    after `seconds`, unless that is None, the rest is ended, and each stands as not tried."""
+    latest = seconds and time.monotonic() + seconds
+    waiting, running = list(jobs), {}
     # Those that are ended take no directory of theirs away.
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as whole, \
-            multiprocessing.Pool(at_a_time, setattr, (tempfile, 'tempdir', whole)) as pool:
-        results = pool.imap(in_turn, jobs)
-        for i, job in enumerate(jobs):
-            try:
-                yield job, *results.next(latest and max(0, latest - time.monotonic()))
-            except multiprocessing.TimeoutError:
-                late = jobs[i:]
-                break
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as whole:
+        try:
+            while waiting or running:
+                while waiting and len(running) < at_a_time:
+                    job, (here, there) = waiting.pop(0), FORK.Pipe(False)
+                    process = FORK.Process(target=answer, args=(job, there, whole))
+                    process.start()
+                    there.close()
+                    running[here] = job, process
+                ended = connection.wait(list(running), latest and max(
+                    0, latest - time.monotonic()))
+                if not ended:
+                    break
+                for one in ended:
+                    job, process = running.pop(one)
+                    got = one.recv()  # EOFError: somebody ended it
+                    process.join()
+                    if isinstance(got, Exception):
+                        raise got
+                    yield job, *got
+        finally:
+            parts.end('the examples')
+            for _, process in running.values():
+                process.kill()  # at once: Pool.terminate() has no bound
+            for _, process in running.values():
+                process.join()
+    late = [job for job, _ in running.values()] + waiting
     # What these had begun is no fault of an example; one that is ended needs a moment for it.
     enough = time.monotonic() + 5
     while late and left_running(os.environ[MARK]) and time.monotonic() < enough:
         time.sleep(0.05)
+    parts.end('ending the rest')
     for job in late:
         yield job, '', (None, [(job[0], NO_TIME)], set())
 
@@ -413,16 +467,19 @@ def main(argv):
         parser.error('name an example, a --component, or --all')
     if options.since and not options.component:
         parser.error('--since goes with --component')
-    began = time.monotonic()
+    parts = Parts()
     open_faults = careless_report.load_known()
     try:
         known, targets = careless_examples.of_preset(options.preset)
         names, untried = choose(options, known)
+        parts.end('the choice')
         needs = list(dict.fromkeys(t for n in names if n in known for t in known[n].needs))
         careless_examples.build(options.preset, {
             t for n in names if n in known for t in known[n].targets}.union(
                 *(targets[test] for test in needs)))
+        parts.end('the build')
         failed = careless_examples.make_inputs(options.preset, needs)
+        parts.end('their input')
     except careless_examples.Unready as why:
         print('careless: nothing was tried: %s' % why)
         return 2
@@ -437,7 +494,8 @@ def main(argv):
     bad, tried, faults, repaired = 0, 0, 0, []
     jobs = [(n, known[n].command, known[n].where, prefix, open_faults.get(n, {}))
             for n in names if n in known]
-    for job, text, (count, without_trial, still) in in_time(jobs, options.jobs, options.seconds):
+    for job, text, (count, without_trial, still) in in_time(jobs, options.jobs, options.seconds,
+                                                         parts):
         print(careless_report.only_bad(text) if options.bad else text, end='', flush=True)
         bad += count or 0
         tried += count is not None
@@ -456,7 +514,10 @@ def main(argv):
     left = left_running(os.environ[MARK])
     if left:
         print('careless: still running at the end, and ended now:', ' '.join(left))
-    seconds = time.monotonic() - began
+    parts.end('the end')
+    seconds = parts.seconds()
+    if options.seconds and seconds > options.seconds + OVER:
+        print(parts.line())
     if tried:
         print('careless: %d bad%s; %d of %d example(s) tried, in %.0f s' % (
             bad, ', and %d known (careless_known.json)' % faults if faults else '',

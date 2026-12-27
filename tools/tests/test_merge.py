@@ -462,9 +462,12 @@ class Tests(Fixture):
         self.assertIn('only its own 1 run (arena_boots_qemu)', notes[1])
 
     def test_a_run_of_no_test_is_no_pass(self):
-        self.assertEqual(self.run_it('tests', '--run', '-p', 'windows-clang'), 2)
-        self.assertEqual(self.said.splitlines()[-1],
-                         '[FAIL] nothing ran on windows-clang: that is no pass')
+        with mock.patch.dict(DIRS, {'linux-clang': {}}):
+            self.assertEqual(self.run_it('tests', '--run'), 2)
+        self.assertEqual(self.said.splitlines()[-1], '[FAIL] nothing ran on windows-clang, '
+                         'linux-clang, linux-asan, linux-aarch64: that is no pass')
+        self.assertEqual(self.run_it('tests', '--run', '-p', 'windows-clang', '--words', 'nope'), 2)
+        self.assertIn('[FAIL] nothing ran on windows-clang: ', self.said)
         # Beside a preset that has some it is said, and no failure.
         self.assertEqual(self.run_it('tests', '--run', '-p', 'linux-clang,windows-clang'), 0)
         self.assertIn('[note] nothing runs on windows-clang: ', self.said)
@@ -472,6 +475,37 @@ class Tests(Fixture):
         # Not every component has a test on each of the usual ones.
         self.assertEqual(self.run_it('tests', '--run'), 0)
         self.assertIn('[note] nothing runs on windows-clang, ', self.said)
+
+    def test_a_preset_named_on_purpose_without_a_test_says_so_and_fails_nothing(self):
+        for named, said in (('windows-clang', 'windows-clang has'),
+                            ('windows-clang,wasm', 'windows-clang, wasm have')):
+            self.assertEqual(self.run_it('tests', '--run', '-p', named), 0)
+            self.assertEqual(self.said.splitlines()[-1], 'tests: NOTHING RAN: %s no test of what '
+                             'changed, so this says nothing of it' % said)
+        # One that this machine has not is no preset without a test.
+        with mock.patch.object(merge_tests, 'absent_here', return_value=True):
+            self.assertEqual(self.run_it('tests', '--run', '-p', 'windows-clang'), 2)
+        self.assertIn('[FAIL] nothing ran on any preset', self.said)
+
+    def test_a_name_that_is_no_preset_is_refused(self):
+        for named in ('linux-clnag', 'linux-clang,linux-clnag'):
+            self.assertEqual(self.run_it('tests', '--run', '-p', named), 2)
+            self.assertIn("[FAIL] no preset 'linux-clnag'; there are: linux-gcc, ", self.said)
+            self.assertNotIn('[ok]', self.said)
+        self.assertEqual(self.run_it('tests', '--run', '-p', ','), 2)
+        self.assertIn("[FAIL] no preset ','; there are: ", self.said)
+
+    def test_the_sizes_of_others_with_the_change_in_them_run_too(self):
+        found = {'linux-clang': (['x_cost_runs', 'y_frames'], ['z_frames'])}, {'wasm': 'a riddle'}
+        with mock.patch.object(merge_tests.size_tests, 'of', return_value=found) as of:
+            self.assertEqual(self.run_it('tests', '--run', '-p', 'linux-clang'), 0)
+        files, presets, _, seen = of.call_args.args
+        self.assertIn('libraries/core/arena/src/a.cpp', files)
+        self.assertEqual((presets, seen), (['linux-clang'], {
+            'linux-clang': {'arena_test', 'late', 'web_arena'}}))
+        self.assertRegex(self.said, r'(?m)^\[ok\] linux-clang sizes: 2 tests, ')
+        self.assertIn('[skip] sizes linux-clang: 1 of 3 tests', self.said)
+        self.assertIn('sizes on wasm have the change in them is not known: a riddle', self.said)
 
     def test_what_another_word_runs_already_is_left_out(self):
         self.assertEqual(self.plan({}, ['arena', 'web_arena', 'arena'])[0],
@@ -652,7 +686,7 @@ class Tests(Fixture):
         p = subprocess.Popen(
             [sys.executable, '-c', 'import sys; sys.path.insert(0, %r); import merge; '
              'merge.merge_tests.cmake_tests.test_dirs = lambda p, r: {"arena": "x"}; '
-             'sys.exit(merge.main(["tests", "--run", "--words", "arena", "-p", "p"], %r))' % (
+             'sys.exit(merge.main(["tests", "--run", "--words", "arena", "-p", "wasm"], %r))' % (
                  str(Path(merge.__file__).parent), str(self.root))],
             stdout=subprocess.PIPE, text=True, start_new_session=True)
         for _ in range(600):
@@ -662,7 +696,7 @@ class Tests(Fixture):
         p.send_signal(signal.SIGTERM)
         said = p.communicate(timeout=10)[0]  # the 15 s of the test were ended too
         self.assertEqual(p.returncode, 1, said)
-        self.assertEqual(self.results(), {'p arena': 'not finished'})
+        self.assertEqual(self.results(), {'wasm arena': 'not finished'})
 
 
 class Push(Fixture):
