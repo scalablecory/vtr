@@ -3040,13 +3040,14 @@ Done:
     5 of 10. One holder with long holds finds little (1 of 14): the line in front counts.
   - [x] `commit_checks.py --commit FILE PATH...` checks the mutation specs as the commit
     will hold them, in a checkout of it, and compiles the mutants of its specs only.
-- [ ] **N138.** Two comparisons that were made by hand with copies. (Self-review of
-  raster's speed, 2026-12-27.)
-  - [ ] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one browser, with
-    the median and the spread of each, as `collect.py --ab` does for native ones. Next
-    user: the next change of `curve_ink.wasm` or Contour's module.
-  - [ ] `insn.py` takes a folder of headers in place of a revision, for a variant that is
-    not committed.
+- [x] **N138.** Two comparisons that were made by hand with copies. (Self-review of
+  raster's speed, 2026-12-27; tools batch 20.)
+  - [x] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one page, with the
+    median and the spread of each, and a mark where the runs of the two overlap. Next
+    user: the next change of `curve_ink.wasm`. Contour's module has no
+    `vtr_browser_benchmark` yet, which it needs first.
+  - [x] `insn.py --base-headers DIR` takes a folder of headers in place of a revision, for
+    a variant that is not committed.
 - [x] **N137.** Four that answered another question than was asked. (Self-review of what a
   drive may erase, 2026-12-27; tools batch 20.)
   - [x] `careless.py drive` takes a component's name as `--component` does, and says so.
