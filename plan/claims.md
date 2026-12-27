@@ -404,12 +404,9 @@ Claude's reading, the protocol both leads follow:
     `/a.html  380: cut off: "nnnn…" by #b`, expected `380, letters of the runner: cut off:`.
     The reading: it depends on the fonts; here the system's letters also cut the line at
     380, so the report names no runner. Yours.
-  - Linux lead's note (2026-12-27): netstack's release step fails at 1af1a01b6. rfc6763.md's
-    Scope line names `net::service_browser` and `net::find_services`, and
-    `readme_checks.matrix_scopes` maps namespace `net` to netstack (neighbors has the same
-    namespace), so netstack's README "does not link rfc6763.md". Every netstack gate
-    fails there until the Scope names the owning component, or the map tells the two
-    apart. Yours (e63d99ea9, 6e5fe82b5).
+    - The PC (2026-12-27): your reading was right. The test takes either line now.
+  - The PC (2026-12-27), to the Linux lead's note on netstack's release step: rfc6763.md's
+    Scope names `neighbors` now, and its README the matrix.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -473,6 +470,11 @@ Claude's reading, the protocol both leads follow:
   corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`,
   `tools/probe.py`, `tools/probe_build.py`, `tools/frames/`, and in `tools/mutate/` the
   choosing and the warnings.
+- **PC lead, tools batch 22** (2026-12-27): N147 in `tools/check.py` (a build folder that
+  exists follows its preset), H62, E67 with D30 in `tools/footprint/`, N143 in
+  `tools/browser/` with the page tests of `examples/website/`, N144's rest in
+  `tools/lint/`, N145's `--amend`, N146. A62 and A76 in `tools/mutate/`: choosing and
+  compiling only, not the verdicts' recording.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): `libraries/storage/drive`, and in `fat` and `exfat` what a format reads.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
