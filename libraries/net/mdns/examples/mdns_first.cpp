@@ -1,11 +1,13 @@
 // A coffee machine at 192.0.2.2 takes the name coffee.local and offers its web page, until Ctrl-C.
 // The others on its network are Linux, at the other end of the TAP device tap0.
-#include "tap_machine.hpp"
-
 #include <cstdio>
+#include <vtr/desk/board.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace io = vtr::io;
 namespace mdns = vtr::mdns;
@@ -44,11 +46,30 @@ vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
   co_return 0;
 }
 
-int main() {
-  tap_machine machine(
-      "tap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}},
-      {.address = io::ipv4_address::from_octets(192, 0, 2, 2), .prefix_length = 24});
-  io::cancel_source stop;
-  return machine.run(machine_life(machine.net, machine.loop, tap_machine::secret(), stop.token()),
-                     stop);
+int main() try {
+  // In an image, your board's card, clock and entropy are in the place of these.
+  vtr::desk::board board("tap0");
+  vtr::paged_buffer_pool<> frames{2048};
+  auto card = board.make_card(frames);
+
+  // The machine: a network stack on the card, and a loop that gives it what the card receives.
+  vtr::net::protocol_stack<vtr::net::stack_protocols{.tcp = false}> machine(
+      {.secret = vtr::random::make_key(board.entropy()),
+       .mac = card.mac(),
+       .ip = {.address = io::ipv4_address::from_octets(192, 0, 2, 2), .prefix_length = 24}},
+      {.connections = 0, .listeners = 0}, board.loop(), frames, {});
+  vtr::net::attach_device(machine, card);
+  io::cancel_source over;
+  board.loop().spawn(vtr::net::receive_loop(machine, card, frames, over.token()));
+
+  const int status =
+      vtr::exec::run(board.loop(),
+                     machine_life(machine, board.loop(), vtr::random::make_key(board.entropy()),
+                                  board.off()), // which Ctrl-C and `kill` request
+                     board, machine);
+  over.request_cancel();
+  vtr::exec::drain(board.loop(), board, machine);
+  return status;
+} catch (const vtr::io_failure&) {
+  return 1; // there is no such device, or it is not up: the board has said so
 }

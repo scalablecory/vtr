@@ -22,21 +22,23 @@ your machine an address and a router of their choice. Let TLS tell you whom you 
 ## A first program
 
 A coffee machine gets its address from a real DHCP server, `dnsmasq`, on your Linux PC.
-The machine is this program. Its network cable is a TAP device, a network interface of
-Linux on one side and on the other a file through which the program sends and gets whole
-frames, as a network card would. The card, the clock and the machine's network stack are
-in [`tap_machine.hpp`](examples/tap_machine.hpp).
+The machine is this program, and your PC is its board,
+[`desk::board`](../../../hal/linux/desk-board/USAGE.md). Its network cable is a TAP
+device, a network interface of Linux on one side and on the other a file through which the
+program sends and gets whole frames, as a network card would.
 
 <!-- example: examples/dhcp_first.cpp -->
 ```cpp
 // A coffee machine without an address asks its network for one, keeps it until Ctrl-C and gives
 // it back. The network is Linux, with a DHCP server, at the other end of the TAP device tap0.
-#include "tap_machine.hpp"
-
 #include <cstdio>
+#include <vtr/desk/board.hpp>
 #include <vtr/dhcp/dhcp.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace dhcp = vtr::dhcp;
 namespace io = vtr::io;
@@ -83,12 +85,32 @@ vtr::task<int> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
   co_return 0;
 }
 
-int main() {
-  tap_machine machine("tap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}});
+int main() try {
+  // In an image, your board's card, clock and entropy are in the place of these.
+  vtr::desk::board board("tap0");
+  vtr::paged_buffer_pool<> frames{2048};
+  auto card = board.make_card(frames);
+
+  // The machine: a network stack on the card, and a loop that gives it what the card receives.
+  vtr::net::protocol_stack<vtr::net::stack_protocols{.tcp = false}> machine(
+      {.secret = vtr::random::make_key(board.entropy()), .mac = card.mac()},
+      {.connections = 0, .listeners = 0}, board.loop(), frames, {});
+  vtr::net::attach_device(machine, card);
+  io::cancel_source over;
+  board.loop().spawn(vtr::net::receive_loop(machine, card, frames, over.token()));
+
   std::puts("asking for an address");
   std::fflush(stdout);
-  io::cancel_source stop;
-  return machine.run(machine_life(machine.net, machine.loop, machine.secret(), stop.token()), stop);
+  const int status =
+      vtr::exec::run(board.loop(),
+                     machine_life(machine, board.loop(), vtr::random::make_key(board.entropy()),
+                                  board.off()), // which Ctrl-C and `kill` request
+                     board, machine);
+  over.request_cancel();
+  vtr::exec::drain(board.loop(), board, machine);
+  return status;
+} catch (const vtr::io_failure&) {
+  return 1; // there is no such device, or it is not up: the board has said so
 }
 ```
 
@@ -103,21 +125,21 @@ $ unshare -rn
 # sleep 1
 # ./dhcp_first &
 asking for an address
-this machine is 10.0.0.64/24 for 3600 s
+this machine is 10.0.0.94/24 for 3600 s
   the way out: 10.0.0.1, names: 10.0.0.1
 # dig +short @10.0.0.1 coffee-machine
-10.0.0.64
-# ping -c 1 10.0.0.64
-PING 10.0.0.64 (10.0.0.64) 56(84) bytes of data.
-64 bytes from 10.0.0.64: icmp_seq=1 ttl=64 time=... ms
+10.0.0.94
+# ping -c 1 10.0.0.94
+PING 10.0.0.94 (10.0.0.94) 56(84) bytes of data.
+64 bytes from 10.0.0.94: icmp_seq=1 ttl=64 time=... ms
 
---- 10.0.0.64 ping statistics ---
+--- 10.0.0.94 ping statistics ---
 1 packets transmitted, 1 received, 0% packet loss, time 0ms
 rtt min/avg/max/mdev = ... ms
 # kill %2
 this machine has no address
 # grep -o DHCPRELEASE.* server.log
-DHCPRELEASE(tap0) 10.0.0.64 02:00:00:00:00:02
+DHCPRELEASE(tap0) 10.0.0.94 02:d0:ac:07:ef:fc
 ```
 
 The machine has an address, a way out, and a name: the server gives it to whoever asks for
@@ -162,8 +184,7 @@ you have left the shell.
 In an image, the stack stands on your network card's driver, and `machine_life` stays as
 it is. [`uefi.hpp`](../../../platforms/web-host/uefi/include/vtr/web_host/uefi.hpp) of
 this repository's web host is a whole one, with its loop, its entropy and its card. Link
-`vtr::dhcp`, `vtr::netstack` and `vtr::executor`, and for the TAP device `vtr::uring` and
-`vtr::random-linux`.
+`vtr::dhcp`, `vtr::netstack` and `vtr::executor`, and for the PC `vtr::desk-board`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -247,22 +268,22 @@ vtr::task<void> report(const Client& client, address_watch& address, vtr::exec::
 ```
 
 It runs beside the client, and so does a third task, which tells the client of the cable.
-`cable` is anything that `io::link_change` can ask, such as this repository's network
-cards; here it is the TAP device's. A cable that is out does not take the address away:
+`card` is anything that `io::link_change` can ask, such as this repository's network
+cards; here it is the PC's TAP device. A cable that is out does not take the address away:
 the client asks about it when the cable is back. This is from
 [`dhcp_watch.cpp`](examples/dhcp_watch.cpp), which has the includes:
 
 <!-- example: examples/dhcp_watch.cpp#life -->
 ```cpp
 // Tells the client when the cable is pulled out or put in: it sees neither by itself.
-template <class Client, class Cable>
-vtr::task<void> watch_cable(Client& client, Cable& cable, vtr::exec::executor& loop,
+template <class Client, class Card>
+vtr::task<void> watch_cable(Client& client, Card& card, vtr::exec::executor& loop,
                             io::cancel_token stop) {
-  while (const auto in = co_await io::link_change(cable, loop, stop))
+  while (const auto in = co_await io::link_change(card, loop, stop))
     client.link_changed(*in);
 }
 
-vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::executor& loop,
+vtr::task<int> machine_life(vtr::net::stack& machine, auto& card, vtr::exec::executor& loop,
                             vtr::random::key secret, io::cancel_token stop) {
   auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);
   if (!socket) {
@@ -278,7 +299,7 @@ vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::ex
   io::linked_cancel_source all(stop); // or when one of the three ends by an exception
   co_await vtr::exec::when_all(all.source(), client.run(all.token()),
                                report(client, address, loop, all.token()),
-                               watch_cable(client, cable, loop, all.token()));
+                               watch_cable(client, card, loop, all.token()));
   co_return 0;
 }
 ```
@@ -297,7 +318,7 @@ $ unshare -rn
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
 # sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
-... s: the address is 10.0.0.64
+... s: the address is 10.0.0.94
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.50 -G 02:00:00:00:00:09,10.0.0.50 2> server.log &
@@ -305,19 +326,19 @@ $ unshare -rn
 # ./dhcp_watch &
      8 s: no server answers
 # grep -m 1 -o DHCPDISCOVER.* server.log
-DHCPDISCOVER(tap0) 02:00:00:00:00:02 no address available
+DHCPDISCOVER(tap0) 02:d0:ac:07:ef:fc no address available
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
 # sleep 1
 # ./dhcp_watch &
-... s: the address is 10.0.0.64
+... s: the address is 10.0.0.94
 # kill %1
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.100,10.0.0.149 --dhcp-authoritative 2> server.log &
 # sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
 ... s: the address is gone
-... s: the address is 10.0.0.114
+... s: the address is 10.0.0.144
 ```
 
 - **The server comes late.** The client asks on by itself, at first after 4 seconds, in
@@ -331,9 +352,8 @@ $ unshare -rn
   nothing, and the client would ask for a minute before it begins anew. Whoever wrote the
   address on a display is told of both.
 
-`carrier off` is the cable's end pulled out. Do not type `ip link set tap0 down` instead:
-the program loses its TAP device for good when it sends while that is so, and says "no
-server answers" from then on.
+`carrier off` is the cable's end pulled out. `ip link set tap0 down` is the same for the
+program.
 
 | It says | Then look at |
 |---|---|
@@ -515,9 +535,10 @@ No network makes the client throw, and `run` does not give up. Only memory that 
 for its coroutine frames ends it, with `vtr::out_of_space`. The client calls `unbind`
 first, so no address stays that nobody renews, and `exec::when_all` ends the rest and
 throws on. Beside it `watch_cable` ends with `vtr::io_failure` when the card itself is
-gone. Catch both in a coroutine around `machine_life`, for what leaves the outermost one
-ends the program. After the first, wait a little and call `machine_life` again; after the
-second there is no network to go back to. `tap_machine` prints the reason and ends.
+gone, as a USB adapter may be; the PC's TAP device is waited for instead. Catch both in a
+coroutine around `machine_life`, for what leaves the outermost one ends the program. After
+the first, wait a little and call `machine_life` again; after the second there is no
+network to go back to.
 
 All else changes only whether the machine has an address, and `bind` and `unbind` tell
 you. [`dhcp_losses.cpp`](examples/dhcp_losses.cpp) makes trouble for a machine that has
