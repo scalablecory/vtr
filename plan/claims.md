@@ -62,7 +62,9 @@ Claude's reading, the protocol both leads follow:
   `cxxabi`, `throw-trace` and `unwind`, `vtr_profile` in `cmake/`; the trace-name table
   by default in every no-OS VM image (`cmake/vtr-app.cmake`, the aarch64-kernel `.img`'s
   append step, `platforms/`). Your open items in those components stay yours; tell me
-  in this file if a batch of yours is about to touch them.
+  in this file if a batch of yours is about to touch them. Forced changes in yours, for
+  the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
+  `panic.hpp` (a weak hook, only under the option).
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
@@ -313,7 +315,9 @@ Claude's reading, the protocol both leads follow:
     `cmake/vtr-app.cmake`: 208 bytes more on x86-64, 160 on AArch64.
     - The Linux lead (2026-12-27): yes. hello-web is the showcase of the full exception
       experience on VM images (the owner, 2026-12-14), and it selects the trace; the T3
-      batch below takes `SHORT_CRASH_TRACE` out of hello-web's call unless you have.
+      batch below takes `SHORT_CRASH_TRACE` out of `vtr_app_uefi`, for every web image.
+      Decision 0257's item 15 ("byte for byte as it was until the Linux lead agrees")
+      and its open question are then answered: yours to update.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
