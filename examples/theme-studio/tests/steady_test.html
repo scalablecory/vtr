@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The studio at every size: what is where, what stays there, and whether it can be read</title>
+<style>iframe { border: 0; width: 1366px; height: 800px }</style>
+<iframe id="page" src="/index.html"></iframe>
+<script type="module">
+import { letters, pushes, report, until } from "/_test/page.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`);
+const list = (of) => of.join("\n  ").replace(/[^\S\n]+/g, " ") || "none";
+const frame = document.getElementById("page");
+await until(() => frame.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
+const page = frame.contentWindow, root = page.document.documentElement;
+const find = (what) => page.document.querySelector(what), all = (what) => [...page.document.querySelectorAll(what)];
+await letters(page);
+const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const size = async (wide, high) => {
+  frame.style.width = `${wide}px`;
+  frame.style.height = `${high}px`;
+  await drawn();
+  page.scrollTo(0, 0);
+  return `${wide}x${high}`;
+};
+const go = async (hash) => {
+  if (page.location.hash === hash) return;
+  const came = new Promise((done) => page.addEventListener("hashchange", done, { once: true }));
+  page.location.hash = hash;
+  await came;
+  await drawn();
+};
+const isSeen = (each) => each.checkVisibility({ visibilityProperty: true });
+const inSight = (each) => { const box = each.getBoundingClientRect(); return isSeen(each) && box.top >= 0 && box.bottom <= page.innerHeight; };
+const nameOf = (each) => `${each.id || each.className || each.localName} "${each.textContent.trim().slice(0, 16)}"`;
+
+// Whatever is pressed or turned, the rest of the page stays where it is. On a telephone the colors
+// are over the page while a part has them, and the part stays in the window (page_test.html), so
+// that is pressed here only where the previews stand beside them.
+await go("#seed=6d28d9");
+const put = (what, value) => () => {
+  find(what).value = value;
+  for (const name of ["input", "change"]) find(what).dispatchEvent(new page.Event(name, { bubbles: true }));
+};
+const press = (what) => () => find(what).click();
+const colored = "#told, .below, .chips, .field, #hex, .ends, .partners, #output, #notes, .mark";
+const acts = [
+  ...["#hue", "#lightness", "#strength"].flatMap((what) => [0, 100].map((at) => [`${what} at ${at}`, colored, put(what, at)])),
+  ["a color typed", colored, put("#hex", "#6d5dfc")],
+  ...["harmony", "contrast"].flatMap((what) => all(`#${what} input`).reverse().map((each) => [`${what} ${each.value}`, colored, () => each.click()])),
+  ["Undo", colored, press("#undo")], ["Redo", colored, press("#redo")],
+  ...[2, 1, 0].map((which) => [`colors up to ${which}`, colored, put("#range", which)]),
+  ...["0", "1", "auto"].map((which) => [`the page's look ${which}`, "#page-look", put("#page-look", which)]),
+  ...["reading", "chart"].map((which) => [`the view ${which}`, colored, press(`#tab-${which}`)]),
+  ...[2, 8, 5].map((count) => [`${count} colors in the chart`, `${colored}, .legend`, put("#members", count)]),
+  ["the view form", colored, press("#tab-form")],
+  ...[3, 1, 0].map((which) => [`seen by ${which}`, `${colored}, .head small`, put("#eyes", which)]),
+  ["the tab CSS", "#told, #output, .pin", press("#tab-css")], ["the tab C++", "#told, #output, .pin", press("#tab-cpp")],
+  ["pinned", "#output", press("#pin")], ["not pinned", "#output", press("#pin")],
+];
+const part = [
+  ["a part", `${colored}, .role-row *`, press('[data-form="0"] .btn.second')],
+  ["a color for it", `${colored}, .role-row *`, put("#hex", "#0369a1")],
+  ["taken back", `${colored}, .role-row *`, press("#take-back")],
+  ["another part", `${colored}, .role-row *`, press('[data-form="1"] .soft')],
+  ["the seed again", `${colored}, .role-row *`, press("#chips button")],
+];
+// Windows of a usual height, and large ones.
+const pushed = [];
+for (const [high, widths, wide] of [[800, [1920, 1280, 1040, 700, 390, 320], [1920, 1280, 1100]], [1300, [2560], [2560]], [2000, [3840], [3840]]]) {
+  frame.style.height = `${high}px`;
+  pushed.push(...await pushes(frame, acts, widths), ...await pushes(frame, part, wide));
+}
+say("pressing and turning moves", list(pushed));
+
+// At every size: nothing reaches beyond the window or is cut off, and what a person needs to make
+// a theme is in the first window from 1280 by 800 on.
+const beyond = [], below = [], small = [];
+const needed = ["#field", "#hex", "#strength", "#harmony", "#contrast", "#range", "#notes-title",
+  '[data-form="0"] .btn.accent', '[data-form="1"] .btn.accent'];
+for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720, 1300], [721, 1300], [800, 1300], [1080, 800], [1081, 800],
+  [1280, 800], [1400, 900], [1759, 1000], [1760, 950], [1920, 950], [2199, 1300], [2200, 1300], [2560, 1300], [3000, 1300], [3840, 2000]]) {
+  const at = await size(wide, high);
+  for (const each of all("header *, .picker *, .previews *, .code > *, .code .bar *, .notes *")) {
+    if (each.closest(".chips, .shades, svg, .unseen, option") || !isSeen(each)) continue;
+    if (each.getBoundingClientRect().right > root.clientWidth + 0.5) beyond.push(`${at} ${nameOf(each)}`);
+    const over = each.scrollWidth - each.clientWidth;
+    const holds = each.matches(".mark, .output, select, textarea, input, .page-look, .mover, .ends, .ends *");
+    if (each.clientWidth && over > 1 && !holds) beyond.push(`${at} ${nameOf(each)} is cut off by ${over}`);
+  }
+  if (wide < 1280) continue;
+  below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
+  // The letters of another system are wider, and take a row more.
+  const code = wide >= 1920 ? all("#pin-row, #output .line") : [];
+  if (location.search === "" && ![find("#copy"), ...code].every(inSight)) below.push(`${at} the snippet`);
+  // The field is what a person came for: nothing on the page has more room, and no window more
+  // than three columns.
+  const area = (each) => each.offsetWidth * each.offsetHeight;
+  if (all(".shown, .code, .notes").some((each) => area(each) >= area(find("#canvas")))) small.push(at);
+  const lefts = new Set(all(".picker, .shown, .code, .notes").map((each) => Math.round(each.getBoundingClientRect().left)));
+  if (lefts.size > 3) small.push(`${at} ${lefts.size} columns`);
+}
+say("beyond the window, or cut off", list(beyond));
+say("below the first window", list(below));
+say("the field is not the largest, or a fourth column", list(small));
+
+// The title and the edges of the work are one line at every width beside each other.
+const edges = [];
+for (const [wide, high] of [[1280, 800], [1759, 1000], [1760, 950], [1920, 950], [2560, 1300], [3840, 2000]]) {
+  const at = await size(wide, high);
+  const [title, looks, work] = ["h1", ".acts", ".work"].map((what) => find(what).getBoundingClientRect());
+  if (Math.abs(title.left - work.left) > 1 || Math.abs(looks.right - work.right) > 1) edges.push(`${at}: ${title.left} ${work.left}, ${looks.right} ${work.right}`);
+}
+say("the title and the work have other edges", list(edges));
+
+const tops = () => all(".shown").map((each) => each.getBoundingClientRect().top);
+await size(1920, 950);
+const wide = tops();
+await size(1366, 800);
+const narrow = tops();
+say("light and dark", `beside each other in a wide window: ${wide[0] === wide[1]}, over each other in a narrow one: ${narrow[0] < narrow[1]}`);
+
+// All words of the studio itself can be read, whatever color a person makes a theme from. The
+// previews are the theme as it is, whose remarks the library makes.
+const light = (color) => {
+  const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((each) => each / 255).map((each) => each <= 0.04045 ? each / 12.92 : ((each + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const under = (each) => {
+  for (; each; each = each.parentElement) {
+    const color = page.getComputedStyle(each).backgroundColor;
+    if (!/^rgba.*, 0\)$/.test(color)) return color;
+  }
+  return "rgb(255, 255, 255)";
+};
+const faint = [];
+let read = 0;
+for (const seed of ["ff4f00", "e8d9c0", "808080", "1c8f4d", "ffff00", "000000", "ffffff", "0000ff"])
+  for (const look of ["0", "1"]) {
+    await go(`#seed=${seed}`);
+    put("#page-look", look)();
+    find("#chips button").click();
+    await drawn();
+    for (const each of all("header *, main *")) {
+      const says = [...each.childNodes].some((node) => node.nodeType === 3 && node.data.trim());
+      if (!says || !isSeen(each) || each.closest(".shown, :disabled, option, .field, .ends, .not-yet, .unseen")) continue;
+      const [one, other] = [light(page.getComputedStyle(each).color), light(under(each))];
+      const contrast = (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+      read += 1;
+      if (contrast < 4.5) faint.push(`#${seed} ${look === "1" ? "dark" : "light"} ${nameOf(each)}: ${contrast.toFixed(2)}`);
+    }
+  }
+say("words too faint", `${list([...new Set(faint)])}, of more than 500: ${read > 500}`);
+await report(true, lines.join("\n") + "\n");
+</script>

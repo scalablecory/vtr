@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The gate runs `careless.py`** (2026-12-26, N116): a step `careless` on linux-gcc, for
+  components whose `examples/` changed, 50 s each at most; only a new bad line fails it.
+  Known ones are in `tools/usage/careless_known.json`, with reasons. **For you**: yours there
+  are `http_fetch`, `quic_hq`, `uring_disk` and `grid_first`. Who repairs one takes its entry
+  out in the same commit, or the gate fails and says so. An example whose answer goes to
+  stdout ends with `end_of_output`; one that only tells a story need not.
+- **A theme can have a third color** (2026-12-26, 12o): `.third()` finds it for a neighbor,
+  triad or split, `.third(0x…)` takes yours. A theme that does not ask is the same to the
+  bit, hello_web +0. Your eight lanes and the QR corner are merged into the website's reader.
+
 - **`exec::run` could loop for ever or crash in a Clang 20 build at -O2** (2026-12-26): Clang
   moves the program's frame onto the stack, but calls that it had marked `tail` keep the
   mark. Repaired in `executor`'s `run.hpp`: the loops are functions of their own that are not

@@ -152,9 +152,42 @@ hard to read. Look at it.
 
 Without a second color, the library takes one from the other side of the color wheel.
 `.partner(theme::harmony::analogous)` takes a neighbour instead, for a calm theme; there
-are `triad`, `split_complement` (the usual) and `complement` too. A theme has one partner,
-so `triad` uses one of its two. `.contrast(theme::level::high)` asks for more contrast
-everywhere: 7 for text instead of 4.5.
+are `triad`, `split_complement` (the usual) and `complement` too.
+`.contrast(theme::level::high)` asks for more contrast everywhere: 7 for text instead of
+4.5.
+
+## Use three colors
+
+Three people share a calendar, and each wants to find their own day at a glance. Every
+harmony but the complement has two partners, and `.third()` takes the other one:
+
+<!-- example: examples/theme_calendar.cpp#look -->
+```cpp
+constexpr auto look =
+    theme::from(0x6d28d9).partner(theme::harmony::triad).third(); // the triad's other color
+constexpr theme::checked<look> colors;
+```
+
+![One day in light and dark, a column for each of three people: what is fixed is a filled
+block, what is only an idea a tinted one](examples/theme_calendar.svg)
+
+`third` has what `second` has. The exam is `third` with `on_third` on it, the visit to the
+library `third_tint` with `third_text`; `third_hover` and `third_active` are for when it
+is a button.
+
+`.third(0x0ea5e9)` takes a color of yours. Without one, the third is found, and becomes a
+little lighter or darker until nobody, color blind or not, takes it for `accent`, `second`
+or `danger`. Next to a `partner` of your own it is the hue farthest from both. Your own
+stays as it is, and a remark says who would mix it up with what. A complement is a single
+color: `.third()` does not compile there, and `.third(0x0ea5e9)` does.
+
+A grey brand has no hue to start from. Its second color is then a blue, or the hue that
+the grey leans to, and the third a quieter color, so that one of the three leads.
+
+Three are hard enough to use: most programs need `accent` for the one thing to do and
+`second` for the rest. For more than three, or for things of equal rank such as the lines
+of a chart, take a set (`theme::categories`, in the next part). A set does not avoid the
+three by itself: say `.clear_of({accent, second, third})`.
 
 ## Add the colors of your own program
 

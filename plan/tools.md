@@ -2480,7 +2480,12 @@ Done:
 - [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
   show a given record kind, and how many console lines a request makes; with a
   display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
-  console filter. (12g j observe, 2026-12-26.)
+  console filter. (12g j observe, 2026-12-26.) The feed to `/log` carries an aside marker
+  too, so log.js filters by the flag, not by matching words. (12g j extras, 2026-12-26.)
+- [ ] **J29.** `check.py gate --base REV`: names which failures the merge base has too, so
+  main's failing tests are told from the branch's at once; and `commit_checks.py` reminds
+  of an image's kvm-x86_64 test list when a commit changes code the image links. (12g j
+  extras, 2026-12-26: three failures, all main's, found only at the closing gate.)
 
 ## K. README image and screenshots
 
@@ -2556,6 +2561,13 @@ Done:
   2026-12-18.)
 - [ ] **K12.** `screenshots.py --dashboard-only --hold S` boots the image and keeps it up
   for probing. (From the dashboard screenshot self-review, 2026-12-18.)
+- [ ] **K13.** A per-frame report of a GIF trial (bytes a frame, what changed in it) with
+  the budget projected, so a held page's cost is known before a second trial; and
+  `make_site_test --docs DIR` over a trial's frames, with `make_site.py` reading the lane
+  count and the QR corner from the console's `display:` line instead of copies. (12g j
+  extras, 2026-12-26: five GIF trials, a reader fixed after the locked retake.)
+- [ ] **K14.** A theme-recipe trial script: each recipe's least differences under the
+  four visions and its contrasts, without a probe per guess. (12g j extras, 2026-12-26.)
 
 Done:
 
@@ -2817,11 +2829,29 @@ Done:
 - [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
   price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
   of tools batch 16; the open sub-items of N109.)
-- [ ] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its log
-  made `grep` hide every bad line); `--bad` prints the bad lines only, and those that are
-  known stand in a list with their reasons, so that its exit status speaks of new ones, as
-  a gate needs; "a full disk" says which file was lost, stdout or one that the program
-  writes. (12m end-of-output, 2026-12-26.)
+- [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
+  the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
+  a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was
+  given two conflicted specs, where it ends in a traceback. (12o studio-redesign,
+  2026-12-26.)
+- [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
+  base revision too, and says whether the machine code is the same. (12o third color,
+  2026-12-26.)
+- [x] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its
+  log made `grep` hide every bad line); `--bad` prints the bad lines only, and those that
+  are known stand in `tools/usage/careless_known.json` with their reasons and count for
+  nothing, until one is repaired and still listed; "a full disk" says which file was lost,
+  or `stdout`. (12m end-of-output, 2026-12-26.)
+- [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
+  names and prints the README's size table, or says that the table is old; and a gate
+  says when a test is far past its usual time ("still running, usually 1 s"). (12m
+  any-drive, 2026-12-26.)
+- [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
+  one sheet; and a gate's note on changed files names the exact mutation entries to run.
+  (12q runner-letters, 2026-12-26.)
+- [ ] **N125.** `tools/fuzz/campaign.py --merge` keeps the committed seeds that have names (it
+  deleted them and brought about 900 files), and its text says what it deletes. (12o
+  third color, 2026-12-26.)
 - [ ] **N123.** A `*_fuzz_replay` test has a limit near its usual time (most end within a
   second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
   `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a
@@ -2857,12 +2887,9 @@ Done:
         that a mutation run left in `build/`. `--all` runs every example once, where a
         search of the sources chose before: that had left out those that read their input
         by `scanf` or name their words other than `argv`, with 19 bad runs among them.
-  - [ ] `check.py gate` runs it over a component's changed examples, since nothing runs it
-        today. The command is there:
-        `tools/usage/careless.py --component NAME --since REV`, exit 0 (none changed, or
-        none bad), 1 (bad) and 2 (nothing could be run: no such revision, a build that
-        fails, a mutation run in the tree). What it could not try it lists, and does not
-        fail for it. The line in `tools/gate.py` waits for a merge.
+  - [x] `check.py gate` runs it over the changed examples of a library or driver, for 50 s
+        a component after they are built (the step `careless`). A new bad line fails the
+        gate; a known one does not, and what no time was left for is named.
   - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
         examples, most of them the network's, which want a peer. A cage with a peer in it
         is a larger work.

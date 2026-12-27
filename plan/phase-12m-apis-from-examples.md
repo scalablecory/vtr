@@ -417,15 +417,18 @@ stack) go together.
             it in its first program.
       - [x] The 39 examples of the PC's components that asked `fflush` or `ferror` by hand
             end with it, and their guides show it.
+      - [x] `fat_card`, `partition_file`, `whos_there`, `knock`, `dns_first`, `fetch`,
+            `trains`, `x509_crypto_server` and four Windows examples end with it too.
+            `fat_first` and `exfat_first` lost the file that they write, not stdout: each
+            writes `card.img.part` (`camera.img.part`), gives it the good name when it is
+            whole, and otherwise says so and ends with 1.
       - [ ] Not moved over, as others work there, though each returns 0 when its output is
-            lost: `fat_card`, `partition_file`, `fat_first`, `exfat_first`, `whos_there`,
-            and the Linux lead's `http_fetch` and `quic_hq`. Of `fat_first` and
-            `exfat_first` look first which output it is: a file that they write is not
-            `end_of_output`'s to save.
-      - [ ] The examples that take no word, no input and write no file were not moved
-            over, and `careless.py` does not try them with a full disk (484 command lines
-            on 2026-12-26). To decide: whether a story that a program tells is worth the
-            line.
+            lost: the Linux lead's `http_fetch` and `quic_hq`, and `theme_lanes`, which
+            prints a picture.
+      - [x] Which examples need it (the PC's lead, 2026-12-26): one whose answer to what
+            somebody typed goes to stdout. One that takes no word and no input and writes
+            no file tells a story to a person, and is left as it is; `careless.py` counts
+            them in one line that says so.
       - [ ] A program without an end is not helped: `nmea_where` on a live receiver goes
             on for days after the disk is full. It has to ask in its loop.
 
@@ -2165,6 +2168,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the same calls on every block device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
       - [ ] No real card, slot or stick was tried.
+      - [x] A program that only reads links no code that writes (`drive_reads_footprint`).
+            `kernel_guides_note_demo` holds three copies of a drive, a type of device each,
+            and each had grown by about 15 KB (the search beside a damaged partition, the
+            exchange of a card, the repairs). One copy only asks `holds()`.
+      - [ ] A program with two types of device has nearly all of a drive's code twice.
+      - [ ] One type for "the medium I knew", which the drive and both file systems keep
+            each in its own way.
+      - [x] No other loop on `done()` has the fault of `exec::run` (Clang's elided frame with
+            tail calls; `bug-reports/clang/002-elided-frame-tail-call/`): of 727 sources with
+            coroutines, built by Clang 20 at `-O2`, 54 have an elided frame, and the tail
+            calls left beside one touch no frame. The look was at the code after all
+            inlining, and at no program outside the tree.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.

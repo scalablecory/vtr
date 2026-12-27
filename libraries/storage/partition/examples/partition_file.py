@@ -6,6 +6,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
+import example_trouble  # noqa: E402
+
 BLOCK = 512
 
 
@@ -26,11 +29,13 @@ def card():
     return image
 
 
-def show(name):
+def show(name, status=0):
     print(f'$ partition_file {name}', flush=True)
     p = subprocess.run([*sys.argv[1:], name], capture_output=True, text=True, cwd=folder,
                        timeout=20)
-    print(p.stdout, end='')
+    print(p.stdout or p.stderr, end='')
+    if p.returncode != status or bool(p.stderr) != bool(status):
+        sys.exit(f'status {p.returncode}, and on stderr: {p.stderr}')
 
 
 with tempfile.TemporaryDirectory() as folder:
@@ -41,4 +46,5 @@ with tempfile.TemporaryDirectory() as folder:
     show('card.img')
     show('blank.img')
     show('letter.txt')
-    show('nowhere.img')
+    show('nowhere.img', status=1)
+    example_trouble.reports_lost_output([*sys.argv[1:], str(where / 'card.img')])

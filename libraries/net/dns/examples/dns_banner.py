@@ -6,7 +6,7 @@ import struct
 import threading
 import time
 
-from small_network import A, AAAA, enter, netns, run
+from small_network import A, AAAA, enter, loses, netns, run
 
 
 def greet(connection):
@@ -53,6 +53,7 @@ for address, manner in manners.values():
     listener = socket.create_server((address, 25))
     threading.Thread(target=serve, args=(listener, manner), daemon=True).start()
 run('mail.example.com', '25')
+loses('mail.example.com', '25')
 run('busy.example.com', '25', status=1)
 run('broken.example.com', '25', status=1)
 run('silent.example.com', '25', '1', status=1)

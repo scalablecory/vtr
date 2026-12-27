@@ -32,9 +32,14 @@ def png(width, height, color, rows, palette=None):
             chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
 
 
-STUDIO = '''<link rel="stylesheet" href="studio.css">
+STUDIO = '''<html lang="en">
+<head>
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="studio.css">
 </head>
 <body>
+<header class="top small">
+</header>
 <main></main>
 </body>
 '''
@@ -45,7 +50,8 @@ def studio_in(folder):
     studio = Path(folder) / 'studio'
     studio.mkdir()
     (studio / 'index.html').write_text(STUDIO)
-    (studio / 'studio.css').write_text('h1 { margin: 0 }\n')
+    for sheet in ('site.css', 'studio.css'):
+        (studio / sheet).write_text('h1 { margin: 0 }\n')
     return studio
 
 
@@ -72,7 +78,7 @@ def finale_rows():
     done = dict.fromkeys(rows, 0)
     for kind, what in recording.FINALE:
         if kind == 'hold':
-            rows['web::h2{}'].append('HTTP CLIENT GET %s HTTP/2: …' % what)
+            rows['web::h2{}'].append('HTTP CLIENT GET %s HTTP/2: streaming…' % what)
         elif kind in protocols:
             name, _, _, version = protocols[kind]
             for method, path, _, status, _ in what if isinstance(what, list) else [what]:
@@ -192,14 +198,14 @@ class FromTheTree(unittest.TestCase):
         screen = make_site.Screen(make_site.ROOT / make_site.DOCS / 'event-log.png')
         rows = dict(screen.rows)
         quic = next(place for text, place in rows.items() if 'QUIC handshake' in text)
-        self.assertEqual(screen.places({'rows': 'QUIC'}), [quic])
+        self.assertEqual(screen.places({'rows': 'QUIC handshake'}), [quic])
         self.assertEqual((quic[0], quic[2:]), (28, (1224, 21)))
         weights = [weight for _, weight in make_site.ZONES]
         zones, _, _ = make_site.screen_reader().zoned_layout(1280, 800, make_site.LANES, weights)
         self.assertEqual(screen.rows[0][1][:2], zones[0][:2])
         self.assertIn('vtr', screen.text.split('\n')[0])
         lanes = [lane[1] for lane in screen.lanes]
-        self.assertEqual(len(lanes), 7)
+        self.assertEqual(len(lanes), make_site.LANES)
         self.assertEqual(lanes, sorted(lanes))
         self.assertLess(lanes[-1], quic[1])
 
@@ -207,13 +213,18 @@ class FromTheTree(unittest.TestCase):
         screen = make_site.Screen(make_site.ROOT / make_site.DOCS / 'event-log.png')
         lines = make_site.tomllib.loads((make_site.HERE / 'lines.toml').read_text())
         client = re.search(r'handshake from (\S+):', screen.text)[1]
+        # A request on the native stack ends ", acked at T" once the client's acknowledgment
+        # reached its last byte, which may come after the last picture.
+        acked = re.compile(r', acked at [\d.]+ \S+$')
         for name, wanted in finale_rows().items():
             with self.subTest(name):
-                found = [text.replace(client, 'CLIENT') for text, _ in screen.matching(lines[name])]
+                found = [acked.sub('', text.replace(client, 'CLIENT'))
+                         for text, _ in screen.matching(lines[name])]
                 self.assertEqual(sorted(found), sorted(wanted))
                 self.assertEqual(len(screen.places(lines[name])), len(wanted))  # and no lane
-        # HTTP/1.1 without TLS is on the screen, and is no protocol's row above.
-        plain = 'HTTP %s GET /items/1 HTTP/1.1: 200' % client
+        # HTTP/1.1 without TLS is on the screen (its open connection), and is no protocol's row
+        # above.
+        plain = 'NET HTTP client %s: HTTP/1.1 · 1 request…' % client
         self.assertIn(plain, dict(screen.rows))
 
     def test_nothing_is_left_to_fill_in_and_nobody_is_named(self):
@@ -273,22 +284,34 @@ class FromTheTree(unittest.TestCase):
 
     def test_the_studio_has_the_same_way_in_the_site_alone(self):
         made = (self.out / 'theme-studio/index.html').read_text()
-        way = made[made.index('<div class="site">'):made.index('</div>') + len('</div>\n')]
+        way = re.search(r' *<nav .*?</nav>\n', made, re.S)[0]
         self.assertEqual(re.findall(r'<a [^>]*href="([^"]+)"', way), [
             '../', '../#notice', '../hello-web.html', './', '../contour.html', '../libraries.html',
             '../boards.html', make_site.REPOSITORY])
         self.assertIn('href="./" aria-current="page">Theme', way)
+        # It wears the sheets of the site, which are there, and has none of its own copies of them.
+        sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)">\n', made)
+        self.assertEqual(sheets, ['../colors.css', '../way.css', '../site.css', 'studio.css'])
+        for sheet in sheets:
+            self.assertTrue((self.out / 'theme-studio' / sheet).is_file(), sheet)
+        self.assertFalse((self.out / 'theme-studio/site.css').exists())
+        self.assertRegex(made, r'<link rel="icon" [^>]*href="\.\./icon\.svg"')
+        # It begins with the color of the site's own theme, and with three colors.
+        self.assertIn(' data-first="seed=ff4f00&amp;third=found">', made)
+        self.assertIn('--accent:#ff4f00;', (self.out / 'colors.css').read_text())
         # Nothing else is changed, and the studio's own folder not at all.
-        sheet = '<link rel="stylesheet" href="../way.css">\n'
         source = (Path(self.folder.name) / 'studio/index.html').read_text()
-        self.assertEqual(made.replace(way, '').replace(sheet, ''), source)
+        plain = re.sub(r'<link [^>]*href="\.\./[^>]*>\n', '', made.replace(way, ''))
+        self.assertEqual(plain.replace(' data-first="seed=ff4f00&amp;third=found"', ''),
+                         source.replace(make_site.STUDIO_HEAD, ''))
         self.assertEqual(source, STUDIO)
         # The real one has the lines that are looked for.
-        self.assertIn('class="site"',
+        self.assertIn('<nav aria-label="Site"',
                       make_site.with_way(make_site.read('examples/theme-studio/page/index.html')))
 
     def test_a_studio_without_the_lines_that_are_looked_for(self):
-        for line, name in ((make_site.STUDIO_HEAD, 'studio.css'), (make_site.STUDIO_BODY, 'body')):
+        for line, name in ((make_site.STUDIO_ROOT, 'html'), (make_site.STUDIO_HEAD, 'site.css'),
+                           (make_site.STUDIO_BODY, 'header')):
             for page in (STUDIO.replace(line, ''), STUDIO.replace(line, 2 * line)):
                 with self.assertRaisesRegex(Stale, 'has no single <.*' + name):
                     make_site.with_way(page)

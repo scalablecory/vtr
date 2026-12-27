@@ -7,7 +7,7 @@ import time
 
 ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/netns').is_dir())
 sys.path.insert(0, str(ROOT / 'libraries/net/dns/examples'))
-from small_network import A, enter, put_file, run  # noqa: E402
+from small_network import A, enter, loses, put_file, run  # noqa: E402
 
 enter({
     'www.example.com': [(A, '192.0.2.10')],
@@ -19,6 +19,7 @@ put_file('/etc/hosts', '127.0.0.1 localhost\n192.0.2.77 printer.office printer\n
 put_file('/etc/resolv.conf', 'nameserver 127.0.0.1\nsearch example.com\n')
 run('localhost', 'printer', 'shop', 'www.example.com', 'nowhere.example.com', 'grinder.local',
     status=1)
+loses('www.example.com')
 
 # As Kubernetes writes it for a pod of the namespace `web`.
 put_file('/etc/resolv.conf', 'nameserver 127.0.0.1\n'

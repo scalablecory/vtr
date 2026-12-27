@@ -2,6 +2,7 @@
 tools/tests/careless_mutations.json."""
 import contextlib
 import io
+import multiprocessing.pool
 import os
 from pathlib import Path
 import shutil
@@ -28,13 +29,25 @@ COPY = ('cat "$1" > "$2" || { rm -f "$2"; echo "$2 cannot be written"; exit 1; }
 FILES = 'printf "a\\nb\\n" > from.txt\n'
 
 
+class Threads(multiprocessing.pool.ThreadPool):
+    """A pool that runs what a test put in the place of a function; its end waits for none. The
+    directory for a worker's files would be this whole process's here."""
+
+    def __init__(self, at_a_time, *_):
+        super().__init__(at_a_time)
+
+    def __exit__(self, *_):
+        self.close()
+
+
 class Careless(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
-    def tries(self, example, driver=FILES + '"$1" from.txt to.txt', status=None, prefix=()):
+    def tries(self, example, driver=FILES + '"$1" from.txt to.txt', status=None, prefix=(),
+              known=None):
         """{what was tried: (verdict, the rest of its line)} of an example and its test."""
         program = self.root / 'copy'
         program.write_text('#!/bin/sh\n' + example)
@@ -46,7 +59,8 @@ class Careless(unittest.TestCase):
         command = ['sh', str(test), str(program), '--status', str(status or 0)]
         with mock.patch.object(careless_trials, 'LIMIT', 1), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            self.bad, self.untried = careless.example('copy', command, str(self.root), prefix)
+            self.bad, self.untried, self.still = careless.example(
+                'copy', command, str(self.root), prefix, known)
         self.lines = out.getvalue().splitlines()
         return {s[8:36].strip(): (s[2:6].strip(), s[37:]) for s in self.lines
                 if s.startswith('  ')}
@@ -233,12 +247,12 @@ class Careless(unittest.TestCase):
 
     def test_a_full_disk_that_counts_as_done(self):
         got = self.tries(USAGE + READ + SAME + 'cat "$1" > "$2" 2> /dev/null\necho done')
-        self.assertEqual(got['a full disk'][:2], ('bad', 'status 0   done'))
+        self.assertEqual(got['a full disk'][:2], ('bad', 'status 0  to.txt lost done'))
 
     def test_a_full_disk_that_counts_as_done_without_a_file(self):
         got = self.tries(USAGE + READ + SAME +
                          'cat "$1" > "$2" 2> /dev/null || rm "$2"\necho done')
-        self.assertEqual(got['a full disk'][:2], ('bad', 'status 0   done'))
+        self.assertEqual(got['a full disk'][:2], ('bad', 'status 0  to.txt lost done'))
 
     def test_a_full_disk_fails_the_write_and_ends_nobody(self):
         got = self.tries(USAGE + READ + SAME + 'a=$(cat "$1")\n'
@@ -586,8 +600,8 @@ class Careless(unittest.TestCase):
             self.assertEqual(status, expected)
             self.assertIn(failing, said)
         self.assertTrue(said.startswith('not tried:\n'))
-        self.assertIn('  1 command line(s), each one that takes no word and no input, and writes '
-                      'no file\ncareless: 0 bad; 1 of 2 example(s) tried', said)
+        self.assertRegex(said, r'  1 command line\(s\), each one that takes no word and no input, '
+                         r'and writes no file: .*\ncareless: 0 bad; 1 of 2 example\(s\) tried')
         self.build.assert_called_once_with('linux-gcc', {'none', 'silent'})
         status, said = self.whole(['--component', 'b', '--since', 'then'])
         self.assertEqual(status, 0)
@@ -645,7 +659,99 @@ class Careless(unittest.TestCase):
 
     def test_a_test_that_runs_no_such_program(self):
         self.assertEqual(careless.example('x', ['sh', '/nowhere/x'], '.', []),
-                         (None, [('x', 'its test runs no program of that name')]))
+                         (None, [('x', 'its test runs no program of that name')], set()))
+
+    def test_a_known_fault_is_open_and_not_counted(self):
+        got = self.tries('echo "$1"; exit 0', '"$1" hello',
+                         known={'output to /dev/full': 'why', 'the same again': 'why'})
+        self.assertEqual(got['output to /dev/full'][0], 'open')
+        self.assertEqual((self.bad, self.still), (0, {'output to /dev/full'}))
+        self.assertEqual(got['the same again'][0], 'ok')
+
+    def test_an_unknown_fault_of_an_example_with_a_known_one(self):
+        got = self.tries('echo "$1"; exit 0', '"$1" hello', known={'the same again': 'why'})
+        self.assertEqual((got['output to /dev/full'][0], self.bad, self.still), ('bad', 1, set()))
+
+    def test_which_output_is_lost(self):
+        silent = 'cat "$1" > "$2"; echo "$1"; exit 0\n'
+        got = self.tries(silent, 'printf "a%.0s" $(seq 5000) > from.txt\n"$1" from.txt to.txt')
+        self.assertEqual(got['a full disk'][0], 'bad')
+        self.assertIn('to.txt lost', got['a full disk'][1])
+        self.assertIn('stdout lost', got['output to /dev/full'][1])
+        self.assertNotIn('lost', got['the same again'][1])
+
+    def test_no_file_is_called_lost_after_a_refusal(self):
+        good = careless.Good(b'', {'a': (2, 1), 'b': (3, 1)}, set(), set(), None, True, True)
+        trial = careless.Trial('', 'limit', [])
+        other = careless.Trial('', 'again', [])  # a disk with room, where a file may differ
+        changed = careless_trials.Result(0, [], '', b'', {}, set(), set(), {})
+        self.assertEqual(careless.lost(other, changed, good), [])
+        for status, expected in ((0, ['a']), (1, []), (None, [])):
+            result = careless_trials.Result(status, [], '', b'', {}, set(), set(),
+                                            {'a': (1, 9), 'b': (3, 1)})
+            self.assertEqual(careless.lost(trial, result, good), expected)
+
+    def test_bytes_that_are_no_text(self):
+        self.tries(r"printf 'x\000y\033[1m\n'; exit 0", '"$1" a')
+        line = next(s for s in self.lines if 'the same again' in s)
+        self.assertTrue(line.endswith(r'x\x00y\x1b[1m'), line)
+        self.assertEqual(careless.escaped('é \udcff\n'), r'é \udcff\n')
+
+    def report(self, words, known, bad='', seconds=None):
+        """A run over two examples, `slow` after `copy`, with a list of known faults."""
+        def of(job):
+            if job[0] == 'slow':
+                time.sleep(5)
+            return ('copy a\n  look  half\n' + bad, (bad.count('  bad '), [('copy b', 'why')],
+                                                      {t for t in job[4] if t == 'still'}))
+        self.known = {n: Example(['x'], '.', directory='x/b') for n in ('copy', 'slow')}
+        with mock.patch.object(careless, 'in_turn', of), \
+                mock.patch.object(careless.careless_report, 'load_known', return_value=known), \
+                mock.patch.object(careless.multiprocessing, 'Pool', Threads):
+            return self.whole(words + (['--seconds', str(seconds)] if seconds else []))
+
+    def test_the_bad_lines_alone(self):
+        status, said = self.report(['copy', '--bad'], {}, '  bad   empty\n  bad   full\n')
+        self.assertEqual(status, 1)
+        self.assertRegex(said, r'^copy a\n  bad   empty\n  bad   full\n'
+                         r'careless: 2 bad; 1 of 1 .*\n$')
+        status, said = self.report(['copy', '--bad'], {})
+        self.assertEqual(status, 0)
+        self.assertRegex(said, r'^careless: 0 bad; 1 of 1 .*\n$')
+
+    def test_known_faults_and_repaired_ones(self):
+        status, said = self.report(['copy'], {'copy': {'still': 'why'}, 'other': {'x': 'why'}})
+        self.assertEqual(status, 0)
+        self.assertIn('0 bad, and 1 known (careless_known.json); 1 of 1', said)
+        status, said = self.report(['copy'], {'copy': {'still': 'why', 'gone': 'why'}})
+        self.assertEqual(status, 1)
+        self.assertIn('no longer bad, so take it out of careless_known.json: copy: gone\n', said)
+
+    def test_what_no_time_was_left_for(self):
+        for words, expected in ((['--component', 'b', '--bad'], 0), (['copy', 'slow'], 1)):
+            began = time.monotonic()
+            with mock.patch.object(careless, 'left_running', side_effect=[['x'], ['x'], [], []]):
+                status, said = self.report(words, {'slow': {'still': 'why'}}, seconds=0.5)
+            self.assertNotIn('still running', said)  # what the limit ended is no fault
+            self.assertLess(time.monotonic() - began, 4)
+            self.assertEqual(status, expected)
+            self.assertIn('careless: not tried, no time was left after 0.5 s: slow\n', said)
+            self.assertIn('1 of 2 example(s) tried', said)
+            self.assertNotIn('no longer bad', said)
+
+    def test_the_list_of_known_faults(self):
+        self.assertTrue(all(why for of in careless.careless_report.load_known().values()
+                            for why in of.values()))
+        path = self.root / 'known.json'
+        path.write_text('[{"example": "a", "trials": ["x", "y"], "why": "w"},'
+                        ' {"example": "a", "trials": ["z"], "why": "v"}]')
+        self.assertEqual(careless.careless_report.load_known(path),
+                         {'a': {'x': 'w', 'y': 'w', 'z': 'v'}})
+        for wrong in ('{"example": "a", "trials": ["x"], "why": ""}',
+                      '{"example": "a", "trials": [], "why": "w"}', '{"example": "a"}'):
+            path.write_text('[%s]' % wrong)
+            with self.assertRaises(ValueError):
+                careless.careless_report.load_known(path)
 
 
 if __name__ == '__main__':
