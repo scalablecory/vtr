@@ -189,6 +189,19 @@ struct browse_stats {
 // The Note of a table whose driver keeps nothing with the services.
 struct no_note {};
 
+// The blocks of a browse_table, and of a driver of several: a function each for all sizes, as an
+// allocator that is compiled into each place is many times the bytes of the call.
+template <alloc::allocator Memory>
+[[nodiscard, gnu::noinline, gnu::cold]] void* take_block(Memory& memory, std::size_t size,
+                                                         std::size_t align) noexcept {
+  return memory.allocate(size, align);
+}
+template <alloc::allocator Memory>
+[[gnu::noinline, gnu::cold]] void give_block(Memory& memory, void* block, std::size_t size,
+                                             std::size_t align) noexcept {
+  memory.deallocate(block, size, align);
+}
+
 // `Memory`: an allocator (alloc::allocator; a stateful one as alloc::allocator_ref) that the
 // blocks come from. `Note`: what a driver of several tables keeps with each service, for
 // take_change(); a type of standard layout, made without arguments. One core, no synchronization.
@@ -268,7 +281,7 @@ public:
   }
   // The two parts of it, for a driver whose program takes its news in its own time: news that
   // nobody has taken is due at `now`, for as long as it waits.
-  [[nodiscard]] time::instant next_question(time::instant now) const noexcept;
+  [[nodiscard, gnu::cold]] time::instant next_question(time::instant now) const noexcept;
   [[nodiscard]] time::instant next_news(time::instant now) const noexcept {
     return changed_.empty() ? std::max(times_.next(), now) : now;
   }
@@ -404,7 +417,7 @@ private:
   template <class T>
   void give_back(T* gone) noexcept {
     gone->~T();
-    memory_.deallocate(gone, sizeof(T), alignof(T));
+    give_block(memory_, gone, sizeof(T), alignof(T));
   }
 
   // detail/browse_heard.hpp: what others say.
@@ -412,8 +425,8 @@ private:
   void heard_response(dns::reader r, const dns::header& h, std::span<const std::byte> message,
                       const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
   // `ours`: bit n is set when it asks for type n.
-  void heard_query(dns::reader r, const dns::header& h, unsigned ours,
-                   std::span<const std::byte> message, time::instant now) noexcept;
+  [[gnu::cold]] void heard_query(dns::reader r, const dns::header& h, unsigned ours,
+                                 std::span<const std::byte> message, time::instant now) noexcept;
   template <class Kept>
   void on_pointer(std::span<const std::byte> message, const dns::reader::record& rr,
                   const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
@@ -440,11 +453,22 @@ private:
   // detail/browse_asks.hpp: what is asked, and when.
   // The service or host has changed, or its time has come: everything that follows from that.
   // A service that is over, and that nobody knows, is dropped: false then.
-  bool arrange(service& s, time::instant now) noexcept;
-  void arrange(host& h, time::instant now) noexcept;
+  [[gnu::cold]] bool arrange(service& s, time::instant now) noexcept;
+  [[gnu::cold]] void arrange(host& h, time::instant now) noexcept;
   // Puts it in the two heaps: `next`, when it is to be arranged again; `soon`, when a record of it
   // that is asked for in time was due for that, or max().
   void put(subject& what, time::instant next, time::instant soon, time::instant now) noexcept;
+  // Its place in one of them.
+  [[gnu::noinline]] static void stand(time::timer_heap& heap, time::timer_node& node,
+                                      time::instant when) noexcept {
+    if (node.armed() && node.when == when)
+      return;
+    if (node.armed())
+      heap.erase(node);
+    node.when = when;
+    if (when != time::instant::max())
+      heap.insert(node);
+  }
   void plan_host(host& h, std::size_t kind, time::instant now) noexcept;
   // Arranges all whose time has come.
   void catch_up(time::instant now) noexcept;
@@ -479,11 +503,11 @@ private:
   // The service, or null.
   service* find(std::span<const std::uint8_t> label, std::size_t type) noexcept;
   // The one that `name` is an instance of a type for.
-  service* find(const dns::name& name) noexcept {
+  [[gnu::noinline]] service* find(const dns::name& name) noexcept {
     return find({name.bytes + 1, name.bytes[0]}, type_of_instance(name));
   }
   host* find_host(std::span<const std::uint8_t> name, std::uint64_t hash) noexcept;
-  host* find_host(const dns::name& name) noexcept {
+  [[gnu::noinline]] host* find_host(const dns::name& name) noexcept {
     return find_host(detail::bytes_of(name), name_hash(names_key_, detail::bytes_of(name)));
   }
   [[nodiscard]] dns::name name_of(const type_state& t) const noexcept;

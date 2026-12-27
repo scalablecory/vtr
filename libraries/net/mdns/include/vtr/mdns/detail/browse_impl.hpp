@@ -44,7 +44,7 @@ browse_table<Memory, Note>::~browse_table() {
 template <alloc::allocator Memory, class Note>
 template <class T>
 T* browse_table<Memory, Note>::make() noexcept {
-  void* const block = memory_.allocate(sizeof(T), alignof(T));
+  void* const block = take_block(memory_, sizeof(T), alignof(T));
   if (block == nullptr) {
     ++stats_.no_memory;
     return nullptr;
@@ -326,7 +326,7 @@ void browse_table<Memory, Note>::drop(service* s) noexcept {
   --count_;
   places_ -= s->kept ? 0 : 1;
   if (s->text_data != nullptr)
-    memory_.deallocate(s->text_data, s->text_size, 1);
+    give_block(memory_, s->text_data, s->text_size, 1);
   give_back(s);
 }
 

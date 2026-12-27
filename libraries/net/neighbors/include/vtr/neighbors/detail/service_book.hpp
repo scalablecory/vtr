@@ -98,7 +98,7 @@ public:
 
   // Brings the list up to `now`, about `steps` services of it. False when there is more to do: a
   // long list is made in pieces, between which others have their turn.
-  bool work(time::instant now, unsigned steps) noexcept;
+  [[gnu::cold]] bool work(time::instant now, unsigned steps) noexcept;
   // The next thing that the program has not been told of, after work(); `all`: also what has not
   // settled yet.
   [[gnu::cold]] std::optional<service_news> take_news(bool all) noexcept;
@@ -227,7 +227,7 @@ private:
   // Memory for a `T`. Throws: `out_of_space`.
   template <class T>
   [[gnu::cold]] void* room_for() {
-    void* const block = memory_.allocate(sizeof(T), alignof(T));
+    void* const block = mdns::take_block(memory_, sizeof(T), alignof(T));
     if (block == nullptr) {
       ++past_.no_memory;
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
@@ -237,7 +237,7 @@ private:
   template <class T>
   [[gnu::cold]] void give_back(T* gone) noexcept {
     gone->~T();
-    memory_.deallocate(gone, sizeof(T), alignof(T));
+    mdns::give_block(memory_, gone, sizeof(T), alignof(T));
   }
   template <class Do>
   void in_zone(std::size_t at, Do call) noexcept {

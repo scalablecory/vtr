@@ -105,16 +105,17 @@ public:
   // Throws: `out_of_space` when there is no memory for the wait.
   task<io::outcome<service_news>> next(io::cancel_token stop = {}) {
     const run_mark before = mark();
-    if (++calls_ % detail::one_piece == 0) // a long list is told with pauses for others
-      co_await loop().yield();
+    // A long list is told, and made, with pauses for others.
+    bool pause = ++calls_ % detail::one_piece == 0;
     while (true) {
+      if (pause)
+        co_await loop().yield();
       if (stop.requested())
         co_return std::unexpected(io::error::canceled);
       const time::instant now = loop().now();
-      if (!book_.work(now, detail::one_piece)) {
-        co_await loop().yield();
+      pause = !book_.work(now, detail::one_piece);
+      if (pause)
         continue;
-      }
       if (auto news = book_.take_news(!is_running()))
         co_return std::move(*news);
       if (ended_since(before))

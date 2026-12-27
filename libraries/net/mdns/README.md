@@ -331,7 +331,7 @@ constructor and `set_services` do not throw.
   (`tests/mdns_browse_all_test.cpp`); hosts, several types, whose question comes first
   (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
   (`tests/mdns_text_test.cpp`); who gets a place or memory that is free again, and what
-  many addresses cost (`tests/mdns_browse_places_test.cpp`) (87 cases).
+  many addresses cost (`tests/mdns_browse_places_test.cpp`) (90 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

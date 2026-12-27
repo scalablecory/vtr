@@ -17,15 +17,6 @@ namespace vtr::mdns {
 template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::put(subject& what, time::instant next, time::instant soon,
                                      time::instant now) noexcept {
-  const auto stand = [](time::timer_heap& heap, time::timer_node& node, time::instant when) {
-    if (node.armed() && node.when == when)
-      return;
-    if (node.armed())
-      heap.erase(node);
-    node.when = when;
-    if (when != time::instant::max())
-      heap.insert(node);
-  };
   time::instant order = time::instant::max();
   if (what.ask_missing > now) {
     next = std::min(next, what.ask_missing);

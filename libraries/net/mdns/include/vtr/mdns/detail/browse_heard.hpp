@@ -14,17 +14,18 @@
 namespace vtr::mdns {
 
 namespace detail {
-// The name that `rdata` (in `message`) holds from its byte `at` on; false unless it is one
+// The name that `rdata` (in `message`) holds from its byte `at` on; of size 0 unless it is one
 // that ends with the data.
-[[gnu::noinline]] inline bool name_in_data(std::span<const std::byte> message,
-                                           std::span<const std::byte> rdata, std::size_t at,
-                                           dns::name& out) noexcept {
-  if (rdata.size() <= at)
-    return false;
+[[gnu::noinline]] inline dns::name name_in_data(std::span<const std::byte> message,
+                                                std::span<const std::byte> rdata,
+                                                std::size_t at) noexcept {
+  dns::name out;
   const auto start = static_cast<std::size_t>(rdata.data() - message.data());
   dns::reader r(message);
   r.seek(start + at);
-  return r.read_name(out) && r.offset() == start + rdata.size();
+  if (rdata.size() <= at || !r.read_name(out) || r.offset() != start + rdata.size())
+    out.size = 0;
+  return out;
 }
 // A function of its own, for its two callers.
 [[gnu::noinline]] inline bool next_record(dns::reader& r, dns::reader::record& out) noexcept {
@@ -108,10 +109,11 @@ void browse_table<Memory, Note>::on_pointer(std::span<const std::byte> message,
                                             const dns::reader::record& rr,
                                             const io::ipv6_address& from, time::instant now,
                                             Kept kept) noexcept {
-  dns::name instance;
-  const std::size_t type = type_of({rr.rname.bytes, rr.rname.size});
-  if (type == types_.size() || !detail::name_in_data(message, rr.rdata, 0, instance) ||
-      type_of_instance(instance) != type)
+  const std::size_t type = type_of(detail::bytes_of(rr.rname));
+  if (type == types_.size())
+    return;
+  const dns::name instance = detail::name_in_data(message, rr.rdata, 0);
+  if (type_of_instance(instance) != type)
     return;
   const std::span<const std::uint8_t> label(instance.bytes + 1, instance.bytes[0]);
   service* s = find(label, type);
@@ -140,8 +142,10 @@ void browse_table<Memory, Note>::on_service(std::span<const std::byte> message,
                                             const io::ipv6_address& from,
                                             time::instant now) noexcept {
   service* const s = find(rr.rname);
-  dns::name target; // the root as the host means "not here" (RFC 2782)
-  if (s == nullptr || !detail::name_in_data(message, rr.rdata, 6, target) || target.size <= 1)
+  if (s == nullptr)
+    return;
+  const dns::name target = detail::name_in_data(message, rr.rdata, 6);
+  if (target.size <= 1) // the root as the host means "not here" (RFC 2782)
     return;
   // Port 0: it keeps the name for a service that it does not offer, or not any more (RFC 6763 8).
   // Then nothing about it is asked for: when it offers one, it says so.
@@ -189,7 +193,7 @@ template <alloc::allocator Memory, class Note>
 bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byte> text) noexcept {
   std::byte* data = nullptr;
   if (!text.empty()) {
-    data = static_cast<std::byte*>(memory_.allocate(text.size(), 1));
+    data = static_cast<std::byte*>(take_block(memory_, text.size(), 1));
     if (data == nullptr) {
       ++stats_.no_memory;
       return false;
@@ -197,7 +201,7 @@ bool browse_table<Memory, Note>::keep_text(service& of, std::span<const std::byt
     std::memcpy(data, text.data(), text.size());
   }
   if (of.text_data != nullptr)
-    memory_.deallocate(of.text_data, of.text_size, 1);
+    give_block(memory_, of.text_data, of.text_size, 1);
   of.text_data = data;
   of.text_size = static_cast<std::uint16_t>(text.size());
   of.text_by = {};
@@ -309,7 +313,6 @@ void browse_table<Memory, Note>::heard_query(dns::reader r, const dns::header& h
                                              std::span<const std::byte> message,
                                              time::instant now) noexcept {
   dns::reader::record rr;
-  dns::name instance;
   // An answer that it knows and we do not would be kept from us (7.3).
   for (unsigned i = 0; i < h.ancount; ++i) {
     if (!detail::next_record(r, rr)) {
@@ -319,8 +322,7 @@ void browse_table<Memory, Note>::heard_query(dns::reader r, const dns::header& h
     const std::size_t type = type_of(detail::bytes_of(rr.rname));
     if (rr.type != dns::type_ptr || type == types_.size())
       continue;
-    const service* const s =
-        detail::name_in_data(message, rr.rdata, 0, instance) ? find(instance) : nullptr;
+    const service* const s = find(detail::name_in_data(message, rr.rdata, 0));
     if (s == nullptr || s->type != type || !known_answer(*s, now))
       ours &= ~(1u << type);
   }

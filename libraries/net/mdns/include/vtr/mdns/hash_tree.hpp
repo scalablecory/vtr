@@ -60,36 +60,28 @@ struct hash_node {
   std::uint64_t hash = 0; // set before insert(), and left alone while it is in the tree
 
 private:
-  template <class T>
-  friend class hash_tree;
+  friend class hash_links;
   hash_node* below_[2] = {};
 };
 
-// Of T, which derives from hash_node. It owns nothing.
-template <class T>
-class hash_tree {
+// What a hash_tree does that is the same for every T: once in a program.
+class hash_links {
 public:
-  hash_tree() noexcept = default;
-  hash_tree(const hash_tree&) = delete;
-  hash_tree& operator=(const hash_tree&) = delete;
+  hash_links() noexcept = default;
+  hash_links(const hash_links&) = delete;
+  hash_links& operator=(const hash_links&) = delete;
 
-  // The first with this hash for which `is(const T&)` holds, or null.
-  template <class Is>
-  [[nodiscard]] T* find(std::uint64_t hash, Is is) const noexcept {
-    std::uint64_t bits = hash;
-    for (hash_node* n = root_; n != nullptr; n = n->below_[bits & 1], bits >>= 1)
-      if (n->hash == hash && is(static_cast<const T&>(*n)))
-        return static_cast<T*>(n);
-    return nullptr;
+protected:
+  [[nodiscard]] hash_node* root() const noexcept { return root_; }
+  // The next on the way of a hash, of which `bits` is what the steps before left.
+  [[nodiscard]] static hash_node* below(const hash_node& n, std::uint64_t bits) noexcept {
+    return n.below_[bits & 1];
   }
-  void insert(T& added) noexcept {
-    hash_node& n = added;
+  [[gnu::noinline]] void put(hash_node& n) noexcept {
     n.below_[0] = n.below_[1] = nullptr;
     *place_of(n.hash, nullptr) = &n;
   }
-  // `gone` is in this tree.
-  void erase(T& gone) noexcept {
-    hash_node& n = gone;
+  [[gnu::noinline]] void take(hash_node& n) noexcept {
     hash_node** const at = place_of(n.hash, &n);
     VTR_ASSERT(*at == &n);
     // Any leaf below it can take its place: their hashes begin with the same bits.
@@ -114,6 +106,24 @@ private:
     return at;
   }
   hash_node* root_ = nullptr;
+};
+
+// Of T, which derives from hash_node. It owns nothing.
+template <class T>
+class hash_tree : hash_links {
+public:
+  // The first with this hash for which `is(const T&)` holds, or null.
+  template <class Is>
+  [[nodiscard]] T* find(std::uint64_t hash, Is is) const noexcept {
+    std::uint64_t bits = hash;
+    for (hash_node* n = root(); n != nullptr; n = below(*n, bits), bits >>= 1)
+      if (n->hash == hash && is(static_cast<const T&>(*n)))
+        return static_cast<T*>(n);
+    return nullptr;
+  }
+  void insert(T& added) noexcept { put(added); }
+  // `gone` is in this tree.
+  void erase(T& gone) noexcept { take(gone); }
 };
 
 } // namespace vtr::mdns
