@@ -104,8 +104,8 @@ Since a596484f9:
   - `web::binds_state` does not look at the function of a `web::events` route: a program
     whose object only a stream uses does not compile with `web::serve` ("no handler takes
     this object").
-  - `http::reason_phrase` has no words for 302, 303, 401 and 403: the status line reads
-    "302 Status".
+  - `http::reason_phrase` has no words for 302, 303, 401, 403 and 421 ("Misdirected
+    Request", RFC 9110 15.5.20): the status line reads "302 Status".
   - `web` has no public way to walk a table's routes or to ask for its first page.
     `detail/front_page.hpp` in `web-server` walks `route`, `group` and `routes` itself.
   - A buffered request's body is read whole before its handler can refuse it, so a stranger

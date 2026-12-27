@@ -80,6 +80,27 @@ TEST_CASE("run end: of two troubles the last one is told, and a new run forgets 
   CHECK(!end.behind());
 }
 
+TEST_CASE("run end: a leave that brings somebody's memory back has its whole time") {
+  for (const bool well : {true, false}) {
+    run_end end;
+    end.begin();
+    if (well)
+      end.program_returned();
+    end.host_is_silent();
+    end.memory_is_lent();
+    CHECK(!end.stops_devices());
+    CHECK(end.leave_within() == seconds(200));
+    end.begin(); // the next run lent nothing
+    end.host_is_silent();
+    CHECK(end.leave_within() == seconds(1));
+  }
+  run_end end;
+  end.begin();
+  end.memory_is_lent();
+  end.not_left("kept");
+  CHECK(end.made_up_within() == seconds(1)); // it had time enough
+}
+
 TEST_CASE("run end: a silence of the run before is not one of this run") {
   run_end end;
   end.begin();

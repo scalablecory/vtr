@@ -58,9 +58,10 @@ program that sleeps until the destructor.
 
 When a network ends, the frames that it was still sending lie in its buffers, whose memory
 goes with it. The card therefore waits a second for the host to give them back. When some
-are still out, the machine leaves the bus, since the host then forgets them. When they are
-not back even then, the program panics: memory that a host may still read is about to be
-somebody else's.
+are still out, the machine leaves the bus, since the host then forgets them; it waits up
+to 100 s for that, also for a host that was silent before. When they are not back even
+then, the program panics: memory that a host may still read is about to be somebody
+else's.
 
 The next `net::machine` joins the bus again after such a leave. When the host had left
 something of the last network's unanswered, an opening or the return of memory, it leaves
@@ -127,16 +128,22 @@ board; an adapter that is taken away and replaced, with another hardware address
 the same; none at first; a shutdown; two networks one after the other with a disk
 controller beside them; a host that is silent from the start, and one that later keeps the
 adapter's memory; frames that the host keeps, until the leave and beyond it; and a program
-inside a program. `hyperv_board_silence_test` (7 cases): what one network leaves to the
+inside a program. `hyperv_board_silence_test` (8 cases): what one network leaves to the
 next when the host does not answer, coroutines that nobody waits for, two machines before
 one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
-`hyperv_board_random_test`: 200 random machines from fixed seeds. `clipboard_day_runs`:
+`hyperv_board_random_test` (2 cases): 200 random machines from fixed seeds, and 200 whose
+programs also read a disk and the clock and wait for a shutdown. `clipboard_day_runs`:
 the clipboard by its name, across a change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,
 `clipboard_qemu` and `clipboard_elsewhere_qemu` of `examples/clipboard`. Mutations:
-`tests/mutations.json`. No real Hyper-V has run it.
+`tests/mutations.json`.
+
+`clipboard_uefi` has run on a real Hyper-V, 2026-12-27, Windows build 26300: the page and
+a text by the address, and the adapter taken away and replaced, after which the machine
+had another address, its name again and still the text. Not tried there: "Shut Down",
+`clip.local` looked up from Windows, two clients at once.
 
 ## Benchmarks
 

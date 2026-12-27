@@ -365,7 +365,9 @@ the same code to the byte. Its Hyper-V variant has the repaired drivers, and is 
     its disks first. When the program failed, or something has just waited for an answer
     in vain, the leave gets 1 s, so that the reason is not held back, and the other
     devices are not waited for either. A silence of an hour ago does not count. What the
-    host still has of our memory stays out of use.
+    host still has of our memory stays out of use. Memory that is somebody else's after
+    the leave is the exception (`guest::needs_memory_back`): then it has its whole time,
+    for waiting is better than memory that two write to.
   - **A machine can run again after any end.** What the last run could not finish, a leave
     that the host answers late or a stop without memory, is finished first. If the host
     has still not answered, the program does not begin, and `run` says so.

@@ -14,8 +14,9 @@ same code there.
 - **On QEMU or KVM** the network card is another.
   [`examples/fridge`](../../examples/fridge/README.md) has a board for a PC.
 
-It has not yet run on a real Hyper-V. What it is made of has: the bus, the network adapter
-and the time, on [one PC](../../platforms/support/hyperv-x86_64.md).
+The clipboard below has run on the Hyper-V of
+[one PC](../../platforms/support/hyperv-x86_64.md), which also took its network adapter
+away and gave it another.
 
 ## A first program
 
@@ -263,7 +264,8 @@ is the same, and `clipboard_day.cpp` above is such a test.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-All of it works on the simulated host. No real Hyper-V has run it yet.
+All of it works on the simulated host, and the clipboard on one real Hyper-V. Nobody has
+yet tried "Shut Down" there, opened `clip.local` by its name, or had two visitors at once.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

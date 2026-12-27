@@ -28,7 +28,8 @@ serving on http://192.168.1.50:80/
 serving on http://clip.local/
 ```
 
-It has not yet run on a real Hyper-V.
+It has run so on Windows build 26300, on the "Default Switch", with the page opened by its
+address. Not tried there: `clip.local` in a browser, "Shut Down", and two people at once.
 
 ## Files
 

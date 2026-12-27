@@ -64,7 +64,6 @@ public:
     time_.leave(vm_);
     if (const char* trouble = vm_.trouble())
       tell(trouble);
-    time_.nobody_waits();
   }
 
   // The machine. Its run() panics, as it is on the bus already. Its loop is the drivers' alone.

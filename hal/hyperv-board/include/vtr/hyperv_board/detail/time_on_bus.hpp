@@ -35,9 +35,12 @@ class time_on_bus {
 public:
   // `vm` outlives this.
   explicit time_on_bus(guest& vm, adapter_options options) noexcept
-      : vm_(&vm), card(vm, options), program_loop_(time::clock_ref(vm.loop())) {}
+      : vm_(&vm), last_(vm), card(vm, options), program_loop_(time::clock_ref(vm.loop())) {}
   time_on_bus(const time_on_bus&) = delete;
   time_on_bus& operator=(const time_on_bus&) = delete;
+  // After leave(). Panics when a coroutine still waits for the machine: one that the program left
+  // behind when it ended. Who was told to end a moment ago does so here.
+  ~time_on_bus() { (void)vm_->loop().run_ready(exec::loop_config{}.ready_budget); }
 
   // Runs the bus's loop until the machine is on the bus, and stays there. Throws: as guest::run.
   template <io::blocking_event_source Events>
@@ -69,16 +72,6 @@ public:
     exec::event_loop(vm_->loop(), [this] { return !under_way_; }, events);
   }
 
-  // After the board's last leave(). Panics when a coroutine still waits for the machine, whose
-  // objects are about to go: one that the program left behind when it ended.
-  void nobody_waits() const noexcept {
-    const exec::executor& loop = vm_->loop();
-    if (loop.armed_timers() != 0 || loop.has_ready() || vm_->bus().waited_for())
-      panic("hv::board: it ends while a coroutine still waits for the machine, for "
-            "shutdown_requested or a disk: end that wait with the program, by exec::when_any or "
-            "the token of exec::with_scope");
-  }
-
   // Before a network has the card. A machine whose adapter owes nothing to the host, nor the host
   // to it, stays on the bus; what the host left unanswered only a leave ends. Throws: as join().
   // Panics when the last network is still there.
@@ -105,8 +98,10 @@ public:
     if (back())
       return;
     wait_for(back, events);
-    if (!back())
+    if (!back()) {
+      vm_->needs_memory_back();
       leave(events);
+    }
     if (!back())
       panic("hv::board: the network ends while the host still has frames of it to send, and it "
             "did not let go of them when the machine left");
@@ -153,7 +148,24 @@ private:
     }
   }
 
+  // Looks when the card is gone, which has a timer and a channel until then where the host left it
+  // unanswered.
+  struct nobody_waits {
+    guest* vm;
+    explicit nobody_waits(guest& machine) noexcept : vm(&machine) {}
+    nobody_waits(const nobody_waits&) = delete;
+    nobody_waits& operator=(const nobody_waits&) = delete;
+    ~nobody_waits() {
+      const exec::executor& loop = vm->loop();
+      if (loop.armed_timers() != 0 || loop.has_ready() || vm->bus().waited_for())
+        panic("hv::board: it ends while a coroutine still waits for the machine, for its clock, a "
+              "disk or shutdown_requested: end that wait with the program, by exec::when_any or "
+              "the token of exec::with_scope");
+    }
+  };
+
   guest* vm_;
+  nobody_waits last_;
 
 public:
   kept_adapter card;

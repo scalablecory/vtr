@@ -90,7 +90,6 @@ public:
     time_.leave(events_);
     no_more_.request_cancel();
     vtr::exec::event_loop(vm_.loop(), [this] { return !carrying_; }, events_);
-    time_.nobody_waits();
     if (!host.violations.empty())
       vtr::panic(host.violations.front().c_str());
   }

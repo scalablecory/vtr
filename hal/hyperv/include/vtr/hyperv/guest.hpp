@@ -98,6 +98,10 @@ public:
   void heard(bool answered) noexcept {
     silent_at_ = answered ? std::nullopt : std::optional(loop_->now());
   }
+  // Says, before the program ends, that the host has memory which is somebody else's afterwards, as
+  // frames that it did not send: the leave then gets its whole time, whatever the host was asked
+  // in vain before it.
+  void needs_memory_back() noexcept { end_.memory_is_lent(); }
   // What the host told of the time in this boot, for read_host_time to fill and to read.
   [[nodiscard]] std::optional<host_time>& told_time() noexcept { return *told_; }
   // The wish that the host has our yes to, for shutdown_requested to fill and to read: it is

@@ -9,6 +9,7 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/hyperv/shutdown.hpp>
+#include <vtr/hyperv/time_sync.hpp>
 #include <vtr/hyperv_board/testing/board.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net_config/machine.hpp>
@@ -159,6 +160,41 @@ TEST_CASE("board: a coroutine that nobody waits for is waited for as on every ma
   board.adapter().hold_sends = false;
   CHECK(next_works(board));
   CHECK(late); // in the next run
+}
+
+namespace {
+// Asks for the time in vain, just before it ends with frames that the host holds.
+task<void> asks_in_vain(machine_type& on, hv::testing::board& board) {
+  co_await sleep(on, 8_s);
+  bool told = false;
+  try {
+    (void)co_await hv::read_host_time(board.vm());
+    told = true;
+  } catch (const failure&) { // the host does not say
+  }
+  CHECK(!told);
+  board.adapter().hold_sends = true;
+}
+} // namespace
+
+TEST_CASE("board: a host that was just silent has its time to give a network's frames back") {
+  net::testing::office office;
+  hv::testing::board board(office);
+  hv::testing::host_device clock;
+  clock.type = hv::time_sync_class;
+  board.host.add(clock); // it never says anything
+  for (const time::duration late : {1500_ms, 90_s}) {
+    board.host.late[kind::unload] = late;
+    {
+      net::machine net(board, {.hostname = "pc"});
+      net::run(net, [&](machine_type& on) { return asks_in_vain(on, board); });
+      CHECK(board.adapter().sends_held() != 0);
+    }
+    CHECK_EQ(board.adapter().sends_held(), std::size_t{0});
+    CHECK(!board.vm().running());
+    board.adapter().hold_sends = false;
+  }
+  CHECK(next_works(board));
 }
 
 namespace {

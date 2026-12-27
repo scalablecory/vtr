@@ -3848,8 +3848,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
             [a guide](../hal/hyperv-board/USAGE.md) whose program is a clipboard for a
             network, and its image `examples/clipboard` (decision 0269, items 5 to 10;
             `hyperv_board_test`, `clipboard_day_runs`, `clipboard_qemu`).
-            - [ ] No real Hyper-V has run `clipboard_uefi`. To look at: the addresses, the
-                  name from Windows, an adapter taken away and given back, "Shut Down".
+            - [x] A real Hyper-V has run `clipboard_uefi` (2026-12-27, Windows build
+                  26300, "Default Switch", 170 s): address and page, a text put and read;
+                  the adapter taken away and another given, after which it has another
+                  address, says its name again and still has the text; the 421 with its
+                  link and its line.
+                  - [ ] Not tried there: "Shut Down" (the runner has no polite stop),
+                        `clip.local` looked up from Windows, two clients at once.
             - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
                   breaks 1: every image writes the same lines around its program. Wanted
                   `hv::run_machine("clip", program)`.
@@ -3858,8 +3863,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
             - [ ] A visitor for tests, who asks a server by its name from another computer
                   of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
                   Wanted in `net-config-testing`.
-            - [ ] `hyperv_board_bench` on a quiet machine: 41.6 ns on 2026-12-27, for a
-                  turn without the drivers' own loop, which it has now.
+            - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27,
+                  against 41.6 with one loop for the program and the drivers.
             - [ ] A host that falls silent in the middle of one network's life: the
                   program waits, and only the next `net::machine` joins the bus again.
             - [ ] Names that a router ends otherwise (`clip.fritz.box`) get a 421, and

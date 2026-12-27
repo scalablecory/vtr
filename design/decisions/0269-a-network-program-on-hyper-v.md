@@ -102,8 +102,11 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
 6. **The adapter lies in the board.** `make_card` gives `net::machine` a handle to it,
    which can be moved. When the handle ends, the frames that it was given are back in the
    network's pool. The handle waits a second for the host to send them; then the board
-   leaves the bus, so that the host forgets them. A host that keeps them even so is a
-   panic that says so.
+   leaves the bus, so that the host forgets them. That leave has its whole time, up to
+   100 s, also when the host was silent before: `run` hurries only a leave that brings
+   nobody's memory back (decision 0265). So a machine that is told to shut down while its
+   host is dead may stay up that long; Hyper-V turns such a machine off by itself. A host
+   that keeps the frames even so is a panic that says so.
 
    What must be true before a network begins: the machine is on the bus, and its adapter
    and the host owe each other nothing, or the host may still answer in time. So
@@ -192,8 +195,10 @@ Sizes in bytes are in the README of `hyperv-board` ("Limits and frames").
 ## Evidence
 
 On the simulated host: `hyperv_board_test`, `hyperv_board_silence_test`,
-`hyperv_board_random_test`, `clipboard_day_runs` and
-`hyperv_board_clipboard_test`; the page in a headless browser:
-`hyperv_board_clipboard_page_test`; the image in QEMU, whose own Hyper-V interfaces have
-no network adapter: `clipboard_qemu`, and `clipboard_elsewhere_qemu` without them. No real
-Hyper-V has run the board.
+`hyperv_board_random_test`, `clipboard_day_runs` and `hyperv_board_clipboard_test`; the
+page in a headless browser: `hyperv_board_clipboard_page_test`; the image in QEMU, whose
+own Hyper-V interfaces have no network adapter: `clipboard_qemu`, and
+`clipboard_elsewhere_qemu` without them. On a real Hyper-V, 2026-12-27, Windows build
+26300: `clipboard_uefi` with its page, its text and its 421, and another adapter in the
+place of the first. Not tried there: "Shut Down", `clip.local` looked up from Windows, two
+clients at once.

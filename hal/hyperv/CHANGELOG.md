@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   not answer, and are released when the machine leaves; before, they were lost.
   `kept_adapter::stands()` tells whether an adapter and the host owe each other anything.
   Usage guide unchanged: a program sees neither.
+- `guest::needs_memory_back()`: a leave after which lent memory is somebody else's has its
+  whole time, also when the host was just silent.
 - `vmbus::waited_for()`, whether a coroutine waits for the bus or has a channel of it.
 - `guest::on_bus(program)`: `run` as a task, for who has the loop already, as
   `hyperv-board` has. A second program on a machine that runs one panics.

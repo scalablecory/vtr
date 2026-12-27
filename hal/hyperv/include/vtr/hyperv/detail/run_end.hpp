@@ -23,7 +23,7 @@ class run_end {
 public:
   // A run begins. How the last one left the bus is remembered.
   constexpr void begin() noexcept {
-    well_ = silent_ = false;
+    well_ = silent_ = lent_ = false;
     trouble_ = nullptr;
   }
 
@@ -34,11 +34,13 @@ public:
   constexpr void device_failed() noexcept { trouble_ = describe(guest_error::device_failed); }
   // A wait for the host was in vain a moment ago.
   constexpr void host_is_silent() noexcept { silent_ = true; }
+  // The host has memory that somebody needs back, and only the leave brings it.
+  constexpr void memory_is_lent() noexcept { lent_ = true; }
   // The leave is over: the host let the machine go, or it did not, and `why_not` says why.
   constexpr void left() noexcept { behind_ = false; }
   constexpr void not_left(const char* why_not) noexcept {
     behind_ = true;
-    in_vain_ = silent_ || well_;
+    in_vain_ = silent_ || well_ || lent_;
     trouble_ = why_not;
   }
   // A wish is given in place of this failure of the program's.
@@ -50,7 +52,7 @@ public:
   // and not while somebody waits to hear why the program failed.
   [[nodiscard]] constexpr bool stops_devices() const noexcept { return well_ && !silent_; }
   [[nodiscard]] constexpr time::duration leave_within() const noexcept {
-    return stops_devices() ? whole_leave : hurried_leave;
+    return lent_ || stops_devices() ? whole_leave : hurried_leave;
   }
   // Whether the host has not said yes to the last leave; and how long the next run waits for that:
   // only briefly when the host had time enough, or did not answer anything else either.
@@ -67,7 +69,7 @@ public:
 
 private:
   const char* trouble_ = nullptr;
-  bool well_ = false, silent_ = false;    // of this run
+  bool well_ = false, silent_ = false, lent_ = false; // of this run
   bool behind_ = false, in_vain_ = false; // of the last leave; the second counts with the first
 };
 
