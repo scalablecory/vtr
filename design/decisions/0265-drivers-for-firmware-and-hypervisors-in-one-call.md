@@ -264,25 +264,24 @@ greeting.txt)`.
 ## The owner's three questions
 
 "Where is it allocating? How large is its coroutine object? Is error handling simple?"
-A size with "measured" is in Evidence. The others are estimates, from the named parts, and
-are replaced by measured ones when the thing is built.
+The sizes are measured (Evidence).
 
 | | allocates | size | errors |
 |---|---|---|---|
-| `io::must` | nothing | no frame: it is an awaiter in yours. `count_start` has 320 bytes with Clang and 688 with GCC, the same as without it (measured) | one `catch` |
-| `virtio::disk` | at `start`: 2 pages for the rings. A request: nothing | the object some 3.9 KB (its driver has 3,760, measured). `start` is no coroutine | `start` throws and says why. A request throws; after 30 s `timed_out` |
-| `virtio::card` | at `start`: 7 pages for the rings, and 256 of your buffers wait in it | some 32 KB, so `static` (its driver has 31,592, measured). `start` is no coroutine | `start` throws. A frame that was lost is a value |
-| `hv::machine` | when it is made: 4 pages that the hypervisor uses. The bus takes a page at a time for what the host offers | some 1.3 KB (executor, bus and interrupts have 1,184, measured). `run` has one frame, some 300 bytes | the constructor and `run` throw. One `catch` around both |
-| `controller.start(place)` | 32 pages for the two rings, back at the end | one frame while it starts, above the 230 to 1,310 bytes of the driver's own | throws, with the device's name in the text |
-| `hv::kept_adapter` | 464 pages (1,856 KiB) while there is an adapter, less by an option | some 1.2 KB (the driver has 928, measured), and one frame for as long as it runs. `receive` has none | `receive` throws only when the host keeps the memory for good. A lost adapter is a cable that is out |
-| `hv::shutdown_requested` | 5 pages while it waits | one frame, some 800 bytes: `read_host_time` has 1,310 with a buffer of 512 in it | a value: off, restart, or empty when it was stopped |
+| `io::must` | nothing | no frame: it is an awaiter in yours. `count_start` has 320 bytes with Clang and 688 with GCC, the same as without it | one `catch` |
+| `virtio::disk` | at `start`: 2 pages for the rings. A request: nothing | the object under 4 KiB. `start` is no coroutine | `start` throws and says why. A request throws; after 30 s `timed_out` |
+| `virtio::card` | at `start`: 8 pages, and up to 256 of your buffers wait in it | under 32 KiB, so `static`. `start` is no coroutine | `start` throws. A frame that was lost is a value |
+| `hv::machine` | when it is made: 4 pages that the hypervisor uses. The bus takes a page at a time for what the host offers | 1,920 bytes. `run` and the drivers it calls take frames of 56 to 1,328 bytes with Clang, and give them back | the constructor and `run` throw. One `catch` around both |
+| `controller.start(place)` | 32 pages for the two rings, back at the end | the controller has 9,776 bytes, and frames like those of `run` while it starts. The largest is `find_disks` with GCC, 2,384 | throws, with the device's name in the text |
+| `hv::kept_adapter` | 464 pages (1,856 KiB) while there is an adapter, less by an option | 1,032 bytes, and two frames for as long as it runs, 1,176 and 720 with Clang. `receive` has none | `receive` throws only when the host keeps the memory for good. A lost adapter is a cable that is out |
+| `hv::shutdown_requested` | 5 pages while it waits | one frame, 1,840 bytes with Clang | a value: off, restart, or empty when it was stopped |
 | `uefi::read_file` | the file's size, from the firmware, which is yours then; nothing with an array of your own | no coroutine | a value with a `describe` |
 | `uefi::take_computer` | one buffer of the firmware's for the memory map, which is yours then | no coroutine | the same |
 
 **What each costs hello-web: nothing.** Each is a header or a source file of its own that
-hello-web does not include or link, or an overload that it does not call. It is shown by
-`readme_image.py measure --build --check` on kvm-x86_64, and by the footprint of the
-Hyper-V image, at +0 bytes each.
+hello-web does not include or link, or an overload that it does not call. The image has
+the same code to the byte. Its Hyper-V variant has the repaired drivers, and is smaller by
+1,440 bytes of code (Evidence).
 
 ## Decision
 
@@ -492,12 +491,19 @@ Hyper-V image, at +0 bytes each.
 - `io::must` as a sketch on the simulated virtio disk (2026-12-26, gcc-14 and clang-20 at
   `-O2`): it counts, a canceled read throws `state_conflict`, and the frame of
   `count_start` is 688 and 320 bytes, with and without it.
-- Sizes on x86-64 from the same probe, the same with both compilers, in bytes:
-  `timed_disk` over PCI 3,760; `net_device` 31,592; rings of a disk of 128 places 4,480,
-  of a card of 256 places 27,904; `executor` 176; `vmbus` 448; `vmbus_interrupts` 560;
-  `storvsc` 9,768; `netvsc` 928; its records 167,796 and its work memory 158,912 with
-  rings of 64 pages and a receive buffer of 256.
-- The frames of the Hyper-V drivers, 230 to 1,310 bytes, are from the guide of `hyperv`.
+- Sizes on x86-64 as built (2026-12-26), in bytes: `hv::machine` 1,920; `kept_adapter`
+  1,032; `storvsc` 9,776; `netvsc` 936; `vmbus` 448. The frames are those of
+  `guides_hyperv_demo` (Clang) and of the tests' programs (GCC).
+- The images against main (2026-12-26): hello_web's `.text`, `.data` and `.bss` +0 on
+  kvm-x86_64 and qemu-aarch64, and `.rodata` -112, since `pci_transport`'s assertions now
+  stand in a function with a shorter name. hello_web_hyperv: `.text` -1,440, `.rodata`
+  -80, `.data` and `.bss` +0. `netvsc::stop` grew by 672 bytes, and the slots of an offer
+  table are now made by one loop, which saves 1,942.
+- What holds the promises of items 5 to 10: `hyperv_guest_test`,
+  `hyperv_guest_memory_test`, `hyperv_kept_adapter_test`, `hyperv_shutdown_test` and
+  `hyperv_vmbus_loss_test`, with a mutation for each in `guest_mutations.json` and the
+  specs beside it. All of it on the simulated host; the bus also on QEMU's. A real Hyper-V
+  has not run it (phase 12m has the questions for it).
 - The shutdown service, read on 2026-12-26, nothing copied: the guest's side in Linux
   (`drivers/hv/hv_util.c`, `include/linux/hyperv.h`) and the host's in OpenVMM
   (`hyperv_ic/src/shutdown.rs`, `hyperv_ic_protocol/src/shutdown.rs`). Microsoft's public

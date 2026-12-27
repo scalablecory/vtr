@@ -61,6 +61,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   medium.open = v[7] == 2 ? fake::device_error : vtr::uefi::success;
   medium.info = v[7] == 3 ? fake::device_error : vtr::uefi::success;
   medium.pool_empty = v[7] == 4;
+  medium.pool_most = 20'000; // or a size that is a lie takes most of the time
 
   const std::unique_ptr<std::byte[]> exact(new std::byte[v[6] % 5000]);
   check_file(medium,

@@ -44,6 +44,7 @@ struct medium {
   std::uint64_t read_most = ~std::uint64_t{0}; // of one read
   std::uint64_t boast = 0;                     // added to what a read says that it gave
   bool pool_empty = false;
+  std::uint64_t pool_most = std::uint64_t{1} << 32; // of one piece
 
   // --- what a test reads --------------------------------------------------------------------
   int opened = 0, closed = 0;
@@ -179,7 +180,7 @@ inline status VTR_EFIAPI handle_protocol(void* of_what, const uefi::guid* protoc
   return unsupported;
 }
 inline status VTR_EFIAPI allocate_pool(std::uint32_t type, std::uint64_t size, void** out) {
-  if (now->pool_empty || size > std::uint64_t{1} << 32)
+  if (now->pool_empty || size > now->pool_most)
     return no_memory;
   std::unique_ptr<std::byte[]> made(new std::byte[size]);
   *out = made.get();
