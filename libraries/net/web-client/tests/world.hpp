@@ -104,6 +104,7 @@ public:
   // goodbye when they are polite.
   time::duration patience = time::duration::max();
   bool polite = true;
+  time::duration late = a_while; // before they say what a reply has for `later`
 
   // What was seen.
   std::vector<std::string> heard; // the requests
@@ -195,7 +196,7 @@ private:
           if (said.new_key)
             CHECK(peer.stream().update_key(true));
         if (!said.later.empty()) {
-          (void)co_await w.net->loop().sleep_for(a_while, stop);
+          (void)co_await w.net->loop().sleep_for(w.late, stop);
           co_await peer.say(said.later);
         }
         while (said.after == then::drips && !stop.requested()) {

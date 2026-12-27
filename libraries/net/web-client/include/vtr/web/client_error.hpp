@@ -40,7 +40,7 @@ enum class error : std::uint8_t {
   broken_tls,
   // The answer.
   cut_off,
-  maybe_done, // as cut_off, before a word of an answer to what is not sent twice
+  maybe_done, // the connection failed when what is not to be sent twice was on its way
   timed_out,
   not_http,
   head_too_long, // with the 1xx heads before it
@@ -92,8 +92,8 @@ constexpr error_list<error, 39> errors_of(error) noexcept {
            {refused, "it refused the secure connection"},
            {broken_tls, "its secure connection is damaged or breaks the rules of TLS"},
            {cut_off, "it hung up before its answer was whole"},
-           {maybe_done, "it hung up without an answer, and may have done what was asked, or not: "
-                        "look there before you send it again"},
+           {maybe_done, "there is no answer, and it may have done what was asked, or not: look "
+                        "there before you send it again"},
            {timed_out, "it took too long"},
            {not_http, "what it answered is not HTTP as this client understands it"},
            {head_too_long, "the head of its answer, with any that came before it, is over 16 KiB"},

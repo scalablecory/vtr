@@ -138,8 +138,9 @@ public:
   }
 
   // Sends `body` there. Say what it is with a field, as {{"Content-Type", "text/plain"}}. It is
-  // never sent a second time by itself. After maybe_done and timed_out nobody here knows whether
-  // the server did what it says.
+  // never sent a second time by itself. A connection_failure other than maybe_done and timed_out
+  // says that no server has got it; after these two, or a protocol_failure, nobody here knows
+  // whether the server did what it says.
   task<answer> post(std::string_view address, std::string_view body, request_options options = {}) {
     return request("POST", address, body, options);
   }
@@ -156,10 +157,11 @@ public:
   task<std::optional<answer>> request(std::string_view method, std::string_view address,
                                       std::string_view body, request_options options,
                                       io::cancel_token stop) {
+    bool maybe_done = false;
     try {
       auto* const made = exchange_type::make(common_, options.within, options.silence);
       answer out(made);
-      const detail::asked_for what{method, address, body, options.extra.all()};
+      const detail::asked_for what{method, address, body, options.extra.all(), &maybe_done};
       const bool answered =
           co_await io::within(common_.net->loop(), options.within, stop,
                               [&](io::cancel_token end) { return made->ask(what, end); });
@@ -169,6 +171,8 @@ public:
         detail::raise_error(error::timed_out);
       co_return std::nullopt;
     } catch (const failure& below) {
+      if (maybe_done)
+        detail::raise_if_maybe_done(below);
       detail::raise_as_web_error(below, detail::own_trouble(*common_.net));
     }
   }
@@ -179,8 +183,12 @@ public:
 
 private:
   client(Network& net, Names* names, const client_options& with) noexcept
-      : common_{&net,         names,      with.authorities,
-                with.exactly, with.clock, {net, with.keep_for, with.clock}} {}
+      : common_{.net = &net,
+                .names = names,
+                .authorities = with.authorities,
+                .exactly = with.exactly,
+                .clock = with.clock,
+                .kept = {net, with.keep_for, with.clock}} {}
 
   // The answer of a call that was given no token.
   static task<answer> never_stopped(task<std::optional<answer>> work) {

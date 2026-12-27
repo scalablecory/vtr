@@ -113,16 +113,16 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "      if (!was_dead)\n        raise_error(",
-  "to": "      if (!was_dead || kept)\n        raise_error(",
+  "from": "      if (failed && (!was_dead || !harmless_twice))",
+  "to": "      if (failed)",
   "test": "web_client_test",
   "filter": "that dies under a GET",
   "why": "a kept connection that had died is told to the program"
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp",
-  "from": "waited(one, today) >= one.pause ||",
-  "to": "waited(one, today) >= one.pause * 2 ||",
+  "from": "since(one.kept.spoke, one, now) >= one.pause ||",
+  "to": "now.at - one.kept.spoke >= one.pause ||",
   "test": "web_client_kept_test",
   "filter": "a machine that slept",
   "why": "an old connection is used again when its machine has slept"
@@ -242,8 +242,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": ": head.status == 408);",
-  "to": ": head.status == 1);",
+  "from": " harmless_twice && head.status == 408);",
+  "to": " harmless_twice && head.status == 1);",
   "test": "web_client_unasked_test",
   "filter": "a 408 on a kept connection",
   "why": "a server that was tired of waiting is taken to have answered"

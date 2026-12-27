@@ -6,7 +6,6 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -18,6 +17,7 @@
 #include <vtr/allocators/pool.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/io/cancel.hpp>
@@ -52,6 +52,14 @@ std::optional<error> own_trouble(const Network& net) noexcept {
 // What the requests of one client have in common.
 template <net::network Network, class Names, bool WithTls>
 struct common {
+  // The answers go first: from here on they would write into memory that is somebody else's.
+  ~common() {
+    kept.close_all();
+    if (answers != 0)
+      panic("a web::answer outlives its web::client: use it up where the client is");
+  }
+
+  int answers = 0; // those that are open
   Network* net;
   Names* names; // null: the network's own, made for each lookup
   tls::trust authorities;
@@ -65,6 +73,8 @@ struct common {
 struct asked_for {
   std::string_view method, address, body;
   std::span<const http::field> fields;
+  // Set as soon as a server may have done what is not to be done twice.
+  bool* maybe_done;
 };
 
 template <net::network Network, class Names, bool WithTls>
@@ -76,7 +86,7 @@ class exchange final : public open_answer {
   using http_type = http::client<wire_type, stoppable_time>;
 
   static constexpr std::uint32_t buffer_bytes = 16384;
-  // For how long the next request waits for the rest of an answer that the program left: longer
+  // For how long the next request waits for the rest of answers that the program left: longer
   // than that takes a new connection on most ways.
   static constexpr time::duration rest_within = time::milliseconds(100);
   static constexpr int max_redirects = 10;
@@ -85,7 +95,8 @@ class exchange final : public open_answer {
 public:
   exchange(common_type& shared, time::duration limit, time::duration silence) noexcept
       : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()),
-        silence_(std::max(silence, time::milliseconds(1))) {
+        silence_(std::max(silence, time::milliseconds(1))), wire_(shared.net->loop()) {
+    ++shared.answers;
     // The buffer and head_memory are the limits, as http does not say when its own is passed:
     // that one is over what a full buffer of the shortest fields counts.
     config_.lim.max_head = buffer_bytes * 64;
@@ -124,7 +135,7 @@ public:
       if (!shared_->host.add(there_.name))
         raise_error(error::no_memory);
       const http::prepared_request request{what.method, there_.target, image};
-      const bool answered = co_await ask_there(request, what.body, stop);
+      const bool answered = co_await ask_there(request, what, stop);
       if (!answered)
         co_return false;
       const std::string_view location = head.find("Location");
@@ -149,7 +160,10 @@ public:
   }
 
 private:
-  ~exchange() = default; // by `end`
+  ~exchange() { // by `end`
+    hang_up();
+    --shared_->answers;
+  }
 
   // What open_answer calls.
   static next_piece piece_of(open_answer& one, io::cancel_token stop) {
@@ -255,13 +269,13 @@ private:
 
   // One request to one server, over a connection that was kept if there is one. False when
   // `stop` came first.
-  task<bool> ask_there(const http::prepared_request& request, std::string_view body,
+  task<bool> ask_there(const http::prepared_request& request, const asked_for& what,
                        io::cancel_token stop) {
     finished = false;
     // The server may close a kept connection just when it is used again, and nobody knows then
     // whether the request arrived. One that does harm twice is not sent again, so it goes only
     // where the server surely still waits.
-    const bool harmless_twice = is_safe(request.method) && body.empty();
+    const bool harmless_twice = is_safe(request.method) && what.body.empty();
     bool kept = co_await open_kept(!harmless_twice, stop);
     while (true) {
       if (!wire_.is_open()) {
@@ -269,22 +283,22 @@ private:
         if (!open)
           co_return false;
       }
-      const auto failed = co_await talk(request, body, stop);
-      const bool silent = failed && !wire_.marks.heard;
-      // It hung up before it saw the request, or says that it waited long enough for one.
-      const bool was_dead = kept && harmless_twice &&
-                            (failed ? silent && *failed == error::cut_off : head.status == 408);
+      *what.maybe_done = *what.maybe_done || !harmless_twice;
+      const auto failed = co_await talk(request, what.body, stop);
+      // It hung up before it saw the request, or nothing reaches it any more, or it says that it
+      // waited long enough for one.
+      const bool was_dead =
+          kept && (failed ? !wire_.marks.heard : harmless_twice && head.status == 408);
       if (!failed && !was_dead)
         break;
       hang_up();
       // The others to this server have waited as long as this one, on the same way.
-      if (kept && silent && (*failed == error::cut_off || stop.requested()))
+      if (was_dead && failed)
         shared_->kept.close_all_to(there_);
       if (stop.requested())
         co_return false;
-      if (!was_dead)
-        raise_error(silent && !harmless_twice && *failed == error::cut_off ? error::maybe_done
-                                                                           : *failed);
+      if (failed && (!was_dead || !harmless_twice))
+        raise_error(*failed);
       kept = false;
     }
     // Its connection is not kept: http drops what came behind such a head and does not say so,
@@ -298,11 +312,13 @@ private:
   // Opens the wire with a connection that was kept, if there is one on which the server waits.
   // `once_only` as kept_connections::take has it.
   [[gnu::noinline]] task<bool> open_kept(bool once_only, io::cancel_token stop) {
+    const time::instant enough = loop->now() + rest_within; // for all of them together
     while (auto one = shared_->kept.take(there_, once_only)) {
       if (one->unread != nullptr) {
         auto& left = static_cast<exchange&>(*one->unread); // only its client's are in the list
         // Read to its end it puts its connection back, which is the latest one then.
-        co_await io::within(*loop, rest_within, stop,
+        const time::duration more = std::max(enough - loop->now(), time::duration::zero());
+        co_await io::within(*loop, more, stop,
                             [&](io::cancel_token end) { return left.skip_body(end); });
         continue;
       }
@@ -339,13 +355,13 @@ private:
   // one, those that are kept go, and it is tried once more. False when `stop` came first. Throws:
   // what net::connect and tls::connect do.
   task<bool> reach(io::cancel_token stop) {
-    while (true) {
+    for (bool again = true;; again = false) {
       try {
         const bool open = co_await reach_once(stop);
-        born_ = loop->now();
+        born_ = shared_->kept.born_now();
         co_return open;
       } catch (const failure& below) {
-        if (error_for(below.code()) != error::no_memory || shared_->kept.empty())
+        if (!again || error_for(below.code()) != error::no_memory || shared_->kept.empty())
           throw;
       }
       shared_->kept.close_all();
@@ -413,6 +429,7 @@ private:
     const bool sent = co_await send(body);
     if (!sent)
       co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
+    wire_.marks.spoke = loop->now(); // all of the answer comes after this
     heads.reset();
     head_room.limit();
     const auto came = co_await http_->receive(heads);
@@ -455,13 +472,14 @@ private:
     if (again)
       put_back(nullptr);
     else
-      wire_.say_goodbye();
+      wire_.close();
   }
   // The connection waits for another request, with `unread`, this answer, or without it.
   void put_back(open_answer* unread) noexcept {
     const std::int64_t ends = wire_.below().certificate_ends();
-    shared_->kept.keep(there_, head.find("Keep-Alive"),
-                       {unread == nullptr ? wire_.take() : line_type(), unread, born_, ends});
+    shared_->kept.keep(
+        there_, head.find("Keep-Alive"),
+        {unread == nullptr ? wire_.take() : line_type(), unread, born_, wire_.marks.spoke, ends});
   }
   void hang_up() noexcept {
     http_.reset();
@@ -476,7 +494,7 @@ private:
   http::client_stats stats_;
   paged_buffer_pool<> buffers_{buffer_bytes};
   wire_type wire_;
-  time::instant born_; // when the connection in `wire_` was made
+  birth born_; // of the connection in `wire_`
   std::optional<http_type> http_;
 };
 

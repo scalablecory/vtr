@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/testing/server.hpp>
 
@@ -22,7 +23,8 @@ struct visit {
   time::duration after = {};
   std::string method = "GET";
   std::string path = "/";
-  bool reads = true; // the body, before the next request
+  bool reads = true;           // the body, before the next request
+  time::duration lingers = {}; // before it reads that
   std::string body = {};
   std::string name = "server.test";
 };
@@ -51,6 +53,7 @@ struct visitor : made_up_world {
         auto page = co_await web.request(one.method, self.address_of(one), one.body, on.options);
         said = page.reason();
         if (one.reads) {
+          (void)co_await on.net->loop().sleep_for(one.lingers);
           said += ": ";
           said += co_await page.text();
         }
@@ -83,8 +86,8 @@ reply with_field(std::string_view field, std::string_view version = "1.1") {
 }
 constexpr std::string_view cut_off = "connection_failure: it hung up before its answer was whole";
 constexpr std::string_view maybe_done =
-    "connection_failure: it hung up without an answer, and may have done what was asked, or not: "
-    "look there before you send it again";
+    "connection_failure: there is no answer, and it may have done what was asked, or not: look "
+    "there before you send it again";
 
 } // namespace
 
@@ -239,11 +242,52 @@ TEST_CASE("web client kept: what is not to be sent twice is not, and the failure
       CHECK(v.goes({{}, later}) == order{1, 2});
       CHECK_EQ(v.answers, "200 OK: hello, " + std::string(maybe_done));
     }
-    v.answer = [&v](const std::string&) {
-      return v.heard.size() == 2 ? reply{"HTTP/1.1 2", then::hangs_up} : ok("hello");
+    // A piece of an answer, or a head that only says that one will come, tells nothing either.
+    for (const char* const piece : {"HTTP/1.1 2", "HTTP/1.1 103 Early Hints\r\n\r\n"}) {
+      v.answer = [&v, piece](const std::string&) {
+        return v.heard.size() == 2 ? reply{piece, then::hangs_up} : ok("hello");
+      };
+      CHECK(v.goes({{}, {.method = "POST"}}) == order{1, 1});
+      CHECK_EQ(v.answers, "200 OK: hello, " + std::string(maybe_done));
+    }
+    // An answer does, though its body breaks off.
+    v.answer = [](const std::string&) {
+      return reply{"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello", then::hangs_up};
     };
-    CHECK(v.goes({{}, {.method = "POST"}}) == order{1, 1});
-    CHECK_EQ(v.answers, "200 OK: hello, " + std::string(cut_off));
+    CHECK(v.goes({{.method = "POST"}}) == order{1});
+    CHECK_EQ(v.answers, cut_off);
+    // Nor is it known when the answer sends the client on, and nobody is there.
+    v.answer = [&v](const std::string&) { return moved(303, v.at("/", "broken.example")); };
+    if (!v.secure) {
+      CHECK(v.goes({{.method = "POST"}}) == order{1});
+      CHECK_EQ(v.answers, maybe_done);
+    }
+    // Before it was sent, it is what it is.
+    CHECK(v.goes({{.method = "POST", .name = "broken.example"}}).empty());
+    CHECK_EQ(v.answers, "connection_failure: the name servers could not say, or none is set");
+  });
+}
+
+TEST_CASE("web client kept: the pause begins when the server spoke, not when the program listens") {
+  both_ways([](visitor& v) {
+    // The body came with the head, and the program reads it five seconds later.
+    CHECK(v.goes({{.lingers = 5_s}, {.method = "POST"}}) == order{1, 2});
+    CHECK(v.goes({{.lingers = 5_s}, {}}) == order{1, 1});
+    CHECK(v.goes({{.lingers = 500_ms}, {.method = "POST"}}) == order{1, 1});
+    CHECK(v.goes({{.lingers = 80_s}, {.after = 11_s}}) == order{1, 2});
+    v.answer = [](const std::string&) { return with_field("Keep-Alive: timeout=5"); };
+    CHECK(v.goes({{.lingers = 3_s}, {.after = 900_ms, .method = "POST"}}) == order{1, 1});
+    CHECK(v.goes({{.lingers = 3_s}, {.after = 1100_ms, .method = "POST"}}) == order{1, 2});
+    // One whose body comes late has spoken late.
+    v.answer = [](const std::string&) {
+      return reply{"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", then::listens, "hello"};
+    };
+    v.late = 10_s;
+    CHECK(v.goes({{}, {.after = 900_ms, .method = "POST"}}) == order{1, 1});
+    // The same for an answer that the program left.
+    v.answer = [](const std::string&) { return ok("hello"); };
+    CHECK(v.goes({{.reads = false}, {.after = 900_ms, .method = "POST"}}) == order{1, 1});
+    CHECK(v.goes({{.reads = false}, {.after = 1100_ms, .method = "POST"}}) == order{1, 2});
   });
 }
 
@@ -300,6 +344,36 @@ TEST_CASE("web client kept: a short body that the program left is read when it i
     CHECK(!left(with_field("Connection: close")));
     CHECK(!left(with_field("X: y", "1.0")));
     CHECK(!left({"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"}));
+    // What is left when the client goes gets its goodbye too, and so does a long answer.
+    for (const std::size_t length : {std::size_t{5}, std::size_t{16'385}}) {
+      v.answer = [length](const std::string&) { return ok(std::string(length, 'x')); };
+      CHECK(v.goes({{.reads = false}}) == order{1});
+      CHECK_EQ(v.goodbyes, 1);
+    }
+  });
+}
+
+TEST_CASE("web client kept: bodies that never end hold the next request up once, not each") {
+  both_ways([](visitor& v) {
+    v.answer = [&v](const std::string&) {
+      return v.heard.size() <= 20 ? reply{"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhell"}
+                                  : ok("hello");
+    };
+    CHECK_EQ(v.run([](made_up_world& on, made_up_world::test_client& web) -> task<std::string> {
+      const std::string address = static_cast<visitor&>(on).address_of({});
+      {
+        std::vector<web::answer> many;
+        for (int each = 0; each < 20; ++each)
+          many.push_back(co_await web.get(address));
+      }
+      const auto start = on.net->loop().now();
+      auto page = co_await web.get(address);
+      CHECK(on.net->loop().now() - start < 200_ms); // 100 ms for all, and a new connection
+      const auto text = co_await page.text();
+      co_return std::string(text);
+    }),
+             "hello");
+    CHECK_EQ(v.connections, 21);
   });
 }
 
@@ -321,7 +395,8 @@ TEST_CASE("web client kept: a server is its scheme, its name in any case, and it
     there.name = "lab.example";
     auto made = co_await on.connect({loopback, door.local_endpoint().port()});
     constexpr auto never = std::numeric_limits<std::int64_t>::max();
-    kept.keep(there, "", {line_type(std::move(*made)), nullptr, on.loop().now(), never});
+    kept.keep(there, "",
+              {line_type(std::move(*made)), nullptr, kept.born_now(), on.loop().now(), never});
     auto other = there;
     other.secure = true;
     CHECK(!kept.take(other, false).has_value());
@@ -348,7 +423,47 @@ TEST_CASE("web client kept: two requests at the same time never share one") {
     }),
              "hellohellohellohello");
     CHECK(v.over == order{1, 2, 1, 2});
+    // Two tasks at once: one waits for the rest of what was left while the other looks.
+    CHECK_EQ(v.run([](made_up_world& on, made_up_world::test_client& web) -> task<std::string> {
+      const std::string address = static_cast<visitor&>(on).address_of({});
+      {
+        auto one = co_await web.get(address);
+        auto left = co_await web.get(address);
+        (void)co_await one.text();
+      }
+      std::string out;
+      const auto one_more = [](auto& from, const std::string& at, std::string& to) -> task<void> {
+        auto page = co_await from.get(at);
+        to += co_await page.text();
+      };
+      on.net->loop().spawn(one_more(web, address, out));
+      on.net->loop().spawn(one_more(web, address, out));
+      co_await one_more(web, address, out);
+      while (out.size() < 15)
+        (void)co_await on.net->loop().sleep_for(1_ms);
+      co_return out;
+    }),
+             "hellohellohello");
+    CHECK_EQ(v.connections, 3);
   });
+}
+
+TEST_CASE("web client: an answer that outlives its client ends the program, and says why") {
+  const auto [stuck, text] = vtr::testing::panics_with([] {
+    made_up_network net;
+    web::testing::server lab(net, "http://lab.example");
+    lab.answer("/", "hello");
+    net::run(net, [](auto& on) -> task<void> {
+      std::optional<web::answer> page;
+      {
+        web::client web(on);
+        page = co_await web.get("http://lab.example/");
+      }
+      (void)co_await page->text();
+    });
+  });
+  CHECK(stuck);
+  CHECK(text.contains("a web::answer outlives its web::client"));
 }
 
 TEST_CASE("web client kept: a redirect to the same server goes over it, one to another does not") {
@@ -398,6 +513,10 @@ TEST_CASE("web client kept: a machine that slept, or whose clock was set, asks a
     };
     CHECK(v.goes({{}, {}}) == order{1, 1});
     CHECK(v.goes({{}, {.method = "POST"}}) == order{1, 2}); // it was no moment
+    v.keep_for = 1_h;
+    v.before = [&v](std::size_t) { v.net->has_slept(4_min); }; // each time, and ten in all
+    CHECK(v.goes({{}, {}, {}, {}}) == order{1, 1, 1, 2});
+    v.keep_for = 90_s;
     v.standing_time = true;
     std::int64_t moves = 0;
     v.before = [&](std::size_t number) {
@@ -409,7 +528,7 @@ TEST_CASE("web client kept: a machine that slept, or whose clock was set, asks a
     CHECK(v.goes({{}, {}}) == order{1, 1});
     moves = -1'001;
     CHECK(v.goes({{}, {}}) == order{1, 2});
-    moves = 90'000;
+    moves = 91'000;
     CHECK(v.goes({{}, {}}) == order{1, 2});
   });
 }
