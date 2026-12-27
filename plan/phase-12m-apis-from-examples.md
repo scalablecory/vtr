@@ -1223,9 +1223,12 @@ Each batch of 12l appends its components' items under its own heading below.
         Cortex-M. Where a caller can be wrong, on Arm, the trace says so.
       - Holds 5: `vtr::platform::print_trace()`, for 30 lines and a function that a
         program declared by hand.
-  - [ ] Every web application's image prints a crash's callers too, hello-web's among
-        them: take `SHORT_CRASH_TRACE` out of `vtr_app_uefi` (`cmake/vtr-app.cmake`),
-        which builds them all, once the Linux lead agrees.
+  - [x] Every web application's image prints a crash's callers too, hello-web's among
+        them: `vtr_app_uefi` (`cmake/vtr-app.cmake`), which builds them all, no longer
+        passes `SHORT_CRASH_TRACE` (the Linux lead agreed, `plan/claims.md`). Its cost
+        (`footprint.py diff --symbols`): hello_web .text +144 and .rodata +80 bytes on
+        kvm-x86_64, .rodata +160 on qemu-aarch64; web_app_uefi +128 and +64, and
+        +0 and +168.
   - [ ] A guide's example prints a trace from an interrupt. The HALs have no plain call
         for "interrupt me in 100 ms": the timer belongs to the idle source, and a program
         writes to its registers, as `tests/freestanding/interrupt_hook.cpp` does.
