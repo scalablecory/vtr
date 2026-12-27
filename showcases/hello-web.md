@@ -573,11 +573,11 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 186.5 KB |
 | Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 79.5 KB |
 | **The rest of the file** | | **256.4 KB** |
-| Read-only data | constants, strings, tables, the font | 158.5 KB |
+| Read-only data | constants, strings, tables, the font | 158.4 KB |
 | Data | initialized variables | 27.2 KB |
 | Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 38.7 KB |
 | Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 29.5 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.5 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.6 KB |
 | **Total** | | **1,881.6 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
