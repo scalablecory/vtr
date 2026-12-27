@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Every image names the frames of its panics and of `print_trace()` itself, from its
+  function-name table (decision 0107 item 10), unless it says `NO_TRACE_NAMES`.
 - An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic
   (decision 0257 item 20).
 - `print_trace()`, and a crash's trace with the function that failed and its callers, as

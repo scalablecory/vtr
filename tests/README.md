@@ -44,7 +44,10 @@ the test that proves it.
   option, built on the Linux and UEFI web hosts (decision 0108 item 31). Its
   `hello_minimal_footprint_no_<part>` gates prove that an application asking for none of
   hello-web's parts (TLS, the X.509 writer, HTTP/2, mDNS, IPv6, NTP, the event log, the
-  display, traces, the test services, a fetcher) links none of their code.
+  display, traces, the test services, a fetcher) links none of their code. Its image keeps
+  the function-name table that every VM image carries, so a panic names its frames: 22,036
+  bytes of the kvm-x86_64 `.efi`'s 382,464, and 1,824 bytes of `.text` that read it
+  (`hello_minimal_footprint_trace_names`).
   `sourceless.cpp` (`hello_sourceless`) has the error page compiled without source lines:
   `hello_sourceless_footprint` and `hello_sourceless_no_source` find neither what shows
   them nor their text in it. `inlined.cpp` (`hello_inlined`) has short handlers that

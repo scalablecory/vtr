@@ -10,13 +10,15 @@ A frame line is `#N 0xADDRESS ...` anywhere on a line (a page's ` #0 0x... fail(
 ` #0 * 0x...` for a frame of the application's, a panic's ` #3 0x...`, QEMU's timestamped serial
 lines). Each address is a return address (a page's, a panic's and the throw capture's frames all
 are), looked up one byte back, at the call, except on two kinds of line: `(awaited)`, a coroutine's
-destroy function, looked up at its start, and `(interrupted)`, the instruction at which an interrupt
-or a fault came, looked up as it is. A line that names another file, `(libc.so.6+0x2a1ca)`, stays as
-it is. An `image: build ID at 0xSTART` line before the frames (the panic's, the page's) says where
-the image was loaded and which build it is: the addresses are moved from START to the ELF's
-`__image_start` (its first loaded byte when it has no such symbol), and a build id that is not the
-ELF's is refused (exit 2), since the names would be another build's. With no image line the
-addresses are the ELF's own.
+destroy function or, with VTR_ASYNC_FRAMES, an address inside its await (a site, already one byte
+back), looked up as it is and named by the coroutine alone, the outermost frame there, at its line;
+and `(interrupted)`, the instruction at which an interrupt or a fault came, looked up as it is. A
+line that names another file, `(libc.so.6+0x2a1ca)`, stays as it is. An `image: build ID at
+0xSTART` line before the frames (the panic's, the page's) says where the image was loaded and
+which build it is: the addresses are moved from START to the ELF's `__image_start` (its first
+loaded byte when it has no such symbol), and a build id that is not the ELF's is refused
+(exit 2), since the names would be another build's. With no image line the addresses are the
+ELF's own.
 
 usage: symbolize.py ELF [LOG ...] [--expect REGEX ...] [-- COMMAND ...]
 
@@ -194,10 +196,13 @@ def symbolize(text, elf_path):
             address = None
         elif base is not None:
             address = address - base + image_start
-        wanted.append((i, address))
-    names = lookup(elf_path, sorted({a for _, a in wanted if a is not None}))
-    for i, address in wanted:
-        lines[i] = '%s    %s' % (lines[i], describe(names.get(address, [])))
+        wanted.append((i, address, AWAITED in line))
+    names = lookup(elf_path, sorted({a for _, a, _ in wanted if a is not None}))
+    for i, address, awaited in wanted:
+        frames = names.get(address, [])
+        # An awaited frame is a coroutine: at a site, the address lies in the awaiter its await
+        # inlined there, and the coroutine, the outermost frame, names it at its co_await.
+        lines[i] = '%s    %s' % (lines[i], describe(frames[-1:] if awaited else frames))
     return '\n'.join(lines) + ('\n' if text.endswith('\n') else ''), None
 
 

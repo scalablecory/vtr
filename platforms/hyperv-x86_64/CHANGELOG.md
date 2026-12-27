@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## Unreleased
 
+- Each image carries its function-name table, so a panic names its frames (decision 0107
+  item 10, `x86_64-uefi`'s `frame_names.cpp`).
 - An adapter replaced by another no longer resets the machine: both images go on with the
   new hardware address and a lease of its own. Only a channel that the host keeps still
   ends in the wait and the reset.

@@ -2594,7 +2594,11 @@ Done:
 - [ ] **J29.** `check.py gate --base REV`: names which failures the merge base has too, so
   main's failing tests are told from the branch's at once; and `commit_checks.py` reminds
   of an image's kvm-x86_64 test list when a commit changes code the image links. (12g j
-  extras, 2026-12-26: three failures, all main's, found only at the closing gate.)
+  extras, 2026-12-26: three failures, all main's, found only at the closing gate.) Again in
+  12g T3 (2026-12-27): three of main's failures cost 10 to 30 minutes each to place. Also
+  wanted: a finder for the tests and outputs that print a type's size (`sizeof`, frame
+  bytes), and a check of every reader of `CMakePresets.json` for the first-parent-only
+  reading of `inherits` that `tools/cmake_tests.py` had.
 
 ## K. README image and screenshots
 

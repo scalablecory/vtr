@@ -11,6 +11,11 @@
 #include <vtr/pci/topology.hpp>
 #include <vtr/phy/phy.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/throw_trace/names.hpp>
+
+// The linker script's (kernel.ld): the image's name table.
+// NOLINTNEXTLINE(readability-identifier-naming,bugprone-reserved-identifier): the linker's name
+extern "C" const std::byte __trace_names[];
 
 using namespace vtr;
 using namespace vtr::platform;
@@ -190,6 +195,23 @@ void firmware() {
     print("firmware: temperature %u.%03u C\n", *t / 1000, *t % 1000);
 }
 
+// Where the image lies, and whether its name table (decision 0107 item 10, appended by
+// tools/image-builder/kernel_names.py) lies inside it, where the memory provider gives out no
+// page (entry.cpp's loaded_size).
+void image_layout() {
+  const auto& b = info();
+  const auto* const names = __trace_names;
+  const auto table = throw_trace::name_table::open_at(names);
+  const auto at = reinterpret_cast<std::uint64_t>(names);
+  const std::uint64_t end = at + (table ? table->size_bytes() : 0);
+  print("image: 0x%llx to 0x%llx, its name table 0x%llx to 0x%llx: %s\n",
+        static_cast<ull>(b.image_start), static_cast<ull>(b.image_end), static_cast<ull>(at),
+        static_cast<ull>(end),
+        !table               ? "none"
+        : end <= b.image_end ? "inside the image"
+                             : "past the image");
+}
+
 void entropy_check() {
   std::array<std::byte, 32> buf{};
   entropy e;
@@ -205,6 +227,7 @@ int vtr::platform::app_main() noexcept {
   controllers();
   firmware();
   entropy_check();
+  image_layout();
   print_boot_timing();
   print("validation ok\n");
   return 0;

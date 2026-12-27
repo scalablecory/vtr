@@ -29,6 +29,14 @@ struct view {
 [[nodiscard]] view view_of(const std::exception& thrown) noexcept;
 // Prints it where print(thrown) prints.
 void print_to(const view& thrown) noexcept;
+// Prints, where print(thrown) prints, `count` awaited frames as an exception's trace lists its
+// tasks (`more`: the chain went on), under `heading` (decision 0107 item 4: a panic's and
+// std::terminate's coroutines, src/current.cpp).
+void print_tasks(std::string_view heading, const std::uintptr_t* frames, std::size_t count,
+                 bool more) noexcept;
+// The same for the frame running on this core and those that wait for it; nothing when none
+// runs. With VTR_ASYNC_FRAMES only (src/current.cpp).
+void print_current_tasks(std::string_view heading) noexcept;
 // Windows: the exception that this thread has thrown and no handler has got yet, for a
 // terminate handler that runs while the stack is unwound; no object when there is none. And
 // the view of an object from what its throw raised (its _ThrowInfo and that one's image).

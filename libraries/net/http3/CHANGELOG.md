@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) the server's own
+  coroutines enter the running frame when they start and leave it when they end.
+- Usage guide unchanged: nothing a server does or sends changes.
 - Fixed: a buffered or awaited handler's response without content (a HEAD's, a 1xx,
   204 or 304) whose handler wrote a body was reset with H3_INTERNAL_ERROR after its head;
   it is now its head alone, as http2's (`server::answer`).

@@ -426,7 +426,7 @@ With GCC 14 in this repository's debug build:
 <!-- output: examples/dhcp6_cost.gcc.out -->
 ```text
 the client: 760 bytes
-frames:     at most 2328 bytes at once
+frames:     at most 2544 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
@@ -436,7 +436,7 @@ Clang 20 in its optimized one:
 <!-- output: examples/dhcp6_cost.clang.out -->
 ```text
 the client: 760 bytes
-frames:     at most 2920 bytes at once
+frames:     at most 3160 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```

@@ -8,12 +8,15 @@
 - Phase: 13j
 - Governs: `libraries/core/coro/`, `libraries/core/throw-trace/`,
   `libraries/core/cxxabi/`, `libraries/io/executor/`, `libraries/net/web/`,
-  `libraries/net/http2/`, `libraries/net/dns/`, `tools/`, `hal/linux/throw-trace-linux/`,
+  `libraries/net/http2/`, `libraries/net/http3/`, `libraries/core/core/`,
+  `libraries/net/dns/`, `tools/`, `hal/linux/throw-trace-linux/`,
   `cmake/`, `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
   `tests/freestanding/throw_causes.cpp`, `tests/freestanding/throw_lifetime.cpp`,
   `tests/freestanding/coro_exceptions.cpp`,
-  `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
-  `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
+  `platforms/uefi-common/src/runtime.cpp`, `platforms/uefi-common/src/frame_names.cpp`,
+  `platforms/web-host/`, `platforms/aarch64-kernel/`, `platforms/aarch64-uefi/`,
+  `platforms/x86_64-uefi/`, `platforms/hyperv-x86_64/`, `platforms/rpi-3b/`,
+  `platforms/rpi-zero-2w/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
   `platforms/rp2350-gpsdo-hat/`
 
 ## Context
@@ -227,8 +230,11 @@ line-rate input (the research's section 7 compares the alternatives). It gains:
   costs two words in a frame (three with the await site) and, measured on the probe at
   -O2, 5 to 8 instructions per leaf await and 18 to 20 per task await (about 8 more with
   the site), plus 54 to 88 bytes of code per leaf await site and 98 to 148 per task
-  await site. It is on in the Linux development presets (linux-gcc, linux-clang, the
-  sanitizer presets), the simulated twins and the no-OS VM images (x86-64 and AArch64:
+  await site. Its CMake default is off for every hosted build, so a library configured
+  alone pays nothing for it. It is on in the Linux development presets (linux-gcc,
+  linux-clang, the sanitizer presets, linux-fuzz, linux-coverage, linux-fma and
+  linux-aarch64, through `CMakePresets.json`), the simulated twins, which build under
+  them, and by default in the no-OS VM images (x86-64 and AArch64:
   the owner, 2026-12-14, wants them to get the full exception experience, so their
   traces show the whole `co_await` chain, names included). The microcontroller presets
   keep it off by default and may opt in per image. It stays a build option: a build

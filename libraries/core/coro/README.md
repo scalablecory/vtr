@@ -161,6 +161,23 @@ otherwise; an awaiter that wraps one and passes the handle on type-erased, as as
 be walked from it. throw-trace walks it when an exception first leaves a coroutine's body;
 nothing walks it in a program without throw-trace's capture.
 
+With `VTR_ASYNC_FRAMES` (items 4 and 5; a build-wide option in `cmake/vtr.cmake`, on by
+default for the 64-bit images and in the Linux development presets, off by default for
+every other hosted build and the 32-bit boards, which may turn it on) each core knows its
+running frame (`vtr_async_current`: a thread's own on Linux, a core's in an image). A
+frame enters when it is resumed and leaves when it suspends, through the promise's
+`await_transform`, which wraps every awaiter but a task's, and through a task's own await,
+which also records in the awaited frame where its caller waits (`site`, the return address
+of `vtr_async_await`, a call of its own). So a throw, a panic and `std::terminate` walk
+from the running frame, and each waiting task is named by the place it waits in. A task is
+passed through `await_transform` unwrapped, so Clang still places an awaited call's frame
+in its caller's (`coro_elide_test`). A promise that is not a task's (web's handler task,
+http2's and http3's server coroutines) enters with `async_start` and leaves with
+`async_stop` or `detail::async_leave`. The wrapper's `await_resume` cannot carry the inner
+one's `[[gnu::warn_unused_result]]`, so an awaiter whose answer must not be dropped
+declares `static constexpr bool warns_dropped_result`, and its wrapper's `await_resume`
+carries the attribute too (sync's lock, take and send: `sync_dropped_1` to `_3`).
+
 ## Limits and frames
 
 - Fixed limits: none. Each frame carries a trailer of one word, or two for a stateful
@@ -204,6 +221,9 @@ nothing walks it in a program without throw-trace's capture.
 
 ## Known hazards
 
+- **Clang can fold two awaits of one task type in one function into one call.** With
+  `VTR_ASYNC_FRAMES` both then record the same place, whose line is none: the task is
+  named without a line (throw-trace's `throw_trace_awaited.clang.out`).
 - **A private `coroutine_frame_allocator()` in a final class is not seen.** Its coroutines
   take the default pool without a word. In other classes one that is private, takes
   arguments or has constraints that are not met is a compile error, found by deriving from
@@ -275,6 +295,8 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
   without throw-trace's capture pays for the async frame header.
+- `coro_off_test` (29 cases), `coro_off_frames` and `coro_off_none`: coro's suites and
+  frames built without `VTR_ASYNC_FRAMES` where the build has it.
 - The guide's examples, each compared with what it prints.
 - The executor, sync and every coroutine API's tests run on it; asan and tsan presets.
 

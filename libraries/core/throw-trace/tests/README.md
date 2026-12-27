@@ -1,12 +1,15 @@
 # throw-trace: what each test shows
 
-- `throw_trace_print_test` (20 cases): the text of `print` for a `std::exception`, for any
-  other type, for causes (and more than eight), for tasks that waited, for a stack deeper
-  than a trace, for no exception and for one never thrown; a text with control characters,
-  an empty one and one too long; a callable that throws; the lines on standard error. And
-  `print_uncaught` in child processes: a `noexcept` function, a thread, a detached task, a
-  handler set before, an end without an exception, an exception already handled, and a
-  program that does not ask. linux-gcc, linux-clang, linux-asan, windows-clang.
+- `throw_trace_print_test` (22 cases with `VTR_ASYNC_FRAMES`, 20 without): the text of
+  `print` for a `std::exception`, for any other type, for causes (and more than eight),
+  for tasks that waited, for a stack deeper than a trace, for no exception and for one
+  never thrown; a text with control characters, an empty one and one too long; a callable
+  that throws; the lines on standard error. And `print_uncaught` in child processes: a
+  `noexcept` function, a thread, a detached task, a handler set before, an end without an
+  exception, an exception already handled, and a program that does not ask. With
+  `VTR_ASYNC_FRAMES`: a `vtr::panic` in a task prints the tasks after its message, each
+  waiting one at the line of its await, and so does a `std::terminate` without an
+  exception. linux-gcc, linux-clang, linux-asan, windows-clang.
 - `throw_trace_lines_test` (11 cases) on the table `trace_names.py --fixture-lines`
   writes: each call's file, line and inlined functions; its name and place in each of the
   application's inlined there and its place in the function that holds it; its source
@@ -15,8 +18,10 @@
 - `throw_print_detached_qemu`, `throw_print_terminate_qemu`
   (`tests/freestanding/throw_print.cpp`): `print` on a board's console, the second also
   with no memory left and every exception slot taken, and what `print_uncaught` adds
-  before the panic. The UEFI presets name functions, files and lines; the others print
-  addresses.
+  before the panic. The UEFI presets name functions, files and lines, the kernel image
+  functions alone; the others print addresses. With `VTR_ASYNC_FRAMES` (the 64-bit images)
+  an exception caught in the task it is thrown in names the tasks that wait for it, and on
+  UEFI the line the awaiting one waits at.
 - `throw_trace_test` (17 cases): a raise through two named functions, an application's own
   throw, `std::vector::at`'s throw from the standard library, a catch of a base at another
   address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the original
@@ -27,11 +32,19 @@
   reentrant original destructor, the counter. linux-gcc, linux-clang (optimized),
   linux-asan, windows-clang; on Linux the standard library's throw is libstdc++.so's own,
   reached by interposition.
-- `throw_trace_awaited_test` (7 cases): the chain from three awaits deep, innermost first,
-  ending at the detached starter, or at the top task when it is resumed by its handle; a
-  `when_all` child's through the runner to the awaiting task; a `task_scope` child's up to
-  its starter, kept through join's rethrow, without the joining task; none for a throw
-  caught where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
+- `throw_trace_awaited_test` (12 cases with `VTR_ASYNC_FRAMES`, 7 without): the chain from
+  three awaits deep, innermost first, ending at the detached starter, or at the top task
+  when it is resumed by its handle; a `when_all` child's through the runner to the
+  awaiting task; a `task_scope` child's up to its starter, kept through join's rethrow,
+  without the joining task; exactly sixteen kept whole, a longer chain cut and said so.
+  Without the option a throw caught where it was thrown has none; with it, that task and
+  its starter, each waiting task given by where it waits, and: a task resumed inside
+  another's run records its own chain and the other's after it ends, also when it then
+  starts one that parks, which gives the core back to the other; a task that awaited
+  one which parked is current again, and none is once all have stopped; a chain elided
+  into one frame (one allocation on an optimizing Clang) records each task at its await;
+  a throw outside every task, in a record's place that had tasks, has none and takes the
+  chain of the task it is first rethrown in.
   linux-gcc, linux-clang and windows-clang (each frame read as the walk reads it, elided
   or not).
 - `throw_trace_image_test` (8 cases): actual image capture and slot accessor sources over

@@ -43,6 +43,48 @@
    "vtr::usb::msc::disk<>::status": 384,
    "vtr::usb::msc::disk<>::sync": 1792,
    "vtr::usb::msc::disk<>::write": 3712
+  },
+  "GNU-Debug-async": {
+   "vtr::usb::msc::disk<>::become_ready": 448,
+   "vtr::usb::msc::disk<>::bring_up": 640,
+   "vtr::usb::msc::disk<>::clear": 384,
+   "vtr::usb::msc::disk<>::data_in": 640,
+   "vtr::usb::msc::disk<>::data_out": 512,
+   "vtr::usb::msc::disk<>::empty_cache": 256,
+   "vtr::usb::msc::disk<>::exchange": 448,
+   "vtr::usb::msc::disk<>::find_medium": 320,
+   "vtr::usb::msc::disk<>::measure": 384,
+   "vtr::usb::msc::disk<>::present": 384,
+   "vtr::usb::msc::disk<>::read": 448,
+   "vtr::usb::msc::disk<>::read_protection": 256,
+   "vtr::usb::msc::disk<>::recover": 448,
+   "vtr::usb::msc::disk<>::run": 384,
+   "vtr::usb::msc::disk<>::stages": 704,
+   "vtr::usb::msc::disk<>::start": 320,
+   "vtr::usb::msc::disk<>::status": 576,
+   "vtr::usb::msc::disk<>::sync": 256,
+   "vtr::usb::msc::disk<>::write": 448
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::usb::msc::disk<>::become_ready": 2112,
+   "vtr::usb::msc::disk<>::bring_up": 3072,
+   "vtr::usb::msc::disk<>::clear": 704,
+   "vtr::usb::msc::disk<>::data_in": 512,
+   "vtr::usb::msc::disk<>::data_out": 448,
+   "vtr::usb::msc::disk<>::empty_cache": 2112,
+   "vtr::usb::msc::disk<>::exchange": 1728,
+   "vtr::usb::msc::disk<>::find_medium": 256,
+   "vtr::usb::msc::disk<>::measure": 1984,
+   "vtr::usb::msc::disk<>::present": 640,
+   "vtr::usb::msc::disk<>::read": 2112,
+   "vtr::usb::msc::disk<>::read_protection": 1984,
+   "vtr::usb::msc::disk<>::recover": 704,
+   "vtr::usb::msc::disk<>::run": 1920,
+   "vtr::usb::msc::disk<>::stages": 1472,
+   "vtr::usb::msc::disk<>::start": 256,
+   "vtr::usb::msc::disk<>::status": 448,
+   "vtr::usb::msc::disk<>::sync": 1984,
+   "vtr::usb::msc::disk<>::write": 4032
   }
  }
 }

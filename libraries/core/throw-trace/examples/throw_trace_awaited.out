@@ -6,5 +6,5 @@ std::invalid_argument: stod
   #... main at throw_trace_awaited.cpp:45
 ...
   task price_of(...)
-  task bill()
-  task order_page()
+  task bill() at throw_trace_awaited.cpp:27
+  task order_page() at throw_trace_awaited.cpp:33

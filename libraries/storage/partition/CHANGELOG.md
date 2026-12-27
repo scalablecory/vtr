@@ -10,6 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `find_data()`, which are smaller for it and answer as before. `look()` takes any
   `search`: `search_for_volume`, `search_for_mark`, `search_for_data` or a program's own.
   Usage guide unchanged: a program goes on with the three calls.
+- Changed: `partition_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`
+  (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - New (decision 0267), for a program that is about to write over a disk:
   `find_data.hpp`, whether one is blank; `whole_volume.hpp`, whether the volume that block
   0 names is there; `foreign_marks.hpp`, the marks of other systems; `begin_format.hpp`,

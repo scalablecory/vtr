@@ -11,8 +11,12 @@ unlicensed (decision 0001).
   zero. Nothing had been written.
 - Changed: a call that erases links only the steps that it takes. `erase_whole_disk()` had
   50 KB of code and has 25, `erase_and_format()` 38, `partition_to_erase()` with
-  `erase_partition()` had 56 KB and has 44. What each does is the same.
+  `erase_partition()` had 56 KB and has 44 (without `VTR_ASYNC_FRAMES`). What each does is
+  the same.
   Usage guide unchanged: the calls are the same.
+- Changed: the README's size table and `benchmarks/counts.json` give the bytes and
+  instructions with `VTR_ASYNC_FRAMES` (on in Linux's presets, `cmake/vtr.cmake`): each
+  await enters and leaves its frame (load 64 bytes +7.5 to +7.8 %, keep +5.0 to +5.6 %).
 - Fixed (decision 0267): `erase_and_format()` erased a disk of Linux, of a RAID or of any
   system that it did not know when the first block was blank, or was left from an old
   volume. A blank medium is looked at now, up to 39 MiB of it. A volume has to hold

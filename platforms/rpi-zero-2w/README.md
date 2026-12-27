@@ -20,7 +20,9 @@ is the hub, which this image does not link.
 
 The controller's address, interrupt and DMA window come from the tree; the platform
 (`platforms/aarch64-kernel`) does the rest. Build and run with the `qemu-aarch64-kernel`
-preset (`tools/check.py test -p qemu-aarch64-kernel m1_rpi_zero_2w`).
+preset (`tools/check.py test -p qemu-aarch64-kernel m1_rpi_zero_2w`). Each image carries
+its function-name table (decision 0107 item 10, as `aarch64-kernel` says), so a panic
+names its frames: 27,966 bytes in `web_app_rpi_zero_2w`.
 
 Untrusted input: none of its own (the network and USB input is parsed by netstack, dhcp, mdns, http, usb and dwc2, each fuzzed by its own targets)
 Footprint gate: `rpi_zero_2w_footprint`

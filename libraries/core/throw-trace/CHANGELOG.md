@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 items 4 and 5): a throw takes
+  the chain of tasks from the running one, so one caught where it was thrown has it too;
+  each waiting task is printed with the line where it waits; a `vtr::panic` and a
+  `std::terminate` without an exception print the running task's chain (`src/current.cpp`,
+  `vtr_panic_async_trace`, which the capture links). Usage guide: the tasks' lines and the
+  panic's, in the awaited example's output, which differs between GCC and Clang
+  (`throw_trace_awaited.clang.out`).
 - `print` (`vtr/throw_trace/print.hpp`, decision 0257) writes an exception with its trace,
   its causes and the tasks that waited, each function with file and line and those that
   the compiler inlined: to standard error, a board's console, or a callable that takes a

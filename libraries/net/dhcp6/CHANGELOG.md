@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `dhcp6_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
+  in the Linux development presets, `cmake/vtr.cmake`): each frame's header is 16 bytes
+  larger.
 - `client::first_mac`: the DUID of a client that was made before its card had an address.
 Usage guide unchanged: its machines have their address from the start.
 

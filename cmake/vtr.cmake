@@ -30,6 +30,20 @@ option(VTR_WERROR "Treat warnings as errors" OFF)
 option(VTR_FUZZ "Build libFuzzer targets (clang only)" OFF)
 # Set by the freestanding toolchain files.
 option(VTR_FREESTANDING "Freestanding (native) profile" OFF)
+# The full tier of async traces (decision 0107 items 4 and 5, libraries/core/coro's
+# async_frame.hpp): every coroutine frame says which one runs and where each awaits. A
+# build-wide choice, since its code is inline in every coroutine. On by default for the
+# 64-bit no-OS images; off for every hosted build, so a library shipped alone does not pay
+# it per await, and the Linux development presets turn it on (CMakePresets.json's
+# async-frames); off for the microcontrollers. Any build may set -DVTR_ASYNC_FRAMES=ON or
+# OFF. Off, nothing of it is compiled.
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
+  set(_vtr_async_frames ON)
+else()
+  set(_vtr_async_frames OFF)
+endif()
+option(VTR_ASYNC_FRAMES "Async frames: the running coroutine and each await's site"
+  ${_vtr_async_frames})
 # VTR_COMPILE_TESTS: whether the tests are registered in which the compiler only reads a
 # source, and refuses it (<name>_refused_<n>). They are given neither the target nor the
 # preset's flags, so a sanitizer's or a cross preset would repeat what linux-clang said. A
@@ -164,6 +178,10 @@ if(NOT TARGET vtr_warnings)
   # accuracy claims change and constant evaluation (never contracted) disagrees with run
   # time (review 2026-12-09, C-FMA1: three answers from one source, pow at 2 ulp).
   target_compile_options(vtr_profile INTERFACE -ffp-contract=off)
+  # Every target of the build, so no two of its files see a coroutine frame differently.
+  if(VTR_ASYNC_FRAMES)
+    target_compile_definitions(vtr_profile INTERFACE VTR_ASYNC_FRAMES=1)
+  endif()
 endif()
 
 # A name in DEPS that stands for the component of the system that is built for: random-system
