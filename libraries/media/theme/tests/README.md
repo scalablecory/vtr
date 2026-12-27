@@ -10,7 +10,8 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 - `fitted` gives a color back from its tone: every color on the twelve edges of the cube,
   5,832 through it, and 10,240 beside pure blue, where the way out from grey leaves sRGB
   and comes back. There a tone in the digits of a style sheet, or stronger than any blue,
-  is still blue, and more chroma asked for gives no less.
+  is still blue, and more chroma asked for gives no less. At 3,600 hues and 49 lightnesses,
+  in sRGB, P3 and Rec. 2020, no such gap is found where `cut.hpp` says that none is.
 - Harmonies: each turn measured in Oklch; mixes; ramps with even steps and one hue; the
   two exceptions, yellow towards amber and pastels gaining chroma.
 - Readable shades: the contrast on every ground, that a shade a little nearer would not

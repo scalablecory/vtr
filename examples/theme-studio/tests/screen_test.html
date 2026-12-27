@@ -20,7 +20,7 @@ let firstLines = "";
 const find = (what) => frame.contentDocument.querySelector(what);
 const context = () => find("#canvas").getContext("2d");
 const word = (which) => (find(`#word-${which}`).hidden ? "no word" : find(`#word-${which}`).textContent);
-const seen = () => `${context().getContextAttributes().colorSpace}, colors up to ${find("#range").selectedOptions[0].text}, ` +
+const seen = () => `${context().getContextAttributes().colorSpace}, colors for ${find("#range").selectedOptions[0].text}, ` +
   [0, 1].map((which) => `${find(`#line-${which} path`).getAttribute("d") ? "a line" : "no line"} and ${word(which)}`).join(", ") +
   `, marks: ${[0, 1].map((which) => !find(`#end-${which}`).hidden).join(" ")}`;
 frame.src = "/index.html#seed=0000ff";
@@ -101,12 +101,12 @@ say("on a screen with less", seen());
 say("the color stays", `${hex() === held}, ${space(knob())}, said: ${said()}`);
 await set("#strength", 60);
 await set("#strength", 100);
-say("weaker, and as strong again", `colors up to ${find("#range").selectedOptions[0].text}, said: ${said()}`);
+say("weaker, and as strong again", `colors for ${find("#range").selectedOptions[0].text}, said: ${said()}`);
 const strongest = hex();
 await set("#range", "0");
 say("no farther than sRGB", `${/^#[0-9a-f]{6}$/.test(hex())}, ${seen()}, said: ${said()}`);
 await click("#undo");
-say("undone", `${hex() === strongest}, colors up to ${find("#range").selectedOptions[0].text}`);
+say("undone", `${hex() === strongest}, colors for ${find("#range").selectedOptions[0].text}`);
 
 await moveTo("p3");
 say("and back", seen());

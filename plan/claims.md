@@ -289,8 +289,8 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0267 (0265: the drivers below; 0266:
-  the web server at home).
+  the README. The PC's next free decision number is 0269 (0265: the drivers below; 0266:
+  the web server at home; 0267: drives; 0268: the smooth curves).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -339,7 +339,8 @@ Claude's reading, the protocol both leads follow:
   `examples/contour-windows`. What stays: the same choice on the website's page of Contour,
   the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
-  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
+  corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
