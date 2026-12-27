@@ -39,7 +39,9 @@ What each test checks; the README's Verification is the summary.
   encoder stream lacks credit, one again once it is read; a 100-continue expectation
   answered 100 before the body (none without one, none when the body is already there); a
   request the peer stopped while its trailers waited on QPACK never offered (its twin
-  without the stop offered).
+  without the stop offered); `answers_acknowledged` false before a GOAWAY, and true under
+  loss only once every response, control and encoder octet is acknowledged, in runs where
+  an insert's packet was lost while every response arrived.
 - `http3_blocked_test`: a request answered before its end was read (413) cancels its
   stream on the decoder stream, one read whole does not; a blocked head refused its decode
   scratch at each take in turn answered without keeping its blocked slot (a second blocked
