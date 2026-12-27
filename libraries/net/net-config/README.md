@@ -57,13 +57,14 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 - `include/vtr/net_config/any_address6.hpp`: `any_address6` and its config.
 - `include/vtr/net_config/reports.hpp`: `address_loss_report` and `router_flags_report`,
   the stack's hooks as objects, also for a program that runs a client itself.
-- `include/vtr/net_config/machine_name.hpp`: `machine_name`, its config and `name_state`.
+- `include/vtr/net_config/machine_name.hpp`: `neighbors`' class `machine_name` on a stack, and
+  its config.
+- `include/vtr/net_config/name_on_machine.hpp`: the same on a `machine`, made as on a
+  system's network, which asks again after the cable was out.
 - `include/vtr/net_config/service_browser.hpp`: `basic_service_browser`,
   `basic_lone_service_browser`, their limits and config.
 - `include/vtr/net_config/resolver.hpp`: `resolver`, its config and `knows_name_servers`.
-- `include/vtr/net_config/detail/run_waits.hpp`: waits that end with a change, a limit, a
-  token or a `run`.
-- `include/vtr/net_config/detail/address_waits.hpp`: those of the three address objects.
+- `include/vtr/net_config/detail/address_waits.hpp`: the waits of the three address objects.
 - `include/vtr/net_config/detail/mdns_port.hpp`: port 5353 and the group, `find`, and the
   list of browsers that hear what comes.
 - `include/vtr/net_config/detail/message_buffers.hpp`: the pool for messages.
@@ -173,8 +174,8 @@ knows, unless the program names another allocator. Nothing else is allocated.
   240.
 - Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1448
   (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1272.
-- `machine_name` 1720 bytes and 2992 with one service, `service_browser` 464,
-  `lone_service_browser` 704; on `qemu-cortex-m` 1536, 2760, 432 and 576.
+- `machine_name` 1728 bytes and 3000 with one service, `service_browser` 464,
+  `lone_service_browser` 704; on `qemu-cortex-m` 1544, 2768, 432 and 576.
 - `resolver` 3448 bytes over IPv4 and 3520 with an `any_address6` among its address
   objects. It asks 3 servers at most, of the address objects in the order that they were
   given in, and remembers 8 answers. Frames of a lookup that waits for a server: 3.6
@@ -234,7 +235,8 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (36 cases): `net::network`'s contract on `machine`, forged frames, what
+`net_machine_test` (37 cases): `net::network`'s contract on `machine`, and the names
+contract of `neighbors` on its `machine_name`; forged frames, what
 a connect says without a cable, an address, a name server or an answer, each family alone
 and one after the other, every way that the cable and the address go, a loose plug, a
 check with the cable out, another network after each time without the cable and what goes

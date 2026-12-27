@@ -74,6 +74,12 @@ say("pressing and turning moves", list(pushed));
 
 // At every size: nothing reaches beyond the window or is cut off, and what a person needs to make
 // a theme is in the first window from 1280 by 800 on.
+// The letters of another system can be wider and take a row more, which the snippet may lack at the
+// window's end. Asked of the letters, not of the test's address: GitHub's runner has them without
+// being told. Windows' are 11.1 times their size in this text, the runner's 12.6.
+const pen = page.document.createElement("canvas").getContext("2d");
+pen.font = `100px ${page.getComputedStyle(page.document.body).fontFamily}`;
+const aRow = pen.measureText("the snippet of this theme").width > 1200 ? 24 : 0;
 const beyond = [], below = [], small = [];
 const needed = ["#field", "#hex", "#strength", "#harmony", "#contrast", "#range", "#notes-title",
   '[data-form="0"] .btn.accent', '[data-form="1"] .btn.accent'];
@@ -89,9 +95,9 @@ for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720
   }
   if (wide < 1280) continue;
   below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
-  // The letters of another system are wider, and take a row more.
   const code = wide >= 1920 ? all("#pin-row, #output .line") : [];
-  if (location.search === "" && ![find("#copy"), ...code].every(inSight)) below.push(`${at} the snippet`);
+  const lacks = Math.max(...[find("#copy"), ...code].map((each) => each.getBoundingClientRect().bottom)) - page.innerHeight;
+  if (lacks > aRow || ![find("#copy"), ...code].every(isSeen)) below.push(`${at} the snippet, by ${Math.ceil(lacks)} px`);
   // The field is what a person came for: nothing on the page has more room, and no window more
   // than three columns.
   const area = (each) => each.offsetWidth * each.offsetHeight;

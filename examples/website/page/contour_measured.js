@@ -3,7 +3,8 @@
 // Contour gives at the same ones.
 //
 //   (await Measured.load()).worst      the most that a dot is beside its line, in dB
-import { Curves, path } from "./contour_chart.js";
+import { Curves } from "./contour_chart.js";
+import { path } from "./curve_ink.js";
 import { measured } from "./measured.js";
 
 const LOW = 15, HIGH = 20100, TOP = 16.5, BOTTOM = -2;

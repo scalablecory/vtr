@@ -20,8 +20,9 @@ from merge_state import (GOOD, MAIN, REFUSED, base_of, changed, code_of, content
                          say, state_path)
 from mutate import proven
 import named_files  # which components name a file of another
-import own_tests # which tests are a component's
+import own_tests  # which tests are a component's
 import registry
+import size_tests  # which tests of others a grown program fails
 from tidy_profiles import absent_here
 
 # The presets a merge is tested on, started in this order; linux-gcc is the outer tier's.
@@ -120,6 +121,19 @@ def plan_pages(root, components, readers, presets, read=None):
                 commands.append((preset, name.replace('-', '_'), [
                     '--component-set', name, '--without', ','.join(merge_cost.WITHOUT)], kept))
     return commands, notes
+
+
+def plan_sizes(root, files, presets, commands):
+    """(commands for the tests of other components that compare a size of a program with one of the
+    changed `files` in it, lines to say). `commands`: those that run anyway."""
+    seen = {}
+    for preset, _, _, chosen in commands:
+        seen.setdefault(preset, set()).update(chosen)
+    found, unknown = size_tests.of(files, presets, root, seen)
+    notes = ['[note] which sizes on %s have the change in them is not known: %s' % one
+             for one in unknown.items()]
+    return [(p, 'sizes', [','.join(some)], set(some)) for p, (some, _) in found.items()], \
+        notes + [size_tests.left(p, some, later) for p, (some, later) in found.items() if later]
 
 
 def components_of(root):
@@ -262,6 +276,11 @@ def hold(root, presets):
 
 def tests(root, args):
     presets = list(dict.fromkeys(p for p in (args.preset or PRESETS).split(',') if p))
+    strange = [p for p in presets if p not in check.preset_names()]
+    if strange or not presets:
+        print('[FAIL] no preset %s; there are: %s' % (
+            ', '.join(map(repr, strange or [args.preset])), ', '.join(check.preset_names())))
+        return REFUSED
     for p in filter(absent_here, presets):
         print('[note] %s: its headers are not on this machine, so it is left out' % p)
     presets = [p for p in presets if not absent_here(p)]
@@ -285,6 +304,9 @@ def tests(root, args):
     if not args.preset and not words:
         more, lines = plan_pages(root, components, readers, presets, read)
         commands, notes = commands + more, notes + lines
+    if components:
+        more, lines = plan_sizes(root, files, presets, commands)
+        commands, notes = commands + more, notes + lines
     for line in notes:
         print(line)
     code = content(root, code=True)
@@ -298,7 +320,12 @@ def tests(root, args):
             print('%s  # %d' % (shlex.join(command_line(preset, options)), len(chosen)))
         return 0
     ran = {c[0] for c in commands} | {c[0] for c, _ in gated}
-    # A preset without a test, beside one that has some, is said above and no failure.
+    # A preset without a test, beside one that has some, is said above and no failure. Nor is one
+    # that was asked for by name, as a script does that goes through a round's presets.
+    if not ran and args.preset and presets and components:
+        print('tests: NOTHING RAN: %s %s no test of what changed, so this says nothing of it' % (
+            ', '.join(presets), 'has' if len(presets) == 1 else 'have'))
+        return 0
     if not ran:
         print('[FAIL] nothing ran on %s: that is no pass' % (', '.join(presets) or 'any preset'))
         return REFUSED

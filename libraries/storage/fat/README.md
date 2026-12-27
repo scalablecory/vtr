@@ -281,16 +281,18 @@ on a directory of a few thousand slots.
 ### Size
 
 What a program links, in bytes, over the same program with the device alone (Clang 20,
-`-O2`, x86-64, `--gc-sections`, over `block::memory_device`). Each further device type is
-a volume's code once more, but for the work on names, which a program has once.
+`-O2`, x86-64, `--gc-sections`, over `block::memory_device`), as
+`tools/footprint/size_table.py fat` measures it (within 2 % or 256 bytes, by the test
+`fat_size_table`). Each further device type is a volume's code once more, but for the work
+on names, which a program has once.
 
 | the program | code | constants |
 |---|---|---|
-| mounts, makes and writes a file, unmounts | 75,840 | 4,840 |
-| and calls `mkdir` | +5,616 | +96 |
-| or lists a directory | +1,712 | +160 |
-| or calls `remove` | +5,056 | +96 |
-| takes `all_letters`, not `ascii_letters` (measured in a drive) | +432 | +728 |
+| mounts, makes and writes a file, unmounts | 75,248 | 4,744 |
+| and calls `mkdir` | +5,648 | +80 |
+| or lists a directory | +1,728 | +160 |
+| or calls `remove` | +5,040 | +80 |
+| takes `all_letters`, not `ascii_letters` | +224 | +728 |
 
 The table of capitals is linked with `all_letters` only.
 
@@ -400,6 +402,9 @@ Taking and giving back the one free cluster of 40,000 (FAT16), the longest searc
 298 µs with the FAT in memory (same machine and day, load 0.99 to 1.00): 1.9 µs for each
 of the FAT's 157 sectors. A request for one sector takes over 60 µs on the NVMe below
 (8.1 ms for 128 of them), so the search is left an entry at a time.
+
+`fat_bench_counts` holds the instructions of each case within 5 %
+(`benchmarks/counts.json`).
 
 On QEMU's NVMe (kvm-x86_64, `storage_demo_uefi`, three runs, a load of 2) 64 KiB of a file
 take 112 to 138 µs to write and 83 to 97 µs to read; one request of that size takes 104 to

@@ -1,0 +1,11 @@
+{
+  "compiler": "Ubuntu Clang 20.1.2",
+  "cases": {
+    "fat: stat of the 64th long name in a directory": {"iterations": 17, "instructions": 295145.6},
+    "fat: 64 KiB overwrite of a file (16-sector cache)": {"iterations": 342, "instructions": 14021.0},
+    "fat: 64 KiB read of a file (16-sector cache)": {"iterations": 367, "instructions": 13466.7},
+    "fat: 512-byte append to a 4 to 8 MiB file (16-sector cache)": {"iterations": 49, "instructions": 24119.4},
+    "fat: create and remove a file (two syncs each)": {"iterations": 220, "instructions": 22531.5},
+    "fat: take and give back the one free cluster of 40000 (FAT16)": {"iterations": 2, "instructions": 3199684.5}
+  }
+}

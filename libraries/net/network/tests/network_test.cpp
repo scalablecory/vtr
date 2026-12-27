@@ -23,6 +23,7 @@
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/sleep_watch.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/made_up_names.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
@@ -432,6 +433,22 @@ TEST_CASE("network: a machine's own trouble has a text and a code of its own") {
     }
     CHECK(said.contains(text));
   }
+}
+
+TEST_CASE("network: a sleep is told from two clocks, and an interrupted program is none") {
+  const auto at = [](int before, int all, int after) {
+    return net::clocks_now{time::seconds(before), time::seconds(all), time::seconds(after)};
+  };
+  net::sleep_watch watch(at(100, 130, 101)); // it slept between 29 and 30 seconds, before that
+  CHECK_EQ(watch.sleeps(at(200, 230, 200)), 0u);
+  CHECK_EQ(watch.sleeps(at(300, 339, 310)), 0u); // ten seconds between two readings
+  CHECK_EQ(watch.sleeps(at(400, 431, 400)), 1u); // however short it is
+  CHECK_EQ(watch.sleeps(at(500, 531, 500)), 1u);
+  CHECK_EQ(watch.sleeps(at(600, 640, 610)), 1u); // interrupted again, and that is forgotten
+  CHECK_EQ(watch.sleeps(at(700, 733, 700)), 2u);
+  CHECK_EQ(watch.sleeps(at(800, 850, 810)), 3u); // both at once
+  CHECK_EQ(watch.sleeps(at(900, 941, 900)), 3u);
+  CHECK_EQ(watch.sleeps(at(1000, 1042, 1000)), 4u);
 }
 
 TEST_CASE("network: a connect that is stopped in its lookup gives nothing") {

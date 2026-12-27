@@ -37,6 +37,7 @@
 #include <vtr/net/secret_file.hpp>
 #include <vtr/net/testing/expect_failure.hpp>
 #include <vtr/net/testing/made_up_chance.hpp>
+#include <vtr/net/testing/made_up_links.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/x509/pem.hpp>
@@ -102,6 +103,8 @@ public:
   made_up_socket bind(const io::ipv6_endpoint& at);
   [[nodiscard]] made_up_chance& entropy() noexcept;
   [[nodiscard]] made_up_resolver resolver() noexcept;
+  // The links that this machine is on, for names under .local (vtr/net/neighborhood.hpp).
+  [[nodiscard]] made_up_neighborhood neighborhood(const link_choice& which = {}) noexcept;
   // One authority, which signs the certificates of this network's servers and which nobody else
   // trusts. The program looks at a certificate as it does everywhere.
   [[nodiscard]] x509::certificate_list authorities();
@@ -138,6 +141,24 @@ public:
   // plugged in again, what was sent arrives. Connections of the machine to itself go on.
   void unplug() noexcept;
   void plug_in();
+
+  // The machine goes to a link, or away from it, and its system tells the programs: a cable that
+  // is unplugged for longer than `unplug` means, or a wireless network out of reach. For the
+  // neighborhood alone; the connections stay as they are.
+  void join(made_up_link which);
+  void leave(made_up_link which) noexcept;
+  [[nodiscard]] io::ipv4_address address_on(made_up_link which) const noexcept;
+  // The router of that link gives this machine another address there.
+  void give_address(made_up_link which, io::ipv4_address address) noexcept;
+  // Cable and wireless are one network from now on, as with the router at home: what is sent on
+  // one is heard on the other, and the machine's address on the wireless is 192.0.2.3.
+  void bridge() noexcept;
+  // Another program of this machine has port 5353 and shares it with nobody, or gives it back.
+  void keep_mdns_port(bool kept = true) noexcept;
+
+  // This machine was asleep for so long, and wakes now on the same links. Its system tells nobody;
+  // of its two clocks one stood still. For everybody else no time has passed.
+  void has_slept(time::duration so_long) noexcept;
 
   // Runs `then` when that time has passed, whatever the program does meanwhile. It does not
   // keep a program from ending; what is left then is for the next one.

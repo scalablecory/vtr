@@ -67,6 +67,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   first on the component with the oddest layout, `platforms/web-host`. A parser of outside
   documents (RFCs, vendor files) runs over ten of them, of different ages, just as early.
 - **A tool's mutation entries run as each test is written**, in a batch too: a second each.
+- **A stand-in for a function of the tool gives all that the real one gives,** also what the
+  test does not need: one that filtered more than the real one hid a mutant.
 - **Its mutation spec** (`tools/tests/<tool>_mutations.json`) runs the tool's tests under
   `mutate.py` (`--cmd`). Run new entries alone (`--only new`, `--match`, or `--only
   branch` once committed): `--since main` on a spec whose oracles share one test glob

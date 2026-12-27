@@ -15,13 +15,18 @@ import netns  # noqa: E402
 NAME = os.path.basename(sys.argv[1])
 
 
-def enter(address=None):
-    """A network with the loopback interface, and one that has `address`."""
+def enter(address=None, card=False):
+    """A network with the loopback interface, and one that has `address`. With `card` that one
+    passes for a network card, which a program with a name looks for: the system's list of
+    interfaces, as this test sees it, says that it has hardware."""
     for program in ('curl', 'openssl'):
         if not shutil.which(program):
             print('SKIP: no ' + program)
             sys.exit(77)
-    netns.reexec_in_netns()
+    netns.reexec_in_netns(mount=card)
+    if card:
+        netns.sh('mount', '-t', 'tmpfs', 'none', '/sys/class/net')
+        os.makedirs('/sys/class/net/eth0/device')
     if address:
         netns.setup_dummy(addr=address + '/24')
     else:
@@ -40,12 +45,17 @@ def start(*args):
     return server
 
 
-def type_line(line):
-    """Runs a line of a shell, where ./NAME is the example."""
+def type_line(line, found=None):
+    """Runs a line of a shell, where ./NAME is the example. `found`: a name under .local, which is
+    asked for here and now, as the system of a reader does, whether or not this one is set up to."""
     print('$ ' + line, flush=True)
     command = line.replace('./' + NAME, ' '.join(sys.argv[1:]))
+    there = ''
+    if found:
+        address = netns.resolve(found, time.time() + 10, cross_check=False)
+        there = ' --resolve %s.local:8080:%s' % (found, address)
     # Into a pipe curl also writes how far it is, which nobody sees in a terminal.
-    quiet = 'curl() { command curl -sS "$@"; }; '
+    quiet = 'curl() { command curl -sS%s "$@"; }; ' % there
     p = subprocess.run(['sh', '-c', quiet + command], stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, text=True, timeout=20)
     if p.stdout:

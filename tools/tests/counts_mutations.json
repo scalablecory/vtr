@@ -1,0 +1,18 @@
+[
+ {"file": "tools/perf/counts.py", "why": "a slower case passes", "from": "            off.append(name)\n        print('%s %s", "to": "            pass\n        print('%s %s", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a case that takes far fewer keeps its high limit", "from": "abs(now - limit)", "to": "(now - limit)", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "the margin is wider", "from": "MARGIN = 0.05", "to": "MARGIN = 0.054", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "the margin is narrower", "from": "far = abs(now - limit) >", "to": "far = abs(now - limit) >=", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a renamed benchmark loses its limit in silence", "from": "            off.append(name)\n            continue", "to": "            continue", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a benchmark without a limit is not named", "from": "left = [n for n in names if n not in spec['cases']]", "to": "left = []", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "another compiler's program fails without a word of it", "from": "    if compiler != spec['compiler']:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a case is counted over other iterations than its limit", "from": "now, limit = count(binary, name, case['iterations'])", "to": "now, limit = count(binary, name, 10)", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "an empty list of cases passes", "from": "    if not spec['cases']:\n        raise", "to": "    if False:\n        raise", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a missing valgrind reads as a pass", "from": "        return 77", "to": "        return 0", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a case that is gone stays in the file", "from": "            del spec['cases'][name]", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "writing one case writes them all", "from": "for name in wanted or list(spec['cases']):", "to": "for name in list(spec['cases']) + wanted:", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a case is counted again over other iterations", "from": "many = old['iterations'] if old else", "to": "many =", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a misspelled name is written as gone", "from": "        if name not in names:\n            raise Unusable", "to": "        if False:\n            raise Unusable", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/counts.py", "why": "a cheap operation gets a run without a bound", "from": "min(MOST, round(", "to": "min(MOST * 1000, round(", "cmd": "python3 -m unittest -q -f tools/tests/test_counts.py"},
+ {"file": "tools/perf/insn.py", "why": "a copy counts by what this processor has for it", "from": "env={**os.environ, 'GLIBC_TUNABLES': PLAIN}", "to": "env=dict(os.environ)", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py"}
+]

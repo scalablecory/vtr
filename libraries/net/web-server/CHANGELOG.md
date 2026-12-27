@@ -11,6 +11,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `web::https`: TLS 1.3 with a certificate that the server makes for itself, and
   `web::kept_in`, which keeps it in a file or in a place of `kept::value`. Who asks over
   plain HTTP there is told to write `https://`.
+- `web::found_as`: the server has a name under `.local` while it serves, says it on the
+  console, and is in the list of the web servers around. `examples/porch_lamp_name.cpp` and
+  a section of the guide show it.
+- Known hazard (README): A name under `.local` belongs to nobody.
+- With both, the certificate is also for the names that `web::found_as{"lamp"}` gets when
+  others are called lamp, `lamp-2.local` to `lamp-9.local`. A certificate that was kept
+  before is made anew once, with its key, and browsers ask once more; names in
+  `web::called` have about half the room beside it.
+- `/` leads to the first page of a table that has nothing there (302): the first GET
+  without a parameter, a predicate and a stream. The server's lines have that page's
+  address.
+- A line says which port is taken, or not allowed, before `serve` throws.
+- Known hazard (README): Two servers that ask for one name can swap it.
 - An object that no handler takes, and an option that is there twice, do not compile.
 - A usage guide, `USAGE.md`, with its programs: `porch_lamp`, `porch_lamp_https`, `kettle`
   and `porch_lamp_test`.

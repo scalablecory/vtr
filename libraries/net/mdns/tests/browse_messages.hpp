@@ -45,7 +45,12 @@ public:
                   std::span<const std::byte> data) {
     dns::writer w(room());
     w.write_record(n, type, cls, ttl, data);
-    return take(w.size(), h_.ancount);
+    return take(w.size(), proposes_ ? h_.nscount : h_.ancount);
+  }
+  // The records from here on are what a probe proposes (the authority section).
+  message& proposes() {
+    proposes_ = true;
+    return *this;
   }
   message& ptr(const dns::name& instance_name, std::uint32_t ttl = 4500,
                const char* type = "_ipp._tcp.local") {
@@ -65,6 +70,10 @@ public:
     std::byte data[4];
     store_be32(data, address.value);
     return record(named(host), dns::type_a, cls, ttl, data);
+  }
+  message& aaaa(const char* host, const io::ipv6_address& address, std::uint32_t ttl = 120,
+                std::uint16_t cls = unique) {
+    return record(named(host), dns::type_aaaa, cls, ttl, std::as_bytes(std::span(address.bytes)));
   }
   // Everything that a printer says about itself.
   message& printer(std::string_view label, const char* host, io::ipv4_address address,
@@ -86,6 +95,7 @@ private:
   dns::header h_{};
   std::vector<std::byte> data_ = std::vector<std::byte>(9000);
   std::size_t size_ = 12;
+  bool proposes_ = false;
 };
 
 // A message that the table wrote.

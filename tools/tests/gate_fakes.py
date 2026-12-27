@@ -1,6 +1,8 @@
 """For the tests of `check.py gate` that replace its steps with fakes: a gate that neither looks
-at this checkout's files, nor reads or writes what gates here remember (tools/gate_record.py)."""
+at this checkout's files or this machine's load, nor reads or writes what gates here remember
+(tools/gate_record.py)."""
 import contextlib
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -24,6 +26,7 @@ class Alone(unittest.TestCase):
         self.put('testing_presets', side_effect=lambda cdir, usual: usual)
         self.given = self.put('presets_with_tests', return_value={})
         self.new_headers = self.put('new_headers', gate.gate_checks, return_value=[])
+        self.size_steps = self.put('size_steps', gate.gate_checks, return_value={})
         self.model_tests = self.put('model_tests', gate.gate_checks, return_value=[])
         self.watch = self.put('Watch', gate.gate_watch).return_value
         self.watch.tests.return_value = contextlib.nullcontext()
@@ -31,6 +34,9 @@ class Alone(unittest.TestCase):
         self.unjudged = self.put('unjudged_entries', return_value=[])
         self.behind = self.put('behind', gate.merge_base, return_value=None)
         self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
+        self.put('deps_again', gate.gate_record, return_value=None)
+        # A price is higher on a busy machine (tools/gate_price.py), which this one may be.
+        self.put('getloadavg', os, return_value=(1, 1, 1))
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()
         self.addCleanup(one.stop)

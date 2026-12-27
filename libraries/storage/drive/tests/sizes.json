@@ -1,0 +1,10 @@
+{
+  "programs": "drive_size",
+  "rows": [
+    {"part": 1, "over": 0, "text": "calls `append()`, for names in every alphabet"},
+    {"part": 2, "over": 0, "text": "the same with `fat::ascii_letters`"},
+    {"part": 3, "over": 1, "text": "and calls `list()`"},
+    {"part": 4, "over": 1, "text": "or calls `keep()`"},
+    {"part": 5, "over": 0, "text": "calls `load()` alone, and so has no code that writes"}
+  ]
+}

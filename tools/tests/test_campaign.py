@@ -161,6 +161,9 @@ class Merging(Campaign):
             'hand': 'ab', 'twin.bin': 'ab', 'f' * 39: 'a', generated('bc'): 'bc',
             generated('n'): 'n'})
         self.assertIn('| 1,234 | 4 / 8 | 5 | clean |', lines[-1])
+        self.assertIn(
+            '[note] a_fuzz: the merge added 1 and deleted 1 of the files that libFuzzer names (40 '
+            'hexadecimal digits); the 3 with other names stay', self.notes)
 
     def test_a_failed_merge_changes_nothing_and_fails_the_target(self):
         seeds = self.target('a_fuzz', {'hand': 'a?', generated('b'): 'b'})

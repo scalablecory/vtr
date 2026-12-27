@@ -12,6 +12,7 @@ Windows, on a network that a test makes up, and compiles for boards.
 [USAGE.md](USAGE.md) shows it in use.
 
 - Port 8080, or `web::port`; for other machines with `web::from_everywhere`.
+- Who types the address alone sees the first page of the table.
 - An orderly end, by Ctrl-C, `kill` or the program's token: nobody new, then the requests
   that are open, then the program.
 - Limits at run time: connections, requests, the sizes of a request, and every wait.
@@ -20,21 +21,25 @@ Windows, on a network that a test makes up, and compiles for boards.
 - Another website cannot use a server that is for this machine alone (DNS rebinding).
 - https with one option, `web::https`: a certificate that the server makes for itself,
   kept in a file or in flash, so that a browser is asked to trust it once.
+- A name at home with one option, `web::found_as{"lamp"}`: others open
+  `http://lamp.local:8080` and find the server in lists of web servers.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
 `vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/https.hpp` (`https`, `kept_in`),
 `vtr/web/kept_identity.hpp` (`kept_identity`), `vtr/web/https_error.hpp` (`https_error`);
+`vtr/web/found_as.hpp` (`found_as`);
 for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
 [`network-testing`](../network-testing/README.md)'s network.
 
 Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
-`examples/porch_lamp_https.cpp` (the same for other machines, over https),
+`examples/porch_lamp_name.cpp` (the same as `lamp.local`),
+`examples/porch_lamp_https.cpp` (for other machines, over https),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
 Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
-Footprint gate: `web-server_footprint`, `web_server_plain_footprint`
+Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_server_nameless_footprint`
 
 ## Files
 
@@ -47,8 +52,12 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`
   and the format of the file.
 - `include/vtr/web/detail/own_identity.hpp`, `src/own_identity.cpp`: makes the key and the
   certificate, and looks at a kept one.
+- `include/vtr/web/found_as.hpp`, `src/found_as.cpp`: the option for a name under
+  `.local`, that name while the server runs, and its lines.
 - `include/vtr/web/testing/caller.hpp`: calls an API in a test.
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
+- `include/vtr/web/detail/front_page.hpp`: a table's first page, and the route that leads
+  there from `/`.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
   connections, whom it refuses, its lines.
 - `include/vtr/web/detail/called.hpp`, `src/called.cpp`: what `web::called` takes, and
@@ -86,16 +95,20 @@ a place of `kept::value` copies in its own frames is not.
 
 ### Errors
 
-`serve` throws before it serves: `state_conflict` for a port that is taken or not
-allowed, `invalid_argument` for `limits` or `times` that make no sense, and what the
-network's `listen` throws. With `web::https` also `https_error`: a kept key that is
-damaged, a file that is something else, a name that no certificate can have; and what
-reading or writing the file throws. Nothing that was kept is written over then. Afterwards
-nothing that a client does is a failure. What a handler throws is a 500 to its client,
-without the text, and a line for the user: one a second, the last failure of a second with
-the number of those before it.
+`serve` throws before it serves: `state_conflict` for a port that is taken or not allowed,
+whose number a line for the user has said before, `invalid_argument` for `limits` or
+`times` that make no sense, and what the network's `listen` throws. With `web::https` also
+`https_error`: a kept key that is damaged, a file that is something else, a name that no
+certificate can have; and what reading or writing the file throws. Nothing that was kept
+is written over then. Afterwards nothing that a client does is a failure. What a handler
+throws is a 500 to its client, without the text, and a line for the user: one a second,
+the last failure of a second with the number of those before it.
 
 An accept that fails for want of a descriptor is tried again each tenth of a second.
+
+With `web::found_as` a name that is no host name is an `invalid_argument` with an
+`mdns::text_error`. What goes wrong with the name later is a line for the user, one in
+five seconds at the most, and is tried again; it does not end the server.
 
 ## Limits and frames
 
@@ -129,6 +142,14 @@ the ones after that are closed.
 - **One client can take every place.** There is no limit on connections unless
   `web::limits` sets one; then the program's descriptors are the limit, and a client that
   says nothing holds one for 30 s (`times::silence`).
+- **A name under `.local` belongs to nobody.** Every machine on the network can say that it
+  is the lamp, and take the name or its visitors. With `web::https` a browser that has the
+  certificate notices.
+- **Two servers that ask for one name can swap it.** The one that starts second is
+  `lamp-2.local`, and after a power cut that may be the other one: a bookmark then opens
+  the wrong lamp, which only `web::https` notices. The certificate is for `lamp-2.local`
+  to `lamp-9.local` too; from `lamp-10.local` on browsers warn, and the line with the name
+  says so. Give each server a name of its own.
 - **A handler that computes holds up everybody.** All connections share one thread.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, and the server warns when others can read or change it, or own it. On Windows it
@@ -139,6 +160,7 @@ the ones after that are closed.
   seconds, each may write the file once, and one that was not the last serves a
   certificate that no file has: at its next start browsers ask again. No start waits
   longer.
+
 ## Not supported
 
 - HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
@@ -149,27 +171,39 @@ the ones after that are closed.
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (22 cases), on a network that the test makes up: who is served, names
+- `web_server_test` (23 cases), on a network that the test makes up: who is served, names
   that only point here, pages of other websites and ports, each limit, failures, lines, a
-  machine without other programs, one without descriptors for a while.
+  port that is not to be had, a machine without other programs, one without descriptors
+  for a while.
+- `web_server_front_page_test` (7 cases): what `/` answers for tables with and without a
+  front page, a page, groups, parameters, streams.
 - `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, and by both ways at once.
-- `web_server_https_test` (22 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (24 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
-  others, made by two at once; what stays of the key on the stack (21 cases where that
+  others, made by two at once; what stays of the key on the stack (23 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
-- `web_server_refused_1` to `web_server_refused_6`: an object that no handler takes, and
-  an option that is there twice, do not compile. Mutations: `tests/mutations.json`.
-- `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,
-  refused in turn, then all from there on; no page for a buffer or for a secure
-  connection; no memory to begin.
+- `web_server_name_test` (14 cases): a neighbor who opens the server by its name and finds
+  it in the list, a name that is taken, once or again and again, a port or a network that
+  is not to be had, one link alone, the certificate, the lines.
+- `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
+  stack, also while the program itself has the port of names.
+- `web_server_refused_1` to `web_server_refused_8`: an object that no handler takes, an
+  option that is there twice, and a name for a server that others cannot reach do not
+  compile. Mutations: `tests/mutations.json`.
+- `web_server_memory_test` (6 cases): each block that a plain request of each kind takes,
+  refused in turn, then all from there on, and so for a name; no page for a buffer or for a
+  secure connection; no memory to begin.
 - `web_server_system_test` (3 cases): the system's sockets and files, with `web-client`,
   over http and https; four servers in threads that start at once with one file.
-- `porch_lamp_runs`, `porch_lamp_https_runs`, `kettle_runs`, asked by curl;
-  `porch_lamp_test_runs`.
-- `web_server_plain_footprint`: without `web::https` nothing of TLS or certificates is
-  linked.
-- `serve_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
+- `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`, `kettle_runs`, asked
+  by curl; `porch_lamp_test_runs`.
+- `web_server_plain_footprint` and `web_server_nameless_footprint`: without `web::https`
+  nothing of TLS or certificates is linked, and without `web::found_as` nothing of
+  multicast DNS.
+- `serve_probe.cpp` and `machine_probe.cpp` in `tests/freestanding/`: all of it compiles
+  for 32-bit boards.
+- **Not tested**: a name on a real network at home, with phones that ask.
 
 ## Benchmarks
 

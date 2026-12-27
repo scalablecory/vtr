@@ -26,11 +26,11 @@ struct by_hand : net::detail::address_waits<by_hand, address_state> {
   explicit by_hand(exec::executor& loop) : waits(loop, config{}) {}
   void set(io::ipv4_address address) {
     state.address = address;
-    net::detail::wake_all(changed());
+    net::wake_all(changed());
   }
   void set_trouble(address_trouble trouble) {
     state.trouble = trouble;
-    net::detail::wake_all(changed());
+    net::wake_all(changed());
   }
   [[nodiscard]] address_state now() const { return state; }
   task<void> run(io::cancel_token stop) {

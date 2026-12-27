@@ -150,10 +150,30 @@ def fill(p, width):
     return out
 
 
+def only_a_number(rows, i):
+    """Whether row `i`, below a line of a paragraph, starts with a number and a full stop and is
+    no list item: the end of a sentence that was wrapped before its number. An item has a
+    neighbour, is the first of its list (1), or follows a colon."""
+    text = rows[i][1]
+    indent = len(text) - len(text.lstrip(' '))
+    number = re.compile(r' {%d}(\d+)[.)] ' % indent)
+    m = number.match(text)
+    if not m or int(m.group(1)) == 1 or rows[i - 1][1].rstrip().endswith(':'):
+        return False
+    for step in (-1, 1):
+        k = i + step
+        while 0 <= k < len(rows) and rows[k] is not None and rows[k][1].strip():
+            if number.match(rows[k][1]):
+                return False
+            k += step
+    return True
+
+
 def split_paragraphs(rows, indented_ok=lambda i: False, begins=MARKER):
     """Paragraphs of `rows`, one per line of the file: (lead, text, continuation lead),
     or None for a line that is no prose. A paragraph's lines share the continuation lead
-    and the text's indentation, and only its first may match `begins`."""
+    and the text's indentation, and only its first may match `begins`, but for a number that
+    ends a sentence."""
     out, i = [], 0
     while i < len(rows):
         if rows[i] is None or not rows[i][1].strip():
@@ -177,7 +197,7 @@ def split_paragraphs(rows, indented_ok=lambda i: False, begins=MARKER):
             nlead, ntext, _ = rows[j]
             stripped = ntext.lstrip(' ')
             if (nlead != cont or not stripped or len(ntext) - len(stripped) != hang
-                    or begins.match(stripped)):
+                    or begins.match(stripped) and not only_a_number(rows, j)):
                 break
             rest = nlead + ntext[:hang]
             parts.append(stripped)
