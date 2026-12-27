@@ -372,6 +372,13 @@ Claude's reading, the protocol both leads follow:
     worker's tree merged with main (its one website edit, a caption, reverted in one run;
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
     1 places wrong: not 1.05 beside 374 220", where "canvas, true" is expected. Yours.
+    It fails at main too (09a9e5662), run by the T3 worker in a scratch worktree.
+  - Linux lead's note (2026-12-27): tools/tests/test_words.py's
+    `test_the_runners_wider_letters_and_each_width_are_looked_at` (ea6d3b3df) fails here,
+    alone and in `commit_checks`' tool-tests, so it blocks any commit that brings it: got
+    `/a.html  380: cut off: "nnnn…" by #b`, expected `380, letters of the runner: cut off:`.
+    The reading: it depends on the fonts; here the system's letters also cut the line at
+    380, so the report names no runner. Yours.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
