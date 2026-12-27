@@ -251,7 +251,7 @@ only); gradients and shadows; a fourth seed (add it as a role); a focus ring in 
 (give the ring a gap); reading a recipe from text.
 
 ## Verification
-`theme_pieces_test` (29 cases) checks the parts that need no theme: that a color which
+`theme_pieces_test` (31 cases) checks the parts that need no theme: that a color which
 sRGB has comes back from its tone, harmonies, ramps, the nearest readable shade, inks,
 sets, terminal colors. `theme_derive_test` (37 cases) checks derivation: overrides,
 additions, harmonies, levels, that a member of a set keeps its hue between modes, the

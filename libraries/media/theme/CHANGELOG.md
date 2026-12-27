@@ -39,6 +39,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   brands `recipe::expect` asks for a new number. Of 6,000 themes from 3,000 brands 92
   changed, all of that hue, and none has a finding.
   Usage guide unchanged: no call is written another way, and no example has such a blue.
+  Only the hues near blue are tried for it, so no other theme takes longer to derive or to
+  compile than before.
 - `palette`, `finding` and `report` are now names for `basic_palette<hex>`,
   `basic_finding<hex>` and `basic_report<hex>`: the rules and the checks are written for
   any type of color (decision 0239). Every theme, sheet and fingerprint is as before; a
