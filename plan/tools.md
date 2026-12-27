@@ -3060,10 +3060,10 @@ Done:
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
 - [ ] **N154.** From the self-review of a device's program on a desk (2026-12-27).
-  - [ ] After a crash of the machine, one command that finds what a build left half
-    written: objects, archives and programs that are empty or begin with zeros. `ninja`
-    took a `clipboard_day` of 18 MB of zeros for built. Until then a build folder that was
-    being written goes as a whole.
+  - [x] After a crash of the machine, `tools/half_written.py [--delete]` finds what a build
+    left half written: objects, archives and programs that are empty, begin with zeros or
+    have lost their end. `ninja` took a `clipboard_day` of 18 MB of zeros for built. The
+    compiler cache is left out: ccache makes a broken result anew by itself.
   - [ ] `check.py gate` prices a step that never ran here from the same step on another
     preset, or from the number and kind of its tests, before that of another component: it
     refused three times for 8 min 56 s that were 16 s.
