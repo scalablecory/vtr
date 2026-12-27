@@ -3025,6 +3025,13 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N138.** Two comparisons that were made by hand with copies. (Self-review of
+  raster's speed, 2026-12-27.)
+  - [ ] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one browser, with
+    the median and the spread of each, as `collect.py --ab` does for native ones. Next
+    user: the next change of `curve_ink.wasm` or Contour's module.
+  - [ ] `insn.py` takes a folder of headers in place of a revision, for a variant that is
+    not committed.
 - [ ] **N137.** Three that answer another question than was asked. (Self-review of what a
   drive may erase, 2026-12-27.)
   - [ ] `careless.py drive` says "no test drive_runs" and tries nothing: `drive` is a
