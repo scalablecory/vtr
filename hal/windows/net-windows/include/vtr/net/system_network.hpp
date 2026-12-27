@@ -97,7 +97,7 @@ public:
   // The links on which neighbors are, for net::machine_name (vtr/net/system_neighborhood.hpp).
   // Windows' firewall may ask the person at the screen when one of its sockets is made.
   [[nodiscard]] system_neighborhood neighborhood(const link_choice& which = {}) {
-    return {port_, which};
+    return {port_, loop_, which};
   }
 
   // The authorities that this system trusts, read anew by each call, which blocks for some

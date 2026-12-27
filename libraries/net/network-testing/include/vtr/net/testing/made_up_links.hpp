@@ -16,6 +16,7 @@
 #include <vtr/io/error.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/net/neighborhood.hpp>
+#include <vtr/net/sleep_watch.hpp>
 #include <vtr/sim/backend.hpp>
 
 namespace vtr::net::testing {
@@ -111,12 +112,12 @@ public:
   using socket_type = made_up_group_socket;
   static constexpr bool hears_itself = true;
 
-  made_up_neighborhood(detail::network_state& net, const link_choice& which) noexcept
-      : net_(&net), which_(which) {}
+  made_up_neighborhood(detail::network_state& net, const link_choice& which) noexcept;
 
   // As net::neighborhood says.
   [[nodiscard]] std::size_t links(std::span<link_info> out) noexcept;
   task<bool> changed(io::cancel_token stop);
+  [[nodiscard]] std::uint32_t sleeps() noexcept;
   [[nodiscard]] made_up_group_socket join(unsigned number);
   [[nodiscard]] made_up_group_socket ask(unsigned number);
 
@@ -124,6 +125,8 @@ private:
   detail::network_state* net_;
   link_choice which_;
   std::uint64_t seen_ = 0; // the network's count of changes when links() looked
+  sleep_watch watch_;
+  std::uint32_t sleeps_ = 0; // at the last call of links() or sleeps()
 };
 static_assert(neighborhood<made_up_neighborhood>);
 

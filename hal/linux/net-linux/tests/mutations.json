@@ -36,5 +36,8 @@
  {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "  (void)empty_news(); // before", "to": "  // before", "test": "net_linux_links_netns", "why": "what links() has shown is told as news"},
  {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_guest.hpp", "from": "    if (guest() || !is_response(msg) || state_ == state::probing)", "to": "    if (guest() && false)", "test": "net_linux_beside_avahi_same-first", "why": "a program that wants the name of the computer takes another one instead of being avahi's guest"},
  {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_guest.hpp", "from": "    if (guest() || !is_response(msg) || state_ == state::probing)", "to": "    if (guest() && false)", "test": "net_linux_beside_avahi_same-later", "why": "avahi, which comes later, loses the computer's name to the program"},
- {"file": "hal/linux/net-linux/src/group_socket.cpp", "from": "      six.sin6_scope_id = link_;", "to": "      six.sin6_scope_id = 0;", "test": "net_linux_links_netns", "why": "who asks once cannot send to a link-local address"}
+ {"file": "hal/linux/net-linux/src/group_socket.cpp", "from": "      six.sin6_scope_id = link_;", "to": "      six.sin6_scope_id = 0;", "test": "net_linux_links_netns", "why": "who asks once cannot send to a link-local address"},
+ {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "read_clock(CLOCK_BOOTTIME)", "to": "read_clock(CLOCK_MONOTONIC)", "test": "net_linux_links_netns", "why": "no sleep is ever seen"},
+ {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "  (void)sleeps();\n", "to": "", "test": "net_linux_links_netns", "why": "a search asks once a second for as long as it lasts after a sleep"},
+ {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "loop_->now() + sleep_watch::seen_within", "to": "loop_->now() + sleep_watch::seen_within * 720", "test": "net_linux_links_netns", "why": "where nothing changes a sleep is seen an hour later"}
 ]

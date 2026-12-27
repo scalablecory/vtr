@@ -97,7 +97,7 @@ public:
   [[nodiscard]] resolver_type resolver() { return resolver_type(ring_, loop_, chance_); }
   // The links on which neighbors are, for net::machine_name (vtr/net/system_neighborhood.hpp).
   [[nodiscard]] system_neighborhood neighborhood(const link_choice& which = {}) {
-    return {ring_, which};
+    return {ring_, loop_, which};
   }
 
   // The authorities that this system trusts, read anew by each call, which blocks for a

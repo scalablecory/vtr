@@ -125,9 +125,9 @@ stack) go together.
             other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
             `lan95xx`, `usb`'s ECM) have not run under it.
       - [ ] A machine with a fixed address, or without IPv6.
-      - [ ] It does not tell its `machine_name` that the cable is back: a machine that
-            returns with the same address does not ask again whether its name is taken,
-            unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
+      - [x] Its `machine_name` asks again whether the name is taken when the cable is
+            back, with the same address too (RFC 6762 10.2, a MUST; `net_machine_test`,
+            the names contract), with `vtr/net_config/name_on_machine.hpp`.
       - [x] `mdns`: when a second program on the same computer gives up the name that this
             one has too, the one that stays announces it again within the goodbye's second
             (RFC 6762 6.6, a MUST; `mdns_shared_test`). It needs an observer that tells its
@@ -278,8 +278,33 @@ stack) go together.
         the watch on Linux's interfaces in
         `platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp`. The PC's, but for
         the last.
-    - [ ] Slice 7: Linux, on a port shared with the system's own responder.
-    - [ ] Slice 7: Windows.
+    - [x] Slice 7: Linux, on a port shared with the system's own responder
+          (`net_linux_links_netns`, and a program beside avahi:
+          `net_linux_beside_avahi_*`).
+      - [ ] Beside systemd-resolved it is not tested.
+    - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
+      - [ ] On a real link: sockets bound to every address there, Windows' own responder
+            answering beside the program, and two links at once. It needs the owner's yes,
+            since it sends to the home network.
+    - [x] `web::found_as{"lamp"}`: `web::serve` has a name for as long as it lets anybody
+          in, on Linux, Windows, a `net::machine` and in a test (`web_server_name_test`,
+          `web_server_machine_test`, `porch_lamp_name_runs`).
+      - [ ] After a rename to `lamp-2.local` the certificate of `web::https` has the first
+            name alone, and browsers warn; the server's line says so.
+    - [ ] `net::service_browser` over any network: today on a `net::machine` alone.
+    - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
+          the port too; 9, step 3 ("recommended"): a name found after a conflict is kept
+          for the run and not on disk; 15.4 ("encourages"): it is not the one
+          implementation of the computer.
+    - [ ] A neighbor that has IPv6 alone is not found: `find` gives an IPv4 address.
+    - [x] A computer that wakes from sleep, its links unchanged, asks again whether its
+          name is taken, before it says anything (RFC 6762 8 and 10.2, MUSTs): two clocks
+          tell the sleep (`neighbors_test`, `net_linux_links_netns`,
+          `net_windows_links_test`).
+      - [ ] Seen with made-up clocks alone: no computer was put to sleep for it. Whether
+            Windows' two clocks differ after its "modern standby" is not known.
+    - [ ] `neighbors` has no guide of its own: `web-server`'s shows the name of a server,
+          and `neighbors`' example the rest.
   - [ ] The first paragraphs of some guides, or their first programs, are for somebody
         other than their reader, or for two (record, "The libraries that were read"):
         `dns`, `netstack`, `http`, `http2` and `http3`, `quic`, `web` and `web-json`,

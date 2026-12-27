@@ -126,6 +126,52 @@ task<void> comes_back_at_once(made_up_network& net, neighbor& desk) {
   end.request_cancel();
 }
 
+// The computer sleeps for an hour, and its links are as they were. Nobody says anything to it.
+task<void> sleeps_an_hour(made_up_network& net, neighbor& desk, neighbor& sofa) {
+  net::machine_name name(net, {.hostname = "coffee"});
+  io::cancel_source end;
+  net.loop().spawn(name.run(end.token()));
+  co_await net.loop().sleep_for(10_s);
+  CHECK_EQ(name.now().links_without, 0u);
+  const io::ipv4_address here = net.address_on(made_up_link::cable);
+  for (int time = 0; time < 2; ++time) {
+    const time::instant woke = net.loop().now();
+    net.has_slept(time::minutes(60));
+    co_await net.loop().sleep_for(10_s);
+    // Asked for again on each link, once, and told again (RFC 6762 8).
+    CHECK_EQ(desk.probes_heard("coffee.local", woke), 3u);
+    CHECK_EQ(sofa.probes_heard("coffee.local", woke), 3u);
+    CHECK_EQ(desk.times_told("coffee.local", here, woke), 2u);
+    CHECK_EQ(name.now().links_without, 0u);
+  }
+  const time::instant quiet = net.loop().now();
+  co_await net.loop().sleep_for(1_min);
+  CHECK_EQ(desk.probes_heard("coffee.local", quiet), 0u);
+  end.request_cancel();
+}
+
+// Somebody asks for the name as soon as the computer wakes. It may be another's by now, so nothing
+// is said before it was asked for again.
+task<void> asked_on_waking(made_up_network& net, neighbor& desk, neighbor& sofa) {
+  net::machine_name name(net, {.hostname = "coffee"});
+  io::cancel_source end;
+  net.loop().spawn(name.run(end.token()));
+  // Who waits for changes looks each five seconds: not in the three that the question takes.
+  co_await net.loop().sleep_for(11_s);
+  const time::instant woke = net.loop().now();
+  net.has_slept(time::minutes(60));
+  io::ipv4_address found = co_await sofa.finds("coffee.local");
+  CHECK(found == nowhere);
+  CHECK(net.loop().now() - woke == 3_s);
+  CHECK_EQ(sofa.probes_heard("coffee.local", woke), 3u); // before anything else would have seen it
+  CHECK_EQ(desk.probes_heard("coffee.local", woke), 3u); // the question was for one, all ask
+  found = co_await sofa.finds("coffee.local");
+  CHECK(found == net.address_on(made_up_link::wireless));
+  co_await net.loop().sleep_for(10_s);
+  CHECK_EQ(sofa.probes_heard("coffee.local", woke), 3u); // and not once more
+  end.request_cancel();
+}
+
 // It comes back while the work on it is ending: whenever that is, the name is there again.
 task<void> comes_back_meanwhile(made_up_network& net, neighbor& desk) {
   net::machine_name name(net, {.hostname = "coffee"});
@@ -359,6 +405,20 @@ TEST_CASE("names: a link that was away for a moment is asked again") {
   made_up_network net;
   neighbor desk(net, made_up_link::cable, "desk");
   net::run(net, [&](auto& on) { return comes_back_at_once(on, desk); });
+}
+
+TEST_CASE("names: a computer that slept asks for its name again, on every link") {
+  made_up_network net;
+  net.join(made_up_link::wireless);
+  neighbor desk(net, made_up_link::cable, "desk"), sofa(net, made_up_link::wireless, "sofa");
+  net::run(net, [&](auto& on) { return sleeps_an_hour(on, desk, sofa); });
+}
+
+TEST_CASE("names: a computer that wakes says nothing of its name before it asked again") {
+  made_up_network net;
+  net.join(made_up_link::wireless);
+  neighbor desk(net, made_up_link::cable, "desk"), sofa(net, made_up_link::wireless, "sofa");
+  net::run(net, [&](auto& on) { return asked_on_waking(on, desk, sofa); });
 }
 
 TEST_CASE("names: a link that comes back while its work is ending has the name again") {

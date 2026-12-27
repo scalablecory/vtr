@@ -235,6 +235,7 @@ private:
       all.own_.sent(message, work->index(), all.loop().now());
     }
     bool is_own(const io::ipv6_address& address) noexcept { return work->names->is_own(address); }
+    void look_for_sleep() noexcept { work->names->look_for_sleep(*work->around); }
     unsigned agree(std::size_t which, unsigned renames) noexcept {
       return work->names->agree(which, renames);
     }
@@ -244,10 +245,10 @@ private:
 
   // A link while the name is on it.
   struct link_work {
-    link_work(machine_name& of, place& at, const link_info& here, neighborhood_type& around,
+    link_work(machine_name& of, place& at, const link_info& here, neighborhood_type& all,
               io::cancel_token stop)
-        : names(&of), where(&at), link(here), stopped(stop), socket(around.join(here.number)),
-          pool(2048, of.pages_),
+        : names(&of), where(&at), around(&all), link(here), stopped(stop),
+          socket(all.join(here.number)), pool(2048, of.pages_),
           responder(socket, of.loop(), pool, &four, mdns::ipv6_options{&six, &reaches}, this,
                     {.seed = random::make_key(of.net_->entropy()),
                      .hostname = of.hostname_,
@@ -317,6 +318,7 @@ private:
 
     machine_name* names;
     place* where;
+    neighborhood_type* around;
     link_info link;
     io::linked_cancel_source stopped;
     bool leaving = false;
@@ -361,10 +363,12 @@ private:
   // Follows the links: starts the name on each that comes, and ends it on each that goes.
   task<void> keep_links(neighborhood_type& around, exec::open_scope& scope) {
     const places_end at_end{this};
+    sleeps_ = around.sleeps();
     while (!scope.token().requested()) {
       io::linked_cancel_source woken(scope.token());
       wake_ = &woken.source(); // before: what fails at once is tried again too
       const time::instant again = match_links(around, scope);
+      look_for_sleep(around); // before the wait, which tells of a later one alone
       wake_all(this->changed());
       std::optional<exec::executor::deadline> timer;
       if (again != time::instant::max())
@@ -372,6 +376,16 @@ private:
       (void)co_await around.changed(woken.token());
       wake_ = nullptr;
     }
+  }
+  // While the computer slept another may have taken the name: it is asked for again on each link
+  // before anything is said there (RFC 6762 8).
+  void look_for_sleep(neighborhood_type& around) noexcept {
+    const std::uint32_t sleeps = around.sleeps();
+    if (std::exchange(sleeps_, sleeps) == sleeps)
+      return;
+    for (const place& at : places_)
+      if (at.work != nullptr)
+        at.work->responder.link_changed(true);
   }
   // However keep_links ends: nothing waits. The places empty as their work ends.
   struct places_end {
@@ -485,6 +499,7 @@ private:
   std::optional<time::instant> taken_since_;           // no name since another had the first one
   mdns::trouble no_links_ = mdns::trouble::no_address; // what is said while there is none
   io::cancel_source* wake_ = nullptr;                  // the wait of keep_links
+  std::uint32_t sleeps_ = 0;                           // the neighborhood's at the last look
   std::array<place, max_links> places_{};
   mdns::own_messages own_;
 };

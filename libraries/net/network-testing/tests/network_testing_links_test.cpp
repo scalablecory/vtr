@@ -95,6 +95,17 @@ TEST_CASE("made-up links: the machine goes to a link and leaves it, and the prog
   net::run(net, [](auto& on) { return sees_links(on); });
 }
 
+TEST_CASE("made-up links: a machine that slept is told of, on the same links") {
+  made_up_network net;
+  static made_up_network* asleep = nullptr;
+  asleep = &net;
+  const char* const wrong = net::run(net, [](auto& on) {
+    return net::testing::neighborhood_cases::tells_of_a_sleep(
+        on, {}, [] { asleep->has_slept(time::nanoseconds(1)); });
+  });
+  CHECK_EQ(std::string_view(wrong != nullptr ? wrong : ""), "");
+}
+
 TEST_CASE("made-up links: what is sent on one is heard on it alone") {
   made_up_network net;
   net.join(made_up_link::wireless);

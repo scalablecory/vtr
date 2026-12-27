@@ -194,7 +194,7 @@ event before the first has been dealt with.
 | again, within a second | `returns` grew by two: one new start, not two | the same | the same |
 | another address | starts anew with it | asks with the new one, then announces with the flush bit | asks |
 | again | only the last address is asked with | the same | the same |
-| sleep and waking | starts anew | asks again (10.2 names it): the link's return tells it, else the clocks, which differ by the sleep. The browser's lifetimes count the sleep too | asks |
+| sleep and waking | starts anew | asks again on every link (8, MUST; 10.2 names it): the clocks tell it, which differ by the sleep, at the next message or within five seconds. A question that comes first is not answered. The browser's lifetimes count the sleep too | asks |
 | the name is defended | the next name, on all links | asks again first (9), then the next name | cannot be |
 | goodbye for our records by another | nothing | announced again within its second (6.6, 10.1), and once more | nothing |
 | again | nothing | one announcement for both | nothing |

@@ -7,11 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <netinet/in.h>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <vtr/neighbors/machine_name.hpp>
 #include <vtr/net/system_network.hpp>
@@ -22,6 +24,17 @@ using namespace vtr;
 using namespace vtr::literals;
 using net::system_network;
 using net::testing::network_cases::holding;
+
+namespace {
+long slept_seconds = 0; // the computer is made to have slept for so long
+}
+// The C library's, for the whole program.
+extern "C" int clock_gettime(::clockid_t which, ::timespec* out) noexcept {
+  const long failed = ::syscall(SYS_clock_gettime, which, out);
+  if (which == CLOCK_BOOTTIME)
+    out->tv_sec += slept_seconds;
+  return static_cast<int>(failed);
+}
 
 namespace {
 
@@ -419,6 +432,14 @@ TEST_CASE("net linux links: the system's neighborhood passes the contract suite"
 
 TEST_CASE("net linux links: an address and a link that come and go are told") {
   net::run([](auto& net) { return follows_changes(net); });
+}
+
+TEST_CASE("net linux links: a computer that slept is told of, by its clocks") {
+  const char* const wrong = net::run([](auto& net) {
+    return net::testing::neighborhood_cases::tells_of_a_sleep(net, virtual_too,
+                                                              [] { ++slept_seconds; });
+  });
+  CHECK_EQ(std::string_view(wrong != nullptr ? wrong : ""), "");
 }
 
 TEST_CASE("net linux links: only real links count, or the one that is named") {

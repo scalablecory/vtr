@@ -108,6 +108,21 @@ void take_addresses(const ::MIB_UNICASTIPADDRESS_TABLE& all, bool ipv4_alone, li
   link.returns = static_cast<std::uint32_t>(oldest >> stamp_shift);
 }
 
+// The time since Windows started, without and with the time asleep, from its last tick.
+time::duration time_awake() noexcept {
+  ULONGLONG hundreds = 0; // of ns
+  ::QueryUnbiasedInterruptTime(&hundreds);
+  return time::nanoseconds(100) * static_cast<std::int64_t>(hundreds);
+}
+time::duration time_in_all() noexcept {
+  ULONGLONG hundreds = 0;
+  ::QueryInterruptTime(&hundreds);
+  return time::nanoseconds(100) * static_cast<std::int64_t>(hundreds);
+}
+clocks_now read_clocks() noexcept { // in this order, which a list in braces keeps
+  return {time_awake(), time_in_all(), time_awake()};
+}
+
 void ring(void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }
 
 template <class T>
@@ -181,8 +196,10 @@ int detail::use_ipv6(iocp::native_socket socket, unsigned link, bool joins) noex
                      (!joins || set(socket, IPPROTO_IPV6, IPV6_ADD_MEMBERSHIP, group)));
 }
 
-system_neighborhood::system_neighborhood(iocp::port& on, const link_choice& which)
-    : port_(&on), which_(which), bell_(iocp::doorbell::open(on)), watch_(&ring, &bell_) {}
+system_neighborhood::system_neighborhood(iocp::port& on, exec::executor& loop,
+                                         const link_choice& which)
+    : port_(&on), loop_(&loop), which_(which), asleep_(read_clocks()),
+      bell_(iocp::doorbell::open(on)), watch_(&ring, &bell_) {}
 
 void system_neighborhood::look(seen& out) const noexcept {
   ::MIB_IF_TABLE2* rows = nullptr;
@@ -218,19 +235,32 @@ void system_neighborhood::look(seen& out) const noexcept {
 
 std::size_t system_neighborhood::links(std::span<link_info> out) noexcept {
   look(last_);
+  (void)sleeps();
   std::copy_n(last_.links.begin(), std::min({last_.count, out.size(), last_.links.size()}),
               out.begin());
   return last_.count;
 }
 
+std::uint32_t system_neighborhood::sleeps() noexcept {
+  return sleeps_ = asleep_.sleeps(read_clocks());
+}
+
 task<bool> system_neighborhood::changed(io::cancel_token stop) {
-  // Windows rings for more than what links() says: for a route, and when the watch begins.
+  bool rung = true;
   while (!stop.requested()) {
-    seen now = last_;
-    look(now);
-    if (now != last_)
+    if (asleep_.sleeps(read_clocks()) != sleeps_)
       co_return true;
-    (void)co_await bell_.wait(stop);
+    // Windows rings for more than what links() says: for a route, and when the watch begins.
+    if (rung) {
+      seen now = last_;
+      look(now);
+      if (now != last_)
+        co_return true;
+    }
+    io::linked_cancel_source awake(stop);
+    const exec::executor::deadline timer(*loop_, awake.source(),
+                                         loop_->now() + sleep_watch::seen_within);
+    rung = co_await bell_.wait(awake.token());
   }
   co_return false;
 }

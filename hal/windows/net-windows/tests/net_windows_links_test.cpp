@@ -165,6 +165,15 @@ DWORD WINAPI watched(::ADDRESS_FAMILY family, ::PUNICAST_IPADDRESS_CHANGE_CALLBA
   return real(family, call, with, at_once, handle);
 }
 
+// For so long the computer is made to have slept, in 100 ns.
+::ULONGLONG slept = 0;
+void WINAPI time_in_all(::PULONGLONG out) {
+  static const auto real =
+      imported<decltype(&::QueryInterruptTime)>(L"kernelbase.dll", "QueryInterruptTime");
+  real(out);
+  *out += slept;
+}
+
 // The option that Windows is made to refuse, and with what.
 struct refused_option {
   int level = -1, name = 0, error = 0;
@@ -198,6 +207,8 @@ decltype(&::FreeMibTable) const vtr_import_free = &freed;
 extern decltype(&::NotifyUnicastIpAddressChange)
     const vtr_import_watch __asm__("__imp_NotifyUnicastIpAddressChange");
 decltype(&::NotifyUnicastIpAddressChange) const vtr_import_watch = &watched;
+extern decltype(&::QueryInterruptTime) const vtr_import_time __asm__("__imp_QueryInterruptTime");
+decltype(&::QueryInterruptTime) const vtr_import_time = &time_in_all;
 extern decltype(&::setsockopt) const vtr_import_setsockopt __asm__("__imp_setsockopt");
 decltype(&::setsockopt) const vtr_import_setsockopt = &checked_option;
 }
@@ -467,6 +478,13 @@ TEST_CASE("net windows links: more links than are used are counted") {
 
 TEST_CASE("net windows links: a change of an address or a cable is told, and nothing else") {
   net::run([](auto& net) { return tells_changes(net); });
+}
+
+TEST_CASE("net windows links: a computer that slept is told of, by its clocks") {
+  const char* const wrong = net::run([](auto& net) {
+    return net::testing::neighborhood_cases::tells_of_a_sleep(net, this_computer, [] { ++slept; });
+  });
+  CHECK_EQ(std::string_view(wrong != nullptr ? wrong : ""), "");
 }
 
 TEST_CASE("net windows links: an IPv6 group is heard on its link by who joined") {

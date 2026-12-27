@@ -6,6 +6,7 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <dirent.h>
 #include <linux/if_addr.h>
 #include <linux/if_link.h>
@@ -220,14 +221,25 @@ bool leads_to_device(const char* link, const char* root, int deeper) noexcept {
   return leads;
 }
 
+time::duration read_clock(::clockid_t which) noexcept {
+  ::timespec now{};
+  ::clock_gettime(which, &now);
+  return time::seconds(now.tv_sec) + time::nanoseconds(now.tv_nsec);
+}
+clocks_now read_clocks() noexcept { // in this order, which a list in braces keeps
+  return {read_clock(CLOCK_MONOTONIC), read_clock(CLOCK_BOOTTIME), read_clock(CLOCK_MONOTONIC)};
+}
+
 } // namespace
 
 bool detail::has_device(const char* link, const char* root) noexcept {
   return leads_to_device(link, root, 3);
 }
 
-system_neighborhood::system_neighborhood(uring::ring& on, const link_choice& which)
-    : ring_(&on), which_(which), questions_(open_netlink(on, 0)),
+system_neighborhood::system_neighborhood(uring::ring& on, exec::executor& loop,
+                                         const link_choice& which)
+    : ring_(&on), loop_(&loop), which_(which), watch_(read_clocks()),
+      questions_(open_netlink(on, 0)),
       news_(open_netlink(on, RTMGRP_LINK | RTMGRP_IPV4_IFADDR | RTMGRP_IPV6_IFADDR)) {}
 
 bool system_neighborhood::empty_news() noexcept {
@@ -268,16 +280,24 @@ bool system_neighborhood::look() noexcept {
 std::size_t system_neighborhood::links(std::span<link_info> out) noexcept {
   (void)empty_news(); // before: what changes from now on is news
   (void)look();
+  (void)sleeps();
   std::copy_n(last_.begin(), std::min({count_, out.size(), last_.size()}), out.begin());
   return count_;
 }
 
+std::uint32_t system_neighborhood::sleeps() noexcept {
+  return sleeps_ = watch_.sleeps(read_clocks());
+}
+
 task<bool> system_neighborhood::changed(io::cancel_token stop) {
   while (!stop.requested()) {
-    if (empty_news())
+    if (empty_news() || watch_.sleeps(read_clocks()) != sleeps_)
       co_return true;
-    const auto ready =
-        co_await io::slot_awaiter<detail::readable_ops>{*ring_, vtr::lease{}, news_.fd(), stop};
+    io::linked_cancel_source look(stop);
+    const exec::executor::deadline timer(*loop_, look.source(),
+                                         loop_->now() + sleep_watch::seen_within);
+    const auto ready = co_await io::slot_awaiter<detail::readable_ops>{*ring_, vtr::lease{},
+                                                                       news_.fd(), look.token()};
     if (!ready.status && ready.status.error() != io::error::canceled)
       io::raise_failure(ready.status.error());
   }

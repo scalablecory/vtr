@@ -82,11 +82,12 @@ them one for the others.
 - A search for services, but on a bare stack (`net-config`'s `service_browser`).
 
 ## Verification
-- `neighbors_test` (15 cases), on `network-testing`'s made-up network: the names contract;
-  two programs with one name of which one ends; two networks of which one goes, comes back,
-  and does so in a moment; another address; a name taken on one link, and every name taken;
-  two links that are one network; a port that another program keeps; the computer's own
-  name; nobody's name; an answer from elsewhere; no network at first.
+- `neighbors_test` (17 cases), on `network-testing`'s made-up network: the names contract;
+  two programs with one name of which one ends; two networks of which one goes, comes
+  back, and does so in a moment; a computer that slept, with and without a question as it
+  wakes; another address; a name taken on one link, and every name taken; two links that
+  are one network; a port that another program keeps; the computer's own name; nobody's
+  name; an answer from elsewhere; no network at first.
 - The names contract also runs on a machine without an operating system, in `net-config`'s
   `net_machine_test`.
 - Mutations: `tests/mutations.json`, and those of the shared parts in `net-config`'s. One is

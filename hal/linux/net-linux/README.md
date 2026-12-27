@@ -81,7 +81,9 @@ of operations. `connect` waits in one frame. Nagle's algorithm is off on every s
 connected or accepted: a program that writes a byte at a time sends as many packets.
 
 A neighborhood has two descriptors, and three for each socket. It looks at the first 64
-links that work, and gives `net::max_links` of those that count.
+links that work, and gives `net::max_links` of those that count. Who waits for a change
+wakes each five seconds for three readings of the clock: a sleep of the computer is told
+by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 
 ## Known hazards
 
@@ -110,10 +112,11 @@ links that work, and gives `net::max_links` of those that count.
 - `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock between threads and programs,
   what an interrupted write leaves, and what cannot be done.
-- `net_linux_links_netns` (`net_linux_links_test`, 12 cases), in a network namespace: the
-  contract suite of a neighborhood; links, cables and addresses that come and go; which
-  links and addresses count; that a link's socket hears that link alone, leaves to the
-  system's responder what is sent to the computer, and sends with a TTL of 255; a name.
+- `net_linux_links_netns` (`net_linux_links_test`, 13 cases), in a network namespace: the
+  contract suite of a neighborhood; links, cables and addresses that come and go; a sleep,
+  by a clock that the test sets on; which links and addresses count; that a link's socket
+  hears that link alone, leaves to the system's responder what is sent to the computer,
+  and sends with a TTL of 255; a name.
 - `net_linux_beside_avahi_same-first`, `_same-later` and `_other`: a program beside avahi
   on two links, by what a neighbor is told before, meanwhile and after.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one

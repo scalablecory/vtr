@@ -156,6 +156,10 @@ public:
   // Another program of this machine has port 5353 and shares it with nobody, or gives it back.
   void keep_mdns_port(bool kept = true) noexcept;
 
+  // This machine was asleep for so long, and wakes now on the same links. Its system tells nobody;
+  // of its two clocks one stood still. For everybody else no time has passed.
+  void has_slept(time::duration so_long) noexcept;
+
   // Runs `then` when that time has passed, whatever the program does meanwhile. It does not
   // keep a program from ending; what is left then is for the next one.
   void after(time::duration wait, std::function<void()> then);

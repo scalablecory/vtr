@@ -91,8 +91,12 @@ struct link_info {
 // - `links(out)`: writes the links that have an address now, in the system's order, and returns
 //   how many there are, which may be more than `out` holds. When the system cannot say, it is
 //   what it said last.
-// - `changed(stop)`: until links() may say something else than at its last call. True then,
-//   false once `stop` is. One at a time. A change between the two is not lost.
+// - `changed(stop)`: until links() may say something else than at its last call, or the machine
+//   has slept since the last call of links() or sleeps(). True then, false once `stop` is. One at a
+//   time. A change between the two is not lost.
+// - `sleeps()`: how often the machine is known to have slept since this was made. After a sleep
+//   others may have its names, and its links need not have changed (RFC 6762 8). It costs little:
+//   who says something on a link looks each time (vtr/net/sleep_watch.hpp).
 // - `join(number)`: a socket for 224.0.0.251 and ff02::fb, port 5353, on that link alone. What it
 //   sends to a group goes out there, with a TTL of 255. It hears both groups there, and unicast
 //   only where the machine gives port 5353 to nobody else. Another program may have such a socket
@@ -112,6 +116,7 @@ concept neighborhood =
     requires(H& around, std::span<link_info> out, unsigned number, io::cancel_token stop) {
       { around.links(out) } noexcept -> std::same_as<std::size_t>;
       { around.changed(stop) } -> std::same_as<vtr::task<bool>>;
+      { around.sleeps() } noexcept -> std::same_as<std::uint32_t>;
       { around.join(number) } -> std::same_as<typename H::socket_type>;
       { around.ask(number) } -> std::same_as<typename H::socket_type>;
       { H::hears_itself } -> std::convertible_to<bool>;

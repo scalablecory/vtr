@@ -162,6 +162,11 @@ struct address_change {
 // this one has renamed the host (0) or service `which` - 1, and gives the highest count of all.
 // A responder that is behind says goodbye and takes the later name. Whoever raises the count
 // calls address_changed() on the others, so that they ask at once.
+//
+// An observer with `void look_for_sleep() noexcept` is called whenever the responder has waited,
+// before it says anything. If the computer slept meanwhile it calls link_changed(true): then the
+// name is asked for again (8), and a question that came first is not answered. It calls that too
+// when the computer wakes and no message comes.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -476,7 +481,8 @@ private:
   time::duration first_probe_delay() noexcept {
     return time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
   }
-  // The link was away: whether the names are still free is asked again (10.2). When to begin.
+  // The link was away, or the computer slept: whether the names are still free is asked again (8,
+  // 10.2). When to begin.
   time::instant ask_again() noexcept {
     ++stats_.reprobes;
     leave_guest();
@@ -513,6 +519,16 @@ private:
   // `Name (2)`, `Name (3)`, ... (RFC 6763 13 style), the base cut to fit 63 bytes.
   static void rename_service(detail::service_entry& e) noexcept;
 
+  // After a wait: whether the name is to be asked for before a message is taken, since the
+  // observer knows that the computer slept meanwhile.
+  bool awoke() noexcept {
+    if constexpr (requires { observer_.look_for_sleep(); }) {
+      observer_.look_for_sleep();
+      return relink_;
+    } else {
+      return false;
+    }
+  }
   static constexpr bool agrees_names = requires(Observer& o) {
     { o.agree(std::size_t{0}, 0u) } -> std::same_as<unsigned>;
   };

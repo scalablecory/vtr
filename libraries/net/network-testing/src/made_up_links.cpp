@@ -229,12 +229,31 @@ void made_up_network::bridge() noexcept {
   give_address(made_up_link::wireless, ipv4_address::from_octets(192, 0, 2, 3));
 }
 void made_up_network::keep_mdns_port(bool kept) noexcept { state_->links.port_kept = kept; }
+void made_up_network::has_slept(time::duration so_long) noexcept {
+  state_->links.asleep += so_long;
+}
 
 // --- what a program has of them ---------------------------------------------------------------
+
+namespace {
+clocks_now read_clocks(const detail::network_state& net) noexcept {
+  const time::duration awake = net.world.now() - time::instant{};
+  return {awake, awake + net.links.asleep, awake};
+}
+} // namespace
+
+made_up_neighborhood::made_up_neighborhood(detail::network_state& net,
+                                           const link_choice& which) noexcept
+    : net_(&net), which_(which), watch_(read_clocks(net)) {}
+
+std::uint32_t made_up_neighborhood::sleeps() noexcept {
+  return sleeps_ = watch_.sleeps(read_clocks(*net_));
+}
 
 std::size_t made_up_neighborhood::links(std::span<link_info> out) noexcept {
   detail::links_state& all = net_->links;
   seen_ = all.changes;
+  (void)sleeps();
   std::size_t count = 0;
   for (const made_up_link each : both) {
     const detail::links_state::place& here = all.at(each);
@@ -249,8 +268,14 @@ std::size_t made_up_neighborhood::links(std::span<link_info> out) noexcept {
 }
 task<bool> made_up_neighborhood::changed(io::cancel_token stop) {
   detail::links_state& all = net_->links;
-  while (all.changes == seen_ && !stop.requested())
-    (void)co_await all.changed.wait(stop);
+  // Nothing tells of a sleep, as on a system: it is seen a moment later.
+  while (all.changes == seen_ && watch_.sleeps(read_clocks(*net_)) == sleeps_ &&
+         !stop.requested()) {
+    io::linked_cancel_source awake(stop);
+    const exec::executor::deadline timer(net_->program_loop, awake.source(),
+                                         net_->program_loop.now() + sleep_watch::seen_within);
+    (void)co_await all.changed.wait(awake.token());
+  }
   co_return !stop.requested();
 }
 made_up_group_socket made_up_neighborhood::join(unsigned number) {

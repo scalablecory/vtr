@@ -18,12 +18,14 @@
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/net/neighborhood.hpp>
+#include <vtr/net/sleep_watch.hpp>
 #include <vtr/uring/net.hpp>
 #include <vtr/uring/ring.hpp>
 
@@ -101,12 +103,14 @@ public:
 
   // Throws: `io_failure` (neighborhood_error::not_allowed) when the system does not show this
   // program its links, `out_of_space` (`no_descriptors`, `no_buffer_space`).
-  system_neighborhood(uring::ring& on, const link_choice& which);
+  // `loop` is the one that `on` serves.
+  system_neighborhood(uring::ring& on, exec::executor& loop, const link_choice& which);
   system_neighborhood(const system_neighborhood&) = delete;
   system_neighborhood& operator=(const system_neighborhood&) = delete;
 
   [[nodiscard]] std::size_t links(std::span<link_info> out) noexcept;
   task<bool> changed(io::cancel_token stop);
+  [[nodiscard]] std::uint32_t sleeps() noexcept;
   [[nodiscard]] system_group_socket join(unsigned number);
   [[nodiscard]] system_group_socket ask(unsigned number);
 
@@ -116,7 +120,10 @@ private:
   bool look() noexcept; // into last_ and count_; false leaves them as they were
 
   uring::ring* ring_;
+  exec::executor* loop_;
   link_choice which_;
+  sleep_watch watch_;
+  std::uint32_t sleeps_ = 0;   // at the last call of links() or sleeps()
   uring::fd_handle questions_; // a socket to rtnetlink
   uring::fd_handle news_;      // another, which hears of each change of a link or an address
   std::uint32_t asked_ = 0;    // the number of the last question

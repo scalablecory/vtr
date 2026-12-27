@@ -21,6 +21,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   changed on any link; the others give their old name up with a goodbye and probe for the new
   one. An observer without it costs nothing.
   Usage guide unchanged: its programs have one link; `net::machine_name` does it for several.
+- Added: an observer with `look_for_sleep()` is asked after each wait whether the computer
+  slept meanwhile; then the name is asked for again, and a question that came first gets
+  no answer (RFC 6762 8). An observer without it costs nothing.
+  Usage guide unchanged: its programs run on machines that do not sleep.
 - Added: `responder::message_size(hostname, list)`, before there is a responder, and
   `trouble::port_taken`, `not_allowed` and `all_taken`, for a program on a system.
   Usage guide unchanged: its programs make their responder first, and have the port.

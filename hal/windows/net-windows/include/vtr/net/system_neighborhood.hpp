@@ -19,11 +19,13 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
@@ -34,6 +36,7 @@
 #include <vtr/iocp/port.hpp>
 #include <vtr/iphelper/network.hpp>
 #include <vtr/net/neighborhood.hpp>
+#include <vtr/net/sleep_watch.hpp>
 
 namespace vtr::net {
 
@@ -93,12 +96,14 @@ public:
   static constexpr bool hears_itself = true;
 
   // Throws: `io_failure` when Windows does not tell of changes, `out_of_space`, std::bad_alloc.
-  system_neighborhood(iocp::port& on, const link_choice& which);
+  // `loop` is the one that `on` serves.
+  system_neighborhood(iocp::port& on, exec::executor& loop, const link_choice& which);
   system_neighborhood(const system_neighborhood&) = delete;
   system_neighborhood& operator=(const system_neighborhood&) = delete;
 
   [[nodiscard]] std::size_t links(std::span<link_info> out) noexcept;
   task<bool> changed(io::cancel_token stop);
+  [[nodiscard]] std::uint32_t sleeps() noexcept;
   [[nodiscard]] system_group_socket join(unsigned number);
   [[nodiscard]] system_group_socket ask(unsigned number);
 
@@ -113,8 +118,11 @@ private:
   void look(seen& out) const noexcept;
 
   iocp::port* port_;
+  exec::executor* loop_;
   link_choice which_;
-  seen last_; // what links() said last
+  sleep_watch asleep_;
+  std::uint32_t sleeps_ = 0; // at the last call of links() or sleeps()
+  seen last_;                // what links() said last
   iocp::doorbell bell_;
   iphelper::change_watch watch_; // rings it, so it goes first
 };

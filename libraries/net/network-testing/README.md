@@ -95,8 +95,9 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
-- `network_testing_links_test` (5 cases): the contract suite of a neighborhood
-  (`network`'s `neighborhood_contract.hpp`), who hears what, and two machines with one name.
+- `network_testing_links_test` (6 cases): the contract suite of a neighborhood
+  (`network`'s `neighborhood_contract.hpp`), who hears what, a machine that slept, and two
+  machines with one name.
   `neighbors`' tests are over these links too.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s

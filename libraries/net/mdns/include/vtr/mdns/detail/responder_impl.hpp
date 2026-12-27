@@ -75,9 +75,8 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
   step_frames frames(frames_.get());
   const run_end at_end(*this);
   set_hops();
-  // Nothing of an earlier run counts: the name may be another host's by now, so an address
-  // that has not changed is probed for and announced as a new one is. (An answer planned in
-  // it goes with the first address, and without one none is sent.)
+  // Nothing of an earlier run counts: the name may be another host's by now, so the address is
+  // probed for and announced as a new one is. (An answer planned in it goes with the first.)
   address_ = {};
   set_state(state::waiting_address);
   while (!stop.requested() && label_[0] != '\0') { // no label: an invalid hostname
@@ -136,6 +135,8 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     auto got = co_await sock_->receive_from(std::move(rx), src.token());
     wake_ = nullptr;
     rx = std::move(got.buffer);
+    if (awoke() && got.status)
+      continue;
     if (!got.status) {
       // The deadline or stop cancels the receive; any other failure is not a timeout and
       // waits out the same time, so a broken socket cannot spin the loop.

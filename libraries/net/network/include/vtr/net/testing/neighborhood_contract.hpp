@@ -67,6 +67,47 @@ vtr::task<void> waits_for_changes(Fixture& fixture, io::testing::report& results
   VTR_CONTRACT(results, !changed);
   const bool again = co_await around.changed(stop.token());
   VTR_CONTRACT(results, !again);
+  VTR_CONTRACT(results, around.sleeps() == 0);
+}
+
+// For a test that can say that the machine slept: `sleep()` does so, on the same links. Whoever
+// waits is told soon after, once; a look at links() or sleeps() is one too. What did not hold, or
+// null. It takes seven seconds.
+template <class Network>
+vtr::task<const char*> tells_of_a_sleep(Network& net, link_choice choice, void (*sleep)()) {
+  auto around = net.neighborhood(choice);
+  const auto told = [](Network& on, auto& of) -> vtr::task<bool> {
+    io::cancel_source late;
+    const exec::executor::deadline limit(on.loop(), late, on.loop().now() + time::milliseconds(20));
+    co_return co_await of.changed(late.token());
+  };
+  (void)around.links({});
+  sleep(); // before the wait
+  bool changed = co_await told(net, around);
+  if (!changed)
+    co_return "a sleep before the wait is not told";
+  if (around.sleeps() != 1)
+    co_return "it is not counted";
+  changed = co_await told(net, around);
+  if (changed)
+    co_return "it is told once more after sleeps()";
+  sleep();
+  (void)around.links({});
+  changed = co_await told(net, around);
+  if (changed)
+    co_return "it is told once more after links()";
+  if (around.sleeps() != 2)
+    co_return "the second is not counted";
+  io::cancel_source late;
+  const time::instant from = net.loop().now();
+  const exec::executor::deadline limit(net.loop(), late, from + time::seconds(7));
+  const auto later = [](Network& on, void (*fall_asleep)()) -> vtr::task<void> {
+    co_await on.loop().sleep_for(time::milliseconds(20));
+    fall_asleep();
+  };
+  net.loop().spawn(later(net, sleep));
+  changed = co_await around.changed(late.token());
+  co_return changed ? nullptr : "a sleep during the wait is not told";
 }
 
 // A link that there is not.

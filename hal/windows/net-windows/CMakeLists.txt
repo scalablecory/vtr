@@ -6,6 +6,7 @@ vtr_library(NAME net-windows KIND hosted
   DEPS core coro time random random-windows async-io executor dns dns-windows iocp iphelper network
     x509 x509-windows
   SOURCES src/console.cpp src/neighborhood.cpp src/secret_file.cpp src/system_network.cpp)
+target_link_libraries(vtr_net_windows PUBLIC mincore) # QueryInterruptTime
 # The suite makes a resolver: it asks nobody, but it has the sockets to do so.
 vtr_test(NAME net_windows_test SOURCES tests/net_windows_test.cpp DEPS net-system ASKS_NAMES)
 vtr_test(NAME net_windows_links_test SOURCES tests/net_windows_links_test.cpp

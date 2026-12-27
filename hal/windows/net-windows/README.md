@@ -79,7 +79,9 @@ on every stream, connected or accepted: a program that writes a byte at a time s
 packets.
 
 A neighborhood gives `net::max_links` of the links that count, and has one socket for each
-`join` and `ask`.
+`join` and `ask`. Who waits for a change wakes each five seconds for three readings of the
+clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, against
+`QueryUnbiasedInterruptTime`.
 
 ## Known hazards
 
@@ -109,7 +111,6 @@ A neighborhood gives `net::max_links` of the links that count, and has one socke
 - Link-local IPv6 addresses (`fe80::`) on a machine with several adapters: an endpoint does
   not say which one is meant.
 - Ending the program in order when its window is closed, or the person logs off.
-
 ## Verification
 
 - `net_windows_test` (7 cases): the contract suite of `network`, over `::1` and over
@@ -120,17 +121,18 @@ A neighborhood gives `net::max_links` of the links that count, and has one socke
   Ctrl-Break heard by all who wait; the second one ends the program.
 - `net_windows_secret_file_test` (4 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock, and what cannot be done.
-- `net_windows_links_test` (11 cases): which links and addresses count, over tables that the
-  test makes up; and on the computer's own link the contract suite of a neighborhood, the
-  options of the sockets, why there is none, and a name from its first question to its end.
+- `net_windows_links_test` (12 cases): which links and addresses count, over tables that
+  the test makes up; a sleep, by a clock that it sets on; and on the computer's own link
+  the contract suite of a neighborhood, the options of the sockets, why there is none, and
+  a name from its first question to its end.
 - `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
   `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
   the last gives the sizes on Windows (`tests/guide_cost.out`).
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - **Not tested**: a machine with a real layered service provider, or without IPv6; a
-  refusal from another computer; names on a real link, where the sockets are bound to every
-  address and Windows' own responder answers too; two links at once; a computer that wakes
-  up without a change of its links.
+  refusal from another computer; names on a real link, where the sockets are bound to
+  every address and Windows' own responder answers too; two links at once; a computer that
+  really sleeps, "modern standby" included, for the tests change what its clocks say.
 
 ## Benchmarks
 
