@@ -9,7 +9,8 @@
 //
 // Three layers, from the ground up: `under`, one shape; the middle, any number of them, worked out
 // once and kept, both over the bare ground and over that shape; `over`, one shape. So what moves,
-// the first and the last, costs little.
+// the first and the last, costs little. Each column knows the rows in which something was laid or
+// drawn (rows.hpp), and only those are worked out again.
 //
 // Every pixel that a shape touches is opaque, with the ground worked in, the others are clear. The
 // ground is one color with thin upright and level lines, which the browser draws too: here they
@@ -23,6 +24,8 @@
 
 #include <vtr/canvas/light.hpp>
 #include <vtr/raster/sweep.hpp>
+
+#include "rows.hpp"
 
 namespace ink {
 namespace raster = vtr::raster;
@@ -75,7 +78,8 @@ public:
   [[nodiscard]] static constexpr std::size_t bytes_for(int width, int height,
                                                        std::size_t edges) noexcept {
     const auto w = static_cast<std::size_t>(width), h = static_cast<std::size_t>(height);
-    return 4 * (5 * w * h + 10 * w) + 2 * raster::bytes_for(width, height, edges);
+    return 4 * 5 * w * h + (sizeof(column_rows) * w + 3) / 4 * 4 +
+           2 * raster::bytes_for(width, height, edges);
   }
 
   // Takes a size, each side 1 to most_side, and the memory for it, all 0, until the next one.
@@ -86,15 +90,11 @@ public:
     const auto w = static_cast<std::size_t>(width), h = static_cast<std::size_t>(height);
     const auto take = [&memory]<class T>(std::span<T>& out, std::size_t count) {
       out = {reinterpret_cast<T*>(memory.data()), count};
-      memory = memory.subspan(count * sizeof(T));
+      memory = memory.subspan((count * sizeof(T) + 3) / 4 * 4);
     };
-    for (planes* each : {&middle_, &settled_}) {
-      take(each->bare, w * h);
-      take(each->tinted, w * h);
-      take(each->used, w);
-    }
-    take(pixels_, w * h);
-    take(drawn_rows_, w);
+    for (auto* each : {&middle_.bare, &middle_.tinted, &settled_.bare, &settled_.tinted, &pixels_})
+      take(*each, w * h);
+    take(rows_, w);
     under_.use(width, height, memory.first(memory.size() / 2));
     over_.use(width, height, memory.last(memory.size() / 2));
     lines_ = 0;
@@ -119,25 +119,26 @@ public:
   // Takes the ground and its lines as they were told, and the paint of `under`. The middle is then
   // empty.
   void prepare(const paint& under) noexcept {
-    for (int y = 0; y < height_; ++y) {
-      const std::uint32_t level = with_lines(ground_, false, y);
-      std::fill_n(&middle_.bare[at(0, y)], width_, level);
-      std::fill_n(&middle_.tinted[at(0, y)], width_, painted(level, under, 1));
-    }
+    int plain = -1; // a column without an upright line, like all others of them
     for (int x = 0; x < width_; ++x) {
-      if (std::none_of(line_, line_ + lines_,
-                       [x](const auto& each) { return share_of(each, true, x) > 0; }))
-        continue;
-      for (int y = 0; y < height_; ++y) {
-        std::uint32_t& here = middle_.bare[at(x, y)];
-        here = with_lines(here, true, x);
-        middle_.tinted[at(x, y)] = painted(here, under, 1);
+      const bool crossed = std::any_of(
+          line_, line_ + lines_, [x](const auto& each) { return share_of(each, true, x) > 0; });
+      const planes now = middle_.column(x, height_);
+      if (!crossed && plain >= 0) {
+        now.take(middle_.column(plain, height_), {0, height_});
+      } else {
+        for (int y = 0; y < height_; ++y) {
+          const auto at = static_cast<std::size_t>(y);
+          now.bare[at] = with_lines(with_lines(ground_, false, y), true, x);
+          now.tinted[at] = painted(now.bare[at], under, 1);
+        }
+        plain = crossed ? plain : x;
       }
+      settled_.column(x, height_).take(now, {0, height_});
+      auto& known = rows_[static_cast<std::size_t>(x)];
+      known.laid = {};
+      known.changed.add({0, height_});
     }
-    std::ranges::fill(middle_.used, rows{0, height_});
-    settle();
-    std::ranges::fill(middle_.used, rows{});
-    std::ranges::fill(settled_.used, rows{});
     fresh_ = true;
   }
 
@@ -145,25 +146,29 @@ public:
   [[nodiscard]] raster::shape& over() noexcept { return over_; }
 
   // The shapes that are in the middle now stay there until the next `prepare`.
-  void settle() noexcept { copy(middle_, settled_); }
+  void settle() noexcept { copy_laid(middle_, settled_); }
   // Takes the others out of it.
   void clear_middle() noexcept {
-    copy(settled_, middle_);
+    copy_laid(settled_, middle_);
     fresh_ = true;
   }
   // Lays a shape on those of the middle.
   void lay(raster::shape& each, const paint& with) noexcept {
     for (raster::sweep column(each); column.next();) {
-      const int x = column.x();
-      const raster::touched& rows_here = column.rows();
-      for (int y = rows_here.first; y < rows_here.end; ++y) {
+      const raster::touched& touched = column.rows();
+      const planes here = middle_.column(column.x(), height_);
+      for (int y = touched.first; y < touched.end; ++y) {
         const float share = column.share(y);
         if (share == 0)
           continue;
-        for (const auto& plane : {middle_.bare, middle_.tinted})
-          plane[at(x, y)] = opaque | painted(plane[at(x, y)], with, share);
+        for (const auto& plane : {here.bare, here.tinted}) {
+          auto& pixel = plane[static_cast<std::size_t>(y)];
+          pixel = opaque | painted(pixel, with, share);
+        }
       }
-      widen(middle_.used[static_cast<std::size_t>(x)], {rows_here.first, rows_here.end});
+      auto& known = rows_[static_cast<std::size_t>(column.x())];
+      known.laid.add({touched.first, touched.end});
+      known.changed.add({touched.first, touched.end});
     }
     fresh_ = true;
   }
@@ -177,7 +182,7 @@ public:
     }
     begin = std::clamp(begin, 0, width_);
     end = std::clamp(end, begin, width_);
-    changed_ = {.left = begin, .right = end};
+    changed_ = {};
     raster::sweep low(under_, begin), high(over_, begin);
     for (int x = begin; x < end && low.next() && high.next(); ++x)
       column(low, high, over);
@@ -194,61 +199,83 @@ public:
 
 private:
   static constexpr std::uint32_t opaque = 0xff000000;
-  struct rows { // of a column: from `first` to before `end`
-    std::int32_t first = 0, end = 0;
-  };
-  // Of a column as it was drawn: the rows that are not clear, those that a moving shape touches,
-  // and those of them that `under` covers wholly and `over` not at all.
+  // What is known of a column between two calls. Of the middle: the rows that shapes were laid in
+  // since `settle`, and those that are other ones since `draw`. Of the moving shapes as they were
+  // drawn last: the rows that one covers in part or `over` at all, and those that `under` covers
+  // wholly.
   struct column_rows {
-    rows all, moving, inside;
+    runs<3> laid, changed, moving;
+    rows inside;
+  };
+  // The middle over the bare ground, and over `under`: colors as a paint has them, with `opaque`
+  // where a shape is. Column by column, as they are worked out.
+  struct planes {
+    std::span<std::uint32_t> bare, tinted;
+
+    [[nodiscard]] planes column(int x, int height) const noexcept {
+      const auto tall = static_cast<std::size_t>(height), from = static_cast<std::size_t>(x) * tall;
+      return {bare.subspan(from, tall), tinted.subspan(from, tall)};
+    }
+    // Makes these rows of one column those of another.
+    void take(const planes& from, const rows& which) const noexcept {
+      const auto first = static_cast<std::size_t>(which.first);
+      const auto count = static_cast<std::size_t>(which.end - which.first);
+      std::ranges::copy(from.bare.subspan(first, count), bare.begin() + which.first);
+      std::ranges::copy(from.tinted.subspan(first, count), tinted.begin() + which.first);
+    }
   };
 
   // A column that both have come to.
   void column(const raster::sweep& under, const raster::sweep& line, const paint& over) noexcept {
-    const int x = under.x();
     const raster::touched &low = under.rows(), &high = line.rows();
-    column_rows now{.all = middle_.used[static_cast<std::size_t>(x)],
-                    .moving = {low.first, low.end},
-                    .inside = {low.whole, low.whole_end}};
-    widen(now.moving, {high.first, high.end});
-    widen(now.all, now.moving);
-    if (high.first < now.inside.end && high.end > now.inside.first)
-      now.inside = high.first <= now.inside.first ? rows{high.end, now.inside.end}
-                                                  : rows{now.inside.first, high.first};
-    column_rows& was = drawn_rows_[static_cast<std::size_t>(x)];
-    clear(x, was.all.first, std::min(was.all.end, now.all.first));
-    clear(x, std::max(was.all.first, now.all.end), was.all.end);
-
-    // What a moving shape touches or touched, but what was inside and still is.
-    rows work = now.all, still{};
-    if (!fresh_) {
-      work = now.moving;
-      widen(work, was.moving);
-      still = {std::max(now.inside.first, was.inside.first),
-               std::min(now.inside.end, was.inside.end)};
+    column_rows& known = rows_[static_cast<std::size_t>(under.x())];
+    runs<3> moving;
+    moving.add({low.first, low.whole});
+    moving.add({low.whole_end, low.end});
+    moving.add({high.first, high.end});
+    const rows inside{low.whole, low.whole_end}, was = known.inside;
+    runs<8> work;
+    for (const auto* each : {&known.changed, &known.moving, &moving})
+      for (const rows& run : *each)
+        work.add(run);
+    if (std::max(inside.first, was.first) < std::min(inside.end, was.end)) {
+      // Where it was wholly inside and still is, nothing is another one.
+      work.add({std::min(inside.first, was.first), std::max(inside.first, was.first)});
+      work.add({std::min(inside.end, was.end), std::max(inside.end, was.end)});
+    } else {
+      work.add(inside);
+      work.add(was);
     }
-    if (still.first >= still.end)
-      still = {work.end, work.end};
-    pixels_of({work.first, still.first}, now, under, line, over);
-    pixels_of({still.end, work.end}, now, under, line, over);
-    widen(work, fresh_ ? was.all : rows{});
-    if (work.first < work.end) {
-      changed_.top = changed_.bottom == 0 ? work.first : std::min(changed_.top, work.first);
-      changed_.bottom = std::max(changed_.bottom, work.end);
-    }
-    was = now;
+    known.changed = {};
+    known.moving = moving;
+    known.inside = inside;
+    if (work.begin() == work.end())
+      return;
+    for (const rows& run : work)
+      pixels_of(run, under, line, over);
+    const int x = under.x(), top = work.begin()->first, bottom = (work.end() - 1)->end;
+    if (changed_.right == 0)
+      changed_ = {.left = x, .right = x, .top = top, .bottom = bottom};
+    changed_ = {.left = changed_.left,
+                .right = x + 1,
+                .top = std::min(changed_.top, top),
+                .bottom = std::max(changed_.bottom, bottom)};
   }
-  void pixels_of(const rows& which, const column_rows& now, const raster::sweep& low,
-                 const raster::sweep& high, const paint& over) noexcept {
-    const int x = low.x();
-    for (int y = std::max(which.first, now.all.first); y < std::min(which.end, now.all.end); ++y) {
+  void pixels_of(const rows& which, const raster::sweep& low, const raster::sweep& high,
+                 const paint& over) noexcept {
+    const planes here = middle_.column(low.x(), height_);
+    const auto wide = static_cast<std::size_t>(width_);
+    std::uint32_t* out =
+        &pixels_[static_cast<std::size_t>(which.first) * wide + static_cast<std::size_t>(low.x())];
+    for (int y = which.first; y < which.end; ++y, out += wide) {
       const float one = low.share(y), two = high.share(y);
-      std::uint32_t seen = one >= 1 ? opaque | middle_.tinted[at(x, y)] : middle_.bare[at(x, y)];
+      const auto at = static_cast<std::size_t>(y);
+      std::uint32_t seen = one >= 1 ? opaque | here.tinted[at] : here.bare[at];
       if (one > 0 && one < 1)
-        seen = opaque | mix_light(seen, middle_.tinted[at(x, y)], one);
+        seen = opaque | mix_light(seen, here.tinted[at], one);
       if (two > 0)
         seen = opaque | painted(seen, over, two);
-      pixels_[at(x, y)] = as_bytes(seen);
+      *out = as_bytes(seen);
     }
   }
   struct ground_line {
@@ -257,20 +284,6 @@ private:
     bool upright;
   };
 
-  [[nodiscard]] std::size_t at(int x, int y) const noexcept {
-    return static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) +
-           static_cast<std::size_t>(x);
-  }
-  static constexpr void widen(rows& all, const rows& by) noexcept {
-    if (by.first >= by.end)
-      return;
-    all =
-        all.first >= all.end ? by : rows{std::min(all.first, by.first), std::max(all.end, by.end)};
-  }
-  void clear(int x, int first, int end) noexcept {
-    for (int y = first; y < end; ++y)
-      pixels_[at(x, y)] = 0;
-  }
   static constexpr std::uint32_t as_bytes(std::uint32_t seen) noexcept {
     if (seen < opaque)
       return 0;
@@ -291,22 +304,15 @@ private:
       color = mix_numbers(color, line_[i].color, share_of(line_[i], upright, place));
     return color;
   }
-  // The middle over the bare ground, and over `under`: colors as a paint has them, with `opaque`
-  // where a shape is; and the rows of each column that have shapes.
-  struct planes {
-    std::span<std::uint32_t> bare, tinted;
-    std::span<rows> used;
-  };
-  // Makes `to` what `from` is; they differ only where the middle has shapes.
-  void copy(const planes& from, const planes& to) noexcept {
+  // Makes `to` what `from` is where shapes were laid since `settle`: only there do they differ.
+  void copy_laid(const planes& from, const planes& to) noexcept {
     for (int x = 0; x < width_; ++x) {
-      const auto column = static_cast<std::size_t>(x);
-      const rows used = middle_.used[column];
-      for (int y = used.first; y < used.end; ++y) {
-        to.bare[at(x, y)] = from.bare[at(x, y)];
-        to.tinted[at(x, y)] = from.tinted[at(x, y)];
+      auto& known = rows_[static_cast<std::size_t>(x)];
+      for (const rows& run : known.laid) {
+        to.column(x, height_).take(from.column(x, height_), run);
+        known.changed.add(run);
       }
-      to.used[column] = from.used[column];
+      known.laid = {};
     }
   }
 
@@ -320,7 +326,7 @@ private:
   // In the memory that `size` took.
   planes middle_, settled_;
   std::span<std::uint32_t> pixels_;
-  std::span<column_rows> drawn_rows_;
+  std::span<column_rows> rows_;
 };
 
 } // namespace ink
