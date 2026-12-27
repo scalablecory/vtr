@@ -152,35 +152,15 @@ the test injects).
 
 ## Verification
 
-- `block_test`: the block contract suite (`vtr/io/testing/block_contract.hpp`) on
-  write-back and write-through devices, 4096-byte blocks with a transfer limit, shuffled
-  completions, a device whose cancel does not abort, and a slice; every fault: power
-  cuts over 64 seeds (flushed and FUA writes survive), lost, kept and torn writes in
-  every arrangement, reordering, the cut at the n-th write, bit flips, failing ranges,
-  stalls, a full queue, a full log and record table, read-only; each failure's kind, and
-  the legacy device returning it as a code; the overwrite mark, found only when it is
-  whole and followed by zeros to 64 KiB, and put durably.
-- The same contract runs on `uring::block_file` (`uring_block_test`),
-  `virtio::blk_device` (`virtio_blk_test`), `nvme::device` (`nvme_test`) and `sd::card`
-  (`sd_test`, `sdhci_test`).
-- `block_simple_test` (12 cases): the calls in one line, over limits, alignments and odd
-  addresses, with bytes that do not fit, each failure thrown, a full queue, and a task
-  destroyed on its way; `slice_of`; `simulated_disk` through the contract, with 3000
-  requests at once and 2000 unflushed writes.
+- `block_test`: the block contract suite (`vtr/io/testing/block_contract.hpp`) and every
+  fault of the device. The same contract runs on the file, virtio, NVMe and SD drivers.
+- `block_simple_test` (12 cases): the calls in one line, `slice_of`, `simulated_disk`.
 - `block_cuts_test` (7 cases): `at_every_cut` passes a right program and finds each flush
-  that is missing, a write in place and a torn block, loses unflushed writes in all eight
-  combinations of three, and passes on what the program throws by itself.
-- `block_refused_test` (1 case): with one page the pieces are smaller, without any nothing
-  is written.
-- `block_power_test`: 5 cases. What the contract does not promise is not kept: a write in
-  flight at a flush, one that a failed flush covered, one on its way to a disk without a
-  cache, and, when asked, the reads of a sector that a cut tore.
-- `block_cache_test`: which slot a full cache gives up, that a step gets four sectors, and
-  what a flush's answer makes of the sectors that were sent.
-- `block_run_test`: the length of a run at every limit and with cached sectors in its way,
-  what a write leaves cached, and the request itself.
-- `block_image_test` (3 cases): the guide's writer of a system image, through power cuts,
-  after a failed flush, and with an image that does not fit.
+  that is missing, a write in place and a torn block.
+- `block_refused_test` (1 case): the calls in one line with one page of memory, and none.
+- `block_power_test` (5 cases): what the contract does not promise is not kept.
+- `block_cache_test` and `block_run_test`: the parts for a file system's cache.
+- `block_image_test` (3 cases): the guide's writer of a system image.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 
@@ -190,3 +170,14 @@ the test injects).
 submit, `poll()` and resume; a power cut replaying 64 unflushed writes. No numbers are
 recorded yet; they go here, with the machine and its load, when `block_bench` is first
 run on a quiet machine.
+
+`block::write` against a request with a lease of the same bytes, on the simulated device,
+in instructions (`tools/perf/insn.py build/linux-clang/vtr/block/block_bench`, which no
+load changes):
+
+| | with a lease | `block::write` |
+|---|---|---|
+| 4 KiB | 1057 | 1836 |
+| 64 KiB | 6817 | 13356 |
+
+At 64 KiB all but 370 of the difference is the copy.

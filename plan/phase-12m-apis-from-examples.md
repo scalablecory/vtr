@@ -2448,25 +2448,24 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             calls left beside one touch no frame. The look was at the code after all
             inlining, and at no program outside the tree.
 
-- [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
-      cut at each of its writes in three lines, and write a block in one.
-      Target example: examples/block_target.cpp (new): the system image, written through every
-      cut of a run, with no buffer, lease, loop or count of writes.
-      - `vtr::lease data = vtr::lease::borrow(bytes);` breaks 1: wanted
-        `co_await disk.write(block, bytes);`.
-      - `std::vector<std::byte> media = old_one, cache(8 * 512), log(16 * 512);` breaks 1:
-        wanted `block::simulated_disk disk({.blocks = 8});`.
-      - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
-        no compile-time size that load can reach, and no wait for room), and a result that
-        the compiler does not let a program drop.
+- [x] `block` ([guide](../libraries/storage/block/USAGE.md)): graded shippable (2026-12-27):
+      a program tried against a power cut at each of its writes in three lines, and blocks
+      written in one. Target example: `examples/block_first.cpp`, the system image, written
+      through every cut of a run, with no buffer, lease, loop or count of writes.
+      - [x] `block::write(disk, block, bytes)`, `read` and `flush` on any
+            `io::block_device`, not members: the disk gets a copy in pages, never the
+            caller's bytes, so a task can be destroyed. The price is in the guide.
+      - [x] `block::simulated_disk disk({.blocks = 8})`, whose queue and log grow.
+      - [x] A failure of the one-line calls is thrown, a full queue too, so there is no
+            result to drop. The lease calls still return one.
       - [x] The loop that runs the disk is `vtr::exec::run(task, disk)`.
-      - `for (unsigned number = 1; number <= 10; ++number, ++cuts) { // it writes 9 times`
-        breaks 4: wanted `block::at_every_cut(write, look)`, which counts the writes, checks
-        that there was a cut and that the task ended, and refuses a log that ran full.
-      - `if (file.is_device() || first > blocks || count > blocks - first || count == 0) {`
-        breaks 2: wanted `block::slice::of(file, first, count)`, which throws.
+      - [x] `block::at_every_cut(before, write, look)` counts the writes, and `ok()` is false
+            when there were none. A task that waits for something else panics.
+      - [x] `block::slice_of(file, first, count)` throws.
       - [x] A place on a disk that knows its owner by name is `vtr::kept`'s.
-      - "multiple queues, latency models" breaks 4: wanted a time for each request.
+      - [x] A time for each request was not built (the lead agreed, 2026-12-27): nobody in
+            the tree waits for one, a made-up time says nothing of a real disk, and the
+            guide sends the reader to the real one.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
             (`memory_options::failed_flush_loses`), and a cut tears the write on its way also
