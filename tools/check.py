@@ -1146,6 +1146,7 @@ def run_found(args, preset, infos, fresh, several):
                      *([True] if getattr(args, 'keep_going', False) else [])):
             return 1
     repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
+    record_result(preset, None, None, None, None, None)  # the tree's state, while they run
     if not repeat and most > 1 and len(infos) > 1:
         return worst(test_jobs.run_all(
             build_dir, infos, most,
@@ -1310,6 +1311,8 @@ def tell_test(args, preset, name, ran):
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
+    if args.filter is None:  # a FILTER's run is part of the test's
+        record_result(preset, name, got, st, out, secs)
     known = got == 'skip' and told_known_skip(preset, name, what, out, secs)
     if not known:
         report_test(args, preset, name, what, got, st, out, secs, log)
@@ -1318,6 +1321,16 @@ def tell_test(args, preset, name, ran):
     if getattr(args, 'show', None):
         show_lines(args.show, out, log)
     return KNOWN_SKIPS if known else int(got != 'ok')
+
+
+def record_result(preset, name, got, st, out, secs):
+    """Into the history of runs (tools/ci/history/); never fails the run. Without a `name`
+    it takes the tree's state, in the background."""
+    try:
+        from ci.history import record
+    except Exception:  # noqa: BLE001
+        return
+    record.from_check(ROOT, preset, name, got, st, out, secs)
 
 
 def report_test(args, preset, name, what, got, st, out, secs, log):

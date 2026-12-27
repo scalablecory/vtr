@@ -636,6 +636,7 @@ def run_ctest(preset):
 def run_selected(preset, tests, select):
     """The exit status of one ctest run of `select`, whose `tests` ctest listed."""
     rc, out = ctest_streamed(['ctest', '--preset', preset, '--no-tests=error'] + select)
+    record_history(lambda record: record.from_ctest_output(ROOT, preset, out))
     if rc == 0:
         return 0
     failed = failed_tests(out)
@@ -763,8 +764,11 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None, tag=None):
                 failed.append(name)
                 if 'Timeout' in msg:
                     timed_out.add(name)
+    stopped = list(left)
     left += [n for n in pending if n not in seen]
     ledger.save()
+    record_history(lambda record: record.from_junit(ROOT, preset, junit, pending, 'run.py',
+                                                    stopped))
     alone = []
     if failed and timed_out.issuperset(failed) and labelled(preset, select, 'qemu') \
             .issuperset(failed):
@@ -783,6 +787,16 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None, tag=None):
     if must_run and not passed_now(ledger, units):
         return none_ran(units, sorted(set(skipped) | set(skipped_before)), log)
     return Result('ok', note, log)
+
+
+def record_history(call):
+    """`call(the module tools/ci/history/record.py)`: a stage's results into the history of
+    runs. Never fails the stage."""
+    try:
+        from ci.history import record
+    except Exception:  # noqa: BLE001
+        return
+    call(record)
 
 
 def labelled(preset, select, label):
@@ -2178,7 +2192,8 @@ def main():
     with open('/proc/loadavg') as f:
         load = ' '.join(f.read().split()[:3])
     secs = time.monotonic() - start
-    over = record_run(tier, names, secs, limit, failed, left)
+    over = record_run(tier, names, secs, limit, failed, left,
+                      [u for u in unreached if ':' not in u])
     print('ci: %s (%.0f s of %d s, load %s)' % (
         verdict(failed, left, None if names == TIERS[tier][0] else names, limit, over,
                 unreached),
@@ -2186,12 +2201,13 @@ def main():
     return 1 if failed else 3 if left else 0
 
 
-def record_run(tier, names, secs, limit, failed, left):
+def record_run(tier, names, secs, limit, failed, left, unreached=()):
     """Writes the run into runs.json: completed (its entries count for later runs) only
     when no stage was left at the deadline and it took no longer than the tier's LIMIT (a
     --budget above it, as the GitHub jobs give on a cold runner, lets a run finish, not
-    count). Returns the seconds of every run of the tier since its last completed one,
-    this one included, when this one was over budget."""
+    count), with the dependents it did not reach (UNREACHED, for `ci.sh sample
+    --unreached`). Returns the seconds of every run of the tier since its last completed
+    one, this one included, when this one was over budget."""
     data = load_runs()
     last = data.setdefault('last', {})
     prev = last.get(tier) or {}
@@ -2206,6 +2222,7 @@ def record_run(tier, names, secs, limit, failed, left):
                   'state': 'over budget' if over is not None else 'failed' if failed
                            else 'passed',
                   'stages': names, 'failed': failed, 'left': left,
+                  'unreached': list(unreached),
                   'over_since': round(over) if over is not None else 0}
     os.makedirs(os.path.dirname(runs_path()), exist_ok=True)
     tmp = runs_path() + '.tmp'
@@ -2228,6 +2245,11 @@ def last_run_lines(tier):
     if r.get('stages') != TIERS[tier][0]:
         line += ' (stages: %s)' % ', '.join(r.get('stages') or [])
     return [line]
+
+
+# The command that runs, by their history, the tests of the dependents the last outer run
+# did not reach (runs.json keeps them: record_run).
+SAMPLE_UNREACHED = 'tools/ci.sh sample 20m --preset linux-gcc --tests-only --unreached'
 
 
 def verdict(failed, left, selected=None, limit=None, over=None, unreached=()):
@@ -2254,8 +2276,8 @@ def verdict(failed, left, selected=None, limit=None, over=None, unreached=()):
             ' and %d more' % (len(groups) - 8) if len(groups) > 8 else '')
     outer = [u for u in unreached if ':' not in u]  # linux-gcc-dependents'
     if outer:
-        said.append('not reached in the budget, for the last line: %d dependents (%s)' % (
-            len(outer), listed(outer)))
+        said.append('not reached in the budget, for the last line: %d dependents (%s); '
+                    'a sample reaches them: %s' % (len(outer), listed(outer), SAMPLE_UNREACHED))
     shares = {}  # the last line's: PRESET:GROUP, from stage_shared
     for u in unreached:
         if ':' in u:

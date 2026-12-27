@@ -568,7 +568,9 @@ class Share(unittest.TestCase):
                                                'kvm-x86_64:platforms/pc',
                                                'linux-asan:libraries/net/ip'])
         self.assertEqual(said, 'every stage has passed at this tree; not reached in the '
-                         'budget, for the last line: 1 dependents (libraries/net/tcp); not '
+                         'budget, for the last line: 1 dependents (libraries/net/tcp); a '
+                         'sample reaches them: tools/ci.sh sample 20m --preset linux-gcc '
+                         '--tests-only --unreached; not '
                          'reached in their shares: linux-asan 2 (hal/virtio, '
                          'libraries/net/ip); kvm-x86_64 1 (platforms/pc)')
 
