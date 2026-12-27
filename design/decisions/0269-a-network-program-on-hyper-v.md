@@ -58,9 +58,15 @@ task<void> serve(auto& net, clipboard& clip, io::cancel_token stop) {
 }
 ```
 
-The image ends when
-somebody chooses "Shut Down" in Hyper-V Manager: `serve(on, clip, board.vm())` stops the
-server at `hv::shutdown_requested`, and the machine goes off as it has promised.
+The image ends when somebody chooses "Shut Down" in Hyper-V Manager: `serve(on, clip,
+board.vm())` stops the server at `hv::shutdown_requested`, and the machine goes off as it
+has promised.
+
+The text comes from anybody in the network and is shown to everybody in it. So the page
+puts it in as text and never as markup, makes a link of a piece of it only when that is an
+address of `http` or `https`, and the program names the most that it takes
+(`clipboard::most`). A test sends a script tag. The guide says first who can read and
+write it: everybody in that network.
 
 The console says `serving on http://clip.local/`. If the host takes the adapter away, the
 page cannot be reached, the program runs on with its text, and the next adapter brings the
@@ -87,9 +93,15 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
    place in the machine's list and what the machine asks of a device: `poll`, `keep` (its
    own work beside the program), `stop`, `host_silent`. Its constructor takes the
    `guest&`. So a device that can be started is one that the machine knows, and
-   `run(program)` has no list. A device may also be made in the program, as long as it has
-   no work of its own; one that has (`kept_adapter`) is made before `run`, and panics
-   otherwise.
+   `run(program)` has no list. What a device's life may be:
+
+   | The device is made | and destroyed | then |
+   | --- | --- | --- |
+   | before `run` | after it, before the machine | that is the usual life |
+   | before the machine's end | after it | the machine's destructor panics: "make the machine first" |
+   | before `run` | while `run` has it do work of its own, or stops it | a panic: "a device ends while run() works with it" |
+   | in the program | in the program | the machine forgets it; what it shared with the host is the bus's until the leave. `kept_adapter` has work of its own, and panics as it is made: "make it before run()" |
+   | in the program | after it | `run` stops it with the others |
 2. **`storvsc` stays what it is**, the driver, for who has a bus and memory of his own.
    The device on a machine is `hv::disk_controller`, a `storvsc` and an `hv::device`. The
    constructor and the `start` that take a machine move there from `storvsc`. So a program
@@ -112,10 +124,12 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
    network's pool; a host that keeps them although it was told to go is a panic that says
    so.
 7. **A card's hardware address may change.** The next adapter has another one, and a
-   switch drops frames from an address that is not the adapter's. `net::machine` learns it
-   with the cable: the stack, the DHCP clients and the machine's way to itself take the
-   new address before the first frame goes out. A card says at compile time that this can
-   happen (`mac_may_change`), and a board without such a card has not a byte of it.
+   switch drops frames from an address that is not the adapter's. `net::machine` looks at
+   it with the cable: the stack, the DHCP client and the machine's way to itself take the
+   new address, and until that look nothing goes out. The DUID of the DHCPv6 client stays
+   (RFC 8415 11), and a name is asked for again and announced, as after a cable that was
+   put in (RFC 6762 8.4). A card says at compile time that this can happen
+   (`changing_card`), and a board without such a card has not a byte of it.
    - With the same address, and within `cable_patience`, open connections go on, as with a
      cable that was out. With another one the machine is another computer to the DHCP
      server: what is open ends with `connection_aborted`, and the name and the listeners
