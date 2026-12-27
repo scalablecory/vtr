@@ -544,8 +544,8 @@ TEST_CASE(
              net::system_network net;
              auto around = net.neighborhood(virtual_too);
              const unsigned number = seen_links(around).all[0].number;
-             // The question for a link's name goes through a socket of this family.
-             net_linux_test::refuse(__NR_socket, EMFILE, AF_UNIX);
+             // The question for a link's name goes through a socket too.
+             net_linux_test::refuse(__NR_socket, EMFILE);
              try {
                auto group = around.join(number);
              } catch (const vtr::out_of_space& e) {

@@ -187,7 +187,7 @@ task<void> says_that_it_fails(made_up_network& on) {
     diary printers(on, net);
     co_await on.loop().sleep_for(10_s);
     CHECK(printers.browser.trouble() == mdns::trouble::not_sent);
-    CHECK(printers.told.empty() == (how == fault::receive_fails));
+    CHECK(printers.told.empty()); // it announced itself before
     // Once it goes again, so does the browser, and says so.
     net.how = fault::none;
     co_await on.loop().sleep_for(60_s);
