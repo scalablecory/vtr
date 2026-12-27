@@ -1,7 +1,7 @@
 // A picture of shapes (vtr::raster) on a page's ground, for a canvas that lies on the page. The
 // pixel that an edge goes through gets the colors on its two sides mixed as light is, by the share
-// of it that each has (canvas::linear_of). A browser mixes the numbers of the colors, and its half
-// covered pixel of white on black has a fifth of white's light where it should have half.
+// of it that each has (mix.hpp). A browser mixes the numbers of the colors, and its half covered
+// pixel of white on black has a fifth of white's light where it should have half.
 //
 // Inside, a translucent shape has the color that a browser gives it, over what is under it: its
 // strength is a choice of the page's, no share of a pixel, and the same color stands beside the
@@ -22,50 +22,19 @@
 #include <cstdint>
 #include <span>
 
-#include <vtr/canvas/light.hpp>
 #include <vtr/raster/sweep.hpp>
 
+#include "mix.hpp"
 #include "rows.hpp"
 
 namespace ink {
 namespace raster = vtr::raster;
 
-// A color as the canvas has its numbers, 0xRRGGBB, in sRGB or Display P3, whose curve is the same;
-// and its opacity, 0 to 1.
-struct paint {
-  std::uint32_t color = 0;
-  float strength = 1;
-};
-
-// Two colors mixed by their numbers, as a browser does: `share` of `b`.
-[[nodiscard]] constexpr std::uint32_t mix_numbers(std::uint32_t a, std::uint32_t b,
-                                                  float share) noexcept {
-  std::uint32_t out = 0;
-  for (int shift = 0; shift <= 16; shift += 8) {
-    const auto p = static_cast<float>((a >> shift) & 0xff);
-    const auto q = static_cast<float>((b >> shift) & 0xff);
-    out |= static_cast<std::uint32_t>(p + (q - p) * share + 0.5f) << shift;
-  }
-  return out;
-}
-// Two colors mixed as light is, for a pixel of which `b` covers `share`.
-[[nodiscard]] constexpr std::uint32_t mix_light(std::uint32_t a, std::uint32_t b,
-                                                float share) noexcept {
-  std::uint32_t out = 0;
-  for (int shift = 0; shift <= 16; shift += 8) {
-    const auto p = static_cast<float>(vtr::canvas::linear_of[(a >> shift) & 0xff]);
-    const auto q = static_cast<float>(vtr::canvas::linear_of[(b >> shift) & 0xff]);
-    const auto light = static_cast<unsigned>(p + (q - p) * share + 0.5f);
-    out |= std::uint32_t{vtr::canvas::srgb_code(light)} << shift;
-  }
-  return out;
-}
-// What a pixel of the color `on` becomes when a shape covers `share` of it.
-[[nodiscard]] constexpr std::uint32_t painted(std::uint32_t on, const paint& with,
-                                              float share) noexcept {
-  const std::uint32_t inside =
-      with.strength >= 1 ? with.color : mix_numbers(on, with.color, with.strength);
-  return share >= 1 ? inside : mix_light(on, inside, share);
+// The bytes of so many, up to the next place for numbers of 32 bits.
+template <class T>
+[[nodiscard]] constexpr std::size_t bytes_of(std::size_t count) noexcept {
+  static_assert(alignof(T) <= 4);
+  return (count * sizeof(T) + 3) / 4 * 4;
 }
 
 class picture {
@@ -78,8 +47,8 @@ public:
   [[nodiscard]] static constexpr std::size_t bytes_for(int width, int height,
                                                        std::size_t edges) noexcept {
     const auto w = static_cast<std::size_t>(width), h = static_cast<std::size_t>(height);
-    return 4 * 5 * w * h + (sizeof(column_rows) * w + 3) / 4 * 4 +
-           2 * raster::bytes_for(width, height, edges);
+    return bytes_of<light_codes>(1) + bytes_of<pixel>(w * h) + bytes_of<std::uint32_t>(w * h) +
+           bytes_of<column_rows>(w) + 2 * raster::bytes_for(width, height, edges);
   }
 
   // Takes a size, each side 1 to most_side, and the memory for it, all 0, until the next one.
@@ -90,13 +59,15 @@ public:
     const auto w = static_cast<std::size_t>(width), h = static_cast<std::size_t>(height);
     const auto take = [&memory]<class T>(std::span<T>& out, std::size_t count) {
       out = {reinterpret_cast<T*>(memory.data()), count};
-      memory = memory.subspan((count * sizeof(T) + 3) / 4 * 4);
+      memory = memory.subspan(bytes_of<T>(count));
     };
-    for (auto* each : {&middle_.bare, &middle_.tinted, &settled_.bare, &settled_.tinted, &pixels_})
-      take(*each, w * h);
+    take(codes_, 1);
+    take(middle_, w * h);
+    take(pixels_, w * h);
     take(rows_, w);
     under_.use(width, height, memory.first(memory.size() / 2));
     over_.use(width, height, memory.last(memory.size() / 2));
+    codes_[0].make();
     lines_ = 0;
   }
 
@@ -119,22 +90,21 @@ public:
   // Takes the ground and its lines as they were told, and the paint of `under`. The middle is then
   // empty.
   void prepare(const paint& under) noexcept {
-    int plain = -1; // a column without an upright line, like all others of them
+    const pixel* plain = nullptr; // a column without an upright line, like all others of them
     for (int x = 0; x < width_; ++x) {
       const bool crossed = std::any_of(
           line_, line_ + lines_, [x](const auto& each) { return share_of(each, true, x) > 0; });
-      const planes now = middle_.column(x, height_);
-      if (!crossed && plain >= 0) {
-        now.take(middle_.column(plain, height_), {0, height_});
+      pixel* const here = column_of(x);
+      if (!crossed && plain != nullptr) {
+        std::copy_n(plain, height_, here);
       } else {
         for (int y = 0; y < height_; ++y) {
-          const auto at = static_cast<std::size_t>(y);
-          now.bare[at] = with_lines(with_lines(ground_, false, y), true, x);
-          now.tinted[at] = painted(now.bare[at], under, 1);
+          const std::uint32_t bare = with_lines(with_lines(ground_, false, y), true, x);
+          const over_both now{.bare = bare, .tinted = painted(bare, under)};
+          here[y] = {.now = now, .settled = now};
         }
-        plain = crossed ? plain : x;
+        plain = crossed ? plain : here;
       }
-      settled_.column(x, height_).take(now, {0, height_});
       auto& known = rows_[static_cast<std::size_t>(x)];
       known.laid = {};
       known.changed.add({0, height_});
@@ -146,24 +116,29 @@ public:
   [[nodiscard]] raster::shape& over() noexcept { return over_; }
 
   // The shapes that are in the middle now stay there until the next `prepare`.
-  void settle() noexcept { copy_laid(middle_, settled_); }
+  void settle() noexcept {
+    each_laid([](pixel& each) { each.settled = each.now; });
+  }
   // Takes the others out of it.
   void clear_middle() noexcept {
-    copy_laid(settled_, middle_);
+    each_laid([](pixel& each) { each.now = each.settled; });
     fresh_ = true;
   }
   // Lays a shape on those of the middle.
   void lay(raster::shape& each, const paint& with) noexcept {
     for (raster::sweep column(each); column.next();) {
       const raster::touched& touched = column.rows();
-      const planes here = middle_.column(column.x(), height_);
+      pixel* const here = column_of(column.x());
       for (int y = touched.first; y < touched.end; ++y) {
         const float share = column.share(y);
         if (share == 0)
           continue;
-        for (const auto& plane : {here.bare, here.tinted}) {
-          auto& pixel = plane[static_cast<std::size_t>(y)];
-          pixel = opaque | painted(pixel, with, share);
+        auto& [bare, tinted] = here[y].now;
+        if (share >= 1 && with.strength >= 1) {
+          bare = tinted = opaque | with.color;
+        } else {
+          bare = opaque | painted(codes_[0], bare, with, share);
+          tinted = opaque | painted(codes_[0], tinted, with, share);
         }
       }
       auto& known = rows_[static_cast<std::size_t>(column.x())];
@@ -199,6 +174,15 @@ public:
 
 private:
   static constexpr std::uint32_t opaque = 0xff000000;
+  // Colors as a paint has them, with `opaque` where a shape is: over the bare ground, and over
+  // `under`.
+  struct over_both {
+    std::uint32_t bare, tinted;
+  };
+  // Of the middle: as it is, and as `settle` left it.
+  struct pixel {
+    over_both now, settled;
+  };
   // What is known of a column between two calls. Of the middle: the rows that shapes were laid in
   // since `settle`, and those that are other ones since `draw`. Of the moving shapes as they were
   // drawn last: the rows that one covers in part or `over` at all, and those that `under` covers
@@ -207,23 +191,15 @@ private:
     runs<3> laid, changed, moving;
     rows inside;
   };
-  // The middle over the bare ground, and over `under`: colors as a paint has them, with `opaque`
-  // where a shape is. Column by column, as they are worked out.
-  struct planes {
-    std::span<std::uint32_t> bare, tinted;
-
-    [[nodiscard]] planes column(int x, int height) const noexcept {
-      const auto tall = static_cast<std::size_t>(height), from = static_cast<std::size_t>(x) * tall;
-      return {bare.subspan(from, tall), tinted.subspan(from, tall)};
-    }
-    // Makes these rows of one column those of another.
-    void take(const planes& from, const rows& which) const noexcept {
-      const auto first = static_cast<std::size_t>(which.first);
-      const auto count = static_cast<std::size_t>(which.end - which.first);
-      std::ranges::copy(from.bare.subspan(first, count), bare.begin() + which.first);
-      std::ranges::copy(from.tinted.subspan(first, count), tinted.begin() + which.first);
-    }
+  struct ground_line {
+    float from, to;
+    std::uint32_t color;
+    bool upright;
   };
+
+  [[nodiscard]] pixel* column_of(int x) const noexcept {
+    return &middle_[static_cast<std::size_t>(x) * static_cast<std::size_t>(height_)];
+  }
 
   // A column that both have come to.
   void column(const raster::sweep& under, const raster::sweep& line, const paint& over) noexcept {
@@ -263,27 +239,47 @@ private:
   }
   void pixels_of(const rows& which, const raster::sweep& low, const raster::sweep& high,
                  const paint& over) noexcept {
-    const planes here = middle_.column(low.x(), height_);
+    const pixel* const here = column_of(low.x());
     const auto wide = static_cast<std::size_t>(width_);
     std::uint32_t* out =
         &pixels_[static_cast<std::size_t>(which.first) * wide + static_cast<std::size_t>(low.x())];
-    for (int y = which.first; y < which.end; ++y, out += wide) {
-      const float one = low.share(y), two = high.share(y);
-      const auto at = static_cast<std::size_t>(y);
-      std::uint32_t seen = one >= 1 ? opaque | here.tinted[at] : here.bare[at];
-      if (one > 0 && one < 1)
-        seen = opaque | mix_light(seen, here.tinted[at], one);
-      if (two > 0)
-        seen = opaque | painted(seen, over, two);
-      *out = as_bytes(seen);
+    const raster::touched below = low.rows(), above = high.rows();
+    const int stops[] = {below.first, below.whole, below.whole_end, below.end,
+                         above.first, above.whole, above.whole_end, above.end};
+    for (int y = which.first; y < which.end;) {
+      int end = which.end; // as far as both shapes go on as they are at `y`
+      for (const int stop : stops)
+        end = stop > y ? std::min(end, stop) : end;
+      const bool filled = y >= below.whole && y < below.whole_end;
+      if (y >= above.whole && y < above.whole_end && over.strength >= 1) {
+        for (; y < end; ++y, out += wide)
+          *out = as_bytes(opaque | over.color); // whatever is under it
+      } else if (y >= above.first && y < above.end) {
+        for (; y < end; ++y, out += wide) {
+          const float share = high.share(y);
+          const std::uint32_t under =
+              share >= 1 && over.strength >= 1 ? 0 : seen(here[y], low.share(y));
+          *out = as_bytes(share > 0 ? opaque | painted(codes_[0], under, over, share) : under);
+        }
+      } else if (filled) {
+        for (; y < end; ++y, out += wide)
+          *out = as_bytes(opaque | here[y].now.tinted);
+      } else if (y >= below.first && y < below.end) {
+        for (; y < end; ++y, out += wide)
+          *out = as_bytes(seen(here[y], low.share(y)));
+      } else {
+        for (; y < end; ++y, out += wide)
+          *out = as_bytes(here[y].now.bare);
+      }
     }
   }
-  struct ground_line {
-    float from, to;
-    std::uint32_t color;
-    bool upright;
-  };
-
+  // The middle when `under` covers this share of the pixel.
+  [[nodiscard]] std::uint32_t seen(const pixel& at, float share) const noexcept {
+    const auto& [bare, tinted] = at.now;
+    return share >= 1  ? opaque | tinted
+           : share > 0 ? opaque | mix_light(codes_[0], bare, tinted, share)
+                       : bare;
+  }
   static constexpr std::uint32_t as_bytes(std::uint32_t seen) noexcept {
     if (seen < opaque)
       return 0;
@@ -304,12 +300,13 @@ private:
       color = mix_numbers(color, line_[i].color, share_of(line_[i], upright, place));
     return color;
   }
-  // Makes `to` what `from` is where shapes were laid since `settle`: only there do they differ.
-  void copy_laid(const planes& from, const planes& to) noexcept {
+  // Calls to(pixel) where shapes were laid since `settle`, and takes these for changed.
+  template <class To>
+  void each_laid(To to) noexcept {
     for (int x = 0; x < width_; ++x) {
       auto& known = rows_[static_cast<std::size_t>(x)];
       for (const rows& run : known.laid) {
-        to.column(x, height_).take(from.column(x, height_), run);
+        std::for_each(column_of(x) + run.first, column_of(x) + run.end, to);
         known.changed.add(run);
       }
       known.laid = {};
@@ -324,8 +321,9 @@ private:
   bool fresh_ = false; // the middle is another than at the last `draw`
   area changed_;
   // In the memory that `size` took.
-  planes middle_, settled_;
-  std::span<std::uint32_t> pixels_;
+  std::span<light_codes> codes_;
+  std::span<pixel> middle_;         // column by column, as it is worked out
+  std::span<std::uint32_t> pixels_; // row by row, as the page takes them
   std::span<column_rows> rows_;
 };
 

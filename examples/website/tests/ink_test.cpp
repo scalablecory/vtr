@@ -28,18 +28,31 @@ places hill(double top, double middle, double low = 30) {
   }
   return out;
 }
+const ink::light_codes codes = [] {
+  ink::light_codes out;
+  out.make();
+  return out;
+}();
 } // namespace
+
+TEST_CASE("ink: the table of codes has for all 65536 values of light the nearest number") {
+  int other = 0;
+  for (unsigned light = 0; light < 65536; ++light)
+    other += codes(light) != vtr::canvas::srgb_code(light);
+  CHECK_EQ(other, 0);
+}
 
 TEST_CASE("ink: a pixel covered in part is mixed as light is, the inside as a browser does it") {
   // Half of white's light is the code 188, not 128.
-  CHECK_EQ(ink::mix_light(0xffffff, 0x000000, 0.5f), 0xbcbcbcu);
-  CHECK_EQ(ink::mix_light(0x000000, 0xffffff, 0.5f), 0xbcbcbcu);
-  CHECK_EQ(ink::mix_light(0x102030, 0xffeedd, 0), 0x102030u);
-  CHECK_EQ(ink::mix_light(0x102030, 0xffeedd, 1), 0xffeeddu);
+  CHECK_EQ(ink::mix_light(codes, 0xffffff, 0x000000, 0.5f), 0xbcbcbcu);
+  CHECK_EQ(ink::mix_light(codes, 0x000000, 0xffffff, 0.5f), 0xbcbcbcu);
+  CHECK_EQ(ink::mix_light(codes, 0x102030, 0xffeedd, 0), 0x102030u);
+  CHECK_EQ(ink::mix_light(codes, 0x102030, 0xffeedd, 1), 0xffeeddu);
   CHECK_EQ(ink::mix_numbers(0xffffff, 0x000000, 0.5f), 0x808080u);
   // A black of 16 % on white: 214 inside; at an edge the light between that and white.
-  CHECK_EQ(ink::painted(0xffffff, {0, 0.16f}, 1), 0xd6d6d6u);
-  CHECK_EQ(ink::painted(0xffffff, {0, 0.16f}, 0.5f), ink::mix_light(0xffffff, 0xd6d6d6, 0.5f));
+  CHECK_EQ(ink::painted(codes, 0xffffff, {0, 0.16f}, 1), 0xd6d6d6u);
+  CHECK_EQ(ink::painted(codes, 0xffffff, {0, 0.16f}, 0.5f),
+           ink::mix_light(codes, 0xffffff, 0xd6d6d6, 0.5f));
 }
 
 namespace {
@@ -97,7 +110,7 @@ TEST_CASE("ink: the pixels of shapes are opaque with the ground and its lines wo
   CHECK_EQ(it.at(10, 25), 0xff221410u); // the middle lies over the area
   CHECK_EQ(it.at(10, 35), 0u);
   // The line's upper edge is at 7.5: half of a pixel, against the ground.
-  CHECK_EQ(it.at(10, 7), 0xff000000 | ink::mix_light(0xfaf4f3, 0xc63b00, 0.5f));
+  CHECK_EQ(it.at(10, 7), 0xff000000 | ink::mix_light(codes, 0xfaf4f3, 0xc63b00, 0.5f));
 }
 
 TEST_CASE("ink: a translucent shape in the middle has the area's color under it, and not beyond") {
@@ -180,7 +193,7 @@ TEST_CASE("ink: another ground takes all shapes away, and a new size begins anew
   it.of.prepare(it.area);
   it.draw(level_10, level_10);
   CHECK_EQ(it.at(10, 30), 0u);
-  CHECK_EQ(it.at(10, 7), 0xff000000 | ink::mix_light(0x140c0a, 0xc63b00, 0.5f));
+  CHECK_EQ(it.at(10, 7), 0xff000000 | ink::mix_light(codes, 0x140c0a, 0xc63b00, 0.5f));
   it.of.clear_middle();
   it.draw(level_10, level_10);
   CHECK_EQ(it.at(10, 30), 0u);
@@ -241,8 +254,8 @@ TEST_CASE("ink: runs of rows have all that was added, and more only when they wo
 }
 
 TEST_CASE("ink: each shape has room for as many edges as told, and says when it needs more") {
-  // Two level lines of 60 pixels have 31 steps each, 28 of them in the window.
-  drawing enough(56), short_of_one(55);
+  // Two level lines have one edge each.
+  drawing enough(2), short_of_one(1);
   for (drawing* it : {&enough, &short_of_one}) {
     it->of.under().between(level_10, level_30);
     it->of.over().between(level_10, level_30);
