@@ -7,6 +7,7 @@
 //   mailbox.hpp       VideoCore mailbox and the property buffer (untrusted response)
 //   firmware.hpp      property calls: board revision and serial, OTP, memory split,
 //                     clocks, power domains, temperature, throttling, MAC
+//   question.hpp      one question to the firmware, asked again and again without holding the core
 //   rng.hpp           hardware RNG as an entropy source
 //   pm.hpp            watchdog, reset and power-off
 //   gpio.hpp          GPIO bank (the vtr::gpio concepts), pin mux, pull, edges; pads
@@ -26,6 +27,7 @@
 #include <vtr/bcm2835/intc.hpp>
 #include <vtr/bcm2835/mailbox.hpp>
 #include <vtr/bcm2835/pm.hpp>
+#include <vtr/bcm2835/question.hpp>
 #include <vtr/bcm2835/revision.hpp>
 #include <vtr/bcm2835/rng.hpp>
 #include <vtr/bcm2835/system_timer.hpp>

@@ -88,7 +88,9 @@ struct mailbox_model {
   std::deque<std::uint32_t> to_arm;          // mailbox 0
   unsigned busy_reads = 0;                   // status1 reads that report full before the write
   bool never_empty = false;                  // status0 never says that mailbox 0 is empty
-  bool answer = true;                        // the firmware answers at all
+  bool answer = true;                        // the firmware answers at all: else it loses them
+  bool late = false;                         // it leaves them where they are, until answer_held()
+  std::deque<std::uint32_t> held;            // those
   bool answer_tags = true;                   // it knows the tags
   std::vector<std::uint32_t> foreign_before; // messages on other channels queued first
   std::uint32_t revision = 0xa02082, arm_mem = 0x3c000000, clock = 48'000'000;
@@ -104,6 +106,12 @@ struct mailbox_model {
   std::uint32_t last = 0; // the last message written
   // The ARM wrote a message: the firmware answers it in place.
   void message(std::uint32_t msg);
+  // The firmware answers one message.
+  void answer_to(std::uint32_t msg);
+  // It answers those that it held, in their order, or the first `most` of them.
+  void answer_held(std::size_t most = ~std::size_t{0});
+  // Whether the interrupt's line is held: the ARM wants it, and a message waits.
+  [[nodiscard]] bool interrupts() const;
 
   // The firmware's side, for the tags the tests use: answers the `count` words of a message
   // in place.

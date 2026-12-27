@@ -119,6 +119,10 @@ private:
       v[0] = static_cast<std::uint32_t>(serial);
       v[1] = static_cast<std::uint32_t>(serial >> 32);
       return 8;
+    case tag::arm_memory: // up to the VideoCore's own
+      v[0] = 0;
+      v[1] = vc_base;
+      return 8;
     case tag::mac_address: // in network order, the rest of the two words 0
       v[0] = v[1] = 0;
       for (unsigned i = 0; i < network_address.size(); ++i)

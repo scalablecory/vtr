@@ -270,6 +270,7 @@ inline mailbox_model::mailbox_model() {
         return m.to_arm.empty() && !m.never_empty ? mailbox_regs::empty : 0;
       },
       nullptr, this);
+  s.add<r::config0>();
   s.add<r::status1>(
       0,
       [](void* c, space::slot&) noexcept -> std::uint64_t {
@@ -301,8 +302,25 @@ inline void mailbox_model::message(std::uint32_t msg) {
   last = msg;
   for (auto f : foreign_before)
     to_arm.push_back(f);
-  if (!answer)
-    return;
+  if (late)
+    held.push_back(msg);
+  else if (answer)
+    answer_to(msg);
+}
+
+inline void mailbox_model::answer_held(std::size_t most) {
+  for (; most != 0 && !held.empty(); --most) {
+    answer_to(held.front());
+    held.pop_front();
+  }
+}
+
+inline bool mailbox_model::interrupts() const {
+  return (s.peek(mailbox_regs::config0::offset) & mailbox_regs::interrupt_on_message) != 0 &&
+         !to_arm.empty();
+}
+
+inline void mailbox_model::answer_to(std::uint32_t msg) {
   if ((msg & 0xf) == property_channel) {
     const std::span<std::uint32_t> words = words_at(msg & ~0xfu);
     if (!words.empty() && words[0] / 4 <= words.size()) {
