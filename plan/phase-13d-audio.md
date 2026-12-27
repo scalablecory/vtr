@@ -160,9 +160,11 @@ The order is the close-out's ("Limitations and recommended order of further work
         the room that the setting needs, and no turn of a knob brings a tone over full
         scale. In the test machine it is heard as computed, kept over restarts, turned
         without a click and gone with the removal (decision 0254, "Evidence").
-        - [ ] `contour_effect_bench` in a quiet window: what the third knob costs a block.
-              At a load of 22, for 10 ms of stereo at 48 kHz: 11.7 µs without it, 12.8
-              still, 35.3 moving.
+        - [x] `contour_effect_bench` in a quiet window (2026-12-26, load 0.7), for 10 ms
+              of stereo at 48 kHz: 9.3 µs without the third knob, 10.6 still, 27.6 moving.
+              The README has the rest.
+        - [ ] Still costs 1.3 µs (14 %) at 48 kHz over the effect without the knob, and
+              5.1 µs (13 %) at 192 kHz.
         - [ ] Nobody has heard it through Windows.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
       transitions against the acceptance experiments of
