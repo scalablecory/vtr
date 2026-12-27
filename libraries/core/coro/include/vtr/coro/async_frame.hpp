@@ -199,16 +199,22 @@ struct async_entering {
   template <class P>
   [[gnu::always_inline]] decltype(auto)
   await_suspend(std::coroutine_handle<P> self) noexcept(noexcept(inner.await_suspend(self))) {
-    async_leave(frame);
     if constexpr (noexcept(inner.await_suspend(self))) {
+      async_leave(frame);
       return inner.await_suspend(self);
     } else {
-      // A throw here resumes the coroutine, which runs again.
-      try {
-        return inner.await_suspend(self);
-      } catch (...) {
-        async_enter(frame);
-        throw;
+      // One that may throw runs with the frame still current, so a throw there walks from it
+      // (and the coroutine, which then runs again, stays current); the core goes back after it
+      // returns, to the frame read before: the inner one may resume the coroutine, which may
+      // end, or another core may.
+      async_frame* const outer = frame.outer;
+      if constexpr (std::is_void_v<decltype(inner.await_suspend(self))>) {
+        inner.await_suspend(self);
+        current_frame() = outer;
+      } else {
+        auto suspended = inner.await_suspend(self);
+        current_frame() = outer;
+        return suspended;
       }
     }
   }

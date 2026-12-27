@@ -15,6 +15,8 @@ vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned
   tests/netstack_watch_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
   DEPS netstack executor simulation)
+vtr_test(NAME netstack_unpinged_test SOURCES tests/netstack_unpinged_test.cpp
+  tests/netstack_unpinged6_test.cpp DEPS netstack executor simulation)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
   tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
   tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp tests/netstack_tables_test.cpp
@@ -78,8 +80,8 @@ set(netstack_protocol_symbols "stack::on_tcp"
 # (netstack_echo_linked shows the patterns match). Compositions gate on the IGMP names too.
 set(netstack_igmp_symbols "stack::on_igmp" "stack::igmp_send" "stack::igmp_service")
 set_property(GLOBAL PROPERTY VTR_NETSTACK_IGMP_SYMBOLS ${netstack_igmp_symbols})
-set(netstack_echo_symbols "stack::send_echo" "stack::deliver_echo" "stack::ping_awaiter::"
-  ${netstack_igmp_symbols})
+set(netstack_ping_symbols "stack::send_echo" "stack::ping_awaiter::" "echo_code::")
+set(netstack_echo_symbols ${netstack_ping_symbols} ${netstack_igmp_symbols})
 # IPv6 (decision 0043): the example's stack has no IPv6 addresses, so none of it is linked;
 # netstack_ipv6_test's has (netstack_ipv6_linked shows the patterns match).
 set(netstack_ipv6_symbols "stack::on_ipv6" "stack::on_icmp6" "stack::v6_service"
@@ -106,6 +108,17 @@ if(VTR_BUILD_TESTS AND VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING
     list(APPEND forbid --forbid ${s})
     list(APPEND require_echo --require ${s})
   endforeach()
+  # A program that never pings: ICMP errors reach its sockets (netstack_unpinged_test), and
+  # it links none of the ping's code.
+  set(forbid_ping "")
+  foreach(s IN LISTS netstack_ping_symbols)
+    list(APPEND forbid_ping --forbid ${s})
+  endforeach()
+  add_test(NAME netstack_unpinged_linked COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:netstack_unpinged_test>
+    ${forbid_ping})
+  set_tests_properties(netstack_unpinged_linked PROPERTIES LABELS footprint TIMEOUT 60)
+  _vtr_build_target(netstack_unpinged_linked netstack_unpinged_test)
   add_test(NAME netstack_echo_linked COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:netstack_ipv4_test>
     ${require_echo})

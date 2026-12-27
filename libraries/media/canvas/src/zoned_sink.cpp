@@ -107,16 +107,6 @@ void scan_corner::caption(std::string_view text) noexcept {
   dirty_ = true;
 }
 
-void zoned_sink::scan_code(scan_corner* corner) noexcept {
-  if (!config_.scan_code)
-    return;
-  corner_ = corner;
-  if (corner_ != nullptr)
-    corner_->redraw();
-  changed_ = true;
-  wake();
-}
-
 zoned_sink::zoned_sink(surface canvas, text_grid::framebuffer_view screen,
                        const zoned_config& config) noexcept
     : canvas_(canvas), screen_(screen), config_(config) {

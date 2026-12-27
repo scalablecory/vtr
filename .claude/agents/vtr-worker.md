@@ -277,6 +277,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`readme_image.py measure`) runs `make_site_test` and `website_hello_test` too:
   `make_site.py` reads them. A change to code the 32-bit presets build (canvas, qr,
   web-host) builds their freestanding probe at the first build, not first at `warm`.
+  Before changing a binary format, grep every language, tests and fuzz targets included,
+  for its magic, version byte and header size, and list each reader in the brief's first
+  report; a benchmark that compares two formats reads its input path from the environment
+  from its first commit.
   Before the first trial, a GIF's byte budget is worked out from the last GIF's bytes per
   frame and the frames the run needs. After changing a guide's example,
   `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the

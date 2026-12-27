@@ -648,3 +648,36 @@ TEST_CASE("netstack-ipv4: a host unreachable received ends only the ping it quot
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
+
+TEST_CASE("netstack-ipv4: an error quoting another protocol's packet with a ping's identifier "
+          "and sequence leaves the ping waiting") {
+  sim_network n(67);
+  auto& host = n.add_host(2);
+  const io::mac_address mac = host.port.mac();
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(mac, addr(2)));
+  advance(n, milliseconds(1));
+  fixed_buffer_pool<2048, 1> pool;
+  io::cancel_source stop;
+  pinged p;
+  n.ex.spawn(ping_into(host.net, addr(99), 5, 9, filled(pool, 12, 4), stop.token(), &p));
+  advance(n, milliseconds(2));
+  const std::vector<std::byte>* request = first_icmp(peer, ip::icmp::echo_request);
+  REQUIRE(request != nullptr);
+  std::vector<std::byte> other = *request;
+  other[14 + 9] = std::byte{132}; // the quoted header's protocol: SCTP, the bytes after it kept
+  std::vector<std::byte> reply = *request;
+  reply[14 + 20] = std::byte{ip::icmp::echo_reply}; // an ICMP message, but no request
+  const auto ignored = host.net.stats().icmp_errors_ignored;
+  peer.send(unreachable_about(other, mac, addr(2), 9));
+  peer.send(unreachable_about(reply, mac, addr(2), 9));
+  advance(n, milliseconds(5));
+  CHECK(!p.done);
+  CHECK_EQ(host.net.stats().icmp_errors_ignored, ignored + 2);
+  stop.request_cancel();
+  REQUIRE(n.run_until([&] { return p.done; }, seconds(1)));
+  CHECK(p.c.status.error() == io::error::canceled);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}

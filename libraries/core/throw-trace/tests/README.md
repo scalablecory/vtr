@@ -32,7 +32,7 @@
   reentrant original destructor, the counter. linux-gcc, linux-clang (optimized),
   linux-asan, windows-clang; on Linux the standard library's throw is libstdc++.so's own,
   reached by interposition.
-- `throw_trace_awaited_test` (12 cases with `VTR_ASYNC_FRAMES`, 7 without): the chain from
+- `throw_trace_awaited_test` (19 cases with `VTR_ASYNC_FRAMES`, 7 without): the chain from
   three awaits deep, innermost first, ending at the detached starter, or at the top task
   when it is resumed by its handle; a `when_all` child's through the runner to the
   awaiting task; a `task_scope` child's up to its starter, kept through join's rethrow,
@@ -44,7 +44,13 @@
   one which parked is current again, and none is once all have stopped; a chain elided
   into one frame (one allocation on an optimizing Clang) records each task at its await;
   a throw outside every task, in a record's place that had tasks, has none and takes the
-  chain of the task it is first rethrown in.
+  chain of the task it is first rethrown in, as one given to a waiting callback
+  (`done.fail`) takes the waiting task's: the boundary's attach still gives these their
+  chain with the option; an exception caught in one task and rethrown in another keeps
+  the first's; a foreign awaiter's throw, from its resume (resumed from outside every
+  task) or its suspend (caught at the boundary or in the awaiting task, also when resumed
+  inside another's run), records the awaiting task; a task parked by a foreign awaiter
+  whose suspend may throw is current no longer.
   linux-gcc, linux-clang and windows-clang (each frame read as the walk reads it, elided
   or not).
 - `throw_trace_image_test` (8 cases): actual image capture and slot accessor sources over
@@ -77,12 +83,17 @@
   across eight more throws and throws each again: its own object, with the trace of its
   first throw. The same for one of a thousand bytes, and with no memory left, when the
   traces are in the slots' static records. One never thrown has none. On all five.
-- `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:
+- `throw_trace_names_test` (16 cases) on the table `trace_names.py --fixture` writes:
   every function by any offset inside it, gaps and ends, a 255-byte name and a short
-  buffer, types by exact offset, refused headers, a cut name, a restart past the end,
-  `open_at`, the application's functions in a classed table and none in an unclassed one,
-  an appended table's footer placed and refused (`appended_at`);
-  `throw_trace_names_fuzz` with its seeds (a table, and one appended to a file). The
+  buffer, types by exact offset, refused headers (a function part past the table, more
+  blocks than it has words for), a cut name, a restart past the end, a block of function
+  rows that starts past its part or runs past it, two functions at one start (a row that
+  starts before the end of the one before), `open_at`, the application's functions in a
+  classed table and none in an unclassed one, an appended table's footer placed and
+  refused (`appended_at`); and on the bench's table (`--fixture-bench`), each of 2,618
+  functions of random sizes and gaps at its first and last byte, the gaps after them
+  empty. `throw_trace_names_fuzz` with its seeds (a table, and one appended to a file,
+  `--fixture` and `--fixture-appended`). The
   writer's own tests are `tools/tests/test_trace_names.py`; in an image,
   `hello_web_qemu` (names on the page); appended to a Linux program, throw-trace-linux's
   `throw_trace_linux_appended_test`, `hello_web_twin` and `hello_web_linux`.

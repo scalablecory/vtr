@@ -154,16 +154,24 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           gets a 1-RTT PTO ("quic handshake: no 1-RTT PTO before the handshake is
           confirmed, one after (RFC 9002 6.2.1)"). Both guards' mutants killed
           (`set_loss_timer`'s and `on_loss_timer`'s).
-    - [ ] Row 2: ACK-only packets' send times are kept now (`connection_memory::ack_only`,
+    - [x] Row 2: ACK-only packets' send times are kept now (`connection_memory::ack_only`,
           a ring per level as long as its sent-packet records, 16 bytes an entry; filled
-          only while something ack-eliciting is in flight, emptied up to each new
-          largest acknowledged), so an ACK whose largest is ACK-only gives RFC 9002 5.1's
-          sample (two `quic_timing_test` cases, ten mutations killed). Left: an ACK
-          naming one with more ACK-only packets sent behind it than the ring holds gives
-          no sample, counted in `missed_rtt_samples` (README, Known hazards). Closing it
-          needs a ring that grows (pages from the connection's provider) or a bound
-          proven from the ACK rate; the fixed ring adds 1,696 bytes to a
-          `connection_storage<16, 8192, 4096, 64>` slot with its connection.
+          only while something ack-eliciting is in flight, emptied up to each new largest
+          acknowledged), so an ACK whose largest is ACK-only gives RFC 9002 5.1's sample
+          (two `quic_timing_test` cases, ten mutations killed). Left: an ACK naming one
+          with more ACK-only packets sent behind it than the ring holds gives no sample,
+          counted in `missed_rtt_samples` (README, Known hazards). Closing it needs a ring
+          that grows (pages from the connection's provider) or a bound proven from the ACK
+          rate; the fixed ring adds 1,696 bytes to a
+          `connection_storage<16, 8192, 4096, 64>` slot with its connection. Closed
+          without the change (the lead, 2026-12-27, after the intent review): quic has no
+          page provider (`connection_memory` spans caller storage, decision 0063), and no
+          limit from the work bounds a growing ring. Entries live while something
+          ack-eliciting is in flight, and a peer that sends without acknowledging keeps
+          that so. A ring as long as the sent records is today's ring, and one that grows
+          is growth the peer drives. What is lost is one RTT sample, counted, and the next
+          ACK gives one. The alternative was a page interface in quic with a configured
+          limit, a design change for one sample. The README's hazard stays.
   - [x] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
@@ -577,7 +585,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         `libraries/net/quic/README.md`'s Verification (the fuzz targets' line). The
         alternative was a harness that re-seals the client's answers with renumbered
         acknowledgements, which tests the harness more than quic.
-- [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
+- [x] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;
   - the shared HPACK test cases (hpack-test-case is used already) and the QPACK
@@ -596,21 +604,21 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         quic-go; 219 rows, 201 covered, 1 open, 17 not supported) and
         `surveys/rfc9114.md` (HTTP/3 and QPACK: nghttp3, quiche's h3, qifs, h3spec's
         case list; 159 rows, 112 covered, 37 open, 10 not supported).
-    - [ ] Test batch: the untested rows whose behaviour the code appears to implement
-          already (by grep, not yet by a test), each a new case or table entry in an
-          existing test, no library change expected; a failing one becomes a fix. The
-          QUIC rows include the gaps the Transport and Recovery items' partial lines
-          name, which close with them.
-          `rfc9113.md` rows 12, 22, 36, 41, 53, 57, 74, 88, 89, 91, 93, 96, 97, 112, 116,
-          120, 122, 129, 132, 138, 146 (`http2_connection_test`, `http2_adapter_test`);
-          `rfc9114.md` rows 10, 11, 21, 23, 30, 31, 35, 43, 45, 50 to 53, 61, 62, 70, 71,
-          79, 80, 83, 84, 101, 135, 139 (`http3_connection_test`) and 123, 132
-          (`qpack_test`); `rfc9000.md` rows 9, 16 to 18, 130, 131, 134, 137, 143, 150, 157
-          (`misbehaviour_test.cpp`), 112, 117, 127, 139, 147 to 149, 151 (flow control and
-          stream bookkeeping), 35 to 38, 43, 52, 57, 58, 69, 70, 94, 105, 119, 122
-          (handshake, Retry, Version Negotiation, key update), 25, 163 to 166, 168, 169,
-          174, 178, 209, 217 (ACK and recovery timing, on the virtual clock) and 191, 197,
-          202 to 204 (migration).
+    - [x] Test batch: the rows whose behaviour the code appeared to implement already (by
+          grep, not yet by a test) each have a case or table entry now (the sub-items; the
+          lead closed it, 2026-12-27), each a new case or table entry in an existing test,
+          no library change expected; a failing one becomes a fix. The QUIC rows include
+          the gaps the Transport and Recovery items' partial lines name, which close with
+          them. `rfc9113.md` rows 12, 22, 36, 41, 53, 57, 74, 88, 89, 91, 93, 96, 97, 112,
+          116, 120, 122, 129, 132, 138, 146 (`http2_connection_test`,
+          `http2_adapter_test`); `rfc9114.md` rows 10, 11, 21, 23, 30, 31, 35, 43, 45, 50
+          to 53, 61, 62, 70, 71, 79, 80, 83, 84, 101, 135, 139 (`http3_connection_test`)
+          and 123, 132 (`qpack_test`); `rfc9000.md` rows 9, 16 to 18, 130, 131, 134, 137,
+          143, 150, 157 (`misbehaviour_test.cpp`), 112, 117, 127, 139, 147 to 149, 151
+          (flow control and stream bookkeeping), 35 to 38, 43, 52, 57, 58, 69, 70, 94,
+          105, 119, 122 (handshake, Retry, Version Negotiation, key update), 25, 163 to
+          166, 168, 169, 174, 178, 209, 217 (ACK and recovery timing, on the virtual
+          clock) and 191, 197, 202 to 204 (migration).
       - [x] The `rfc9000.md` rows: each covered by a case of `quic_streams_test`,
             `quic_handshake_test`, `quic_paths_test`, `quic_timing_test`,
             `quic_codec_test` or `quic_misbehaviour_test` (cited in the survey), but 178

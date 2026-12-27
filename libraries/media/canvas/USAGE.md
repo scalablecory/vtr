@@ -181,14 +181,16 @@ Time
 ```
 
 On a device, the back buffer comes from the page heap (4 MiB at 1280 by 800) and the
-framebuffer from the firmware (UEFI GOP); the paint task, `canvas::paint(sink, timers,
-status, stop)`, runs on the log's core: it draws a frame every 50 ms while something is
-live or a bar is in the window, and sleeps when the screen is still. A lane grows while its
-operations overlap and shrinks when idle, a few pixels a frame, which is why the example
-paints ten frames before it saves the screen. The Time zone is marked `.beside = true`, so
-it shares the Network zone's row; its rows then have no start time and a narrower state.
-On a screen under 1200 pixels wide (at scale 1) half a row would leave a label too few
-glyphs, so such zones are stacked in their row instead, each at the full width.
+framebuffer from the firmware (UEFI GOP); the paint task,
+`canvas::paint(sink, timers, status, stop)` (and the host's `scan_corner` after `stop`
+when it shows a scan code), runs on the log's core: it draws a frame every 50 ms while
+something is live or a bar is in the window, and sleeps when the screen is still. A lane
+grows while its operations overlap and shrinks when idle, a few pixels a frame, which is
+why the example paints ten frames before it saves the screen. The Time zone is marked
+`.beside = true`, so it shares the Network zone's row; its rows then have no start time
+and a narrower state. On a screen under 1200 pixels wide (at scale 1) half a row would
+leave a label too few glyphs, so such zones are stacked in their row instead, each at the
+full width.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
