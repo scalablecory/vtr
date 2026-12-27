@@ -9,6 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `desk::ctrl_c`, Ctrl-C and `kill` as a token.
 - Added: a usage guide, `USAGE.md`: a plant pot on the desk, in an image and in a
   simulated office, and the card alone.
+- The guide's plant pot is also a virtual machine of Hyper-V (`plant_pot_hyperv.cpp`),
+  switched off by "Shut Down".
 - Known hazards: The signals are the process's. A program that never asks for `off()`
   needs two presses. A card that nothing looks at and nobody receives from does not
   recover. A cable that is out for less than a quarter of a second. A device's name in a

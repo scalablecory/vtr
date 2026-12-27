@@ -122,7 +122,10 @@ vtr::task<hv::power_wish> share_clipboard(auto& net, hv::guest& vm) {
 - **Whatever keeps the machine from starting is thrown,** and `failed.what()` says it. An
   image has nobody else to print it, so print it before you return.
 - **`shutdown_requested` is "Shut Down" in Hyper-V Manager.** The host has our yes when it
-  returns, so the machine then goes off, or starts again.
+  returns, so the machine then goes off, or starts again. For a program that is to run on
+  other boards too, `board.off()` is the same as a token, and `board.wants_restart()` says
+  which of the two it was: [a plant
+  pot](../linux/desk-board/USAGE.md#on-hyper-v) does it so.
 
 [`examples/clipboard`](../../examples/clipboard/README.md) makes the image and says how to
 start it.
@@ -142,6 +145,8 @@ switching off
 the machine: clip.local waits for a network
 the machine: serving on http://10.0.0.50:80/
 the machine: serving on http://clip.local/
+the machine: no network: the network adapter was taken away. Add one in Hyper-V Manager: Settings, Add Hardware, Network Adapter
+the machine: there is a network adapter
 the machine: clip.local waits for a network
 the machine: serving on http://clip.local/
 ```
@@ -229,8 +234,8 @@ not running on Hyper-V
 - **The constructor throws** what [`hyperv`](../hyperv/USAGE.md#when-it-goes-wrong) does
   before a program: no Hyper-V, no bus, a host that is silent for ten seconds, no memory.
 - **Without an adapter nothing is thrown.** The program waits for one, and the board
-  prints that the name "waits for a network". `board.adapter().why_gone()` says why there
-  is none.
+  prints why there is none and where in Hyper-V Manager to add or connect one, once for
+  each cause. `board.adapter().why_gone()` has the cause for the program.
 - **An adapter that fails is started again** by itself, after a second and then after
   longer pauses, up to a minute.
 - **What went wrong while the machine left the bus** is printed, for the program is over
@@ -265,7 +270,8 @@ is the same, and `clipboard_day.cpp` above is such a test.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 All of it works on the simulated host, and the clipboard on one real Hyper-V. Nobody has
-yet tried "Shut Down" there, opened `clip.local` by its name, or had two visitors at once.
+yet tried "Shut Down" or `off()` there, opened `clip.local` by its name, or had two
+visitors at once.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
