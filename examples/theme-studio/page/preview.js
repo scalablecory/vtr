@@ -25,8 +25,8 @@ const form = () => [
   // In two halves, which a wide and low preview has beside each other. What has the third color
   // keeps its room in a theme of two.
   surface("card halves", "surface",
-    block("", part("title", "text", make("h3", {}, "Invite your team")),
-    part("third-tag", "third on-third third-hover third-active", "Team plan"),
+    block("", part("title", "text", make("h3", {}, "Team invite")),
+    part("third-tag", "third on-third third-hover third-active", "New"),
     part("soft", "text-soft", "They get a link by mail."),
     block("label", "Name"),
     part("box focused hint-text", "raised outline text-faint focus", "As it should appear"),

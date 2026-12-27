@@ -57,9 +57,9 @@ For a program without an operating system, start from a
 
 ### core
 
-- [allocators](core/allocators/USAGE.md): put each thing in the memory it belongs in. **shippable**
+- [allocators](core/allocators/USAGE.md): choose where a container takes its memory. **shippable**
 - [arena](core/arena/USAGE.md): take many small pieces of memory, give them back at once. **shippable**
-- [buffer](core/buffer/USAGE.md): borrowed memory that finds its own way home. **shippable**
+- [buffer](core/buffer/USAGE.md): borrowed memory that gives itself back when you are done. **shippable**
 - [c-functions](core/c-functions/USAGE.md): memcpy for a program without a C library. **shippable**
 - [charconv](core/charconv/USAGE.md): read a number from a text that is nothing but a number, and write one. **shippable**
 - [core](core/core/USAGE.md): errors, bytes and lists for code without an allocator. **shippable**
@@ -67,16 +67,16 @@ For a program without an operating system, start from a
 - [cxxabi](core/cxxabi/USAGE.md): throw and catch without an operating system. **shippable**
 - [fmath](core/fmath/USAGE.md): math before the program starts, and where there is no math library. **shippable**
 - [gheap](core/gheap/USAGE.md): a heap that tells you when a block was misused. **informed demo**
-- [linalg](core/linalg/USAGE.md): fit a line on a chip that has no memory to spare. **shippable**
+- [linalg](core/linalg/USAGE.md): solve small equations and fit curves, without a heap. **shippable**
 - [log](core/log/USAGE.md): say what happens, without waiting for it. **informed demo**
 - [parse](core/parse/USAGE.md): one parser for input that arrives in pieces. **shippable**
 - [pools](core/pools/USAGE.md): buffers of one size, lent and given back. **informed demo**
 - [random](core/random/USAGE.md): numbers that nobody can guess. **shippable**
 - [sync](core/sync/USAGE.md): locks, limits and queues for coroutines that wait for one another. **informed demo**
-- [telemetry](core/telemetry/USAGE.md): the numbers of a running program. **shippable**
+- [telemetry](core/telemetry/USAGE.md): count what a running program does, and show it. **shippable**
 - [throw-trace](core/throw-trace/USAGE.md): where was this exception thrown?. **informed demo**
 - [time](core/time/USAGE.md): timeouts, stopwatches, and what is due next. **shippable**
-- [unwind](core/unwind/USAGE.md): the way back up the stack, without an operating system. **shippable**
+- [unwind](core/unwind/USAGE.md): find a throw's catch and who called whom, without an operating system. **shippable**
 - [wide](core/wide/USAGE.md): whole numbers of 128 bits, 256 bits and more. **shippable**
 - [wide-text](core/wide-text/USAGE.md): a number of 256 bits, printed and typed in. **shippable**
 

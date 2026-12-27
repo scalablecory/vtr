@@ -341,7 +341,7 @@ const glance = () => [...page.document.querySelectorAll("#glance > div")].map((e
 const drawnBelow = () => [0, 1].map((i) => [`[data-form="${i}"]`, ...["accent", "second"].map((each) => `[data-form="${i}"] .view:not([hidden]) .btn.${each}`)].map(color).join(" "));
 const glanced = glance().join();
 await type("#hue", "10");
-say("a glance at both themes", `in sight: ${inSight("#glance")}, over the field: ${placeOf("#glance").bottom <= placeOf("#field").top}, other with the hue: ${glance().join() !== glanced}, as the previews: ${glance().join() === drawnBelow().join()}`);
+say("a glance at both themes", `in sight: ${isSeen("#glance") && inSight("#glance")}, over the field: ${placeOf("#glance").bottom <= placeOf("#field").top}, other with the hue: ${glance().join() !== glanced}, as the previews: ${glance().join() === drawnBelow().join()}`);
 find("#glance i").click();
 await settled();
 say("pressed", `the previews: ${inSight("#views") && inSight('[data-form="0"] .btn.accent')}`);

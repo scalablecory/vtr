@@ -170,6 +170,19 @@ Claude's reading:
       other, so nothing of it is out of sight down to 320 pixels.
     - [x] The same for the theme studio's controls, a wrong color code and the dashboard
       included (`theme_studio_steady_test`, with `pushes`; 2026-12-26).
+  - [x] The six pages looked at 390 and 1440 pixels wide, in both kinds of letters, light
+    and dark, and read by somebody new to them (2026-12-27): a finger hits the links
+    between the pages, the libraries' areas, hello-web's lines and the buttons under its
+    screen; in the studio's form the badge stands beside the title and not on it.
+    - [ ] No telephone was used: the widths are those of a headless browser. A hand that
+      drags in the studio, the bar of the browser that comes and goes, and a file chosen
+      on a telephone are untested.
+    - [ ] The reader's questions that are open: why Contour's settings are called yellow,
+      orange and red (its page does not say that they are the lights of a ZO); "Save it
+      with Contour" is pale until a song has played, and says why only further down; in
+      the studio the parts are called "Second button" and "Under the pointer", which a
+      finger does not have, and the x that takes a line out of the snippet is 21 pixels
+      high (the color's own button does the same).
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.
@@ -248,7 +261,7 @@ Claude's reading:
     question with the tier above.
 - [x] The guides' titles say to a stranger what the thing is, in the page's list too: 25
   of the PC's guides had a riddle ("bytes that find their own way home" is now "borrowed
-  memory that finds its own way home"; 2026-12-27).
+  memory that gives itself back when you are done"; 2026-12-27).
   - [ ] The Linux lead's guides are theirs, and `mdns`, `net-config` and `web-server` had
     another worker at the time.
 - [x] The routes, on the first page. The owner (2026-12-25): "the github pages site ---

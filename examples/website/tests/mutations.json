@@ -436,5 +436,9 @@
  {"file": "examples/website/tests/curves_tool.py", "from": "{'/old': args.old, '/vtr': args.new}", "to": "{'/old': args.new, '/vtr': args.new}", "test": "website_curves_tool_test", "preset": "wasm", "why": "the new site is compared with itself"},
  {"file": "examples/website/tests/curves_tool.py", "from": "            return 2\n", "to": "            pass\n", "test": "website_curves_tool_test", "preset": "wasm", "why": "a wrong folder is a browser's error a minute later"},
  {"file": "examples/website/tests/curves_compare.html", "from": "    if (!far) continue;", "to": "    if (far < 256) continue;", "test": "website_curves_tool_test", "preset": "wasm", "why": "no pixel is ever other"},
- {"file": "examples/website/tests/curves_time.html", "from": "  frame.style.zoom = zoom;", "to": "", "test": "website_curves_tool_test", "preset": "wasm", "why": "the times for a fine screen are those of a coarse one"}
+ {"file": "examples/website/tests/curves_time.html", "from": "  frame.style.zoom = zoom;", "to": "", "test": "website_curves_tool_test", "preset": "wasm", "why": "the times for a fine screen are those of a coarse one"},
+ {"file": "examples/website/page/way.css", "from": "position: absolute; inset: -0.375rem -0.25rem; }", "to": "position: absolute; }", "test": "website_first_test", "preset": "wasm", "why": "on a telephone a finger misses the links to the other pages"},
+ {"file": "examples/website/page/site.css", "from": "position: absolute; inset: -0.6rem -0.5rem; }", "to": "position: absolute; }", "test": "website_hello_test", "preset": "wasm", "why": "a finger misses Pause and the whole picture"},
+ {"file": "examples/website/page/lists.css", "from": ".areas { gap: 0.7rem 1.25rem; margin-bottom: 1rem; font-size: 1rem; }", "to": ".areas { gap: 0 1.25rem; margin-bottom: 1rem; }", "test": "website_lists_test", "preset": "wasm", "why": "on a telephone a finger chooses the area in the next row"},
+ {"file": "examples/website/page/hello-web.css", "from": "  #program { line-height: 1.625rem; }", "to": "  #program { }", "test": "website_hello_test", "preset": "wasm", "why": "on a telephone a finger chooses the next line of the program"}
 ]

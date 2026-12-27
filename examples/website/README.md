@@ -208,18 +208,19 @@ the bass knob and for the moving line at two sizes, is `curves_tool.py time`, wi
   windows from 320 to 1400 pixels wide, that on a wide one no preview is much higher than
   another, the way into the studio with the page's color and a snippet copied and pasted
   there, that its buttons and sliders move nothing else on the page at ten widths, the way
-  between six pages at ten widths, addresses that name a part of
-  hello-web's page, the links.
+  between six pages at ten widths and with a finger, that on a telephone the studio shows
+  both themes over its field, addresses that name a part of hello-web's page, the links.
 - `website_hello_test` (the same way): every line of the program chosen, the steps of
   every route's path and of others, that no line, path or button moves anything else on
   the page, the error page's frame and folds, the contrast, that a chosen line, its words
-  and the whole screen are seen in 108 windows from 360 to 1400 pixels wide, what is asked
-  for from where, the links.
+  and the whole screen are seen in 108 windows from 360 to 1400 pixels wide, that a finger
+  hits a line and the buttons, what is asked for from where, the links.
 - `website_keys_test` (the same way): the first page and hello-web's with real keys, that
   each stop of the Tab key is seen, and what the browser tells a screen reader.
 - `website_lists_test` (the same way): the search and the filter of the libraries, with a
   pointer and with keys; each board's squares and functions as its line counts them; both
-  pages' contrast, widths and links, and that no link to a page is alone in its line.
+  pages' contrast, widths and links, that no link to a page is alone in its line, and the
+  areas with a finger.
 - `website_contour_test` (the same way): Contour's page with both demo songs, each asked
   for when its button is pressed, and with a file, by keys and by dropping: what is heard
   of four tones with each position of the switch and other settings of the knobs, and what

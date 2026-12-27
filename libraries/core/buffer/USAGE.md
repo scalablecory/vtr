@@ -1,4 +1,4 @@
-# buffer: borrowed memory that finds its own way home
+# buffer: borrowed memory that gives itself back when you are done
 
 A camera, a network card or a pool lends you some memory. The bytes in it then go through
 five functions and wait in two queues, and someone has to give the memory back, once, at

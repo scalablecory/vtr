@@ -28,7 +28,7 @@ at first: every control is there: true, without a name or a state: 0
   button "Page"
   button "Card"
   button "Field or menu"
-  button "Invite your team: Text"
+  button "Team invite: Text"
   button "They get a link by mail.: Quiet text"
   button "As it should appear: Field or menu"
   button "ada@example: Field or menu"
@@ -49,7 +49,7 @@ at first: every control is there: true, without a name or a state: 0
   button "Page"
   button "Card"
   button "Field or menu"
-  button "Invite your team: Text"
+  button "Team invite: Text"
   button "They get a link by mail.: Quiet text"
   button "As it should appear: Field or menu"
   button "ada@example: Field or menu"
@@ -74,7 +74,7 @@ at first: every control is there: true, without a name or a state: 0
   button "Copy"
   button "Remove: .partner(theme::harmony::triad);"
   checkbox "Keep exactly these colors"
-the Tab key stops at: how | page-look | Your color | Second colorfound for you | Add a third color | Hue and lightness | hex | hue | lightness | strength |  |  | range | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0. | tab-form | eyes | Page | Card | Field or menu | Invite your team: Text | Page | Card | Field or menu | Invite your team: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Remove: .partner(theme::harmony::triad); | pin
+the Tab key stops at: how | page-look | Your color | Second colorfound for you | Add a third color | Hue and lightness | hex | hue | lightness | strength |  |  | range | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0. | tab-form | eyes | Page | Card | Field or menu | Team invite: Text | Page | Card | Field or menu | Team invite: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Remove: .partner(theme::harmony::triad); | pin
 without a ring: 0
 the guide: open: true, at: guide-title
 with the guide: every control is there: true, without a name or a state: 0
@@ -110,9 +110,9 @@ a part is chosen: every control is there: true, without a name or a state: 0
   radio "Dark"
   radio "Both"
   button "Reset color" (disabled)
-  button "Team plan: Badge"
+  button "New: Badge"
   button "Send invite: Main button" (pressed)
-  button "Team plan: Badge"
+  button "New: Badge"
   button "Remove: .third();"
 changed: true
 taken back: true, at: Main button

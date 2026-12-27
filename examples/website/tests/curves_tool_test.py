@@ -62,7 +62,7 @@ class Words(unittest.TestCase):
     def test_a_folder_that_is_no_site_is_refused(self):
         status, text = tool('compare', HERE, SITE)
         self.assertEqual(status, 2)
-        self.assertIn('is no built site', text)
+        self.assertRegex(text, r'\Acurves_tool: \S+ is no built site: it has no contour\.html\n\Z')
 
     def test_many_pictures_are_counted_and_not_printed(self):
         text = ''.join('picture %d\n' % i for i in range(23)) + 'the sum\n'

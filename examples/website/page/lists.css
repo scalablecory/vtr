@@ -5,7 +5,7 @@
 .search label + input { flex: 1 1 14rem; max-width: 26rem; padding: 0.6rem 0.8rem; font: inherit; color: var(--text); background: var(--raised); border: 2px solid var(--outline); }
 .search label:has(input) { font-weight: 400; }
 .search span { color: var(--text-soft); }
-.areas { gap: 0.25rem 1.25rem; margin-bottom: 1rem; }
+.areas { gap: 0.7rem 1.25rem; margin-bottom: 1rem; font-size: 1rem; }
 
 .area { padding: 0; margin-top: 2.5rem; }
 .area h2 { font-size: 1.75rem; margin-bottom: 0.5rem; }
