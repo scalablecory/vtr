@@ -83,12 +83,17 @@
   across eight more throws and throws each again: its own object, with the trace of its
   first throw. The same for one of a thousand bytes, and with no memory left, when the
   traces are in the slots' static records. One never thrown has none. On all five.
-- `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:
+- `throw_trace_names_test` (16 cases) on the table `trace_names.py --fixture` writes:
   every function by any offset inside it, gaps and ends, a 255-byte name and a short
-  buffer, types by exact offset, refused headers, a cut name, a restart past the end,
-  `open_at`, the application's functions in a classed table and none in an unclassed one,
-  an appended table's footer placed and refused (`appended_at`);
-  `throw_trace_names_fuzz` with its seeds (a table, and one appended to a file). The
+  buffer, types by exact offset, refused headers (a function part past the table, more
+  blocks than it has words for), a cut name, a restart past the end, a block of function
+  rows that starts past its part or runs past it, two functions at one start (a row that
+  starts before the end of the one before), `open_at`, the application's functions in a
+  classed table and none in an unclassed one, an appended table's footer placed and
+  refused (`appended_at`); and on the bench's table (`--fixture-bench`), each of 2,618
+  functions of random sizes and gaps at its first and last byte, the gaps after them
+  empty. `throw_trace_names_fuzz` with its seeds (a table, and one appended to a file,
+  `--fixture` and `--fixture-appended`). The
   writer's own tests are `tools/tests/test_trace_names.py`; in an image,
   `hello_web_qemu` (names on the page); appended to a Linux program, throw-trace-linux's
   `throw_trace_linux_appended_test`, `hello_web_twin` and `hello_web_linux`.

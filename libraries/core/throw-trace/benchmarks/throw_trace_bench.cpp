@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -19,11 +20,13 @@ namespace {
 [[gnu::noinline]] void raise_closed() { vtr::raise<vtr::state_conflict>(vtr::errc::closed); }
 void (*volatile raise_fn)() = raise_closed;
 
-// The table's bytes, read once.
+// The table's bytes, read once: from the file `VTR_TRACE_NAMES_BENCH` names in the
+// environment (a saved copy of an older build reads its own table), else from CMake's.
 const std::vector<std::byte>& bench_table() {
   static const std::vector<std::byte> bytes = [] {
     std::vector<std::byte> out;
-    if (std::FILE* f = std::fopen(VTR_TRACE_NAMES_BENCH, "rb")) {
+    const char* path = std::getenv("VTR_TRACE_NAMES_BENCH");
+    if (std::FILE* f = std::fopen(path != nullptr ? path : VTR_TRACE_NAMES_BENCH, "rb")) {
       for (int c = std::fgetc(f); c != EOF; c = std::fgetc(f))
         out.push_back(static_cast<std::byte>(c));
       std::fclose(f);

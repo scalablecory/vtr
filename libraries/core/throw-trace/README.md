@@ -97,7 +97,11 @@ Footprint gate: `throw-trace_footprint`.
 - `include/vtr/throw_trace/names.hpp`: `name_table`, the reader of an image's embedded
   name table, and `appended_at`, the footer of one appended to a file; its layout is
   `tools/image-builder/trace_names.py`'s.
-- `src/names.cpp`: the table's checks, the binary searches and the front-coded decode.
+- `src/names.cpp`: the table's checks, the binary searches over the function rows' blocks
+  and the type rows, the walk through a block and the front-coded decode.
+- `include/vtr/throw_trace/detail/numbers.hpp`, `src/numbers.cpp`: the reader of the
+  seven-bit numbers both tables' rows are written in, one copy for both; not for
+  applications.
 - `include/vtr/throw_trace/causes.hpp`: `cause_of` and `cause`, an exception's cause in a
   `std::throw_with_nested` nest; `made_around`, the class a nest was made around.
 - `src/causes.cpp`: `cause_of` and `made_around` (which reads the Itanium ABI's type-info
@@ -208,7 +212,7 @@ since a log that fails must not replace the failure it reports. That `catch (...
 `tests/README.md` says what each test shows.
 - Hosted: `throw_trace_print_test` (22 cases), `throw_trace_test` (17 cases),
   `throw_trace_awaited_test` (20 cases), `throw_trace_causes_test` (11 cases),
-  `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
+  `throw_trace_image_test` (8 cases), `throw_trace_names_test` (16 cases) and
   `throw_trace_lines_test` (11 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).
 - In images, on five no-OS presets: `throw_print_detached_qemu`,
@@ -232,6 +236,18 @@ measurement lock in a lead quiet window. One-minute load: 0.66 at start, 0.71 at
 |---|---:|
 | throw-trace: raise and catch, the trace captured | 3119.9 |
 | throw-trace: find a caught failure's record | 20.4 |
+
+A name's lookup (`name_table::function_at`, which a printed frame and the error page take
+for each address), in a table of hello_web's 2,618 functions (trace_names.py's
+`--fixture-bench`), 2026-12-27, the same machine and compiler, `throw_trace_bench
+--filter "name a return" --cpu 2 --repeat 3`, the two table versions' programs in turn,
+five rounds each under the measurement lock; one-minute load 0.97 at start and end. Each
+round's figure, in ns/op:
+
+| Table | rows | lookup |
+|---|---|---:|
+| version 2 | 12 bytes each, a binary search over all | 132.1 to 133.1 |
+| version 3 | seven-bit numbers in blocks of 16: a search over the blocks, a walk in one | 237.1 to 238.8 |
 
 What the capture adds: `std::stod`'s throw, caught, in a program without the capture and
 with it. `research/exception-traces/capture_cost.cpp`, 2026-12-24, Ryzen 9 5950X under

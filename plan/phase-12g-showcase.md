@@ -2771,12 +2771,32 @@ line), each part's absence still proven by a footprint gate.
             table on kvm-x86_64: 80,035 bytes (30.57 a function) to 77,945 (29.77), every
             row kept, 2,036 distinct names before and after. The option takes no
             abbreviation (an old `--max-bytes N` would read as N a function).
-        - [ ] Rows as varint deltas (start from the previous function's end, size, name
-              offset): 31,416 bytes of the 77,945 are the 12-byte rows; LEB128 rows take
-              12,262, 19,154 less (7.3 bytes a function). Not cheap: `name_table`'s
-              binary search over fixed rows becomes restart blocks, with
-              `symbolize.py`, the appended table's readers and their fuzz target in
-              step.
+        - [x] The table's version 3: each function's row is three seven-bit numbers (its
+              start as the folded difference from the end of the row before, its size, its
+              name's number doubled plus the application's bit) in blocks of 16, each
+              block's start a word before them. `name_table` searches the blocks' first
+              starts and walks one block; the number reader is the line table's, moved to
+              `detail/numbers.hpp` and shared. Every reader moved in one commit:
+              trace_names.py (`encode`, its fixtures, `--fixture-appended` for the fuzz
+              seed), `names.cpp`, the fuzz target and both seeds, throw-trace-linux's
+              hand-built table, the tool's tests; `kernel_names.py` and `symbolize.py`
+              read no row (the first appends what trace_names.py writes, the second reads
+              the ELF). Tables, version 2 to 3, from each `.efi`'s `.vtrn` (source lines
+              included): hello_web 80,231 to 61,938 on kvm-x86_64, 80,746 to 62,483 on
+              qemu-aarch64; hello_minimal 22,042 to 17,281 and 22,294 to 17,483;
+              web_app_uefi 26,916 to 21,369 and 27,264 to 21,703; on qemu-aarch64-kernel,
+              both written from the same ELF, kernel_validate 6,783 to 5,285,
+              web_app_kernel 26,708 to 20,988. `hello_web_trace_names_size` now holds 25
+              bytes a function (22.98 at 2,652). The reader's code: `.text` +624 on
+              kvm-x86_64 in hello_minimal and web_app_uefi, +584 on qemu-aarch64 (they had
+              no line table, so no number reader), hello_web +352 and +316; each `.efi` is
+              smaller in all (hello_minimal 387,584 to 383,488 bytes on kvm-x86_64). A
+              lookup in a table of 2,618 functions (`throw_trace_bench`, linux-clang,
+              quiet machine at load 0.97): 132.1 to 133.1 ns before, 237.1 to 238.8 after,
+              so a printed trace of 16 frames pays about 1.7 µs more. Cases: two functions
+              at one start, a block past or running past its part, 2,618 random rows read
+              back, refused part sizes; the tool's random round trip and the appended
+              seed.
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:

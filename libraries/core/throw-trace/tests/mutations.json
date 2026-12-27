@@ -200,11 +200,19 @@
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  if (names_at > total)\n    return std::nullopt;",
-  "to": "  if (false)\n    return std::nullopt;",
+  "from": "  if (names_at > total || row_blocks * 4 > t.rows_bytes_)\n    return std::nullopt;",
+  "to": "  if (row_blocks * 4 > t.rows_bytes_)\n    return std::nullopt;",
   "test": "throw_trace_names_test",
   "filter": "not a table are refused",
-  "why": "rows that run past the table are read"
+  "why": "a function part, or rows, that run past the table are read"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  if (names_at > total || row_blocks * 4 > t.rows_bytes_)\n    return std::nullopt;",
+  "to": "  if (names_at > total || ((void)row_blocks, false))\n    return std::nullopt;",
+  "test": "throw_trace_names_test",
+  "filter": "not a table are refused",
+  "why": "more function blocks than the part has words for are accepted, and their words read from the rows after them"
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
@@ -257,23 +265,63 @@
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  if (offset - word(row) >= word(row + 4))\n    return 0;",
-  "to": "  if (false)\n    return 0;",
+  "from": "  if (offset - r.start >= r.size)\n    return std::nullopt;",
+  "to": "  if (false)\n    return std::nullopt;",
   "test": "throw_trace_names_test",
   "filter": "outside every function has no name",
   "why": "an offset past a function's end is named by it"
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  if (low == 0)\n    return 0;",
-  "to": "  if (false)\n    return 0;",
+  "from": "  if (low == 0)\n    return std::nullopt;\n  // A block's first row",
+  "to": "  if (false)\n    return std::nullopt;\n  // A block's first row",
   "test": "throw_trace_names_test",
   "filter": "outside every function has no name",
-  "why": "an offset before the first function reads the row before the table's first"
+  "why": "an offset before the first function reads the block before the table's first"
  },
  {
   "file": "libraries/core/throw-trace/src/names.cpp",
-  "from": "  out_into = offset - word(row);",
+  "from": "    if (first.past)\n      return std::nullopt;",
+  "to": "    if (false)\n      return std::nullopt;",
+  "test": "throw_trace_names_test",
+  "filter": "a block of function rows that starts past their part",
+  "why": "a block whose first start cannot be read sends the search on as if it started at 0, and a later block's function is named"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  return {.bytes = part.subspan(std::min<std::size_t>(start, part.size()))};",
+  "to": "  return {.bytes = part.subspan(start)};",
+  "test": "throw_trace_names_test",
+  "filter": "a block of function rows that starts past their part",
+  "why": "a block's start past the function part is followed, and its rows read outside the table"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "    if (start > offset)\n      break;",
+  "to": "    if (false)\n      break;",
+  "test": "throw_trace_names_test",
+  "filter": "every function is found by any offset inside it",
+  "why": "the walk through a block does not stop at the row holding the offset, and the block's last row is taken"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "    const std::uint32_t start = r.start + r.size + static_cast<std::uint32_t>(in.difference());",
+  "to": "    const std::uint32_t start = r.start + r.size + static_cast<std::uint32_t>(in.number());",
+  "test": "throw_trace_names_test",
+  "filter": "every function is found by any offset inside it",
+  "why": "a row's start is read as an unsigned gap, not the writer's folded difference"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "    const std::uint32_t start = r.start + r.size + static_cast<std::uint32_t>(in.difference());",
+  "to": "    const std::uint32_t start = r.start + r.size + static_cast<std::uint32_t>(std::max(0, in.difference()));",
+  "test": "throw_trace_names_test",
+  "filter": "of two functions at one start",
+  "why": "a row that starts before the end of the one before (a second function at one start) is placed at that end"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/names.cpp",
+  "from": "  out_into = offset - r->start;",
   "to": "  out_into = offset;",
   "test": "throw_trace_names_test",
   "filter": "found by any offset inside it",
@@ -303,11 +351,13 @@
  {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    if ((link & async_join_tag) != 0) {", "to": "    if ((link & async_join_tag) != 0 && false) {", "test": "throw_trace_awaited_test", "filter": "when_all child", "why": "the walk reads a when_all child's tagged link to its join as a frame address"},
  {"file": "libraries/core/coro/include/vtr/coro/task.hpp", "from": "  void unhandled_exception() noexcept { vtr_coro_keep_exception(&failure); }", "to": "  void unhandled_exception() noexcept { failure = std::current_exception(); }", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "preset": "windows-clang", "why": "a task's boundary goes around the capture's wrap (without VTR_ASYNC_FRAMES, as on Windows: with it the throw's own walk gives the chain)"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  t.classed_ = (static_cast<unsigned>(bytes[7]) & classed_flag) != 0;", "to": "  t.classed_ = true;", "test": "throw_trace_names_test", "filter": "an unclassed table has no application's functions", "why": "an unclassed table reads as classed"},
- {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return classed_ && row != 0 && (word(row + 8) & application_bit) != 0;", "to": "  return row != 0 && (word(row + 8) & application_bit) != 0;", "test": "throw_trace_names_test", "filter": "an unclassed table has no application's functions", "why": "an unclassed table's rows are read for classes"},
- {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return classed_ && row != 0 && (word(row + 8) & application_bit) != 0;", "to": "  return classed_ && row != 0;", "test": "throw_trace_names_test", "filter": "a classed table tells the application's functions", "why": "every function of a classed table is the application's"},
- {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return classed_ && row != 0 && (word(row + 8) & application_bit) != 0;", "to": "  return classed_ && (word(row + 8) & application_bit) != 0;", "test": "throw_trace_names_test", "filter": "a classed table tells the application's functions", "expect": "survives", "why": "an offset no function holds reads the header's total as a row's name; survives: the total is under 2^31, so its class bit is clear and the offset reads as the platform's, which is the answer for no function"},
- {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return name(word(row + 8) & ~application_bit, out);", "to": "  return name(word(row + 8), out);", "test": "throw_trace_names_test", "filter": "a classed table tells the application's functions", "why": "an application's function's class bit is read as part of its name's index, so it has no name"},
- {"file": "libraries/core/throw-trace/src/names.cpp", "from": "constexpr std::uint16_t version = 2;", "to": "constexpr std::uint16_t version = 1;", "test": "throw_trace_names_test", "filter": "every function is found by any offset inside it", "why": "the reader takes the old layout's version, and refuses the writer's tables"},
+ {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return classed_ && r && (r->name & application_bit) != 0;", "to": "  return r && (r->name & application_bit) != 0;", "test": "throw_trace_names_test", "filter": "an unclassed table has no application's functions", "why": "an unclassed table's rows are read for classes"},
+ {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return classed_ && r && (r->name & application_bit) != 0;", "to": "  return classed_ && r;", "test": "throw_trace_names_test", "filter": "a classed table tells the application's functions", "why": "every function of a classed table is the application's"},
+ {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return name(r->name >> 1, out);", "to": "  return name(r->name, out);", "test": "throw_trace_names_test", "filter": "a classed table tells the application's functions", "why": "a row's class bit is read as part of its name's number, so an application's function is named by another name or none"},
+ {"file": "libraries/core/throw-trace/src/names.cpp", "from": "constexpr std::uint16_t version = 3;", "to": "constexpr std::uint16_t version = 2;", "test": "throw_trace_names_test", "filter": "every function is found by any offset inside it", "why": "the reader takes the old layout's version, and refuses the writer's tables"},
+ {"file": "libraries/core/throw-trace/src/numbers.cpp", "from": "    if (c < 128)\n      break;", "to": "    if (false)\n      break;", "test": "throw_trace_names_test", "filter": "every function is found by any offset inside it", "why": "a number runs on into the bytes after its last"},
+ {"file": "libraries/core/throw-trace/src/numbers.cpp", "from": "    value |= (c & 127U) << shift;", "to": "    value |= c << shift;", "test": "throw_trace_names_test", "filter": "random sizes and gaps", "why": "a byte's continuation bit is read as part of the number"},
+ {"file": "libraries/core/throw-trace/src/numbers.cpp", "from": "  return static_cast<std::int32_t>((folded >> 1) ^ (0U - (folded & 1U)));", "to": "  return static_cast<std::int32_t>(folded >> 1);", "test": "throw_trace_names_test", "filter": "of two functions at one start", "why": "a negative difference is read as a positive one"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "      footer[7] != std::byte{'N'})\n    return std::nullopt;\n  const std::uint64_t size", "to": "      footer[7] != footer[7])\n    return std::nullopt;\n  const std::uint64_t size", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "the magic's last byte is not checked: a file's last bytes ending in another are taken for a footer"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (file_size < footer_bytes || size > file_size - footer_bytes)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a footer's size shorter than a table's header is accepted"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (size < header_bytes || size > file_size - footer_bytes)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a file shorter than a footer wraps the size check around and is accepted"},
