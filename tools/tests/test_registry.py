@@ -60,6 +60,19 @@ class NamespaceOf(unittest.TestCase):
                                            'namespace vtr::testing {\n}\n'}),
                          r'vtr::testing::')
 
+    def test_a_type_of_another_component_declared_ahead_owns_nothing(self):
+        def guest(body, rest='namespace vtr::guest {\n}\n'):
+            return namespace_of({'include/vtr/guest.hpp':
+                                 'namespace vtr::exec {%s}  // namespace\n%s' % (body, rest)})
+        for ahead in ('\nclass open_scope;\n', ' struct a; enum class b : int; ',
+                      '\n// Of executor.\ntemplate <class T, int N>\nclass q; /* x\n */\n'):
+            self.assertEqual(guest(ahead), r'vtr::guest::', ahead)
+        for own in ('\nclass a;\nclass b {};\n', '\nclass a;\nvoid f(a&);\n', '\n', '\nint x;\n'):
+            self.assertEqual(guest(own), r'vtr::(exec|guest)::', own)
+        # Declared ahead in one place and opened in another: it is the component's.
+        self.assertEqual(guest('\nclass a;\n', 'namespace vtr::exec {\nclass a {};\n}\n'),
+                         r'vtr::exec::')
+
     def test_detail_namespaces_and_none_at_all(self):
         self.assertEqual(namespace_of({'src/p.cpp': 'namespace vtr::printf_detail {\n}\n'}), None)
 

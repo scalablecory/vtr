@@ -241,6 +241,16 @@ class Gate(gate_fakes.Alone):
             self.assertNotIn('passed', out)
             comp.assert_not_called()
 
+    def test_unmerged_files_are_named_and_nothing_runs(self):
+        self.unmerged.return_value = ['PLAN.md', 'tools/gate.py']
+        for how in ({}, {'only': 'tests'}, {'changed': True, 'component': None}):
+            result, out, lint, script, comp, build = self.run_gate(**how)
+            self.assertEqual((result, out), (
+                check.DID_NOT_RUN, '[FAIL] gate: nothing ran, as git has 2 unmerged file(s): '
+                                   'PLAN.md, tools/gate.py\n'))
+            for one in (lint, script, comp, build, self.prechecks):
+                one.assert_not_called()
+
     def test_an_unknown_step_fails_before_any_step(self):
         result, out, lint, script, comp, build = self.run_gate(only='tset')
         self.assertEqual(result, 1)
@@ -721,6 +731,13 @@ class Precheck(unittest.TestCase):
         self.assertNotIn('tcp,tcp', out)
         self.assertIn('web-host\n', out)
         self.assertNotIn('[note]', self.precheck(changed=changed[:2])[1])
+
+    def test_it_says_that_a_footprint_diff_is_due(self):
+        with patch.object(gate_checks.footprint_due, 'due', return_value='[note] x') as due:
+            status, out, _ = self.precheck(changed=['libraries/net/tcp/src/a.cpp'])
+        self.assertEqual((status, due.call_args.args[1:]), (
+            0, ('x', {'libraries/net/tcp/src/a.cpp'})))
+        self.assertIn('[note] x\nprecheck tcp: passed', out)
 
     def test_every_probe_that_the_release_check_takes_as_evidence_is_built(self):
         cited = re.findall(r'(\w+_probe)\b', probe_checks.PROBES.pattern)

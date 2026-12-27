@@ -5,6 +5,7 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,8 @@ from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))  # what it imports of the other tools
+sys.path.insert(0, str(TOOLS / 'tests'))
+import linked_tree  # noqa: E402
 s = importlib.util.spec_from_file_location('vtr_probe', TOOLS / 'probe.py')
 probe = importlib.util.module_from_spec(s)
 s.loader.exec_module(probe)
@@ -161,6 +164,77 @@ class WithoutAProgram(unittest.TestCase):
             unit('examples/a.cpp'), unit('libraries/core/a/src/a.cpp'),
             unit('libraries/core/a/tests/t.cpp'), unit('libraries/core/a/tests/a.S')], '-Dx=1')
         self.assertEqual(command, ['cc', '-O2', '-D28', '-Dx=1'])
+
+
+@unittest.skipUnless(shutil.which('ninja'), 'no ninja')
+class Like(unittest.TestCase):
+    """--like, on the build tree of linked_tree.py, whose compiler writes what it was told."""
+
+    def setUp(self):
+        there = tempfile.TemporaryDirectory()
+        self.addCleanup(there.cleanup)
+        self.root, self.ran, self.builds = Path(there.name), [], True
+        real = subprocess.run
+
+        def run(cmd, **kw):
+            if '/build/probe/' not in cmd[0]:
+                return real(cmd, **kw)
+            self.ran.append(cmd)
+            return subprocess.CompletedProcess(cmd, 5)
+        check = importlib.import_module('check')
+        for one in (mock.patch.object(probe, 'ROOT', there.name),
+                    mock.patch.object(probe.subprocess, 'run', run),
+                    mock.patch.object(check, 'ensure_configured', return_value=True),
+                    mock.patch.object(check, 'build', side_effect=lambda p, t: self.builds)):
+            one.start()
+            self.addCleanup(one.stop)
+
+    def told(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            return probe.main(list(args)), out.getvalue()
+
+    def test_the_source_takes_the_place_of_the_first_and_the_guard_stays(self):
+        build = linked_tree.make(self.root)
+        status, out = self.told('/s/try.cpp', '--like', 'lamp', '-p', 'windows-clang',
+                                '--flags=-DY', '--', '-v')
+        self.assertEqual(status, 5, out)
+        stem = str(self.root / 'build/probe/try-like-lamp-windows-clang')
+        self.assertEqual(linked_tree.built(stem + '.o')[1], [
+            '-I%s/src/include' % self.root, '-Dx=1', '-Wno-error', '-DY', '-c', '/s/try.cpp',
+            '-o', stem + '.o'])
+        where, words = linked_tree.built(stem + '.exe')
+        self.assertEqual(where, str(build))
+        self.assertEqual(words[1:4], [stem + '.o', *linked_tree.OBJECTS[1:]])
+        self.assertIn('v/net/vtr_net.lib', words)
+        self.assertEqual(self.ran, [[stem + '.exe', '-v']])
+        self.assertIn('as lamp is on windows-clang, in place of src/lamp.cpp ->', out)
+        self.assertFalse((build / 'v/lamp').exists())  # nothing is written into the build
+
+    def test_a_program_for_another_machine_is_linked_and_not_run(self):
+        for preset in ('kvm-x86_64', 'linux-aarch64'):
+            linked_tree.make(self.root, preset)
+            status, out = self.told('/s/try.cpp', '--like', 'lamp', '-p', preset)
+            self.assertEqual((status, self.ran), (0, []))
+            self.assertIn('[note] not run: ', out)
+
+    def test_what_stops_it(self):
+        linked_tree.make(self.root, 'linux-gcc')
+        self.assertEqual(self.told('/s/bad.cpp', '--like', 'lamp')[0], 1)
+        status, out = self.told('/s/try.cpp', '--like', 'both')
+        self.assertEqual((status, out), (1, '[FAIL] --like: both is a group of targets, not one '
+                                            'program\n'))
+        self.builds = False
+        self.assertEqual(self.told('/s/try.cpp', '--like', 'lamp'), (1, ''))
+        self.assertEqual(self.ran, [])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            probe.parse_args(['f.cpp', '--like', 'lamp', '--cxx', 'gcc'])
+
+    def test_sizes_and_code_are_compiled_as_it_is(self):
+        linked_tree.make(self.root, 'linux-gcc')
+        a = probe.parse_args(['f.hpp', '--like', 'lamp', '--sizeof', 'T', '--flags=-DY'])
+        self.assertEqual(probe.commands(a), [('linux-gcc', [
+            str(self.root / 'cc'), '-I%s/src/include' % self.root, '-Dx=1', '-DY'])])
 
 
 if __name__ == '__main__':

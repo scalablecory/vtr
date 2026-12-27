@@ -11,6 +11,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when a check runs (it imports gate.py)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
+import footprint_due  # noqa: E402  the images that a change is in, without a diff
 import gate  # noqa: E402  (it imports this module)
 import gate_record  # noqa: E402  the steps that passed on these files
 import merge_base  # noqa: E402
@@ -246,7 +247,8 @@ def cmd_precheck(args):
     is rewritten), that clang-tidy will find each changed .cpp of these components, that each
     changed public header compiles as the first of a source (tools/sweep.py --alone), the
     release check (README fields, names, counts, test file names) and the link probe on the
-    two 32-bit presets. All run, whatever fails."""
+    two 32-bit presets. All run, whatever fails. A note says when images have a change of the
+    branch that no footprint diff showed."""
     names = [n for n in args.component.split(',') if n]
     dirs = gate.gated_dirs(names)
     missing = [n for n in names if not dirs[n]]
@@ -260,6 +262,10 @@ def cmd_precheck(args):
     if others:
         print('[note] the branch changed other components too, which these checks did not all look '
               'at: tools/check.py precheck %s' % ','.join([*names, *others]))
+    base = merge_base.with_main(ROOT)[0]
+    note = base and footprint_due.due(ROOT, base, gate.changed_since_main() or ())
+    if note:
+        print(note)
     print('precheck %s: %s' % (args.component, 'FAILED (%s)' % ', '.join(failed) if failed else
                                'passed (no test ran: the gate is `check.py gate`)'))
     return 1 if failed else 0

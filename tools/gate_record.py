@@ -32,6 +32,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import processors  # noqa: E402  how many this gate may use
 from ci import deps_passed  # noqa: E402  the note of a pass of `ci.sh deps`
 from mutate import proven  # noqa: E402  the content of the tree's files
 
@@ -280,15 +281,21 @@ def gated(tree, wanted, roots, now=None, env=os.environ):
 def took(root, steps, loads=None, env=os.environ):
     """Notes the seconds of the steps that passed: [(step, seconds)]. `loads`: {step: the
     machine's load}, kept with the number of jobs in a file of its own, beside.json, whose lists
-    are as long as those of times.json: another checkout's tools read that one too."""
+    are as long as those of times.json: another checkout's tools read that one too. The lint
+    step's number of clang-tidy at a time is in tidy.json."""
     data, beside = load(root, 'times.json'), load(root, 'beside.json')
+    tidied = load(root, 'tidy.json')
     for step, seconds in steps:
         kept = data.get(step, [])
         data[step] = [*kept, round(seconds, 1)][-KEPT:]
         was = beside.get(step, [])[-len(kept):] if kept else []
         beside[step] = [*[None] * (len(kept) - len(was)), *was, [
             round((loads or {}).get(step, 0), 1),
-            env.get('CMAKE_BUILD_PARALLEL_LEVEL') or os.cpu_count()]][-KEPT:]
+            processors.build_jobs(env)]][-KEPT:]
+        if step == 'lint':
+            was = tidied.get(step, [])[-len(kept):] if kept else []
+            tidied[step] = [*was, processors.tidy_jobs(env)][-KEPT:]
     if steps:
         save(root, 'times.json', data)
         save(root, 'beside.json', beside)
+        save(root, 'tidy.json', tidied)
