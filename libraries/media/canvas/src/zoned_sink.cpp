@@ -97,27 +97,22 @@ bool zoned_config::valid() const noexcept {
   return !scan_code || detail::code_fits(*this, layout::scale_width, layout::scale_height);
 }
 
-void zoned_sink::scan_code(const scan_symbol* code, std::string_view caption) noexcept {
+void scan_corner::caption(std::string_view text) noexcept {
+  char kept[code_caption_bytes];
+  const std::uint8_t used = keep(kept, text);
+  if (used == caption_used_ && std::memcmp(kept, caption_, used) == 0)
+    return; // given again each second: nothing to draw
+  std::memcpy(caption_, kept, used);
+  caption_used_ = used;
+  dirty_ = true;
+}
+
+void zoned_sink::scan_code(scan_corner* corner) noexcept {
   if (!config_.scan_code)
     return;
-  char kept[code_caption_bytes];
-  const std::uint8_t used = keep(kept, caption);
-  bool same = (code != nullptr) == has_code_ && used == code_caption_used_ &&
-              std::memcmp(kept, code_caption_, used) == 0;
-  if (same && code != nullptr) {
-    same = code->size() == code_.size();
-    for (int y = 0; same && y < code_.size(); ++y)
-      for (int x = 0; same && x < code_.size(); ++x)
-        same = code->dark(x, y) == code_.dark(x, y);
-  }
-  if (same) // asked again each second: nothing to draw
-    return;
-  has_code_ = code != nullptr;
-  if (has_code_)
-    code_ = *code;
-  std::memcpy(code_caption_, kept, used);
-  code_caption_used_ = used;
-  code_dirty_ = true;
+  corner_ = corner;
+  if (corner_ != nullptr)
+    corner_->redraw();
   changed_ = true;
   wake();
 }

@@ -56,8 +56,17 @@ inline constexpr std::int32_t mark_box = 14;
 inline constexpr std::int32_t chain_strip = 3;
 // The cells a visitor's row gives "you" at its label column's end: a space, then the word.
 inline constexpr std::int32_t you_glyphs = 4;
-// A row narrower than this has no start time and the narrow state column (glyphs).
-inline constexpr std::int32_t narrow_row_width = 900;
+// A row narrower than this has no start time and the narrow state column (glyphs): a zone
+// beside another (at most 599 wide at 1280, scale 1) or beside an 800-wide screen's stacked
+// code column (584).
+inline constexpr std::int32_t narrow_row_width = 700;
+// A row narrower than this but not than narrow_row_width (an 800-wide screen's whole row,
+// 744) shows its start to the second, in short_start_glyphs, and the narrow state column,
+// so its label keeps 38 glyphs; a wider row, the start to the millisecond in
+// start_glyphs.
+inline constexpr std::int32_t short_start_width = 900;
+inline constexpr std::int32_t start_glyphs = 12;
+inline constexpr std::int32_t short_start_glyphs = 9;
 inline constexpr std::int32_t wide_state_glyphs = 28;
 inline constexpr std::int32_t narrow_state_glyphs = 24;
 // A screen narrower than this stacks the zones marked beside: half its row would leave a

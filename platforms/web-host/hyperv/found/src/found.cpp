@@ -53,7 +53,15 @@ time::clock_ref choose_clock() noexcept {
     try {
       static hyperv_core core(*offered);
       found = &core;
-      platform::print("machine: Hyper-V's clock and timer\n");
+      // Its reading against the CPU's clock, on which the platform timed its "boot:" line:
+      // the console's later times are Hyper-V's.
+      const platform::clock cpu;
+      const std::int64_t from_cpu_us = (core.clock.now() - cpu.now()).ns / 1000;
+      const std::int64_t magnitude = from_cpu_us < 0 ? -from_cpu_us : from_cpu_us;
+      platform::print(
+          "machine: Hyper-V's clock and timer, reading the CPU's clock %c%lld.%03lld ms\n",
+          from_cpu_us < 0 ? '-' : '+', static_cast<long long>(magnitude / 1000),
+          static_cast<long long>(magnitude % 1000));
       return time::clock_ref(core.clock);
     } catch (const failure& lacks) {
       platform::print("machine: not all of Hyper-V: %s\n", lacks.what());

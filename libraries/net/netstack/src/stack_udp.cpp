@@ -51,8 +51,8 @@ void udp_socket::set_ttl(std::uint8_t ttl) noexcept {
     u->ttl = ttl;
 }
 
-// Out of line and kept so, so that send_to and send_from (stack_udp_from.cpp) share one
-// copy: a program that links both pays for the body once.
+// Out of line and kept so, so that send_to and send_from share one copy: a program that
+// links both pays for the body once.
 [[gnu::noinline]] udp_socket::send_awaiter
 udp_socket::send_as(vtr::lease& buffer, io::ipv4_endpoint to, io::ipv4_address source) noexcept {
   auto* slot = s_ ? s_->udp(id_) : nullptr;
@@ -94,10 +94,22 @@ udp_socket::send_as(vtr::lease& buffer, io::ipv4_endpoint to, io::ipv4_address s
   return {{size, std::move(buffer)}};
 }
 
-// The interface's address as the source (send_from, with another: stack_udp_from.cpp).
+// The interface's address as the source (send_from, below, with another).
 udp_socket::send_awaiter udp_socket::send_to(vtr::lease l, io::ipv4_endpoint to,
                                              io::cancel_token) noexcept {
   return send_as(l, to, s_ ? s_->cfg_.ip.address : io::ipv4_address{});
+}
+
+// A given IPv4 source, checked here: the linker drops it from a program that does not call
+// it (stack.hpp).
+udp_socket::send_awaiter udp_socket::send_from(vtr::lease buffer, io::ipv4_address source,
+                                               io::ipv4_endpoint to, io::cancel_token) noexcept {
+  // The interface's address, or 0.0.0.0 to the limited broadcast (stack.hpp).
+  const bool own = s_ != nullptr && !source.is_any() && source == s_->cfg_.ip.address;
+  const bool starting = source.is_any() && to.address().is_broadcast();
+  if (!own && !starting)
+    return {{std::unexpected(io::error::invalid_argument), std::move(buffer)}};
+  return send_as(buffer, to, source);
 }
 
 udp_socket::receive_awaiter::~receive_awaiter() { stack::unregister_waiter(w_); }
