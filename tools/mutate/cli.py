@@ -835,6 +835,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
                 '%s: %d entries (%s)' % (name, len(here), specs.ranges(
                     index_of(i) for i, _ in here)) if name else 'the mutation'))
             a.here += len(here)
+            for _, m in here:
+                book.skips(m)
             sel = [e for e in sel if e not in here]
         first = len(results)
         results += ['invalid'] * early

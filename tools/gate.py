@@ -424,6 +424,13 @@ def cmd_gate(args):
         return check.DID_NOT_RUN
     progress.watch = gate_watch.Watch(progress)
     progress.watch.start()
+    # What stands in a spec looks proven. Asked before the minutes, as its run comes before them.
+    unjudged = unjudged_entries('[FAIL]') if whole else []
+    judged_ok = not any(line.startswith('[FAIL]') for line in unjudged)
+    for line in unjudged:
+        print(line, flush=True)
+    if not judged_ok:
+        progress.stop('mutation entries that did not run')
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
     # gate once linted nothing after the work was committed, 2026-12-12).
@@ -435,7 +442,7 @@ def cmd_gate(args):
         if branch not in ('main', 'HEAD', ''):
             base = main_name()
     ids = file_ids() if (early or 'lint' in steps) and not args.no_fix else {}
-    if early:
+    if early and not progress.stopped:
         # What fails most gates and needs no test comes before clang-tidy's minutes.
         progress.start('precheck')
         bad = gate_checks.prechecks(names, dirs, base, not args.no_fix, bool(probe) and not (
@@ -519,7 +526,7 @@ def cmd_gate(args):
         if not check.build(preset, list(gate_checks.PROBES)):
             probe_ok = False
             progress.stop('its first failed build (the link probe on %s)' % preset)
-    shared_ok = pre_ok and lint_ok and deps_ok and consumer_ok and models_ok and \
+    shared_ok = pre_ok and lint_ok and deps_ok and consumer_ok and models_ok and judged_ok and \
         sizes_ok and careless_ok and probe_ok
     ok = shared_ok and all(v for _, v in verdicts)
     # Tests that skipped, and nothing else: the gate has failed all the same.
@@ -552,7 +559,8 @@ def cmd_gate(args):
                 ' (%s)' % ', '.join(failed[n]) if failed[n] else ''), but(counts.get(n))))
         for n in names[len(verdicts):]:
             print('gate %s: NOT RUN' % n)
-    shared = [w for w, good in (('precheck', pre_ok), ('lint', lint_ok), ('deps', deps_ok),
+    shared = [w for w, good in (('the mutation entries, named above,', judged_ok),
+                                ('precheck', pre_ok), ('lint', lint_ok), ('deps', deps_ok),
                                 ('consumer', consumer_ok), ('models', models_ok),
                                 ('sizes', sizes_ok), ('careless', careless_ok),
                                 ('the link probe', probe_ok))
@@ -565,7 +573,7 @@ def cmd_gate(args):
         print(note)
     for line in named_elsewhere(names, dirs) if 'tests' in steps and not progress.stopped else ():
         print(line)
-    for line in () if progress.stopped else unjudged_entries():
+    for line in () if whole or progress.stopped else unjudged_entries('[note]'):
         print(line)
     if progress.not_run():
         print('gate %s: %s' % (name, progress.not_run()))
@@ -602,12 +610,13 @@ def named_elsewhere(names, dirs):
             ROOT, files, known).items()) if n not in names] if files else []
 
 
-def unjudged_entries():
-    """The lines that name the branch's mutation entries without a verdict: a README once called
-    16 proven that had not run."""
+def unjudged_entries(mark):
+    """The lines that name the branch's mutation entries without a verdict, with `mark` before
+    those that could have one here: a README once called 16 proven that had not run, a commit 41,
+    of which ten survived."""
     base = merge_base.with_main(ROOT)[0]
     try:
-        return unproven.lines(ROOT, base) if base else []
+        return unproven.lines(ROOT, base, mark=mark) if base else []
     except (OSError, ValueError, KeyError, TypeError) as e:
         return ['[note] whether the branch\'s mutation entries ran is not known: %s' % str(e)[:160]]
 
@@ -1004,6 +1013,11 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     long = [t for t in gate_reach.slowest(out, len(tests)) if t[0] >= check.SLOW]
     if long:
         print('    %s' % check.slow_note(long))
+    near = gate_reach.near_limit(out, lambda names: {
+        t: props.get('TIMEOUT') for t, (_, props) in check.ctest_infos(preset, names).items()})
+    if near:
+        print('    [note] over three quarters of its time limit, so it fails on a busier machine: '
+              + ', '.join('%s %.1f of %.0f s' % one for one in near))
     # A test the component's build left unbuilt fails the step, even when the rest passed.
     if built and st == 0 and not skipped and progress.complete(name, preset):
         # All that its result comes from: noted for the next gate (class Memory).
