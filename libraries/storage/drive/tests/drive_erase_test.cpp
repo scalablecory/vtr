@@ -325,6 +325,13 @@ TEST_CASE("erase_partition() takes the partition of the name, and refuses when o
     CHECK(same_outside(one.bytes(), disk, parts[number].first, 4096));
     CHECK_EQ(loaded(one, ours, {.ours = ours, .partition = name}), "");
   }
+  // One more than a drive looks at: that one could have the name too.
+  std::vector<pt::gpt_spec> many;
+  for (std::size_t i = 0; i < 17; ++i)
+    many.push_back(spec(i, pt::type_guid::linux_data, i == 0 ? "data" : "other"));
+  card full(table_of(many));
+  rig r(full, {.ours = ours, .partition = u"data"});
+  CHECK(run(r.in, r.on.partition_to_erase()).is(drive_error::which_partition));
 }
 
 TEST_CASE("erase_partition() refuses a disk without one, a start-up one, and a damaged table") {
@@ -469,4 +476,20 @@ TEST_CASE("a table whose first copy cannot be read is a failure of the device, a
     CHECK_EQ(got.kind == thrown::io_failure, times > 1); // once more is enough
     CHECK_EQ(r.in.changes(), 0u);
   }
+  // The same for who asks which partition goes, on a disk of which one block cannot be read.
+  const auto asked = [](const disk_bytes& disk, std::uint64_t lost) {
+    card it(disk);
+    counting_slot in;
+    in.put(it);
+    in.lost = lost;
+    kit::drive<counting_slot> on(in, {.ours = ours});
+    return run(in, on.partition_to_erase());
+  };
+  const auto unread = asked(table_of(parts), 1);
+  CHECK(unread.kind == thrown::io_failure);
+  CHECK(!unread.is(drive_error::first_copy_damaged));
+  // A damaged first copy is one also when the partition's first block cannot be read.
+  disk_bytes damaged = table_of(parts);
+  damaged[512 + 60] ^= std::byte{1};
+  CHECK(asked(damaged, parts[0].first).is(drive_error::first_copy_damaged));
 }

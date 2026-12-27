@@ -107,6 +107,8 @@ for a format that was begun.
   without touching block 0.
 - `open()` does not look for other systems' marks. A FAT volume that holds together is
   mounted, and a program's file goes into clusters that it says are free.
+- A program that never erases has 864 bytes of code more, of 190 KB: it tells a first copy
+  of a table that cannot be read from one that is damaged.
 - Within the format itself only the device can tell that a card was exchanged. `sd::card`
   and `usb::stick` do.
 
