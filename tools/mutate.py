@@ -65,7 +65,8 @@ in one test source only, from build/PRESET's compile database). One that does no
 (`[INVALID]`), or whose OLD is not found once, is named there, before any oracle has built or
 run; the others run, and the exit status is 1. A mutant it cannot place is `unchecked` and
 runs as usual, and so is one whose unit does not build unmutated either (a generated header
-not yet made). `--no-compile` skips the pass. `--check --compile` does only that pass.
+not yet made). The pass ends after 3 minutes, and says how many mutants it left unchecked.
+`--no-compile` skips it. `--check --compile` does only the pass, and all of it.
 It compiles as the build does, through the same ccache, so that the oracle's build, and every
 later run at the same code, takes the object from there: a mutant is compiled once. Up to
 `-j N` (4) compile at the same time, each shown to its own compiler at the file's own path

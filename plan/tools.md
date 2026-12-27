@@ -79,11 +79,17 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
-- [ ] **A76.** The pass that compiles each mutant alone took over 12 minutes for 58
-  entries on one header whose test has many files, and the run after it compiles them
-  again. It ends when its estimate is over that of the run, or compiles one file of the
-  test alone, instead of being left out by hand with `--no-compile`. (12m G,
-  `service_browser`, 2026-12-27.)
+- [x] **A76.** The pass that compiles each mutant before a run ends after 3 minutes
+  (`LIMIT` in `tools/mutate/compile.py`), counts the mutants it left, and their oracles'
+  builds compile those. It had taken over 12 minutes for 58 entries on one header whose
+  test has many files (12m G, `service_browser`, 2026-12-27), before any verdict and
+  outside the run's own limit. That the run compiles them again was not seen: for 4
+  entries of `net-config` (6 files each) the pass took 1 min 47 s and the run after it
+  19 s, with every one of its compiles from ccache; for 10, the pass left 2 and all ran
+  in 4 min 26 s, each file compiled once. One file of the test instead of all saves
+  nothing in the sum, and finds a mutant that does not build later. The pass also
+  configures a build folder first that its preset has left behind (N147): it would have
+  compiled with the old options, and the build after it again with the new.
 - [x] **A74.** `mutate.py --spec PROPOSED --append-to SPEC --skip-proven` appends the
   entries that an earlier run killed at unchanged code and runs the others alone: a batch
   had run 45 killed entries twice for want of the option's name. (QUIC tests, 2026-12-25.)

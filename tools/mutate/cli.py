@@ -802,13 +802,14 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     many = len(groups) > 1
     # Every spec's mutants are compiled first (seconds each), so one that does not build
     # shows before any oracle's build and run (--check returned above unless --compile), and
-    # keeps no other from its verdict.
+    # keeps no other from its verdict. --check --compile does only this, and all of it.
+    until = float('inf') if a.check else time.monotonic() + compile_.LIMIT
     ready, dbs = [], {}
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root, book)
         if not a.no_compile:
             sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log, book,
-                                                max(1, a.jobs))
+                                                max(1, a.jobs), until=until)
             early += broken
         ready.append((name, sel, early))
     invalid = sum(early for _, _, early in ready)
