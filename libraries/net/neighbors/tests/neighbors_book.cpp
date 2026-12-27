@@ -656,6 +656,235 @@ TEST_CASE("book: a printer that found no memory is asked for within two seconds,
   CHECK(refused >= 6); // sender, service, host, address, text, group, entry
 }
 
+TEST_CASE("book: of two that become one the program keeps the one that it knows") {
+  reader r;
+  net::link_info six = link(1, true);
+  six.ipv4 = {};
+  const auto one = r.open(six), two = r.open(link(2));
+  const auto name = instance("Laser");
+  const auto over_six = [&](const char* host) {
+    r.hear(one, message().ptr(name).srv(name, host, 631).txt(name, no_text).aaaa(host, fe80_7), six,
+           true);
+  };
+  over_six("laser-2.local"); // the older one, which waits for a better address
+  r.now = r.now + time::milliseconds(50);
+  r.hear(two, printer("Laser", "laser.local", on_link(2, 9)), link(2));
+  CHECK(r.news() == lines{"found Laser 10.0.2.9:631"});
+  r.now = r.now + time::milliseconds(50);
+  over_six("laser.local");
+  CHECK(r.news(true).empty());
+  CHECK_EQ(r.there(), 1u);
+}
+
+TEST_CASE("book: an address that comes back does not take the place of one that is as good") {
+  reader r;
+  const auto at = r.open(link(1));
+  const auto both = [] {
+    return message().a("laser.local", on_link(1, 9)).a("laser.local", on_link(1, 5));
+  };
+  r.hear(at, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+  r.hear(at, both(), link(1));
+  CHECK(r.news() == lines{"found Laser 10.0.1.9:631"});
+  r.now = r.now + time::seconds(2);
+  r.hear(at, message().a("laser.local", on_link(1, 9), 0), link(1));
+  CHECK(r.news() == lines{"changed Laser 10.0.1.5:631"});
+  r.now = r.now + time::milliseconds(300);
+  r.hear(at, both(), link(1));
+  CHECK(r.news().empty());
+}
+
+TEST_CASE("book: who has one name with a service that lost its place is told again after its end") {
+  reader r("_ipp._tcp", 4);
+  const auto one = r.open(link(1)), two = r.open(link(2)), three = r.open(link(3));
+  r.hear(two, printer("D", "other.local", on_link(2, 9)), link(2));
+  CHECK_EQ(r.news().size(), 1u);
+  for (const char* label : {"A", "B", "D"}) {
+    r.hear(one, printer(label, "cups.local", on_link(1, 9)), link(1));
+    CHECK_EQ(r.news().size(), 1u);
+  }
+  r.hear(three, printer("Laser", "laser.local", on_link(3, 9)), link(3));
+  // Who keeps a list by names has a D after this.
+  CHECK(r.news() ==
+        (lines{"gone D 10.0.1.9:631", "found Laser 10.0.3.9:631", "changed D 10.0.2.9:631"}));
+}
+
+TEST_CASE("book: a sender with half of the places keeps them, and one with more gives one") {
+  for (const bool more : {false, true}) {
+    reader r("_ipp._tcp", 4);
+    const auto one = r.open(link(1)), two = r.open(link(2)), three = r.open(link(3));
+    for (const char* label : {"A", "B"})
+      r.hear(one, printer(label, "a.local", on_link(1, 9)), link(1));
+    if (more)
+      r.hear(one, printer("C", "a.local", on_link(1, 9)), link(1));
+    else
+      r.hear(two, printer("C", "c.local", on_link(2, 9)), link(2));
+    r.hear(two, printer("D", "c.local", on_link(2, 9)), link(2));
+    CHECK_EQ(r.news().size(), 4u);
+    r.hear(three, printer("Laser", "laser.local", on_link(3, 9)), link(3));
+    CHECK(r.news() == (more ? lines{"gone C 10.0.1.9:631", "found Laser 10.0.3.9:631"} : lines{}));
+    CHECK_EQ(r.there(), 4u);
+  }
+}
+
+TEST_CASE("book: one that went and came back before the program looked is no news") {
+  reader r;
+  const auto at = r.open(link(1));
+  const auto laser = [] { return printer("Laser", "laser.local", on_link(1, 9)); };
+  r.hear(at, laser(), link(1));
+  CHECK_EQ(r.news().size(), 1u);
+  for (const bool looks : {false, true}) {
+    r.hear(at, message().ptr(instance("Laser"), 0), link(1));
+    r.now = r.now + time::seconds(2);
+    r.work();
+    CHECK_EQ(r.there(), 0u);
+    if (looks)
+      CHECK(r.news() == lines{"gone Laser 10.0.1.9:631"});
+    r.hear(at, laser(), link(1));
+    CHECK(r.news() == (looks ? lines{"found Laser 10.0.1.9:631"} : lines{}));
+  }
+}
+
+TEST_CASE("book: who gets a place is asked for its other ways, which had found none") {
+  reader r("_ipp._tcp", 1);
+  net::link_info six = link(2, true);
+  six.ipv4 = {};
+  const auto one = r.open(link(1)), two = r.open(six);
+  (void)r.run(two, time::minutes(20)); // the next question for the type is minutes away
+  const auto over_six = [&](const char* label, const char* host, const io::ipv6_address& at) {
+    const auto name = instance(label);
+    r.hear(two, message().ptr(name).srv(name, host, 631).txt(name, no_text).aaaa(host, at), six,
+           true);
+  };
+  // It has the table's one place, and is no service: nobody can say on which link this address is.
+  over_six("Odd", "odd.local", io::ipv6_address::from_groups(0xfe80, 1, 0, 0, 0, 0, 0, 8));
+  CHECK(r.run(two, time::seconds(5)).empty());
+  over_six("Laser", "laser.local", fe80_7);
+  CHECK(r.news().empty());
+  CHECK(r.book.next_question(two, r.now) > r.now + time::seconds(30));
+  r.hear(one, printer("Laser", "laser.local", on_link(1, 9)), link(1));
+  CHECK(r.news() == lines{"found Laser 10.0.1.9:631"});
+  CHECK(r.book.next_question(two, r.now) <= r.now + time::milliseconds(120));
+  over_six("Laser", "laser.local", fe80_7);
+  r.hear(one, message().ptr(instance("Laser"), 0), link(1));
+  r.now = r.now + time::seconds(1);
+  CHECK(r.news() == lines{"changed Laser [fe80::7%2]:631"});
+}
+
+TEST_CASE("book: a place that nobody takes at once is offered to who was left out") {
+  reader r("_ipp._tcp", 1);
+  const auto one = r.open(link(1)), two = r.open(link(2));
+  (void)r.run(two, time::minutes(20)); // the next question for the type is minutes away
+  // Whether the link is asked for the type in the next 1.2 s.
+  const auto asked = [&] {
+    int times = 0;
+    std::byte room[1472];
+    for (const time::instant end = r.now + time::milliseconds(1200);;) {
+      const time::instant due = r.book.next_question(two, r.now);
+      if (due > end)
+        return times;
+      r.now = due;
+      while (const std::size_t size = r.book.write_question(two, room, r.now).size) {
+        bool ok = false;
+        times += mdns::testing::read(std::span(room).first(size), ok)
+                     .count(mdns::testing::named("_ipp._tcp.local"), dns::type_ptr);
+      }
+    }
+  };
+  const auto first = [] { return printer("First", "first.local", on_link(1, 9)); };
+  r.hear(one, first(), link(1));
+  CHECK(r.news() == lines{"found First 10.0.1.9:631"});
+  r.hear(two, printer("Silent", "silent.local", on_link(2, 8)), link(2), false, 8);
+  r.hear(two, printer("Laser", "laser.local", on_link(2, 9)), link(2)); // finds no place there
+  CHECK(r.run(two, time::seconds(60)).empty());
+  r.hear(one, first(), link(1));
+  CHECK(r.run(two, time::seconds(65)).empty()); // nobody knows where "Silent" is any more
+  CHECK_EQ(asked(), 0);
+  r.hear(one, message().ptr(instance("First"), 0), link(1));
+  r.now = r.now + time::seconds(1);
+  CHECK(r.news() == lines{"gone First 10.0.1.9:631"});
+  CHECK(asked() >= 1);
+  r.hear(two, printer("Laser", "laser.local", on_link(2, 9)), link(2));
+  CHECK(r.news() == lines{"found Laser 10.0.2.9:631"});
+}
+
+TEST_CASE("book: who follows another of its name keeps its place while there is no memory for it") {
+  for (const int refused : {0, 1}) {
+    reader r("_ipp._tcp", 1);
+    const auto one = r.open(link(1)), two = r.open(link(2));
+    r.hear(one, printer("Hall", "a.local", on_link(1, 9)), link(1));
+    CHECK(r.news() == lines{"found Hall 10.0.1.9:631"});
+    r.hear(two, message().ptr(instance("Half")), link(2), false, 8); // the table's one place
+    r.hear(two, printer("Hall", "c.local", on_link(2, 9)), link(2)); // beside it, being known
+    CHECK(r.news().empty());
+    r.hear(one, message().ptr(instance("Hall"), 0), link(1));
+    r.now = r.now + time::seconds(1);
+    r.refuse = refused;
+    lines told = r.news();
+    CHECK_EQ(r.refuse, 0);            // it was asked for in that look
+    r.now = r.now + time::seconds(1); // nobody says anything more
+    for (std::string& line : r.news())
+      told.push_back(std::move(line));
+    CHECK(told == (lines{"gone Hall 10.0.1.9:631", "found Hall 10.0.2.9:631"}));
+  }
+}
+
+TEST_CASE("book: an address that is near once this computer has another is taken at once") {
+  reader r;
+  net::link_info six = link(1, true);
+  six.ipv4 = {};
+  const auto far = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 9);
+  const auto near = io::ipv6_address::from_groups(0x2001, 0xdb8, 2, 0, 0, 0, 0, 9);
+  const auto at = r.open(six);
+  const auto name = instance("Laser");
+  r.hear(at,
+         message()
+             .ptr(name)
+             .srv(name, "laser.local", 631)
+             .txt(name, no_text)
+             .aaaa("laser.local", far)
+             .aaaa("laser.local", near),
+         six, true);
+  CHECK(r.news().empty()); // a better one may come
+  CHECK(r.settled() == lines{"found Laser [2001:db8:1::9]:631"});
+  six.ipv6[1] = io::ipv6_address::from_groups(0x2001, 0xdb8, 2, 0, 0, 0, 0, 1);
+  six.ipv6_prefix[1] = 64;
+  six.ipv6_count = 2;
+  r.book.update(at, six, r.now);
+  CHECK(r.news() == lines{"changed Laser [2001:db8:2::9]:631"});
+}
+
+TEST_CASE("book: in another network what is silent goes after ten seconds, and stays in the same") {
+  for (const int change : {0, 1, 2}) {
+    reader r;
+    net::link_info here = link(1);
+    const auto at = r.open(here);
+    r.hear(at, printer("Laser", "laser.local", on_link(1, 9)), here);
+    CHECK_EQ(r.news().size(), 1u);
+    r.now = r.now + time::seconds(2);
+    if (change == 0)
+      here.ipv4_prefix = 16; // the same address
+    else if (change == 1)
+      here.ipv4 = on_link(5, 1);
+    else
+      ++here.returns;
+    r.book.update(at, here, r.now);
+    CHECK(r.news().empty());
+    r.now = r.now + time::seconds(11);
+    CHECK(r.news() == (change == 0 ? lines{} : lines{"gone Laser 10.0.1.9:631"}));
+  }
+}
+
+TEST_CASE("book: a question that another asked by IPv4 is still asked by IPv6 (RFC 6762 20)") {
+  reader r;
+  const auto six = link(1, true);
+  const auto at = r.open(six);
+  r.hear(at, message(0).question(mdns::testing::named("_ipp._tcp.local"), dns::type_ptr), six);
+  CHECK_EQ(r.book.stats().suppressed, 1u);
+  r.hear(at, message(0).question(mdns::testing::named("_ipp._tcp.local"), dns::type_ptr), six,
+         true);
+  CHECK_EQ(r.book.stats().suppressed, 2u);
+}
+
 TEST_CASE("book: a text's entry whose key is none is there neither to read nor raw") {
   const auto text = net::service_text::keep(strings({"a\x01=1", "a?=2", "b"}));
   REQUIRE(text);
@@ -750,6 +979,8 @@ TEST_CASE("service: a web address for each family and type, and a path that is n
   one.address = {{io::ipv6_address::mapped(four), 8080}, 1};
   CHECK_EQ(std::string(one.url("/status")), std::string("http://10.0.1.9:8080/status"));
   CHECK_EQ(std::string(one.url().c_str()), std::string("http://10.0.1.9:8080/"));
+  std::memcpy(one.type, "_https._tcp", 12);
+  CHECK_EQ(std::string(one.url()), std::string("https://10.0.1.9:8080/"));
   std::memcpy(one.type, "_ipps._tcp", 11);
   one.address = {{fe80_7, 631}, 2};
   CHECK_EQ(std::string(one.url()), std::string("https://[fe80::7]:631/")); // no room for the link

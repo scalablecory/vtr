@@ -194,7 +194,7 @@ auto service_book<Memory>::best_of(const group& g, std::uint8_t part) noexcept -
 
 template <alloc::allocator Memory>
 std::uint8_t service_book<Memory>::part_for(const group& g, const entry& e) const noexcept {
-  if (e.pushed_out || (!e.there && count_ >= most_))
+  if (!e.there && count_ >= most_)
     return 0;
   const sight* best = nullptr;
   for (const sight* s = g.sights; s != nullptr; s = s->next)
@@ -261,12 +261,10 @@ void service_book<Memory>::arrange(group& g, time::instant now) noexcept {
   bool left_out = false; // also one whose place a later one of this very group has taken
   for (const sight* s = g.sights; s != nullptr; s = s->next)
     left_out = left_out || (s->part != 0 && s->belongs == nullptr);
-  const bool waits = left_out && count_ >= most_; // else it was memory, which is asked for again
-  if (waits && !g.in_waiting::linked())
-    waiting_.push_back(g);
-  else if (!waits && g.in_waiting::linked())
-    waiting_.erase(g);
-  keep_known(g, now);
+  const bool no_memory = left_out && count_ < most_; // that is asked for again
+  if (left_out && !no_memory && !g.in_waiting::linked())
+    waiting_.push_back(g); // it may stay there without need: then its turn changes nothing
+  keep_known(g, no_memory, now);
   // Who keeps a list by names loses this one with the other that went: it is told again after that.
   bool one_went = false;
   for (const entry* e = g.entries; e != nullptr; e = e->next)
@@ -309,7 +307,6 @@ bool service_book<Memory>::make_room(const io::ipv6_address& from, time::instant
   if (!g.in_waiting::linked())
     waiting_.push_back(g);
   mark(g); // others in it are told again after its end
-  newest->pushed_out = true;
   goes(*newest, now);
   ++past_.pushed_out;
   return true;
@@ -419,10 +416,10 @@ void service_book<Memory>::ask_who_was_left_out(time::instant now) noexcept {
 }
 
 template <alloc::allocator Memory>
-void service_book<Memory>::keep_known(group& g, time::instant now) noexcept {
+void service_book<Memory>::keep_known(group& g, bool no_memory, time::instant now) noexcept {
   if (most_ == mdns::no_limit)
     return;
-  bool known = false;
+  bool known = g.known && no_memory; // one follows another: it keeps its places till then
   for (const entry* e = g.entries; e != nullptr; e = e->next)
     known = known || e->there;
   if (known == g.known)

@@ -23,6 +23,23 @@ void hear_without_memory(follower& f, message m) {
 
 } // namespace
 
+TEST_CASE("mdns-browse: a source with half of the places takes none of what others have begun") {
+  for (const bool half : {false, true}) {
+    follower f(4);
+    f.hear(message().printer("A", "cups.local", laser), 1);
+    if (half)
+      f.hear(message().printer("B", "cups.local", laser), 1);
+    else
+      f.hear(message().printer("B", "fax.local", other), 4);
+    f.hear(message().ptr(instance("Half")), 2);
+    f.hear(message().ptr(instance("Other half")), 3);
+    f.hear(message().printer("C", "cups.local", laser), 1);
+    CHECK_EQ(f.table.stats().pushed_out, half ? 0u : 1u);
+    CHECK_EQ(f.table.stats().left_out, half ? 1u : 0u);
+    CHECK_EQ(f.news.size(), half ? 2u : 3u);
+  }
+}
+
 TEST_CASE(
     "mdns-browse: whoever found no place is asked for within a second of the end of another") {
   follower f(1);

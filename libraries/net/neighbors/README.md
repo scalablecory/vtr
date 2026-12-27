@@ -175,7 +175,8 @@ the same name, which makes them one for the others.
   name taken; two links that are one network; a port that another program keeps; a
   computer that finds itself; nobody's name; a name that is read when its network has
   gone; an answer from elsewhere; no network at first.
-- `neighbors_services_test` (63 cases): on the made-up network, printers that come, move,
+- `neighbors_memory_test` (1 case): a service's text for which there is no memory.
+- `neighbors_services_test` (76 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a
   look, sockets that throw or fail among it; what a browser knows, with messages made by

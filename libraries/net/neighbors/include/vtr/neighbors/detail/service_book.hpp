@@ -168,7 +168,6 @@ private:
     bool there = false;      // else it has gone, which the program is still to be told
     bool told = false;       // the program knows that it is there
     bool changed = false;    // since it was told
-    bool pushed_out = false; // it gave its place to another: it does not come back
     time::instant settled{}; // it is not told before
   };
 
@@ -204,7 +203,8 @@ private:
   // Takes the place of one of a sender that has more than half of them. False when there is none.
   bool make_room(const io::ipv6_address& from, time::instant now) noexcept;
   // With `most` set: a name of which the program has a service has a place in every table.
-  void keep_known(group& g, time::instant now) noexcept;
+  // `no_memory`: one of it got none, which is asked for again.
+  void keep_known(group& g, bool no_memory, time::instant now) noexcept;
   void ask_who_was_left_out(time::instant now) noexcept;
   void refused(time::instant now) noexcept { // memory
     ++past_.no_memory;

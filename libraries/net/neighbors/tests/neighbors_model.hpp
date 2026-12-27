@@ -59,6 +59,7 @@ struct model_memory {
 
 struct offer {
   int label, type, port, text;
+  bool operator==(const offer&) const = default;
 };
 struct device {
   int id = 0;
@@ -70,6 +71,7 @@ struct device {
   std::array<bool, links> on{}, local{};
   std::array<int, links> four{}, six{};
   std::vector<offer> offers;
+  bool operator==(const device&) const = default;
 
   [[nodiscard]] bool speaks(int link, bool ipv6) const {
     const auto at = static_cast<std::size_t>(link);
@@ -282,9 +284,10 @@ struct world {
       if (addresses)
         add_addresses(m, d, link);
       if (any)
-        later.emplace(now + time::milliseconds(1 + pick(110)), [this, link, ipv6, m, id = d.id] {
-          if (device* const it = by(id); it != nullptr && it->alive && it->speaks(link, ipv6))
-            send(link, ipv6, m, id);
+        // Who has become another meanwhile, and has said so, does not say after that what it was.
+        later.emplace(now + time::milliseconds(1 + pick(110)), [this, link, ipv6, m, was = d] {
+          if (const device* const it = by(was.id); it != nullptr && *it == was)
+            send(link, ipv6, m, was.id);
         });
     }
   }

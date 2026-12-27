@@ -286,6 +286,50 @@ TEST_CASE("mdns-browse: after a time away what is known is asked for anew, and e
   }
 }
 
+TEST_CASE("mdns-browse: a doubted service is no known answer, however short its time was") {
+  for (const bool doubted : {false, true}) {
+    follower f;
+    f.run(seconds(100)); // the next question for the type is seconds away
+    // Ten seconds, for which it is believed on, are more than half of this time (RFC 6762 7.1).
+    f.hear(message().ptr(service, 15).srv(service, host, 631).a(host, laser));
+    f.questions.clear();
+    if (doubted)
+      f.table.doubt(f.now, seconds(10));
+    f.table.ask_anew(f.now);
+    f.run(milliseconds(200));
+    REQUIRE(f.questions.size() == 1);
+    CHECK_EQ(f.questions[0].message.known.size(), doubted ? 0u : 1u);
+  }
+}
+
+TEST_CASE("mdns-browse: after a time away whoever answers with a pointer alone is asked for the "
+          "rest once") {
+  follower f(with({.texts = true}));
+  f.hear(half().a(host, laser).txt(service, "\x01x"));
+  f.run(seconds(30));
+  const instant back = f.now;
+  f.table.doubt(f.now, seconds(10));
+  f.table.ask_anew(f.now);
+  f.run(milliseconds(200));
+  f.hear(message().ptr(service));
+  f.run(seconds(5));
+  for (const auto& [name, type] :
+       {std::pair{service, dns::type_srv}, {service, dns::type_txt}, {named(host), dns::type_a}}) {
+    const auto asked = f.times(name, type, back);
+    REQUIRE(asked.size() == 1);
+    CHECK(asked[0] >= 1020 && asked[0] <= 1120);
+  }
+}
+
+TEST_CASE("mdns-browse: a service ends with its place, though its name and its host live on") {
+  follower f;
+  f.hear(message().ptr(service).srv(service, host, 631, 40).a(host, laser));
+  f.run(seconds(60));
+  REQUIRE(f.news.size() == 2);
+  CHECK(f.news[1].what == service_change::gone);
+  CHECK_EQ((f.news_at[1] - f.news_at[0]).count_ms(), 40000);
+}
+
 TEST_CASE("mdns-browse: a doubt does not lengthen a life") {
   follower f;
   f.hear(message().ptr(service).srv(service, host, 631).a(host, laser, 5));

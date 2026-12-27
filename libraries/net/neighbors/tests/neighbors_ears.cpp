@@ -107,17 +107,16 @@ net::link_info cable_of(made_up_network& net) {
   return {};
 }
 
-// Another program of this computer, which says any message to everybody.
+// Another program of this computer, which says any message to everybody, or to one address.
 struct mouth {
   explicit mouth(made_up_network& net)
       : around(net.neighborhood()), socket(around.join(cable_of(net).number)) {}
-  task<void> say(message what) {
+  task<void> say(message what, io::ipv4_address to = mdns::group) {
     vtr::lease out = pool.try_acquire();
     const auto bytes = what.bytes();
     std::memcpy(out.spare().data(), bytes.data(), bytes.size());
     out.commit(static_cast<std::uint32_t>(bytes.size()));
-    (void)co_await socket.send_to(std::move(out),
-                                  {io::ipv6_address::mapped(mdns::group), mdns::port});
+    (void)co_await socket.send_to(std::move(out), {io::ipv6_address::mapped(to), mdns::port});
   }
   paged_buffer_pool<alloc::pages> pool{9100};
   net::testing::made_up_neighborhood around;
@@ -162,6 +161,38 @@ task<void> without_text(made_up_network& net) {
   co_await net.loop().sleep_for(5_s);
   CHECK(printers.told == lines{"found Laser"});
   co_await printers.end();
+}
+
+// The answer to a question that came to this computer alone goes to its asker alone (RFC 6762 7.3).
+task<void> asked_alone(made_up_network& net) {
+  for (const bool alone : {false, true}) {
+    mouth other(net); // before the browser: the last that listens gets what goes to one address
+    diary printers(net, net);
+    for (int i = 0; i < 40; ++i) {
+      co_await other.say(
+          message(0).question(mdns::testing::named("_ipp._tcp.local"), dns::type_ptr),
+          alone ? net.address_on(made_up_link::cable) : mdns::group);
+      co_await net.loop().sleep_for(50_ms);
+    }
+    CHECK_EQ(printers.browser.stats().suppressed > 0, !alone);
+    co_await printers.end();
+  }
+}
+
+// The run ends while a service that is good on its link alone may still get a better address.
+task<void> ends_early(made_up_network& net) {
+  diary printers(net, net);
+  mouth other(net);
+  co_await net.loop().sleep_for(500_ms);
+  co_await other.say(message()
+                         .ptr(instance("Laser"))
+                         .srv(instance("Laser"), "laser.local", 631)
+                         .txt(instance("Laser"), std::string_view("\0", 1))
+                         .a("laser.local", io::ipv4_address::from_octets(169, 254, 9, 9)));
+  co_await net.loop().sleep_for(100_ms);
+  CHECK(printers.told.empty());
+  co_await printers.end();
+  CHECK(printers.told == lines{"found Laser"});
 }
 
 // What a list throws: its code, or nothing.
@@ -251,6 +282,16 @@ task<void> takes_turns(made_up_network& net) {
 TEST_CASE("services: one that says no text is told of in five seconds, though nobody says more") {
   made_up_network net;
   net::run(net, [&](auto& on) { return without_text(on); });
+}
+
+TEST_CASE("services: a question to this computer alone does not count as asked for all") {
+  made_up_network net;
+  net::run(net, [&](auto& on) { return asked_alone(on); });
+}
+
+TEST_CASE("services: what still waits for a better address is told when the run ends") {
+  made_up_network net;
+  net::run(net, [&](auto& on) { return ends_early(on); });
 }
 
 TEST_CASE("services: a computer that cannot ask or cannot hear says so, and not that nobody is "
