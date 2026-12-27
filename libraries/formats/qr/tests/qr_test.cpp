@@ -224,6 +224,28 @@ TEST_CASE("qr: a symbol type bounded at version 7 or at 6 encodes what the unbou
   CHECK(same6);
 }
 
+TEST_CASE("qr: a symbol's modules view has its size and modules, whatever its bound; a default "
+          "view is no symbol") {
+  // Version 2 in a symbol bounded at 2 and at 3: one view type, the same modules.
+  const auto small = qr::encode<2>("http://10.0.2.15", {.min_version = 2});
+  const auto large = qr::encode<3>("http://10.0.2.15", {.min_version = 2});
+  REQUIRE(small.has_value());
+  REQUIRE(large.has_value());
+  const qr::modules a = small->view(), b = large->view();
+  CHECK_EQ(a.size(), 25);
+  CHECK_EQ(b.size(), 25);
+  int dark = 0;
+  for (int y = 0; y < 25; ++y)
+    for (int x = 0; x < 25; ++x) {
+      CHECK_EQ(a.dark(x, y), small->dark(x, y));
+      CHECK_EQ(b.dark(x, y), small->dark(x, y));
+      dark += a.dark(x, y) ? 1 : 0;
+    }
+  CHECK(dark > 0);
+  CHECK(dark < 25 * 25);
+  CHECK_EQ(qr::modules{}.size(), 0);
+}
+
 TEST_CASE("qr: bytes and a string_view of the same text give one symbol") {
   const std::uint8_t bytes[] = {0x00, 0xFF, 0x80, 'a'};
   const std::optional<qr::symbol<1>> from_bytes =

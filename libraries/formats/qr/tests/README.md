@@ -2,7 +2,7 @@
 
 The summary is in the component's [README](../README.md#verification).
 
-- `qr_test` (13 cases): the standard's worked examples: the error correction codewords of
+- `qr_test` (14 cases): the standard's worked examples: the error correction codewords of
   Annex I's 1-M symbol, the format information of Annex C (M, mask 5) and the version
   information of Annex D (version 7); Table 7's byte capacities at the first and last
   versions; the version chosen for a text, and `min_version`; a text one byte past its
@@ -12,7 +12,8 @@ The summary is in the component's [README](../README.md#verification).
   light modules on each side, with three, at twice the unit and down a column, rule 4 on a
   blank symbol); a fixed symbol equal to the same text encoded at run time, at M and at H;
   bytes and a `string_view` giving one symbol; a symbol type bounded at version 7, and one
-  at 6 (which links no version information), encoding what the unbounded one does.
+  at 6 (which links no version information), encoding what the unbounded one does; a
+  symbol's `modules` view, the same at two bounds, and a default view of size 0.
 - `qr_vectors_test` (4 cases), against an independent encoder: every version 1 to 40 at
   every level, at its whole byte capacity and at about half of it, and 5-Q under each
   mask given (328 symbols), module for module under the same mask; the capacity and the

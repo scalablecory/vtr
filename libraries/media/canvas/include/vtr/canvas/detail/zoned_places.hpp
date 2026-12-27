@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <vtr/canvas/surface.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
+#include <vtr/qr/qr.hpp>
 
 namespace vtr::canvas::detail {
 
@@ -26,11 +27,14 @@ struct zoned_places {
   bool code_whole = false;
 };
 
-// The places for `config` on a screen `wide` by `high` pixels.
-[[nodiscard]] zoned_places place_zones(const zoned_config& config, std::int32_t wide,
-                                       std::int32_t high) noexcept;
+// The places for `config` on a screen `wide` by `high` pixels, the corner as tall as a code
+// `code_modules` on a side needs (scan_base_version's, or a larger one shown).
+[[nodiscard]] zoned_places
+place_zones(const zoned_config& config, std::int32_t wide, std::int32_t high,
+            std::int32_t code_modules = qr::size_of(scan_base_version)) noexcept;
 
-// Whether a screen `wide` by `high` holds `config`'s code and its caption whole.
+// Whether a screen `wide` by `high` holds `config`'s code (of scan_base_version) and its
+// caption whole.
 [[nodiscard]] inline bool code_fits(const zoned_config& config, std::int32_t wide,
                                     std::int32_t high) noexcept {
   return place_zones(config, wide, high).code_whole;

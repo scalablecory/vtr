@@ -762,8 +762,14 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr
       --image-https --dns4-only)
-    set_tests_properties(hello_web_qemu_dns6_late hello_web_qemu_dns4 PROPERTIES
-      LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
+    # No IPv4 lease (dnsmasq ignores DHCPv4): the scan code holds the SLAAC address, read back
+    # from a screendump, not the 169.254/16 address web::link_local binds.
+    add_test(NAME hello_web_qemu_ipv6_code COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
+      $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr --ipv6
+      --display ${hello_display} --ipv6-code)
+    set_tests_properties(hello_web_qemu_dns6_late hello_web_qemu_dns4 hello_web_qemu_ipv6_code
+      PROPERTIES LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     add_test(NAME hello_web_serve_uefi COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/tests/run_serve.py --app hello-web --expect "Hello from vtr!"
       --host uefi-x86_64 --build-dir ${CMAKE_BINARY_DIR})

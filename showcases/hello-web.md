@@ -16,7 +16,8 @@ the toolchain.
 colour, and a line in its zone, a ring while it runs, then a check or a cross. The first
 screen is the boot's timeline in the Web zone's BOOT rows: the platform ready with its
 memory, the NIC up, the listeners, then the address and the clock, each at the instant it
-happened. The QR code in the Time zone's corner opens `http://` and the leased address;
+happened. The QR code in the Time zone's corner opens `http://` and the leased address
+(with no lease, the IPv6 address SLAAC gave, in a slightly larger code);
 under QEMU's NAT that is the guest's own 10.0.2.15, which only the host reaches, through
 its forwards. The lease and vtr.local's claim run at once, the claim's probes and
 announcement shown as they go. QEMU's user-mode network carries the image's traffic

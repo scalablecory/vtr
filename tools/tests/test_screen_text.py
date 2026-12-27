@@ -520,6 +520,25 @@ SCAN_SYMBOL = [
     '#.###.#...##..####..#.#..', '#.###.#.#.#..#..#...##..#', '#.....#....#....#.#.##.#.',
     '#######.##..#...#..#...##',
 ]
+# "http://[fd00::5054:ff:fe12:3456]/" as the UEFI host encodes an IPv6 address's code
+# (qr::encode<3>(url, {.level = ecc::low, .min_version = 3})): version 3, level L.
+SCAN_SYMBOL6 = [
+    '#######...#...#...##..#######', '#.....#..#...#....##..#.....#',
+    '#.###.#.#..#...#..###.#.###.#', '#.###.#..#..##..#.#.#.#.###.#',
+    '#.###.#..#..##..#.###.#.###.#', '#.....#...###.######..#.....#',
+    '#######.#.#.#.#.#.#.#.#######', '........#..#...#.##.#........',
+    '###.#####...#...###.###...#..', '####.#.###.###.####.#.##.#..#',
+    '.###.##.#.###.###.#.#...#.###', '##...#...##.###.###.####.#.#.',
+    '#####.#.#.##..#####.#.##.#.##', '###..#.#..##..##.##.#.##.##.#',
+    '###...#..#...#...##.#...#..##', '#..#....##.#....##...###.#.#.',
+    '.######.#.#.#..#####..##...##', '...#.#..#..###....#...##..#.#',
+    '#.##..#.#.###.#..##.###.##.##', '.##.##....#.######.##....#.#.',
+    '#....###.#.#..##.##.#####....', '........##.#..#####.#...#.###',
+    '#######.#....#..#####.#.##.##', '#.....#.####....#####...#....',
+    '#.###.#.###.#....##.#######.#', '#.###.#..#####...##..#.######',
+    '#.###.#.#..##.#....###.###..#', '#.....#.###.######..##.##..#.',
+    '#######.####..#..##.#.###..##',
+]
 
 
 def scan_modules(rows=SCAN_SYMBOL):
@@ -535,16 +554,18 @@ class ScanCodeReadTest(unittest.TestCase):
     corner."""
 
     def screen(self, modules, caption, scale=1):
+        # A version 3 symbol's corner, 16 taller, from 530 at scale 1.
+        size = len(modules) if modules is not None else 25
         width, height = 1280 * scale, 720 * scale
         rgb = canvas(width, height)
-        module, whole = 4 * scale, 33 * 4 * scale
-        right, top = 1252 * scale, 546 * scale
+        module, whole = 4 * scale, (size + 8) * 4 * scale
+        right, top = 1252 * scale, 698 * scale - whole - 20 * scale
         left = right - whole
         if modules is not None:
             for y in range(top, top + whole):
                 for x in range(left, left + whole):
                     my, mx = (y - top) // module - 4, (x - left) // module - 4
-                    dark = 0 <= mx < 25 and 0 <= my < 25 and modules[my][mx]
+                    dark = 0 <= mx < size and 0 <= my < size and modules[my][mx]
                     put(rgb, width, x, y, PAPER if dark else INK)
         span = len(caption) * 8 * scale
         caption_x = min(right - span, left + (whole - span) // 2)
@@ -606,10 +627,33 @@ class ScanCodeReadTest(unittest.TestCase):
                 modules[y][x] = bool(word >> k & 1)
         self.assertIsNone(st.decode_qr(modules)[0])
 
-    def test_only_versions_1_and_2_are_read(self):
-        body, why = st.decode_qr([[False] * 29 for _ in range(29)])
+    def test_an_ipv6_code_of_version_3_reads_back_in_its_grown_corner(self):
+        for scale in (1, 2):
+            rgb, w, h = self.screen(scan_modules(SCAN_SYMBOL6), 'vtr.local', scale)
+            self.assertEqual(self.read(rgb, w, h),
+                             ('http://[fd00::5054:ff:fe12:3456]/', 'vtr.local'))
+        self.assertEqual(st.decode_qr(scan_modules(SCAN_SYMBOL6)),
+                         (b'http://[fd00::5054:ff:fe12:3456]/', 'L'))
+
+    def test_a_version_3_data_module_flipped_reads_as_other_text_or_none(self):
+        modules = scan_modules(SCAN_SYMBOL6)
+        modules[16][24] = not modules[16][24]  # a data module beside the alignment pattern
+        self.assertNotEqual(st.decode_qr(modules)[0], b'http://[fd00::5054:ff:fe12:3456]/')
+
+    def test_version_3_at_q_in_two_blocks_is_not_read(self):
+        modules = scan_modules(SCAN_SYMBOL6)
+        word = st._bch_format(0b11000) ^ st.FORMAT_XOR  # Q, mask 0
+        for place in st._format_place(29):
+            for k, (x, y) in enumerate(place):
+                modules[y][x] = bool(word >> k & 1)
+        body, why = st.decode_qr(modules)
         self.assertIsNone(body)
-        self.assertIn('not version 1 or 2', why)
+        self.assertIn('two blocks', why)
+
+    def test_only_versions_1_to_3_are_read(self):
+        body, why = st.decode_qr([[False] * 33 for _ in range(33)])
+        self.assertIsNone(body)
+        self.assertIn('not version 1, 2 or 3', why)
 
     def test_the_display_line_names_the_corners_width(self):
         serial = 'display: 1280x720, zoned, scale 1, 7 lanes, zones 9:9|3, code 160\n'

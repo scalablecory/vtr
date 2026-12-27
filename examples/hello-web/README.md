@@ -614,7 +614,12 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   dnsmasq sends no RA and answers no DHCPv6 until the routes have answered, so only the
   host's IPv6 hook tells the NTP part of the server, and the responder, waiting with
   nothing due, of the SLAAC address: its set marks it added and it probes again within
-  5 s of dnsmasq's first RA, which the test waits 15 s for at most.
+  5 s of dnsmasq's first RA, which the test waits 15 s for at most. The RAs start once
+  every claim of the responder's on the console has ended.
+- `hello_web_qemu_ipv6_code` (kvm-x86_64, 19 s): dnsmasq ignores DHCPv4, so the image
+  binds a 169.254/16 address; the display's scan code, read back from a screendump, holds
+  `http://[` and the SLAAC address `]/` (version 3), not the link-local IPv4 address the
+  status bar shows.
 - `hello_web_qemu_dns4` (kvm-x86_64, 14 s): an IPv4-only lab (no RA, no DHCPv6), so only
   the host's address hook tells the NTP part of the lease's DNS server: the routes, then
   `/now` NTP's time from the IPv4 source.

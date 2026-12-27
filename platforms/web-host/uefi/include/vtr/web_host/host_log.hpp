@@ -70,8 +70,8 @@ namespace vtr::web::uefi_host {
 
 // The display an event-log part draws instead of its text grid: none (`Zoned` false: the
 // grid's sink, no screen of its own), or with web::zoned_display the zoned screen, which
-// <vtr/web_host/host_zoned_display.hpp> gives.
-template <bool Zoned, class GridSink>
+// <vtr/web_host/host_zoned_display.hpp> gives (`V6`: with web::ipv6, for its scan code).
+template <bool Zoned, class GridSink, bool V6 = false>
 struct display_of {
   struct no_screen {};
   using sink_type = GridSink;
@@ -89,7 +89,7 @@ class option_part<event_log_at<Min, Slots>, Context> {
   // With web::zoned_display: the display is the zoned screen, not the text grid.
   static constexpr bool zoned = Context::template has<zoned_display>;
   using text_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
-  using zoned_of = display_of<zoned, text_sink_type>;
+  using zoned_of = display_of<zoned, text_sink_type, Context::template has<ipv6>>;
 
 public:
   // The serial console, paced: its send suspends while the UART's FIFO is full
@@ -216,7 +216,7 @@ public:
         text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
         events_.ntp_status(now), v6, marks, screen_.columns());
     screen_.show_busy(now);
-    screen_.show_code(running_->stack.interface().address);
+    screen_.show_code(running_->stack.interface().address, v6);
     sink.status(screen_.without_requests(text, line.size()));
   }
   // With web::zoned_display and web::mdns: the name the responder answers now, under the

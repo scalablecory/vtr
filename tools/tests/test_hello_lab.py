@@ -158,6 +158,13 @@ class ServersTest(unittest.TestCase):
         self.assertNotIn('--no-ping', self.options(hello_lab.Lab(ipv6=True), ping=True))
         self.assertIn('--no-ping', self.options(hello_lab.Lab(), ping=False))
 
+    def test_dhcpv4_is_ignored_only_when_no_lease_is_asked(self):
+        ignore = '--dhcp-ignore=tag:!known'
+        self.assertNotIn(ignore, self.options(hello_lab.Lab(ipv6=True)))
+        options = self.options(hello_lab.Lab(ipv6=True), lease=False)
+        self.assertIn(ignore, options)
+        self.assertIn('--enable-ra', options)  # the RAs still go out
+
     def test_the_lease_names_a_dns_server_unless_told_not_to(self):
         self.assertIn('--dhcp-option=option:dns-server,192.168.100.1',
                       self.options(hello_lab.Lab()))

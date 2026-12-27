@@ -17,8 +17,8 @@ caller draws the modules, with a quiet zone) and reads no QR codes.
 - A symbol sized by its largest version, a bit a module: a program that encodes only short
   links holds a small one.
 
-API: `vtr/qr/qr.hpp` (`encode`, `fixed`, `symbol`, `options`, `ecc`, `byte_capacity`,
-`version_for`, `size_of`).
+API: `vtr/qr/qr.hpp` (`encode`, `fixed`, `symbol`, `modules`, `options`, `ecc`,
+`byte_capacity`, `version_for`, `size_of`).
 
 ```cpp
 constexpr const auto& name = vtr::qr::fixed<"http://vtr.local">; // built by the compiler
@@ -100,7 +100,7 @@ Test by test: [tests/README.md](tests/README.md).
 
 - The standard's worked examples (the error correction codewords of Annex I, the format
   and version information of Annexes C and D, the capacities of Table 7) and the penalty
-  rules, rule by rule: `qr_test` (13 cases).
+  rules, rule by rule: `qr_test` (14 cases).
 - 328 symbols of python-qrcode's encoder at every version and level, module for module
   under the same mask; the chosen mask is the penalty rules' lowest, and the chosen
   masks' agreement with libqrencode and python-qrcode; the masks chosen as a constant

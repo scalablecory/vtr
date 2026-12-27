@@ -94,13 +94,15 @@ namespace detail {
 
 namespace {
 // The scan code's square with its quiet zone, and the corner's height for it and its
-// caption, at `scale`.
-constexpr std::int32_t code_square(std::int32_t scale) noexcept {
-  return (scan_symbol::max_size + 2 * code_quiet) * code_module * scale;
+// caption, at `scale`, for a code `modules` on a side.
+constexpr std::int32_t code_square(std::int32_t modules, std::int32_t scale) noexcept {
+  return (modules + 2 * code_quiet) * code_module * scale;
 }
-constexpr std::int32_t code_height(std::int32_t scale) noexcept {
-  return code_square(scale) + (code_caption_gap + caption_height) * scale;
+constexpr std::int32_t code_height(std::int32_t modules, std::int32_t scale) noexcept {
+  return code_square(modules, scale) + (code_caption_gap + caption_height) * scale;
 }
+static_assert(code_square(qr::size_of(scan_max_version), 1) <= code_width,
+              "the corner's width holds the largest code");
 // A zone's body (its rows' column) in its area: below the header, inset at the sides and the
 // foot (zoned_sink::lay_out_zone).
 constexpr rect body_of(const rect& area, std::int32_t scale) noexcept {
@@ -110,16 +112,18 @@ constexpr rect body_of(const rect& area, std::int32_t scale) noexcept {
 }
 // The corner `width` wide at the bottom right of `room`: the code and its caption when they
 // fit in its height, else the caption alone.
-void corner_in(zoned_places& out, const rect& room, std::int32_t scale) noexcept {
+void corner_in(zoned_places& out, const rect& room, std::int32_t modules,
+               std::int32_t scale) noexcept {
   const std::int32_t width = code_width * scale;
-  out.code_whole = room.height >= code_height(scale);
-  const std::int32_t height = out.code_whole ? code_height(scale) : caption_height * scale;
+  const std::int32_t whole = code_height(modules, scale);
+  out.code_whole = room.height >= whole;
+  const std::int32_t height = out.code_whole ? whole : caption_height * scale;
   out.code = {room.right() - width, room.bottom() - height, width, height};
 }
 } // namespace
 
-zoned_places place_zones(const zoned_config& config, std::int32_t wide,
-                         std::int32_t high) noexcept {
+zoned_places place_zones(const zoned_config& config, std::int32_t wide, std::int32_t high,
+                         std::int32_t code_modules) noexcept {
   zoned_places out;
   const std::int32_t scale =
       std::max<std::int32_t>(1, std::min(wide / scale_width, high / scale_height));
@@ -158,7 +162,7 @@ zoned_places place_zones(const zoned_config& config, std::int32_t wide,
     // The code's column, when the last row's zones are stacked: they stop short of it.
     const bool column = config.scan_code && last_row && stacked && across > 1;
     if (column) {
-      corner_in(out, {margin * scale, row_top, row_width, height}, scale);
+      corner_in(out, {margin * scale, row_top, row_width, height}, code_modules, scale);
       row_width -= code_width * scale;
     }
     for (std::int32_t i = first; i < last; ++i) {
@@ -176,7 +180,7 @@ zoned_places place_zones(const zoned_config& config, std::int32_t wide,
     }
     if (config.scan_code && last_row && !column) { // in the last zone's body, at its corner
       const auto zone = static_cast<std::size_t>(last - 1);
-      corner_in(out, body_of(out.zones[zone], scale), scale);
+      corner_in(out, body_of(out.zones[zone], scale), code_modules, scale);
       out.code_on_panel = true;
     }
     row_top += height + gap;
@@ -190,10 +194,12 @@ zoned_places place_zones(const zoned_config& config, std::int32_t wide,
 void zoned_sink::lay_out() noexcept {
   const auto wide = static_cast<std::int32_t>(canvas_.width());
   const auto high = static_cast<std::int32_t>(canvas_.height());
-  const detail::zoned_places places = detail::place_zones(config_, wide, high);
+  const std::int32_t modules = code_modules();
+  const detail::zoned_places places = detail::place_zones(config_, wide, high, modules);
   const std::int32_t scale = places.scale;
   layout_t& at = layout_;
   at.scale = scale;
+  at.code_modules = modules;
   at.status = {0, 0, wide, status_height * scale};
   const std::int32_t lanes = static_cast<std::int32_t>(config_.lanes.size());
   at.lane_top =
@@ -212,6 +218,31 @@ void zoned_sink::lay_out() noexcept {
       0, (wide - 2 * margin * scale - status_counts * scale) / (glyph_width * scale)));
   for (std::size_t z = 0; z < config_.zones.size(); ++z)
     lay_out_zone(z, places.zones[z]);
+}
+
+std::int32_t zoned_sink::code_modules() const noexcept {
+  const std::int32_t base = qr::size_of(scan_base_version);
+  return corner_ != nullptr ? std::max(base, corner_->shown().size()) : base;
+}
+
+void zoned_sink::lay_out_code() noexcept {
+  const std::int32_t modules = code_modules();
+  if (modules == layout_.code_modules)
+    return;
+  const detail::zoned_places places =
+      detail::place_zones(config_, static_cast<std::int32_t>(canvas_.width()),
+                          static_cast<std::int32_t>(canvas_.height()), modules);
+  layout_.code_modules = modules;
+  layout_.code = places.code;
+  layout_.code_whole = places.code_whole;
+  // Everything again over a new frame: the old corner's ground, the rows beside the new one.
+  painted_ = false;
+  changed_ = true;
+  status_sig_ = 0;
+  for (zone_rows_t& z : zones_) {
+    z.sig.fill(0);
+    z.header_sig = 0;
+  }
 }
 
 void zoned_sink::lay_out_zone(std::size_t zone, const rect& area) noexcept {
@@ -314,7 +345,8 @@ void zoned_sink::draw_frame() noexcept {
             layout_.waterfall.width - margin * scale -
                 static_cast<std::int32_t>(text_width(note, scale)),
             caption_y, note, colors.text_faint, scale);
-  code_dirty_ = true; // the corner drawn again over the frame's ground or its zone's band
+  if (corner_ != nullptr) // the corner drawn again over the frame's ground or its zone's band
+    corner_->redraw();
   // The zones' bands: an outline, then the band inside it. (The lanes' names move with their
   // lanes: draw_lane draws them.)
   for (std::size_t z = 0; z < config_.zones.size(); ++z) {
@@ -364,9 +396,9 @@ void zoned_sink::draw_status() noexcept {
 
 void zoned_sink::draw_code() noexcept {
   const rect& corner = layout_.code;
-  if (corner.empty() || !code_dirty_)
+  if (corner.empty() || corner_ == nullptr || !corner_->take_dirty())
     return;
-  code_dirty_ = false;
+  const qr::modules code = corner_->shown();
   const zoned_palette& colors = config_.palette;
   const std::int32_t scale = layout_.scale;
   fill(canvas_, corner, layout_.code_on_panel ? colors.panel : colors.ground);
@@ -375,20 +407,22 @@ void zoned_sink::draw_code() noexcept {
   // corner's width. A corner too short for the square holds the caption alone, where the
   // square's centre would be (the status bar shows the address).
   const std::int32_t module = code_module * scale;
-  const std::int32_t whole = (scan_symbol::max_size + 2 * code_quiet) * module;
+  // The square the layout holds (scan_base_version's, or the shown code's when larger), the
+  // code centred in it.
+  const std::int32_t whole = (layout_.code_modules + 2 * code_quiet) * module;
   const std::int32_t left = corner.right() - whole;
   const std::int32_t top = corner.top;
   const std::int32_t caption_y = layout_.code_whole ? top + whole + code_caption_gap * scale : top;
-  if (has_code_ && layout_.code_whole) {
-    const std::int32_t inset = (code_quiet + (scan_symbol::max_size - code_.size()) / 2) * module;
+  if (code.size() != 0 && layout_.code_whole) {
+    const std::int32_t inset = (code_quiet + (layout_.code_modules - code.size()) / 2) * module;
     fill(canvas_, {left, top, whole, whole}, colors.text);
-    for (int y = 0; y < code_.size(); ++y)
-      for (int x = 0; x < code_.size(); ++x)
-        if (code_.dark(x, y))
+    for (int y = 0; y < code.size(); ++y)
+      for (int x = 0; x < code.size(); ++x)
+        if (code.dark(x, y))
           fill(canvas_, {left + inset + x * module, top + inset + y * module, module, module},
                colors.ground);
   }
-  const std::string_view caption(code_caption_, code_caption_used_);
+  const std::string_view caption = corner_->caption();
   const auto width =
       static_cast<std::int32_t>(std::min<std::int64_t>(text_width(caption, scale), corner.width));
   // Centred under the square, kept inside the corner.
@@ -776,6 +810,8 @@ bool zoned_sink::paint(time::instant now) noexcept {
     return false;
   const std::uint64_t rows_before = stats_.rows_drawn;
   const std::uint64_t pixels_before = stats_.pixels_presented;
+  if (corner_ != nullptr)
+    lay_out_code(); // a larger code than the corner holds, or back to the usual one
   if (!painted_) {
     draw_frame();
     painted_ = true;

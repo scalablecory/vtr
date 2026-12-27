@@ -592,7 +592,11 @@ an image on this host for a file that calls `run_services` itself.
   on UEFI, `zoned_screen`, the zoned sink over the firmware's framebuffer with its back
   buffer from the page heap, which the event log's part draws instead of its grid; its
   status bar is the status line less the requests' count (the bar counts the requests
-  served beside the operations in flight), and the core's busy share each second.
+  served beside the operations in flight), and the core's busy share each second; with
+  the config's `scan_code`, the corner's code (`canvas::scan_corner`): `http://` and the
+  lease's address (version 2), else with `web::ipv6` `http://[` and the global or ULA
+  address `]/` (version 3, at L: the symbol's bound is 3 only in such an image), else a
+  link-local IPv4 address's, else none.
 - `common/include/vtr/web_host/busy_meter.hpp`: the busy share: `timed_idle`, the run
   loop's idle source with each wait timed into `host_busy_meter`, which the UEFI host's
   `run_services` uses only for a service set with `measures_busy` (one with

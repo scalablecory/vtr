@@ -64,6 +64,12 @@ has no IPv6, so no RA and no DHCPv6), the lease's DNS server is the image's only
 through the host's address hook alone: step 1's routes over HTTP, then step 2's /now with its
 source HOST_ADDR; the rest is not run.
 
+With --ipv6-code instead (hello_web_qemu_ipv6_code, with --ipv6 and --display), dnsmasq
+ignores DHCPv4, so the image holds no lease: once the console shows its SLAAC address and the
+169.254/16 address web::link_local binds, the display's scan code reads back from a
+screendump as `http://[` and the SLAAC address `]/`, not the link-local IPv4 address the
+status bar shows; the rest is not run.
+
 With --mdns-conflict too (hello_web_qemu_mdns_conflict, with --mdns NAME and --https, an IPv4-only
 lab), another responder on tap0 holds NAME.local's A record before the image boots (mdns_rival.py,
 from HOST_ADDR), so the image's responder takes NAME-2 once it has the lease: step 1 waits for the
@@ -100,7 +106,8 @@ to HTTP/3 (`--alt-svc`). Without that curl every other check runs and the test t
 77 (skipped).
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns NAME] [--ipv6]
-                          [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
+                          [--dns6-only | --dns6-late | --dns4-only | --ipv6-code]
+                          [--mdns-conflict]
                           [--error-page] [--image-https (image selects TLS, independent of probes)]
                           [--display DEVICE] [--save-screen PNG]
                           [--cpu MODEL]   (QEMU's)
@@ -1059,20 +1066,29 @@ def check_chain(zones):
     return None
 
 
-def check_scan_code(st, serial, rgb, width, height, shown):
+def check_scan_code(st, serial, rgb, width, height, shown, six_of_link_local=None):
     """With the display line's scan code corner (in the last zone's, or beside the last
-    row's): the QR code there reads as `http://` and the address the status bar shows, and
-    its caption is the name mDNS answers for. Why not, or None (none without a corner)."""
+    row's): the QR code there reads as `http://` and the IPv4 address the status bar shows,
+    or with none, as `http://[` and its IPv6 address `]/`; with a link-local IPv4 address
+    (169.254/16) shown and SIX_OF_LINK_LOCAL, the IPv6 address the code holds then instead,
+    as `http://[SIX_OF_LINK_LOCAL]/`; and its caption is the name mDNS answers for. Why not,
+    or None (none without a corner)."""
     corner = st.zoned_code(serial)
     if not corner:
         return None
     address = re.search(r'\b(\d{1,3}(?:\.\d{1,3}){3})\b', shown)
+    # Four groups at least: the uptime's "0:00:12" is not one (the lab's are SLAAC's, eight).
+    six = re.search(r'\b([0-9a-f]{1,4}(?::[0-9a-f]{0,4}){3,7})(?=\s|$)', shown)
     shape = st.zoned_shape(serial)
     text, caption = st.read_code(rgb, width, height, corner, shape[3], shape[4])
-    if not address:
+    url = 'http://' + address.group(1) if address else \
+        'http://[%s]/' % six.group(1) if six else None
+    if address and address.group(1).startswith('169.254.') and six_of_link_local:
+        url = 'http://[%s]/' % six_of_link_local
+    if url is None:
         return None if text is None else 'a code %r with no address in the status bar' % text
-    if text != 'http://' + address.group(1):
-        return 'the scan code reads %r, not http://%s' % (text, address.group(1))
+    if text != url:
+        return 'the scan code reads %r, not %s' % (text, url)
     if not re.fullmatch(r'vtr(-\d+)?\.local', caption):
         return 'the scan code\'s caption is %r' % caption
     print('hello_qemu: the scan code reads %s, captioned %s' % (text, caption))
@@ -1499,10 +1515,12 @@ def parse_args(argv=None):
     ap.add_argument('--save-screen', metavar='PNG')
     ap.add_argument('--memory', action='store_true')
     one = ap.add_mutually_exclusive_group()
-    for flag in ('--dns6-only', '--dns6-late', '--dns4-only', '--mdns-conflict'):
+    for flag in ('--dns6-only', '--dns6-late', '--dns4-only', '--mdns-conflict', '--ipv6-code'):
         one.add_argument(flag, action='store_true')
     args = ap.parse_args(argv)
     for rule, broken in (('--h3 needs --https', args.h3 and not args.https),
+                         ('--ipv6-code needs --ipv6 and --display',
+                          args.ipv6_code and not (args.ipv6 and args.display)),
                          ('--save-screen needs --display', args.save_screen and not args.display),
                          ('--dns6-only and --dns6-late need --ipv6',
                           (args.dns6_only or args.dns6_late) and not args.ipv6),
@@ -1725,6 +1743,43 @@ def scenario_dns6_late(run):
     return check_announced_late(run.out) or check_dns6_only(run.addr, run.lab.dnsmasq_log())
 
 
+# The console's line for web::link_local's address (link_local_qemu_test.py's CLAIMED).
+LINK_LOCAL4_LINE = re.compile(r'^link-local address (169\.254\.\d+\.\d+) at \d+ ms since '
+                              r'power-on$', re.M)
+# How long after the SLAAC line the image may take to bind its link-local IPv4 address (the
+# option's wait for a lease).
+LINK_LOCAL4_S = 30
+
+
+def scenario_ipv6_code(run):
+    """--ipv6-code: no IPv4 lease (dnsmasq ignores DHCPv4), so the image binds a 169.254/16
+    address; the scan code then holds the SLAAC address, `http://[ADDR]/` (version 3), read
+    back from a screendump (check_scan_code), not the link-local IPv4 address the status bar
+    shows."""
+    slaac = slaac_line(run.out).group(1)
+    if not wait_console(run.out, LINK_LOCAL4_LINE, LINK_LOCAL4_S):
+        return 'no link-local IPv4 address on the console'
+    if LEASE_LINE.search(output(run.out)):
+        return 'a lease from a DHCP server that ignores the image'
+    st = qemu_run.screen_text_module()
+    ppm = os.path.join(run.lab.tmp, 'screen.ppm')
+    serial = qemu_run.screendump_when_quiet(
+        lambda: hello_lab.output(run.out),
+        lambda: hello_lab.monitor(run.lab.tmp, 'screendump ' + ppm))
+    if serial is None:
+        return 'the console never went quiet for a screendump'
+    if not st.zoned_code(serial):
+        return 'the display line names no scan code corner'
+    width, height, rgb = st.read_ppm(ppm)
+    shown = st.read_status(rgb, width, height)
+    if '169.254.' not in shown:
+        return 'the status bar %r shows no link-local IPv4 address' % shown
+    problem = check_scan_code(st, serial, rgb, width, height, shown, slaac)
+    if problem is None and run.args.save_screen:
+        save_screen(ppm, run.args.save_screen)
+    return problem
+
+
 def scenario_dns4_only(run):
     """--dns4-only."""
     run.check_routes()
@@ -1799,7 +1854,8 @@ def scenario_of(args):
     for asked, scenario in ((args.mdns_conflict, scenario_mdns_conflict),
                             (args.dns6_only, scenario_dns6_only),
                             (args.dns6_late, scenario_dns6_late),
-                            (args.dns4_only, scenario_dns4_only)):
+                            (args.dns4_only, scenario_dns4_only),
+                            (args.ipv6_code, scenario_ipv6_code)):
         if asked:
             return scenario
     return scenario_whole
@@ -1817,7 +1873,7 @@ def main():
     # With --dns6-late, no RA or DHCPv6 until the image serves its routes; with --rtc DATE, no
     # dnsmasq at all until /now has answered 503.
     if scenario is not scenario_before_lease:
-        lab.start_dnsmasq(ipv6=args.ipv6 and not args.dns6_late)
+        lab.start_dnsmasq(ipv6=args.ipv6 and not args.dns6_late, lease=not args.ipv6_code)
     run = Run(args, lab, curl_h3)
     try:
         run.boot()

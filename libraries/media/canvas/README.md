@@ -51,10 +51,11 @@ API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cov
 `glyph_width`, `glyph_height`, `max_scale`), `vtr/canvas/present.hpp` (`present`),
 `vtr/canvas/zoned_sink.hpp` (`zoned_sink`, `zoned_config`, `lane_spec`, `lane_category`,
 `zone_spec`, `zoned_palette`, `line_state`, `zoned_stats`, `paint`, `zoned_status_source`,
-`frame_interval`, `zoned_status_period`, `scan_symbol`, `max_lane_categories`,
+`frame_interval`, `zoned_status_period`, `scan_corner`, `scan_base_version`,
+`scan_max_version`, `max_lane_categories`,
 `chain_depth`, `visitor_tag_bytes`). The drawing needs `core`, `fmath` and text-grid's
-font; the zoned sink also uses `log` and its timers, and `qr`'s symbol type for the scan
-code.
+font; the zoned sink also uses `log` and its timers, and `qr`'s module view for the scan
+code, which the host keeps in its `scan_corner`.
 
 Example: `examples/zoned_display.cpp` (a web server's operations on a 1280 by 800 screen
 in memory, two of its zones side by side, what each zone shows, and the screen saved as an
@@ -141,11 +142,14 @@ four lanes and three zones, the last two beside each other (hello-web's), that i
 under 596 pixels high when the zones sit side by side (1200 pixels wide or more at scale
 1), and under 520 when they are stacked (640 by 480 and 1280 by 576 draw no code; 1280 by
 800, 1024 by 576 and 800 by 600 do). `valid()` refuses `scan_code` when a 1280 by 720
-screen's last row cannot hold the code.
+screen's last row cannot hold the code. A version 3 code (29 modules, an IPv6 address's)
+makes the corner 168 high while it is shown: a row that holds 152 but not 168 draws its
+caption alone then.
 
-The sink's object holds all of it (36,856 bytes on x86-64); the back buffer is the
-caller's (3 MiB at 1024 by 768). The paint task draws a frame at most every
-`frame_interval` (50 ms) while something moves and asks for the status every
+The sink's object holds all of it (36,744 bytes on x86-64 with GCC); the scan code and its
+caption are the host's `scan_corner` (a view of the host's symbol, 48 bytes of caption),
+and the back buffer is the caller's (3 MiB at 1024 by 768). The paint task draws a frame
+at most every `frame_interval` (50 ms) while something moves and asks for the status every
 `zoned_status_period` (1 s); a still screen wakes once a second for the status alone.
 
 ## Known hazards
@@ -183,12 +187,14 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   with 1, 2, 3 and 8 bars and with every lane busy, its step a frame within the height, an
   event's tick, zones side by side, pinning, slots run out, counts, the marks' pixels,
   repaint only of what changed, and the paint task's timing.
-- `canvas_scan_test` (8 cases): the scan code read back module by module with its quiet
+- `canvas_scan_test` (10 cases): the scan code read back module by module with its quiet
   zone and caption, in Time's corner side by side at 1280 by 800 and in a column beside
   the stacked zones at 800 by 600, no zone text under it and the tracks to the margin;
   Time's rows above it drawn whole and those beside it short of it; a
   screen too short drawing the caption alone, the status bar's address still drawn; drawn
-  again only for a new code or caption; a blank corner without one; none without
+  again only for a new code or caption; a blank corner without one; an IPv6 address's
+  version 3 code growing the corner in both layouts and a version 2 one shrinking it back,
+  the rows and the status bar drawn again, and none past `scan_max_version`; none without
   `scan_code`, the rows running under its place; `valid()` at the last row's least height.
 - `canvas_lanes_test` (4 cases): a lane of several categories drawing each bar in its
   own colour and each line in its own zone, its live count and "+N" counting all of them,

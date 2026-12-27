@@ -394,11 +394,12 @@ def zoned_code(serial):
     return int(m.group(6)) if m and m.group(6) else 0
 
 
-def zoned_places(width, height, lanes, weights, code=0):
+def zoned_places(width, height, lanes, weights, code=0, size=None):
     """The zones' bodies and the scan code's corner as canvas's detail/zoned_places.hpp
     places them: ([(left, top, width, height)] of each zone's body, the scale, and the
     corner as (left, top, width, height, whole, on_panel), or None without CODE (its width
-    at scale 1: zoned_code). The corner is at the bottom right of the last row of zones: in
+    at scale 1: zoned_code), as tall as a code SIZE modules on a side needs (SCAN_SIZE, or
+    a larger one shown). The corner is at the bottom right of the last row of zones: in
     the last zone's body when that zone spans its row's height (on_panel; the rows beside
     it stop short of it, row_width), else a column at the row's right that its stacked
     zones stop short of; `whole` when it holds the code and its caption, not the caption
@@ -408,7 +409,7 @@ def zoned_places(width, height, lanes, weights, code=0):
     waterfall_end = lane_top + lanes * L['lane_pitch'] * s + L['waterfall_foot'] * s
     top, bottom = waterfall_end + L['zones_top'] * s, height - L['zones_bottom'] * s
     gap = L['zone_gap'] * s
-    square = (SCAN_SIZE + 2 * L['code_quiet']) * L['code_module'] * s
+    square = ((size or SCAN_SIZE) + 2 * L['code_quiet']) * L['code_module'] * s
     code_h = square + (L['code_caption_gap'] + L['caption_height']) * s
     code_w = code * s
 
@@ -689,11 +690,13 @@ def read_counts(rgb, width, height, font=None):
 
 
 # The scan code's corner, as zoned_draw.cpp's draw_code draws it (mirrored there: change
-# both): a version 2 symbol (canvas::scan_symbol) with code_quiet light modules around it,
+# both): a version 2 symbol (canvas::scan_base_version) with code_quiet light modules around
+# it, or a version 3 one (scan_max_version, an IPv6 address's), for which the corner grows,
 # a module code_module pixels at scale 1, its square at the corner's top right (the corner
 # where zoned_places puts it); the caption code_caption_gap under the square, centred on it
 # within the corner, or at the corner's top when the corner holds the caption alone.
 SCAN_SIZE = 25
+SCAN_SIZES = (25, 29)
 # ISO/IEC 18004:2015's format information (7.9): its XOR mask, the BCH (15, 5) generator,
 # the error correction level of its two top bits (Table 12), and where each copy's bit k
 # lies, as (column, row) of a symbol `size` modules wide (Figure 25).
@@ -710,10 +713,11 @@ QR_MASKS = [
     lambda i, j: ((i * j) % 2 + (i * j) % 3) % 2 == 0,
     lambda i, j: ((i + j) % 2 + (i * j) % 3) % 2 == 0,
 ]
-# Versions 1 and 2, each one block at every level (Table 9): their codewords, and the data
-# codewords among them by level.
-QR_CODEWORDS = {21: 26, 25: 44}
-QR_DATA = {21: {'L': 19, 'M': 16, 'Q': 13, 'H': 9}, 25: {'L': 34, 'M': 28, 'Q': 22, 'H': 16}}
+# Versions 1 to 3 (Table 9): their codewords, and the data codewords among them by level,
+# where they are one block (version 3's Q and H are two, which decode_qr does not read).
+QR_CODEWORDS = {21: 26, 25: 44, 29: 70}
+QR_DATA = {21: {'L': 19, 'M': 16, 'Q': 13, 'H': 9}, 25: {'L': 34, 'M': 28, 'Q': 22, 'H': 16},
+           29: {'L': 55, 'M': 44}}
 
 
 def _format_place(size):
@@ -732,24 +736,26 @@ def _bch_format(data):
 
 
 def _qr_function(size, x, y):
-    """Whether (x, y) of a version 1 or 2 symbol is a function module: a finder with its
-    separator and format area, a timing pattern, version 2's alignment pattern."""
+    """Whether (x, y) of a version 1 to 3 symbol is a function module: a finder with its
+    separator and format area, a timing pattern, the alignment pattern of version 2 (at 18)
+    or 3 (at 22)."""
     near = size - 8
     if (x < 9 and y < 9) or (x >= near and y < 9) or (x < 9 and y >= near):
         return True
     if x == 6 or y == 6:
         return True
-    return size == 25 and abs(x - 18) <= 2 and abs(y - 18) <= 2
+    return size > 21 and abs(x - (size - 7)) <= 2 and abs(y - (size - 7)) <= 2
 
 
 def decode_qr(modules):
-    """The bytes a version 1 or 2 symbol holds in byte mode, from MODULES[row][column] (True
+    """The bytes a version 1 to 3 symbol holds in byte mode, from MODULES[row][column] (True
     dark), with its level: (bytes, level), or (None, why). Its two format copies must agree
     and be a BCH code word, and the codewords past the data must be the pad 0xEC, 0x11;
-    there is no error correction, as a screendump has no noise."""
+    there is no error correction, as a screendump has no noise. Version 3 is read at L and M
+    only (one block)."""
     size = len(modules)
     if size not in QR_CODEWORDS or any(len(row) != size for row in modules):
-        return None, 'a symbol of %d rows is not version 1 or 2' % size
+        return None, 'a symbol of %d rows is not version 1, 2 or 3' % size
     copies = []
     for place in _format_place(size):
         copies.append(sum(modules[y][x] << k for k, (x, y) in enumerate(place)))
@@ -759,6 +765,8 @@ def decode_qr(modules):
     if _bch_format(bits >> 10) != bits:
         return None, 'the format information %#06x is no code word' % copies[0]
     level, mask = FORMAT_LEVELS[bits >> 13], (bits >> 10) & 7
+    if level not in QR_DATA[size]:
+        return None, 'level %s of a %d-module symbol is in two blocks' % (level, size)
     stream = []
     for right in range(size - 1, 0, -2):
         if right <= 6:
@@ -793,18 +801,32 @@ def decode_qr(modules):
 
 def read_code(rgb, width, height, code, lanes, weights, font=None):
     """The scan code in the corner CODE wide (scale 1; zoned_code) of a zoned display of
-    LANES lanes and the zones' WEIGHTS (parse_weights), where zoned_places puts it: (text,
+    LANES lanes and the zones' WEIGHTS (parse_weights), where zoned_places puts it for a
+    code of each of SCAN_SIZES (the first that holds a code, else the usual one's): (text,
     caption), the text None when the corner holds no code (or, too short for one, its
     caption alone), or a string saying why the symbol did not read when it holds one that
     does not."""
+    # A larger code's square holds the usual one's top left module: a finder's, dark, so it
+    # reads as no code at the usual size and is tried at its own.
+    first = None
+    for size in SCAN_SIZES:
+        got = _read_code_of(rgb, width, height, code, lanes, weights, size, font)
+        if got[0] is not None:
+            return got
+        first = first or got
+    return first
+
+
+def _read_code_of(rgb, width, height, code, lanes, weights, size, font):
+    """read_code with the corner laid out for a code SIZE modules on a side."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
-    _, s, corner = zoned_places(width, height, lanes, weights, code)
+    _, s, corner = zoned_places(width, height, lanes, weights, code, size)
     if corner is None:
         return None, ''
     corner_left, top, corner_w, _, holds_code, _ = corner
     module, quiet = L['code_module'] * s, L['code_quiet']
-    whole = (SCAN_SIZE + 2 * quiet) * module
+    whole = (size + 2 * quiet) * module
     left = corner_left + corner_w - whole
     ground = _pixel(rgb, width, corner_left + s, top + s)
     light = _pixel(rgb, width, left + module // 2, top + module // 2)
@@ -812,7 +834,7 @@ def read_code(rgb, width, height, code, lanes, weights, font=None):
     if holds_code and _differs(light, ground):
         modules = [[_differs(_pixel(rgb, width, left + (quiet + x) * module + module // 2,
                                     top + (quiet + y) * module + module // 2), light)
-                    for x in range(SCAN_SIZE)] for y in range(SCAN_SIZE)]
+                    for x in range(size)] for y in range(size)]
         body, why = decode_qr(modules)
         text = body.decode('utf-8', 'replace') if body is not None else 'unreadable: ' + why
     # The caption: centred under the square, so each length it may have is tried, longest
