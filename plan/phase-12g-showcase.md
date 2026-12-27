@@ -3043,9 +3043,11 @@ line), each part's absence still proven by a footprint gate.
       `coro_exceptions_detached_qemu` through it. Gates: `hello_web_trace_names_size`
       (64 KiB; 48,571 bytes on kvm-x86_64), `hello_web_footprint_trace_names`,
       `hello_minimal_footprint_no_trace` (no `__trace_names`, no `image_symbols`).
-    - [ ] Only UEFI images get a table: an aarch64-kernel image that names
-      `__trace_names` would get none (its `.img` is `objcopy -O binary`, with no append
-      step), and the microcontroller images print no image line or panic trace.
+    - [x] Every 64-bit VM image gets a table: `vtr_kernel_image` appends it to the `.img`
+      after the bss (`tools/image-builder/kernel_names.py`, its header's image size
+      counting it, `kernel_validate_*_qemu` checking that the memory provider starts past
+      it), as `vtr_uefi_image` does to the `.efi`. The microcontroller images print no
+      image line or panic trace (T9: they rely on the build id and the symbolizer).
     - [x] The root README's size block (`tools/readme_image.py`) counts the table in
       the file's size but does not name it: the sentence lists code, read-only data and
       data only, so about 50 KB of the 1,175,552 bytes goes unexplained. Done
@@ -3435,7 +3437,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         (linux-gcc, linux-clang) and `throw_causes_qemu` (two wraps, three traces
         printed, on the five no-OS presets); hello-web's `/fail` wraps its failure,
         its page checked in `hello_web_qemu` and the twin.
-  - [ ] T9. Names in images (0107 item 10): a build id in every image; an offline
+  - [x] T9. Names in images (0107 item 10): a build id in every image; an offline
         symbolizer in `tools/` (function and line from the image's ELF, from a
         page, a serial log or a panic); an embedded front-coded function table for
         an image that opts in (`TRACE_NAMES`), with a footprint gate on its size
@@ -3452,10 +3454,18 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               `coro_exceptions_detached_qemu`'s panic), the table and its reader,
               embedded in an image whose error page names `__trace_names`
               (hello_web), its size gated: 12g's (c).
-        - [ ] By default in every VM image (today only an image whose application
-              passes `web::error_page` has one), so a panic names its frames with no
-              tool (it prints addresses and the image line); the aarch64-kernel
-              image's `.img` has no append step for it.
+        - [x] By default in every VM image: `vtr_uefi_image` and `vtr_kernel_image`
+              link `vtr_frame_name` (`platforms/uefi-common/src/frame_names.cpp`),
+              which names `__trace_names`, unless the image says `NO_TRACE_NAMES`
+              (`fault_demo`, gated by `fault_demo_footprint_no_names`); a panic and
+              `print_trace()` print `name+0xOFF` beside each address, read with no tool
+              (`coro_exceptions_detached_qemu` on kvm-x86_64, qemu-aarch64 and
+              qemu-aarch64-kernel; `guides_panic_qemu`). Each VM platform's README
+              gives its images' table bytes (hello_minimal 22,036 on kvm-x86_64,
+              22,283 on qemu-aarch64; web_app_kernel 26,601; hello_web 79,728).
+              hello_minimal keeps it (`hello_minimal_footprint_trace_names`): +1,824
+              bytes of `.text` on kvm-x86_64, +3,112 on qemu-aarch64. Opt-out is per
+              image (`NO_TRACE_NAMES`).
 - From the netstack guide (12l usage9, 2026-12-25):
   - [x] `tcp_connect` to an address with no next hop (beyond the subnet, on a stack with
         no gateway and no route for it) throws `connection_failure`
