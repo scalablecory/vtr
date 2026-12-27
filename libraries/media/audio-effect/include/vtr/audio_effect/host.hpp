@@ -25,12 +25,14 @@ struct dial {
   double least, most, first; // `first` is where it stands at first
   bool is_switch;            // 0 or 1
   unsigned place;            // where a system stores it, from 0, behind the retired knobs
+  std::span<const std::string_view> names{}; // of a choice, whose number is a place in it
 };
 // Where everything stands: `knobs` has as many numbers as the effect has dials.
 struct standing {
   bool on = true;
   double strength = 1;
   std::span<const double> knobs;
+  std::optional<audio::decibels> needed{}; // for `make`, as `running`'s constructor has it
 };
 
 // `room` is memory of `bytes` and `align` that the caller has: `make` puts the effect there,
@@ -47,6 +49,7 @@ struct table {
   std::size_t (*delay)(const void* room) noexcept;
   bool (*process)(void* room, std::span<float>, bool silent) noexcept;
   std::optional<audio::refusal> (*turn)(void* room, const standing&);
+  std::optional<room_now> (*now)(const void* room) noexcept;
 };
 
 // What `table_of<Effect>` points to.
@@ -65,8 +68,9 @@ struct functions {
     return *std::launder(static_cast<const runs*>(room));
   }
   static void make(void* room, audio::form like, const standing& first) {
-    new (room) runs(like, where(first));
+    new (room) runs(like, where(first), first.needed);
   }
+  static std::optional<room_now> now(const void* room) noexcept { return at(room).room(); }
   static void end(void* room) noexcept { at(room).~runs(); }
   static const audio::refusal* refused(const void* room) noexcept { return at(room).refused(); }
   static std::size_t delay(const void* room) noexcept { return at(room).delay(); }
@@ -88,7 +92,8 @@ inline constexpr auto dials_of = [] {
                .most = all[i].most,
                .first = all[i].get(Effect{}),
                .is_switch = all[i].on != nullptr,
-               .place = detail::retired_knobs_of<Effect>() + static_cast<unsigned>(i)};
+               .place = detail::retired_knobs_of<Effect>() + static_cast<unsigned>(i),
+               .names = all[i].names};
   return made;
 }();
 
@@ -107,7 +112,8 @@ constexpr table table_of(std::uint16_t major, std::uint16_t minor) {
           .refused = all::refused,
           .delay = all::delay,
           .process = all::process,
-          .turn = all::turn};
+          .turn = all::turn,
+          .now = all::now};
 }
 
 // The effect of this program or DLL. VTR_AUDIO_EFFECT defines it.

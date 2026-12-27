@@ -263,6 +263,50 @@ TEST_CASE("running: only a knob that moves is tried on a chain of its own, not t
   CHECK(std::abs(block.back() - 0.25F * 1.9953F) < 1e-3F);
 }
 
+TEST_CASE("running: it tells the room of now, also behind another part, and what was needed") {
+  constexpr audio::form small{8000, 2};
+  // A deep tone that needs `more` dB of room under 9 dB of bass.
+  const auto deep = [](double seconds, double more) {
+    std::vector<float> made(static_cast<std::size_t>(seconds * 8000) * 2);
+    const double size = std::pow(10, (more - 9) / 20);
+    for (std::size_t i = 0; i < made.size(); ++i)
+      made[i] = static_cast<float>(size * std::sin(6.283185307179586 * 40 / 8000 * double(i / 2)));
+    return made;
+  };
+  const auto near = [](audio::decibels is, double wanted) {
+    return std::fabs(is.value - wanted) < 0.1;
+  };
+  fx::positions<roomy> at{.knobs = {.room = audio::way::gives_way}};
+  std::optional<audio::decibels> kept;
+  {
+    fx::running<roomy> effect(small, at);
+    auto now = effect.room();
+    REQUIRE(now.has_value());
+    CHECK(near(now->left, 6) && now->less.value == 0 && !now->needed);
+    played(effect, deep(10, 8), 160); // 2 dB over: half from all, half from the bass
+    now = effect.room();
+    CHECK(near(now->left, 7) && near(now->less, 1) && !now->needed);
+    at.knobs.room = audio::way::remembers; // no minute was heard, so it begins with all
+    CHECK(!effect.turn(at));
+    CHECK(near(effect.room()->left, 7)); // until the next block
+    played(effect, deep(60, 5), 160);
+    now = effect.room();
+    CHECK(near(now->left, 9) && now->less.value == 0);
+    REQUIRE(now->needed.has_value());
+    CHECK(near(*now->needed, 8));
+    kept = now->needed;
+  }
+  fx::running<roomy> later(small, at, kept);
+  REQUIRE(later.room().has_value());
+  CHECK(near(later.room()->left, 9)); // 8 and 1
+  kept = audio::decibels(3);
+  fx::running<roomy> louder(small, at, kept);
+  CHECK(near(louder.room()->left, 4) && near(*louder.room()->needed, 3));
+  // An effect that leaves no room by itself has none to tell, nor has one that is refused.
+  CHECK(!fx::running<tint>(small).room().has_value());
+  CHECK(!fx::running<roomy>({8000, 9}).room().has_value());
+}
+
 TEST_CASE("running: a function of the program's own runs between parts that are turned") {
   fx::running<bent> effect(stereo);
   std::vector<float> block(9600, 0.5F);

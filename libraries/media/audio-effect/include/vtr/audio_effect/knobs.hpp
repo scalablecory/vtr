@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 #include <string_view>
 #include <type_traits>
 
@@ -36,26 +37,49 @@ struct about {
 template <class Effect>
 struct knob {
   double Effect::* number = nullptr; // this field, or
-  bool Effect::* on = nullptr;       // this one
+  bool Effect::* on = nullptr;       // this one, or that of `which` and `choose`
   std::string_view name;
   double least = 0, most = 1;
+  std::span<const std::string_view> names{}; // what there is to choose from; else empty
+  double (*which)(const Effect&) noexcept = nullptr;
+  void (*choose)(Effect&, double) noexcept = nullptr;
 
-  // As a number: a switch is 0 or 1.
+  // As a number: a switch is 0 or 1, and a choice the place of its name, from 0.
   [[nodiscard]] constexpr double get(const Effect& from) const noexcept {
-    return number != nullptr ? from.*number : from.*on ? 1 : 0;
+    return which != nullptr ? which(from) : number != nullptr ? from.*number : from.*on ? 1 : 0;
   }
-  // Beyond a stop it stands at the stop; what is no number changes nothing.
+  // Beyond a stop it stands at the stop; what is no number changes nothing, nor does a choice
+  // that is not there.
   constexpr void put(Effect& to, double value) const noexcept {
     if (value != value)
       return;
-    if (number != nullptr)
+    if (choose != nullptr) {
+      for (std::size_t place = 0; place < names.size(); ++place)
+        if (value == static_cast<double>(place))
+          choose(to, value);
+    } else if (number != nullptr) {
       to.*number = std::clamp(value, least, most);
-    else
+    } else {
       to.*on = value != 0;
+    }
   }
 };
 
 namespace detail {
+// A field that is an enumeration, by the pointer to it.
+template <auto Field>
+struct field;
+template <class Owner, class Choice, Choice Owner::* Field>
+struct field<Field> {
+  static_assert(std::is_enum_v<Choice>, "a choice is a field of an enumeration");
+  using effect = Owner;
+  static constexpr double get(const Owner& from) noexcept {
+    return static_cast<double>(from.*Field);
+  }
+  static constexpr void put(Owner& to, double value) noexcept {
+    to.*Field = static_cast<Choice>(static_cast<int>(value));
+  }
+};
 template <class Effect, std::size_t N>
 constexpr auto in_front(const knob<Effect>& first, const std::array<knob<Effect>, N>& rest) {
   std::array<knob<Effect>, N + 1> all{first};
@@ -74,6 +98,10 @@ struct knob_list {
   static constexpr auto read(double Effect::* field, std::string_view name, double least,
                              double most, More... more) {
     return in_front({.number = field, .name = name, .least = least, .most = most}, read(more...));
+  }
+  template <class... More>
+  static constexpr auto read(const knob<Effect>& made, More... more) {
+    return in_front(made, read(more...));
   }
 };
 
@@ -96,11 +124,32 @@ constexpr unsigned retired_knobs_of() {
 }
 } // namespace detail
 
+// A knob that chooses one of several things by name: the field is an enumeration whose values
+// count from 0, and `names` has one for each, in a constant that stays:
+//
+//   enum class shape { round, square };
+//   inline constexpr std::array<std::string_view, 2> shape_names{"round", "square"};
+//   ... knobs(&warm::bass, "bass", 0, 6, choice<&warm::form>("form", shape_names));
+template <auto Field, std::size_t N>
+consteval auto choice(std::string_view name, const std::array<std::string_view, N>& names) {
+  using field = detail::field<Field>;
+  return knob<typename field::effect>{.name = name,
+                                      .least = 0,
+                                      .most = static_cast<double>(N) - 1,
+                                      .names = names,
+                                      .which = field::get,
+                                      .choose = field::put};
+}
+
 // The list of an effect's knobs: for a number the field, a name and the two stops, for a
-// switch the field and a name.
+// switch the field and a name, and `choice` for one of several names.
 template <class Effect, class Field, class... More>
 consteval auto knobs(Field Effect::* field, std::string_view name, More... more) {
   return detail::knob_list<Effect>::read(field, name, more...);
+}
+template <class Effect, class... More>
+consteval auto knobs(const knob<Effect>& first, More... more) {
+  return detail::knob_list<Effect>::read(first, more...);
 }
 
 // Where everything stands that a listener can turn: the effect's own knobs, and what every

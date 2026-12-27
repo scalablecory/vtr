@@ -150,8 +150,12 @@ name:
 void show(const speech& now) {
   for (const auto& knob : speech::knobs) {
     std::cout << knob.name << ": " << knob.get(now);
-    if (knob.number != nullptr) // and otherwise a switch, 0 or 1
+    if (knob.number != nullptr)
       std::cout << ", from " << knob.least << " to " << knob.most;
+    else if (knob.on != nullptr)
+      std::cout << ", a switch";
+    for (std::size_t place = 0; place < knob.names.size(); ++place) // a choice
+      std::cout << ", " << place << " is " << knob.names[place];
     std::cout << '\n';
   }
 }
@@ -167,8 +171,27 @@ bool put(speech& now, std::string_view name, double value) {
 }
 ```
 
-`put` keeps a number between its stops, so a file that somebody changed by hand does no harm.
-Give the result to `turn`, as above.
+A choice among names is an enumeration in the effect, and `choice` gives its values their
+names. Its number is the place in that list:
+
+<!-- example: examples/audio_effect_by_name.cpp#choice -->
+```cpp
+enum class place { room, train };
+constexpr std::array<std::string_view, 2> place_names{"room", "train"};
+
+struct speech {
+  static constexpr audio_effect::about about{
+      .id = "c1b0f7a4-0c1b-4d1f-8f52-2f7d8a1e6b33", .name = "Speech", .maker = "Example"};
+  double louder = 6; // decibels
+  bool even = true;
+  place heard_in = place::room;
+  static constexpr auto knobs =
+      audio_effect::knobs(&speech::louder, "louder", 0, 12, &speech::even, "even",
+                          audio_effect::choice<&speech::heard_in>("heard in", place_names));
+```
+
+`put` keeps a number between its stops and takes no choice that is not there, so a file that
+somebody changed by hand does no harm. Give the result to `turn`, as above.
 
 ## When it goes wrong
 
@@ -196,11 +219,9 @@ thread, and the test always does the same.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 An effect is one struct, and it can be turned from a window or by a system's settings. What
-is missing is a knob that chooses among names.
+is missing is a list of knobs that needs no name twice.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "Knobs that are neither a number nor a switch, such as a choice among names" breaks 4: a
-  listener who picks "film" or "music" is a common wish. Wanted: a knob over an `enum`.
 - `audio_effect::knobs(&warm::bass, "bass", 0, 12, &warm::gentle, "gentle");` breaks 1: each
   name is written twice. Wanted: the field's own name, once C++26's reflection has it.

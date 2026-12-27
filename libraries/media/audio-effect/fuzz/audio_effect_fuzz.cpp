@@ -13,6 +13,7 @@
 #include <span>
 #include <tuple>
 #include <vector>
+#include <vtr/audio/room.hpp>
 #include <vtr/audio_effect/effect.hpp>
 #include <vtr/audio_effect/wave_format.hpp>
 
@@ -25,11 +26,14 @@ struct both {
       .id = "0b6f7c1e-52a4-4d0e-9d0a-3f1f6a2f8c11", .name = "Both", .maker = "Fuzz"};
   double at = 200, louder = 0;
   bool deep = false;
+  audio::way room = audio::way::full;
   static constexpr auto knobs =
-      fx::knobs(&both::at, "at", 20, 20000, &both::louder, "louder", -24, 24, &both::deep, "deep");
+      fx::knobs(&both::at, "at", 20, 20000, &both::louder, "louder", -24, 24, &both::deep, "deep",
+                fx::choice<&both::room>("room", audio::way_names));
   auto effects() const {
     return std::tuple{audio::high_pass(audio::hertz(deep ? 20 : at)),
-                      audio::gain(audio::decibels(louder))};
+                      audio::with_room(audio::low_shelf(audio::hertz(60), audio::decibels(louder)),
+                                       audio::chosen{room}, audio::limited_behind{})};
   }
 };
 constexpr fx::host::table table = fx::host::table_of<both>(1, 0);
@@ -88,13 +92,22 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     require(again == as_float);
   }
 
-  std::array<double, 3> knobs{200, 0, 0};
+  std::array<double, 4> knobs{200, 0, 0, 0};
   const auto turned = [&] {
-    knobs = {from.number(0, 24000), from.number(-30, 30), from.number(0, 1)};
+    knobs = {from.number(0, 24000), from.number(-30, 30), from.number(0, 1), 0};
     const bool on = from.byte() % 4 != 0;
-    return fx::host::standing{.on = on, .strength = from.number(-0.1, 1.1), .knobs = knobs};
+    const double strength = from.number(-0.1, 1.1);
+    const auto way = from.byte(); // a place, one before and one behind them, or any `double`
+    knobs[3] = way < 0xf0 ? way % 6 - 1.0 : from.any<double, std::uint64_t>();
+    return fx::host::standing{.on = on, .strength = strength, .knobs = knobs};
   };
-  running effect(format->form(), turned());
+  const auto began = [&] {
+    fx::host::standing first = turned();
+    if (from.byte() % 2 != 0)
+      first.needed = audio::decibels(from.number(-3, 30));
+    return first;
+  };
+  running effect(format->form(), began());
   const bool refused = table.refused(effect.room.data()) != nullptr;
   const std::size_t channels = format->channels;
   std::vector<float> block, before;
@@ -117,6 +130,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     else
       require(std::ranges::all_of(block, [](float x) { return std::isfinite(x); }));
     require(!silent || std::ranges::all_of(block, [](float x) { return x == 0; }));
+    const auto now = table.now(effect.room.data());
+    require(now.has_value() == !refused);
+    if (now)
+      require(now->left.value >= 0 && now->left.value < 25 && now->less.value >= 0 &&
+              now->less.value < 25 && (!now->needed || std::isfinite(now->needed->value)));
   }
   return 0;
 }
