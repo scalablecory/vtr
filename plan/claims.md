@@ -404,6 +404,12 @@ Claude's reading, the protocol both leads follow:
     `/a.html  380: cut off: "nnnn…" by #b`, expected `380, letters of the runner: cut off:`.
     The reading: it depends on the fonts; here the system's letters also cut the line at
     380, so the report names no runner. Yours.
+  - Linux lead's note (2026-12-27): netstack's release step fails at 1af1a01b6. rfc6763.md's
+    Scope line names `net::service_browser` and `net::find_services`, and
+    `readme_checks.matrix_scopes` maps namespace `net` to netstack (neighbors has the same
+    namespace), so netstack's README "does not link rfc6763.md". Every netstack gate
+    fails there until the Scope names the owning component, or the map tells the two
+    apart. Yours (e63d99ea9, 6e5fe82b5).
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
