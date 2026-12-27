@@ -2632,15 +2632,30 @@ line), each part's absence still proven by a footprint gate.
             lines in order, the platform's and the NIC's at the instants the console
             printed, the clock's within 10 ms of NTP's adjustment line, none on the
             console), on kvm-x86_64 and qemu-aarch64.
-        - [ ] The address's and the clock's steps are each recorded once by a flag
-              (`boot_seen`); no test renews the lease or loses it before the first
-              address, so a second record would pass unseen.
-        - [ ] A Hyper-V machine (machine_clock other than the platform's clock) records
-              no "platform ready" step: its stage counters are not on the stack's clock.
-              `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-              `check_boot_screen` on main for it (the Web zone's boot rows lack "platform
-              ready" and "NIC up": the Hyper-V composition does not feed `host_log.hpp`'s
-              `record_early_boot`), found by the (j8) worker on 2026-12-26.
+        - [x] The address's and the clock's steps are recorded once each whatever the lease
+              and the clock do next: the flags are `web_host::boot_steps`
+              (`common/.../boot_steps.hpp`, which host_log.hpp holds with
+              web::zoned_display), tested hosted in hello_web_events_twin: "the address's
+              boot step is recorded once when the lease is renewed, lost and bound again",
+              "a lease lost before the first address records no step until an address is
+              bound", "the clock's boot step is recorded once, at its first
+              synchronization".
+        - [x] A Hyper-V machine records the "platform ready" and "NIC up" steps:
+              `hello_web_hyperv` is built with `VTR_WEB_HOST_EVENT_LOG`, as vtr_app's
+              EVENT_LOG builds hello_web, so uefi.hpp's start notes the NIC; and
+              host_boot.hpp's `platform_ready(clock)` puts the platform's stage counter on
+              the stack's clock where that is not the platform's (decision 0208's found
+              machine): it reads both clocks and places the step as long before the
+              host's reading as the counter is before the CPU's. The machine's console line
+              says how far Hyper-V's clock reads from the CPU's ("reading the CPU's clock
+              -23.104 ms"), and `check_boot_log` adds it to the "boot:" total before its 2
+              ms check, which now runs on Hyper-V too. With the boot screen passing, the
+              busy share failed on both machines: found_nic's own run loops now time their
+              idle waits (run_loop's `Timed`). `hello_web_hyperv_qemu` and
+              `hello_web_hyperv_on_kvm_qemu` pass on kvm-x86_64 (30.0 s, 28.8 s).
+          - [ ] netvsc's loop times its idle waits too, but no QEMU test runs it (QEMU offers
+                no network adapter on its VMBus): its mutation entry is an expected
+                survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
         - [ ] `hello_web_hyperv_dns6_late_qemu` fails on main: "the responder was not told
               of fd00:… within 5 s" (the (j8) worker, 2026-12-26).
         - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the

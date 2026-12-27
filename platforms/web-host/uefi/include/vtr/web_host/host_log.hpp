@@ -50,6 +50,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
+#include <vtr/web_host/boot_steps.hpp>
 #include <vtr/web_host/console_queue.hpp>
 #include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
@@ -166,9 +167,7 @@ public:
     else
       events_.address(lease_, address, running_->host.dns_server());
     if constexpr (zoned) // the boot's step: the first address bound
-      if (address != io::ipv4_address{} && !std::exchange(boot_.address, true))
-        events_.logger().template aside_at<log::level::info, log::cat::boot, "address {addr}">(
-            running_->ex.now(), address);
+      boot_.address(events_.logger(), running_->ex.now(), address);
   }
   void link_changed(bool up) noexcept { events_.link(up); }
 
@@ -210,12 +209,8 @@ public:
       marks = events_.ntp_marks_at(now, holdover_);
       // The boot's step: the clock synchronized, at its adjustment (this runs each second:
       // the first status that is synchronized names the first adjustment's instant).
-      if (const web_host::ntp_sync sync = events_.ntp_status(now);
-          sync.synchronized && !std::exchange(boot_.clock, true))
-        events_.logger()
-            .template aside_at<log::level::info, log::cat::boot,
-                               "clock synchronized by NTP, stratum {stratum}">(
-                now - sync.ago, static_cast<std::uint64_t>(sync.stratum));
+      if (const web_host::ntp_sync sync = events_.ntp_status(now); sync.synchronized)
+        boot_.clock(events_.logger(), now - sync.ago, sync.stratum);
     }
     const std::string_view line = web_host::format_status(
         text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
@@ -345,13 +340,10 @@ private:
   // With web::ipv6: the IPv6 part's view, set by use_ipv6.
   [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
                                            no_view> view_{};
-  // With web::zoned_display, which boot steps have been recorded since (the header comment):
-  // the first address, the clock; set once each, by address_changed and refresh.
-  struct boot_seen {
-    bool address = false, clock = false;
-  };
+  // With web::zoned_display, which boot steps have been recorded (the header comment): the
+  // first address, the clock; given each change by address_changed and refresh.
   struct no_boot {};
-  [[no_unique_address]] std::conditional_t<zoned, boot_seen, no_boot> boot_{};
+  [[no_unique_address]] std::conditional_t<zoned, web_host::boot_steps, no_boot> boot_{};
 };
 
 } // namespace vtr::web::uefi_host

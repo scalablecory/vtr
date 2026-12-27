@@ -523,6 +523,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/event_log_option.hpp`: the option, `web::event_log_at`
   (with `console_records` and `valid()`), `web::event_log`, `web::event_log_levels`, and
   `event_config`.
+- `common/include/vtr/web_host/boot_steps.hpp`: `boot_steps`, the boot steps recorded once
+  each (the first address, the clock's first synchronization).
 - `common/include/vtr/web_host/console_queue.hpp`: `console_queue`, the UEFI console's
   queue of the option's records from the page heap.
 - `common/include/vtr/web_host/event_text.hpp`: `lookup_text` (a lookup's status) and
@@ -652,8 +654,9 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
   (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`,
   `host_ipv6.hpp` (`ipv6_console_line`), `host_link_local.hpp`: the UEFI host's parts.
-- `uefi/include/vtr/web_host/host_boot.hpp`: `note_nic`, `noted_nic`, `platform_ready`:
-  the boot steps taken before the event log exists, for its boot timeline.
+- `uefi/include/vtr/web_host/host_boot.hpp`: `note_nic`, `noted_nic`, `platform_ready_own`,
+  `platform_ready`: the boot steps taken before the event log exists, for its boot
+  timeline, `platform_ready` on the host's clock (Hyper-V's too).
 - `uefi/include/vtr/web_host/host_input.hpp`: `host_input`, `pass_host_input`: the image's
   input tap, which its receive loop calls with the event log and the event log's part
   listens to for the acknowledgments.
