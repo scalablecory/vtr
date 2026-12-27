@@ -267,15 +267,64 @@ TEST_CASE("ntp-keeper trouble: what bind throws is what the caller gets") {
   CHECK(thrown);
 }
 
-TEST_CASE("ntp-keeper trouble: a clock of milliseconds is read as the middle of one") {
+TEST_CASE("ntp-keeper trouble: this computer's clock is as sure as its steps and the look at it") {
   ntp::answer told{};
   told.error = 1_ms;
   told.when = time::instant{} + 5_s;
   constexpr std::int64_t july = timebase::days_from_civil(2026, 7, 1) * 86400;
   told.told = *timebase::leap_table::builtin().to_tai({july, 0, false});
   // A second later the clock says 250 ms after what is right.
-  const auto got =
-      ntp::detail::compare(told, told.when + 1_s, static_cast<std::uint64_t>(july) * 1000 + 1250);
-  CHECK(got.offset.ahead().ms() > 250.499 && got.offset.ahead().ms() < 250.501);
-  CHECK(got.error >= 1515_us && got.error <= 1516_us); // half a millisecond, and 15 us of drift
+  ntp::detail::clock_reading seen{.unix_ns = static_cast<std::uint64_t>(july) * 1'000'000'000 +
+                                             1'250'000'000,
+                                  .step = 1_ms,
+                                  .before = told.when + 1_s,
+                                  .after = told.when + 1_s};
+  const auto off = [&] { return ntp::detail::compare(told, seen).offset.ahead().ms(); };
+  const auto error = [&] { return ntp::detail::compare(told, seen).error; };
+  CHECK(off() > 250.4999 && off() < 250.5001);     // the middle of the millisecond that it says
+  CHECK(error() >= 1515_us && error() <= 1516_us); // half of one, and 15 us of drift
+  seen.step = 100_ns;
+  CHECK(off() > 250.00004 && off() < 250.00006);
+  CHECK(error() >= 1015_us && error() <= 1016_us);
+  // The program was held up for 20 ms, before it read the clock or behind that.
+  seen.after = seen.before + 20_ms;
+  CHECK(off() > 240 && off() < 240.0001);
+  CHECK(error() >= 11'015_us && error() <= 11'017_us);
+}
+
+namespace {
+// As much of a network as a look at its clock needs. The look takes 3 ms.
+struct slow_clock {
+  time::instant loop_time{};
+  [[nodiscard]] std::uint64_t unix_ms() {
+    loop_time += 3_ms;
+    return 1'782'907'200'123;
+  }
+};
+struct slow_fine_clock : slow_clock {
+  [[nodiscard]] std::uint64_t unix_ns() { return unix_ms() * 1'000'000 + 456; }
+};
+template <class Clock>
+struct computer {
+  struct its_loop {
+    Clock* clock;
+    [[nodiscard]] time::instant now() const { return clock->loop_time; }
+  };
+  Clock& wall_clock() { return clock; }
+  its_loop loop() { return {&clock}; }
+  Clock clock{};
+};
+} // namespace
+
+TEST_CASE("ntp-keeper trouble: a clock is read as fine as it is, and the look at it is timed") {
+  computer<slow_clock> coarse;
+  const auto ms = ntp::detail::read_clock(coarse);
+  CHECK_EQ(ms.unix_ns, 1'782'907'200'123'000'000u);
+  CHECK_EQ(ms.step.ns, (1_ms).ns);
+  CHECK_EQ((ms.after - ms.before).ns, (3_ms).ns);
+  computer<slow_fine_clock> fine;
+  const auto ns = ntp::detail::read_clock(fine);
+  CHECK_EQ(ns.unix_ns, 1'782'907'200'123'000'456u);
+  CHECK_EQ(ns.step.ns, 100);
+  CHECK_EQ((ns.after - ns.before).ns, (3_ms).ns);
 }

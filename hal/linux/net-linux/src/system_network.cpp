@@ -31,11 +31,11 @@ namespace {
 
 } // namespace
 
-std::uint64_t system_time::unix_ms() const noexcept {
+std::uint64_t system_time::unix_ns() const noexcept {
   ::timespec now{};
   ::clock_gettime(CLOCK_REALTIME, &now);
-  return static_cast<std::uint64_t>(now.tv_sec) * 1000 +
-         static_cast<std::uint64_t>(now.tv_nsec) / 1'000'000;
+  return static_cast<std::uint64_t>(now.tv_sec) * 1'000'000'000 +
+         static_cast<std::uint64_t>(now.tv_nsec);
 }
 
 system_network::system_network() : has_ipv6_(detail::opens_ipv6()) {

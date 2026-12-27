@@ -49,18 +49,22 @@ void raise_ask_error(ask_error why) {
   }
 }
 
-compared_answer compare(const answer& told, time::instant now, std::uint64_t unix_ms) noexcept {
-  const reading right = told.at(now);
+compared_answer compare(const answer& told, const clock_reading& seen) noexcept {
+  // It was read at some time between the two, and says one that is up to `step` before its own.
+  const time::duration spread = seen.after - seen.before;
+  const reading right = told.at(seen.before + spread / 2);
   const auto as_instant = [](std::int64_t posix, std::uint64_t fraction) {
     return instant::from_q64((timebase::q64(posix) << 64) +
                              timebase::q64(wide::UInt<128>(fraction)));
   };
-  const auto ms = static_cast<std::int64_t>(unix_ms);
+  constexpr std::uint64_t a_second = 1'000'000'000;
   // Both on the scale that a computer's clock counts, 86400 seconds a day.
-  const instant own = as_instant(ms / 1000, 0) + duration::ratio(2 * (ms % 1000) + 1, 2000);
+  const instant own =
+      as_instant(static_cast<std::int64_t>(seen.unix_ns / a_second), 0) +
+      duration::nanoseconds(static_cast<std::int64_t>(seen.unix_ns % a_second) + seen.step.ns / 2);
   const duration ahead = own - as_instant(right.utc().posix, right.utc().fraction);
   compared_answer out{told, timebase::ahead(timebase::s(ahead.seconds_double()))};
-  out.error += (right.error() - told.error) + time::microseconds(500);
+  out.error += (right.error() - told.error) + (spread + seen.step) / 2 + time::nanoseconds(1);
   return out;
 }
 

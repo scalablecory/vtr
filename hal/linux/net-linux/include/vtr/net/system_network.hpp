@@ -40,7 +40,9 @@ namespace vtr::net {
 // The time of day as the system has it, for tls::clock_ref.
 struct system_time {
   // Milliseconds since 1970 (UTC).
-  [[nodiscard]] std::uint64_t unix_ms() const noexcept;
+  [[nodiscard]] std::uint64_t unix_ms() const noexcept { return unix_ns() / 1'000'000; }
+  // The same in nanoseconds, as fine as the system tells it.
+  [[nodiscard]] std::uint64_t unix_ns() const noexcept;
 };
 
 // A Linux system's network. It belongs to the thread that made it, does not move, and

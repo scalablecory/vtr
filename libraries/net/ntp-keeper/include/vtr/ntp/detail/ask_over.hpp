@@ -51,10 +51,29 @@ struct their_names {
   [[nodiscard]] Names& open() const noexcept { return *names; }
 };
 
-// `net.wall_clock()` against `told`: the clock counts whole milliseconds, so it is read as the
-// middle of the one that it is in.
-[[nodiscard]] compared_answer compare(const answer& told, time::instant now,
-                                      std::uint64_t unix_ms) noexcept;
+// A look at the computer's own clock. The program may have been held up between the two.
+struct clock_reading {
+  std::uint64_t unix_ns;
+  time::duration step;         // how fine it counts
+  time::instant before, after; // the loop's time around it
+};
+template <has_wall_clock Network>
+[[nodiscard]] clock_reading read_clock(Network& net) noexcept {
+  auto& clock = net.wall_clock();
+  clock_reading out{};
+  out.before = net.loop().now();
+  if constexpr (requires { clock.unix_ns(); }) {
+    out.unix_ns = clock.unix_ns();
+    out.step = time::nanoseconds(100); // Windows'; Linux's is finer
+  } else {
+    out.unix_ns = static_cast<std::uint64_t>(clock.unix_ms()) * 1'000'000;
+    out.step = time::milliseconds(1);
+  }
+  out.after = net.loop().now();
+  return out;
+}
+// That clock against `told`.
+[[nodiscard]] compared_answer compare(const answer& told, const clock_reading& seen) noexcept;
 
 // Why a lookup found no address.
 [[nodiscard]] ask_error why_no_address(dns::status ended) noexcept;
@@ -218,7 +237,7 @@ task<std::optional<Answer>> ask_or_stop(Network& net, Source source, std::string
     co_return std::nullopt;
   if (const std::optional<answer>& told = call.plan().result()) {
     if constexpr (has_wall_clock<Network>)
-      co_return compare(*told, net.loop().now(), net.wall_clock().unix_ms());
+      co_return compare(*told, read_clock(net));
     else
       co_return *told;
   }

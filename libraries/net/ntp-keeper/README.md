@@ -54,7 +54,7 @@ refers to nothing.
 
 | Kind | Codes |
 |---|---|
-| `connection_failure` | the name: `no_such_name`, `local_name`, `names_silent`, `names_failed`; the way: `nobody_answers`, `no_way`, and where the network knows more `no_cable`, `no_address`, `no_name_server`, `not_running`; the server: `asked_too_often`, `refuses`, `not_synchronized`, `too_uncertain`, `clock_jumped` |
+| `connection_failure` | the name: `no_such_name`, `local_name`, `names_silent`, `names_failed`; the way: `nobody_answers`, `no_way`, `only_ipv6`, and where the network knows more `no_cable`, `no_address`, `no_name_server`, `not_running`; the server: `asked_too_often`, `refuses`, `not_synchronized`, `too_uncertain`, `clock_jumped` |
 | `protocol_failure` | `broken_answer` |
 | `invalid_argument` | `bad_options`, before anything is sent |
 | `io_failure` | `no_random_numbers` |
@@ -106,8 +106,6 @@ dropped without a word: anybody can send one.
 - Setting the computer's clock. That is an administrator's decision, and needs their
   rights.
 - A default server: each one belongs to somebody.
-- A wall clock finer than the network's milliseconds: 0.5 ms are in every `error` of a
-  `compared_answer`.
 
 ## Verification
 - `ntp_keeper_asking_test` (32 cases): the plan without I/O: who is asked when, each field
