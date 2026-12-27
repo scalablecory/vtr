@@ -87,18 +87,24 @@ constexpr void draw_format(Symbol& out, Map& function, unsigned level, int mask)
 }
 
 // Both version information blocks of versions 7 and up (7.10, Figure 27): 6 x 3 above the
-// bottom left finder and 3 x 6 left of the top right one.
+// bottom left finder and 3 x 6 left of the top right one. A symbol type that holds no version
+// past 6 has none to draw, and its encoder none of this code.
 template <class Symbol>
 constexpr void draw_version(Symbol& out, Symbol& function) noexcept {
-  if (out.version() < 7)
-    return;
-  const unsigned bits = version_bits(out.version());
-  for (int k = 0; k < 18; ++k) {
-    const bool on = ((bits >> k) & 1u) != 0;
-    const int across = out.size() - 11 + k % 3;
-    const int along = k / 3;
-    put(out, function, across, along, on);
-    put(out, function, along, across, on);
+  if constexpr (Symbol::max_size >= size_of(7)) {
+    if (out.version() < 7)
+      return;
+    const unsigned bits = version_bits(out.version());
+    for (int k = 0; k < 18; ++k) {
+      const bool on = ((bits >> k) & 1u) != 0;
+      const int across = out.size() - 11 + k % 3;
+      const int along = k / 3;
+      put(out, function, across, along, on);
+      put(out, function, along, across, on);
+    }
+  } else {
+    (void)out;
+    (void)function;
   }
 }
 

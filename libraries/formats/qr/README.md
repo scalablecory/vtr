@@ -100,7 +100,7 @@ Test by test: [tests/README.md](tests/README.md).
 
 - The standard's worked examples (the error correction codewords of Annex I, the format
   and version information of Annexes C and D, the capacities of Table 7) and the penalty
-  rules, rule by rule: `qr_test` (12 cases).
+  rules, rule by rule: `qr_test` (13 cases).
 - 328 symbols of python-qrcode's encoder at every version and level, module for module
   under the same mask; the chosen mask is the penalty rules' lowest, and the chosen
   masks' agreement with libqrencode and python-qrcode; the masks chosen as a constant
