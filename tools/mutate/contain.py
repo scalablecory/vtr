@@ -71,8 +71,8 @@ def stop(*_):
     raise Stop
 
 
-def descendants(of=None):
-    """The PIDs of the processes below this one, or below the PID `of`, that have not ended."""
+def descendants():
+    """The PIDs of the processes below this one that have not ended."""
     children = {}
     for d in os.listdir('/proc'):
         if d.isdigit():
@@ -83,7 +83,7 @@ def descendants(of=None):
             except OSError:
                 continue
             children.setdefault(int(parent), []).append((int(d), state))
-    out, todo = [], [of or os.getpid()]
+    out, todo = [], [os.getpid()]
     while todo:
         for pid, state in children.get(todo.pop(), ()):
             todo.append(pid)

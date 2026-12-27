@@ -9,10 +9,11 @@ def inside(path, directory):
     return path == directory or path.startswith(directory + '/')
 
 
-def users(directory, programs_only=False):
+def users(directory, writers_only=False):
     """['NAME (PID): why'] of the processes that work in `directory`, run a program of it, have
     a file of it open or name one in their command, but this one; and but those that started
-    this one where they only name it. With `programs_only` the first two alone count."""
+    this one where they only name it. With `writers_only` a file open for reading and a name do
+    not count."""
     directory, found = os.path.realpath(directory), []
     above = held.ancestors()
     for pid in sorted(int(d) for d in os.listdir('/proc') if d.isdigit()):
@@ -25,11 +26,11 @@ def users(directory, programs_only=False):
                 why = 'works in it'
             elif inside(os.readlink(at + 'exe'), directory):
                 why = 'is a program of it'
-            elif not programs_only:
-                if any(inside(link, directory) for link in open_files(at + 'fd')):
-                    why = 'has a file of it open'
-                elif pid not in above and names(read(at + 'cmdline'), directory):
-                    why = 'names it in its command'
+            elif any(inside(link, directory) and not (writers_only and reads(at, name))
+                     for name, link in open_files(at + 'fd')):
+                why = 'has a file of it open'
+            elif not writers_only and pid not in above and names(read(at + 'cmdline'), directory):
+                why = 'names it in its command'
             if why:
                 found.append('%s (%d): %s' % (read(at + 'comm').strip(), pid, why))
         except OSError:
@@ -42,10 +43,20 @@ def read(path):
         return f.read()
 
 
+def reads(at, name):
+    """Whether the process's descriptor `name` is open for reading alone."""
+    try:
+        flags = next(line for line in read(at + 'fdinfo/' + name).splitlines()
+                     if line.startswith('flags:'))
+    except FileNotFoundError:
+        return True  # closed meanwhile
+    return int(flags.split()[1], 8) & os.O_ACCMODE == os.O_RDONLY
+
+
 def open_files(directory):
     for name in os.listdir(directory):
         try:
-            yield os.readlink(os.path.join(directory, name))
+            yield name, os.readlink(os.path.join(directory, name))
         except FileNotFoundError:
             pass  # closed meanwhile
 

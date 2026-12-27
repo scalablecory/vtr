@@ -7,9 +7,9 @@ A file is ended when it has run ten times as long as it did when it last passed 
 (build/ci-logs/unit-tests.json), but never before 60 s, for a busy machine makes a short test many
 times longer, and always at 600 s. One that never passed here has 300 s. What it was doing is
 printed, the stack of each thread, with its name; it counts as failed, and its time and that of
-any other failed file is not kept as the usual one. All that it started ends with it."""
+any other failed file is not kept as the usual one. All that a file started ends with it, also
+when it passed (mutate/contain.py)."""
 import os
-import signal
 import subprocess
 import sys
 import tempfile
@@ -39,27 +39,25 @@ def limit(usual, times=TIMES, least=LEAST, most=MOST, unknown=UNKNOWN):
 def run_file(directory, name, env, seconds, usual=None):
     """unit_tests.run_file with a limit: (status, tests run, seconds, output)."""
     start = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix='vtr-unit-') as cwd, subprocess.Popen(
-            [sys.executable, '-c', START, str(seconds), 'discover', '-q', '-s', directory, '-p',
-             name], env=dict(env, VTR_OPENED_BY=name), text=True, cwd=cwd, errors='replace',
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
+    # The output goes to a file: a pipe is read until the last process that holds it has ended.
+    with tempfile.TemporaryDirectory(prefix='vtr-unit-') as cwd, tempfile.TemporaryFile(
+            'w+', encoding='utf-8', errors='replace') as said:
         try:
-            out, late = p.communicate(timeout=seconds + 2)[0], False
+            status = contain.run(
+                [sys.executable, '-c', START, str(seconds), 'discover', '-q', '-s', directory,
+                 '-p', name], timeout=seconds + 2, env=dict(env, VTR_OPENED_BY=name), cwd=cwd,
+                stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT).returncode
         except subprocess.TimeoutExpired:
-            late = True
-            for pid in [p.pid, *contain.descendants(p.pid)]:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            out = p.communicate()[0]
+            status = None
+        said.seek(0)
+        out = said.read()
     took = time.monotonic() - start
-    if late:
+    if status is None:
         out += '\n[FAIL] %s was ended after %.0f s: %s. Above is what it was doing.' % (
             name, took, 'it never passed here, and such a file has %g s' % seconds
             if usual is None else 'it took %.1f s when it last passed' % usual)
     ran = unit_tests.RAN.findall(out)
-    return p.returncode or int(late), int(ran[-1]) if ran else 0, took, out
+    return 1 if status is None else status, int(ran[-1]) if ran else 0, took, out
 
 
 def main(argv, root=unit_tests.deps_reach.ROOT, limit_of=limit, **kwargs):

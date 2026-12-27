@@ -41,9 +41,15 @@ class HalfWritten(unittest.TestCase):
         self.root = Path(os.path.realpath(d.name)) / 'checkout'
         self.write('.git', b'gitdir: elsewhere\n')
         self.write('build/p/build.ninja', b'rule\n')
-        self.write('build/p/.ninja_log', b'# ninja log v5\n' + b''.join(
-            b'1\t2\t3\t%s\tabc\n' % name for name in
-            (b'a.stamp', b'logged.txt', b'vtr/disk.img', b'vtr/a.o')))
+        self.log('p', '../../src/a.o', 'a.stamp', 'logged.txt', 'link.o', 'x_fuzz.corpus/a.o',
+                 *('vtr/' + name for name in (
+                     'a.o', 'b.o', 'c.o', 'lib.a', 'a.o.d', 'libx.so.1.2', 'x.exe', 'desk', 'cut',
+                     'cut32.o', 'cut_head', 'zero_end', 'disk.img', 'ok.o', 'ok32.o', 'run.sh',
+                     'no_table', 'gone.o')))
+
+    def log(self, tree, *names):
+        self.write('build/%s/.ninja_log' % tree, b'# ninja log v5\n' + b''.join(
+            b'1\t2\t3\t%s\tabc\n' % name.encode() for name in names))
 
     def write(self, path, data, mode=0o644, top=None):
         path = (top or self.root) / path
@@ -76,6 +82,7 @@ class HalfWritten(unittest.TestCase):
                     ('vtr/desk', ZEROS, 0o755, 'begins with zeros'),
                     ('vtr/cut', elf(length=300), 0o755, 'has no end'),
                     ('vtr/cut32.o', elf(wide=False, length=300), 0o644, 'has no end'),
+                    ('vtr/cut_head', elf(length=58), 0o755, 'has no end'),
                     ('vtr/zero_end', elf(table=False), 0o755, 'has no end'),
                     ('logged.txt', ZEROS, 0o644, 'begins with zeros'))}
 
@@ -90,7 +97,10 @@ class HalfWritten(unittest.TestCase):
                 ('p/vtr/run.sh', b'#!/bin/sh\n', 0o755), ('p/vtr/no_table', elf()[:40] +
                                                           bytes(100), 0o755),
                 ('p/x_fuzz.corpus/a.o', ZEROS, 0o644), ('p/x_corpus/in/b', ZEROS, 0o755),
-                ('logs/empty.log', b'', 0o644)):
+                # What ninja did not make: seeds, sources that were copied there, others' files.
+                ('p/x_fuzz.work/seed.elf', b'', 0o644), ('p/x_fuzz.work/zeros.o', ZEROS, 0o755),
+                ('p/src/empty.cmake', b'', 0o644), ('p/src/tool', b'', 0o755),
+                ('logs/empty.log', b'', 0o644), ('scratch/mine.o', ZEROS, 0o644)):
             self.write('build/' + name, data, mode)
         # Links out of build/, to a file and to a directory, both with what a crash leaves.
         (self.root / 'build/p/link.o').symlink_to(self.root / 'src/a.o')
@@ -106,7 +116,7 @@ class HalfWritten(unittest.TestCase):
         lines = out.splitlines()
         self.assertEqual(sorted(line.rsplit(' (', 1)[0] for line in lines[:-2]),
                          sorted('%s %s' % item for item in broken.items()))
-        self.assertEqual((status, lines[-2]), (1, '%s/build: 12 of 19 files are half written'
+        self.assertEqual((status, lines[-2]), (1, '%s/build: 13 of 20 files are half written'
                                                % self.root))
         self.assertEqual(self.files(), before)
 
@@ -114,24 +124,43 @@ class HalfWritten(unittest.TestCase):
         self.whole()
         before = self.files()
         self.broken()
-        outside = self.write('build/scratch/mine.o', ZEROS)
         status, out = self.run_it('--delete')
-        self.assertIn('\ndeleted 12; 1 are outside a folder that ninja builds in: delete them '
-                      'yourself\n', out)
-        self.assertEqual(status, 1)
-        self.assertTrue(outside.exists())
-        outside.unlink()
+        self.assertEqual((status, out.splitlines()[-1]), (0, 'deleted 13'))
         self.assertEqual(self.files(), before)
         self.assertEqual(self.run_it('--delete')[0], 0)
 
-    def test_a_folder_of_ninja_may_lie_deeper_and_may_have_lost_its_files(self):
-        self.write('build/standalone/x/CMakeCache.txt', b'')
-        deep = self.write('build/standalone/x/vtr/a.o', ZEROS)
+    def test_a_folder_of_ninja_may_lie_deeper_and_may_have_lost_its_configuration(self):
+        gone = [self.write('build/standalone/x/' + name, b'') for name in (
+            'CMakeCache.txt', 'vtr/cmake_install.cmake', 'CMakeFiles/4.0/CMakeSystem.cmake',
+            'CMakeFiles/rules.ninja')]
+        self.log('standalone/x', 'vtr/a.o')
+        gone.append(self.write('build/standalone/x/vtr/a.o', ZEROS))
         beside = self.write('build/standalone/y/a.o', ZEROS)
         status, out = self.run_it('--delete')
-        self.assertEqual((status, deep.exists(), beside.exists()), (1, False, True))
+        self.assertEqual((status, [p for p in gone if p.exists()], beside.exists()),
+                         (0, [], True))
         self.assertIn('its configuration lost a file, so configure it again: '
                       'build/standalone/x\n', out)
+        self.assertNotIn('again: build/p\n', out)
+
+    @unittest.skipIf(os.getuid() == 0, 'root reads and deletes everything')
+    def test_a_file_that_cannot_be_read_or_deleted_does_not_stop_the_others(self):
+        self.write('build/p/vtr/b.o', ZEROS, 0)
+        shut = self.write('build/standalone/x/vtr/a.o', b'')
+        self.write('build/standalone/x/build.ninja', b'rule\n')
+        self.log('standalone/x', 'vtr/a.o')
+        other = self.write('build/p/vtr/c.o', ZEROS)
+        shut.parent.chmod(0o555)
+        self.addCleanup(shut.parent.chmod, 0o755)
+        status, out = self.run_it('--delete')
+        self.assertIn('build/p/vtr/b.o cannot be read: Permission denied\n', out)
+        self.assertIn(': 2 of 5 files are half written, 1 cannot be read\n', out)
+        self.assertIn('not deleted: %s: ' % shut, out)
+        self.assertEqual((status, out.splitlines()[-1], other.exists()), (1, 'deleted 1', False))
+        self.assertEqual(self.run_it()[0], 1)
+        shut.parent.chmod(0o755)
+        shut.unlink()
+        self.assertEqual(self.run_it()[0], 1)  # nobody knows what is in the first one
 
     def test_a_build_that_is_a_link_is_not_touched(self):
         elsewhere = self.root.parent / 'elsewhere'
@@ -157,7 +186,7 @@ class HalfWritten(unittest.TestCase):
 
     def test_a_file_made_again_meanwhile_stays(self):
         path = self.write('build/p/vtr/a.o', ZEROS)
-        found, _ = half_written.look(str(self.root / 'build'))
+        found, _, _ = half_written.look(str(self.root / 'build'))
         self.assertEqual([f[0] for f in found], [str(path)])
         path.write_bytes(elf())
         half_written.delete(found)
@@ -177,12 +206,12 @@ class InUse(unittest.TestCase):
         self.dir = Path(os.path.realpath(d.name)) / 'a'
         self.dir.mkdir()
 
-    def why(self, command, programs_only=False, **kwargs):
+    def why(self, command, writers_only=False, **kwargs):
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               **kwargs) as p:
             try:
                 p.stdout.read(1)  # it runs
-                return [u.split(': ')[1] for u in in_use.users(str(self.dir), programs_only)
+                return [u.split(': ')[1] for u in in_use.users(str(self.dir), writers_only)
                         if '(%d)' % p.pid in u]
             finally:
                 p.kill()
@@ -200,6 +229,10 @@ class InUse(unittest.TestCase):
         self.assertEqual(self.why([*waits, str(self.dir / 'x')], True), [])
         with open(self.dir / 'log', 'w', encoding='utf-8') as log:
             self.assertEqual(self.why(waits, stderr=log), ['has a file of it open'])
+            self.assertEqual(self.why(waits, True, stderr=log), ['has a file of it open'])
+        with open(self.dir / 'log', encoding='utf-8') as log:
+            self.assertEqual(self.why(waits, stderr=log), ['has a file of it open'])
+            self.assertEqual(self.why(waits, True, stderr=log), [])
         program = shutil.copy('/usr/bin/cat', self.dir / 'program')
         with subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
             p.stdin.write(b'x')

@@ -7,17 +7,20 @@ such a file for built, since its name, time and often its size are there.
     tools/half_written.py --delete [DIR...] deletes them there, and the next build makes them
                                             again; not while a build or a program of it runs
 
-Half written is an object, an archive, a program, a dependency file or a file of the configuration
-that is empty or begins with zeros, an ELF file whose end is missing or zeros, and any other
-output of ninja's that is nothing but zeros in its first 64 KB. An output of another kind that is
-empty is left alone: a stamp is so on purpose, and so are the zeros of a fuzz corpus. What is
-outside a folder that ninja builds in (build/scratch) is named and never deleted. No link is
-followed. A file that lost a page in its middle is not found: after such a crash a program that
-behaves strangely is still deleted by hand. The compiler cache needs no look: ccache checks what
-it reads, takes a broken result for none and writes it anew (4.9.1, tried with a result that was
-empty, all zeros, and zeros in its middle, and with a manifest of zeros).
+It looks at what ninja's log says is built, and at the files of CMake's configuration, in each
+folder of build/ that ninja builds in: what the log does not have, ninja makes again by itself.
+Half written is an object, an archive, a program or a file of the configuration that is empty or
+begins with zeros, an ELF file whose end is missing or zeros, and any other output that is nothing
+but zeros in its first 64 KB. An output of another kind that is empty is left alone: a stamp is so
+on purpose, and so are the zeros of a fuzz corpus. A file that cannot be read is named and never
+deleted. No link is followed. A file that lost a page in its middle is not found: after such a
+crash a program that behaves strangely is still deleted by hand. The compiler cache needs no look:
+ccache checks what it reads, takes a broken result for none and writes it anew (4.9.1, tried with
+a result that was empty, all zeros, and zeros in its middle, and with a manifest of zeros).
 
-Exit: 0 nothing is (or is left) half written, 1 something is, 2 refused or a usage error."""
+Exit: 0 nothing is (or is left) half written, 1 something is, 2 refused or a usage error.
+
+Tests: tools/tests/test_half_written.py; mutations: tools/tests/half_written_mutations.json."""
 import argparse
 import os
 import re
@@ -29,12 +32,16 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 import in_use  # noqa: E402
 
-CONFIGURATION = re.compile(r'\.(ninja|cmake)$|^CMakeCache\.txt$')
-PRODUCT = re.compile(r'\.(o|obj|a|lib|so(\.\d+)*|d|exe|dll|efi|elf|pcm|gch|pdb|ddi)$|' +
-                     CONFIGURATION.pattern)
+PRODUCT = re.compile(r'\.(o|obj|a|lib|so(\.\d+)*|d|exe|dll|efi|elf|pcm|gch|pdb|ddi)$')
+CONFIGURATION = re.compile(r'(^|/)(build\.ninja|CMakeCache\.txt|cmake_install\.cmake|'
+                           r'CTestTestfile\.cmake|CMakeFiles/(.*/)?[^/]*\.(cmake|ninja))$')
 TREE = ('build.ninja', '.ninja_log', 'CMakeCache.txt')  # one of them marks where ninja builds
 HEAD = 16
 MUCH = 1 << 16
+
+
+class Unreadable(Exception):
+    """Why a file cannot be looked at."""
 
 
 def torn(path, product=True):
@@ -51,15 +58,17 @@ def torn(path, product=True):
                 return 'has no end'
     except FileNotFoundError:
         pass  # deleted meanwhile
+    except OSError as e:
+        raise Unreadable('cannot be read: %s' % e.strerror) from e
     return None
 
 
 def end_is_missing(f, head):
     """Whether the table of sections, which linkers and assemblers put last, is not all there."""
-    if len(head) < 52:
+    wide = head[4:5] == b'\2'
+    if len(head) < (64 if wide else 52):
         return True
     order = '<' if head[5] == 1 else '>'
-    wide = head[4] == 2
     offset, = struct.unpack_from(order + ('Q' if wide else 'I'), head, 40 if wide else 32)
     each, count = struct.unpack_from(order + 'HH', head, 58 if wide else 46)
     if not offset or count < 2:
@@ -80,35 +89,42 @@ def outputs(tree):
 
 
 def look(build):
-    """([(path, why, the ninja folder that it is in or None, whether it is a product)], how many
-    files were looked at)."""
-    found, looked, trees = [], 0, {}
-    for at, dirs, files in os.walk(build):
+    """([(path, why, the ninja folder that it is in, whether it is a product)], [(path, why it
+    cannot be looked at)], how many files were looked at)."""
+    found, unread, looked, trees = [], [], 0, {}
+    for at, dirs, files in os.walk(build, onerror=lambda e: unread.append(
+            (e.filename, 'cannot be read: %s' % e.strerror))):
         dirs[:] = [d for d in dirs if not d.endswith('corpus')]
         tree = trees.get(os.path.dirname(at))
         if tree is None and at != build and any(name in files for name in TREE):
             tree = at, outputs(at)
         trees[at] = tree
-        for name in files:
-            path = os.path.join(at, name)
+        for path in (os.path.join(at, name) for name in files if tree):
+            configuration = CONFIGURATION.search(os.path.relpath(path, tree[0]))
             mode = os.lstat(path).st_mode if os.path.lexists(path) else 0
-            if not stat.S_ISREG(mode):
-                continue
-            product = bool(PRODUCT.search(name)) or bool(mode & 0o111)
-            if product or tree and path in tree[1]:
+            if stat.S_ISREG(mode) and (configuration or path in tree[1]):
+                product = bool(configuration or PRODUCT.search(path) or mode & 0o111)
                 looked += 1
-                why = torn(path, product)
-                if why:
-                    found.append((path, why, tree and tree[0], product))
-    return found, looked
+                try:
+                    why = torn(path, product)
+                    if why:
+                        found.append((path, why, tree[0], product))
+                except Unreadable as e:
+                    unread.append((path, str(e)))
+    return found, unread, looked
 
 
 def delete(found):
-    """Deletes those of `found` that are in a folder of ninja's; how many are left."""
-    for path, _, tree, product in found:
-        if tree and torn(path, product):  # asked again: a build may have made it anew since
-            os.unlink(path)
-    return sum(1 for f in found if not f[2])
+    """Deletes `found`, and says what it cannot; how many of them are left."""
+    left = 0
+    for path, _, _, product in found:
+        try:
+            if torn(path, product):  # asked again: a build may have made it anew since
+                os.unlink(path)
+        except (OSError, Unreadable) as e:
+            print('not deleted: %s: %s' % (path, e))
+            left += 1
+    return left
 
 
 def checkout(root, deleting):
@@ -118,29 +134,32 @@ def checkout(root, deleting):
         print('%s: %s' % (build, 'is a link, which is not followed' if os.path.islink(build)
                           else 'there is none'))
         return 2 if os.path.islink(build) else 0
-    found, looked = look(build)
+    found, unread, looked = look(build)
     for path, why, _, _ in found:
         size = os.lstat(path).st_size if os.path.lexists(path) else 0
         print('%s %s (%s bytes)' % (os.path.relpath(path, root), why, format(size, ',')))
-    print('%s: %d of %d files are half written' % (build, len(found), looked))
+    for path, why in unread:
+        print('%s %s' % (os.path.relpath(path, root), why))
+    print('%s: %d of %d files are half written%s' % (
+        build, len(found), looked, ', %d cannot be read' % len(unread) if unread else ''))
     if not found:
-        return 0
+        return 1 if unread else 0
     if not deleting:
-        print('--delete deletes those that ninja made: the next build makes them again')
+        print('--delete deletes them: the next build makes them again')
         return 1
-    users = in_use.users(build, programs_only=True)
+    trees = sorted({tree for _, _, tree, _ in found})
+    users = [user for tree in trees for user in in_use.users(tree, writers_only=True)]
     if users:
         print('[REFUSED] nothing was deleted, for a file that is being written looks the same: '
               + '; '.join(users[:5]))
         return 2
     left = delete(found)
-    print('deleted %d%s' % (len(found) - left, '; %d are outside a folder that ninja builds in: '
-                            'delete them yourself' % left if left else ''))
-    for tree in sorted({t for p, _, t, _ in found
-                        if t and CONFIGURATION.search(os.path.basename(p))}):
-        print('its configuration lost a file, so configure it again: ' +
-              os.path.relpath(tree, root))
-    return 1 if left else 0
+    print('deleted %d' % (len(found) - left))
+    for tree in trees:
+        if any(t == tree and CONFIGURATION.search(os.path.relpath(p, t)) for p, _, t, _ in found):
+            print('its configuration lost a file, so configure it again: ' +
+                  os.path.relpath(tree, root))
+    return 1 if left or unread else 0
 
 
 def main(argv=None, root=os.path.dirname(TOOLS)):

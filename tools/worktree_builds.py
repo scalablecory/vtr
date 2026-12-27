@@ -1,17 +1,19 @@
 """`tools/merge.py builds`: the build folders of which worktrees can go, and their deletion by
 name.
 
-Build folders are the folders of build/ in which ninja builds, a preset's or one like
-build/standalone. The rest of build/ stays: pictures, notes and logs that a worker left there, which
-nothing makes again and which are less than a hundredth of it.
+Build folders are the folders of build/ in which ninja builds, a preset's or one of
+build/standalone's. The rest of build/ stays: pictures, notes and logs that a worker left there,
+which nothing makes again and which are less than a hundredth of it.
 
 They can go when a commit made in the worktree added its self-review, origin/main holds that
-commit and all others of the worktree, every change in it is committed, git has it not locked (a
-worker's harness does that while the worker runs) and no process uses it. Each is asked again
-right before a deletion. The main checkout and the one that this runs in always stay."""
+commit and all others of the worktree, every change in it is committed, no rebase or the like is
+open there, git has it not locked (a worker's harness does that while the worker runs) and no
+process uses it. Each is asked again right before a deletion. The main checkout and the one that
+this runs in always stay."""
 import os
 import shutil
 import subprocess
+import tempfile
 
 import disk
 from disk import gigabytes
@@ -20,6 +22,7 @@ import in_use
 from merge_state import MAIN, REFUSED, git, out
 
 SELF_REVIEWS = 'plan/self-reviews/'
+GOING = 'being-deleted-'  # what a folder of build/ is called whose deletion was begun
 
 
 def worktrees(root):
@@ -37,7 +40,8 @@ def worktrees(root):
 
 
 def build_folders(directory):
-    """The folders of the worktree's build/ that ninja builds in, or that hold only such."""
+    """The folders of the worktree's build/ that ninja builds in, those too that lie in a folder
+    with no other folders, and what a deletion left."""
     def ninja_s(path):
         return any(os.path.exists(os.path.join(path, name)) for name in half_written.TREE)
 
@@ -46,8 +50,34 @@ def build_folders(directory):
     build = os.path.join(directory, 'build')
     if os.path.islink(build) or not os.path.isdir(build):
         return []
-    return [f for f in folders(build) if ninja_s(f) or folders(f) and all(map(ninja_s,
-                                                                              folders(f)))]
+    found = []
+    for f in folders(build):
+        if ninja_s(f) or os.path.basename(f).startswith(GOING):
+            found.append(f)
+        elif all(map(ninja_s, folders(f))):
+            found += folders(f)
+    return found
+
+
+def unfinished(directory):
+    """What git has begun and not ended in the worktree, or None."""
+    own = out(directory, 'rev-parse', '--absolute-git-dir').strip()
+    return next((name for name in ('rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD',
+                                   'REVERT_HEAD', 'BISECT_LOG')
+                 if os.path.exists(os.path.join(own, name))), None)
+
+
+def unmerged(directory):
+    """What origin/main has not: HEAD, or a branch with a commit on which HEAD has been here, for
+    HEAD may stand elsewhere than the work. Or None."""
+    if not holds(directory, 'HEAD'):
+        return 'HEAD'
+    left = set(out(directory, 'rev-list', '--branches', '--not', MAIN).split())
+    for commit in out(directory, 'log', '-g', '--format=%H', 'HEAD').split():
+        if commit in left:
+            return out(directory, 'for-each-ref', '--contains', commit, '--count=1',
+                       '--format=%(refname:short)', 'refs/heads').strip()
+    return None
 
 
 def self_review(directory):
@@ -70,14 +100,19 @@ def holds(directory, commit):
 def why_stays(directory, locked, strays):
     """[why nothing of this worktree may be deleted]. `strays`: merge.py's."""
     reasons = [locked] if locked else []
-    loose = strays(directory)[0]
-    if loose:
-        reasons.append('not committed: %s%s' % (
-            loose[0], ' and %d more' % (len(loose) - 1) if loose[1:] else ''))
-    if not holds(directory, 'HEAD'):
-        reasons.append('%s has not all of its commits' % MAIN)
-    elif not self_review(directory):
-        reasons.append('%s has no self-review of it' % MAIN)
+    try:
+        loose, begun, left = strays(directory)[0], unfinished(directory), unmerged(directory)
+        if loose:
+            reasons.append('not committed: %s%s' % (
+                loose[0], ' and %d more' % (len(loose) - 1) if loose[1:] else ''))
+        if begun:
+            reasons.append('git is not done there: ' + begun)
+        if left:
+            reasons.append('%s has not all of its commits: %s' % (MAIN, left))
+        elif not self_review(directory):
+            reasons.append('%s has no self-review of it' % MAIN)
+    except RuntimeError as e:  # a broken worktree, whose state nobody knows
+        reasons.append(str(e))
     users = in_use.users(directory)
     if users:
         reasons.append('in use: %s%s' % (
@@ -92,7 +127,7 @@ def size(folders):
 
 def builds(root, args, strays):
     """The step `builds` of tools/merge.py."""
-    known = worktrees(root)
+    known = worktrees(out(root, 'rev-parse', '--show-toplevel').strip())
     if args.delete:
         return max(delete(name, known.get(name), strays) for name in args.delete)
     rows = []
@@ -111,14 +146,22 @@ def builds(root, args, strays):
 
 
 def delete(name, worktree, strays):
+    folders = build_folders(worktree[0]) if worktree else []
+    held = size(folders) if folders else 0  # takes seconds, so before the question
     why = why_stays(*worktree, strays) if worktree else ['there is no other worktree of this name']
     if why:
         print('[REFUSED] %s stays: %s' % (name, '; '.join(why)))
         return REFUSED
-    folders = build_folders(worktree[0])
-    held = size(folders) if folders else 0
     try:
+        # Each out of its place first: what is left when this is stopped is no build of
+        # anybody's, and has a name by which the next run finds it.
+        going = []
         for folder in folders:
+            going.append(folder)
+            if not os.path.basename(folder).startswith(GOING):
+                going[-1] = tempfile.mkdtemp(prefix=GOING, dir=os.path.join(worktree[0], 'build'))
+                os.rename(folder, os.path.join(going[-1], os.path.basename(folder)))
+        for folder in going:
             shutil.rmtree(folder)  # which follows no link
     except OSError as e:
         print('[FAIL] %s: not all of it is deleted: %s' % (name, e))

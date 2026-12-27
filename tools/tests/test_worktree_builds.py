@@ -11,6 +11,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import disk  # noqa: E402
@@ -34,9 +35,9 @@ class Builds(unittest.TestCase):
         self.commit(self.main, 'base')
         self.build(self.main)
 
-    def git(self, *args, cwd=None):
+    def git(self, *args, cwd=None, check=True):
         return subprocess.run(['git', *args], cwd=cwd or self.main, capture_output=True, text=True,
-                              check=True).stdout.strip()
+                              check=check).stdout.strip()
 
     def write(self, tree, path, text='x'):
         path = tree / path
@@ -50,7 +51,8 @@ class Builds(unittest.TestCase):
     def build(self, tree):
         """What ninja made, and what a worker keeps beside it."""
         for path in ('linux-gcc/build.ninja', 'linux-gcc/vtr/a.o', 'standalone/x/build.ninja',
-                     'for-owner/picture.png', 'songs/a/one.wav', 'brief.md'):
+                     'standalone/notes.md', 'for-owner/picture.png', 'songs/a/one.wav',
+                     'brief.md'):
             self.write(tree, 'build/' + path)
 
     def worker(self, name, review=True, merged=True, commits=1):
@@ -118,6 +120,68 @@ class Builds(unittest.TestCase):
         self.commit(tree, 'more')
         self.stays('went-on', 'origin/main has not all of its commits')
 
+    def test_a_worktree_whose_work_is_not_where_head_stands_stays(self):
+        tree = self.worker('detached')
+        self.write(tree, 'more')
+        self.commit(tree, 'more')
+        self.git('checkout', '-q', '--detach', 'origin/main', cwd=tree)
+        self.stays('detached', 'origin/main has not all of its commits: detached')
+        # A commit that no branch has any more, as before an amend, does not count.
+        self.git('branch', '-q', '-f', 'detached', 'main')
+        self.assertIn('can go', self.run_it()[1])
+
+    def test_a_worktree_in_which_git_is_not_done_stays(self):
+        tree = self.worker('begun')
+        self.git('checkout', '-q', '-b', 'other', 'HEAD~1', cwd=tree)
+        self.write(tree, 'other')
+        self.commit(tree, 'other')
+        self.git('checkout', '-q', 'begun', cwd=tree)
+        self.git('merge', '-q', '--no-commit', '-s', 'ours', 'other', cwd=tree)
+        self.git('branch', '-q', '-D', 'other')
+        self.stays('begun', 'git is not done there: MERGE_HEAD')
+        self.git('merge', '--abort', cwd=tree)
+        self.git('rebase', '-q', '--exec', 'false', 'HEAD~1', cwd=tree, check=False)
+        self.stays('begun', 'git is not done there: rebase-merge')
+        self.git('rebase', '--abort', cwd=tree)
+        self.assertEqual(self.run_it('--delete', 'begun')[0], 0)
+
+    def test_a_broken_worktree_stays_and_does_not_stop_the_others(self):
+        tree = self.worker('broken')
+        self.worker('done')
+        (tree / '.git').write_text('gitdir: /nowhere\n')
+        self.stays('broken', 'git .*not a git repository')
+        self.assertIn('can go', self.run_it()[1])
+        self.assertEqual(self.run_it('--delete', 'broken', 'done')[0], 2)
+        self.assertFalse((self.dir / 'done/build/linux-gcc').exists())
+
+    def test_what_begins_to_use_it_while_its_size_is_taken_keeps_it(self):
+        tree, begun = self.worker('done'), []
+        self.addCleanup(lambda: [(p.kill(), p.wait()) for p in begun])
+
+        def size(folders):
+            begun.append(subprocess.Popen(['sleep', '60'], cwd=tree))
+            return 1
+        with mock.patch.object(worktree_builds, 'size', size):
+            self.assertEqual(self.run_it('--delete', 'done')[0], 2)
+        self.assertTrue((tree / 'build/linux-gcc/vtr/a.o').exists())
+
+    def test_what_a_stopped_deletion_left_is_found_again(self):
+        tree = self.worker('done')
+
+        def stopped(folder):
+            for name in ('build.ninja', 'CMakeCache.txt', '.ninja_log'):
+                for path in Path(folder).rglob(name):
+                    path.unlink()
+            raise KeyboardInterrupt
+        with mock.patch.object(worktree_builds.shutil, 'rmtree', stopped):
+            self.assertNotEqual(self.run_it('--delete', 'done')[0], 0)
+        self.assertFalse((tree / 'build/linux-gcc').exists())
+        self.assertTrue(list((tree / 'build').rglob('a.o')))
+        self.assertIn('can go', self.run_it()[1])
+        self.assertEqual(self.run_it('--delete', 'done')[0], 0)
+        self.assertEqual(sorted(p.name for p in (tree / 'build').iterdir()),
+                         ['brief.md', 'for-owner', 'songs', 'standalone'])
+
     def test_a_worktree_without_a_merged_self_review_of_its_own_stays(self):
         self.worker('no-review', review=False)
         self.stays('no-review', 'origin/main has no self-review of it')
@@ -151,7 +215,8 @@ class Builds(unittest.TestCase):
     def test_the_main_checkout_and_the_one_it_runs_in_stay(self):
         tree = self.worker('done')
         before = self.files()
-        for name, root in (('lead', self.main), ('lead', tree), ('done', tree), ('none', tree)):
+        for name, root in (('lead', self.main), ('lead', tree), ('done', tree), ('none', tree),
+                           ('done', tree / 'build/songs')):
             status, out = self.run_it('--delete', name, root=root)
             self.assertEqual((status, out), (2, '[REFUSED] %s stays: there is no other worktree '
                                                 'of this name\n' % name))

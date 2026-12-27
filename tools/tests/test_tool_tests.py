@@ -79,6 +79,20 @@ class ToolTests(unittest.TestCase):
         self.assertIn('Ran 1 tests of 2 files', out)  # the other one ran as ever
         self.assertFalse(runs(child.read_text()))
 
+    def test_what_a_file_leaves_behind_ends_with_it_and_holds_nothing_up(self):
+        # `sleep` has lost its parent and has the output open; one file passes, the other hangs.
+        left = HEAD + ('    def test_a(self):\n        subprocess.run(["sh", "-c", '
+                       '"setsid sleep 30 & echo $! > %s"])\n')
+        self.write(test_leaves=left % (self.root / 'passed'), test_hangs=left % (
+            self.root / 'hung') + '        time.sleep(30)\n')
+        start = time.monotonic()
+        status, out = self.run_it(lambda usual: 3)
+        self.assertLess(time.monotonic() - start, 25)
+        self.assertEqual((status, out.count('was ended after')), (1, 1), out)
+        self.assertIn('\n[FAIL] test_hangs.py was ended after ', out)
+        for name in ('passed', 'hung'):
+            self.assertFalse(runs((self.root / name).read_text().strip()), name)
+
     def test_a_test_that_never_passed_here_is_told_so(self):
         self.write(test_hangs=HANGS % str(self.root / 'child'))
         status, out = self.run_it(lambda usual: 3 if usual is None else 50)
