@@ -93,20 +93,23 @@ struct seen_links {
   }
 };
 
-// Whether a change is told within a second.
-task<bool> told(auto& net, net::system_neighborhood& around) {
+// How long a busy computer may take for what has to come.
+constexpr time::duration patience = 30_s;
+
+// Whether a change is told.
+task<bool> told(auto& net, net::system_neighborhood& around, time::duration within = patience) {
   io::cancel_source late;
-  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + 1_s);
+  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + within);
   co_return co_await around.changed(late.token());
 }
 
-// The links once they are `right`, looked at again only when a change is told; after five seconds
+// The links once they are `right`, looked at again only when a change is told; when patience ends
 // as they are. A link that is set up has no carrier yet: the kernel says so later, up to a second
 // or for as long as others keep its lock of links, and gives an address without a question to the
 // others (nodad) no sooner.
 task<seen_links> settled(auto& net, net::system_neighborhood& around, auto right) {
   io::cancel_source late;
-  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + 5_s);
+  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + patience);
   seen_links now(around);
   while (!right(now)) {
     const bool news = co_await around.changed(late.token());
@@ -129,7 +132,7 @@ task<void> quiet(auto& net) {
   auto around = net.neighborhood(virtual_too);
   for (bool news = true; news;) {
     (void)around.links({});
-    news = co_await told(net, around);
+    news = co_await told(net, around, 1_s);
   }
 }
 
@@ -167,7 +170,7 @@ task<void> follows_changes(auto& net) {
   for (int i = 0; i < 3 && news; ++i) {
     sh("ip addr add 10.77.0.9/24 dev home0 && ip addr del 10.77.0.9/24 dev home0");
     CHECK_EQ(seen_links(around).count, 1u);
-    news = co_await told(net, around);
+    news = co_await told(net, around, 1_s);
   }
   CHECK(!news);
 }

@@ -299,14 +299,24 @@ stack) go together.
           (`net_linux_links_netns`, and a program beside avahi:
           `net_linux_beside_avahi_*`).
       - [ ] Beside systemd-resolved it is not tested.
-      - [ ] `net_linux_links_netns` failed in the Linux lead's outer tier at load 16
-            (2026-12-27; 13 of 13 alone): "a cable that was out counts as a return"
-            (line 196, `first.count == 1`) and "what is said on one link is heard there
-            alone" (line 214, `links.count == 2`). Both count links right after `ip link
-            set ... up`, before the kernel reports carrier. Claude's reading: Linux's
-            linkwatch reports a carrier change up to a second late, so the cases should
-            wait for each link's operstate (with a bound) before the first count, and
-            so should the 100 ms sleeps after down and up.
+      - [x] `net_linux_links_netns` waits until the kernel tells of a link's carrier
+            (2026-12-27). It counted links right after `ip link set ... up`, and failed on
+            busy machines, in the Linux lead's outer tier too; a case that failed also
+            left its link behind for the next. A program is right there: a link without
+            its carrier does not count, and the change is told when it comes, which a case
+            shows. With 16 programs that hold the kernel's lock of links, the old test
+            failed 2 of 5 runs and the new one none of 5.
+      - [ ] A program can rename the computer. When `net::machine_name` has the computer's
+            own name and avahi starts 0.45 to 0.8 s after it, our second announcement
+            (RFC 6762 8.3) reaches avahi before its first probe. It holds the link-local
+            address, which avahi's own records lack, so avahi sees a conflict and calls
+            the computer `coffee-2`; `coffee.local` then had no answer for at least 3 s in
+            some runs. Measured with 3 runs for each start time in steps of 0.05 s
+            (2026-12-27): 15 of 15 from 0.60 to 0.80 s, 4 of 9 from 0.45 to 0.55 s, none
+            of 60 at the other times up to 1.35 s. `net_linux_beside_avahi_same-later`
+            found it, as a failure "under load"; it now starts avahi after both
+            announcements and does not show it. A program with a name of its own is not
+            concerned.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
