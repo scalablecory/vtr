@@ -209,6 +209,7 @@ record needs only its file; the record holds the full status.
 | [0265](0265-drivers-for-firmware-and-hypervisors-in-one-call.md) | Drivers for firmware and hypervisors in one call | proposed |
 | [0266](0266-a-web-server-for-a-device-at-home.md) | A web server for a device at home | proposed |
 | [0268](0268-raster-says-how-much-of-a-pixel.md) | How much of each pixel a shape covers, as a library of its own | proposed |
+| [0269](0269-a-network-program-on-hyper-v.md) | A network program on Hyper-V in one object | proposed |
 
-Proposed, waiting on the owner (9): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0265](0265-drivers-for-firmware-and-hypervisors-in-one-call.md), [0266](0266-a-web-server-for-a-device-at-home.md), [0268](0268-raster-says-how-much-of-a-pixel.md).
+Proposed, waiting on the owner (10): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0265](0265-drivers-for-firmware-and-hypervisors-in-one-call.md), [0266](0266-a-web-server-for-a-device-at-home.md), [0268](0268-raster-says-how-much-of-a-pixel.md), [0269](0269-a-network-program-on-hyper-v.md).
 <!-- end generated -->
