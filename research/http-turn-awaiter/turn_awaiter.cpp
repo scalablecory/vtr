@@ -3,11 +3,8 @@
 //   turn_awaiter destroy   the waiting task is destroyed instead: its awaiter does
 //   turn_awaiter alive     the control: the client outlives the waiter
 //
-// From the repository root (2026-12-24, clang-20; the binary was started by hand):
-//   tools/check.py build -p linux-asan http_pipeline_test
-//   tools/probe.py research/http-turn-awaiter/turn_awaiter.cpp --cxx clang
-//     --link http,simulation,arena,coro -p linux-asan
-//     --flags="-fsanitize=address,undefined -fno-omit-frame-pointer -O1" -- resume
+// From the repository root (2026-12-24, clang-20):
+//   tools/probe.py research/http-turn-awaiter/turn_awaiter.cpp -p linux-asan -- resume
 #include <coroutine>
 #include <cstdio>
 #include <cstring>

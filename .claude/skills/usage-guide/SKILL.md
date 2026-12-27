@@ -268,10 +268,10 @@ The newcomer gets nothing but the guide's path and one of its tasks changed a li
 > guess, and what you guessed, and each sentence that is unclear or that you doubt. Last:
 > what would you have used without this library, and does the page say why not to?
 
-Compile and run what it wrote with `tools/probe.py FILE` (`--link <name>` when the
-component has a `src/`). What stopped it, and each guess it had to make, is fixed in the
-guide, or becomes a friction when the API is the cause. Record in the batch's notes: the
-component, the task, whether it compiled and what changed.
+Compile and run what it wrote with `tools/probe.py FILE`. What stopped it, and each guess
+it had to make, is fixed in the guide, or becomes a friction when the API is the cause.
+Record in the batch's notes: the component, the task, whether it compiled and what
+changed.
 
 After a change to the API, one more fresh agent gets the guide with its grade cut out,
 writes programs from it, hunts for results that are wrong (the ends of each range, an empty

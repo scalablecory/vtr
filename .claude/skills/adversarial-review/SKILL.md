@@ -88,7 +88,7 @@ Answer each before writing the report; each answer goes in it, "none" included.
 ## 3. Prove it
 A finding is `confirmed` only with a repro: a failing test case, or a small program in the
 scratch directory built against the library (`tools/probe.py repro.cpp`, which adds every
-include directory and the project's flags; `--link tcp,netstack` for compiled libraries).
+include directory, the project's flags and the libraries of the headers it includes).
 Otherwise it is `plausible`, with the reasoning. A repro that may crash its binary (a
 use-after-free) runs in a child through `vtr::testing::holds_in_child`
 (`vtr/testing/panics.hpp`), and a repro's own handler must not commit the misuse it
