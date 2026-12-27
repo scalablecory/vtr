@@ -100,6 +100,12 @@ TEST_CASE("web client: no memory at any step is told at once, and the next reque
   CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
 }
 
+// Waits for what another task sets.
+static task<void> until(auto& loop, const bool& it) {
+  while (!it)
+    (void)co_await loop.sleep_for(time::milliseconds(1));
+}
+
 TEST_CASE("web client: a POST that ran out of memory says whether a server may have it") {
   plain_server server;
   int before_it_went = 0, behind = 0;
@@ -121,8 +127,7 @@ TEST_CASE("web client: a POST that ran out of memory says whether a server may h
         {
           const little_memory rest(size);
           at.thinks = false;
-          while (!over)
-            (void)co_await loop.sleep_for(time::milliseconds(1));
+          co_await until(loop, over);
         }
         gone = true;
       };
@@ -139,8 +144,7 @@ TEST_CASE("web client: a POST that ran out of memory says whether a server may h
             on.loop().spawn(starve(on.loop(), there, heard, size, over, gone));
             end = co_await std::move(work);
             over = true;
-            while (!gone)
-              (void)co_await on.loop().sleep_for(time::milliseconds(1));
+            co_await until(on.loop(), gone);
           } else {
             const little_memory rest(size);
             end = co_await std::move(work);
