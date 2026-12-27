@@ -117,6 +117,8 @@ vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat
   OUTPUT examples/drive_days.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
+vtr_example(NAME drive_erase SOURCES examples/drive_erase.cpp DEPS drive block fat partition executor
+  OUTPUT examples/drive_erase.out)
 vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor
   COUNTS benchmarks/counts.json)
 vtr_fuzz(NAME drive_fuzz SOURCES fuzz/drive_fuzz.cpp DEPS drive block fat executor

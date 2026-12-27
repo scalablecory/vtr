@@ -7,8 +7,9 @@
 //   if (mark && *mark)
 //     // somebody else's, whatever the first block says
 //
-// No mark is no proof: who is not in this list is not found. find_data.hpp is for a disk that is
-// said to be blank, and needs no list.
+// No mark is no proof: this is a list of common systems, and who is not in it is not found. The
+// controllers' own RAIDs, but for Intel's and DDF, and the systems of the nineties are left out.
+// find_data.hpp is for a disk that is said to be blank, and needs no list.
 //
 // The places are those of each system's own description of its format, and the ones that Linux's
 // libblkid looks at.
@@ -46,6 +47,7 @@ enum class mark_base : std::uint8_t {
   raid_1_0,  // md's superblock 1.0: 8 KiB before the end, at a multiple of 4 KiB
   raid_0_90, // md's superblock 0.90: the last 64 KiB that begin at a multiple of 64 KiB
   zfs,       // the last multiple of 256 KiB, and so many bytes before it
+  pages,     // the last multiple of 4 KiB, and so many bytes before it
 };
 struct mark_kind {
   mark_base base;
@@ -62,6 +64,11 @@ inline constexpr std::string_view zfs_little{"\x11\x7a\x0c\xb1\x7a\xda\x10\x02",
 inline constexpr std::string_view raid_little{"\xfc\x4e\x2b\xa9", 4},
     raid_big{"\xa9\x2b\x4e\xfc", 4};
 inline constexpr std::uint32_t ext_magic = 1024 + 56;
+// nilfs2's two superblocks (linux/nilfs2_ondisk.h): the revision 2.0, and then 3434h. The magic
+// alone would be two letters of a text.
+inline constexpr std::string_view nilfs{"\2\0\0\0\0\0\x34\x34", 8};
+// "Stratis Software Design", the static header: in the sectors 1 and 9, behind a sum of 4 bytes.
+inline constexpr std::string_view stratis{"!Stra0tis\x86\xff\x02^\x41rh", 16};
 
 // In the order of their places, so that most blocks are read once.
 inline constexpr auto mark_kinds = std::to_array<mark_kind>({
@@ -72,23 +79,32 @@ inline constexpr auto mark_kinds = std::to_array<mark_kind>({
      424,
      {"\x3b\xd6\x67\x49\x29\x2e\xd8\x4a\x83\x99\xf6\xa3\x39\xe3\xd0\x01", 16}},
     {mark_base::begin, 512, {"LABELONE", 8}}, // LVM2 looks at the first four sectors
+    {mark_base::begin, 512 + 4, stratis},
     {mark_base::begin, 1024, {"LABELONE", 8}},
     {mark_base::begin, 1024, {"\x10\x20\xf5\xf2", 4}}, // F2FS
     {mark_base::begin, 1024, {"H+\0\4", 4}},           // HFS+
     {mark_base::begin, 1024, {"HX\0\5", 4}},
+    {mark_base::begin, 1024, nilfs},
+    {mark_base::begin, 1024, {"OCFSV2", 6}},        // block 2, of 512 to 4096 bytes (ocfs2_fs.h)
     {mark_base::begin, ext_magic, {"\x53\xef", 2}}, // ext2, ext3 and ext4: see has_mark()
     {mark_base::begin, 1536, {"LABELONE", 8}},
+    {mark_base::begin, 2048, {"OCFSV2", 6}},
     {mark_base::begin, 4096 - 10, {"SWAPSPACE2", 10}},
     {mark_base::begin, 4096 - 10, {"S1SUSPEND", 9}},
-    {mark_base::begin, 4096, raid_little},                                  // md 1.2
+    {mark_base::begin, 4096, raid_little}, // md 1.2
+    {mark_base::begin, 4096, {"OCFSV2", 6}},
     {mark_base::begin, 4096 + 24, {"\xc6\x85\x73\xf6\x4e\x1a\x45\xca", 8}}, // bcache
     {mark_base::begin, 4096 + 24, {"\xc6\x85\x73\xf6\x66\xce\x90\xa9", 8}}, // bcachefs
-    {mark_base::begin, 8192 + 1372, {"\x54\x19\x01\x00", 4}},               // UFS1
-    {mark_base::begin, 16384 - 10, {"SWAPSPACE2", 10}},                     // with pages of 16 KiB
+    {mark_base::begin, 9 * 512 + 4, stratis},
+    {mark_base::begin, 8192, {"OCFSV2", 6}},
+    {mark_base::begin, 8192 + 1372, {"\x54\x19\x01\x00", 4}}, // UFS1
+    {mark_base::begin, 16384 - 10, {"SWAPSPACE2", 10}},       // with pages of 16 KiB
     {mark_base::begin, 32768, {"JFS1", 4}},
     {mark_base::begin, 32769, {"CD001", 5}}, // ISO 9660
     {mark_base::begin, 32769, {"BEA01", 5}}, // UDF
     {mark_base::begin, 65536 - 10, {"SWAPSPACE2", 10}},
+    {mark_base::begin, 65536, {"\x01\x16\x19\x70", 4}}, // GFS2 (gfs2_ondisk.h, GFS2_SB_ADDR)
+    {mark_base::begin, 65536, {"ReIsEr4", 7}},
     {mark_base::begin, 65536 + 52, {"ReIsEr", 6}},
     {mark_base::begin, 65536 + 64, {"_BHRfS_M", 8}},           // btrfs
     {mark_base::begin, 65536 + 1372, {"\x19\x01\x54\x19", 4}}, // UFS2
@@ -103,8 +119,17 @@ inline constexpr auto mark_kinds = std::to_array<mark_kind>({
     {mark_base::raid_0_90, 0, raid_little},
     {mark_base::raid_0_90, 0, raid_big},
     {mark_base::raid_1_0, 0, raid_little},
+    {mark_base::pages, 4096, nilfs},
+    // GELI, mirrors and the others of FreeBSD's GEOM have their name at the start of the disk's
+    // last sector (sys/geom/eli/g_eli.h, sys/geom/mirror/g_mirror.h), here one of 4096 bytes.
+    {mark_base::pages, 4096, {"GEOM::", 6}},
+    {mark_base::pages, 4096 - 60, {"\x83\x74\x02\x6b", 4}},   // DRBD 8, inside the disk
+    {mark_base::pages, 4096 - 60, {"\x83\x74\x02\x6c", 4}},   // 8.4 in use
+    {mark_base::pages, 4096 - 60, {"\x83\x74\x02\x6d", 4}},   // 9
     {mark_base::end, 1024, {"Intel Raid ISM Cfg Sig. ", 24}}, // Intel's RAID
     {mark_base::end, 512, {"\xde\x11\xde\x11", 4}},           // SNIA's DDF, of many controllers
+    {mark_base::end, 512, {"\x11\xde\x11\xde", 4}},           // in the other byte order
+    {mark_base::end, 512, {"GEOM::", 6}},
 });
 
 // Where the mark of this number would be on a disk of so many bytes, or nothing.
@@ -120,6 +145,9 @@ constexpr std::optional<foreign_mark> mark_place(std::size_t number, std::uint64
     break;
   case mark_base::zfs:
     base = bytes / zfs_label * zfs_label;
+    break;
+  case mark_base::pages:
+    base = bytes / 4096 * 4096;
     break;
   case mark_base::raid_1_0:
     base = bytes / 512 * 512;
@@ -158,7 +186,7 @@ constexpr bool has_mark(std::size_t number, std::span<const std::byte> block,
 } // namespace detail
 
 // The first of these marks that is on the disk; nothing when it has none. It reads one block at
-// each place, some twenty in all. `scratch`: a lease whose capacity holds at least one block; it
+// each place, 28 at most. `scratch`: a lease whose capacity holds at least one block; it
 // comes back through the reference, emptied.
 //
 // An error::io when a read failed, and then nothing is known. error::too_short when `scratch` holds

@@ -35,19 +35,29 @@ for a format that was begun.
 
 - **1. What is taken**: a blank medium, or a disk or card whose one partition for files is
   FAT, exFAT or NTFS, with everything on it. That a disk of a Windows computer in a USB
-  adapter is such a one is said in the first sentence of the guide and of `erase.hpp`.
-  Everything else is refused, and in doubt it is refused. The other ways are
-  `erase_partition(shown)`, for the partition that a person was shown, and
-  `erase_whole_disk()`, which takes all of it whatever is there.
+  adapter is such a one is said in the first sentence of the guide and of `erase.hpp`. So
+  is a Raspberry Pi's card: the start-up partition is the only one of its two for files.
+  That one goes, the Linux beside it stays, and the Pi no longer starts. Everything else
+  is refused, and in doubt it is refused. The other ways are `erase_partition(shown)`, for
+  the partition that a person was shown, and `erase_whole_disk()`, which takes all of it
+  whatever is there.
 - **2. A first block alone never permits.** A volume counts when it holds together: FAT's
-  parts fit the medium and both tables begin with the medium's byte; the checksum of one of
-  exFAT's two boot regions is right; the first record of NTFS's $MFT is where the first
-  block says. And none of the marks may stand beside it that other systems are known by
-  (`foreign_marks.hpp`).
-- **3. 55AAh with a used entry is a partition table**, also a damaged one, unless the block
-  names exFAT or NTFS. In front of a FAT volume's fields an entry counts as used when its
-  status is one that a table can have, 0 or 80h: the messages of FAT's start program lie in
-  the same bytes.
+  parts fit the medium and both tables begin with the medium's byte; the checksum of one
+  of exFAT's two boot regions is right, and its FAT begins with the two entries that every
+  exFAT has (the regions are only the first 12 KiB, and a system that begins behind them
+  leaves them whole); the first record of NTFS's $MFT is where the first block says. And
+  none of the marks may stand beside it that other systems are known by
+  (`foreign_marks.hpp`). That is a list of common systems: those whose mark is four bytes
+  or more, or two with a check of the fields around them. Of the RAIDs of
+  controllers it has Intel's and SNIA's DDF, not each maker's own, and the systems of the
+  nineties are not in it.
+- **3. 55AAh with a used entry is a partition table**, also a damaged one, and also behind
+  the fields of a volume, which a program that writes a table leaves there. The messages
+  of a volume's start program lie in the same bytes, so an entry counts there only when
+  its status is one that a table can have, 0 or 80h. For FAT that is all. An exFAT volume
+  with such an entry counts when the checksum of its first boot region is right, for that
+  covers the entry. NTFS has no such sum: it does not count when the entry begins on the
+  disk.
 - **4. A partition is taken only when its type is for files.** Linux's RAID in a partition
   of its own type keeps the first block of the volume in it. A GPT without partitions whose
   MBR names one of another type than EEh is refused. So is a table that was written for
@@ -87,9 +97,9 @@ for a format that was begun.
 ## Consequences
 
 - A blank card of any size takes up to 39 MiB of reading before its first format: half a
-  second at 80 MB/s, 15 s over a slow SPI. A card with a volume takes some 30 reads.
-- A card whose FAT is damaged, or whose exFAT has both boot regions damaged, is refused. The
-  program says so, and a person says `erase_whole_disk()`.
+  second at 80 MB/s, 15 s over a slow SPI. A card with a volume takes 40 to 60 reads.
+- A card whose FAT is damaged at its beginning, or whose exFAT has both boot regions
+  damaged, is refused. The program says so, and a person says `erase_whole_disk()`.
 - An exFAT volume whose second boot region is damaged, and whose format is cut within the
   very first write, asks again.
 - Not seen: data only between the places of item 5; a system that is not in the list and

@@ -4,7 +4,7 @@
 // with a value or with a vtr failure, and:
 //  - what only reads writes nothing;
 //  - what append() returned for is there for the next call, so both chose the same volume;
-//  - after erase_and_format() the drive keeps files.
+//  - an erase_and_format() that threw has written nothing, and after one the drive keeps files.
 // What the drive of each file system does with a damaged volume is for the targets of `drive`.
 #include <algorithm>
 #include <array>
@@ -130,9 +130,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     check(!all || (*all && (*all)->ends_with("a line\n")));
   }
   (void)returned(disk, drive.repair());
+  const image used = media;
   bool erased = returned(disk, drive.erase_and_format());
-  if (!erased)
+  if (!erased) {
+    check(media == used);
     erased = returned(disk, drive.erase_whole_disk());
+  }
   if (erased) {
     check(returned(disk, drive.keep(path, "kept")));
     const auto all = returned(disk, drive.load(path, into));

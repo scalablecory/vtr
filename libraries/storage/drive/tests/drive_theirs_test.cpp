@@ -139,16 +139,35 @@ TEST_CASE("an unfinished format takes no disk that another system has been writt
 }
 
 TEST_CASE("a table that this program cannot use stays, also behind a FAT volume's old fields") {
-  // GRUB keeps the first fields of a FAT volume in front of its program and of the table.
-  disk_bytes disk = with_volume("MSDOS5.0");
-  std::byte* const entry = disk.data() + pt::mbr_entry_offset;
-  entry[4] = std::byte{0x83};
-  store_le32(entry + 8, 2048);
-  store_le32(entry + 12, 64 * mib); // ends 1 MiB behind the disk
-  card one(disk);
-  rig r(one);
-  CHECK(!run(r.in, r.on.erase_and_format()).ok());
-  CHECK_EQ(r.in.changes(), 0u);
+  // GRUB keeps the first fields of a FAT volume in front of its program and of the table, and a
+  // tool that writes a table keeps all but the table. What is behind block 0 still says a whole
+  // volume.
+  for (const char* const old : volume_names) {
+    disk_bytes disk = with_volume(old);
+    std::byte* const entry = disk.data() + pt::mbr_entry_offset;
+    entry[4] = std::byte{0x83};
+    store_le32(entry + 8, 2048);
+    store_le32(entry + 12, 64 * mib); // ends 1 MiB behind the disk
+    card one(disk);
+    rig r(one);
+    CHECK(!run(r.in, r.on.erase_and_format()).ok());
+    CHECK_EQ(r.in.changes(), 0u);
+  }
+}
+
+TEST_CASE("a disk that somebody has written on behind an old volume's beginning is not taken") {
+  // What nobody knows has no mark: as an encrypted disk whose first blocks were left alone. An
+  // exFAT volume's first FAT entries are behind all of these places, and a FAT volume's tables too.
+  for (const char* const old : volume_names)
+    for (const std::size_t from : {std::size_t{4096}, std::size_t{8192}, std::size_t{12288}}) {
+      disk_bytes disk = with_volume(old, 4 * mib);
+      std::uint32_t noise = 1;
+      for (std::byte& b : std::span(disk).subspan(from)) {
+        noise = noise * 1664525 + 1013904223;
+        b = static_cast<std::byte>(noise >> 24);
+      }
+      refuses(disk, "unknown bytes behind an old " + std::string(old));
+    }
 }
 
 TEST_CASE("a GPT without partitions is no empty disk when its MBR names one") {

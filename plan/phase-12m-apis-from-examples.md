@@ -2177,18 +2177,33 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             one (`any_drive_away_test`); a card that is exchanged in a USB reader keeps
             its files also when the reader says only "reset" or its answer is lost
             (`any_drive_reader_test`).
-      - [ ] Behind a blank first block, a disk with only another system's partition, or
-            with a volume that begins at an unusual place, is not seen and is erased.
-      - [ ] On a disk that tears a sector within itself, a cut in the first write of a
-            format can leave a first block that nobody knows: only `erase_whole_disk()`
-            takes that disk again.
-      - [ ] With a card detect that is tied to ground, the first call after an exchange
-            throws `was_away`, and one that needs no request answers for the old card.
+      - [x] `erase_and_format()` takes a blank medium that it has looked at (up to 39 MiB),
+            or one whose single partition for files holds a whole FAT, exFAT or NTFS volume
+            with no other system's mark beside it, and refuses the rest (decision 0267;
+            `drive_erase_test`, `drive_theirs_test`).
+        - [ ] Data only between the places that are looked at is erased, and so is a system
+              that is not in `foreign_marks.hpp` behind a volume that is still whole.
+        - [ ] The places of md, LVM, ZFS, btrfs, LUKS and Apple's marks are from their
+              documents: no image of the real tools was tried (they are not on the PC).
+      - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
+            and just that goes (`examples/drive_erase.cpp`).
+      - [x] A format that is cut at any byte of any write is known as begun, or the medium is
+            as it was (decision 0267 items 7 and 8; `partition_format_test`,
+            `drive_erase_test`).
+        - [ ] An exFAT volume with a damaged second boot region, cut within the first write
+              of its format, asks a person again.
+      - [ ] `open()`, `append()` and `keep()` mount an old FAT volume that holds together,
+            also when another system uses the disk now: a file goes into clusters that the
+            FAT calls free. Every system does so (the lead, 2026-12-26: it stays); the README
+            names the hazard.
+      - [x] A card detect that is tied to ground costs one call after an exchange, which
+            writes nothing to the next card (decision 0267 item 12; `any_drive_away_test`).
       - [x] A name in every alphabet costs no search for each of its letters: a `load()`
             took 10 to 29 % more instructions than on 2026-12-25, a `keep()` 19 to 22 %,
             and now 4 to 6 % fewer and up to 1 % more (`drive_bench` with
             `tools/perf/insn.py`).
-      - [ ] No test compiles a device without either and sees it refused.
+      - [x] A device with neither way to tell an exchange is refused by the compiler
+            (`drive_unusable_*`).
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile
             there.
@@ -2284,13 +2299,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `table::copies_differ`.
       - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
             volume were both found (`whose_disk_test`).
-      - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable or
-            of another disk. A program should not offer a repair for a failed read.
+      - [x] `table::primary` and `table::backup` say whether a copy is sound, damaged,
+            unreadable or of another disk, so a program offers no repair for a failed read.
       - [x] `build_gpt` refuses a partition past the end of the disk, two that overlap and a
             type of zeros, with nothing written.
-      - [ ] `build_mbr` drops a fifth entry without a word, and checks none of the four
-            (tried).
-      - [ ] Between dropped partitions no overlap is looked for (the README says so).
+      - [x] `build_mbr` refuses a fifth entry, and each that the reader would refuse or not
+            see, with nothing written.
+      - [x] Each dropped partition is compared with the kept ones, so what is given overlaps
+            nothing. Two dropped ones are not compared: that would take memory for all, and
+            nobody is given them (the header and the README say so).
+      - Holds 2: each error and each state of a copy has a text, and what makes a table
+        refuses with nothing written.
       - Holds 3: how many partitions are kept is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come

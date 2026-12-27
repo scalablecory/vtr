@@ -3,12 +3,18 @@
 // block alone proves nothing: it has to agree with what the volume keeps elsewhere.
 //
 //   FAT    its parts fit into the disk, and its tables begin with the medium's byte, both of them
-//   exFAT  the checksum of one of its two boot regions, and its size fits into the disk
+//   exFAT  the checksum of one of its two boot regions, its size fits into the disk, and its FAT
+//          begins with the medium's entry and the one behind it
 //   NTFS   its size fits into the disk, and the first record of $MFT is where block 0 says
+//
+// A table of partitions that was written into block 0 leaves the volume's fields in front of it and
+// all that is behind it. So with an entry of a table there (detail::has_entry()) exFAT's first boot
+// region has to be sound, whose checksum covers block 0, and NTFS, which has no such sum, is not
+// taken when the partition would begin on the disk. FAT is a table then for first_block_says().
 //
 // So it says nothing about the files: a volume can be whole here and still need a repair, and one
 // that a repair would bring back may not be whole here. It reads three blocks at most for FAT and
-// NTFS, and 25 sectors at most for exFAT. It writes nothing.
+// NTFS, and 26 sectors at most for exFAT. It writes nothing.
 #pragma once
 
 #include <algorithm>
@@ -35,7 +41,7 @@ namespace detail {
 struct volume_proof {
   std::uint64_t at = 0;   // in bytes
   std::uint64_t also = 0; // the same as `at` when there is no second place
-  std::array<std::byte, 4> bytes{};
+  std::array<std::byte, 8> bytes{};
   std::uint32_t size = 0;
 };
 
@@ -68,11 +74,22 @@ constexpr std::optional<volume_proof> ntfs_proof(std::span<const std::byte> s,
                                             : 0;
   const std::uint64_t total = load_le64(s.data() + 40), mft = load_le64(s.data() + 48);
   if (sector < 256 || sector > 4096 || !std::has_single_bit(sector) || !std::has_single_bit(each) ||
-      total > disk_bytes / sector || mft == 0 || mft >= total / each)
+      total > disk_bytes / sector || mft == 0 || mft >= total / each || has_entry(s, disk_bytes))
     return std::nullopt;
-  constexpr std::array record = {std::byte{'F'}, std::byte{'I'}, std::byte{'L'}, std::byte{'E'}};
   const std::uint64_t at = mft * each * sector;
-  return volume_proof{.at = at, .also = at, .bytes = record, .size = 4};
+  return volume_proof{.at = at,
+                      .also = at,
+                      .bytes = {std::byte{'F'}, std::byte{'I'}, std::byte{'L'}, std::byte{'E'}},
+                      .size = 4};
+}
+
+// The first two entries of an exFAT volume's FAT (its specification, section 4.1): FFFFFFF8h for
+// the medium, and FFFFFFFFh.
+constexpr volume_proof exfat_proof(std::uint64_t fat) noexcept {
+  volume_proof proof{.at = fat, .also = fat, .size = 8};
+  proof.bytes.fill(std::byte{0xff});
+  proof.bytes[0] = std::byte{0xf8};
+  return proof;
 }
 
 // The sum over an exFAT volume's boot region (its specification, section 3.4), byte by byte. Two
@@ -104,15 +121,18 @@ constexpr bool names_exfat_volume(std::span<const std::byte> s, std::uint64_t se
          load_le64(s.data() + 72) <= disk_bytes / sector;
 }
 
-// Whether the boot region of 12 sectors that begins at this byte is whole.
+// The byte where the volume's FAT begins, by the boot region of 12 sectors that begins at the byte
+// `begin`; 0 when that region is not whole, or when the FAT would lie in the boot regions or behind
+// the disk.
 template <io::block_device D>
-[[gnu::noinline]] task<std::expected<bool, error>>
-is_whole_region(D& disk, vtr::lease& scratch, std::uint64_t begin, std::uint64_t sector) {
+[[gnu::noinline]] task<std::expected<std::uint64_t, error>>
+fat_by_region(D& disk, vtr::lease& scratch, std::uint64_t begin, std::uint64_t sector) {
   const io::block_geometry shape = disk.geometry();
   const std::uint64_t size = shape.block_size, bytes = shape.block_count * size;
   const std::uint64_t summed = 11 * sector;
   if (bytes < begin + 12 * sector)
-    co_return false;
+    co_return 0;
+  std::uint64_t fat = 0;
   std::uint32_t sum = 0;
   for (std::uint64_t at = 0;;) { // in the region
     scratch.clear();
@@ -121,13 +141,16 @@ is_whole_region(D& disk, vtr::lease& scratch, std::uint64_t begin, std::uint64_t
     if (!got.status || scratch.bytes().size() != size)
       co_return std::unexpected(error::io);
     const auto here = scratch.bytes().subspan(static_cast<std::size_t>((begin + at) % size));
-    if (at == 0 && !names_exfat_volume(here, sector, bytes))
-      co_return false;
+    if (at == 0) {
+      fat = load_le32(here.data() + 80) * sector;
+      if (!names_exfat_volume(here, sector, bytes) || fat < 24 * sector || fat >= bytes)
+        co_return 0;
+    }
     const std::uint64_t left = summed - at;
     sum =
         add_boot_bytes(sum, here.first(static_cast<std::size_t>(std::min(left, here.size()))), at);
     if (left < here.size())
-      co_return load_le32(here.data() + left) == sum;
+      co_return load_le32(here.data() + left) == sum ? fat : 0;
     at += here.size();
   }
 }
@@ -148,8 +171,8 @@ template <io::block_device D>
     co_return std::unexpected(error::too_short);
   if (!is_volume(what))
     co_return false;
+  const std::uint64_t bytes = shape.block_count * shape.block_size;
   detail::volume_proof proof{}; // until its size is known, the block 0 that says where it is
-  std::expected<bool, error> whole = false;
   for (bool looked = false;; looked = true) {
     scratch.clear();
     auto got = co_await disk.read_blocks(proof.at / shape.block_size, 1, std::move(scratch));
@@ -161,33 +184,39 @@ template <io::block_device D>
     const std::span<const std::byte> block = scratch.bytes();
     if (looked) {
       const auto there = block.subspan(static_cast<std::size_t>(proof.at % shape.block_size));
-      whole = std::ranges::equal(there.first(proof.size), std::span(proof.bytes).first(proof.size));
-      if (*whole && std::exchange(proof.at, proof.also) != proof.also)
+      const bool is_there =
+          std::ranges::equal(there.first(proof.size), std::span(proof.bytes).first(proof.size));
+      if (is_there && std::exchange(proof.at, proof.also) != proof.also)
         continue;
       scratch.clear();
-      co_return whole;
+      co_return is_there;
     }
-    if (what == contents::exfat)
-      break;
-    const std::uint64_t bytes = shape.block_count * shape.block_size;
-    const auto wanted =
-        what == contents::fat ? detail::fat_proof(block, bytes) : detail::ntfs_proof(block, bytes);
+    std::optional<detail::volume_proof> wanted;
+    if (what == contents::exfat) {
+      // A format that was cut off can have left only the name there, and its sectors are blocks.
+      const auto shift = std::to_integer<unsigned>(block[108]);
+      const std::uint64_t sector = shift >= 9 && shift <= 12 ? 1u << shift : shape.block_size;
+      // The second region says nothing of a table that was written into block 0 since.
+      const std::uint64_t end = detail::has_entry(block) ? sector : 24 * sector;
+      for (std::uint64_t begin = 0; begin < end && !wanted; begin += 12 * sector) {
+        const auto fat = co_await detail::fat_by_region(disk, scratch, begin, sector);
+        if (!fat) {
+          scratch.clear();
+          co_return std::unexpected(fat.error());
+        }
+        if (*fat != 0)
+          wanted = detail::exfat_proof(*fat);
+      }
+    } else {
+      wanted = what == contents::fat ? detail::fat_proof(block, bytes)
+                                     : detail::ntfs_proof(block, bytes);
+    }
     if (!wanted) {
       scratch.clear();
       co_return false;
     }
     proof = *wanted;
   }
-  // A format that was cut off can have left only the name there, and its sectors are blocks.
-  const auto shift = std::to_integer<unsigned>(scratch.bytes()[108]);
-  const std::uint64_t sector = shift >= 9 && shift <= 12 ? 1u << shift : shape.block_size;
-  for (const std::uint64_t begin : {std::uint64_t{0}, 12 * sector}) {
-    whole = co_await detail::is_whole_region(disk, scratch, begin, sector);
-    if (!whole || *whole)
-      break;
-  }
-  scratch.clear();
-  co_return whole;
 }
 
 } // namespace vtr::partition

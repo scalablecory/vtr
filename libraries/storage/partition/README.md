@@ -1,6 +1,6 @@
 # partition
 
-Status: experimental (0.1.0). Decision 0051.
+Status: experimental (0.1.0). Decisions 0051 and 0267.
 
 Names: target `vtr::partition`, include `<vtr/partition/...>`, namespace `vtr::partition`.
 
@@ -11,16 +11,22 @@ logical ones of an extended partition's EBR chain). A partition found is a block
 in use.
 
 - `vtr/partition/partition.hpp`: the sans-I/O parsers `parse_mbr`, `parse_gpt_header`,
-  `parse_gpt_entry` over byte spans, and `read_table<MaxPartitions = 16>(device,
-  scratch)`, a coroutine returning a `table` (kind none, mbr or gpt; the partitions;
-  `dropped`; `primary_ok` and `backup_ok` for GPT; the disk GUID or MBR signature);
-  `describe(error)`, a text for each error, with `domain_of` and `to_errc` for a caller that
-  throws one.
+  `parse_gpt_entry` over byte spans, and
+  `read_table<MaxPartitions = 16>(device, scratch)`, a coroutine returning a `table` (kind
+  none, mbr or gpt; the partitions; `dropped`; `primary` and `backup`, what is with each
+  copy of a GPT: sound, damaged, unreadable or foreign; the disk GUID or MBR signature);
+  `describe(error)`, a text for each error, with `domain_of` and `to_errc` for a caller
+  that throws one.
 - `vtr/partition/identify.hpp`: `identify(device, scratch)`, what a disk seems to hold (a
   table, the rest of one, a FAT, exFAT or NTFS volume, nothing known, something else),
   with a text for each. For a message to a person, not for a decision to format.
   `volume_in(block)` says the same of the first block of one volume, and
   `first_block_says(block, blocks)` what a disk's first block was before it lost its mark.
+- For a program that is about to write over a disk (decision 0267): `find_data`, whether
+  one is blank; `is_whole_volume`, whether the volume that block 0 names is there;
+  `find_foreign_mark`, whether another system's mark is; and `begin_format`, the first
+  writes of a format, after which a power cut leaves the old disk or one that
+  `has_format_mark` knows.
 - `vtr/partition/crc32.hpp`: the CRC-32 GPT uses (IEEE 802.3, reflected).
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
@@ -42,6 +48,14 @@ Header-only.
   `volume_in`.
 - `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses, which is `core`'s.
 - `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
+- `include/vtr/partition/find_data.hpp`: `find_data`, and the places it reads.
+- `include/vtr/partition/whole_volume.hpp`: `is_whole_volume`, for FAT, exFAT and NTFS.
+- `include/vtr/partition/foreign_marks.hpp`: the list of other systems' marks, and
+  `find_foreign_mark`.
+- `include/vtr/partition/begin_format.hpp`: `begin_format`, and the mark that a format
+  leaves in block 0 until its end.
+- `tests/sparse_disk.hpp`: a disk of any size, of which only the written blocks take
+  memory.
 
 ### What is accepted
 
@@ -61,7 +75,8 @@ Header-only.
   entry size 128 * 2^n, at most 1 MiB of entries, the array's CRC. The primary is used
   when valid; else the backup (at the primary's AlternateLBA, or the last block).
 - GPT entries: unused ones skipped; a used one inside the usable range, first <= last,
-  overlapping no other.
+  overlapping no other. Those past `MaxPartitions` are compared with the kept ones and not
+  with one another: what is given overlaps nothing, and two dropped ones may.
 - MBR: status 0x00 or 0x80, each partition inside the disk, no overlaps; an extended
   partition's EBR chain followed forward only, each EBR and logical partition inside the
   extended partition, a logical partition ending before the next EBR, at most
@@ -87,12 +102,17 @@ many at once as the lease and the device take.
   boot sector alone. A disk with another file system can be a `lost_table` when a GPT was on
   it before: many formatters leave its second copy.
 - **The second copy of a GPT may be lost without a word.** On a disk that was copied to a
-  larger one it is no longer in the last block. `backup_ok` is true as long as the first
+  larger one it is no longer in the last block. `backup` is `sound` as long as the first
   copy, which says where it is, can be read. After that there is an error, or the table
   that the larger disk had before.
 - **The second copy may be an old one.** `copies_differ` says so while both can be read.
-  With `primary_ok` false, which one failed read is enough for, there is nothing to compare
-  with, and the partitions may be those of an earlier table: do not write by them.
+  When `primary` is not `sound`, which one failed read is enough for, there is nothing to
+  compare with, and the partitions may be those of an earlier table: do not write by them.
+- **`find_data` can call a disk blank that is not.** Data that lies only between the
+  places it reads is not seen (`find_data.hpp` has them). A disk of up to 34 MiB is read
+  whole.
+- **No foreign mark is no proof.** `find_foreign_mark` knows the systems of its list, and
+  `is_whole_volume` says that a volume holds together, not that it is still in use.
 - **A new table over an old disk can leave two owners.** A power cut within the writes can
   leave a part of the old disk beside the new table, and both are found. Write zeros over
   block 0 and flush before anything of the table goes on the disk (`build.hpp` gives the
@@ -109,18 +129,22 @@ addressing (LBA fields only), GPT revisions 2 and later.
 
 ## Verification
 
-- `partition_test`: GPT at 512- and 4096-byte blocks, the backup taken for a damaged
-  primary, every header field and entry rule refused when wrong, MBR primary and logical
-  partitions, EBR chains outside their partition or looping refused, FAT and exFAT boot
-  sectors read as unpartitioned, a failing device, copies that differ, what the builders
-  refuse and clear, and interop with sgdisk and sfdisk (a skip without the tools). For
-  `identify`: each kind, a bit in and beside every place that it reads, disks of 1 to 2070
-  blocks, and a failed read.
+- `partition_test` (33 cases): GPT at 512- and 4096-byte blocks, the backup taken for a
+  damaged primary, every header field and entry rule refused when wrong, MBR primary and
+  logical partitions, EBR chains outside their partition or looping refused, FAT and exFAT
+  boot sectors read as unpartitioned, a failing device, copies that differ, what the
+  builders refuse and clear, and interop with sgdisk and sfdisk (a skip without the
+  tools). For `identify`: each kind, a bit in and beside every place that it reads, disks
+  of 1 to 2070 blocks, and a failed read.
+- `partition_format_test` (24 cases): each place that `find_data` reads, and the edges of
+  it; whole volumes and those of which a part is gone; each foreign mark at the place that
+  its system's documents give; the first two writes of a format torn at each byte.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.
 - `partition_fuzz`: random disks; every partition returned lies inside the disk, and
-  `identify`, `first_block_says` and `read_table` agree on whether there is a table.
+  `identify`, `first_block_says` and `read_table` agree on what is there. A disk that
+  `find_data` calls blank is; after `begin_format` its mark is there, and no other one.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

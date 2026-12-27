@@ -1,7 +1,7 @@
 // erase_and_format() takes a blank medium, or a disk or card whose one partition for files is FAT,
-// exFAT or NTFS, with everything on it: a disk of a Windows computer in a USB adapter too. It
-// refuses everything else (decision 0267). A program that wants to ask the person first begins with
-// partition_to_erase().
+// exFAT or NTFS, with everything on it: a disk of a Windows computer in a USB adapter too, and a
+// Raspberry Pi's card, which then no longer starts the Pi. It refuses everything else (decision
+// 0267). A program that wants to ask the person first begins with partition_to_erase().
 //
 // This file has what a program can tell that person: which partition erase_partition() would take,
 // and where erase_and_format() has met something that nobody has spoken of.

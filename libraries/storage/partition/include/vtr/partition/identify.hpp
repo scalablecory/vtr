@@ -113,11 +113,13 @@ constexpr bool is_empty_mbr(std::span<const std::byte> s) noexcept {
 }
 
 // Whether one of the four places has a type and one of the two values that an entry begins with:
-// the messages of a FAT volume's start program, which lie there too, are text.
-constexpr bool has_entry(std::span<const std::byte> s) noexcept {
+// the messages of a FAT volume's start program, which lie there too, are text. With `disk_bytes` it
+// also has to begin on a disk of that size, in the smallest blocks that there are.
+constexpr bool has_entry(std::span<const std::byte> s,
+                         std::uint64_t disk_bytes = ~std::uint64_t{0}) noexcept {
   for (std::size_t at = mbr_entry_offset; at < 510; at += 16)
     if (const mbr_entry one = entry_at(s, at);
-        one.used() && (one.status == 0 || one.status == 0x80))
+        one.used() && (one.status == 0 || one.status == 0x80) && one.first < disk_bytes / 512)
       return true;
   return false;
 }
@@ -135,7 +137,8 @@ constexpr bool has_entry(std::span<const std::byte> s) noexcept {
 // table. `nothing_known`: only zeros, or only ones, but for a part of that mark; `empty_table`: the
 // 55AAh, and no entry, though a program may stand there; `table`: the 55AAh and an entry, sound or
 // not; `something_else`: all else. A block that begins like a FAT volume and has a table's entry is
-// a table: a PC's start program leaves the fields of the volume that was there before. `block` has
+// a table: a PC's start program leaves the fields of the volume that was there before. One that has
+// exFAT's or NTFS's name is that volume here, and is_whole_volume() looks at the entry. `block` has
 // at least 512 bytes, and gets the 55AAh if it has none.
 constexpr contents first_block_says(std::span<std::byte> block,
                                     std::uint64_t disk_blocks) noexcept {

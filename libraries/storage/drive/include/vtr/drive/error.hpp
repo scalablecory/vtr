@@ -83,8 +83,8 @@ enum class error : std::uint8_t {
     return "the card was taken out meanwhile: save again what you were saving, "
            "it may not be on the card";
   case error::may_hold_files:
-    return "this disk may hold somebody's files, of a kind that this program does not know: see "
-           "that it is the right one before it is erased";
+    return "this disk may hold somebody's files, or what is left of an earlier system: see that "
+           "it is the right one before it is erased";
   case error::not_as_shown:
     return "this is not the partition that was shown before: look again at what would be erased";
   }

@@ -232,11 +232,12 @@ public:
 
   // **Erases a blank medium, or a disk or card whose one partition for files is FAT, exFAT or NTFS,
   // with everything on it**, and makes a new, empty volume there. A disk of a Windows computer in a
-  // USB adapter is such a disk. For a person who has said that the card may be erased; who wants to
-  // ask first which one it is, begins with partition_to_erase(). It also takes a disk that has such
-  // a volume without a table of partitions, a table without a partition, and what a format of this
-  // project that was cut off has left. No other partition is written. It leaves the options::ours
-  // file on the new volume, empty.
+  // USB adapter is such a disk, and so is a Raspberry Pi's card: its start-up partition goes, and
+  // the Pi no longer starts from it. For a person who has said that the card may be erased; who
+  // wants to ask first which one it is, begins with partition_to_erase(). It also takes a disk with
+  // such a volume and no table of partitions, a table without a partition, and what a format of
+  // this project that was cut off has left. No other partition is written. It leaves the
+  // options::ours file on the new volume, empty.
   //
   // **Everything else it refuses**, and has written nothing: more than one partition that could be
   // meant (which_partition), only others (other_partitions), a table that is damaged or of which a
@@ -250,7 +251,7 @@ public:
   // **What it takes for blank, it has looked at** (partition::find_data()): the first 16 MiB and
   // the last 2 MiB, where one byte that is written is enough, and 128 KiB at each power of two and
   // at 128 places in between. That is up to 39 MiB of reading: half a second for a card on a fast
-  // bus, 15 s over SPI at 2.5 MB/s. On a card with a volume it reads some thirty blocks instead.
+  // bus, 15 s over SPI at 2.5 MB/s. On a card with a volume it reads 40 to 60 blocks instead.
   // **Not seen** is what lies only between those places behind 16 MiB that are blank.
   // Between that look and the first write nobody can change the card unnoticed: it throws was_away.
   task<void> erase_and_format(typename System::format_options how = {});
@@ -285,7 +286,8 @@ public:
   // a name. A block that cannot be read does not stop it, one that cannot be written does.
   //
   // When it or erase_partition() is cut off at its first writes, the medium can still hold what it
-  // held, and erase_and_format() refuses it as before: the person has to say it again.
+  // held. erase_and_format() may refuse that, and then the person has to say it again; it may also
+  // take it, for the first write is the one that marks the medium as a format's.
   task<void> erase_whole_disk(typename System::format_options how = {});
 
   // The space that is free, counted on the card: the first time after it is opened, a call reads

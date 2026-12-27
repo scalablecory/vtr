@@ -1,6 +1,6 @@
 # drive
 
-Status: experimental (0.1.0). Decisions 0245 and 0262.
+Status: experimental (0.1.0). Decisions 0245, 0262 and 0267.
 
 Names: target `vtr::drive`, include `<vtr/drive/...>`, namespace `vtr::drive`.
 
@@ -20,11 +20,15 @@ them.
 - Calls of several coroutines take turns.
 - Only a card with the program's own file is repaired without a question, and none is ever
   formatted without one.
+- `erase_and_format` takes a blank medium or the one partition for files,
+  `erase_partition` the one that a person was shown, `erase_whole_disk` everything
+  (decision 0267).
 - A disk with something else on it is named, not written.
 
 API: `vtr/drive/drive.hpp` (`basic_drive`, `options`, `open_options`, `list_options`),
-`vtr/drive/listing.hpp` (`listing`, `entry`), `vtr/drive/clock.hpp` (`clock`,
-`date_time`), `vtr/drive/error.hpp` (`error`, `describe`).
+`vtr/drive/listing.hpp` (`listing`, `entry`), `vtr/drive/erase.hpp` (`partition_there`,
+`look_options`, `data_place`), `vtr/drive/clock.hpp` (`clock`, `date_time`),
+`vtr/drive/error.hpp` (`error`, `describe`).
 
 ```cpp
 vtr::fat::drive drive(card, {.ours = "/cellar-weather.csv"});
@@ -35,7 +39,8 @@ std::optional found = co_await drive.load("/cellar-weather.set", memory);
 
 Examples: `examples/drive_first.cpp` (one program over both file systems),
 `examples/drive_days.cpp` (a file a day, and the oldest removed),
-`examples/drive_choose.cpp` (which of several disks is the program's).
+`examples/drive_choose.cpp` (which of several disks is the program's),
+`examples/drive_erase.cpp` (a button that erases, and what a person is asked).
 
 Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz` and `drive_exfat_fuzz`.
 Footprint gate: `drive_footprint`, `drive_reads_footprint`.
@@ -54,14 +59,19 @@ Header-only.
   `changed()` waits.
 - `include/vtr/drive/detail/cause.hpp`: why a step failed, whoever said so, and the one
   place that throws it; the names of the files beside.
+- `include/vtr/drive/erase.hpp`: what a program can tell a person before it erases: which
+  partition, and where something was met.
 - `include/vtr/drive/detail/open_impl.hpp`: finding, mounting, repairing, formatting.
+- `include/vtr/drive/detail/erase_impl.hpp`: what may be erased, and the calls that do it.
 - `include/vtr/drive/detail/files_impl.hpp`: the calls on files, and the rule of `keep`.
 - `include/vtr/drive/detail/page_memory.hpp`: memory from `alloc::pages`, given back.
 - `include/vtr/drive/detail/window.hpp`: the device in the old form that a volume wants,
   as a whole or one partition of it; it remembers the device's last failure.
 - `fuzz/drive_seeds.py`: writes the hand-made seeds of `drive_fuzz`; `fuzz/use_disk.hpp`:
   what both fuzz targets do with a disk, and what has to hold.
-- `tests/kit.hpp`: the file system of a test. Each is built once for FAT and once for exFAT.
+- `tests/kit.hpp`: the file system of a test. Each is built once for FAT and once for
+  exFAT. `tests/erase_kit.hpp`: disks of other systems, and what the tests of erasing do
+  with them.
 
 What a file system has to bring is `fat::drive_system` in
 `libraries/storage/fat/include/vtr/fat/drive.hpp`, and `exfat::drive_system` beside it.
@@ -106,7 +116,8 @@ frames.
   volume.
 - `out_of_space`: a full volume, and `no_buffer_space` without memory.
 - `invalid_argument`: every other code, among them a disk that holds something else, and
-  `may_hold_files`, which only `erase_and_format()` throws.
+  `may_hold_files`, which only `erase_and_format()` throws, and `not_as_shown`, from
+  `erase_partition()` alone.
 - What the device's `find_medium()` throws passes through.
   `no_card_detect` is from `changed()` alone.
 - Values: `load()` and `read()` give nothing for no such file, `list()` is empty for no
@@ -148,6 +159,9 @@ frames.
 - `changed()` looks four times a second, only while somebody waits, and tells a card that
   two looks in a row have found.
 - `free_bytes()` reads the FAT, or the bitmap of exFAT, once for each mount.
+- `erase_and_format()` reads up to 39 MiB of a blank medium, whatever its size, before it
+  writes: half a second at 80 MB/s, 15 s over a slow SPI. `look_options::stop` ends that
+  with nothing written. A medium with a volume takes 40 to 60 reads.
 
 ### Size
 
@@ -187,9 +201,12 @@ calls them.
   drive says nothing of an exchange**: each call takes the card that is in.
 - **A card that goes away in the middle of an `append()`** makes it throw `was_away`,
   though the line may be on the card. A program that adds it again can have it twice.
-- **A card detect wire that is tied to ground** says that the first card never left. Over
-  an `sd::card` the exchange is found by the first request that fails, so the call after
-  it throws `was_away`. What a call answers from memory until then is the old card's.
+- **A card detect that is tied to ground** says for ever that a card is there, so an
+  exchange costs one call. The first one that needs the next card fails: with `was_away`
+  when it changes files, else with the device's failure. It writes nothing to that card,
+  and the call after it takes it. What a call answers from memory until then is the old
+  card's. Leave such a pin out of the controller's configuration: the drive then looks for
+  a card by itself.
 - **A card that is exchanged in a USB reader** is found only by a request that fails,
   since only the reader is told. A call that needs no request, as a `holds()` or `list()`
   whose blocks are in memory, answers for the card that has gone. Over `usb::msc::disk`
@@ -199,14 +216,22 @@ calls them.
   card goes to a PC.
 - **A line between a `load()` and a `keep()`.** Each call has its turn, but two calls do
   not belong together: another coroutine's can come between.
-- **`erase_and_format()` erases another system's volume** when it is in the only partition
-  for files, as an NTFS volume of Windows is, or on the whole disk without a table.
-- **`erase_and_format()` does not see everything behind a blank first block.** A disk
-  whose first block is all zeros looks like a new card. The rest of a GPT, and a FAT,
-  exFAT or NTFS volume at one of the usual places (blocks 63, 256, 2048, 8192, 16384 and
-  32768), make it refuse, with `may_hold_files` or `lost_table`. A Linux partition alone,
-  or a volume that begins elsewhere, is erased.
+- **`erase_and_format()` erases a disk of Windows.** It takes a blank medium, or a disk or
+  card whose one partition for files is FAT, exFAT or NTFS, with everything on it. A disk
+  out of a Windows computer in a USB adapter is such a one. So is a Raspberry Pi's card:
+  its start-up partition is the only one for files, so that is what goes, and the Pi no
+  longer starts from it. To ask the person first, begin with `partition_to_erase()`.
+- **`erase_and_format()` does not see everything.** A blank disk is looked at in its first
+  16 MiB, its last 2 MiB, and 128 KiB at each power of two and at 128 places between: data
+  that lies only elsewhere is erased. On a disk with a whole FAT, exFAT or NTFS volume it
+  looks for the marks of `partition/foreign_marks.hpp` alone, a list of common systems. A
+  system that is not in it, and left the old volume whole, is erased.
 - **`erase_whole_disk()` asks for nothing**: every partition goes, a Linux system's too.
+  When a power cut ends it early, `erase_and_format()` may refuse what is left, and a
+  person has to say `erase_whole_disk()` again.
+- **An old FAT volume can be mounted on a disk that another system uses now.** `open()`,
+  `append()` and `keep()` take a FAT volume that holds together, as every system does, and
+  look for nobody else's marks. A file then goes into clusters that the FAT calls free.
 - **A cut can cost lines that were safe,** over FAT. On a card that leaves a sector half
   old and half new, the size of a file that `append()` was changing can come out too
   small, and the repair cuts the file there. `last_repair()` counts it in `tails` when the
@@ -256,9 +281,17 @@ tests are the same cases over exFAT.
 - `drive_guests_test` (9 cases): what others left on the card: a file marked read-only,
   names that are none, a damaged partition beside the good one; what an erase takes and
   what it refuses; a format of a whole disk cut at each write, and done again.
+- `drive_erase_test` (15 cases): other systems' disks and partitions behind a blank first
+  block; the look, stopped, or with another card at its end; a format cut at any byte of
+  the first block; a partition shown to a person, and the medium compared before and
+  after.
+- `drive_theirs_test` (16 cases): the marks of ten other systems behind a whole volume and
+  behind a format that was cut off, against each call that erases; tables that this
+  program cannot use, also behind a volume's fields; an old volume of which only the
+  beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (5
+- `drive_step_test` (6 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
   torn, or requests that fail.

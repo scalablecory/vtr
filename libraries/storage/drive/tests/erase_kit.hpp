@@ -54,7 +54,8 @@ inline void boot_sector(std::span<std::byte> disk, std::size_t lba, std::string_
 inline constexpr const char* volume_names[] = {"MSDOS5.0", "EXFAT   ", "NTFS    "};
 
 // Such a volume over all of `room`, with what shows that it is there: FAT's two tables, the sum of
-// exFAT's boot regions, or the first record of NTFS's $MFT. It has no files.
+// exFAT's boot regions and the first entries of its FAT, or the first record of NTFS's $MFT. It has
+// no files.
 inline void whole_volume(std::span<std::byte> room, std::string_view name) {
   const std::uint64_t blocks = room.size() / 512;
   boot_sector(room, 0, name);
@@ -73,7 +74,9 @@ inline void whole_volume(std::span<std::byte> room, std::string_view name) {
     write_text(room, 4 * 8 * std::size_t{512}, "FILE0");
   } else {
     store_le64(s + 72, blocks);
+    store_le32(s + 80, 100);
     s[108] = std::byte{9};
+    write_text(room, std::size_t{100} * 512, "\xf8\xff\xff\xff\xff\xff\xff\xff");
     std::uint32_t sum = 0;
     for (std::size_t at = 0; at < 11 * 512; ++at)
       if (at != 106 && at != 107 && at != 112)

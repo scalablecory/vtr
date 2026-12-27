@@ -92,14 +92,18 @@ void put_ntfs(sparse_disk& d, std::uint8_t cluster_code, std::uint64_t cluster, 
   put(d, mft * cluster * 512, "FILE");
 }
 
-// One of the two boot regions, as the specification makes it (3.1, 3.4), by a sum of its own.
+// One of the two boot regions, as the specification makes it (3.1, 3.4), by a sum of its own, and
+// the first two entries of the FAT (4.1), in sector 100.
 void put_exfat_region(sparse_disk& d, std::uint64_t begin, std::uint32_t sector,
-                      std::uint64_t length) {
+                      std::uint64_t length, std::uint32_t fat = 100) {
   const std::uint64_t at = begin * sector;
   put(d, at,
       "\xeb\x76\x90"
       "EXFAT   ");
   store_le64(d.bytes(at + 72, 8).data(), length);
+  store_le32(d.bytes(at + 80, 4).data(), fat);
+  if (fat >= 24 && (std::uint64_t{fat} + 1) * sector <= d.blocks * d.size)
+    put(d, std::uint64_t{fat} * sector, "\xf8\xff\xff\xff\xff\xff\xff\xff");
   d.bytes(at + 108, 1)[0] = static_cast<std::byte>(std::countr_zero(sector));
   for (std::uint64_t i = 120; i < 510; ++i)
     d.bytes(at + i, 1)[0] = std::byte{0xf4};
@@ -225,6 +229,80 @@ TEST_CASE("partition: an exFAT volume is there when the sum of a boot region is 
   CHECK(is_whole(tiny, contents::exfat) == false);
 }
 
+TEST_CASE("partition: an exFAT volume is there only with the beginning of its FAT") {
+  for (const std::uint32_t size : {512u, 4096u}) {
+    sparse_disk d{.blocks = (std::uint64_t{32} << 20) / size, .size = size};
+    put_exfat_region(d, 0, 512, 65536);
+    put_exfat_region(d, 12, 512, 65536);
+    CHECK(is_whole(d, contents::exfat) == true);
+    for (std::uint64_t i = 0; i < 8; ++i) {
+      d.bytes(100 * 512 + i, 1)[0] ^= std::byte{1};
+      CHECK(is_whole(d, contents::exfat) == false);
+      d.bytes(100 * 512 + i, 1)[0] ^= std::byte{1};
+    }
+    d.bad = std::uint64_t{100} * 512 / size;
+    CHECK(is_whole(d, contents::exfat) == std::unexpected(pt::error::io));
+  }
+  // A FAT that would lie in the boot regions, and the first one that does not; and at the end of
+  // the disk, and behind it.
+  for (const auto& [fat, is_there] :
+       {std::pair{23u, false}, std::pair{24u, true}, std::pair{65535u, true},
+        std::pair{65536u, false}, std::pair{0xffffffffu, false}}) {
+    sparse_disk d{.blocks = 65536};
+    put_exfat_region(d, 0, 512, 65536, fat);
+    CHECK(is_whole(d, contents::exfat) == is_there);
+  }
+}
+
+TEST_CASE("partition: a table that was written into a volume's block 0 is not the volume") {
+  // The volume's name and fields stay in front of the table, and what lies behind them too.
+  struct entry {
+    std::uint8_t status, type;
+    std::uint32_t first, count;
+  };
+  const auto write = [](sparse_disk& d, unsigned place, const entry& e) {
+    const std::span<std::byte> at = d.at(0).subspan(446 + 16 * std::size_t{place}, 16);
+    at[0] = std::byte{e.status};
+    at[4] = std::byte{e.type};
+    store_le32(at.data() + 8, e.first);
+    store_le32(at.data() + 12, e.count);
+  };
+  constexpr std::uint32_t blocks = 65536;
+  for (const unsigned place : {0u, 3u})
+    for (const std::uint8_t status : {std::uint8_t{0}, std::uint8_t{0x80}}) {
+      // Eight blocks too long for the disk, so that the table is not sound.
+      const entry linux_part{status, 0x83, 2048, blocks - 2048 + 8};
+      sparse_disk exfat{.blocks = blocks}, ntfs{.blocks = blocks};
+      put_exfat_region(exfat, 0, 512, blocks);
+      put_exfat_region(exfat, 12, 512, blocks);
+      put_ntfs(ntfs, 8, 8, blocks - 1, 100);
+      write(exfat, place, linux_part);
+      write(ntfs, place, linux_part);
+      CHECK(is_whole(exfat, contents::exfat) == false);
+      CHECK(is_whole(ntfs, contents::ntfs) == false);
+    }
+  // A start program's bytes there are none: another status, no type, no length, or a place that is
+  // not on the disk.
+  for (const entry& e : {entry{0x20, 0x83, 2048, 4096}, entry{0, 0, 2048, 4096},
+                         entry{0, 0x83, 2048, 0}, entry{0, 0x83, blocks, 4096}}) {
+    sparse_disk ntfs{.blocks = blocks};
+    put_ntfs(ntfs, 8, 8, blocks - 1, 100);
+    write(ntfs, 1, e);
+    CHECK(is_whole(ntfs, contents::ntfs) == true);
+  }
+  // With a sound first region the bytes of an entry belong to exFAT's start program.
+  sparse_disk program{.blocks = blocks};
+  put_exfat_region(program, 0, 512, blocks);
+  write(program, 0, {0, 0x83, 2048, 4096});
+  std::uint32_t sum = 0;
+  for (std::uint64_t i = 0; i < 11 * std::uint64_t{512}; ++i)
+    if (i != 106 && i != 107 && i != 112)
+      sum = ((sum & 1) != 0 ? 0x80000000u : 0u) + (sum >> 1) +
+            std::to_integer<std::uint32_t>(program.bytes(i, 1)[0]);
+  store_le32(program.bytes(11 * std::uint64_t{512}, 4).data(), sum);
+  CHECK(is_whole(program, contents::exfat) == true);
+}
+
 TEST_CASE("partition: nothing but a volume is whole, and a read that fails says so") {
   sparse_disk d{.blocks = 40000};
   put_fat(d, {});
@@ -298,6 +376,34 @@ TEST_CASE("partition: another system's mark is found where that system writes it
       // SNIA's "Common RAID Disk Data Format": the anchor is the last sector. Intel's: the last but
       // one (mdadm, super-intel.c).
       {"a DDF RAID", disk - 512, "\xde\x11\xde\x11"sv},
+      // FreeBSD, sys/geom/raid/md_ddf.c, ddf_meta_read(): in either byte order.
+      {"a DDF RAID in the other byte order", disk - 512, "\x11\xde\x11\xde"sv},
+      // FreeBSD, sys/geom/eli/g_eli.h and sys/geom/mirror/g_mirror.h: 16 bytes of name begin the
+      // disk's last sector (g_eli.c, g_mirror.c: mediasize - sectorsize).
+      {"GELI", disk - 512, "GEOM::ELI\0\0\0\0\0\0\0"sv},
+      {"GELI in sectors of 4096 bytes", disk - 4096, "GEOM::ELI\0\0\0\0\0\0\0"sv},
+      {"a GEOM mirror", disk - 512, "GEOM::MIRROR\0\0\0\0"sv},
+      {"a GEOM mirror in sectors of 4096 bytes", disk - 4096, "GEOM::MIRROR\0\0\0\0"sv},
+      // Linux, drivers/block/drbd: drbd_md_ss() is the last whole 4 KiB, struct meta_data_on_disk
+      // has the magic at 60; 83740267h plus 4, 5 and 6 (libblkid, superblocks/drbd.c).
+      {"DRBD 8", disk - 4096 + 60, "\x83\x74\x02\x6b"sv},
+      {"DRBD 8.4 in use", disk - 4096 + 60, "\x83\x74\x02\x6c"sv},
+      {"DRBD 9", disk - 4096 + 60, "\x83\x74\x02\x6d"sv},
+      // include/uapi/linux/gfs2_ondisk.h: GFS2_SB_ADDR is 128 sectors, and GFS2_MAGIC begins it.
+      {"GFS2", 65536, "\x01\x16\x19\x70"sv},
+      {"Reiser4", 65536, "ReIsEr4"}, // libblkid, superblocks/reiserfs.c: at 64 KiB
+      // Linux, fs/ocfs2/ocfs2_fs.h: OCFS2_SUPER_BLOCK_BLKNO is 2, of blocks of 512 to 4096 bytes.
+      {"OCFS2 in blocks of 512 bytes", 1024, "OCFSV2"},
+      {"OCFS2 in blocks of 1 KiB", 2048, "OCFSV2"},
+      {"OCFS2 in blocks of 2 KiB", 4096, "OCFSV2"},
+      {"OCFS2 in blocks of 4 KiB", 8192, "OCFSV2"},
+      // "Stratis Software Design", the static header: in sectors 1 and 9, behind a sum of 4 bytes.
+      {"Stratis", 512 + 4, "!Stra0tis\x86\xff\x02^\x41rh"sv},
+      {"Stratis, the second copy", 9 * 512 + 4, "!Stra0tis\x86\xff\x02^\x41rh"sv},
+      // include/uapi/linux/nilfs2_ondisk.h: revision 2.0 and 3434h, at 1 KiB and at
+      // NILFS_SB2_OFFSET_BYTES, the last whole 4 KiB.
+      {"nilfs2", 1024, "\2\0\0\0\0\0\x34\x34"sv},
+      {"nilfs2, the second superblock", disk - 4096, "\2\0\0\0\0\0\x34\x34"sv},
       {"an Intel RAID", disk - 1024, "Intel Raid ISM Cfg Sig. "},
   };
   for (const std::uint32_t size : {512u, 4096u}) {
@@ -305,7 +411,7 @@ TEST_CASE("partition: another system's mark is found where that system writes it
     const marks none = find_mark(d);
     REQUIRE(none);
     CHECK(!none->has_value());
-    CHECK(d.reads.size() <= 24u);
+    CHECK(d.reads.size() <= 28u);
     for (const auto& [first, end] : d.reads)
       CHECK_EQ(end - first, 1u);
     for (const auto& [what, at, bytes] : all) {
@@ -315,8 +421,8 @@ TEST_CASE("partition: another system's mark is found where that system writes it
       REQUIRE(found);
       REQUIRE(found->has_value());
       CHECK_EQ((*found)->at, at);
-      // One byte less is none.
-      d.bytes(at + (*found)->size - 1, 1)[0] ^= std::byte{1};
+      // One byte less is none. DRBD's marks differ in the lowest three bits.
+      d.bytes(at + (*found)->size - 1, 1)[0] ^= std::byte{0x10};
       const marks less = find_mark(d);
       REQUIRE(less);
       CHECK(!less->has_value());
