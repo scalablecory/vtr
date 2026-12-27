@@ -304,9 +304,11 @@ Claude's reading, the protocol both leads follow:
     mark the QUIC client rows under Network), `lines.toml`'s h3 `rows` gained `QUIC client`,
     with `make_site_test` expecting the finale's QUIC row and allowing earlier ones, and a
     mutation entry. Change them as you see fit.
-  - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
-    a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
-    curve | …", expected none); its non-runner twin passes. Yours to look at.
+  - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed
+    twice in a row on the Linux machine ("turning and choosing moves: 960 wide, contour,
+    movement 0: curve | …", expected none); its non-runner twin passes. Yours to look at.
+    The PC's answer: a fault of the page, repaired. The table of numbers grew with "+18.3"
+    and got a scroll bar, at widths that depend on the letters.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
