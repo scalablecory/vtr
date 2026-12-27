@@ -87,8 +87,9 @@ grinder.local: names under .local are asked for on the local network (mdns), not
 - **Keep the object for the whole program.** It serves all coroutines of its loop, and
   remembers eight answers for as long as their servers allow. Let it go when its lookups
   have ended: it stops the program with `lookups_ == 0` otherwise.
-- **The network may change.** A lookup notices within a second, and a new server that
-  somebody typed in within ten. `reload()` looks now.
+- **The network may change.** A lookup notices within a second, also a new server that
+  somebody typed in. On a PC where Windows does not let your program watch for that, it
+  takes up to ten, and `watching()` is false. `reload()` looks now.
 
 Link `vtr::dns-windows` and `vtr::random-windows`. You need Clang 20 on Linux, in WSL for
 example, as [`iocp`'s guide](../iocp/USAGE.md) says.
@@ -158,11 +159,11 @@ the program.
 
 The object is a little over five kilobytes. A lookup that waits for a server takes a
 buffer of 4 kilobytes besides its coroutines; one that the hosts file answers takes none.
-The question for the servers holds your loop for a few milliseconds, every ten seconds at
-most while names are looked up ([README](README.md#limits-and-frames)). A long hosts file,
-such as one that blocks advertisements, is read in short steps between which your loop
-goes on. Only the lookups that come first wait for it, and it takes 16 bytes for each name
-besides its text.
+The question for the servers holds your loop for a few milliseconds, every ten seconds
+while names are looked up and after each change that Windows tells of
+([README](README.md#limits-and-frames)). A long hosts file, such as one that blocks
+advertisements, is read in short steps between which your loop goes on. Only the lookups
+that come first wait for it, and it takes 16 bytes for each name besides its text.
 
 ## Where it stands
 

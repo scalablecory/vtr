@@ -46,10 +46,11 @@ more, and reads a file that is another. At the same look it asks Windows for the
 and suffixes, if Windows has said since that an address, an adapter, a route, a server or
 a suffix may have changed (`iphelper::change_watch` and `iphelper::name_settings_watch`,
 whose calls come on Windows' threads and set one flag), or if the last question is ten
-seconds old, for what neither has seen. The same servers change nothing; others empty the
-memory of answers. A question that Windows refuses, and a file that is gone or cannot be
-read, leave the old answers, counted in `files_stats().failed`. `reload` takes a file that
-is gone for an empty one.
+seconds old, for what neither has seen. When Windows refuses the second of them, or ends
+it later, the ten seconds are all there is, and `watching()` is false. The same servers
+change nothing; others empty the memory of answers. A question that Windows refuses, and a
+file that is gone or cannot be read, leave the old answers, counted in
+`files_stats().failed`. `reload` takes a file that is gone for an empty one.
 
 A hosts file over 4 KiB has a table of its names, as in
 [`dns-linux`](../../linux/dns-linux/README.md#ownership-cancellation-allocation): 16 bytes
@@ -79,7 +80,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   them. With several adapters up, the one with the lowest metric comes first, with its
   servers and with its suffixes (`iphelper`).
 - The hosts file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5424 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
+- The object is 5432 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
   4096 bytes, one for each lookup that waits for a server. An answer over TCP has to fit
   into one. The frames are those of `dns-linux`, from the default pool; they were not
   measured on Windows.
@@ -91,8 +92,9 @@ How a lookup ended is a value, `result::code`. What is thrown:
 - **It does not know the rules for single domains** that a VPN or a company gives Windows
   (the Name Resolution Policy Table). Such a name is asked of the usual servers, which may
   not know it, and which then have heard of it.
-- **A look at the system stops the loop** for a few milliseconds, every ten seconds at
-  most while names are looked up. It is `iphelper`'s "A read holds up its thread for
+- **A look at the system stops the loop** for a few milliseconds, every ten seconds
+  while names are looked up and after each change that Windows tells of, at most once a
+  second. It is `iphelper`'s "A read holds up its thread for
   milliseconds".
 - **An answer is not proof**, as for `dns`: let TLS tell who is there.
 - **A suffix that ends in `.local` is asked for, but not by its own name.** With the
@@ -115,13 +117,13 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_windows_test` (17 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+- `dns_windows_test` (20 cases), on Windows (decision 0210 item 5), in the `windows-clang`
   preset, with settings and a hosts file of its own and two scripted servers on kernel
   sockets of the loopback: which source answers which name; suffixes, also those that end
-  in `.local`; settings that change
-  or are refused; a hosts file that changes, vanishes, is locked, long or too long, or has
-  no memory; TCP; `dns::connector`; IPv4 sockets where no IPv6 one opens. And once with
-  the system's own settings, without a question to a server.
+  in `.local`; settings that change or are refused, with a watch that Windows grants,
+  refuses or ends; a hosts file that changes, vanishes, is locked, long or too long, or
+  has no memory; TCP; `dns::connector`; IPv4 sockets where no IPv6 one opens. And once
+  with the system's own settings, without a question to a server.
 - `dns_windows_host_runs`, `dns_windows_knock_runs`: the guide's programs, with names that
   need no server.
 - By hand on one PC, 2026-12-24: names of the Internet were found with its own servers, of
@@ -129,8 +131,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
   ms. Windows' own `Resolve-DnsName` got no answer from that server either.
 - The search order and the machine without IPv6 are `dns`'s code, tested in `dns-linux`.
 - Mutations: `tests/mutations.json`.
-- **Not tested**: a real change of network, since the tests alter no setting (the spec's
-  one surviving entry), and a Windows whose IPv6 is off.
+- **Not tested**: a real change of network or of a server, since the tests alter no
+  setting and make it up, and a Windows whose IPv6 is off.
 
 ## Benchmarks
 

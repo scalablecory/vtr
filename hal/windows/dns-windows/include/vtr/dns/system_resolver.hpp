@@ -35,6 +35,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -134,6 +135,10 @@ public:
   // and then the old answers stay.
   void reload();
 
+  // Whether a name server or a suffix that somebody sets is seen within a second. When it is
+  // false, because Windows refused to tell of them or has stopped, within ten.
+  [[nodiscard]] bool watching() const noexcept { return names_watch_ && !names_watch_->lost(); }
+
 private:
   template <class, class, io::timer_service>
   friend class machine_resolver;
@@ -161,7 +166,7 @@ private:
     void ring() noexcept { up.store(true); }
   } changed_;
   iphelper::change_watch network_watch_;
-  iphelper::name_settings_watch names_watch_;
+  std::optional<iphelper::name_settings_watch> names_watch_; // empty: Windows refused it
 };
 
 } // namespace vtr::dns

@@ -3320,7 +3320,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] Its examples print an address with `io::text(address).c_str()`.
       - [x] `name_settings_watch names(bell);` rings for a change of the name servers or
         suffixes alone (`iphelper_names_test`, with the change made up). `dns-windows` has
-        it, so a new server is asked within a second and not after ten.
+        it, so a new server is asked within a second and not after ten. Where Windows
+        refuses the watch or ends it, names are found as before and `watching()` is false
+        (`dns_windows_test`).
       - [ ] "a real change, since the tests alter no setting" breaks 5: wanted a test in a
         virtual machine whose network it may change, for both watches. Until then nobody
         has seen Windows report a new name server to `name_settings_watch`.

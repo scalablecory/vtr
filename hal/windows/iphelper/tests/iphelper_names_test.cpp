@@ -1,9 +1,7 @@
 // The watch of the name servers and suffixes. No test changes a setting of the machine: the
-// real registry is only watched, and a change is made up by setting the event that Windows was
-// asked to set.
-#include "../src/system.hpp"
+// real registry is only watched, and the changes are made up (made_up_registry).
+#include <vtr/iphelper/testing/made_up_registry.hpp>
 
-#include <array>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -14,71 +12,9 @@
 
 using namespace vtr;
 using iphelper::name_settings_watch;
+using made_up = iphelper::testing::made_up_registry;
 
 namespace {
-
-// Stands in for Windows: it remembers which event it was asked to set, for each key in the
-// order of their opening. A key handle is a real one of this process' own classes, so that
-// closing it works.
-struct made_up {
-  static inline std::array<std::atomic<::HANDLE>, 3> armed{};
-  static inline std::array<::HKEY, 3> keys{};
-  static inline int opened = 0;
-  static inline std::atomic<int> asked = 0;
-  static inline std::atomic<int> fail_asking_from = 1000;
-  static inline int missing = -1;   // the key that does not exist
-  static inline int refused = -1;   // the key that may not be opened
-  static inline ::DWORD filter = 0; // of the last question
-  static inline ::BOOL below = FALSE;
-
-  iphelper::system_functions before = iphelper::functions();
-  made_up() {
-    for (auto& each : armed)
-      each = nullptr;
-    keys = {};
-    opened = 0;
-    asked = 0;
-    fail_asking_from = 1000;
-    missing = refused = -1;
-    iphelper::functions() = {&open, &notify};
-  }
-  made_up(const made_up&) = delete;
-  made_up& operator=(const made_up&) = delete;
-  ~made_up() { iphelper::functions() = before; }
-
-  static ::LSTATUS WINAPI open(::HKEY root, ::LPCWSTR path, ::DWORD options, ::REGSAM rights,
-                               ::PHKEY out) {
-    const int number = opened++;
-    if (number == missing)
-      return ERROR_FILE_NOT_FOUND;
-    if (number == refused)
-      return ERROR_ACCESS_DENIED;
-    CHECK_EQ(rights, ::REGSAM{KEY_NOTIFY}); // nothing that writes
-    // The first key is on every machine; the others stand for it, too.
-    const ::LSTATUS code = ::RegOpenKeyExW(
-        root, L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters", options, rights, out);
-    (void)path;
-    keys[static_cast<std::size_t>(number)] = *out;
-    return code;
-  }
-  static ::LSTATUS WINAPI notify(::HKEY key, ::BOOL all_below, ::DWORD of, ::HANDLE event,
-                                 ::BOOL later) {
-    CHECK(later != FALSE); // or it would wait here
-    filter = of;
-    below = all_below;
-    if (++asked > fail_asking_from)
-      return ERROR_KEY_DELETED;
-    for (std::size_t i = 0; i < keys.size(); ++i)
-      if (keys[i] == key)
-        armed[i] = event;
-    return ERROR_SUCCESS;
-  }
-  // As Windows does: sets the event once for each question.
-  static bool change(std::size_t key) {
-    const ::HANDLE event = armed[key].exchange(nullptr);
-    return event != nullptr && ::SetEvent(event) != 0;
-  }
-};
 
 struct counter {
   std::atomic<int> rings = 0;
@@ -115,6 +51,8 @@ TEST_CASE("iphelper names: a watch rings at its start and for each change, where
   const name_settings_watch watch(bell);
   CHECK_EQ(bell.rings.load(), 1);
   CHECK_EQ(made_up::asked.load(), 3);
+  CHECK_EQ(made_up::rights, ::REGSAM{KEY_NOTIFY}); // nothing that writes
+  CHECK(!made_up::waited);
   CHECK(made_up::below != FALSE); // each adapter has a key of its own below
   CHECK_EQ(made_up::filter, ::DWORD{REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET |
                                     REG_NOTIFY_THREAD_AGNOSTIC});
@@ -193,7 +131,7 @@ TEST_CASE(
 TEST_CASE("iphelper names: the end waits for a call under way, and none comes after") {
   const made_up windows;
   for (int round = 0; round < 50; ++round) {
-    made_up::opened = 0;
+    made_up::begin_again();
     struct slow {
       std::atomic<int> began = 0, ended = 0;
       void ring() noexcept {

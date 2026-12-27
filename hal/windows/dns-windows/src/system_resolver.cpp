@@ -82,7 +82,11 @@ system_resolver::system_resolver(iocp::port& port, exec::executor& loop, const r
                             io::legacy_stream_source(iocp::tcp_stream_source{&port})},
                            secret),
       names_(files.names), hosts_path_(path_of_hosts(files.hosts)), looked_(loop.now()),
-      asked_(loop.now()), network_watch_(changed_), names_watch_(changed_) {
+      asked_(loop.now()), network_watch_(changed_) {
+  try {
+    names_watch_.emplace(changed_);
+  } catch (const failure&) { // the question every ten seconds does without it: watching()
+  }
   reload();
 }
 

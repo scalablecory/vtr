@@ -17,6 +17,7 @@
 #include <vtr/dns/system_resolver.hpp>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/iphelper/testing/made_up_registry.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -31,11 +32,12 @@ using dns::family;
 using dns::files_error;
 using dns::status;
 using dns::testing::server_script;
+using iphelper::testing::made_up_registry;
 using reply = server_script::reply;
 
 namespace {
 
-static_assert(sizeof(dns::system_resolver) <= 5424); // the README names the size
+static_assert(sizeof(dns::system_resolver) <= 5432); // the README names the size
 
 // The smallest operator new of this program that there is no memory for (0: none).
 std::size_t refused_from = 0;
@@ -280,6 +282,59 @@ TEST_CASE("dns windows: Windows is asked for other servers and suffixes after te
   CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.11");
   CHECK_EQ(t.say(asked, "grinder"), "grinder.office.example: 192.0.2.4");
   CHECK(system_now.asked <= 3); // a change of this PC's own network may have come between
+}
+
+TEST_CASE("dns windows: a server that somebody sets is asked before the ten seconds are over") {
+  const made_up_registry windows;
+  lab t;
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  CHECK(asked.watching());
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.10");
+  system_now.names.servers = {io::ipv6_address::mapped(t.address(1))};
+  REQUIRE(made_up_registry::change(0));
+  // The word of it comes on another thread, so look some times, each a second later.
+  std::string said;
+  for (int second = 2; second <= 9 && said != "www.test: 192.0.2.11"; ++second) {
+    ::Sleep(20);
+    t.clock.by = seconds(second);
+    said = t.say(asked, "www.test");
+  }
+  CHECK_EQ(said, "www.test: 192.0.2.11");
+}
+
+TEST_CASE("dns windows: when Windows refuses to tell of new servers, names are found all the same, "
+          "and a new server is asked after ten seconds") {
+  const made_up_registry windows;
+  made_up_registry::refused = 1;
+  lab t;
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  CHECK(!asked.watching());
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.10");
+  system_now.names.servers = {io::ipv6_address::mapped(t.address(1))};
+  t.clock.by = seconds(9);
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.10");
+  t.clock.by = seconds(11);
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.11");
+}
+
+TEST_CASE("dns windows: when Windows stops telling of new servers, a new one is asked after ten "
+          "seconds") {
+  const made_up_registry windows;
+  lab t;
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  made_up_registry::fail_asking_from = 3; // those of the start
+  REQUIRE(made_up_registry::change(2));
+  for (int i = 0; i < 400 && asked.watching(); ++i)
+    ::Sleep(5);
+  CHECK(!asked.watching());
+  ::Sleep(20); // the last word of it comes right after
+  t.clock.by = seconds(2);
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.10"); // and has been heard
+  system_now.names.servers = {io::ipv6_address::mapped(t.address(1))};
+  t.clock.by = seconds(11);
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.10");
+  t.clock.by = seconds(13);
+  CHECK_EQ(t.say(asked, "www.test"), "www.test: 192.0.2.11");
 }
 
 TEST_CASE("dns windows: when Windows refuses the question again, the old servers are asked, and it "

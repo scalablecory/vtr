@@ -1,10 +1,10 @@
 // The questions to Windows; select.hpp picks from the answers.
 #include "select.hpp"
-#include "system.hpp"
 
 #include <charconv>
 #include <memory>
 #include <vtr/core/failure.hpp>
+#include <vtr/iphelper/detail/system.hpp>
 
 namespace vtr::iphelper {
 
@@ -168,7 +168,7 @@ void change_watch::close() noexcept {
       ::CancelMibChangeNotify2(std::exchange(handle, nullptr));
 }
 
-system_functions& functions() noexcept {
+detail::system_functions& detail::functions() noexcept {
   static system_functions all;
   return all;
 }
@@ -192,8 +192,8 @@ name_settings_watch::name_settings_watch(callback changed, void* context)
 
 unsigned long name_settings_watch::watch(place& at, const wchar_t* path) noexcept {
   ::HKEY key = nullptr;
-  const ::DWORD code =
-      static_cast<::DWORD>(functions().open_key(HKEY_LOCAL_MACHINE, path, 0, KEY_NOTIFY, &key));
+  const ::DWORD code = static_cast<::DWORD>(
+      detail::functions().open_key(HKEY_LOCAL_MACHINE, path, 0, KEY_NOTIFY, &key));
   if (code == ERROR_FILE_NOT_FOUND)
     return ERROR_SUCCESS;
   if (code != ERROR_SUCCESS)
@@ -214,7 +214,7 @@ unsigned long name_settings_watch::watch(place& at, const wchar_t* path) noexcep
 }
 
 unsigned long name_settings_watch::ask(place& at) noexcept {
-  const ::DWORD code = static_cast<::DWORD>(functions().notify_change(
+  const ::DWORD code = static_cast<::DWORD>(detail::functions().notify_change(
       static_cast<::HKEY>(at.key), TRUE,
       REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, at.event,
       TRUE));

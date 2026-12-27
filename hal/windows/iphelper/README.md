@@ -30,7 +30,10 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 
 - `include/vtr/iphelper/network.hpp`: all of the above.
 - `src/network.cpp`: the questions to Windows, and the watches.
-- `src/system.hpp`: Windows' functions for `name_settings_watch`, which tests replace.
+- `include/vtr/iphelper/detail/system.hpp`: Windows' functions for `name_settings_watch`,
+  which tests replace.
+- `include/vtr/iphelper/testing/made_up_registry.hpp`: a registry for tests, whose changes
+  and refusals are made up.
 - `src/select.hpp`: what is taken from its answers, apart so that tests can make up
   answers.
 
