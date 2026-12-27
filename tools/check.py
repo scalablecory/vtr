@@ -1139,6 +1139,7 @@ def run_found(args, preset, infos, fresh, several):
         return 0 if priced else print_plan(build_dir, per_test)
     if too_long:
         return DID_NOT_RUN
+    record_result(preset, None, None, None, None, None)  # the tree's state, while it builds
     if whole_tree or targets:
         if not may_build(preset, per_test, fresh, getattr(args, 'full', False)):
             return DID_NOT_RUN
@@ -1146,7 +1147,6 @@ def run_found(args, preset, infos, fresh, several):
                      *([True] if getattr(args, 'keep_going', False) else [])):
             return 1
     repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
-    record_result(preset, None, None, None, None, None)  # the tree's state, while they run
     if not repeat and most > 1 and len(infos) > 1:
         return worst(test_jobs.run_all(
             build_dir, infos, most,
