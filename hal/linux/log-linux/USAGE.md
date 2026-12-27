@@ -31,6 +31,8 @@ writes them.
 **To lose nothing, wait:** `lg(log::linux_stderr::fd_out(fd))` waits for the reader, for
 ever if it never wakes up.
 
+**A program for Windows too** links `vtr::log-system`, and its text is the same on both.
+
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
 

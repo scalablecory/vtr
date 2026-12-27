@@ -35,6 +35,8 @@ if you do not handle it. The [guide of `iocp`](../iocp/USAGE.md) shows a server 
 **Print nothing beside the log.** What your program prints itself, with `printf` for one,
 may come before lines that it logged earlier.
 
+**A program for Linux too** links `vtr::log-system`, and its text is the same on both.
+
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
 

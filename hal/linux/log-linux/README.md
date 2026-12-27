@@ -2,8 +2,9 @@
 
 Status: experimental (0.1.0). Decision 0108 (item 23).
 
-Names: target `vtr::log-linux`, includes `<vtr/log/system.hpp>` (`vtr::log`) and
-`<vtr/log/linux.hpp>` (`vtr::log::linux_stderr`): the Linux side of `log`'s console sink.
+Names: target `vtr::log-linux`, include `<vtr/log/system.hpp>`, namespace `vtr::log`: the
+Linux side of `log`'s console sink. Its parts are `vtr::log::linux_stderr` in
+`<vtr/log/linux.hpp>`.
 
 The log console on a Linux process: `console_logger` is `log::logger` with its clock,
 output and sink in one line. Of its parts, `fd_out` writes `log::console_sink`'s lines to

@@ -2,9 +2,9 @@
 
 Status: experimental (0.1.0). Windows only. Decision 0214.
 
-Names: target `vtr::log-windows`, includes `<vtr/log/system.hpp>` (`vtr::log`) and
-`<vtr/log/windows.hpp>` (`vtr::log::windows_console`): the Windows side of `log`'s console
-sink.
+Names: target `vtr::log-windows`, include `<vtr/log/system.hpp>`, namespace `vtr::log`:
+the Windows side of `log`'s console sink. Its parts are `vtr::log::windows_console` in
+`<vtr/log/windows.hpp>`.
 
 `console_logger` is `log::logger` with its clock, output and sink in one line. Of its
 parts, `console_out` is an output for `log::console_sink` that never makes the logging

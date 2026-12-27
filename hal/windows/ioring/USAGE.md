@@ -19,13 +19,14 @@ cache, and its reads leave the thread free.
   read. There a plain `ReadFile` of 4 KiB took 2.3 µs in a try on a busy machine, less than
   the 3.8 µs of a read through the ring. The ring pays when the disk has to be asked, for
   then your thread goes on.
-- **Not to read a configuration file** at the start. `std::ifstream` does that.
+- **Not to read a text,** such as a configuration file at the start. `std::ifstream` does
+  that. A file here is a row of blocks of 512 bytes or more, and the part of a block at
+  its end cannot be read. It is made for the file of a database, a cache or a disk image.
+- **Not to write a log.** Give a file to [`log-windows`](../log-windows/USAGE.md), which
+  writes it from a thread of its own, and your program never waits for it.
 - **Not on Windows 10,** nor on the first Windows 11: writing through a ring came with
-  version 22H2. [Asio](https://think-async.com/Asio/) reads and writes files on older ones,
-  creates them, and also builds with Visual Studio.
-- **It works in blocks,** of 512 bytes or more, on a file that exists and keeps its size. It
-  is made for the file of a database, a cache or a disk image, and not for a log that
-  grows.
+  version 22H2. [Asio](https://think-async.com/Asio/) reads and writes files on older
+  ones, at any byte, and also builds with Visual Studio.
 
 You need Clang 20 on Linux, in WSL for example, as [`iocp`'s guide](../iocp/USAGE.md) says.
 If you know Linux' io_uring, this is the same idea, but for files alone: the sockets stay
@@ -35,15 +36,13 @@ on the completion port.
 
 <!-- example: examples/ioring_first.cpp -->
 ```cpp
-// Checks a file of 256 pages, each of which begins with its own number, and names those that
-// are damaged. Sixteen reads are under way at a time, all on one thread.
+// Makes a file of 256 pages, each of which begins with its own number, and then checks it and
+// names the pages that are damaged. Sixteen of them are under way at a time, all on one thread.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <span>
-#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/ioring/block.hpp>
@@ -56,24 +55,30 @@ namespace {
 
 constexpr std::uint32_t page_size = 4096;
 
-// The library opens files that exist. Making one is up to the program.
-void make_file(const std::filesystem::path& path) {
-  std::ofstream out(path, std::ios::binary);
-  std::vector<char> page(page_size);
-  for (std::uint64_t number = 0; number < 256; ++number) {
-    const std::uint64_t written = number == 77 ? 0 : number; // one page is damaged
-    std::memcpy(page.data(), &written, sizeof written);
-    out.write(page.data(), page_size);
-  }
-}
-
-struct checker {
+struct page_file {
   ioring::block_file file;
   vtr::paged_buffer_pool<> buffers{page_size};
   std::uint64_t next = 0; // the page that nobody has taken yet
   int checked = 0;
 
-  // Takes one page after the other until none is left. Several of these run side by side.
+  // Each takes one page after the other until none is left. Several run side by side.
+  vtr::task<void> write_pages() {
+    try {
+      while (next < file.geometry().block_count) {
+        const std::uint64_t number = next++;
+        const std::uint64_t written = number == 77 ? 0 : number; // one page is damaged
+        vtr::lease page = buffers.try_acquire();
+        if (page) {
+          const auto bytes = page.append(page_size);
+          std::memset(bytes.data(), 0, bytes.size());
+          std::memcpy(bytes.data(), &written, sizeof written);
+        }
+        (void)co_await file.write_blocks(number, std::move(page));
+      }
+    } catch (const vtr::failure& e) { // the disk, or no memory for a buffer
+      std::printf("%s\n", e.what());
+    }
+  }
   vtr::task<void> check_pages() {
     try {
       while (next < file.geometry().block_count) {
@@ -85,7 +90,7 @@ struct checker {
         }
         look_at(number, got.buffer.bytes());
       }
-    } catch (const vtr::failure& e) { // the disk, or no memory for a buffer
+    } catch (const vtr::failure& e) {
       std::printf("%s\n", e.what());
     }
   }
@@ -98,31 +103,40 @@ struct checker {
   }
 };
 
-void check(const std::filesystem::path& path) {
+void run(const std::filesystem::path& path) {
   iocp::port port;
   iocp::monotonic_clock clock;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   ioring::ring ring(port);
+  {
+    page_file made{
+        ioring::block_file::create(ring, path, {.blocks = 256, .block_size = page_size})};
+    for (int i = 0; i < 16; ++i)
+      loop.spawn(made.write_pages());
+    vtr::exec::drain(loop, port); // until every spawned task has ended
+  }
 
-  const std::u8string name = path.u8string(); // open() takes a name in UTF-8
-  checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),
-                                       {.block_size = page_size})};
+  const auto calls_before = ring.stats().submissions;
+  page_file all{ioring::block_file::open(ring, path, {.block_size = page_size})};
   for (int i = 0; i < 16; ++i)
     loop.spawn(all.check_pages());
-  vtr::exec::drain(loop, port); // until every spawned task has ended
+  vtr::exec::drain(loop, port);
   std::printf("%d pages checked, in %d calls to Windows\n", all.checked,
-              static_cast<int>(ring.stats().submissions));
+              static_cast<int>(ring.stats().submissions - calls_before));
 }
 
 } // namespace
 
 int main() {
   const auto path = std::filesystem::temp_directory_path() / "vtr_ioring_first.tmp";
-  make_file(path);
+  std::filesystem::remove(path); // of a run that was broken off
   try {
-    check(path);
-  } catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings
+    run(path);
+    run(path); // the file is there already
+  } catch (const vtr::failure& e) {
     std::printf("%s\n", e.what());
+    if (e.is(ioring::error::exists))
+      std::printf("so it is not made again, and nothing in it is lost\n");
   }
   std::filesystem::remove(path);
 }
@@ -132,8 +146,15 @@ int main() {
 ```text
 page 77 is damaged
 256 pages checked, in 16 calls to Windows
+there is such a file already
+so it is not made again, and nothing in it is lost
 ```
 
+- **`create` makes a file of so many blocks, and `open` opens one.** A name is a
+  `std::filesystem::path`, or text in UTF-8. `create` leaves a file that is there alone
+  and throws; with `.or_open = true` it opens that one, with what is in it. If the disk
+  has no room, there is no file afterwards.
+- **`file.grow(512)` makes a file longer.** What nobody wrote reads as zeros.
 - **The `ring` belongs to a `port`,** and `loop` waits on that port, for files and sockets
   alike. If `port`, `loop`, `spawn` and `drain` are new to you,
   [`iocp`'s guide](../iocp/USAGE.md) introduces them.
@@ -322,20 +343,22 @@ nothing but the port.
 ## When it goes wrong
 
 - **`unsupported` when the ring is made:** this Windows has no ring that writes files.
-- **`I/O failure` from `open`:** the file does not exist, another program has it for itself,
-  it is a directory, or you may not write to it. For a read-only file give
-  `{.read_only = true}`. The library does not say which it was; `std::filesystem::status`
-  tells the first and the third.
-- **`invalid argument` from `open`:** the block size is no power of two from 512 up, the
-  file is smaller than one block, or, with `direct`, the disk's sectors are larger than
-  your blocks.
+- **A file that cannot be opened or made:** `e.what()` says why, for a person, and
+  `e.is(ioring::error::not_found)` asks for your program. The others are `in_use`,
+  `directory`, `not_allowed`, `exists` and `too_small`. For a file that is marked
+  read-only it is `read only`: open it with `{.read_only = true}`. A full disk is
+  `no space`.
+- **`invalid argument` from `open` or `create`:** the block size is no power of two from
+  512 up, the name is none that Windows takes, no `.blocks` was given to `create`, or,
+  with `direct`, the disk's sectors are larger than your blocks.
 - **`invalid argument` from a read or a write:** it goes past the end of the file, the
   buffer is empty or too small, or, with `direct`, the buffer does not start where a sector
   could. For a write, the bytes must fill whole blocks.
 - **Sockets wait after all, now and then.** Bytes to and from Windows' cache are copied on
   your thread, and a read that the cache cannot answer may hold it longer. So does a write
-  to a part of the file that was never written, for Windows first writes zeros up to there.
-  Fill a new file from its start to its end; setting its size is not enough.
+  to a part of the file that was never written, for Windows first writes zeros up to
+  there. `create` and `grow` do not write them. Fill new blocks in order, from the first
+  to the last.
 - **A `direct` read takes longer while the file is flushed,** about 2.5 ms on our machine.
   Only that coroutine waits.
 - **The program does not end.** A ring's destructor waits until the last transfer has ended,
@@ -353,22 +376,13 @@ fail a transfer or lose what was not flushed. Such a test runs on Linux, too.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is ready to try on files that exist. Its tests ran on one Windows 11 machine. What a
-finished one would have first is a way to make a file and to let it grow.
+For files made of blocks it does its work. Its tests ran on one Windows 11 machine.
 
-"Breaks 1" means the first of the five points, and what is in quotation marks is from the
+"Breaks 3" means the third of the five points, and what is in quotation marks is from the
 README.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
-  breaks 1: a file's name takes a conversion and a cast. Wanted:
-  `ioring::block_file::open(ring, path, {.block_size = page_size});`.
-- `} catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings`
-  breaks 2: a file that is missing and one that another program holds are both
-  `I/O failure`. Wanted: `e.is(vtr::io::error::not_found)`, and a code of its own for each
-  of the others.
-- "Creating, growing and naming files" breaks 4: a program needs a second library to make
-  the file. Wanted: `ioring::block_file::create(ring, path, {.blocks = 256});`.
-- "It is a block device over an existing file" breaks 3: a log or a text has no blocks.
-  Wanted: `co_await file.read_at(offset, std::move(buffer));`.
+- "Files that are not made of blocks" breaks 3: a web server cannot send a page of 1234
+  bytes from the disk with it. Wanted:
+  `co_await file.read_at(offset, std::move(buffer));`.

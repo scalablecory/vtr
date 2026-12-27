@@ -1,6 +1,8 @@
 #include "system.hpp"
 
-#include <array>
+#include <algorithm>
+#include <limits>
+#include <string>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/ioring/block.hpp>
@@ -149,36 +151,155 @@ block_flush_ops::result_type block_flush_ops::finish(ring&, op_slot& slot) noexc
 // --- opening ------------------------------------------------------------------------------
 
 namespace {
-struct wide_path {
-  std::array<wchar_t, 1024> text{};
-  explicit wide_path(const char* path) {
-    if (::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, text.data(),
-                              static_cast<int>(text.size())) == 0)
+// The name as Windows takes it. A NUL inside would cut it, and so name another file.
+std::wstring windows_name(file_name path) {
+  std::wstring name(path.wide());
+  if (const std::string_view utf8 = path.utf8(); !utf8.empty()) {
+    if (utf8.size() > std::numeric_limits<int>::max())
       vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+    const int bytes = static_cast<int>(utf8.size());
+    name.resize(utf8.size()); // never more units than bytes
+    const int units = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), bytes,
+                                            name.data(), bytes);
+    if (units == 0)
+      vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+    name.resize(static_cast<std::size_t>(units));
+  }
+  if (name.find(L'\0') != std::wstring::npos)
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+  return name;
+}
+
+// Throws what `code` means, which Windows gave for opening or making the file `name`.
+[[noreturn]] void raise_refusal(const std::wstring& name, DWORD code, bool to_write) {
+  // For a folder and for a file marked read-only Windows says "access denied", as for a
+  // missing permission.
+  const DWORD marks = ::GetFileAttributesW(name.c_str());
+  if (marks != INVALID_FILE_ATTRIBUTES) {
+    if ((marks & FILE_ATTRIBUTE_DIRECTORY) != 0)
+      vtr::raise<vtr::invalid_argument>(error::directory);
+    if (code == ERROR_ACCESS_DENIED && to_write && (marks & FILE_ATTRIBUTE_READONLY) != 0)
+      vtr::raise<vtr::state_conflict>(io::error::read_only);
+  }
+  switch (code) {
+  case ERROR_FILE_NOT_FOUND:
+  case ERROR_PATH_NOT_FOUND:
+  case ERROR_INVALID_DRIVE:
+  case ERROR_BAD_NETPATH:
+  case ERROR_BAD_NET_NAME:
+    vtr::raise<vtr::state_conflict>(error::not_found);
+  case ERROR_SHARING_VIOLATION:
+  case ERROR_LOCK_VIOLATION:
+  case ERROR_USER_MAPPED_FILE:
+    vtr::raise<vtr::state_conflict>(error::in_use);
+  case ERROR_FILE_EXISTS:
+  case ERROR_ALREADY_EXISTS:
+    vtr::raise<vtr::state_conflict>(error::exists);
+  case ERROR_ACCESS_DENIED:
+  case ERROR_PRIVILEGE_NOT_HELD:
+  case ERROR_CANT_ACCESS_FILE:
+    vtr::raise<vtr::io_failure>(error::not_allowed);
+  case ERROR_INVALID_NAME:
+  case ERROR_BAD_PATHNAME:
+  case ERROR_FILENAME_EXCED_RANGE:
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+  default:
+    io::raise_failure(iocp::from_win32(code));
+  }
+}
+
+void check_options(const block_options& options) {
+  if (options.block_size < 512 || (options.block_size & (options.block_size - 1)) != 0 ||
+      options.max_transfer_blocks == 0)
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+}
+// The bytes of `blocks`, which Windows counts with a sign.
+std::int64_t bytes_of(std::uint64_t blocks, std::uint32_t block_size) {
+  if (blocks == 0 || blocks > std::uint64_t{std::numeric_limits<std::int64_t>::max()} / block_size)
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+  return static_cast<std::int64_t>(blocks * block_size);
+}
+
+HANDLE open_as(const std::wstring& name, const block_options& options, DWORD how) {
+  const DWORD access = options.read_only ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE;
+  // Shared as a file is on Linux: whoever may open it may also change or remove it.
+  const HANDLE file = ::CreateFileW(
+      name.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, how,
+      FILE_FLAG_OVERLAPPED | (options.direct ? FILE_FLAG_NO_BUFFERING : 0), nullptr);
+  if (file == INVALID_HANDLE_VALUE)
+    raise_refusal(name, ::GetLastError(), !options.read_only);
+  return file;
+}
+// Makes the file at least `bytes` long. Another program may have made it longer meanwhile.
+void lengthen(HANDLE file, std::int64_t bytes) {
+  LARGE_INTEGER now{};
+  if (::GetFileSizeEx(file, &now) == 0)
+    io::raise_failure(iocp::from_win32(::GetLastError()));
+  if (now.QuadPart >= bytes)
+    return;
+  FILE_END_OF_FILE_INFO end{};
+  end.EndOfFile.QuadPart = bytes;
+  if (::SetFileInformationByHandle(file, FileEndOfFileInfo, &end, sizeof end) == 0)
+    io::raise_failure(iocp::from_win32(::GetLastError()));
+}
+// Removes a file that create() made, unless it is kept.
+struct made_file {
+  const std::wstring& name;
+  bool remove;
+  made_file(const std::wstring& of, bool made) noexcept : name(of), remove(made) {}
+  made_file(const made_file&) = delete;
+  made_file& operator=(const made_file&) = delete;
+  ~made_file() {
+    if (remove)
+      ::DeleteFileW(name.c_str()); // goes when its last handle is closed
   }
 };
 } // namespace
 
-block_file block_file::open(ring& on, const char* path, const block_options& options) {
-  if (options.block_size < 512 || (options.block_size & (options.block_size - 1)) != 0 ||
-      options.max_transfer_blocks == 0)
+block_file block_file::open(ring& on, file_name path, const block_options& options) {
+  check_options(options);
+  block_file f; // closes the file if a check throws
+  f.take(on, open_as(windows_name(path), options, OPEN_EXISTING), options, 0);
+  return f;
+}
+
+block_file block_file::create(ring& on, file_name path, const create_options& options) {
+  const block_options as{.block_size = options.block_size,
+                         .direct = options.direct,
+                         .max_transfer_blocks = options.max_transfer_blocks};
+  check_options(as);
+  (void)bytes_of(options.blocks, options.block_size); // refused before there is a file
+  const std::wstring name = windows_name(path);
+  const HANDLE file = open_as(name, as, options.or_open ? OPEN_ALWAYS : CREATE_NEW);
+  const bool existed = options.or_open && ::GetLastError() == ERROR_ALREADY_EXISTS;
+  made_file made(name, !existed && ::GetFileType(file) == FILE_TYPE_DISK);
+  block_file f;
+  f.take(on, file, as, options.blocks);
+  made.remove = false;
+  return f;
+}
+
+void block_file::grow(std::uint64_t blocks) {
+  if (!file_.valid())
+    vtr::raise<vtr::state_conflict>(io::error::closed);
+  if (geometry_.read_only)
+    vtr::raise<vtr::state_conflict>(io::error::read_only);
+  if (blocks < geometry_.block_count)
     vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
-  const wide_path name(path);
-  const DWORD access = options.read_only ? GENERIC_READ : GENERIC_READ | GENERIC_WRITE;
-  // Shared as a file is on Linux: whoever may open it may also change or remove it.
-  const HANDLE file = ::CreateFileW(
-      name.text.data(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-      OPEN_EXISTING, FILE_FLAG_OVERLAPPED | (options.direct ? FILE_FLAG_NO_BUFFERING : 0), nullptr);
-  if (file == INVALID_HANDLE_VALUE)
-    io::raise_failure(iocp::from_win32(::GetLastError()));
-  block_file f; // closes the file if a check below throws
-  f.file_ = file_handle(on, file);
+  lengthen(file_.native(), bytes_of(blocks, geometry_.block_size));
+  geometry_.block_count = blocks;
+}
+
+void block_file::take(ring& on, void* file, const block_options& options, std::uint64_t blocks) {
+  file_ = file_handle(on, file);
   LARGE_INTEGER bytes{};
   if (::GetFileType(file) != FILE_TYPE_DISK || ::GetFileSizeEx(file, &bytes) == 0)
     vtr::raise<vtr::invalid_argument>(io::error::unsupported);
-  io::block_geometry& g = f.geometry_;
+  io::block_geometry& g = geometry_;
   g.block_size = options.block_size;
-  g.block_count = static_cast<std::uint64_t>(bytes.QuadPart) / g.block_size;
+  g.block_count = std::max(static_cast<std::uint64_t>(bytes.QuadPart) / g.block_size, blocks);
+  if (g.block_count == 0)
+    vtr::raise<vtr::invalid_argument>(error::too_small);
   g.max_transfer_blocks = options.max_transfer_blocks;
   // Leases are at most 4 GiB; keep a transfer inside that.
   if (std::uint64_t{g.max_transfer_blocks} * g.block_size > 0x80000000u)
@@ -197,8 +318,9 @@ block_file block_file::open(ring& on, const char* path, const block_options& opt
   g.volatile_cache = true;
   g.native_fua = options.direct;
   if (!io::valid_geometry(g))
-    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument); // smaller than one block
-  return f;
+    vtr::raise<vtr::invalid_argument>(io::error::invalid_argument);
+  if (blocks != 0)
+    lengthen(file, bytes_of(blocks, g.block_size));
 }
 
 } // namespace vtr::ioring
