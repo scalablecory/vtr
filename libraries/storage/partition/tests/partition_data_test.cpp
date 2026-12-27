@@ -185,13 +185,14 @@ TEST_CASE("partition: look() asks several questions of one disk with one buffer"
   std::ranges::copy(std::as_bytes(std::span("LABELONE", 8)), d.at(1).begin()); // LVM's
   block_bytes bytes(4096);
   lease scratch = lease::borrow(bytes);
-  scratch.commit(100); // what it held before is not taken for a block
   pt::search_for_mark marks(d.geometry());
   REQUIRE(ask(d, scratch, marks));
   REQUIRE(marks.found());
   CHECK_EQ(marks.found()->at, 512u);
   pt::search_for_data data(d.geometry(), scratch.capacity(), 2);
   d.reads.clear();
+  std::ranges::fill(bytes, std::byte{1});
+  scratch.commit(512); // what it held before is not taken for a block of the disk
   REQUIRE(ask(d, scratch, data));
   CHECK(data.found().what == pt::data_search::data);
   CHECK_EQ(data.found().block, 40u);
