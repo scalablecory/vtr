@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-26
 - Phase: 12m (batches 13a to 13c, the items of `virtio`, `hyperv` and `uefi`)
-- Governs: `hal/virtio/`, `hal/hyperv/`, `hal/uefi/`, `libraries/io/async-io/`, `libraries/platform/pci/`
+- Governs: `hal/virtio/`, `hal/hyperv/`, `hal/uefi/`, `libraries/io/async-io/`, `libraries/platform/pci/`, `libraries/core/c-functions/`
 
 ## Context
 

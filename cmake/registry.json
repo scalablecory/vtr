@@ -28,7 +28,7 @@
   "hal_backends": ["linux", "windows"],
   "components": {
     "portable": ["core", "wide", "wide-text", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
-                 "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "gheap", "pci", "acpi",
+                 "throw-trace", "cxxabi", "c-functions", "allocators", "arena", "async-io", "executor", "sync", "log", "gheap", "pci", "acpi",
                  "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "network", "net-config", "uri", "field-coding", "qpack", "http", "http2", "web", "web-client", "web-server", "web-json", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",

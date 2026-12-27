@@ -14,7 +14,7 @@ what each library is for, how they depend on each other and what conventions the
 
 | Area | Libraries |
 |---|---|
-| [`core/`](core/README.md) | core, wide, wide-text, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
+| [`core/`](core/README.md) | core, wide, wide-text, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi, c-functions |
 | [`io/`](io/README.md) | async-io, executor, simulation |
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, network, network-testing, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, web-server, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
