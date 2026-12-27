@@ -31,24 +31,27 @@
         <div class="place"><input id="place" type="range" min="0" max="1" step="1" value="0" aria-label="Place in the song"> <output id="time" for="place"></output></div>
         <div class="loud"><label for="volume">Volume</label> <input id="volume" type="range" min="0" max="1" step="0.01" value="1" aria-valuetext="100 %"></div>
       </div>
-      <p class="name" id="now" hidden><b id="name"></b> <span id="form"></span></p>
       <button type="button" class="play" id="demo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l11 7-11 7z"/></svg> <span id="demo-says">Play the demo song</span></button>
       <p class="own"><label class="choose"><input id="file" type="file" accept=".wav,.wave,audio/wav,audio/x-wav"><span id="choose">or use your own WAV file</span></label>
-        <small>It stays on your computer.<span class="or"> You can drop it here, too.</span></small></p>
+        <small>It stays on your computer.<span class="or"> You can drop it here, too.</span></small>
+        <span class="name" id="now" hidden><b id="name"></b> <span id="form"></span></span></p>
       <button type="button" id="other"></button>
     </div>
 
-    <p class="refused" id="refused" role="alert" hidden></p>
-    <p class="quieter" id="quieter"><span class="steady">The song plays quieter here, to leave room for
-      the bass. Set the switch to Off, turn your volume up until it is right, and then flip.</span>
-      <span class="louder">Off and both boosts get softer together, so a flip compares them at one
-      level. Until there is room, in the first seconds, the loudest beats sound a little pressed.</span></p>
+    <div class="says">
+      <p class="refused" id="refused" role="alert" hidden></p>
+      <p class="refused" id="silent" role="alert" hidden></p>
+      <p class="quieter" id="quieter"><span class="steady">The song plays quieter here, to leave room for
+        the bass. Set the switch to Off, turn your volume up until it is right, and then flip.</span>
+        <span class="louder">Off and both boosts get softer together, so a flip compares them at one
+        level. Until there is room, in the first seconds, the loudest beats sound a little pressed.</span></p>
+    </div>
 
     <fieldset class="switch" id="switch">
       <legend>What you hear</legend>
       <div class="positions">
         <label><input type="radio" name="voice" value="original"> <b>Off</b> <span>no boost</span></label>
-        <label><input type="radio" name="voice" value="boost"> <b>Simple boost</b> <span>as strong at 60 Hz, never deeper</span></label>
+        <label><input type="radio" name="voice" value="boost"> <b>Simple boost</b> <span>as strong as Contour at 60 Hz, never deeper</span></label>
         <label><input type="radio" name="voice" value="contour" checked> <b>Contour</b> <span>reaches deeper, and lifts the warmth above</span></label>
       </div>
     </fieldset>
@@ -57,7 +60,6 @@
       <label><input type="radio" name="level" value="steady" checked> <span><b>Steady</b> stays the same, with room for the loudest bass</span></label>
       <label><input type="radio" name="level" value="loud"> <span><b>Loud</b> begins louder, and gets softer when the bass needs room</span></label>
     </fieldset>
-    <p class="silent" id="silent" hidden></p>
 
     <form class="knobs" id="knobs" aria-label="The knobs">
       <div class="knob"><label for="bass">Bass</label> <output id="bass-says" for="bass"></output>
@@ -108,8 +110,10 @@
       </div>
       <p id="saved" role="status"></p>
     </div>
-    {{songs}}
-  </div>
+    <div class="credits">
+      {{songs}}
+    </div>
+</div>
 </section>
 
 <section class="more own">

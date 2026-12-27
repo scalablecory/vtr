@@ -159,13 +159,15 @@ Claude's reading:
   - [x] What a visitor presses moves nothing else on the page: the first page's sliders
     and buttons, hello-web's lines, paths and examples, at ten widths and in both kinds of
     letters (`pushes` in `tools/browser/page.js`); Contour's have a test of their own.
-    - [ ] On Contour's page a refusal, a visitor's own file (its name) and one that cannot
-      be played still push down what is below them.
-    - [ ] From a fresh reader of the pages (2026-12-26), not changed. Texts: the boards'
-      "changed since" does not say since what, and RISC-V RV32 is "a stand-in" and "not a
-      stand-in"; Contour's "as strong at 60 Hz" does not say as what. The first page's
-      curve has thin lines that its legend does not name. On a telephone Contour's "29 Hz"
-      covers the red dot, and its table of numbers is cut without a sign that it scrolls.
+    - [x] So does a file on Contour's page: its name, a refusal, one that cannot be played
+      and one that needs no room (`website_contour_looks_test`, at ten widths; 2026-12-27).
+      What is wrong with a file is said in the room of the words about the level, and its
+      name stands where it said that a file stays here.
+    - [x] From a fresh reader of the pages (2026-12-26), mended: a board says that code has
+      changed since the tested run; RISC-V RV32 says once what it is; the simple boost is
+      "as strong as Contour at 60 Hz"; the first page's legend names the thin lines. On a
+      telephone "29 Hz" stands beside the red dot, and the table has its pitches below each
+      other, so nothing of it is out of sight down to 320 pixels.
     - [x] The same for the theme studio's controls, a wrong color code and the dashboard
       included (`theme_studio_steady_test`, with `pushes`; 2026-12-26).
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the

@@ -97,6 +97,20 @@ const over = () => all("svg.picture, #chart").filter(seen).flatMap((svg) => {
     return a.left < b.right && b.left < a.right && a.top + 3 < b.bottom && b.top + 3 < a.bottom;
   }).map((other) => `${words(one)} and ${words(other)}`));
 });
+// The dots of the chart that a word lies on.
+const covered = () => all("#chart circle").filter(seen).filter((dot) => all("#chart text").filter(seen).some((text) => {
+  const [a, b] = [box(dot), box(text)]; // the letters are lower than their box
+  return a.left < b.right && b.left < a.right && a.top + 1 < b.bottom - 3 && b.top + 4 < a.bottom;
+})).map((dot) => dot.getAttribute("class") ?? dot.parentElement.id);
+// The numbers of the table that are neither below the name of their pitch nor beside it.
+const astray = () => {
+  const [names, ...rows] = [...$("numbers").rows].map((row) => [...row.cells].map(box));
+  return rows.flat().filter((cell, i) => {
+    const name = names[i % names.length], row = rows[Math.floor(i / names.length)][0];
+    const [below, beside] = [["right", "bottom"], ["bottom", "right"]].map(([one, other]) => Math.abs(cell[one] - name[one]) < 1 && Math.abs(cell[other] - row[other]) < 1);
+    return i % names.length && !below && !beside;
+  }).length;
+};
 // The words in a position of the switch that go beyond it.
 const spilt = () => all(".switch label").filter((each) => each.scrollWidth > each.clientWidth).map(words);
 
@@ -145,7 +159,7 @@ for (const [state, make] of Object.entries(states)) {
     await drawn();
     await drawn(); // the pictures are drawn again for their new size
     const beyond = all("main *, header p, h1").filter((each) => !each.closest("svg, .wide") && seen(each) && box(each).right > wide + 0.5);
-    say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.id || each.localName).join(" ") || "none"}, words cut off: ${[...cut(), ...spilt()].join(" | ") || "none"}, on each other: ${over().join(" | ") || "none"}`);
+    say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.id || each.localName).join(" ") || "none"}, words cut off: ${[...cut(), ...spilt()].join(" | ") || "none"}, on each other: ${over().join(" | ") || "none"}, on a dot: ${covered().join(" ") || "none"}, numbers to scroll for: ${doc.querySelector(".wide").scrollWidth > doc.querySelector(".wide").clientWidth}, out of line: ${astray()}`);
   }
   frame.style.width = "1280px";
   await drawn();
@@ -185,9 +199,10 @@ for (let i = 0; i < 60; ++i) {
 say("the Tab key stops at", stops.join(" | "));
 say("without a ring that is seen", unseen.join(" | "));
 
-// ---- the first button pressed, and the song saved: what is below them stays where it is
+// ---- the first button pressed, the song saved, and a file of the visitor's: what is below them
+// stays where it is
 const widths = [1920, 1280, 1000, 960, 700, 480, 404, 390, 360, 320];
-const below = ".quieter, .switch, .level, .knob, .key, #chart, .save, .credit:not([hidden]), .own h2, figure";
+const below = "#other, .says, .switch, .level, .knob, .key, #chart, .save, .credits, .own h2, figure";
 const tops = async () => {
   const out = [];
   for (const wide of widths) {
@@ -208,6 +223,37 @@ say("the demo song moves", await jumped());
 again("save").click();
 await until(() => again("saved").textContent, "it is saved");
 say("saving it moves", await jumped());
+const sees = (id) => again(id).checkVisibility({ visibilityProperty: true }), long = "A song with a rather long name, as they have, and then some more of it.wav";
+const give = (name, bytes) => {
+  const { DataTransfer, File, Event } = frame.contentWindow, data = new DataTransfer();
+  data.items.add(new File([bytes], name));
+  again("file").files = data.files;
+  again("file").dispatchEvent(new Event("change", { bubbles: true }));
+};
+give(long, wav({ format: "s16", rate: 44100, channels: 6, frames: 44100 }));
+await until(() => sees("player") && sees("name"), "a file");
+say("a file moves", await jumped());
+// Its name ends where its room does, and what it is of is there in full.
+frame.style.width = "390px";
+await drawn();
+say("  on a telephone", `the name is cut: ${again("name").scrollWidth > again("name").clientWidth}, what it is: ${again("form").scrollWidth <= again("form").clientWidth}`);
+give("soft.wav", wav({ format: "s16", rate: 44100, channels: 1, frames: 44100 }).fill(0, 44));
+await until(() => sees("player") && !sees("quieter"), "a file that is not turned down");
+say("a soft one moves", await jumped());
+give(long, wav({ format: "f64", rate: 48000, channels: 1, frames: 48000 }));
+await until(() => sees("silent"), "a file that is not played");
+say("one that is not played moves", await jumped());
+give("no.wav", new TextEncoder().encode("GIF89a and more"));
+await until(() => sees("refused"), "a refusal");
+say("a refused one moves", await jumped());
+// The longest sentences that the page has for one (examples/contour-wav/page/visitor.hpp).
+for (const longest of [
+  "The sound in this file is compressed, or written in a way that this page does not read. Save it as WAV with 16 or 24 bits in an audio program, and choose that.",
+  "This is a WAV file, but a kind of WAV file that this program does not know: is it compressed?. Save it anew in an audio program, or copy it again.",
+]) {
+  again("refused").textContent = longest;
+  say("  a long sentence", `${await jumped()}; over other words: ${sees("quieter") && again("quieter").querySelector(".steady").checkVisibility({ visibilityProperty: true })}`);
+}
 
 await report(true, lines.join("\n") + "\n");
 </script>

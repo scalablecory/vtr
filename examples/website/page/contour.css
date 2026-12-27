@@ -2,13 +2,13 @@
    button that saves. */
 .top p { text-wrap: pretty; }
 .contour { padding-block: 2rem 1rem; }
-.needs, .refused { padding: 1rem 1.25rem; background: var(--warning-tint); font-size: 1.125rem; max-width: 48rem; }
+.needs { padding: 1rem 1.25rem; background: var(--warning-tint); font-size: 1.125rem; max-width: 48rem; }
 .tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
 .tool > * { margin: 0; }
 
 /* The first row is the first button or, once a song is there, the player: as high for the one as for
    the other, so nothing below them moves. */
-.start { display: grid; grid-template: minmax(4.5rem, auto) auto / auto minmax(0, 1fr); justify-items: start; align-items: center; gap: 0.75rem 2rem; outline: 2px dashed transparent; outline-offset: 0.75rem; }
+.start { display: grid; grid-template: minmax(4.5rem, auto) auto / minmax(0, auto) auto 1fr; justify-items: start; align-items: center; gap: 0.75rem 2rem; outline: 2px dashed transparent; outline-offset: 0.75rem; }
 .start.over { outline-color: var(--accent-text); background: var(--accent-tint); }
 .start p { margin: 0; max-width: none; }
 .start small { display: block; font-size: 1rem; color: var(--text-soft); }
@@ -17,22 +17,37 @@
 .choose input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .choose span { color: var(--accent-text); font-size: 1.1875rem; text-decoration: underline; text-underline-offset: 0.18em; }
 .tool .play { background: var(--accent); color: var(--on-accent); border: 0; padding: 0.7rem 1.4rem; font-weight: 600; }
-/* Beside a player it is the second choice. */
-.tool #player:not([hidden]) ~ #demo { font-size: 1.1875rem; padding: 0.55rem 1.25rem; background: none; border: 2px solid; color: var(--accent-text); }
 .tool .play:hover { text-decoration: underline; }
 .tool .go:disabled { background: var(--raised); color: var(--text-soft); text-decoration: none; cursor: default; }
 .choose input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
-.start :is(.name, #demo) { grid-column: 1 / -1; }
+.start #demo { grid-column: 1 / -1; }
+#other { white-space: nowrap; } /* a long name of a file beside it gives way */
 #softer[hidden] { display: inline !important; visibility: hidden; } /* it keeps its room */
-.credit, .start .name { color: var(--text-soft); overflow-wrap: anywhere; }
-.tool .credit { max-width: none; }
+/* The name of the visitor's file lies where it said that such a file stays here: one line, and on a
+   telephone two, however long the name is. */
+.own { display: grid; grid-template-columns: minmax(0, auto); justify-items: start; min-width: 0; }
+.own :is(small, .name) { grid-area: 2 / 1; }
+.own:has(.name:not([hidden])) small { visibility: hidden; }
+.own .name { display: flex; gap: 0 0.75rem; max-width: 100%; font-size: 1rem; color: var(--text-soft); white-space: nowrap; }
+.name :is(b, span) { overflow: hidden; text-overflow: ellipsis; }
+.name span { flex: none; }
 .name b { color: var(--text); }
-/* What it says of either level lies in one place, so that a choice moves nothing. */
-.tool .quieter { display: grid; font-size: 1.1875rem; max-width: none; margin-bottom: -0.75rem; }
-.tool .quieter[hidden] { display: none; }
+/* The credits of all songs lie in one place, so that another song, or a file, moves nothing. */
+.credits { display: grid; }
+.credit { grid-area: 1 / 1; color: var(--text-soft); overflow-wrap: anywhere; }
+.tool .credit { margin: 0; max-width: none; }
+.credit[hidden] { display: block !important; visibility: hidden; }
+/* So do what it says of either level, and what is wrong with a file. */
+.says { display: grid; font-size: 1.1875rem; margin-bottom: -0.75rem; }
+.tool .says > * { grid-area: 1 / 1; margin: 0; max-width: none; }
+.quieter { display: grid; }
+.quieter[hidden] { display: grid !important; visibility: hidden; }
 .quieter span { grid-area: 1 / 1; }
 .quieter .louder, .tool:has([value="loud"]:checked) :is(.steady, #softer) { visibility: hidden; }
 .tool:has([value="loud"]:checked) .louder { visibility: visible; }
+.quieter[hidden] span, .refused:not([hidden]) ~ .quieter span, #refused:not([hidden]) ~ #silent { visibility: hidden !important; }
+/* Its ground goes into the room around it. */
+.refused { align-self: start; font-size: 1.0625rem; background: var(--warning-tint); box-shadow: 0 0 0 0.5rem var(--warning-tint); }
 .level { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 2.5rem; min-width: 0; padding: 0; border: 0; }
 .level legend { float: left; padding: 0; font-weight: 600; font-size: 1.1875rem; }
 .level label { display: flex; align-items: baseline; gap: 0.6rem; min-height: 1.75rem; cursor: pointer; color: var(--text-soft); }
@@ -45,7 +60,6 @@
 .play svg { width: 1em; height: 1em; fill: currentColor; vertical-align: -0.1em; margin-right: 0.35em; }
 .place, .loud { display: flex; align-items: center; gap: 0.9rem; }
 .place output { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.silent { max-width: 48rem; }
 
 /* The two of the bass above each other, and the treble beside them. */
 .knobs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem 3.5rem; }
@@ -137,6 +151,12 @@ figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
 .picture .dot { fill: var(--text); }
 
 @media (max-width: 60rem) {
+  /* Where not all pitches fit beside each other they stand below each other: the numbers are in sight
+     without a scroll to the side. */
+  .curve table { display: grid; grid: repeat(10, auto) / auto-flow auto; justify-content: start; }
+  .curve :is(thead, tbody, tr) { display: contents; }
+  .curve th:first-child { text-align: right; white-space: normal; align-self: end; }
+  .curve thead th:first-child { text-align: left; }
   .start { grid-template-rows: minmax(6.25rem, auto) auto; }
   .start > :is(#demo, .player) { align-self: start; }
   .player { grid-template-columns: auto minmax(0, 1fr); }
@@ -153,6 +173,8 @@ figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
   .tool #demo { font-size: 1.1875rem; padding-inline: 1rem; }
   .positions { grid-template-columns: minmax(0, 1fr); }
   .start { grid-template-columns: minmax(0, 1fr); }
+  .own { grid-template-rows: auto minmax(3.1rem, auto); }
+  .own .name { flex-direction: column; }
   .save { min-height: 13rem; }
   .switch label { padding-block: 0.5rem; }
   .switch label + label { border-left: 0; border-top: 2px solid var(--outline); }
@@ -161,6 +183,8 @@ figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
 @media (max-width: 24rem) {
   .picture { font-size: 0.8125rem; }
   #chart { font-size: 0.75rem; }
+  .curve table { font-size: 0.8125rem; }
+  .curve :is(th, td) { padding-right: 0.55rem; }
   .lamps button { font-size: 0.8125rem; }
   .tool #demo { font-size: 1.0625rem; }
   #red { translate: -100%; margin-left: 0.625rem; text-align: right; } /* it ends where the knob does */

@@ -7,80 +7,80 @@ without room: none
 at first:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 off:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 with a song:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 at yellow:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 all knobs at their ends:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 at the loud level:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 refused:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
-  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  420 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none, on a dot: none, numbers to scroll for: false, out of line: 0
 the way to the others: here is: Contour, broken: none
 what a screen reader gets:
   heading "Contour: turn up the bass, and the boost moves deeper"
@@ -89,11 +89,11 @@ what a screen reader gets:
   slider "Place in the song" = 0:00 of 0:01
   status ""
   slider "Volume" = 100 %
-  button "Play the demo song"
-  button "or use another WAV file"
+  button "Use another WAV file"
+  button "Play the demo song instead"
   group "What you hear"
   radio "Off no boost"
-  radio "Simple boost as strong at 60 Hz, never deeper"
+  radio "Simple boost as strong as Contour at 60 Hz, never deeper"
   radio "Contour reaches deeper, and lifts the warmth above"
   group "Level"
   radio "Steady stays the same, with room for the loudest bass"
@@ -120,7 +120,14 @@ what a screen reader gets:
   heading "Where it comes from"
   image "5 curves of Contour, and dots for what was measured of a ZO2: no dot is more than 0.16 dB beside its curve."
   heading "Save what you hear"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | play | Place in the song | volume | demo | file | boost | steady | bass | yellow | orange | red | movement | hits | still | rings | treble | The same in numbers | save | Its patent | measured on a ZO2 | vtr's Contour library | contour_wav
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | play | Place in the song | volume | file | other | boost | steady | bass | yellow | orange | red | movement | hits | still | rings | treble | The same in numbers | save | Its patent | measured on a ZO2 | vtr's Contour library | contour_wav
 without a ring that is seen: none
 the demo song moves: none
 saving it moves: none
+a file moves: none
+  on a telephone: the name is cut: true, what it is: true
+a soft one moves: none
+one that is not played moves: none
+a refused one moves: none
+  a long sentence: ; over other words: false
+  a long sentence: ; over other words: false

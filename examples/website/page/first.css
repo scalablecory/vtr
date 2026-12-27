@@ -29,7 +29,8 @@
 .key { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 0; }
 .key span::before { content: ""; display: inline-block; width: 1.75rem; margin-right: 0.5rem; vertical-align: 0.3em; border-top: 4px solid var(--text); }
 .key b { flex-basis: 100%; font-weight: 600; }
-.key :is(.ours, .goes)::before { border-color: var(--accent-text); }
+.key :is(.ours, .goes, .others)::before { border-color: var(--accent-text); }
+.key .others::before { border-top-width: 1px; }
 .key .goes::before { border-top-width: 12px; vertical-align: -0.05em; opacity: 0.3; }
 #curves { display: block; width: 100%; height: clamp(13rem, 24vw, 19rem); font-size: 0.9375rem; }
 #curves path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
