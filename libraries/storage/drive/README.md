@@ -153,8 +153,9 @@ frames.
   closed drive, a call reads nothing for it.
 - The largest frames with an optimizing Clang: 5.1 KB while `partition::read_table` runs,
   2.4 KB for the search around it, 1.3 KB for a look at the files beside a name. The
-  repair of a FAT volume has one of 5.7 KB. `erase_and_format()` has one of 7.4 KB when it
-  looks for the partition for files, with the table's reading in it. `tests/frames.json`
+  repair of a FAT volume has one of 5.7 KB. `erase_and_format()` has one of 7.5 KB when it
+  looks for the partition for files, with the table's reading in it, and so have
+  `partition_to_erase()` and `erase_partition()`. `tests/frames.json`
   has the limit of each coroutine of the drive's own.
 - `changed()` looks four times a second, only while somebody waits, and tells a card that
   two looks in a row have found.
@@ -291,7 +292,7 @@ tests are the same cases over exFAT.
   beginning is left; blocks that cannot be read.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_step_test` (6 cases): each call broken off at each frame. `drive_refused_test` (5
+- `drive_step_test` (8 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
 - `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
   torn, or requests that fail.

@@ -16,8 +16,9 @@ vtr_test(NAME drive_tree_test SOURCES tests/drive_tree_test.cpp DEPS drive block
 vtr_test(NAME drive_tree_exfat_test SOURCES tests/drive_tree_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_guests_test SOURCES tests/drive_guests_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_guests_exfat_test SOURCES tests/drive_guests_test.cpp DEPS drive block exfat)
-vtr_test(NAME drive_erase_test SOURCES tests/drive_erase_test.cpp DEPS drive block fat)
-vtr_test(NAME drive_erase_exfat_test SOURCES tests/drive_erase_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_erase_test SOURCES tests/drive_erase_test.cpp DEPS drive block fat SHARDS 4)
+vtr_test(NAME drive_erase_exfat_test SOURCES tests/drive_erase_test.cpp DEPS drive block exfat
+  SHARDS 4)
 vtr_test(NAME drive_theirs_test SOURCES tests/drive_theirs_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_theirs_exfat_test SOURCES tests/drive_theirs_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_sweep_test SOURCES tests/drive_sweep_test.cpp DEPS drive block fat)

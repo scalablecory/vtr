@@ -76,29 +76,6 @@ const std::vector<std::byte>& prepared(bool marked) {
   return made[marked];
 }
 
-} // namespace
-
-// Another's card, which was pulled out of a camera, opened to be read.
-TEST_CASE("a refused frame does not make a drive write that was opened for reading") {
-  for (const call& each : calls)
-    for (std::size_t frame = 1;; ++frame) {
-      card one(prepared(true));
-      slot in;
-      in.put(one);
-      test_drive on(in, {.ours = "/another.txt"});
-      REQUIRE(run(in, on.open({.read_only = true})).ok());
-      bool refused = false;
-      (void)run(in, refused_at(on, each, frame, refuse_nth::every_later, refused));
-      if (!refused)
-        break;
-      CHECK(run(in, load(on)).ok());
-      CHECK(run(in, on.close()).ok());
-      CHECK_EQ(in.changes(), 0u);
-    }
-}
-
-namespace {
-
 // The drive and its card before the call.
 struct state {
   bool open = false;
@@ -114,7 +91,8 @@ constexpr refusals one_frame{}, all_later{refuse_nth::every_later},
     all_and_leave{refuse_nth::every_later, true};
 
 // Each call with each of its frames refused: it leaves the files as they were or changed, and the
-// next call works. In cases of like length, for the shards (CMakeLists.txt).
+// next call works. The order of the cases below makes shards of like length (CMakeLists.txt): the
+// n-th case of the first four is in one with the n-th of the others.
 void refuse_each_frame(state before, std::initializer_list<refusals> ways) {
   const auto [open, marked] = before;
   for (const call& each : calls)
@@ -163,16 +141,43 @@ void refuse_each_frame(state before, std::initializer_list<refusals> ways) {
 
 } // namespace
 
-TEST_CASE("a refused frame of a call on a closed drive costs no file, and the next call works") {
-  refuse_each_frame({}, {one_frame, all_later, all_and_leave});
+TEST_CASE("all later frames refused on a card with a write that was broken off cost no file") {
+  refuse_each_frame({.marked = true}, {all_later, all_and_leave});
 }
 
-TEST_CASE("nor does one on a card with a write that was broken off, which the call repairs") {
-  refuse_each_frame({.marked = true}, {one_frame, all_later, all_and_leave});
+TEST_CASE("a refused frame on a card with a write that was broken off, which the call repairs") {
+  refuse_each_frame({.marked = true}, {one_frame});
+}
+
+TEST_CASE("all later frames refused on a closed drive cost no file, and the next call works") {
+  refuse_each_frame({}, {all_later, all_and_leave});
 }
 
 TEST_CASE("nor do all later ones on a drive that is held open, which stays so") {
   refuse_each_frame({.open = true}, {all_later, all_and_leave});
+}
+
+// Another's card, which was pulled out of a camera, opened to be read.
+TEST_CASE("a refused frame does not make a drive write that was opened for reading") {
+  for (const call& each : calls)
+    for (std::size_t frame = 1;; ++frame) {
+      card one(prepared(true));
+      slot in;
+      in.put(one);
+      test_drive on(in, {.ours = "/another.txt"});
+      REQUIRE(run(in, on.open({.read_only = true})).ok());
+      bool refused = false;
+      (void)run(in, refused_at(on, each, frame, refuse_nth::every_later, refused));
+      if (!refused)
+        break;
+      CHECK(run(in, load(on)).ok());
+      CHECK(run(in, on.close()).ok());
+      CHECK_EQ(in.changes(), 0u);
+    }
+}
+
+TEST_CASE("a refused frame of a call on a closed drive costs no file, and the next call works") {
+  refuse_each_frame({}, {one_frame});
 }
 
 TEST_CASE("a refused frame of a call that erases leaves the card as it was, or for the next one") {
