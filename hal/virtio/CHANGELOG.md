@@ -13,6 +13,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `testing/sim_pc.hpp`: a simulated machine with virtio disks and cards, for a program's
   tests; the models of the two devices are public with it.
 - `pci_transport::find`: `probe` for a device that may have been left running.
+- Fixed: `find`, and `disk` and `card` with it, refused a device whose registers firmware
+  had put between 8 and 64 GB, as it does on a processor with 39 address bits ("registers
+  cannot be reached").
+  Usage guide unchanged: the call is the same.
 - `net_queue::receiving()` and `receive_ends()`: whether a receive waits, and whether the
   next poll ends it.
 - `timed_disk::check()`: looks at the disk now.

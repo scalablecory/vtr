@@ -12,18 +12,20 @@ export async function part(name, run) {
   await run();
 }
 
-// Ends the test. The first report counts: an error that comes later (said.js) changes nothing.
+// Ends the test. The first report counts: an error that comes later (said.js) changes nothing. One
+// that failed names what did not arrive.
 export function report(passed, text) {
   if (passed && wanted !== null && ran === 0)
     [passed, text] = [false, `no part of this page is named "${wanted}"`];
   if (passed && runner && !dressed) [passed, text] = [false, "no page had the runner's letters"];
+  if (!passed) text = [text, ...lacks(window)].join("\n");
   return fetch("/_test/report",
     { method: "POST", body: JSON.stringify({ passed, text, part: wanted !== null }) });
 }
 
 // What the frames of `page` are still loading, or asked for and did not get: a file whose connection
 // was lost, as happens on a busy machine, is no fault of the page.
-function lacks(page) {
+export function lacks(page) {
   return Array.from(page.frames).flatMap((frame) => {
     let entries;
     try {

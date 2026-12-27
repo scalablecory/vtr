@@ -2,12 +2,15 @@
 
 The smoke case compiles a two-benchmark fixture against tools/bench's harness into a
 temporary directory and measures it under callgrind (about 3 s); it is skipped without
-valgrind or clang++-20. The rest parses canned callgrind_annotate output."""
+valgrind or clang++-20. The rest parses canned callgrind_annotate output, and makes a program with
+other headers in the build tree of linked_tree.py, whose compiler writes down what it is told."""
 import importlib.util
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -18,6 +21,8 @@ s = importlib.util.spec_from_file_location('vtr_insn', TOOLS / 'perf' / 'insn.py
 insn = importlib.util.module_from_spec(s)
 s.loader.exec_module(insn)
 import image_insn  # noqa: E402  (insn.py put its directory on the path)
+sys.path.insert(0, str(TOOLS / 'tests'))
+import linked_tree  # noqa: E402
 
 FIXTURE = r'''
 #include <cstdint>
@@ -160,6 +165,68 @@ class Parsing(unittest.TestCase):
     def test_iterations_below_one_are_refused(self):
         with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
             insn.main(['bin', '--iterations', '0'])
+
+
+@unittest.skipUnless(shutil.which('ninja'), 'no ninja')
+class Headers(unittest.TestCase):
+    FILES = {'src/include/vtr/a/one.hpp': 'a', 'libraries/c/include/vtr/c/one.hpp': 'c',
+             'src/lamp.cpp': '#include <vtr/a/one.hpp>\n', 'src/more.cpp': '\n',
+             'src/iocp_loopback_only.cpp': '\n', 'libraries/net/tests/other.cpp': '\n',
+             'tools/check.py': 'import subprocess, sys\nprint(sys.argv[1:])\n'
+                               'sys.exit(subprocess.call(["ninja", "-C", "build/linux-clang", '
+                               'sys.argv[-1]]))\n',
+             'mine/vtr/a/one.hpp': 'mine'}
+
+    def setUp(self):
+        there = tempfile.TemporaryDirectory()
+        self.addCleanup(there.cleanup)
+        self.root = Path(os.path.realpath(there.name))
+        linked_tree.make(self.root, 'linux-clang')
+        for path, text in self.FILES.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+
+    def variant(self, folder='mine'):
+        """(what with_headers gives, what it says), run in the fixture's root."""
+        with tempfile.TemporaryFile('w+') as err, mock.patch('sys.stderr', err), \
+                mock.patch.object(insn.subprocess, 'run', self.there(subprocess.run)):
+            got = insn.with_headers(str(self.root / folder), 'linux-clang', 'lamp',
+                                    str(self.root / 'out'), str(self.root))
+            err.seek(0)
+            return got, err.read()
+
+    def there(self, run):
+        return lambda *args, **more: run(*args, **{'cwd': self.root, **more})
+
+    def test_the_base_is_the_program_with_the_folders_header(self):
+        got, said = self.variant()
+        self.assertTrue((self.root / 'build/linux-clang/v/lamp/lamp.exe').is_file(), said)
+        self.assertEqual((self.root / 'out/program/include/vtr/a/one.hpp').read_text(), 'mine')
+        self.assertIn(str(self.root / 'out/program/0.o'), linked_tree.built(got)[1])
+        self.assertIn('the base has vtr/a/one.hpp of ', said)
+        self.assertIn(', 1 source(s) compiled again', said)
+
+    def test_a_folder_without_a_file_and_one_with_no_header_of_the_tree_are_refused(self):
+        for folder, why in (('gone', 'no file in '), ('src', 'no headers iocp_loopback_only.cpp')):
+            with self.assertRaisesRegex(SystemExit, why):
+                self.variant(folder)
+
+    def test_a_program_that_does_not_build_is_not_compared(self):
+        (self.root / 'src/lamp.cpp').unlink()
+        with self.assertRaisesRegex(SystemExit, 'no lamp to compare with'):
+            self.variant()
+
+    def test_base_headers_compares_with_that_program(self):
+        with mock.patch.object(insn, 'with_headers', return_value='old') as made, \
+                mock.patch.object(insn.shutil, 'which', return_value='x'), \
+                mock.patch.object(insn, 'names', return_value=['op']), \
+                mock.patch.object(insn, 'measure', side_effect=lambda b, *_: (
+                    200.0 if b == 'old' else 100.0, [])), \
+                redirect_stdout(io.StringIO()) as out:
+            insn.main([insn.ROOT + '/build/linux-clang/vtr/x/x_bench', '--base-headers', 'mine'])
+        self.assertEqual(made.call_args.args[:3], ('mine', 'linux-clang', 'x_bench'))
+        self.assertIn('(base 200.0, -50.0%)', out.getvalue())
 
 
 class Image(unittest.TestCase):

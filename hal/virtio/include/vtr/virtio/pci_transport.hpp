@@ -64,9 +64,13 @@ public:
   [[nodiscard]] bool find(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept {
     begin();
     dev.set_command(pci::cmd::intx_disable, pci::cmd::bus_master);
-    for (unsigned i = 0; i < 6; ++i)
-      if (const pci::bar b = dev.read_bar(i); b.present() && b.memory && b.base.value == 0)
+    for (unsigned i = 0; i < 6; ++i) {
+      const pci::bar b = dev.read_bar(i);
+      if (b.present() && b.memory && b.base.value == 0)
         return false;
+      if (b.is64)
+        ++i; // its upper half, which is no address by itself
+    }
     dev.set_command(pci::cmd::memory);
     return look_up(dev, bridge, map);
   }

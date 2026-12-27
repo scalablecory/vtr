@@ -47,7 +47,9 @@ through grep or tail (a filter once hid a failure).
 
 TEST is a ctest name (`check.py list` finds them), exact; several are separated by commas.
 FILTER is a substring of test-case names (not a glob or regex) for in-tree harness
-binaries (`netstack_test "zero window"`, one TEST only); it runs the binary directly.
+binaries (`netstack_test "zero window"`, one TEST only); it runs the binary directly. A TEST that
+is divided (SHARDS: `drive_erase_test_1` to `_4`) goes by its name without the number too: all of
+its parts, or with FILTER the case, wherever it is.
 `--like WORD` adds every test of the preset whose name holds WORD (any case), and
 `--component-set A,B` every test those components add (their CMake files, read by
 tools/cmake_tests.py), only those the preset registers; neither takes FILTER. One list serves
@@ -677,6 +679,30 @@ def find_tests(preset, names):
     return infos
 
 
+def parts_of(name, known):
+    """The tests NAME_1, NAME_2, ... of `known`, in order: a binary with SHARDS (cmake/vtr.cmake)
+    is divided into these, and no test has its own name."""
+    if name in known:
+        return []
+    parts = [n for n in known if re.fullmatch(re.escape(name) + r'_[1-9]\d*', n)]
+    return sorted(parts, key=lambda n: int(n.rpartition('_')[2]))
+
+
+def with_parts(names, known, case=None):
+    """`names` with all the parts of a divided test in its place. For a FILTER `case` one part is
+    enough: it is run without ctest, and the binary then looks through all of its cases."""
+    chosen = []
+    for name in names:
+        parts = parts_of(name, known)
+        if len(parts) > 1:
+            print('[note] %s is divided into %s to %s: %s' % (
+                name, parts[0], parts[-1], 'all of them' if case is None else
+                'the case is looked for in the whole binary'))
+            parts = parts if case is None else parts[:1]
+        chosen += parts or [name]
+    return list(dict.fromkeys(chosen))
+
+
 def nearest(name, names):
     """The names of tests that `name` was most likely meant to be: the test that runs an example
     of that name first."""
@@ -902,10 +928,9 @@ def dependents_too_long(args, preset, names):
     return True
 
 
-def registered(preset, names):
+def registered(preset, names, known):
     """(those of `names` that the preset registers, the others), configuring once first if any is
-    missing (a test added since the last configure)."""
-    known = set(test_names(preset))
+    missing in `known`, its tests (one added since the last configure)."""
     if not all(n in known for n in names):
         configure(preset)
         known = set(test_names(preset))
@@ -1044,7 +1069,8 @@ def test_presets(args, presets):
                 time.monotonic() - start),
                   flush=True)
         statuses.append(status)
-    missing = [n for n in dict.fromkeys((args.test or '').split(',')) if n and n not in found]
+    missing = [n for n in dict.fromkeys((args.test or '').split(','))
+               if n and n not in found and not parts_of(n, found)]
     if any(s in (1, DID_NOT_RUN) for s in statuses) and not found:
         return worst(statuses)  # it says why
     others, unknown = sort_absent(presets, missing)
@@ -1071,12 +1097,13 @@ def test_preset(args, preset, several=None):
     names = selected_tests(args, preset, several is not None)
     if names is None:
         return 1
+    known = test_names(preset)
+    names = with_parts(names, known, args.filter)
     if args.filter is not None and len(names) != 1:
         print('[FAIL] FILTER applies to one test binary; give one TEST with it')
         return 1
     others, unknown = [], []
     if several is not None:
-        known = set(test_names(preset))
         absent = [n for n in names if n not in known]
         names = [n for n in names if n in known]
         several += names
@@ -1085,7 +1112,7 @@ def test_preset(args, preset, several=None):
         if not names:
             return 0
     else:
-        names, absent = registered(preset, names)
+        names, absent = registered(preset, names, known)
         # A list serves several presets; one of which nothing is left has tested nothing.
         others, unknown = sort_absent([preset], absent) if names else ([], absent)
         for name in unknown:
