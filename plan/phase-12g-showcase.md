@@ -3500,6 +3500,12 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               values stop inlining, inline assembly is barred).
         - [ ] The microcontroller presets' flash and RAM with the option on, measured
               both ways: not run (they are off by default; no build here opts in).
+        - [ ] With the option on, the coroutine boundary's attach (throw-trace's
+              `src/awaited.cpp`, coro's `vtr_coro_keep_exception`) repeats what the throw's
+              own walk from the current frame already recorded: its mutants survive every
+              option-on test and are killed only without the option (qemu-riscv32,
+              windows-clang entries in `libraries/core/throw-trace/tests/mutations.json`).
+              Either drop the attach under the option, or name what it still adds there.
   - [x] T6. Causes (0107 item 8): `std::nested_exception` in `cxxabi` for images
         (`src/nested.cpp`), so `std::throw_with_nested` works there; throw-trace's
         `cause_of` walks the nest and `made_around` names a nest by the class it was
