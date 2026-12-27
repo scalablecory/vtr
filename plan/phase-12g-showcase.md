@@ -1036,17 +1036,12 @@ line), each part's absence still proven by a footprint gate.
             ff02::fb too). `hello_web_mdns_linux` (A and AAAA, avahi-resolve and
             avahi-browse, the leaf served once vtr.local is served naming it, a moved
             address announced).
-        - [ ] partial: the leaf's first issue naming vtr.local is not proven.
-              `hello_web_mdns_linux` looks at the leaf only after the ready lines by the
-              name, and by then the mDNS part's name watch (`secure_server::named`) has
-              renamed and reissued it, so the first issue's name is never seen:
-              `examples/hello-web/tests/mutations.json` #235 (`self_signed_identity(label_)`
-              to `self_signed_identity(nullptr)`) is an expected survivor with that reason.
-              What is proven: a client served after the name is served gets a leaf naming
-              vtr.local. Claude's reading: a step that takes the leaf on 8443 by address
-              before the name is served (after the `https` serving line, before the ready
-              lines by the name) would close it; the window is short, so the step needs
-              the name watch held back, or the first issue's names printed.
+        - [x] The leaf's first issue naming vtr.local is proven: the name watch
+              (`secure_server::named`) reissues, and prints a fingerprint again, only for a
+              name the leaf does not cover, so `hello_web_mdns_linux` checks that the one
+              fingerprint printed all run is the served leaf's (which names vtr.local).
+              The mutant that issues the first leaf with no name (`self_signed_identity(
+              nullptr)`) is killed now (`examples/hello-web/tests/mutations.json`).
       - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
@@ -2590,16 +2585,26 @@ line), each part's absence still proven by a footprint gate.
             screendump (screen_text's `read_code`, a decoder of versions 1 and 2) and
             compares it with the status bar's address, and the caption with the name;
             test_screen_text's ScanCodeReadTest, over a symbol libzbar also decodes.
-        - [ ] The sink's code members (a `scan_symbol` of 82 bytes, the caption's 48 and
-              three flags) are in every `zoned_sink`, with `scan_code` or without:
-              strict pay-for-use would make the code a template argument or a part the
-              host gives. Only hello_web builds the sink today, and it selects the code.
-        - [ ] A version 2 symbol's encoder still links `draw_version` (446 bytes on
-              kvm-x86_64), which no version below 7 calls: `if constexpr` on the bound
-              would drop it.
-        - [ ] An image with an IPv6 address and no IPv4 lease leaves the corner blank:
-              the code holds IPv4 alone (`http://[...]` for SLAAC's address would need
-              version 3 or 4).
+        - [x] The sink's code is a part the host gives: `canvas::scan_corner` (the code
+              as a `qr::modules` view and its caption), which `zoned_sink::scan_code`
+              takes by pointer, so a sink without `scan_code` holds 8 bytes of it:
+              `zoned_sink` 36,856 to 36,744 bytes on x86-64 (GCC).
+        - [x] A symbol type bounded below version 7 links no `draw_version` (`if
+              constexpr` on the bound): hello_web -446 bytes of it on kvm-x86_64, -396 on
+              qemu-aarch64.
+        - [x] With no IPv4 lease and `web::ipv6`, the corner holds `http://[` and the
+              global or ULA address `]/` (byte mode, version 3 at L; the corner 168 high
+              while it is shown, laid out and drawn again, then back to 152); bound 3 only
+              in an image with `web::ipv6`. Claude's decision: a 169.254/16 address counts
+              as no lease, and with no IPv6 address either the corner still holds its
+              code, as before (a phone on the link can open it); no code only with no
+              address at all. Cases: canvas_scan_test's version 3 cases at 1280 by 800 and
+              800 by 600 and its blank corner, `hello_web_qemu`'s IPv4 code, and
+              `hello_web_qemu_ipv6_code` (dnsmasq ignores DHCPv4; the code, read back with
+              screen_text's decoder, now of versions 1 to 3, is `http://[SLAAC]/`, 19.7 s
+              on kvm-x86_64). Against the batch's base (`footprint.py diff --symbols`, all
+              of the batch): hello_web .text +560 on kvm-x86_64 and +0 on qemu-aarch64;
+              hello_minimal and web_app_uefi +0 on both.
       - [x] A visitor's own request highlighted: the dashboard tags itself (seven base-36
             characters from `crypto.getRandomValues`) and adds `?you=` to every request it
             makes, `/log`'s included; the routes ignore the query, so no answer changes.
