@@ -34,18 +34,24 @@ constexpr theme::checked<look> colors;
 
 consteval canvas::color dark(const theme::role& who) { return colors[who][theme::dark].code; }
 
-// The lanes, in the order of lane's members: Web, then Network, then Time, then the boot's
-// steps (the host's, with the zoned display: host_log.hpp), whose lines are the Web zone's
-// first screen until the first requests take their place.
-constexpr canvas::lane_spec lanes[] = {
-    {.category = cat::http.id, .name = "HTTP", .ink = dark(lane[0]), .zone = 0, .served = true},
-    {.category = cat::tls.id, .name = "TLS", .ink = dark(lane[1]), .zone = 0},
+// The categories of the OTHER lane, each its bars in its own colour of lane's members and its
+// lines in its own zone: DNS, DHCP and mDNS in Network, NTP in Time, and the boot's steps (the
+// host's, with the zoned display: host_log.hpp), whose lines are the Web zone's first screen
+// until the first requests take their place.
+constexpr canvas::lane_category other[] = {
     {.category = cat::dns.id, .name = "DNS", .ink = dark(lane[2]), .zone = 1},
     {.category = cat::dhcp.id, .name = "DHCP", .ink = dark(lane[3]), .zone = 1},
     {.category = cat::mdns.id, .name = "mDNS", .ink = dark(lane[4]), .zone = 1},
-    {.category = cat::net.id, .name = "NET", .ink = dark(lane[5]), .zone = 1},
     {.category = cat::ntp.id, .name = "NTP", .ink = dark(lane[6]), .zone = 2},
     {.category = cat::boot.id, .name = "BOOT", .ink = dark(lane[7]), .zone = 0},
+};
+// The waterfall's four lanes: HTTP and TLS (Web), NET (Network), and OTHER, whose name takes
+// the soft text colour, its bars their own.
+constexpr canvas::lane_spec lanes[] = {
+    {.category = cat::http.id, .name = "HTTP", .ink = dark(lane[0]), .zone = 0, .served = true},
+    {.category = cat::tls.id, .name = "TLS", .ink = dark(lane[1]), .zone = 0},
+    {.category = cat::net.id, .name = "NET", .ink = dark(lane[5]), .zone = 1},
+    {.name = "OTHER", .ink = dark(text_soft), .categories = other},
 };
 // Network and Time side by side under Web, sharing the height they would split one above
 // the other.
@@ -130,7 +136,7 @@ constexpr canvas::zoned_config display_look{
                 .danger = dark(danger),
                 .danger_text = dark(danger_text),
                 .warning = dark(warning)},
-    .scan_code = true, // a QR code of the image's address in the waterfall's corner
+    .scan_code = true, // a QR code of the image's address in the Time zone's corner
     .chain = true,     // the newest request's chain marked
     // The newest page's own requests marked "you": the tag dashboard.html adds to each.
     .visitor_key = "you=",

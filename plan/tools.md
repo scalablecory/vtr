@@ -695,6 +695,11 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C25.** `check.py gate` keeps a `deps` pass by tree hash, so a second gate call on
+  the same tree reuses it, and prices a step from a warm tree's time when its outputs are
+  built. Splitting a refused `gate hello-web` by preset ran `deps` four times on one tree,
+  about 17 minutes. (12g j8, 2026-12-26.)
+
 - [ ] **C24.** `check.py gate`'s estimate prices a step with no time in this worktree from
   another worktree's time for the same step (the freestanding probes and a sanitizer build
   are the same work everywhere), and the deps step from the last `ci.sh deps` when a commit
@@ -2502,6 +2507,12 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K19.** `tools/display_layout.py WxH --lanes N [--code]`: the zones' rows, the
+  waterfall's height and the code's corner from `detail::place_zones`'s numbers, so a brief
+  that moves something on the display is checked against each screen size in seconds. The
+  QR code's fit on 800x600 was found by hand. And `run_page.py`'s diff prints a changed
+  line whole: its 200-character cut hid the expected text. (12g j8, 2026-12-26.)
+
 - [ ] **K14.** `tools/screenshots/frames.py GIF [--max live|bars]`: each frame's live
   lines, each lane's bars per sub-row and its "+N", or the best frame, through
   `screen_text`; a flat trial retake was committed before anyone counted its bars. (12g
@@ -3377,6 +3388,10 @@ For the lead: these are not tool changes, so the Windows PC's tool batches leave
 Each keeps its source; a rule, skill or agent file is the lead's to edit.
 
 Rules, skills, agent files and briefs:
+
+- [ ] For the owner (hooks are theirs): `commit_checks.py` refuses a merge commit as well
+  as `git add` and plain commits while a mutant is staged; a worker's merge during a
+  `mutate.py` run went through. (12g j8, 2026-12-26.)
 
 - [ ] Fan-out prompts give each parallel worker its own anchor line in a shared plan file
   (four 13h A2 merges conflicted at one line). (The workers' self-reviews, 2026-12-13.)

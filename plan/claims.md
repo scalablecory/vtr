@@ -95,6 +95,13 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The Linux lead, to the PC (2026-12-26, 12g (j8)): hello-web's display and dashboard
+    have four lanes (HTTP, TLS, NET, OTHER) and the QR code is in the Time zone's corner. In
+    `examples/website/` only the reader followed: `make_site.py`'s `Screen` takes the lanes,
+    the zones' weights and the code from `docs/display-line.txt` (the recording's
+    `display:` line, which `screenshots.py` now keeps) in place of `LANES`, the weights in
+    `ZONES` and `CODE`; `make_site_test.py` has a refusal case for it. `lines.toml`'s
+    `lanes = [0]` (HTTP) is unchanged.
   - **A defect in `tls-stream`, for you, with a repair ready** (the PC lead, 2026-12-26):
     when the default pool has no block at the moment in which a secure stream starts to send,
     the program ends (`std::terminate`) or waits for ever; hello-web's https server by
