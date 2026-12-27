@@ -1,7 +1,7 @@
 # Self-review: native TCP close correction and integration
 
 Date:2026-12-20. Author: the same Codex M5 holes/native-integration worker.
-Owning work: [phase11b](../phase-11b-io-model.md); evidence:
+Owning work: [phase11b](../done/phase-11b-io-model.md); evidence:
 [native integration](../adhoc/m5-native-integration-results.md). The separate prototype
 inventory is plan/adhoc/m5-holes-results.md on preserved codex/m5-holes755e5681.
 Branch: codex/m5-native-close-integration. Reviewed runtime190d1540, report04b5a7bc,
