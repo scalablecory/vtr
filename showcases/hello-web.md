@@ -9,30 +9,31 @@ the network driver, the coroutine runtime and the exception unwinder in it are a
 project's code, written from scratch; only the C++ standard library's headers come from
 the toolchain.
 
-![The event log's operations on the QEMU display, from the boot's timeline through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests, a QR code of the image's address in the corner](../examples/hello-web/docs/event-log.gif)
+![The event log's operations on the QEMU display, from the boot's timeline through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests, a QR code of the image's address in the Time zone's corner](../examples/hello-web/docs/event-log.gif)
 
-*The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
-and a line in its zone, a ring while it runs, then a check or a cross. The first screen is
-the boot's timeline in the BOOT lane: the platform ready with its memory, the NIC up, the
-listeners, then the address and the clock, each at the instant it happened. The QR code in
-the corner opens `http://` and the leased address; under QEMU's NAT that is the guest's
-own 10.0.2.15, which only the host reaches, through its forwards. The lease and
-vtr.local's claim run at once, the claim's probes and announcement shown as they go.
-QEMU's user-mode network carries the image's traffic through the host's own connection:
-pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
-time server, and the clock moves from the RTC's time to NTP's, the times turning to UTC.
-Then two live-log streams stay open, pinned live at the Web zone's foot, while three
-clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS connection (one
-handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and read, a 404, a
-400 and the two failing routes with a cross. A request is handled in microseconds once its
-head has arrived, so its line ends at once, and only the held `/log` streams stay live in
-the Web zone, saying "streaming". Each connection is an operation with its handshake and
-requests under it, an HTTP/3 connection over QUIC too, whose requests end when their FIN
-went; a request on the native stack says "acked at" once the client acknowledged its last
-byte, and a strip at the left edge marks the newest request's chain: the connection it
-runs under and what runs under it. The dashboard is open in a browser through the traffic,
-and its live-log stream's row says "you" at its label's end (the display's visitor: the
-page that opened the newest `/log` stream). At the
+*The image's screen under QEMU, from boot: each operation a bar in one of four lanes
+(HTTP, TLS, NET, and OTHER for DNS, mDNS, DHCP, NTP and the boot) in its subsystem's
+colour, and a line in its zone, a ring while it runs, then a check or a cross. The first
+screen is the boot's timeline in the Web zone's BOOT rows: the platform ready with its
+memory, the NIC up, the listeners, then the address and the clock, each at the instant it
+happened. The QR code in the Time zone's corner opens `http://` and the leased address;
+under QEMU's NAT that is the guest's own 10.0.2.15, which only the host reaches, through
+its forwards. The lease and vtr.local's claim run at once, the claim's probes and
+announcement shown as they go. QEMU's user-mode network carries the image's traffic
+through the host's own connection: pool.ntp.org resolves to public pool servers and
+time.home.arpa to the home network's own time server, and the clock moves from the RTC's
+time to NTP's, the times turning to UTC. Then two live-log streams stay open, pinned live
+at the Web zone's foot, while three clients on the host send requests at once: HTTP/1.1,
+HTTP/2 on one TLS connection (one handshake line, then its requests) and HTTP/3 over QUIC,
+JSON posted and read, a 404, a 400 and the two failing routes with a cross. A request is
+handled in microseconds once its head has arrived, so its line ends at once, and only the
+held `/log` streams stay live in the Web zone, saying "streaming". Each connection is an
+operation with its handshake and requests under it, an HTTP/3 connection over QUIC too,
+whose requests end when their FIN went; a request on the native stack says "acked at" once
+the client acknowledged its last byte, and a strip at the left edge marks the newest
+request's chain: the connection it runs under and what runs under it. The dashboard is
+open in a browser through the traffic, and its live-log stream's row says "you" at its
+label's end (the display's visitor: the page that opened the newest `/log` stream). At the
 end a few requests come over new connections, one of each kind: HTTP/1.1 in plain text and
 over TLS, HTTP/2 and HTTP/3. The last frame has their three handshakes, each with the
 protocol that ALPN chose, their requests, and a live-log stream that is still open. The
