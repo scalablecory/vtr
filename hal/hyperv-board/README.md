@@ -128,7 +128,7 @@ board; an adapter that is taken away and replaced, with another hardware address
 the same; none at first; a shutdown; two networks one after the other with a disk
 controller beside them; a host that is silent from the start, and one that later keeps the
 adapter's memory; frames that the host keeps, until the leave and beyond it; and a program
-inside a program. `hyperv_board_silence_test` (8 cases): what one network leaves to the
+inside a program. `hyperv_board_silence_test` (9 cases): what one network leaves to the
 next when the host does not answer, coroutines that nobody waits for, two machines before
 one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
 `hyperv_board_random_test` (2 cases): 200 random machines from fixed seeds, and 200 whose

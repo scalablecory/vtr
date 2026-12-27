@@ -221,6 +221,35 @@ TEST_CASE("board: one that ends while a coroutine waits for the host's wish says
   }
 }
 
+namespace {
+task<void> waits_until_told(exec::executor& loop, io::cancel_token stop, bool& out_ended) {
+  (void)co_await loop.sleep_until(time::instant::max(), stop);
+  out_ended = true;
+}
+} // namespace
+
+TEST_CASE("board: a coroutine that was told to end just before the board does so") {
+  net::testing::office office;
+  io::cancel_source stop;
+  bool ended = false;
+  {
+    hv::testing::board board(office);
+    {
+      net::machine net(board, {.hostname = "pc"});
+      net::run(net, [&](machine_type& on) {
+        (void)start_detached(waits_until_told(board.vm().loop(), stop.token(), ended), nullptr,
+                             "waits_until_told");
+        board.after(9_s, [&] { board.adapter().hold_sends = true; });
+        return sleep(on, 10_s);
+      });
+    }
+    REQUIRE(!board.vm().running()); // so the board's end has nothing to leave
+    stop.request_cancel();
+    CHECK(!ended);
+  }
+  CHECK(ended);
+}
+
 TEST_CASE("board: two machines are two clients to a DHCPv6 server") {
   net::testing::office office;
   office.router6 = net::testing::office::router::managed;

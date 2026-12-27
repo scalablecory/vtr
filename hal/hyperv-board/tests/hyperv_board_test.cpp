@@ -283,7 +283,9 @@ TEST_CASE(
     };
     net::run(net, [&](auto& on) { return with_address(on, keep); });
   };
-  CHECK(testing::panics([&] { end(true); }));
+  const auto [ended, said] = testing::panics_with([&] { end(true); });
+  CHECK(ended);
+  CHECK(said.contains("the host still has frames of it"));
   end(false);
 }
 
