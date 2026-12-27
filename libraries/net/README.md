@@ -25,6 +25,7 @@ cites the decision records behind it.
 | [`net-config`](net-config/README.md) | For a machine on `netstack`: its address, its name under `.local` and the services around it, an object for each, with the reason when there is none |
 | [`net-config-testing`](net-config-testing/README.md) | A network in the program with servers, a router and neighbors, for tests of what uses `net-config`; hosted only |
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
+| [`ntp-keeper`](ntp-keeper/README.md) | The time by a time server's name, on any `network`: how wrong this computer's clock is, or a clock for a device without one |
 | [`uri`](uri/README.md) | URI references (RFC 3986): parsing, decoding, normalization, resolution |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
 | [`field-coding`](field-coding/README.md) | HPACK's and QPACK's prefix integers, string literals and Huffman code |
@@ -53,6 +54,7 @@ http, qpack, quic <- http3
 dns      <- network
 network, uri, http <- web-client
 network, http, web <- web-server
+network, dns, ntp <- ntp-keeper
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:

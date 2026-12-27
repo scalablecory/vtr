@@ -19,4 +19,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 Usage guide unchanged: it is `net-linux`'s, and gets them with the first program with a name.
 - `datagram_server`: a server on another machine that speaks UDP. A datagram to a machine
   without one is lost, as before.
+- `ntp::testing::time_server`: a time server on it, for a program that calls `ntp::ask`.
+  Its guide is `ntp-keeper`'s.
 - Hazard named: "A program that is stuck ends the whole test program".

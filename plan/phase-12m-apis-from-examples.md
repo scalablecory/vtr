@@ -268,7 +268,18 @@ stack) go together.
         `libraries/net/ntp/include/vtr/ntp/pool.hpp`, `dns::named_pool`, and the join in
         `platforms/web-host/common/include/vtr/web_host/ntp_service.hpp`. New:
         libraries/net/ntp-keeper, namespace `vtr::ntp`. `ntp` is the Linux lead's.
-    - [ ] Slice 6: `ntp::ask(net, name)`, once.
+    - [x] Slice 6: `ntp::ask(net, name)`, once, in `libraries/net/ntp-keeper/`: on Linux,
+          Windows, a machine without an operating system and a made-up network.
+      - [ ] An image that asks on QEMU: it is compiled for the no-OS presets, and run on
+            simulated cables (`door_diary_runs`).
+      - [ ] First numbers of `ntp_keeper_bench`, on a quiet machine.
+      - [ ] `ntp::client::sample` lacks the server's root delay and dispersion, so no
+            caller can say how good it is; with both, `ask` could stand on `query`. `ntp`
+            is the Linux lead's.
+      - [ ] A wall clock finer than a millisecond in `net::network` (`unix_ms`): 0.5 ms of
+            each `compared_answer::error` are the clock's reading.
+      - [ ] On a Linux without IPv6 a UDP socket cannot be bound (`net-linux` binds the
+            IPv6 one for both families), so `ask` throws there.
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
@@ -391,6 +402,20 @@ stack) go together.
         not look at a stream's function (`web`, the Linux lead's).
       - Holds 1: a server is one call, with the program's own objects.
       - Holds 3: port, reach, limits, times, https and the key's place are options.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `ntp-keeper` ([guide](../libraries/net/ntp-keeper/USAGE.md)): new with decision
+      0261: the time kept by itself, from several servers by their names. Target example:
+      examples/door_log.cpp (new): the record's F, a door's logger that knows when it does
+      not know the time.
+      - "A clock that is kept right while the program runs, from several servers" breaks
+        4: wanted `ntp::time_keeper time(net, {.servers = {...}})` (slice 6 above).
+      - "NTS (RFC 8915): an answer that proves who gave it" breaks 4: wanted
+        `ntp::ask(net, name, {.proven = true})`, after phase 13's NTS.
+      - Holds 1: a question is one call with the server's name.
+      - Holds 2: each failure is thrown with a text that says which step failed, and an
+        offset says its direction.
+      - Holds 3: the count of questions, the time limit, the port and a resolver of one's
+        own are options; a machine without an operating system takes the same line.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.

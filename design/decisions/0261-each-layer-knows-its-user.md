@@ -635,8 +635,34 @@ task<void> watch(door& front, const auto& time) {
 }
 
 // And once, no more: how wrong is this computer's clock?
-std::println("{:+.3f} s", (co_await ntp::ask(net, "ntp.example")).offset.seconds_double());
+const auto told = co_await ntp::ask(net, "ntp.example");
+std::println("{}", timebase::format(told.offset).c_str()); // 1.250 s behind
 ```
+
+`ntp::ask` is built (`libraries/net/ntp-keeper/`), and does this:
+
+- **One question, one answer** by default. `.exchanges` takes up to 8, two seconds apart
+  (RFC 5905's burst), and the shortest round trip counts. A second question by default
+  would make everybody wait two seconds for what `error` tells already.
+- **Every address** of the name, up to 8, IPv6 and IPv4 in turn a second apart, until one
+  answers; the next at once after a refusal; a silent one again after 2, 4 and 8 s. The
+  limit is `.within`, 10 s.
+- **The answer** has the offset with its direction, `clock_is_right()`, the error (half of
+  the way, and the server's own root delay and dispersion), the round trip, the server's
+  stratum and address, and `at(now)`, a clock for a device that has none: a `reading` with
+  `utc()` and `error()`, which `time_keeper` can give too.
+- **Refused** are a server that is not set, that may be wrong by over a second by its own
+  word, or that sends a kiss; and one whose clock jumps while it is asked. Each has a
+  text, and all are thrown (0096): no answer has no time in it.
+- **One server is believed, and nothing proves who it is.** NTS is phase 13's. The guide
+  says both.
+- **Memory:** frames and no buffer pool: 5.4 KiB for the first on a machine without an
+  operating system and 7.0 KiB on Linux, the resolver included (Clang; GCC the same to
+  1 %). A program that does not ask pays nothing: it is a library of its own.
+- **`ntp::client` is not under it**: its `sample` leaves out the root delay and
+  dispersion, without which no error can be given. `judge_reply` and the codec are.
+
+The rest of the program above, `time_keeper`, is not built.
 
 - **What it knows:** which of its servers lies; that a pool's name gives other servers
   when one goes; how the error grows while nobody answers; leap seconds.
@@ -870,4 +896,11 @@ form that has to reach into `detail/`.
   at a report's peak, 227 between two. hello-web's images do not change by a byte.
   Partial: the board is made by hand (`platform::pc` is the Linux lead's), one kind of
   card was tried, and no real computer has booted it.
+- Slice 6, its first half: F's question is
+  `libraries/net/ntp-keeper/examples/clock_check.cpp`, asked by name at port 123 on Linux
+  (`clock_check_runs`), over loopback on Linux and Windows (`ntp_keeper_system_test`), and
+  on a made-up network. The device without a clock is
+  `libraries/net/ntp-keeper/examples/door_diary.cpp`, against `ntp`'s own server on
+  simulated cables. Partial: `time_keeper`; no image has asked, and no server outside
+  these tests.
 - The pages linked under "Outside vtr".

@@ -2,9 +2,9 @@
 
 Status: experimental (0.1.0). Hosted-only, as `simulation` is. Decision 0261.
 
-Names: target `vtr::network-testing`, include `<vtr/net/testing/...>` and
-`<vtr/web/testing/...>`, namespace `vtr` (all is in `vtr::net::testing` and
-`vtr::web::testing`).
+Names: target `vtr::network-testing`, include `<vtr/net/testing/...>`,
+`<vtr/web/testing/...>` and `<vtr/ntp/testing/...>`, namespace `vtr` (all is in
+`vtr::net::testing`, `vtr::web::testing` and `vtr::ntp::testing`).
 
 A network that a test makes up, for a program that is written over
 [`network`](../network/README.md) or [`web-client`](../web-client/README.md) and runs on a
@@ -21,6 +21,7 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 - A server that speaks UDP: a function called with each datagram, which answers late,
   twice or not at all.
 - A web server that answers by path, over http and https, and has bad days.
+- A time server that is right, or wrong, slow, silent or broken.
 - Its own authority for certificates, trusted by this network alone, and a date.
 - Time is a number, so an hour takes none, and the same seed gives the same run.
 - A program that waits for what never comes is told for what.
@@ -31,7 +32,8 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/datagram_server.hpp`
 (`datagram_server`), `vtr/net/testing/expect_failure.hpp` (`expect_failure`),
-`vtr/web/testing/server.hpp` (`web::testing::server`),
+`vtr/web/testing/server.hpp` (`web::testing::server`), `vtr/ntp/testing/time_server.hpp`
+(`ntp::testing::time_server`),
 `vtr/net/testing/made_up_neighbor.hpp` (`made_up_neighbor`).
 
 Example: `examples/many_seeds.cpp` (finds a bug that shows with some seeds only).
@@ -49,6 +51,7 @@ Footprint gate: `network-testing_footprint`
 - `include/vtr/net/testing/expect_failure.hpp`: runs a program that has to fail.
 - `include/vtr/net/testing/test_authority.hpp`: signs certificates.
 - `include/vtr/web/testing/server.hpp`: the web server.
+- `include/vtr/ntp/testing/time_server.hpp`: the time server, and how it behaves.
 - `include/vtr/net/testing/detail/network_state.hpp`: what the network consists of.
 - `include/vtr/net/testing/detail/links_state.hpp`: who is on a link, and who hears what.
 - `include/vtr/net/testing/detail/player.hpp`: how a server plays its steps.
@@ -108,6 +111,7 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.
+- `ntp-keeper`'s `ntp_keeper_test`: the time server, with the client that it is for.
 - `many_seeds_runs`: the example.
 - Mutations: `tests/mutations.json`.
 
