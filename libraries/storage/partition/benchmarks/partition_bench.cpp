@@ -23,7 +23,8 @@ void build() {
        l.first_usable, 2047, 0, "ESP"},
       {pt::type_guid::linux_data, pt::guid::parse("FEDCBA98-7654-3210-FEDC-BA9876543210"), 2048,
        l.last_usable, 0, "data"}};
-  pt::build_gpt(image, 512, pt::guid::parse("00000000-0000-0000-0000-0000000000AB"), parts);
+  if (!pt::build_gpt(image, 512, pt::guid::parse("00000000-0000-0000-0000-0000000000AB"), parts))
+    __builtin_trap();
 }
 task<void> read_n(device& d, std::uint64_t n) {
   lease s = lease::borrow(scratch_mem);

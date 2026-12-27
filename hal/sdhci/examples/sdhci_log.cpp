@@ -49,9 +49,9 @@ vtr::task<void> days(bench& on) {
 int main() {
   slot_model slot;
   const vtr::partition::mbr_entry part{.type = 0x0c, .first = 2048, .count = 126976};
-  vtr::partition::build_mbr(slot.card.block(0), {&part, 1}, 0x1234);
+  const bool divided = vtr::partition::build_mbr(slot.card.block(0), {&part, 1}, 0x1234);
   bench on{.slot = slot};
-  if (!on.start())
+  if (!divided || !on.start())
     return 1;
   on.run(prepare(on));
   on.run(days(on));

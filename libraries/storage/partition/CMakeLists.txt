@@ -5,6 +5,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME partition KIND portable HEADER_ONLY DEPS core coro async-io)
 vtr_test(NAME partition_test SOURCES tests/partition_test.cpp tests/partition_identify_test.cpp
   DEPS partition block)
+vtr_test(NAME partition_format_test SOURCES tests/partition_format_test.cpp
+  tests/partition_data_test.cpp tests/partition_volume_test.cpp DEPS partition)
 vtr_fuzz(NAME partition_fuzz SOURCES fuzz/partition_fuzz.cpp DEPS partition block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME partition_first SOURCES examples/partition_first.cpp examples/partition_list.hpp
