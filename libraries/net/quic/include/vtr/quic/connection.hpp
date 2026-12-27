@@ -471,11 +471,11 @@ public:
   // flight or declared lost. 0 for a stream that is reset or gone. For a stream that never
   // ends (an HTTP/3 control stream), 0 says that everything written so far has arrived.
   [[nodiscard]] std::uint64_t unacknowledged(stream_id id) const noexcept;
-  // Whether the peer has acknowledged every octet and FIN written on every stream this
-  // connection holds (a reset stream's are not asked about): unacknowledged() of each is 0,
-  // and a FIN written is acknowledged. A stream opened (by the peer, or implicitly by a later
-  // one of its type) on which nothing was written asks nothing.
-  [[nodiscard]] bool streams_acknowledged() const noexcept;
+  // Whether the peer has acknowledged every octet and FIN written on every stream of `kind`
+  // this connection holds, either side's (a reset stream's are not asked about):
+  // unacknowledged() of each is 0, and a FIN written is acknowledged. A stream opened (by the
+  // peer, or implicitly by a later one of its type) on which nothing was written asks nothing.
+  [[nodiscard]] bool streams_acknowledged(stream_kind kind) const noexcept;
 
   // Closes with an application error (CONNECTION_CLOSE 0x1d; before the handshake is
   // confirmed, 0x1c with APPLICATION_ERROR in Initial and Handshake packets, 10.2.3). The

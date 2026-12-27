@@ -88,7 +88,8 @@ What each test checks; the README's Verification is the summary.
   read twin served whole after it. The idle deadline: requests every 1.5 s against two
   seconds keep the connection; after the last, PINGs every half second do not: its
   GOAWAY (naming stream 12) at the deadline and not before, its close (H3_NO_ERROR) one
-  deadline later, the twin with no deadline open after ten seconds; a request whose body
+  deadline later, and the same for a client that sends nothing at all (the server's timer
+alone wakes it), the twin with no deadline open after ten seconds; a request whose body
   never ends keeps it; a download read at half a window a second against a one-second
   deadline, its last ring in QUIC for two seconds, read whole with and without a stall
   deadline, then closed as idle; `valid` refuses a negative one, and it is off by

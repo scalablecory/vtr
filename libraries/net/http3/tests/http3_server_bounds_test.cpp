@@ -320,14 +320,22 @@ TEST_CASE("http3 server: a connection no request uses, kept alive by PINGs, gets
           "its idle deadline, then a close (H3_NO_ERROR)") {
   // Requests closer together than the deadline keep it open; after the last, PINGs every
   // half second do not. The twin without the bound is open after five deadlines of PINGs.
-  for (const time::duration limit : {idle, time::duration{}}) {
+  // A quiet client, with nothing to wake the server's turns but its timer, is told and
+  // closed at the same deadlines (its QUIC idle timeout, 30 s, is far past them).
+  struct variant {
+    time::duration limit;
+    bool pings;
+  };
+  for (const variant run : {variant{idle, true}, variant{{}, true}, variant{idle, false}}) {
+    const time::duration limit = run.limit;
     buffered_handler h;
     scenario<buffered_handler> sc(h, {.latency = time::milliseconds(5)}, 1, idle_config(limit));
     sc.app.close_when_done = false;
     sc.app.requests.push_back(get("/a"));
     sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
     REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }));
-    sc.fx.ex.spawn(keep_alive(sc, time::milliseconds(500)));
+    if (run.pings)
+      sc.fx.ex.spawn(keep_alive(sc, time::milliseconds(500)));
     for (const char* path : {"/b", "/c"}) {
       settle(sc, idle - time::milliseconds(500));
       REQUIRE(ask(sc, path));

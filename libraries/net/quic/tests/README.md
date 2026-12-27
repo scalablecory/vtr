@@ -83,8 +83,8 @@ data not; `send_acknowledged` false when the ACK of a stream's FIN declares its 
 packet lost on the same turn (while `in_flight()` is 0) until that packet's data is
 acknowledged, false for a stream without its FIN though `unacknowledged` is 0, true once a
 RESET_STREAM is acknowledged and for a stream gone; `streams_acknowledged` false while
-octets or a FIN alone are unacknowledged on any stream, not asking about a reset stream's
-unsent octets nor a stream opened with nothing written.
+octets or a FIN alone are unacknowledged on any stream of the kind asked about, not asking
+about a reset stream's unsent octets nor a stream opened with nothing written.
 
 ## quic_handshake_test
 

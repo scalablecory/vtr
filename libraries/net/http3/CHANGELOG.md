@@ -6,10 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `server_config::idle_timeout` (off unless set, as `stall_timeout`; HTTP/2's is 30 s by
   default): a connection no request uses for that long (`server_connection::idle`: none
-  open, everything sent acknowledged, so a response still in QUIC's stream buffer is a
-  use) gets a GOAWAY, counted in `server_stats::idle_closes`, and unless its client
-  closes it, a close (H3_NO_ERROR) one `idle_timeout` later: a connection kept alive by
-  PINGs no longer holds its slot.
+  open, everything sent on request streams acknowledged, so a response still in QUIC's
+  stream buffer is a use) gets a GOAWAY, counted in `server_stats::idle_closes`, and
+  unless its client closes it, a close (H3_NO_ERROR) one `idle_timeout` later: a
+  connection kept alive by PINGs no longer holds its slot.
 - `stall_timeout` times what QUIC's stream buffer holds of a response too: octets QUIC has
   taken and the client has not acknowledged wait like those queued here, each one
   acknowledged restarting the deadline, and an answered request's record stays until its

@@ -4,10 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- Added: `connection::streams_acknowledged()`, true while the peer has acknowledged every
-  octet and FIN written on every stream (a reset stream's are not asked about, nor a
-  stream with nothing written): what HTTP/3's idle bound asks before it calls a
-  connection idle.
+- Added: `connection::streams_acknowledged(kind)`, true while the peer has acknowledged
+  every octet and FIN written on every stream of that kind (a reset stream's are not asked
+  about, nor a stream with nothing written): what HTTP/3's idle bound asks of the request
+  streams before it calls a connection idle.
 - Usage guide unchanged: the guide's tasks do not bound idle connections.
 - Added: `connection::send_acknowledged(stream)`, true once the peer has acknowledged a
   stream's sending end (Data Recvd or Reset Recvd, RFC 9000 3.1; a stream gone counts),

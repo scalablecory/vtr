@@ -97,10 +97,11 @@ std::uint64_t connection::unacknowledged(stream_id id) const noexcept {
   return s->tx.end - s->tx.base;
 }
 
-bool connection::streams_acknowledged() const noexcept {
+bool connection::streams_acknowledged(stream_kind kind) const noexcept {
   using detail::send_state;
   for (const auto& s : mem_.streams)
-    if (s.used && s.tx_state != send_state::reset_sent && s.tx_state != send_state::reset_recvd &&
+    if (s.used && is_uni(s.id) == (kind == stream_kind::uni) &&
+        s.tx_state != send_state::reset_sent && s.tx_state != send_state::reset_recvd &&
         (s.tx.end != s.tx.base || (s.fin && !s.fin_acked)))
       return false;
   return true;

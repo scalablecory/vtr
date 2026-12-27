@@ -300,10 +300,11 @@ public:
   // the request streams acknowledged, so each stream is asked about until it is.
   [[nodiscard]] bool answers_acknowledged() noexcept;
   // Whether no request uses the connection: none is open (its stream has a record: being
-  // read, offered, answered or its answer queued here), nothing waits here to go on our
-  // three streams, and the peer has acknowledged everything written on every stream
-  // (quic::connection::streams_acknowledged), so a response in QUIC's stream buffer is still
-  // a use. False once closed. For a bound on a connection no request uses (the server's
+  // read, offered, answered or its answer queued here), and the peer has acknowledged
+  // everything written on every request stream (quic::connection::streams_acknowledged), so
+  // a response in QUIC's stream buffer is still a use. Our control and QPACK streams are not
+  // asked about: a peer that withholds their credit does not keep the connection from being
+  // idle. False once closed. For a bound on a connection no request uses (the server's
   // idle_timeout).
   [[nodiscard]] bool idle() const noexcept;
 

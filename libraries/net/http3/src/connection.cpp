@@ -600,12 +600,12 @@ bool server_connection::answers_acknowledged() noexcept {
 }
 
 bool server_connection::idle() const noexcept {
-  if (closed_ || !control_out_.empty() || !encoder_out_.empty() || !decoder_out_.empty())
+  if (closed_) // the QUIC connection is not touched again
     return false;
   for (const stream_record* s = streams_; s != nullptr; s = s->next)
     if (s->kind == stream_record::role::request)
       return false;
-  return quic_->streams_acknowledged();
+  return quic_->streams_acknowledged(quic::stream_kind::bidi);
 }
 
 } // namespace vtr::http3
