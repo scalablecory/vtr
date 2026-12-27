@@ -106,3 +106,30 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND coro_frames_key)
   set_tests_properties(coro_inline_awaits PROPERTIES
     LABELS "build-target:coro_exception_test" TIMEOUT 60)
 endif()
+
+# The same coro built without the full tier where the build has it (VTR_ASYNC_FRAMES, which
+# vtr_profile defines for every target): its sources compiled into the test with the macro
+# undefined, so no file of the program sees the header with `outer` and `site`. Its suites and
+# the frames check against tests/frames.json's keys without -async keep the path that the
+# microcontrollers and Windows take running here.
+if(VTR_ASYNC_FRAMES AND NOT WIN32)
+  vtr_test(NAME coro_off_test DEPS core allocators SOURCES tests/coro_test.cpp
+    tests/coro_exception_test.cpp tests/coro_elide_test.cpp src/async_frame.cpp src/callback.cpp)
+  if(TARGET coro_off_test)
+    target_include_directories(coro_off_test PRIVATE include)
+    target_compile_options(coro_off_test PRIVATE -UVTR_ASYNC_FRAMES)
+    if(NOT CMAKE_CXX_FLAGS AND coro_frames_key)
+      add_test(NAME coro_off_frames COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/frames/frames.py check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json
+        $<TARGET_FILE:coro_off_test> ${coro_frames_key})
+      set_tests_properties(coro_off_frames PROPERTIES LABELS "build-target:coro_off_test"
+        TIMEOUT 60 SKIP_RETURN_CODE 77)
+    endif()
+    # That it is built without: none of the full tier's code (the current frame, the await's
+    # out-of-line part) is in it.
+    add_test(NAME coro_off_none COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:coro_off_test>
+      --forbid "vtr_async_")
+    set_tests_properties(coro_off_none PROPERTIES LABELS "build-target:coro_off_test" TIMEOUT 60)
+  endif()
+endif()

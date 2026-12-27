@@ -15,6 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   with it (16 to 32 bytes on 64-bit), and a frame grows by 16 to 80 bytes (`coro_cost`).
   Off, coro and every image are byte for byte what they were.
 - Usage guide: `coro_cost`'s numbers are those with the option on, and the guide says so.
+- New tests: `coro_off_test`, `coro_off_frames` and `coro_off_none` keep coro without the
+  option running in the builds that have it.
 - Known hazard (README): Clang can fold two awaits of one task type in one function into
   one call, which then has no line.
 - Changed: assigning to a `task` stores the new one before it destroys the old, as
