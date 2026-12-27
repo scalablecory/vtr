@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <concepts>
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -18,6 +19,7 @@
 #include <vtr/http/handler.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/detail/kept_file.hpp>
@@ -36,14 +38,69 @@ struct at_once {
   static constexpr void await_resume() noexcept {}
 };
 
+// A page behind the password is for this visitor alone, and asks the server anew each time: no
+// cache keeps it for others, and the browser shows it to nobody after the password has changed.
+// One whose program says something itself with Cache-Control stays as it is.
+void keep_private(http::response& rs) noexcept;
+
+// The answer of the program's awaited handler, `Below`, and keep_private when it is there.
+template <class Below>
+class private_answer {
+public:
+  private_answer() = default;
+  private_answer(Below&& below, http::response& rs) : below_(std::move(below)), rs_(&rs) {}
+
+  [[nodiscard]] bool await_ready() noexcept { return below_.await_ready(); }
+  decltype(auto) await_suspend(std::coroutine_handle<> waiter) noexcept {
+    return below_.await_suspend(waiter);
+  }
+  // Throws: what the program's handler throws.
+  void await_resume() {
+    below_.await_resume();
+    if (rs_ != nullptr)
+      keep_private(*rs_);
+  }
+
+private:
+  Below below_{};
+  http::response* rs_ = nullptr;
+};
+
+// While it lives the server's end drops the connection, and does not wait for what is on its way.
+class cut_by_end : io::cancel_registration {
+public:
+  explicit cut_by_end(visit& of) noexcept : of_(&of) {
+    if (!of.all->ending.token().register_callback(*this, &ends))
+      of.hard.source().request_cancel();
+  }
+  cut_by_end(const cut_by_end&) = delete;
+  cut_by_end& operator=(const cut_by_end&) = delete;
+  ~cut_by_end() { unregister(); }
+
+private:
+  static void ends(io::cancel_registration* self) noexcept {
+    static_cast<cut_by_end*>(self)->of_->hard.source().request_cancel();
+  }
+  visit* of_;
+};
+
 // The handler of one connection (`Inner`, a watched_handler) behind the password. A request
 // without it is answered by `stream`, on its head alone, so that nobody's body is kept for a
-// stranger. `Wrong` is called for each wrong password.
+// stranger, and so is the form of the page that asks for it, whoever sends it: the program sees
+// neither. They take no place of web::limits::requests. `Wrong` is called for each wrong password.
 template <class Inner, class Wrong>
 class guarded_handler {
   using below = decltype(std::declval<Inner&>()(std::declval<const http::request&>(),
                                                 std::declval<http::response&>()));
-  using awaited = std::conditional_t<std::is_void_v<below>, at_once, below>;
+  template <class T>
+  struct answer_of {
+    using type = private_answer<T>;
+  };
+  template <std::same_as<void> T>
+  struct answer_of<T> {
+    using type = at_once;
+  };
+  using awaited = typename answer_of<below>::type;
 
 public:
   guarded_handler(Inner& inner, visit& of, const sign_in& who, Wrong& wrong) noexcept
@@ -55,27 +112,28 @@ public:
   // Throws: what the program's handler throws.
   awaited operator()(const http::request& rq, http::response& rs) {
     // `streams` has kept strangers from here. This holds them off also where nobody asked it.
-    if (!signed_in(rq.head)) {
+    if (!is_for_program(rq.head)) {
       rs.status = 403;
       return awaited();
     }
     if constexpr (std::is_void_v<below>) {
       (*inner_)(rq, rs);
+      keep_private(rs);
       return at_once();
     } else {
-      return (*inner_)(rq, rs);
+      return awaited((*inner_)(rq, rs), rs);
     }
   }
   bool streams(const http::request_head& head) const noexcept {
     if constexpr (http::mixed_handler<Inner>)
-      return !signed_in(head) || inner_->streams(head);
+      return !is_for_program(head) || inner_->streams(head);
     else
-      return !signed_in(head);
+      return !is_for_program(head);
   }
   template <class Body, class Out>
   vtr::task<void> stream(const http::request_head& head, Body& body, Out& out) {
     if constexpr (http::mixed_handler<Inner>)
-      if (signed_in(head))
+      if (is_for_program(head))
         return inner_->stream(head, body, out);
     return turn_away(head, body, out);
   }
@@ -102,12 +160,18 @@ private:
   [[nodiscard]] bool signed_in(const http::request_head& head) const noexcept {
     return who_->in_head(head) == given::right;
   }
+  [[nodiscard]] bool is_for_program(const http::request_head& head) const noexcept {
+    return !sign_in::is_form(head) && signed_in(head);
+  }
 
-  // Answers who has not signed in, or signs them in by the form that they sent.
+  // Answers who has not signed in, and who sends the form of the page that asks for the password.
+  // Its frame is a block of its own: inlined, it would lie in that of each connection.
   template <class Body, class Out>
-  vtr::task<void> turn_away(const http::request_head& head, Body& body, Out& out) {
+  [[gnu::noinline]] vtr::task<void> turn_away(const http::request_head& head, Body& body,
+                                              Out& out) {
+    std::array<char, most_own_path> room;
     sign_in_answer say{};
-    if (const refusal* const no = of_->admit(head)) {
+    if (const refusal* const no = of_->refuses(head)) {
       say.status = no->status;
       say.type = "text/plain; charset=utf-8";
       say.body[0] = no->text;
@@ -115,26 +179,34 @@ private:
         (void)out.add_field("Retry-After", "1");
     } else {
       given in_form = given::nothing;
-      if (sign_in::sends_form(head)) {
+      std::string_view wanted = sign_in::wanted_by(head);
+      if (sign_in::is_form(head)) {
         wiped<std::array<char, sign_in::most_form>> form;
         std::size_t size = 0;
-        while (true) {
-          const auto piece = co_await body.read();
-          if (!piece)
-            co_return; // the server answers a body that ends too early
-          if (piece->empty())
-            break;
-          if (piece->size() <= form.value.size() - std::min(size, form.value.size()))
+        {
+          const cut_by_end while_it_comes(*of_);
+          while (true) {
+            const auto piece = co_await body.read();
+            if (!piece)
+              co_return; // the server answers a body that ends too early
+            if (piece->empty())
+              break;
+            if (piece->size() > form.value.size() - size) {
+              size = 0; // too long for the page's: not looked at
+              break;
+            }
             std::memcpy(form.value.data() + size, piece->data(), piece->size());
-          size += piece->size(); // over most_form it is not ours
+            size += piece->size();
+          }
         }
-        if (size <= form.value.size())
-          in_form = who_->in_form({form.value.data(), size});
+        const std::string_view text(form.value.data(), size);
+        in_form = who_->in_form(text);
+        wanted = sign_in::wanted_in(text, room);
       }
       const given in_head = who_->in_head(head);
-      if (in_head == given::wrong || in_form == given::wrong)
+      say = who_->answer(head, in_head, in_form, wanted);
+      if (say.status != 303 && (in_head == given::wrong || in_form == given::wrong))
         (*wrong_)();
-      say = who_->answer(head, in_head, in_form);
     }
     out.status = say.status;
     out.content_type = say.type;
@@ -143,12 +215,12 @@ private:
       (void)out.add_field("Content-Security-Policy",
                           "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
                           "base-uri 'none'; frame-ancestors 'none'");
-    if (!say.location.empty()) {
+    if (!say.location.empty())
       (void)out.add_field("Location", say.location);
+    if (!say.cookie.empty())
       (void)out.add_field("Set-Cookie", say.cookie);
-    }
-    for (const std::string_view part : say.body) {
-      const bool sent = co_await out.write(part);
+    for (std::string_view piece = say.next(); !piece.empty(); piece = say.next()) {
+      const bool sent = co_await out.write(piece);
       if (!sent)
         break;
     }
@@ -214,6 +286,7 @@ public:
       who_.password.make(chance);
     }
     who_.make_cookie(port, over_https);
+    who_.is_in_file = std::same_as<Kept, kept_in_file>;
     if (shown) {
       wiped<line> text;
       text.value = password_line(who_.password, path);
@@ -234,17 +307,25 @@ public:
                       Tell tell) noexcept {
     if (now < quiet_until_) {
       ++untold_;
+      last_untold_ = from;
       return;
     }
     quiet_until_ = now + time::minutes(1);
     tell(wrong_password_line(from, std::exchange(untold_, 0)).view());
+  }
+  // At the server's end: those that no line has told yet.
+  template <class Tell>
+  void end(Tell tell) noexcept {
+    if (const unsigned all = std::exchange(untold_, 0))
+      tell(wrong_password_line(last_untold_, all - 1).view());
   }
 
 private:
   const Kept& kept_;
   sign_in who_;
   time::instant quiet_until_{};
-  unsigned untold_ = 0; // wrong ones since the last line
+  unsigned untold_ = 0;                           // wrong ones since the last line
+  std::optional<io::ipv6_address> last_untold_{}; // who sent the last of them
 };
 
 } // namespace vtr::web::detail

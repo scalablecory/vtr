@@ -6,7 +6,7 @@ vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
     web uri crypto tls tls-stream x509 x509-crypto mdns neighbors
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
-    src/own_password.cpp src/sign_in.cpp src/found_as.cpp)
+    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
 foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
     web_server_caller_test web_server_password_test web_server_sign_in_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
@@ -74,10 +74,15 @@ vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples
 if(WIN32) # built and not run: it lets others in, which no test may do there
   vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
     DEPS web-server net-system)
+  vtr_example(NAME porch_lamp_home SOURCES examples/porch_lamp_home.cpp examples/porch.hpp
+    DEPS web-server net-system)
 else()
   vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
     DEPS web-server net-linux uring
     OUTPUT examples/porch_lamp_name.out DRIVER examples/porch_lamp_name.py)
+  vtr_example(NAME porch_lamp_home SOURCES examples/porch_lamp_home.cpp examples/porch.hpp
+    DEPS web-server net-linux uring
+    OUTPUT examples/porch_lamp_home.out DRIVER examples/porch_lamp_home.py)
 endif()
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
@@ -109,4 +114,21 @@ if(TARGET porch_lamp AND VTR_BUILD_TESTS)
     LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
   set_tests_properties(web_server_name_footprint PROPERTIES
     LABELS "footprint;build-target:porch_lamp_name" TIMEOUT 60)
+  # The same of web::password, over https too; and with it alone nothing of TLS.
+  set(of_password "sign_in" "own_password" "password_guard")
+  list(TRANSFORM of_password PREPEND "--forbid;" OUTPUT_VARIABLE without)
+  list(TRANSFORM of_password PREPEND "--require;" OUTPUT_VARIABLE with)
+  add_test(NAME web_server_open_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https> ${without})
+  add_test(NAME web_server_home_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_home> ${with})
+  add_test(NAME web_server_password_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_server_password_test>
+    --forbid vtr::tls:: --forbid vtr::x509:: --forbid own_identity ${with})
+  set_tests_properties(web_server_open_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
+  set_tests_properties(web_server_home_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_home" TIMEOUT 60)
+  set_tests_properties(web_server_password_footprint PROPERTIES
+    LABELS "footprint;build-target:web_server_password_test" TIMEOUT 60)
 endif()

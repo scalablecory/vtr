@@ -102,7 +102,7 @@ TEST_CASE(
         on.got.push_back(co_await browser.hear());
         const std::string body = "name=owner&password=" + password;
         co_await browser.say(
-            says("POST /porch HTTP/1.1",
+            says("POST /?vtr-password-form-8d2f41c6 HTTP/1.1",
                  "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
                      std::to_string(body.size()) + "\r\n") +
             body);

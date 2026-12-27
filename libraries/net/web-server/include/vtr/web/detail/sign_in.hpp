@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vtr/http/parser.hpp>
 #include <vtr/io/address.hpp>
@@ -21,21 +22,33 @@ enum class given : std::uint8_t {
   right,
 };
 
-// An answer to who has not signed in. What it points to is the program's, the request head's and
-// the sign_in's.
+// An answer to who has not signed in, or sends the page's form. What it points to is the
+// program's, the request's and the sign_in's.
 struct sign_in_answer {
   std::uint16_t status;
   std::string_view type;
-  std::string_view location; // where a right password leads, with the cookie; else empty
-  std::string_view cookie;
-  std::array<std::string_view, 6> body; // one after the other
+  std::string_view location; // where who has signed in is led; else empty
+  std::string_view cookie;   // for whose password was right; else empty
+  // The content, one part after the other; the one at `quoted` comes from the request, and is
+  // written so that it is text in a page.
+  std::array<std::string_view, 7> body;
+  static constexpr std::size_t quoted = 5;
+
+  // The next piece of the content, which is taken out of `body`; empty at its end.
+  std::string_view next() noexcept;
 };
+
+// The longest address of this server that the page leads back to.
+inline constexpr std::size_t most_own_path = 512;
 
 // The password, and the cookie of who knows it. It does not move: answers point into it.
 class sign_in {
 public:
-  // Of a form only so many bytes are looked at; a longer one is not ours.
-  static constexpr std::size_t most_form = 512;
+  // Where the page sends its form, wherever it was shown. A POST to it is the server's own, and
+  // never the program's; no program has such a query by accident.
+  static constexpr std::string_view form_target = "/?vtr-password-form-8d2f41c6";
+  // The page's form, whose longest address may have each character escaped, is never longer.
+  static constexpr std::size_t most_form = 2048;
 
   sign_in() = default;
   sign_in(const sign_in&) = delete;
@@ -44,21 +57,31 @@ public:
 
   // Whose cookie is not made yet lets nobody in with one.
   own_password password;
+  bool is_in_file = false; // so that the page can say where it is
   // Makes the cookie of the password, for a server at this port.
   void make_cookie(std::uint16_t port, bool over_https) noexcept;
 
   // By its cookie, or by an Authorization field of the scheme Basic (RFC 7617), which programs
   // send. One that is right suffices.
   [[nodiscard]] given in_head(const http::request_head& head) const noexcept;
-  // Whether the request sends a form, whose body in_form reads.
-  [[nodiscard]] static bool sends_form(const http::request_head& head) noexcept;
-  // By a field `password` in the body of a form.
+  // Whether the request is the page's form, by its head alone.
+  [[nodiscard]] static bool is_form(const http::request_head& head) noexcept {
+    return head.method == "POST" && head.target == form_target;
+  }
+  // By the field `password` in the form's body.
   [[nodiscard]] given in_form(std::string_view body) const noexcept;
 
-  // The answer to a request that has not signed in: `from_form` is what in_form says, `from_head`
-  // what in_head does.
+  // The address of this server that somebody wants to open: the request's own, where it is one to
+  // open, or that in the field `to` of the page's form, into `room`; else "/".
+  [[nodiscard]] static std::string_view wanted_by(const http::request_head& head) noexcept;
+  [[nodiscard]] static std::string_view wanted_in(std::string_view body,
+                                                  std::span<char, most_own_path> room) noexcept;
+
+  // The answer to a stranger, or to the page's form: `from_head` is what in_head says, `from_form`
+  // what in_form does, `wanted` what wanted_by or wanted_in does. Who is right by either is led to
+  // `wanted`.
   [[nodiscard]] sign_in_answer answer(const http::request_head& head, given from_head,
-                                      given from_form) const noexcept;
+                                      given from_form, std::string_view wanted) const noexcept;
 
 private:
   [[nodiscard]] bool has_cookie(std::string_view field) const noexcept;
@@ -70,8 +93,8 @@ private:
   std::size_t name_size_ = 0, value_size_ = 0, cookie_size_ = 0;
 };
 
-// Whether a browser that is led to `target` stays on this server: a path, and not the start of
-// another address.
+// Whether a browser that is led to `target` stays on this server: a path of at most most_own_path
+// characters, and not the start of another address.
 bool is_own_path(std::string_view target) noexcept;
 
 // "the password is k7qm-x3fd-9tzp. It stays in lamp.password", or without a second sentence.

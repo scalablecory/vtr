@@ -8,22 +8,30 @@
 // k7qm-x3fd-9tzp. It stays in lamp.password". Later starts print where it is. With
 // web::kept_in(place) (vtr/web/kept_in.hpp) the place keeps one web::kept_password, and each start
 // prints it, for nobody can look into the place; without `kept` each start makes a new one. To
-// change it, remove what is kept, and start again: every browser is asked anew then.
+// change it, remove what is kept, and start again: every browser is asked anew then. Write none of
+// your own into the file: there is no limit on how many somebody tries, which is safe only for 60
+// random bits.
 //
 // Everybody needs it, on this machine too, for every address of the server. A browser gets a
-// small page that asks for it, at whatever address it opened, and goes on to that address. It
-// has a cookie then, which lasts for 400 days, also when the server starts anew. A program sends
-// the password with each request, with any name: curl -u :k7qm-x3fd-9tzp. Its owner may type it in
-// capitals, and leave out the hyphens. Who sends none, or a wrong one, gets a 403, and their
-// request's body is read and thrown away. Wrong ones are told to the program's user, once a minute
-// at most. There is no limit on how many somebody tries, for 60 random bits are not guessed.
+// small page that asks for it, at whatever address it opened, and then goes on to that address,
+// or to the first page where the address is longer than 512 characters. It has a cookie then,
+// for 400 days. With `kept` and the same web::port it stays good when the server starts anew. A
+// program sends the password with each request, with any name: curl -u :k7qm-x3fd-9tzp. Its owner
+// may type it in capitals, and leave out the hyphens. Who sends none, or a wrong one, gets a 403,
+// unless the server refuses the request for another reason first. Wrong ones are told to the
+// program's user, once a minute at most.
 //
-// The program's handlers, and its page of a failure, see only requests of those who have it. It is
-// one password for all.
+// The program's handlers, and its page of a failure, see only requests of those who have it, and
+// never the form with the password. It is one password for all. A page that sets no Cache-Control
+// gets "private, no-cache". Strangers take none of web::limits::requests.
 //
 // Over plain http others on the network can read it on its way. So with web::from_everywhere, and
 // on a board, it needs web::https beside it, or web::password_over_http in its place: a program
 // that says neither does not compile. For this machine alone it needs neither.
+//
+// A cookie belongs to a host's name or address, and not to the machine: open the server by its
+// name, for who has the address later is sent the cookie too. The cookie of http is not good over
+// https, but the password is: who adds web::https later removes the password's file once.
 //
 // In a test, web::testing::caller sends the password by itself, and `caller.stranger()` none.
 #pragma once

@@ -169,7 +169,7 @@ public:
   // net::machine_name's constructor does.
   template <class Security, class Named, class Guarding>
   server(Network& net, Router& router, Told told, const Security& secured, const Named& named,
-         const Guarding& guarding, std::uint16_t port, std::string_view page, bool everybody,
+         Guarding guarding, std::uint16_t port, std::string_view page, bool everybody,
          const web::limits& most, const web::times& waits, alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
         all_(most, waits, arenas),
@@ -204,6 +204,8 @@ public:
         stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
     if (all_.untold != 0) // there was no memory for the task that tells it
       tell(all_.last_untold.view());
+    if constexpr (has_password)
+      guard_.end([this](std::string_view text) noexcept { tell(text); });
   }
 
 private:

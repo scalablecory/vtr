@@ -237,19 +237,23 @@ const auto& named_with(const std::tuple<Option...>& options) noexcept {
     return std::get<at>(options);
 }
 
-// The same of the password (web::password).
-inline constexpr not_guarded has_no_password;
+// The same of the password (web::password). By value: without one nothing is handed on.
+template <class Option>
+struct guarding {
+  using guarded_by = typename Option::guarded_by;
+  const decltype(Option::kept)& kept;
+};
 template <class... Option>
-const auto& guarded_with(const std::tuple<Option...>& options) noexcept {
+auto guarded_with(const std::tuple<Option...>& options) noexcept {
   constexpr std::size_t at = [] {
     std::size_t index = 0;
     (void)((guards<Option> ? false : (++index, true)) && ...);
     return index;
   }();
   if constexpr (at == sizeof...(Option))
-    return has_no_password;
+    return not_guarded{};
   else
-    return std::get<at>(options);
+    return guarding<std::tuple_element_t<at, std::tuple<Option...>>>{std::get<at>(options).kept};
 }
 // Whether the options have a password that others on the network could read on its way, and do
 // not say that this is good enough.
@@ -293,11 +297,10 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
     check_names(names); // a certificate's names have more rules
   const auto& name = named_with(options);
   using name_type = typename std::remove_cvref_t<decltype(name)>::template name_on<Network>;
-  const auto& guarding = guarded_with(options);
-  using guard_type = typename std::remove_cvref_t<decltype(guarding)>::guarded_by;
+  using guard_type = typename decltype(guarded_with(options))::guarded_by;
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type,
          name_type, guard_type>
-      it(net, app, told_by<Option...>::make(options), security, name, guarding,
+      it(net, app, told_by<Option...>::make(options), security, name, guarded_with(options),
          option_of<port>(options).number, opened_at<Api>(), everybody, option_of<limits>(options),
          option_of<times>(options), arenas);
   if constexpr (names.size() != 0) {

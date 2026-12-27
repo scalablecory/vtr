@@ -79,18 +79,22 @@ given basic(const door& at, std::string_view pair) {
 // The name and value of the cookie that a right password gives, and all of its line.
 std::string cookie_line(const door& at) {
   const request asks("");
-  return std::string(at.who.answer(asks.head, given::nothing, given::right).cookie);
+  return std::string(at.who.answer(asks.head, given::nothing, given::right, "/").cookie);
 }
 std::string cookie_pair(const door& at) {
   const std::string line = cookie_line(at);
   return line.substr(0, line.find(';'));
 }
-std::string page(const web::detail::sign_in_answer& answer) {
+std::string page(web::detail::sign_in_answer answer) {
   std::string out;
-  for (const std::string_view part : answer.body)
-    out += part;
+  for (std::string_view piece = answer.next(); !piece.empty(); piece = answer.next())
+    out += piece;
   return out;
 }
+constexpr std::string_view browser = "Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.8\r\n";
+constexpr std::string_view form_line = "POST /?vtr-password-form-8d2f41c6 HTTP/1.1";
+constexpr std::string_view form_begins =
+    "<form method=post action='/?vtr-password-form-8d2f41c6'><input type=hidden name=to value='";
 bool has(std::string_view text, std::string_view part) {
   return text.find(part) != std::string_view::npos;
 }
@@ -257,6 +261,10 @@ TEST_CASE("web server sign in: the cookie says that somebody knew the password")
   CHECK(plain.starts_with("vtr-8080="));
   CHECK(!has(plain, "Secure"));
   CHECK(has(plain, "; HttpOnly; SameSite=Lax"));
+  // And what somebody recorded there is not the value that counts over https.
+  const std::string over_http = cookie_pair(door(false));
+  CHECK_EQ(over_http.size(), std::string_view("vtr-8080=").size() + 64);
+  CHECK(with("__Host-" + over_http) == given::nothing);
 }
 
 TEST_CASE("web server sign in: a cookie or a field that is right suffices") {
@@ -276,16 +284,15 @@ TEST_CASE("web server sign in: whose cookie is not made yet lets nobody in") {
     CHECK(who.in_head(request(fields).head) != given::right);
 }
 
-TEST_CASE("web server sign in: a form is a POST of its type") {
-  const auto sends = [](std::string_view fields, std::string_view line = "POST / HTTP/1.1") {
-    return sign_in::sends_form(request(fields, line).head);
-  };
-  CHECK(sends("Content-Type: application/x-www-form-urlencoded\r\n"));
-  CHECK(sends("content-type: Application/X-WWW-Form-Urlencoded ; charset=UTF-8\r\n"));
-  CHECK(!sends("Content-Type: application/json\r\n"));
-  CHECK(!sends("Content-Type: application/x-www-form-urlencoded2\r\n"));
-  CHECK(!sends(""));
-  CHECK(!sends("Content-Type: application/x-www-form-urlencoded\r\n", "PUT / HTTP/1.1"));
+TEST_CASE("web server sign in: the page's form is known by its head alone") {
+  const auto is = [](std::string_view line) { return sign_in::is_form(request("", line).head); };
+  CHECK(is(form_line));
+  for (const char* other :
+       {"GET /?vtr-password-form-8d2f41c6 HTTP/1.1", "PUT /?vtr-password-form-8d2f41c6 HTTP/1.1",
+        "POST / HTTP/1.1", "POST /porch HTTP/1.1",
+        "POST /porch?vtr-password-form-8d2f41c6 HTTP/1.1",
+        "POST /?vtr-password-form-8d2f41c6&a=1 HTTP/1.1", "POST /?vtr-password-form HTTP/1.1"})
+    CHECK(!is(other));
 }
 
 TEST_CASE("web server sign in: the password in a form") {
@@ -308,56 +315,99 @@ TEST_CASE("web server sign in: the password in a form") {
 
 TEST_CASE("web server sign in: the right password leads to the address that was opened") {
   const door at;
-  const auto leads = [&](std::string_view target) {
+  const auto by_request = [&](std::string_view target, std::string_view method = "GET") {
     http::request_head head; // http refuses some of these before they come here
-    head.method = "POST";
+    head.method = method;
     head.target = target;
-    const auto answer = at.who.answer(head, given::nothing, given::right);
-    CHECK_EQ(answer.status, 303);
-    CHECK(!answer.cookie.empty());
-    return std::string(answer.location);
+    return std::string(sign_in::wanted_by(head));
   };
-  for (const char* here : {"/", "/porch", "/porch?room=2&x=//y", "/a//b", "/%2f/evil.example"})
-    CHECK_EQ(leads(here), here);
-  CHECK_EQ(leads("/" + std::string(1023, 'a')).size(), 1024u);
+  // As a browser sends the field: each character but letters and digits escaped.
+  const auto by_form = [&](std::string_view target) {
+    std::string body = "to=";
+    for (const char c : target) {
+      const auto byte = static_cast<unsigned char>(c);
+      const char hex[] = {'%', "0123456789ABCDEF"[byte >> 4], "0123456789ABCDEF"[byte & 15]};
+      body.append(hex, 3);
+    }
+    body += "&password=x";
+    std::array<char, web::detail::most_own_path> room;
+    return std::string(sign_in::wanted_in(body, room));
+  };
+  for (const char* here : {"/", "/porch", "/porch?room=2&x=//y", "/a//b", "/%2f/evil.example"}) {
+    CHECK_EQ(by_request(here), here);
+    CHECK_EQ(by_request(here, "HEAD"), here);
+    CHECK_EQ(by_form(here), here);
+  }
+  const std::string longest = "/" + std::string(511, 'a');
+  CHECK_EQ(by_request(longest), longest);
+  CHECK_EQ(by_form(longest), longest);
   // What a browser reads as the address of another website, and what is no path.
   for (const std::string& elsewhere :
        {std::string("//evil.example"), std::string("/\\evil.example"),
-        std::string("http://evil.example/"), std::string("*"), "/" + std::string(1024, 'a')})
-    CHECK_EQ(leads(elsewhere), "/");
-  for (const char* odd : {"", "/\t/evil.example", "/ ", "/a\x7f", "/\xc3\xa4", "porch"})
-    CHECK(!web::detail::is_own_path(odd));
+        std::string("http://evil.example/"), std::string("*"), longest + "a", std::string(),
+        std::string("/\t/evil.example"), std::string("/ "), std::string("/a\x7f"),
+        std::string("/\xc3\xa4"), std::string("porch"), std::string("/a\r\nSet-Cookie: b=c")}) {
+    CHECK_EQ(by_request(elsewhere), "/");
+    CHECK_EQ(by_form(elsewhere), "/");
+  }
+  // What changes something may be no page to open, and the form's own address is none.
+  CHECK_EQ(by_request("/porch/on", "PUT"), "/");
+  CHECK_EQ(by_request("/porch", "POST"), "/");
+  CHECK_EQ(by_request(sign_in::form_target), "/");
+  std::array<char, web::detail::most_own_path> room;
+  for (const char* body : {"", "to", "to=", "to=%2", "to=%2fporch%", "password=/a", "To=/a"})
+    CHECK_EQ(sign_in::wanted_in(body, room), "/");
+  CHECK_EQ(sign_in::wanted_in("to=/a&to=/b", room), "/a");
+
+  const request asks("", form_line);
+  const auto by = [&](given head, given form) {
+    return at.who.answer(asks.head, head, form, "/porch?a=1");
+  };
+  for (const given head : {given::nothing, given::wrong, given::right}) {
+    const auto answer = by(head, given::right);
+    CHECK_EQ(answer.status, 303);
+    CHECK_EQ(answer.location, "/porch?a=1");
+    CHECK(!answer.cookie.empty());
+    CHECK_EQ(page(answer), "");
+  }
+  // Who has signed in is led on whatever the form says, and has the cookie or needs none.
+  for (const given form : {given::nothing, given::wrong}) {
+    const auto answer = by(given::right, form);
+    CHECK_EQ(answer.status, 303);
+    CHECK_EQ(answer.location, "/porch?a=1");
+    CHECK(answer.cookie.empty());
+  }
+}
+
+TEST_CASE("web server sign in: the longest form that the page sends is one that is looked at") {
+  const std::string all = "to=" + std::string(3 * web::detail::most_own_path, 'a') +
+                          "&name=owner&password=" + std::string(3 * 14, 'a');
+  CHECK(all.size() <= sign_in::most_form);
 }
 
 TEST_CASE("web server sign in: a browser gets a page, and a program a text") {
-  const door at;
+  door at;
   const auto asked = [&](std::string_view fields, given head = given::nothing,
-                         given form = given::nothing,
-                         std::string_view line = "GET /porch HTTP/1.1") {
-    const request asks(fields, line);
-    const auto answer = at.who.answer(asks.head, head, form);
+                         given form = given::nothing, std::string_view wanted = "/porch") {
+    const request asks(fields);
+    const auto answer = at.who.answer(asks.head, head, form, wanted);
     CHECK_EQ(answer.status, 403);
     CHECK(answer.location.empty());
     CHECK(answer.cookie.empty());
     return std::string(answer.type) + "|" + page(answer);
   };
-  constexpr std::string_view browser =
-      "Accept: text/html,application/xhtml+xml;q=0.9,*/*;q=0.8\r\n";
   const std::string first = asked(browser);
   CHECK(first.starts_with("text/html; charset=utf-8|<!doctype html>"));
   CHECK(has(first, "<h1>lamp.local asks for its password</h1><p>Whoever set it up has it"));
-  CHECK(has(first, "<form method=post>"));
+  CHECK(has(first, std::string(form_begins) + "/porch'><input name=name"));
   CHECK(has(first, "name=password type=password required"));
+  CHECK(first.ends_with("</html>\n"));
   for (const std::string& wrong :
-       {asked(browser, given::wrong),
-        asked(browser, given::nothing, given::wrong, "POST /a HTTP/1.1")}) {
+       {asked(browser, given::wrong), asked(browser, given::nothing, given::wrong)}) {
     CHECK(has(wrong, "role=alert>That is not the password."));
     CHECK(!has(wrong, "Whoever set it up"));
-    CHECK(has(wrong, "<form method=post>"));
+    CHECK(has(wrong, std::string(form_begins) + "/porch'>"));
   }
-  // A form of the program's, whose address may be none to open.
-  CHECK(has(asked(browser, given::nothing, given::nothing, "POST /porch/on HTTP/1.1"),
-            "<form method=post action='/'>"));
   for (const char* program : {"", "Accept: */*\r\n", "Accept: application/json\r\n"}) {
     const std::string text = asked(program);
     CHECK(text.starts_with("text/plain; charset=utf-8|This server asks for its password"));
@@ -365,6 +415,26 @@ TEST_CASE("web server sign in: a browser gets a page, and a program a text") {
     CHECK(has(asked(program, given::wrong), "|That is not the password.\n"));
   }
   CHECK(!has(first, "k7qm"));
+  // Where the password is to be found: a program that keeps none in a file has another one, or
+  // shows the same, at each start.
+  CHECK(has(first, "the program shows it each time it starts.</p>"));
+  CHECK(has(asked(""), "which the program shows each time it starts.\n"));
+  at.who.is_in_file = true;
+  CHECK(has(asked(browser), "showed it at its first start, and keeps it in a file.</p>"));
+  CHECK(has(asked(""), "showed at its first start, and keeps\nin a file.\n"));
+}
+
+TEST_CASE("web server sign in: an address stands in the page as text") {
+  const door at;
+  const request asks(browser);
+  const auto written = [&](std::string_view wanted) {
+    const std::string all = page(at.who.answer(asks.head, given::nothing, given::nothing, wanted));
+    const std::size_t from = all.find(form_begins) + form_begins.size();
+    return all.substr(from, all.find('\'', from) - from);
+  };
+  CHECK_EQ(written("/"), "/");
+  CHECK_EQ(written("/porch?a=1&b=2"), "/porch?a=1&amp;b=2");
+  CHECK_EQ(written("/'><script>\"&&"), "/&#39;&gt;&lt;script&gt;&quot;&amp;&amp;");
 }
 
 TEST_CASE("web server sign in: the page names the host that was asked for, if it is a plain one") {
@@ -377,7 +447,7 @@ TEST_CASE("web server sign in: the page names the host that was asked for, if it
     const http::field accept{"Accept", "text/html"};
     head.fields = &accept;
     head.field_count = 1;
-    const std::string all = page(at.who.answer(head, given::nothing, given::nothing));
+    const std::string all = page(at.who.answer(head, given::nothing, given::nothing, "/"));
     const std::size_t from = all.find("<h1>") + 4;
     return all.substr(from, all.find(" asks for") - from);
   };

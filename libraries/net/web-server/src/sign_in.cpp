@@ -84,6 +84,19 @@ bool names_media(std::string_view field, std::string_view media) noexcept {
   return false;
 }
 
+// The value of the first field with this name in the body of a form, still escaped.
+std::optional<std::string_view> field_of(std::string_view body, std::string_view name) noexcept {
+  while (!body.empty()) {
+    const std::size_t end = std::min(body.find('&'), body.size());
+    const std::string_view one = body.substr(0, end);
+    body.remove_prefix(std::min(end + 1, body.size()));
+    const std::size_t equals = std::min(one.find('='), one.size());
+    if (uri::decodes_to(one.substr(0, equals), name, uri::plus::space))
+      return one.substr(std::min(equals + 1, one.size()));
+  }
+  return std::nullopt;
+}
+
 // The host of the request, when it is plain enough to stand in the page as it is: a name or an
 // address, without the port.
 std::string_view shown_host(std::string_view host) noexcept {
@@ -112,21 +125,29 @@ constexpr std::string_view page_begins =
     "button{background:light-dark(#8a4b00,#f0b45a);color:light-dark(#fff,#1b1a17);border:0;"
     "font-weight:600}.wrong{color:light-dark(#a01c1c,#ff9c8f)}</style><main><h1>";
 constexpr std::string_view page_asks = " asks for its password</h1>";
-constexpr std::string_view page_says_where =
-    "<p>Whoever set it up has it: the program showed it when it was first started.</p>";
+constexpr std::string_view page_says_in_file =
+    "<p>Whoever set it up has it: the program showed it at its first start, and keeps it in a "
+    "file.</p>";
+constexpr std::string_view page_says_shown =
+    "<p>Whoever set it up has it: the program shows it each time it starts.</p>";
 constexpr std::string_view page_says_wrong =
     "<p class=wrong role=alert>That is not the password. Capitals or small letters are the same, "
     "and the hyphens may be left out.</p>";
-constexpr std::string_view form_here = "<form method=post>";
-constexpr std::string_view form_to_front = "<form method=post action='/'>";
+// Its action is sign_in::form_target.
+constexpr std::string_view page_form =
+    "<form method=post action='/?vtr-password-form-8d2f41c6'><input type=hidden name=to value='";
+static_assert(page_form.contains(sign_in::form_target));
 // A browser that keeps passwords wants a name for each.
 constexpr std::string_view page_ends =
-    "<input name=name value=owner autocomplete=username hidden>"
+    "'><input name=name value=owner autocomplete=username hidden>"
     "<label for=p>Password</label><input id=p name=password type=password required autofocus "
     "autocomplete=current-password><button>Open</button></form></main></html>\n";
 
-constexpr std::string_view text_says_where =
-    "This server asks for its password, which the program showed when it was first started.\n";
+constexpr std::string_view text_says_in_file =
+    "This server asks for its password, which the program showed at its first start, and keeps\n"
+    "in a file.\n";
+constexpr std::string_view text_says_shown =
+    "This server asks for its password, which the program shows each time it starts.\n";
 constexpr std::string_view text_says_wrong = "That is not the password.\n";
 constexpr std::string_view text_says_how =
     "A program sends it with each request, as curl does with: -u :PASSWORD\n";
@@ -148,8 +169,10 @@ void sign_in::make_cookie(std::uint16_t port, bool over_https) noexcept {
   add({digits, charconv::format_integer(std::uint64_t{port}, digits)});
   name_size_ = at;
   add("=");
-  // Who has it knows no more than that it is right, and it is the same after a restart.
-  constexpr std::string_view purpose = "vtr web password cookie 1";
+  // The same after a restart. Who has it can try passwords on it, without the server, but 60
+  // random bits are too many for that. What was seen over http opens nothing over https.
+  const std::string_view purpose =
+      over_https ? "vtr web password cookie 1 https" : "vtr web password cookie 1 http";
   wiped<crypto::hmac<crypto::sha256>::tag> tag;
   tag.value = crypto::hmac<crypto::sha256>::mac(
       std::as_bytes(std::span(password.to_keep().characters)), std::as_bytes(std::span(purpose)));
@@ -213,60 +236,82 @@ given sign_in::in_head(const http::request_head& head) const noexcept {
   return times > 1 ? given::wrong : all; // it is one field (RFC 9110 11.6.2)
 }
 
-bool sign_in::sends_form(const http::request_head& head) noexcept {
-  return head.method == "POST" &&
-         names_media(head.find("Content-Type"), "application/x-www-form-urlencoded");
-}
-
 given sign_in::in_form(std::string_view body) const noexcept {
-  while (!body.empty()) {
-    const std::size_t end = std::min(body.find('&'), body.size());
-    const std::string_view one = body.substr(0, end);
-    body.remove_prefix(std::min(end + 1, body.size()));
-    const std::size_t equals = std::min(one.find('='), one.size());
-    if (!uri::decodes_to(one.substr(0, equals), "password", uri::plus::space))
-      continue;
-    const std::string_view value = one.substr(std::min(equals + 1, one.size()));
-    wiped<std::array<char, most_form>> typed;
-    if (value.size() > typed.value.size())
-      return given::wrong;
-    const auto size = uri::decode_into(value, typed.value, uri::plus::space);
-    return size && password.is({typed.value.data(), *size}) ? given::right : given::wrong;
-  }
-  return given::nothing;
+  const auto value = field_of(body, "password");
+  if (!value)
+    return given::nothing;
+  wiped<std::array<char, 3 * most_typed>> typed; // each character may be escaped
+  if (value->size() > typed.value.size())
+    return given::wrong;
+  const auto size = uri::decode_into(*value, typed.value, uri::plus::space);
+  return size && password.is({typed.value.data(), *size}) ? given::right : given::wrong;
 }
 
-sign_in_answer sign_in::answer(const http::request_head& head, given from_head,
-                               given from_form) const noexcept {
-  if (from_form == given::right)
+std::string_view sign_in::wanted_by(const http::request_head& head) noexcept {
+  // What changes something may have an address that is no page to open. A form's own address is
+  // one after a wrong password.
+  const bool opens = head.method == "GET" || head.method == "HEAD";
+  return opens && head.target != form_target && is_own_path(head.target) ? head.target : "/";
+}
+std::string_view sign_in::wanted_in(std::string_view body,
+                                    std::span<char, most_own_path> room) noexcept {
+  const auto value = field_of(body, "to");
+  if (!value || uri::decoded_size(*value).value_or(room.size() + 1) > room.size())
+    return "/";
+  const auto size = uri::decode_into(*value, room, uri::plus::space);
+  const std::string_view target(room.data(), size.value_or(0));
+  return is_own_path(target) ? target : "/";
+}
+
+sign_in_answer sign_in::answer(const http::request_head& head, given from_head, given from_form,
+                               std::string_view wanted) const noexcept {
+  if (from_form == given::right || from_head == given::right)
     return {.status = 303,
             .type = "text/plain; charset=utf-8",
-            .location = is_own_path(head.target) ? head.target : "/",
-            .cookie = {cookie_.data(), cookie_size_},
+            .location = wanted,
+            .cookie = from_form == given::right ? std::string_view(cookie_.data(), cookie_size_)
+                                                : std::string_view(),
             .body = {}};
   const bool wrong = from_head == given::wrong || from_form == given::wrong;
-  if (!names_media(head.find("Accept"), "text/html"))
+  if (!names_media(head.find("Accept"), "text/html")) {
+    const std::string_view where = is_in_file ? text_says_in_file : text_says_shown;
     return {.status = 403,
             .type = "text/plain; charset=utf-8",
             .location = {},
             .cookie = {},
-            .body = {wrong ? text_says_wrong : text_says_where, text_says_how}};
-  // What asked for no page may have an address that is none: the form goes to the front then. One
-  // with a password in it came from such a page.
-  const bool here = from_form == given::wrong || head.method == "GET" || head.method == "HEAD";
+            .body = {wrong ? text_says_wrong : where, text_says_how}};
+  }
+  const std::string_view where = is_in_file ? page_says_in_file : page_says_shown;
   return {.status = 403,
           .type = "text/html; charset=utf-8",
           .location = {},
           .cookie = {},
-          .body = {page_begins, shown_host(head.host), page_asks,
-                   wrong ? page_says_wrong : page_says_where, here ? form_here : form_to_front,
-                   page_ends}};
+          .body = {page_begins, shown_host(head.host), page_asks, wrong ? page_says_wrong : where,
+                   page_form, wanted, page_ends}};
+}
+
+std::string_view sign_in_answer::next() noexcept {
+  const auto part = std::ranges::find_if(body, [](std::string_view one) { return !one.empty(); });
+  if (part == body.end())
+    return {};
+  constexpr std::string_view special = "&<>\"'";
+  const bool plain = part != body.begin() + quoted;
+  const std::size_t size =
+      plain ? part->size() : std::min(part->find_first_of(special), part->size());
+  if (size == 0) {
+    const char first = part->front();
+    part->remove_prefix(1);
+    constexpr std::string_view as_text[] = {"&amp;", "&lt;", "&gt;", "&quot;", "&#39;"};
+    return as_text[special.find(first)];
+  }
+  const std::string_view piece = part->substr(0, size);
+  part->remove_prefix(size);
+  return piece;
 }
 
 bool is_own_path(std::string_view target) noexcept {
-  constexpr std::size_t longest = 1024; // so that the answer's head fits its buffer
   // Browsers read a backslash as a slash, and leave out what stands below a space.
-  return target.starts_with('/') && target.size() <= longest &&
+  return target.starts_with('/') && target.size() <= most_own_path &&
          std::ranges::all_of(target, [](char c) { return c > ' ' && c < 0x7f; }) &&
          (target.size() == 1 || (target[1] != '/' && target[1] != '\\'));
 }
