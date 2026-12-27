@@ -459,7 +459,7 @@ TEST_CASE("web server name: the lines for people") {
   CHECK(renamed("http", "lamp-10").ends_with(":8080/ (another machine is called lamp)"));
   const web::detail::place_served at{"http", "/", 8080};
   CHECK_EQ(web::detail::no_name_line(at, "lamp.local", mdns::trouble::not_sent, {}).view(),
-           "no name lamp.local: this machine's network stack fails to send");
+           "no name lamp.local: this machine's network stack fails to send or to receive");
   CHECK_EQ(web::detail::no_name_line(at, "lamp.local", "there is no memory for it", {}).view(),
            "no name lamp.local: there is no memory for it");
   // The longest are whole.
