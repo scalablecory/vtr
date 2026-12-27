@@ -1,10 +1,10 @@
 {
   "compiler": "Ubuntu Clang 20.1.2",
   "cases": {
-    "drive: keep 64 bytes, open (memory device)": {"iterations": 62, "instructions": 80208.4},
-    "drive: keep 64 bytes, closed (memory device)": {"iterations": 55, "instructions": 91417.8},
-    "drive: load 64 bytes, open (memory device)": {"iterations": 614, "instructions": 7665.5},
-    "drive: load 64 bytes, closed (memory device)": {"iterations": 334, "instructions": 14814.6},
-    "drive: free_bytes of 32 GB of FAT32, closed (memory device)": {"iterations": 2, "instructions": 28189035.5}
+    "drive: keep 64 bytes, open (memory device)": {"iterations": 62, "instructions": 84185.9},
+    "drive: keep 64 bytes, closed (memory device)": {"iterations": 55, "instructions": 96497.3},
+    "drive: load 64 bytes, open (memory device)": {"iterations": 614, "instructions": 8237.8},
+    "drive: load 64 bytes, closed (memory device)": {"iterations": 334, "instructions": 15968.1},
+    "drive: free_bytes of 32 GB of FAT32, closed (memory device)": {"iterations": 2, "instructions": 28198465.0}
   }
 }
