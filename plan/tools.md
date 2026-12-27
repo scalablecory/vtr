@@ -3067,8 +3067,9 @@ Done:
   CHANGELOG below 0.4.0 too, where the CHANGELOG lists them. (Self-review of
   `service_browser`, 2026-12-27.)
 - [ ] **N145.** From the self-review of tools batch 21 (2026-12-27).
-  - [ ] `commit_checks.py` takes `--amend`: the message of a commit that is made again has
-    the subject of the last one, and is refused.
+  - [x] `commit_checks.py --commit FILE --amend [PATH...]` makes the last commit again: its
+    own subject is no longer refused, all that it then holds is checked, and one that
+    `origin/main` has is refused.
   - [ ] It runs the tests of the direct importers of a changed Python tool too, or names
     them when they are many (`check.py`, `gate.py`): splitting `probe.py` broke
     `call_cost.py`, which only `ci.sh deps --full` told. The selection is

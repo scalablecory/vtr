@@ -385,6 +385,72 @@ finally:
         self.assertIn('[ok] usage', out)  # README.md, which is not in the commit, was checked
         self.assertEqual(self.git('diff', '--cached', '--name-only'), 'README.md')
 
+    def test_amend_puts_the_paths_into_the_last_commit_and_checks_all_that_it_holds(self):
+        message = self.to_commit()
+        self.assertEqual(self.run_it('--commit', message, 'tools')[0], 0)
+        count = self.git('rev-list', '--count', 'HEAD')
+        out = self.ran_with(message, 'plan/a.md')
+        self.assertEqual(self.last(), ('the subject', [
+            'plan/a.md', 'tools/README.md', 'tools/a.py', 'tools/new.py']))
+        self.assertEqual(self.git('rev-list', '--count', 'HEAD'), count)
+        self.assertRegex(out, r'\n\[ok\] amended to [0-9a-f]+ the subject: 4 file\(s\); '
+                              r'1 changed file\(s\) are left\n$')
+        # The tools of the commit are checked again, though only the plan changed since.
+        self.assertRegex(out, r'\[ok\] py_lint(?s:.*)\[ok\] tool-tests|'
+                              r'\[ok\] tool-tests(?s:.*)\[ok\] py_lint')
+        self.assertEqual(self.git('diff', '--cached', '--name-only'), 'README.md')
+        self.subject('other words')
+        self.assertIn('amended to', self.ran_with(message, 'README.md'))
+        self.assertEqual(self.last()[0], 'other words')
+
+    def ran_with(self, message, *paths):
+        """What --amend prints, which passed."""
+        status, out = self.run_it('--amend', '--commit', message, *paths)
+        self.assertEqual(status, 0, out)
+        return out
+
+    def test_amend_without_a_path_takes_what_is_staged_or_the_message_alone(self):
+        message = self.to_commit()
+        self.assertEqual(self.run_it('--commit', message, 'tools')[0], 0)
+        self.ran_with(message)
+        self.assertIn('README.md', self.last()[1])
+        self.assertNotIn('plan/a.md', self.last()[1])
+        files = self.last()[1]
+        self.subject('better words')
+        self.ran_with(message)
+        self.assertEqual(self.last(), ('better words', files))
+        self.assertEqual(self.run_it('--message', message)[0], 2)  # no amend: the last one's text
+        self.ran('--amend', '--message', message)
+
+    def test_amend_checks_the_specs_as_the_whole_commit_holds_them(self):
+        message = self.to_commit()
+        self.write('libraries/a_mutations.json', 'two\n')
+        self.write('tools/mutate.py', READS)
+        self.assertEqual(self.run_it('--commit', message, 'libraries', 'tools')[0], 0)
+        self.write('platforms/other_mutations.json', 'an unfinished one')
+        status, out = self.run_it('--amend', '--commit', message, 'plan/a.md', '-k')
+        self.assertEqual(status, 0, out)
+        self.assertIn('[ok] check-spec', out)  # of a_mutations.json, which the commit has already
+        self.assertIn('the mutation specs are checked as the commit holds them', out)
+
+    def test_amend_is_refused_for_a_subject_before_or_a_commit_that_others_have(self):
+        message = self.to_commit()
+        self.assertEqual(self.run_it('--commit', message)[0], 0)
+        self.subject('c')  # the subject of the commit before the last one
+        status, out = self.run_it('--amend', '--commit', message, 'tools')
+        self.assertEqual((status, 'has the subject of the commit before' in out), (2, True), out)
+        self.subject('the subject')
+        self.assertEqual(self.run_it('--amend', '--commit', message, 'platforms')[0], 2)
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        status, out = self.run_it('--amend', '--commit', message, 'tools')
+        self.assertEqual((status, out.count('\n')), (2, 1), out)
+        self.assertIn('is in origin/main already', out)
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD~')
+        self.ran_with(message, 'tools')
+        self.git('checkout', '-q', '-f', 'HEAD~')
+        self.git('update-ref', '-d', 'refs/remotes/origin/main')
+        self.assertIn('no commit before', self.run_it('--amend', '--commit', message)[1])
+
     def test_a_path_that_git_rm_took_away_is_committed_as_a_deletion(self):
         message = self.to_commit()
         self.git('rm', '-q', 'research/a.md')
@@ -477,7 +543,8 @@ finally:
 
     def test_a_path_without_commit_and_a_commit_of_a_branch_are_usage_errors(self):
         for args in (('README.md',), ('--commit', 'm', '--since', 'HEAD~1'),
-                     ('--commit', 'm', '--message', 'm')):
+                     ('--commit', 'm', '--message', 'm'), ('--amend',),
+                     ('--amend', '--message', 'm', '--since', 'HEAD~1')):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
                 self.run_it(*args)
             self.assertEqual(e.exception.code, 2)
