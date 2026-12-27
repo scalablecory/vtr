@@ -121,9 +121,11 @@ cancels the request's stop token. `serve`'s stop sends each connection a GOAWAY 
 closes a connection whose handshake ends after it (H3_NO_ERROR), closes a connection once
 its client has acknowledged the GOAWAY and every answer, each response to its end
 (H3_NO_ERROR, `acknowledged_closes`; quic's `send_acknowledged`, so a lost packet's octets
-wait), leaves the others to their client to close for at most `drain_timeout` and closes
-the rest then (H3_NO_ERROR, `drain_closes`); `serve` returns once every QUIC slot has
-ended, the handlers still running stopped, and every request's task has ended.
+wait) a closing period (three PTOs, RFC 9000 10.2) after that acknowledgment, so a client
+whose application reads behind its QUIC stack gets every octet, never past
+`drain_timeout`, leaves the others to their client to close for at most `drain_timeout`
+and closes the rest then (H3_NO_ERROR, `drain_closes`); `serve` returns once every QUIC
+slot has ended, the handlers still running stopped, and every request's task has ended.
 
 Cancellation: a peer's RESET_STREAM drops the request's record; a peer's STOP_SENDING
 drops its response, and the request is not offered. Whenever a request stream's input is
@@ -230,12 +232,12 @@ What each test checks is in `tests/README.md`.
   close, for a connection kept alive by PINGs; never for a request still arriving or a
   slow download), the connections per address (refused past it, a handshake never done
   not counted).
-- `http3_server_stop_test` (12 cases, the same bench): the stop's GOAWAY, a request taken
-  let end and a later one refused, a connection kept open after its last answer closed
-  once its client has acknowledged it all (also over a lossy link), one still open closed
-  at `drain_timeout` (also beside a stall deadline, and at once with zero), a later
-  handshake closed, serve
-  returning at once with no connection open, and serving again.
+- `http3_server_stop_test` (13 cases, the same bench): the stop's GOAWAY, a request taken
+  let end and a later one refused, a connection kept open after its last answer closed a
+  closing period after its client has acknowledged it all (also over a lossy link, and
+  with a client that reads behind its QUIC stack, which gets every octet), one still open
+  closed at `drain_timeout` (also beside a stall deadline, and at once with zero), a later
+  handshake closed, serve returning at once with no connection open, and serving again.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

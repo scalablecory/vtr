@@ -226,6 +226,51 @@ TEST_CASE("http3 server: a stop's early close waits for every octet of a respons
   }
 }
 
+namespace {
+
+// The client's application reads `octets` more every `every`, behind its QUIC stack, which
+// acknowledges what arrives as it arrives; `rounds` times at most.
+task<void> read_behind(scenario<streamer>& sc, std::size_t octets, time::duration every,
+                       std::size_t rounds) {
+  for (std::size_t i = 0; i < rounds && !sc.fx.stop.token().requested(); ++i) {
+    co_await io::pause_until(sc.fx.ex, sc.fx.ex.now() + every, sc.fx.stop.token());
+    sc.app.read_budget += octets;
+    poke(sc);
+  }
+}
+
+} // namespace
+
+TEST_CASE("http3 server: a stop's early close waits a closing period after the last answer is "
+          "acknowledged, so a client reading behind its QUIC stack gets all of it") {
+  // The test client stops reading at the CONNECTION_CLOSE. Its application reads a stream
+  // window every 40 ms, so when its QUIC stack has acknowledged the response's last octets,
+  // up to a window of them wait unread for up to 40 ms: less than three PTOs over this
+  // link, more than the round trip a close at the acknowledgment would take. Every octet is
+  // read, and the close still comes long before the drain deadline.
+  streamer h;
+  scenario<streamer> sc(h, {.latency = time::milliseconds(5)}, 1, drain_config(time::seconds(60)));
+  sc.app.close_when_done = false;
+  sc.app.read_budget = 0;
+  sc.app.requests.push_back(get("/big"));
+  sc.fx.ex.spawn(read_behind(sc, stream_window, time::milliseconds(40), 1000));
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.server.running() == 1; }));
+  sc.stop_server();
+  const time::instant stopped = sc.fx.ex.now();
+  REQUIRE(sc.fx.run_until([&] { return sc.client.state() != quic::conn_state::established; },
+                          time::seconds(120)));
+  const time::duration took = sc.fx.ex.now() - stopped;
+  CHECK(32u * 2048u > stream_window * 2); // the response crosses the window: it is read behind
+  CHECK_EQ(sc.stats.acknowledged_closes, 1u);
+  CHECK_EQ(sc.stats.drain_closes, 0u);
+  CHECK(took < time::seconds(5)); // the response's pace and a closing period, not 60 s
+  CHECK(sc.app.requests[0].done);
+  CHECK(!sc.app.requests[0].reset);
+  CHECK_EQ(sc.app.requests[0].response_body.size(), 32u * 2048u);
+  REQUIRE(sc.fx.run_until([&] { return sc.served; }));
+}
+
 TEST_CASE("http3 server: a stop with a drain deadline of zero closes at once") {
   slow_request s(time::seconds(3600), false, time::duration{});
   REQUIRE(s.started);

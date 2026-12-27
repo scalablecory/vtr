@@ -81,11 +81,13 @@
 // it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on;
 // a connection whose handshake ends then is closed (H3_NO_ERROR). A connection is closed
 // (H3_NO_ERROR, acknowledged_closes) once its client has acknowledged its GOAWAY and every answer
-// it was given, each response's last octet and end (server_connection::answers_acknowledged): a
-// client that keeps its connection after its last answer does not hold the stop. Else it is left to
-// its client to close, up to `drain_timeout`; past it every one still open is closed (H3_NO_ERROR,
-// drain_closes). Once every QUIC slot has ended (its closing period included) the driver stops and
-// every handler still running has its stop requested.
+// it was given, each response's last octet and end (server_connection::answers_acknowledged), and a
+// closing period later (three PTOs, quic::connection::closing_period, RFC 9000 10.2), so a client
+// stack that drops unread data at CONNECTION_CLOSE has handed its application the rest; never past
+// drain_timeout. A client that keeps its connection after its last answer does not hold the stop.
+// Else it is left to its client to close, up to `drain_timeout`; past it every one still open is
+// closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing period included)
+// the driver stops and every handler still running has its stop requested.
 //
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the

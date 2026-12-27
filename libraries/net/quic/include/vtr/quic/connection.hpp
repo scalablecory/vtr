@@ -476,6 +476,9 @@ public:
   // unacknowledged() of each is 0, and a FIN written is acknowledged. A stream opened (by the
   // peer, or implicitly by a later one of its type) on which nothing was written asks nothing.
   [[nodiscard]] bool streams_acknowledged(stream_kind kind) const noexcept;
+  // Three times the current probe timeout: the closing and draining periods' length (RFC
+  // 9000 10.2), and a measure of how long a peer takes to answer what it was just sent.
+  [[nodiscard]] duration closing_period() const noexcept { return pto() * 3; }
 
   // Closes with an application error (CONNECTION_CLOSE 0x1d; before the handshake is
   // confirmed, 0x1c with APPLICATION_ERROR in Initial and Handshake packets, 10.2.3). The

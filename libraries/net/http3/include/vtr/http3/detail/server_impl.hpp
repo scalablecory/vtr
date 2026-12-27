@@ -77,6 +77,11 @@ struct server<Socket, Timers, Handler, Frames>::session {
   time::instant idle_since{};
   bool idle = false;
   bool idle_goaway = false;
+  // A stop (drain): `acked` once the turns found every answer acknowledged, and the close
+  // then waits until `acked_close_at` (a closing period later), for the client's application
+  // to read what its QUIC stack acknowledged.
+  bool acked = false;
+  time::instant acked_close_at{};
 };
 
 // One request served by a task: what the task and the turns share.
@@ -313,20 +318,32 @@ void server<Socket, Timers, Handler, Frames>::drain(quic::connection& c, session
   }
   if (st == quic::conn_state::closing || st == quic::conn_state::draining)
     return; // its CONNECTION_CLOSE went or came: it ends at its closing period's end
+  const time::instant now = timers_->now();
+  time::instant wake = drain_until_;
   if (s != nullptr && s->live) {
-    s->h3.shutdown();                   // once: it sends GOAWAY at most once
-    if (s->h3.answers_acknowledged()) { // nothing the client has not received is dropped
-      ++stats_->acknowledged_closes;
-      c.close(code(error_code::no_error));
-      return;
+    s->h3.shutdown(); // once: it sends GOAWAY at most once
+    // Every answer acknowledged: nothing the client has not received is dropped. A
+    // closing period's grace lets a client stack that drops unread data at
+    // CONNECTION_CLOSE hand its application the rest; a client that closes first ends it.
+    if (!s->acked && s->h3.answers_acknowledged()) {
+      s->acked = true;
+      s->acked_close_at = now + c.closing_period();
+    }
+    if (s->acked) {
+      if (now >= s->acked_close_at && now < drain_until_) {
+        ++stats_->acknowledged_closes;
+        c.close(code(error_code::no_error));
+        return;
+      }
+      wake = std::min(wake, s->acked_close_at);
     }
   }
-  if (timers_->now() >= drain_until_) {
+  if (now >= drain_until_) {
     ++stats_->drain_closes;
     c.close(code(error_code::no_error)); // its closing period starts at the next send
     return;
   }
-  arm_stall(drain_until_); // (kept for an earlier stall deadline; re-armed after it)
+  arm_stall(wake); // (kept for an earlier stall deadline; re-armed after it)
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>

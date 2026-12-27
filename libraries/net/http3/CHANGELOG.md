@@ -19,7 +19,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the gap it named for connections no request uses is gone.
 - A stop closes a connection (H3_NO_ERROR, `server_stats::acknowledged_closes`) once its
   client has acknowledged the GOAWAY and every answer to a request the GOAWAY let in
-  (`server_connection::answers_acknowledged`, over quic's `send_acknowledged`), so a
+  (`server_connection::answers_acknowledged`, over quic's `send_acknowledged`), and a
+  closing period after it (three PTOs, quic's `closing_period`, RFC 9000 10.2; never past
+  `drain_timeout`), so a client stack that drops unread data at CONNECTION_CLOSE has
+  handed its application every octet first, and so a
   client that keeps its connection after its last answer no longer holds the stop for
   `drain_timeout`; a request still unanswered keeps it to `drain_timeout`, as before.
   Usage guide: the gap it named is gone, and its table of answers has the new row.

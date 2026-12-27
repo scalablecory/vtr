@@ -544,13 +544,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           reset one's nor one with nothing written".
       - [ ] Many addresses that each take a little before every stall deadline still
             hold every slot (no minimum rate; a bound between writes, as nginx's).
-      - [ ] A stop's early close (`answers_acknowledged`) comes as soon as the client's
-            QUIC stack has acknowledged every answer: a client stack that stops handing
-            its application data at CONNECTION_CLOSE (the in-tree test client does; the
-            in-tree quic keeps it readable) loses what its application had not read yet.
-            The idle bound waits one `idle_timeout` after its GOAWAY for that reason.
-            Wanted: the lead's choice between the early close as it is and a grace after
-            the acknowledgment.
+      - [x] The stop's early close waits a closing period (three PTOs, RFC 9000 10.2's
+            measure, quic's new `closing_period()`) after `answers_acknowledged()`, unless
+            the client closes first, and never past `drain_timeout` (the lead's choice,
+            2026-12-27). Alternatives: the early close as it was, which truncates for a
+            client stack that drops unread data at CONNECTION_CLOSE; a whole
+            `idle_timeout`, often off and then no value. Test: `http3_server_stop_test`'s
+            "a stop's early close waits a closing period after the last answer is
+            acknowledged, so a client reading behind its QUIC stack gets all of it" (the
+            in-tree test client, which stops reading at CONNECTION_CLOSE, read every
+            octet).
   - [x] A stop sends GOAWAY and drains the requests in flight (the guide, 2026-12-25; a
         README hazard; filed by the lead). Landed: serve's stop sends each connection a
         GOAWAY naming the first request stream not taken, a later request refused with
