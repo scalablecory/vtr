@@ -2116,8 +2116,21 @@ and is not changed, so nothing that is new here is used by an image yet.
         `cable_patience` (`v6` marks its own as old in `stack_ask_routers.cpp`). With
         another machine at the old address (here a TAP device made again, on a board a
         router that was changed) the first answer takes 5.12 s: asked at once 0.03 and
-        0.21 s, asked a second later 5.12 s twice. Wanted: ask for each neighbor again
-        when the cable is back.
+        0.21 s, asked a second later 5.12 s twice. A PC has it too (2026-12-27,
+        `plant_pot_uefi` on QEMU's e1000e behind a TAP device, the cable out by
+        `set_link`, one run each; the seconds until curl on the new neighbor had the
+        page):
+
+        | Cable out for | Asked after its return | Another machine there | The same one |
+        |---|---|---|---|
+        | 2 s | at once | 0.69 s | 1.03 s |
+        | 2 s | 1 s | 5.12 s | 0.01 s |
+        | 2 s | 3 s | 3.01 s | 0.01 s |
+        | 6 s | at once | 0.61 s | 1.02 s |
+        | 6 s | 1 s | 5.14 s | 0.01 s |
+        | 6 s | 3 s | 3.01 s | 0.01 s |
+
+        Wanted: ask for each neighbor again when the cable is back.
       - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
         namespace here has one.
       - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have

@@ -32,6 +32,7 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
+#include <vtr/hyperv/shutdown.hpp>
 #include <vtr/hyperv/testing/hypervisor_model.hpp>
 #include <vtr/hyperv/testing/machine.hpp>
 #include <vtr/hyperv/testing/netvsp_model.hpp>
@@ -121,21 +122,33 @@ public:
   // --- hv::board's ------------------------------------------------------------------------
   [[nodiscard]] guest& vm() noexcept { return vm_; }
   [[nodiscard]] const kept_adapter& card() const noexcept { return time_.card; }
+  // Requested by power.ask().
+  [[nodiscard]] vtr::io::cancel_token off() { return time_.off(); }
+  [[nodiscard]] bool wants_restart() noexcept { return vm_.granted_wish() == power_wish::restart; }
 
   // --- net::board -------------------------------------------------------------------------
   [[nodiscard]] vtr::exec::executor& loop() noexcept { return time_.program_loop(); }
   [[nodiscard]] vtr::random::seeded_source& entropy() noexcept { return chance_; }
   network_adapter make_card(vtr::buffer_pool& frames) {
     time_.begin_network(events_);
-    return {time_.card, frames, this, [](void* self, vtr::buffer_pool& its) noexcept {
+    static constexpr network_adapter::board_calls calls{
+        .let_go =
+            [](void* self, vtr::buffer_pool& its) noexcept {
               auto& on = *static_cast<board*>(self);
               on.time_.let_go(on.events_, its);
+            },
+        .tell_news =
+            [](void* self) noexcept {
+              auto& on = *static_cast<board*>(self);
+              if (const std::string_view line = on.time_.news(); !line.empty())
+                on.tell(line);
             }};
+    return {time_.card, frames, this, calls};
   }
   bool poll() noexcept { return time_.poll(events_); }
   // A program that is still there after a day of the office's time ends the test with a panic.
   void wait(vtr::time::instant deadline) noexcept { time_.wait(events_, deadline); }
-  // The lines of net::machine::tell, for the test.
+  // The lines of the board and of net::machine::tell, for the test.
   void tell(std::string_view line) noexcept { told_.emplace_back(line); }
   [[nodiscard]] const std::vector<std::string>& told() const noexcept { return told_; }
 

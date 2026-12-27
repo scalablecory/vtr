@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <exception>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
@@ -18,6 +19,8 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
+#include <vtr/hyperv_board/detail/adapter_news.hpp>
+#include <vtr/hyperv_board/detail/power_button.hpp>
 #include <vtr/hyperv_board/network_adapter.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
@@ -40,7 +43,11 @@ public:
   time_on_bus& operator=(const time_on_bus&) = delete;
   // After leave(). Panics when a coroutine still waits for the machine: one that the program left
   // behind when it ended. Who was told to end a moment ago does so here.
-  ~time_on_bus() { (void)vm_->loop().run_ready(exec::loop_config{}.ready_budget); }
+  ~time_on_bus() {
+    (void)vm_->loop().run_ready(exec::loop_config{}.ready_budget);
+    if (button_ != nullptr)
+      button_->end();
+  }
 
   // Runs the bus's loop until the machine is on the bus, and stays there. Throws: as guest::run.
   template <io::blocking_event_source Events>
@@ -53,11 +60,9 @@ public:
     ended_.on_done = [](detached_hook* hook) noexcept {
       static_cast<ended*>(hook)->of->under_way_ = false;
     };
-    under_way_ = true;
-    if (!start_detached(stay_and_tell(), &ended_, "a board's time on the bus")) {
-      under_way_ = false;
+    // Either may be refused its memory, and then nothing is under way.
+    if (!start_detached(stay_and_tell(), &ended_, "a board's time on the bus"))
       raise<out_of_space>(errc::no_space);
-    }
     exec::event_loop(vm_->loop(), [this] { return joined_ || !under_way_; }, events);
     if (!under_way_)
       std::rethrow_exception(std::exchange(failure_, nullptr));
@@ -107,6 +112,21 @@ public:
             "did not let go of them when the machine left");
   }
 
+  // The board's off(). The first call begins to listen for the host's wish, in this time on the bus
+  // and in each one after it. Throws: `out_of_space`, and may be called again.
+  io::cancel_token off() {
+    if (button_ == nullptr)
+      button_ = power_button::make(*vm_);
+    if (button_ == nullptr)
+      raise<out_of_space>(errc::no_space);
+    auto& button = static_cast<power_button&>(*button_);
+    if (under_way_)
+      button.listen(end_->token());
+    return button.pressed();
+  }
+  // What is new about the adapter, for the person at the machine: a line, or an empty one.
+  [[nodiscard]] std::string_view news() noexcept { return news_.look(card); }
+
   // The loop of the network and its program, which turns the bus's with each of its polls.
   [[nodiscard]] exec::executor& program_loop() noexcept { return program_loop_; }
   template <io::blocking_event_source Events>
@@ -141,6 +161,7 @@ private:
   }
   // A conversion boundary (decision 0096 item 17): join() throws what kept it from joining.
   task<void> stay_and_tell() {
+    under_way_ = true;
     try {
       co_await vm_->on_bus(stay());
     } catch (...) {
@@ -175,6 +196,8 @@ private:
   std::optional<io::cancel_source> end_; // of stay(): made by each join()
   ended ended_;
   std::exception_ptr failure_;
+  board_part* button_ = nullptr; // a power_button, from the first off() to the board's end
+  adapter_news news_;
   bool under_way_ = false; // from join()'s start to the end of the leave
   bool joined_ = false;
   bool served_ = false;      // a network has had the card since the last join()

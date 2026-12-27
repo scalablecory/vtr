@@ -67,18 +67,27 @@
 // from `responses`.
 //
 // Bounds (server_config, each off until set): `stall_timeout` resets a response whose queued
-// octets QUIC takes none of for that long (H3_REQUEST_CANCELLED, stall_timeouts; a handler
-// still writing has its write refused and its stop requested), each octet taken restarting
-// it, from one timer of the server's; `max_connections_per_address` closes a connection at
+// octets (here, or QUIC's not acknowledged) make no progress for that long
+// (H3_REQUEST_CANCELLED, stall_timeouts; a handler still writing has its write refused and
+// its stop requested), each octet taken or acknowledged restarting it;
+// `idle_timeout` sends a connection no request uses for that long a GOAWAY, then closes it
+// (H3_NO_ERROR, idle_closes) one idle_timeout later, unless its client closes first;
+// both from one timer of the server's. `max_connections_per_address` closes a connection at
 // its handshake's end when that many from its address have completed theirs and are live
-// (H3_EXCESSIVE_LOAD, address_refusals).
+// (H3_EXCESSIVE_LOAD, address_refusals). No bound asks for a minimum rate: a response that
+// keeps moving, however slowly, goes on.
 //
-// Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request
-// stream it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one
-// taken goes on; a connection whose handshake ends then is closed (H3_NO_ERROR). Each
-// connection is left to its client to close, up to `drain_timeout`; past it every one still
-// open is closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing
-// period included) the driver stops and every handler still running has its stop requested.
+// Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request stream
+// it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on;
+// a connection whose handshake ends then is closed (H3_NO_ERROR). A connection is closed
+// (H3_NO_ERROR, acknowledged_closes) once its client has acknowledged its GOAWAY and every answer
+// it was given, each response's last octet and end (server_connection::answers_acknowledged), and a
+// closing period later (three PTOs, quic::connection::closing_period, RFC 9000 10.2), so a client
+// stack that drops unread data at CONNECTION_CLOSE has handed its application the rest; never past
+// drain_timeout. A client that keeps its connection after its last answer does not hold the stop.
+// Else it is left to its client to close, up to `drain_timeout`; past it every one still open is
+// closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing period included)
+// the driver stops and every handler still running has its stop requested.
 //
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
@@ -124,30 +133,38 @@ struct server_config {
   // A pulled body's read waits for input at most this long; past it the read fails
   // (read_timeouts, 408).
   time::duration read_timeout = time::seconds(30);
-  // How long a response's octets queued past what QUIC holds may wait with none of them
-  // taken (the client's credit closed, its acknowledgments stopped): past it the stream is
-  // reset (H3_REQUEST_CANCELLED) and its queue dropped, counted in stall_timeouts; a
-  // streaming handler still writing is stopped. Each octet QUIC takes restarts it, so a
-  // response of any length that keeps moving is never cut: a bound on a stall between
-  // writes, as nginx's send_timeout, not on the whole response
-  // (server_connection::expire_stalled). Zero: no such deadline.
+  // How long a response's octets, queued here or held by QUIC and not acknowledged, may wait
+  // with none of them taken or acknowledged (the client's credit closed, its acknowledgments
+  // stopped): past it the stream is reset (H3_REQUEST_CANCELLED) and its queue dropped,
+  // counted in stall_timeouts; a streaming handler still writing is stopped. Each octet QUIC
+  // takes or the client acknowledges restarts it, so a response of any length that keeps
+  // moving is never cut: a bound on a stall between writes, as nginx's send_timeout, not on
+  // the whole response (server_connection::expire_stalled). Zero: no such deadline.
   time::duration stall_timeout{};
   // Connections held at once from one client address (its IP address, any port), counted
   // only once its handshake has completed (which proves the address, RFC 9000 8.1): a
   // forged source never counts. One past it is closed at its handshake's end
   // (H3_EXCESSIVE_LOAD), counted in address_refusals. Zero: no limit.
   std::size_t max_connections_per_address = 0;
+  // How long a connection no request uses may stay (server_connection::idle: no request
+  // open, a handler's included, and everything sent acknowledged, so a response still in
+  // QUIC's stream buffer is a use): past it the connection gets a GOAWAY, counted in
+  // idle_closes, and unless its client closes first, is closed (H3_NO_ERROR) this long after
+  // it, so a client still reading what its QUIC stack acknowledged has that long to read it.
+  // What ends a connection kept alive by PINGs, which QUIC's own idle timeout (RFC 9000
+  // 10.1) never does. Zero: no such bound.
+  time::duration idle_timeout{};
   // How long serve's stop lets the requests begun go on (the header comment's "Stop"): past
   // it every connection still open is closed (H3_NO_ERROR), counted in drain_closes. Zero:
   // closed at once, after their GOAWAY.
   time::duration drain_timeout = time::seconds(5);
 
   // Refuses a protocol config that is not valid, an empty write window, a timeout that is
-  // not positive and a negative stall_timeout or drain_timeout.
+  // not positive and a negative stall_timeout, idle_timeout or drain_timeout.
   [[nodiscard]] constexpr bool valid() const noexcept {
     return protocol.valid() && write_window != 0 && write_timeout > time::duration{} &&
            read_timeout > time::duration{} && stall_timeout >= time::duration{} &&
-           drain_timeout >= time::duration{};
+           idle_timeout >= time::duration{} && drain_timeout >= time::duration{};
   }
 };
 
@@ -169,7 +186,9 @@ struct server_stats {
   std::uint64_t oversized_bodies = 0;    // pulled bodies past config::max_body: 413
   std::uint64_t stall_timeouts = 0;      // responses past server_config::stall_timeout: reset
   std::uint64_t address_refusals = 0;    // past max_connections_per_address: closed
+  std::uint64_t idle_closes = 0;         // no request past idle_timeout: GOAWAY, then closed
   std::uint64_t drain_closes = 0;        // open at a stop's drain_timeout: closed
+  std::uint64_t acknowledged_closes = 0; // a stop's: closed once every answer was acknowledged
   std::uint64_t running_peak = 0;        // the most handler tasks at once
   // Requests the connections answered without the handler (http3::stats' answered_here:
   // 413, 431 and 503) or reset with a stream error (stream_errors): added after each turn
@@ -324,6 +343,8 @@ private:
   // The stall deadline (server_config::stall_timeout): each turn's sweep of its connection,
   // and the one timer that wakes the driver at the earliest deadline of all.
   void watch_stalls(session& s) noexcept;
+  // The bound on a connection no request uses (server_config::idle_timeout), at each turn.
+  void watch_idle(session& s) noexcept;
   void arm_stall(time::instant at) noexcept;
   static void stall_fired(io::cancel_registration* r) noexcept;
   // The stop's drain (the header comment's "Stop"): begun by serve's stop, a turn's part of
@@ -388,9 +409,9 @@ private:
   std::size_t running_ = 0;                // handler tasks not yet ended
   std::coroutine_handle<> serve_waiter_{}; // serve, waiting for the last task to end
   [[no_unique_address]] alloc::held_allocator<Frames> frames_; // the handler tasks' frames
-  // The server's one timer (arm_stall), for the stall deadlines and the drain's end:
+  // The server's one timer (arm_stall), for the stall and idle deadlines and the drain's end:
   // `stall_timer_` cancels `stall_source_` at `stall_at_`, whose registration wakes the
-  // driver. Armed only with stall_timeout set or while draining; declared in this order so
+  // driver. Armed only with stall_timeout or idle_timeout set or while draining; in this order so
   // the timer goes before the registration and its source.
   struct stall_alarm : io::cancel_registration {
     server* self = nullptr;

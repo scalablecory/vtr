@@ -364,16 +364,16 @@ On the Windows PC (`uname -r` says `microsoft`):
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
-  what reads a stranger's bytes, a client too) ask the lead for a fresh reader when the
-  first tests are green, before mutants, documents and gates, and wait for the answer
-  before the mutation run: a mutant shows that a line is tested, never that a case is
-  missing. The fixes of findings about lifetimes get a second look by the same reader. A
-  finding is repaired as a class: which other values of this field, and which other fields
-  read the same way, do the same? A function that is taken apart gets the list of its
-  refusals first, each with its new place. A finding that loses a user's data or hides a
-  failure is repaired in the batch, however low the reader ranked it. For a fast path that
-  may answer before the full one, give the reader the list of what may come first, with
-  the test of each.
+  what reads a stranger's bytes, when a connection or stream is ended, a client too) ask
+  the lead for a fresh reader when the first tests are green, before mutants, documents
+  and gates, and wait for the answer before the mutation run: a mutant shows that a line
+  is tested, never that a case is missing. The fixes of findings about lifetimes get a
+  second look by the same reader. A finding is repaired as a class: which other values of
+  this field, and which other fields read the same way, do the same? A function that is
+  taken apart gets the list of its refusals first, each with its new place. A finding that
+  loses a user's data or hides a failure is repaired in the batch, however low the reader
+  ranked it. For a fast path that may answer before the full one, give the reader the list
+  of what may come first, with the test of each.
 - A sentence with "never", "none" or "always" in a README or a header is tried in every
   fallback branch, with the ways it can fail listed first. A hazard named in the README is
   no test of it.

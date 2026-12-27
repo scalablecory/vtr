@@ -17,7 +17,7 @@ up, over `net::run` or `web::client`, is tested with
   ask the program's server by its name (`neighbor::ask`).
 - The machine's own cable, unplugged and plugged in again.
 - `office_board`: one more machine there, for a program that runs on `net::machine`: the
-  program is tested as it is, `net::run` included.
+  program is tested as it is, `net::run` included, until `switch_off()`.
 - Time is a number, so an hour takes none, and the same seeds give the same run.
 
 API: `vtr/net_config/testing/office.hpp` (`net::testing::office`),
@@ -74,13 +74,14 @@ the clock does not move), one that still runs an hour after `finish`, and a prog
   cable's faults.
 
 ## Verification
-`net_config_testing_test` (16 cases): two runs with one seed, tasks that do not end or do
+`net_config_testing_test` (17 cases): two runs with one seed, tasks that do not end or do
 not wait, neighbors that go and come back or are refused, what one hears from a server
 that answers, breaks off, says nothing or is not there, numbers that are taken, the
-machine without its cable, each way, and a program on an `office_board` that never ends.
-What works on that board is `net_machine_test` in `net-config`. The servers' manners are
-the causes in `net_config_test`, whose cases each name one, and which fails when a server
-does something else. Mutations: `tests/mutations.json`.
+machine without its cable, each way, and a program on an `office_board` that never ends
+and one that is switched off. What works on that board is `net_machine_test` in
+`net-config`. The servers' manners are the causes in `net_config_test`, whose cases each
+name one, and which fails when a server does something else. Mutations:
+`tests/mutations.json`.
 
 ## Benchmarks
 `net_config_testing_bench`: an office made, an hour of its time with a router in it, and

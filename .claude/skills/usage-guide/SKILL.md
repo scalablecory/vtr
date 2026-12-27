@@ -246,7 +246,12 @@ program" names come from `check.py list NAME`. Before the readers see a server e
 runs under `ulimit -n 64` with many clients, and with its peer absent: both must end, not
 hang or spin. A program that meets a server is tried with the server late, silent, full
 and restarted with other data, and with an outage of 2, 5, 12 and 40 s: a simulated
-network hides the outages of middle length. The newcomer sees the page alone and cannot
+network hides the outages of middle length. A measured time that does not grow with its
+cause is explained before it stands in a table. When the guide says that a program runs on
+several boards or systems, each is a target in the tree. An example that derives from a
+library's class to add a member names a gap of the library. Each command that the guide,
+the README or a message of the program prints is typed once as it stands. The newcomer
+sees the page alone and cannot
 find a sentence that is clear and wrong. The second reads it against the code:
 
 > Read `<path>/USAGE.md` against the code: find each sentence that is false, or true of the
