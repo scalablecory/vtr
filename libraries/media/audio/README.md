@@ -221,8 +221,8 @@ The mutation spec is `tests/mutations.json`; `tests/README.md` has the evidence 
 music, silence, a tail that dies away and samples that are no numbers; a limiter; a
 player. For 10 ms of stereo at 48,000: the time on an AMD Ryzen 9 5950X under WSL2
 (2026-12-25, linux-clang, `tools/bench/collect.py --runs 5`, under the measurement lock,
-1-minute load 0.94 to 0.99), and the instructions (`tools/perf/insn.py`, linux-clang,
-x86-64, 2026-12-24):
+1-minute load 0.94 to 0.99; `headroom` 2026-12-27, the fastest of five runs, load 0.97 to
+1.22), and the instructions (`tools/perf/insn.py`, linux-clang, x86-64, 2026-12-24):
 
 | 10 ms of stereo | µs | instructions |
 |---|---|---|
@@ -233,6 +233,8 @@ x86-64, 2026-12-24):
 | the same four on samples that are no numbers | 8.1 | |
 | the same four while a filter is changed | 17.8 | |
 | a gain and a limiter that has work | 52.3 | 756,909 |
+| `headroom` that stands still | 1.6 | |
+| a gain and `headroom` on its way down | 3.1 | |
 | a player, one sound of its own rate | 3.2 | 73,173 |
 | a player, one sound at 44,100 | 71.3 | 1,048,880 |
 

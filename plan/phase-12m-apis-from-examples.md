@@ -2319,6 +2319,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             took 10 to 29 % more instructions than on 2026-12-25, a `keep()` 19 to 22 %,
             and now 4 to 6 % fewer and up to 1 % more (`drive_bench` with
             `tools/perf/insn.py`).
+      - [x] `drive_bench`, with `free_bytes()` of 32 GB, and `any_drive_bench` are
+            measured on a quiet machine (their READMEs, "Benchmarks").
+      - [ ] A `keep()` takes 8 to 9 % longer than on 2026-12-25 (6.38 us and 5.85 on an
+            open drive, 7.47 and 6.90 on a closed one), with about as many instructions. A
+            `load()` takes as long as then, within 4 %. The cause was not looked for.
       - [x] A device with neither way to tell an exchange is refused by the compiler
             (`drive_unusable_*`).
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
