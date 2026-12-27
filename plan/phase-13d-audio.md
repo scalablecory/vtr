@@ -476,10 +476,11 @@ the owner.
         0264, "Evidence").
       - [x] The mode on the website's page of Contour (phase 12q, "Contour's page can play
         at a loud level").
-      - [ ] Benchmark numbers of `headroom` and of the effect at a loud level in the two
-        READMEs, taken in a quiet window (`audio_bench`, `contour_effect_bench`). If the
-        third stage costs more than a few per cent at the steady level, which does not need
-        it, the chain there goes without.
+      - [x] Benchmark numbers of `headroom` and of the effect at a loud level in the two
+        READMEs (2026-12-27, a quiet window). The third stage stays in the chain at the
+        steady level too. Against the gain and the enhancer alone, which have no such
+        stage, the effect took 1.3 µs more before it and 1.3 with it at 48 kHz, and 5.1
+        and 5.5 of 40 at 192 kHz (two windows, a day apart).
       - [ ] The owner listens to the loud level through Windows' own limiter, or its words
         `steady` and `loud` change.
       - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
