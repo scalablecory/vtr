@@ -269,9 +269,10 @@ Claude's reading, the protocol both leads follow:
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260),
-  and its knob for a bass that moves (0263), in `examples/contour-windows` too; the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour for corrections and the owner's later measurements. What
-  else 13d holds stays free.
+  and its knob for a bass that moves (0263), in `examples/contour-windows` too; the PC keeps
+  `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows` and the
+  website's page of Contour for corrections and the owner's later measurements. What else
+  13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
