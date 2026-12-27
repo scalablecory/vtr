@@ -377,7 +377,17 @@ if(VTR_FREESTANDING)
         set(at_count "\\nint\\r?\\n(image: [^\\n]*\\n)?  #0 0x[0-9a-f]+")
         set(waits "#[0-9]+ 0x[0-9a-f]+ \\(awaited\\)")
       endif()
-      set(ends "terminate, with this exception:" "vtr panic: ${panic}")
+      # An exception caught in the task it is thrown in: with the full tier its trace names
+      # the tasks that wait, the awaiting one with the line it waits at where the table has
+      # lines (VTR_ASYNC_FRAMES, decision 0107 item 4).
+      set(here "caught where thrown")
+      if(VTR_ASYNC_FRAMES AND VTR_PLATFORM MATCHES "-uefi$")
+        set(here "  #0 shop::count\\(...\\) at throw_print.cpp:38\\r?\\n  #1 shop::weigh\\(\\)"
+          "  task shop::weigh\\(\\)\\r?\\n  task shop::morning\\(\\) at throw_print.cpp:56\\r?\\ncaught where thrown")
+      elseif(VTR_ASYNC_FRAMES AND VTR_PLATFORM STREQUAL "aarch64-kernel")
+        set(here "  task shop::weigh\\(\\)\\r?\\n  task shop::morning\\(\\)\\r?\\ncaught where thrown")
+      endif()
+      set(ends ${here} "terminate, with this exception:" "vtr panic: ${panic}")
       if(fatal STREQUAL "detached")
         list(APPEND ends "${waits}")
       else()

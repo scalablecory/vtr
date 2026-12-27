@@ -18,8 +18,10 @@
 - `throw_print_detached_qemu`, `throw_print_terminate_qemu`
   (`tests/freestanding/throw_print.cpp`): `print` on a board's console, the second also
   with no memory left and every exception slot taken, and what `print_uncaught` adds
-  before the panic. The UEFI presets name functions, files and lines; the others print
-  addresses.
+  before the panic. The UEFI presets name functions, files and lines, the kernel image
+  functions alone; the others print addresses. With `VTR_ASYNC_FRAMES` (the 64-bit images)
+  an exception caught in the task it is thrown in names the tasks that wait for it, and on
+  UEFI the line the awaiting one waits at.
 - `throw_trace_test` (17 cases): a raise through two named functions, an application's own
   throw, `std::vector::at`'s throw from the standard library, a catch of a base at another
   address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the original
