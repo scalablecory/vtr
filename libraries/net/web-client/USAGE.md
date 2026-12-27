@@ -304,8 +304,8 @@ the client: 272 bytes, an answer: 8
 a secure connection: 59088 bytes
 http, a new connection:   13 bytes, 26 blocks of the pool, 0 larger ones, 5 with new
 http, the next request:   13 bytes, 16 blocks of the pool, 0 larger ones, 0 with new
-https, a new connection:  13 bytes, 39 blocks of the pool, 0 larger ones, 21 with new
-https, the next request:  13 bytes, 23 blocks of the pool, 0 larger ones, 0 with new
+https, a new connection:  13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new
+https, the next request:  13 bytes, 22 blocks of the pool, 0 larger ones, 0 with new
 to a server that is 10 ms away:
 http, a new connection:   60 ms
 http, the next request:   20 ms
@@ -313,11 +313,12 @@ https, a new connection:  80 ms
 https, the next request:  20 ms
 ```
 
-That is Clang; GCC joins fewer coroutines into one frame and takes about twice as many
-blocks for the same. Among the blocks are one buffer of 16 KiB while an answer comes and
-two while a request goes out. A secure connection is 64 KiB of pages beside them. The
-calls of `new` are the system's files: its name servers, and for https its list of
-authorities, which are read anew for each connection.
+That is Clang, and an answer that arrives in one piece; each further piece may take a few
+blocks more. GCC joins fewer coroutines into one frame and takes about twice as many.
+Among the blocks are one buffer of 16 KiB while an answer comes and two while a request
+goes out. A secure connection is 64 KiB of pages beside them. The calls of `new` are the
+system's files: its name servers, and for https its list of authorities, which are read
+anew for each connection.
 
 So keep one `web::client` for as long as your program asks. It keeps each connection until
 90 seconds after its last request, or for as long as the server says when that is less,
