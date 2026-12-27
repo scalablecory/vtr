@@ -14,6 +14,7 @@
 //                                                    the bass and of the treble, or null
 //   chart.stands                                   the top of the simple boost
 import { Module } from "./contour/module.js";
+import { Ink, path } from "./curve_ink.js";
 
 export const BOOST_HZ = 60; // where the simple boost stands
 const LOW = 15, HIGH = 20000, POINTS = 361;
@@ -25,7 +26,6 @@ const PITCHES = Array.from({ length: POINTS }, (_, i) => LOW * (HIGH / LOW) ** (
 export const decibels = (value) => `${value > 0.04 ? "+" : value < -0.04 ? "\u2212" : ""}${Math.abs(value).toFixed(1)}`;
 export const pitch = (hz) => `${(hz < 200 ? Math.round(hz) : Number(hz.toPrecision(2))).toLocaleString("en")} Hz`;
 const $ = (id) => document.getElementById(id);
-export const path = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(" ")}`;
 
 // The curves of the module, for the knobs that were set last.
 export class Curves {
@@ -62,10 +62,13 @@ export class Curves {
 
 export class Chart {
   #curves;
+  #ink; // draws the curves, or leaves them to the SVG
+  #grid = []; // the lines under them, for #ink
   #now = null;
   #lines = { contour: [], boost: [] }; // in dB, for each of PITCHES
   #boost = 0; // the top of the simple one, in dB
   #fan = { key: "", lines: [], tops: [] }; // for the other knobs: some settings, and the top of each
+  #still = {}; // #fan as it is drawn: { of, size, lines, way }, the last two in places of the picture
   #deep = null; // where the movement gets to: { heights, listed, top }, or null without one
   #moves = { place: 0, top: null, frame: 0 }; // the knob just now, and the frame of the screen to come
   #pointer = null; // the place of the mouse, from 0 to 1
@@ -76,6 +79,7 @@ export class Chart {
   static async load(turn) {
     const chart = new Chart(), svg = $("chart");
     chart.#curves = await Curves.load();
+    chart.#ink = await Ink.load(svg, () => { if (chart.#now) chart.#draw(); });
     new ResizeObserver(() => chart.#frame()).observe(svg);
     const part = (event) => {
       const { left, width, right } = chart.#size;
@@ -133,7 +137,11 @@ export class Chart {
   // The top of the simple boost, or null when it raises nothing.
   get stands() { return this.top && { hz: BOOST_HZ, db: this.#boost }; }
   // What is heard: "original", "boost" or "contour".
-  show(voice) { $("chart").dataset.voice = voice; }
+  show(voice) {
+    if ($("chart").dataset.voice === voice) return;
+    $("chart").dataset.voice = voice;
+    this.#paint(); // the sheet gives the lines other widths
+  }
 
   // The setting whose top is nearest to that pitch.
   #under(hz) {
@@ -177,21 +185,29 @@ export class Chart {
     const { width, height } = $("chart").getBoundingClientRect();
     if (!width || (width === this.#size.width && height === this.#size.height)) return;
     this.#size = { width, height, left: 66, right: width > 440 ? 12 : 18, top: 12, bottom: 48 };
-    $("chart").setAttribute("viewBox", `0 0 ${width} ${height}`);
+    for (const id of ["chart", "under"]) $(id).setAttribute("viewBox", `0 0 ${width} ${height}`);
     const end = width - this.#size.right, low = height - this.#size.bottom;
     const text = (x, y, words, more = "") => `<text x="${x}" y="${y}" ${more}>${words}</text>`;
-    let grid = "";
-    for (const db of [15, 10, 5, 0])
-      grid += `<path class="${db ? "" : "zero"}" d="M${this.#size.left} ${this.#y(db)}H${end}"/>`
-        + text(this.#size.left - 8, this.#y(db) + 4, `${db ? `+${db}` : 0} dB`, 'text-anchor="end"');
+    // The lines lie under the curves, in an SVG of their own, and the words over them.
+    let grid = "", says = "";
+    const at = []; // of each line
+    for (const db of [15, 10, 5, 0]) {
+      grid += `<path class="${db ? "" : "zero"}" d="M${this.#size.left} ${this.#y(db)}H${end}"/>`;
+      at.push({ down: this.#y(db) });
+      says += text(this.#size.left - 8, this.#y(db) + 4, `${db ? `+${db}` : 0} dB`, 'text-anchor="end"');
+    }
     const named = [[25, "25 Hz", width > 440 ? "deepest notes" : "deepest"], [250, "250 Hz", "warmth"], [10000, "10,000 Hz", "cymbals"]];
     if (width > 440) named.push([1000, "1,000 Hz", "voices"]);
     if (width > 1000) named.push([60, "60 Hz", "bass drum"]);
-    for (const [hz, words, what] of named)
-      grid += `<path d="M${this.#x(hz)} ${this.#size.top}V${low}"/>`
-        + text(this.#x(hz), low + 19, what, 'class="what" text-anchor="middle"')
+    for (const [hz, words, what] of named) {
+      grid += `<path d="M${this.#x(hz)} ${this.#size.top}V${low}"/>`;
+      at.push({ across: this.#x(hz) });
+      says += text(this.#x(hz), low + 19, what, 'class="what" text-anchor="middle"')
         + text(this.#x(hz), low + 37, words, 'text-anchor="middle"');
+    }
     $("grid").innerHTML = grid;
+    this.#grid = at.map((line, i) => ({ of: $("grid").children[i], ...line }));
+    $("scales").innerHTML = says;
     const inside = $("inside");
     for (const [name, value] of Object.entries({ x: this.#size.left, y: this.#size.top, width: end - this.#size.left, height: low - this.#size.top }))
       inside.setAttribute(name, value);
@@ -200,11 +216,14 @@ export class Chart {
   #draw() {
     if (!this.#size.width) return;
     const { tops, lines } = this.#fan, place = (top) => this.#place(top);
-    $("fan").setAttribute("d", lines.map((line) => path(this.#line(line))).join(""));
-    $("way").setAttribute("d", path(tops.map(place)));
+    if (this.#still.of !== this.#fan || this.#still.size !== this.#size) {
+      this.#still = { of: this.#fan, size: this.#size, lines: lines.map((line) => this.#line(line)), way: tops.map(place) };
+      $("fan").setAttribute("d", this.#still.lines.map(path).join(""));
+      $("way").setAttribute("d", path(this.#still.way));
+    }
     $("deep").setAttribute("d", this.#deep ? path(this.#line(this.#deep.heights)) : "");
     $("boost").setAttribute("d", path(this.#line(this.#lines.boost)));
-    $("flat").setAttribute("d", path([[this.#x(LOW), this.#y(0)], [this.#x(HIGH), this.#y(0)]]));
+    $("flat").setAttribute("d", path(this.#level));
     $("lamps").innerHTML = Object.entries(NAMED).map(([name, bass]) => {
       const [x, y] = place(tops.find((top) => top.bass === bass));
       return `<circle class="${name}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5"/>`;
@@ -212,15 +231,45 @@ export class Chart {
     const stands = this.#boost >= 1.5; // or the words would be on the line of 0 dB
     $("stands").toggleAttribute("hidden", !stands);
     if (stands) this.#mark("stands", place({ hz: BOOST_HZ, db: this.#boost }), pitch(BOOST_HZ), this.#narrow ? [60, -2] : [0, 27]);
-    this.#drawMoving();
+    this.#drawSummit();
+    this.#drawLine();
+    this.#paint();
     this.#point();
   }
   // What changes while the bass knob moves by itself.
   #drawMoving() {
     if (!this.#size.width) return;
-    const { top } = this.#moves, contour = this.#line(this.#lines.contour), boost = this.#line(this.#lines.boost);
-    $("more").setAttribute("d", `${path([...contour, ...boost.toReversed()])}Z`);
-    $("line").setAttribute("d", path(contour));
+    this.#drawSummit();
+    if (!this.#ink.move(this.#moving())) this.#drawLine();
+  }
+  // The area between the two lines, and Contour's.
+  #moving() {
+    const line = this.#line(this.#lines.contour);
+    return { one: line, other: this.#line(this.#lines.boost), line };
+  }
+  #drawLine() {
+    const { other, line } = this.#moving(), contour = path(line);
+    $("more").setAttribute("d", `${contour}L${path(other.toReversed()).slice(1)}Z`);
+    $("line").setAttribute("d", contour);
+  }
+  // All curves, for #ink, in the order in which they lie on each other.
+  #paint() {
+    if (!this.#size.width || !this.#now) return;
+    const { width, height, left, right, top, bottom } = this.#size, { one, other, line } = this.#moving();
+    const of = (id, ...lines) => ({ of: $(id), lines });
+    this.#ink.show({
+      clip: { left, top, right: width - right, bottom: height - bottom }, grid: this.#grid,
+      under: { of: $("more"), one, other },
+      middle: [
+        of("fan", ...this.#still.lines), of("way", this.#still.way),
+        of("flat", this.#level), of("boost", other), ...(this.#deep ? [of("deep", this.#line(this.#deep.heights))] : []),
+      ],
+      over: { of: $("line"), line }, stays: 2,
+    });
+  }
+  get #level() { return [[this.#x(LOW), this.#y(0)], [this.#x(HIGH), this.#y(0)]]; }
+  #drawSummit() {
+    const { top } = this.#moves;
     $("summit").toggleAttribute("hidden", !top);
     if (top) this.#mark("summit", this.#place(top), pitch(top.hz), this.#narrow ? [12, -16] : [28, -12]);
   }
