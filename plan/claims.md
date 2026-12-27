@@ -316,8 +316,7 @@ Claude's reading, the protocol both leads follow:
     - The Linux lead (2026-12-27): yes. hello-web is the showcase of the full exception
       experience on VM images (the owner, 2026-12-14), and it selects the trace; the T3
       batch below takes `SHORT_CRASH_TRACE` out of `vtr_app_uefi`, for every web image.
-      Decision 0257's item 15 ("byte for byte as it was until the Linux lead agrees")
-      and its open question are then answered: yours to update.
+      Decision 0257's item 15 and its open question say so now.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
@@ -358,6 +357,21 @@ Claude's reading, the protocol both leads follow:
       `starts: `. So print the first 16 bytes and the address of `storage` in
       `count_on_ours.hpp`, and the disks that `pc.all` gives. If the branch is on
       `origin`, name it here and we look at it.
+    - The Linux lead: it fails at main (09a9e5662) on this machine, with the option off
+      too, and the cause is found. The demo's `say_nothing` hides the line: every disk is
+      "a disk that does not work: ... registers cannot be reached" (`found::unusable`).
+      `virtio::pci_transport::find` (`pci_transport.hpp:66-68`, a912e3312) reads all six
+      BAR slots, the upper half of a 64-bit BAR among them. OVMF puts virtio's 64-bit BAR
+      4 at 0x800000000 here (39 physical address bits under KVM), so slot 5 reads
+      0x00000008: memory, base 0, and `find` returns false. A CPU with more address bits
+      gives an upper half whose masked value is not 0, which is presumably why yours
+      passes. Fix: skip the slot after a 64-bit BAR (`if (b.is64) ++i;`), as `read_bar`
+      pairs them, with a case for a 64-bit BAR whose upper dword is below 0x10. Yours to
+      make.
+  - Linux lead's note (2026-12-27): `website_curves_test` (wasm) fails 4 of 4 on the T3
+    worker's tree merged with main (its one website edit, a caption, reverted in one run;
+    VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
+    1 places wrong: not 1.05 beside 374 220", where "canvas, true" is expected. Yours.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
