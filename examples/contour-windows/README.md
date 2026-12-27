@@ -158,6 +158,19 @@ There is no window with knobs. A window is a later item.
   silence, and without the third knob.
 - Mutations: `mutations.json`.
 
+What the effect takes of the thread that plays, for 10 ms of stereo (2026-12-26, AMD Ryzen
+9 5950X, windows-clang, under the measurement lock at a load of 0.7, not pinned, the
+middle of three runs of `contour_effect_bench`):
+
+| µs | 48 kHz | 192 kHz |
+|---|---|---|
+| still | 10.6 | 43.2 |
+| movement at 1 | 27.6 | 80.9 |
+| movement at 1, a beat and 20 s of silence | 27.7 | 81.8 |
+| the same effect without a third knob | 9.3 | 38.1 |
+
+That is under a hundredth of the 10 ms.
+
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not
 understand. It opens an output's settings only when Contour is installed; before that,
 `status` reads what the sound card's driver names as its effects, as `install` does.
