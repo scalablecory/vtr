@@ -173,7 +173,6 @@ private:
 
   // Services: which group they are in.
   void visit(talk& of, sight& s, bool there, time::instant now) noexcept;
-  [[nodiscard]] std::uint64_t hash_of(std::span<const std::uint8_t> label) const noexcept;
   group* find_group(std::span<const std::uint8_t> label, std::uint64_t hash) const noexcept;
   group* group_of(const mdns::service_view& view) noexcept;
   void take_out(sight& s) noexcept;

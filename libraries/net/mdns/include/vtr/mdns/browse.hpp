@@ -380,7 +380,7 @@ private:
   time::duration between_ms(std::int64_t lo, std::int64_t hi) noexcept {
     return time::microseconds(rng_.between(lo * 1000, hi * 1000));
   }
-  void plan(record_life& life, time::instant now) noexcept {
+  [[gnu::noinline]] void plan(record_life& life, time::instant now) noexcept {
     life.plan_question(now, [&](std::int64_t most) { return between_ms(0, most); });
   }
   template <class T>
@@ -395,13 +395,24 @@ private:
   template <class Kept>
   void heard_response(dns::reader r, const dns::header& h, std::span<const std::byte> message,
                       const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
-  void heard_query(dns::reader r, const dns::header& h, std::span<const std::byte> message,
-                   time::instant now) noexcept;
+  // `ours`: bit n is set when it asks for type n.
+  void heard_query(dns::reader r, const dns::header& h, unsigned ours,
+                   std::span<const std::byte> message, time::instant now) noexcept;
   template <class Kept>
   void on_pointer(std::span<const std::byte> message, const dns::reader::record& rr,
                   const io::ipv6_address& from, time::instant now, Kept kept) noexcept;
   void on_service(std::span<const std::byte> message, const dns::reader::record& rr,
                   const io::ipv6_address& from, time::instant now) noexcept;
+  // Whether another host, port or text takes the place of what the record `old` said: only with the
+  // cache-flush bit, and only of what is older than a second (10.2), or was said by the same
+  // neighbor, which has one place. `nothing`: that said nothing that is still to be believed.
+  [[nodiscard]] static bool may_replace(const service& s, const record_life& old, bool nothing,
+                                        const dns::reader::record& rr, const io::ipv6_address& from,
+                                        time::instant now) noexcept;
+  // A record of the service was heard, `life` of it, which is `srv` or `said`; `changed`: it says
+  // something else than before.
+  void heard_again(service& s, record_life& life, std::uint32_t ttl, bool changed,
+                   time::instant now) noexcept;
   // The service says this of itself now. False without memory for it: then the old text stays.
   bool keep_text(service& of, std::span<const std::byte> text) noexcept;
   void on_text(const dns::reader::record& rr, const io::ipv6_address& from,
@@ -449,16 +460,23 @@ private:
 
   // detail/browse_impl.hpp: the tables.
   // The service, or null.
-  service* find(const dns::name& name) noexcept;
-  host* find_host(const dns::name& name) noexcept;
+  service* find(std::span<const std::uint8_t> label, std::size_t type) noexcept;
+  // The one that `name` is an instance of a type for.
+  service* find(const dns::name& name) noexcept {
+    return find({name.bytes + 1, name.bytes[0]}, type_of_instance(name));
+  }
+  host* find_host(std::span<const std::uint8_t> name, std::uint64_t hash) noexcept;
+  host* find_host(const dns::name& name) noexcept {
+    return find_host(detail::bytes_of(name), name_hash(names_key_, detail::bytes_of(name)));
+  }
   [[nodiscard]] dns::name name_of(const type_state& t) const noexcept;
   // The instance name of `s`, for a question.
   [[nodiscard]] dns::name name_of(const service& s) const noexcept;
   // Which type `name` is, or is an instance of (one label more); max_types: none.
   [[nodiscard]] std::size_t type_of(std::span<const std::uint8_t> name) const noexcept;
   [[nodiscard]] std::size_t type_of_instance(const dns::name& name) const noexcept;
-  service* new_service(const dns::name& name, std::size_t type, const io::ipv6_address& from,
-                       bool kept, time::instant now) noexcept;
+  service* new_service(std::span<const std::uint8_t> label, std::size_t type,
+                       const io::ipv6_address& from, bool kept, time::instant now) noexcept;
   // Without memory for it its type is asked for again: after a second, then ever more rarely.
   service* no_memory_for(std::size_t type, time::instant now) noexcept;
   // Finds a place for one of `from` when all are taken. False when there is none.

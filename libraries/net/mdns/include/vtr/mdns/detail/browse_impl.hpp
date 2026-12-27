@@ -55,15 +55,19 @@ T* browse_table<Memory, Note>::make() noexcept {
 // ---------------------------------------------------------------- names
 
 template <alloc::allocator Memory, class Note>
-auto browse_table<Memory, Note>::find(const dns::name& name) noexcept -> service* {
-  const std::uint64_t hash = detail::hash_of(names_key_, {name.bytes, name.size});
-  return services_.find(hash, [&](const service& s) { return equal(name_of(s), name); });
+auto browse_table<Memory, Note>::find(std::span<const std::uint8_t> label,
+                                      std::size_t type) noexcept -> service* {
+  // Services of one label have one hash, whatever their types are: these are four at most.
+  return services_.find(name_hash(names_key_, label), [&](const service& s) {
+    return s.type == type && same_name({s.label + 1, s.label[0]}, label);
+  });
 }
 
 template <alloc::allocator Memory, class Note>
-auto browse_table<Memory, Note>::find_host(const dns::name& name) noexcept -> host* {
-  const std::uint64_t hash = detail::hash_of(names_key_, {name.bytes, name.size});
-  return hosts_.find(hash, [&](const host& h) { return equal(h.name, name); });
+auto browse_table<Memory, Note>::find_host(std::span<const std::uint8_t> name,
+                                           std::uint64_t hash) noexcept -> host* {
+  return hosts_.find(hash,
+                     [&](const host& h) { return same_name(detail::bytes_of(h.name), name); });
 }
 
 template <alloc::allocator Memory, class Note>
@@ -87,11 +91,8 @@ dns::name browse_table<Memory, Note>::name_of(const service& s) const noexcept {
 
 template <alloc::allocator Memory, class Note>
 std::size_t browse_table<Memory, Note>::type_of(std::span<const std::uint8_t> name) const noexcept {
-  const auto lower = [](std::uint8_t c) { return c >= 'A' && c <= 'Z' ? c + 32 : int{c}; };
   for (std::size_t i = 0; i < types_.size(); ++i)
-    if (types_[i].size != 0 &&
-        std::ranges::equal(name, std::span(types_[i].wire.data(), types_[i].size), {}, lower,
-                           lower))
+    if (types_[i].size != 0 && same_name(name, std::span(types_[i].wire.data(), types_[i].size)))
       return i;
   return types_.size();
 }
@@ -151,15 +152,8 @@ void browse_table<Memory, Note>::push_out(service& s, time::instant now) noexcep
 template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::keep(std::span<const std::uint8_t> label, bool kept,
                                       time::instant now) noexcept {
-  for (const type_state& type : types_) {
-    if (type.size == 0)
-      break;
-    dns::name name;
-    name.bytes[0] = static_cast<std::uint8_t>(label.size());
-    std::memcpy(name.bytes + 1, label.data(), label.size());
-    std::memcpy(name.bytes + 1 + label.size(), type.wire.data(), type.size);
-    name.size = 1 + label.size() + type.size;
-    service* const s = find(name);
+  for (std::size_t type = 0; type < types_.size(); ++type) {
+    service* const s = find(label, type);
     if (s == nullptr || s->kept == kept)
       continue;
     s->kept = kept;
@@ -233,7 +227,7 @@ void browse_table<Memory, Note>::offered_by(service& s, const io::ipv6_address& 
 }
 
 template <alloc::allocator Memory, class Note>
-auto browse_table<Memory, Note>::new_service(const dns::name& name, std::size_t type,
+auto browse_table<Memory, Note>::new_service(std::span<const std::uint8_t> label, std::size_t type,
                                              const io::ipv6_address& from, bool kept,
                                              time::instant now) noexcept -> service* {
   detail::sender* const who = enter_sender(from); // it stays, whoever makes room
@@ -254,11 +248,12 @@ auto browse_table<Memory, Note>::new_service(const dns::name& name, std::size_t 
   s->kept = kept;
   who->services += kept ? 0 : 1;
   places_ += kept ? 0 : 1;
-  s->hash = detail::hash_of(names_key_, {name.bytes, name.size});
+  s->hash = name_hash(names_key_, label);
   s->type = static_cast<std::uint8_t>(type);
   s->text_by = texts_ ? time::instant::max() : time::instant{};
   s->lacking_since = now;
-  std::memcpy(s->label, name.bytes, 1u + name.bytes[0]);
+  s->label[0] = static_cast<std::uint8_t>(label.size());
+  std::memcpy(s->label + 1, label.data(), label.size());
   services_.insert(*s);
   s->before = last_;
   (last_ == nullptr ? first_ : last_->after) = s;
@@ -269,9 +264,11 @@ auto browse_table<Memory, Note>::new_service(const dns::name& name, std::size_t 
 
 template <alloc::allocator Memory, class Note>
 bool browse_table<Memory, Note>::move_to(service& s, const dns::name& name) noexcept {
-  if (s.at != nullptr && equal(s.at->name, name))
+  const std::span<const std::uint8_t> bytes = detail::bytes_of(name);
+  if (s.at != nullptr && same_name(detail::bytes_of(s.at->name), bytes))
     return true;
-  host* h = find_host(name);
+  const std::uint64_t hash = name_hash(names_key_, bytes);
+  host* h = find_host(bytes, hash);
   if (h == nullptr) {
     h = make<host>();
     if (h == nullptr)
@@ -280,7 +277,7 @@ bool browse_table<Memory, Note>::move_to(service& s, const dns::name& name) noex
     h->name = name;
     h->from = s.from;
     ++h->from->users;
-    h->hash = detail::hash_of(names_key_, {name.bytes, name.size});
+    h->hash = hash;
     hosts_.insert(*h);
   }
   leave_host(s);

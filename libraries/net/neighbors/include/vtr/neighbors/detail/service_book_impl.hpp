@@ -178,7 +178,7 @@ void service_book<Memory>::heard(std::size_t at, std::span<const std::byte> mess
   const auto kept = [this](std::span<const std::uint8_t> label) {
     if (most_ == mdns::no_limit)
       return false;
-    const group* const g = find_group(label, hash_of(label));
+    const group* const g = find_group(label, mdns::name_hash(names_key_, label));
     return g != nullptr && g->known;
   };
   for (talk* t = talks_; t != nullptr; t = t->next)

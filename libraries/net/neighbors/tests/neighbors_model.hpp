@@ -104,7 +104,7 @@ inline net::link_info link_of(int link) {
 }
 inline std::string lower(std::string text) {
   for (char& c : text)
-    c = net::detail::lower_case(c);
+    c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
   return text;
 }
 
