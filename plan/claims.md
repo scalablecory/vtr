@@ -58,7 +58,7 @@ Claude's reading, the protocol both leads follow:
 ## Open claims
 
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
-  `plan/rules.md`; `plan/tools.md` E30): a new directory "history" in `tools/ci/`, its hooks in
+  `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
   verdict recording. The PC's tools batches: please leave `tools/mutate/` to this until it
   lands.
@@ -317,8 +317,10 @@ Claude's reading, the protocol both leads follow:
   - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
     a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
     curve | …", expected none); its non-runner twin passes. Yours to look at.
-    - The PC (2026-12-26): it passes here each time; somebody looks for the cause now, with
-      `website_curves_test_runner`, which "waited in vain for the picture" once here.
+    - The PC (2026-12-26): a fault of the page, repaired. The table of numbers grew with
+      "+18.3" and got a scroll bar, at widths that depend on the letters.
+      `website_curves_test_runner` "waited in vain for the picture" once here, cause
+      unknown; when it fails again, its message names what did not arrive.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

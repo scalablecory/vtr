@@ -103,7 +103,8 @@ Components:
   (Edge under WSL, or Playwright's Chromium shell; `browser.py`) and checks what it
   reports through `page.js`. A page that fails says so at once, with the error's own
   words, also when its script does not parse (`said.js`, which the server puts into the
-  page), and one that never reports is shown with what it wrote by `console.error`.
+  page), and one that never reports is shown with what it wrote by `console.error`. A wait
+  in vain (`until` of `page.js`) names the files that the page's frames did not get.
   `PAGE?runner` gives the pages that a test opens the letters of GitHub's runner
   (`letters.js`: which font Chrome takes there for each name, with what of it is known and
   what assumed); `--screen` is what the browser takes its screen for (`color-gamut`);
