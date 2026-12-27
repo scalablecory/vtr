@@ -1162,6 +1162,12 @@ Done:
 
 ## E. ci.sh, tiers and the deps stage
 
+- [ ] **E30.** Tests chosen by their history (the owner, 2026-12-26; their words in
+  `plan/rules.md`, "Tests chosen by their history"): a record of every ctest and mutation
+  run, statistics over it, and `ci.sh sample 5m`, a budgeted run of what the history says
+  is most worth running, mutation entries included. Linux lead, building it in
+  `tools/ci/` and `tools/mutate/`.
+
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
   for a ninja target named `crypto:`, but the library's target is `vtr_crypto:`, so it took
