@@ -36,19 +36,30 @@ What each test checks; the README's Verification is the summary.
   SETTINGS_MAX_FIELD_SECTION_SIZE; a decoder stream given no credit, Stream Cancellations
   piling up until H3_EXCESSIVE_LOAD (and its twin read, never closed); no insert while the
   encoder stream lacks credit, one again once it is read; a 100-continue expectation
-  answered 100 before the body (none without one, none when the body is already there).
+  answered 100 before the body (none without one, none when the body is already there); a
+  request the peer stopped while its trailers waited on QPACK never offered (its twin
+  without the stop offered).
+- `http3_blocked_test`: a request answered before its end was read (413) cancels its
+  stream on the decoder stream, one read whole does not; a blocked head refused its decode
+  scratch at each take in turn answered without keeping its blocked slot (a second blocked
+  stream at SETTINGS_QPACK_BLOCKED_STREAMS 1 served, the connection open); a blocked
+  section's inserts delivered an octet at a time take no more of the heap than a twin with
+  nothing blocked.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused
   by the heap.
 - `http3_pulled_test`: a request offered at its head, its body read in pieces with credit
   following the reads, a read past frame octets, the framing the head says, trailers
-  (blocked on the encoder stream, past the limit), a Content-Length broken, the rest
-  refused after an early answer, a reset, `gather`.
+  (blocked on the encoder stream, past the limit, and cancelled when the request is
+  answered while they wait), a Content-Length broken, the rest refused after an early
+  answer, a reset, `gather`.
 
 ## The server, over the simulator's datagrams with QUIC's test handshake
 
-- `http3_server_test`: each handler kind, fields, a serve's watch called after each turn,
+- `http3_server_test`: each handler kind, fields, a HEAD and a 304 whose buffered
+  handler wrote a body answered with their heads alone, a serve's watch called after each
+  turn,
   request trailers to a buffered and a streaming handler, a streaming response's trailers
   (past the inline ones; dropped without content), a streaming handler given the QUIC
   connection's peer (`http::peer_streaming_handler`), a streaming status outside 200 to

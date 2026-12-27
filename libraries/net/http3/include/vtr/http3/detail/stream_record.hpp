@@ -44,7 +44,9 @@ struct server_connection::stream_record {
   bool blocked = false;         // the section waits on the encoder stream
   bool section_skipped = false; // too large: read and dropped (431)
   bool section_unread = false;  // a section with dynamic references was not acknowledged
-  bool head_request = false;    // :method HEAD
+  // abandon_reading ran: the input is not wanted, its Stream Cancellation (if owed) sent.
+  bool reading_abandoned = false;
+  bool head_request = false; // :method HEAD
   // poll() offered the request and the caller has not released it: the record (its head
   // and arena) stays, whatever the peer does, until release(), respond() or abandon().
   bool claimed = false;
@@ -64,6 +66,9 @@ struct server_connection::stream_record {
   std::byte* body = nullptr; // in `arena`
   std::size_t body_size = 0, body_capacity = 0;
   std::uint64_t data_received = 0; // DATA payload octets, kept or not
+  // While `blocked`: the section's Required Insert Count, which the decoder's insert count
+  // must reach before the section is decoded again (retry_blocked).
+  std::uint64_t required_inserts = 0;
   // A pulled body (config::offer_heads): `pulled` from its head's decoding until gather();
   // `at` then says where the response is, and these where the input is. `held` keeps the
   // input read with the head, the reader's to take. Set by read_body: `pull_begun` at its

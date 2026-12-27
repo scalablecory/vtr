@@ -719,6 +719,38 @@ TEST_CASE("http3 server: a 100-continue expectation is answered 100 before the b
   }
 }
 
+// A request whose response the peer stopped before it was offered is never offered, also
+// when its trailers' section was waiting on the encoder stream at the stop.
+TEST_CASE("http3 server: a request the peer stopped while its trailers waited on QPACK is "
+          "never offered") {
+  for (const bool stopped : {false, true}) { // the twin without STOP_SENDING is offered
+    fixture fx;
+    REQUIRE(fx.start());
+    fx.handler = [&](stream_id id) { (void)fx.server->respond(id, 204, {}, {}); };
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    const auto head = fx.headers( // static references only: the table is not set up yet
+        id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}});
+    use_dynamic_table(fx);
+    std::vector<std::byte> ins;
+    const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
+    REQUIRE(!ins.empty());
+    fx.send(id, cat({head, frame(h3::frame_type::data, text("body")),
+                     frame(h3::frame_type::headers, trailers)}));
+    fx.settle();
+    REQUIRE(fx.server->statistics().blocked == 1u);
+    if (stopped) {
+      REQUIRE(fx.net.client.stop_sending(id, h3::code(h3::error_code::request_cancelled)));
+      fx.settle();
+    }
+    fx.send(fx.encoder_stream, ins);
+    fx.send(id, {}, true);
+    fx.settle();
+    const std::size_t expected = stopped ? 0u : 1u;
+    CHECK_EQ(fx.offered.size(), expected);
+    CHECK(!fx.server->closed());
+  }
+}
+
 TEST_CASE("http3 server: a second shutdown sends no second GOAWAY") {
   fixture fx;
   REQUIRE(fx.start());

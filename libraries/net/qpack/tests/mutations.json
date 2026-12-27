@@ -148,16 +148,16 @@
  },
  {
   "file": "libraries/net/qpack/src/encoder.cpp",
-  "from": "      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= table_->insert_count()) {",
-  "to": "      if (evicts_to <= pinned() && evicts_to <= table_->insert_count()) {",
+  "from": "      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= known_) {",
+  "to": "      if (evicts_to <= pinned() && evicts_to <= known_) {",
   "test": "qpack_test",
   "why": "an entry over the insert share is not inserted",
   "filter": "never-indexed"
  },
  {
   "file": "libraries/net/qpack/src/encoder.cpp",
-  "from": "      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= table_->insert_count()) {",
-  "to": "      if (size <= max_insert_ && evicts_to <= table_->insert_count()) {",
+  "from": "      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= known_) {",
+  "to": "      if (size <= max_insert_ && evicts_to <= known_) {",
   "test": "qpack_test",
   "why": "an insertion never evicts an entry an unacknowledged section references",
   "filter": "never evicted"

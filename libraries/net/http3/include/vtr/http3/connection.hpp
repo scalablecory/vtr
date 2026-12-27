@@ -243,9 +243,10 @@ public:
                     std::span<const http::field> fields,
                     std::uint64_t content_length = unknown_length, bool end = false) noexcept;
   // Queues `body` as one DATA frame (none when it is empty) and, with `end`, the stream's
-  // end. A response without content drops the bytes. The bytes are copied. False, with
-  // nothing changed, when the head has not gone, the stream has ended, the connection is
-  // closed, the peer reset the stream, or the heap refused.
+  // end. The bytes are copied. False, with nothing changed, when the head has not gone, the
+  // stream has ended (a response without content ends with its head: response_ended says
+  // so, and its body is the caller's to drop), the connection is closed, the peer reset the
+  // stream, or the heap refused.
   bool respond_data(quic::stream_id stream, std::span<const std::byte> body, bool end) noexcept;
   // Ends the response with a trailer section (RFC 9114 4.1): `trailers` as one HEADERS
   // frame after the DATA, then the stream's end. Names are sent lowercased; pseudo-header,
@@ -303,7 +304,18 @@ private:
   void start() noexcept;
   stream_record* find(quic::stream_id id) const noexcept;
   stream_record* add(quic::stream_id id) noexcept;
+  // Drops a record: a request's reading abandoned first (abandon_reading), then freed.
   void remove(stream_record* s) noexcept;
+  // Frees a record, touching neither QUIC nor the decoder stream (the destructor's).
+  void free_record(stream_record* s) noexcept;
+  // RFC 9204 2.2.2.2: a request stream whose input is no longer read (a reset read, a stream
+  // error, an answer without the caller, a STOP_SENDING either way, a record dropped before
+  // its end): a section waiting on the encoder stream is dropped (`blocked` cleared), and
+  // when something may be left undecoded (a section, or input not read to its end) one
+  // Stream Cancellation is written, so the peer's encoder unpins what the stream's sections
+  // reference. Not with a table capacity of 0 (4.4.2 lets such a decoder omit it), nor once
+  // the connection is closed. Once per stream.
+  void abandon_reading(stream_record& s) noexcept;
   void fail(error_code e) noexcept;
   void on_readable(stream_record& s) noexcept;
   void read_uni(stream_record& s) noexcept;

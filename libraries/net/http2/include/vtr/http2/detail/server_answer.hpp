@@ -50,6 +50,8 @@ void server_connection<Stream, Timers, Handler, Storage>::answer(std::uint32_t i
     // The buffers past the response buffer follow it (a forward dropped them).
     length = content.size() + (fwd ? 0 : rs->more().size(http::response_more::part::body));
   }
+  // A response without content ends with its head (RFC 9110 6.4.1): mirrored in http3's
+  // `src/response.cpp` (respond_head's `no_content`): change both.
   const bool end = no_content || length == 0 || head_request;
   if (!write_head(id, status, c, rs, &length, end))
     return;

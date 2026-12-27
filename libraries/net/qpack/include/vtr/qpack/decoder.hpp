@@ -9,8 +9,9 @@
 // of the table (the caller holds the section and decodes it again after more encoder
 // stream bytes, and counts blocked streams against its SETTINGS_QPACK_BLOCKED_STREAMS);
 // and writes, on its decoder stream, a Section Acknowledgment after each decoded section
-// whose Required Insert Count is not zero, a Stream Cancellation for a stream it reset or
-// stopped reading with a section unread, and an Insert Count Increment when
+// whose Required Insert Count is not zero, a Stream Cancellation for a stream whose reset
+// it read or whose reading it abandoned, a section seen or not (2.2.2.2), and an Insert
+// Count Increment when
 // insert_count_increment has one. Nothing is queued here: what is owed is the caller's.
 //
 // Bounded work: an instruction or a section is processed in time linear in its size. A
@@ -90,6 +91,12 @@ public:
   // needs (allowed by 2.2.1; refused here). Blocked is a value (see `decoded`).
   std::expected<decoded, error> decode(std::span<const std::byte> section,
                                        const decode_output& out) noexcept;
+  // The Required Insert Count of an encoded field section, read from its prefix (4.5.1.1)
+  // alone: decode() is blocked on the section while insert_count() is below it, so a caller
+  // can wait for the inserts before it gives decode() an output. decompression_failed for a
+  // malformed prefix, as decode's.
+  [[nodiscard]] std::expected<std::uint64_t, error>
+  required_insert_count(std::span<const std::byte> section) const noexcept;
 
   // Writes a Section Acknowledgment for `stream` (4.4.1) into `out`
   // (max_instruction_size octets) and counts the section's inserts as known to the

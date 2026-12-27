@@ -300,6 +300,47 @@ TEST_CASE("http3 pulled: trailers that wait on the encoder stream hold the rest 
   CHECK_EQ(fx.server->statistics().blocked, 1u);
 }
 
+// A request answered while its trailers' section waits on the encoder stream abandons that
+// section: a Stream Cancellation (RFC 9204 2.2.2.2) tells the client's encoder, which
+// otherwise holds it unacknowledged, its entries pinned, for the connection's life.
+TEST_CASE("http3 pulled: a request answered while its trailers wait on QPACK cancels their "
+          "section") {
+  fixture fx(pulled());
+  REQUIRE(fx.start());
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  const auto head = post_head(fx, id); // static references only: the table is not set up
+  std::byte setup[16];
+  const std::size_t n = fx.enc->configure(setup, 4096, 16);
+  fx.send(fx.encoder_stream, std::vector<std::byte>(setup, setup + n));
+  std::vector<std::byte> ins;
+  const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
+  REQUIRE(!ins.empty());
+  REQUIRE(fx.enc->unacknowledged() == 1u); // the trailers' section
+  fx.send(id,
+          cat({head, frame(h3::frame_type::data, text("body")),
+               frame(h3::frame_type::headers, trailers)}),
+          true);
+  REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
+  fx.settle();
+  bool ended = false, failed = false;
+  std::string got;
+  for (int i = 0; i < 64 && !ended && !failed; ++i)
+    got += drain(fx, id, 8, ended, failed);
+  REQUIRE(got == "body");
+  REQUIRE(!ended); // the trailers wait
+  REQUIRE(fx.server->statistics().blocked == 1u);
+  CHECK(fx.server->respond(id, 200, {}, text("early")));
+  fx.send(fx.encoder_stream, ins); // the inserts come; the section is never decoded
+  fx.settle();
+  const auto d = fx.server_stream(h3::stream_type::qpack_decoder);
+  REQUIRE(d.has_value());
+  const auto& bytes = fx.received[*d];
+  const auto used = fx.enc->on_decoder_stream(std::span<const std::byte>(bytes).subspan(1));
+  REQUIRE(used.has_value());
+  CHECK_EQ(fx.enc->unacknowledged(), 0u); // cancelled, or acknowledged
+  CHECK(!fx.server->closed());
+}
+
 TEST_CASE("http3 pulled: trailers past the section limit reset the stream, the request kept") {
   fixture fx(pulled());
   REQUIRE(fx.start());

@@ -118,9 +118,13 @@ it (H3_NO_ERROR), leaves each connection to its client to close for at most
 once every QUIC slot has ended, the handlers still running stopped, and every request's
 task has ended.
 
-Cancellation: a peer's RESET_STREAM drops the request's record (and a section it left
-unread is cancelled on the decoder stream, RFC 9204 4.4.2); a peer's STOP_SENDING drops
-its response. `abandon` resets a request with H3_REQUEST_CANCELLED.
+Cancellation: a peer's RESET_STREAM drops the request's record; a peer's STOP_SENDING
+drops its response, and the request is not offered. Whenever a request stream's input is
+no longer read before its end or its sections' decoding (a reset read, a stream error, an
+answer of the server's own, a STOP_SENDING either way, a record released, swept or
+retired), a section waiting on the encoder stream is dropped and one Stream Cancellation
+goes on the decoder stream (RFC 9204 2.2.2.2), so the peer's encoder unpins its entries.
+`abandon` resets a request with H3_REQUEST_CANCELLED.
 
 ### Errors
 
@@ -201,14 +205,16 @@ answered, and nothing waits on memory.
 What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
-- `http3_connection_test` (34 cases), `http3_streams_test` (25 cases), `http3_steps_test`
-  (12 cases) and `http3_pulled_test` (11 cases), over quic's in-memory harness: streams,
+- `http3_connection_test` (34 cases), `http3_streams_test` (26 cases), `http3_steps_test`
+  (12 cases), `http3_pulled_test` (12 cases) and `http3_blocked_test` (3 cases), over
+  quic's in-memory harness: streams, sections blocked on QPACK and their cancellation,
   frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
   suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
   before their type and their credit given back, QPACK streams given no credit, the
   peer's section limit, 100-continue), QPACK both ways, responses whole and in
   steps, pulled bodies, the heap refusing each take, a lossy link.
-- `http3_server_test` (30 cases, over the simulator's datagrams): each handler kind, the
+- `http3_server_test` (31 cases, over the simulator's datagrams): each handler kind, a
+  HEAD and a 304 whose handler wrote a body answered with their heads alone, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.
 - `http3_server_bounds_test` (7 cases, the same bench): a 503 the heap refuses releasing

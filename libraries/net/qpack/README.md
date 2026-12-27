@@ -18,10 +18,10 @@ sections, and closes the connection with the error codes it returns. It depends 
   into caller spans, a section ahead of the table reported `blocked` without consuming
   it; Section Acknowledgment, Stream Cancellation and Insert Count Increment written on
   request.
-- An encoder: inserts within a share of the capacity, never evicting an entry an
-  unacknowledged section references, references unacknowledged entries only while the
-  stream may block, and writes static references and literals when its section records
-  are full; decoder instructions applied.
+- An encoder: inserts within a share of the capacity, never evicting an entry whose
+  insertion is unacknowledged or that an unacknowledged section references, references
+  unacknowledged entries only while the stream may block, and writes static references and
+  literals when its section records are full; decoder instructions applied.
 - Every error RFC 9204 6 names, as a value with its HTTP/3 code.
 
 API: `vtr/qpack/decoder.hpp` (`decoder`, `decode_output`, `decoded`),
@@ -68,7 +68,8 @@ Nothing allocates or suspends. The caller owns every buffer: the table's bytes a
 and the output spans. A decoded line's name and value point into `out_bytes` (a
 literal), the static table, or the dynamic table (an entry: valid until the next
 `on_encoder_stream`, which may evict or move it). Cancellation is the caller's: for a
-stream reset with a section unread it writes a Stream Cancellation
+stream whose reset it read or whose reading it abandoned before every section was
+decoded, a section seen or not (RFC 9204 2.2.2.2), it writes a Stream Cancellation
 (`decoder::stream_cancellation`); the encoder drops a cancelled stream's records when the
 peer's cancellation arrives.
 
@@ -119,12 +120,13 @@ the caller must do:
 
 ## Verification
 
-- `qpack_test` (17 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
+- `qpack_test` (18 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
   byte; every prefix, index and literal error, evicted entries, a lowered capacity's
   evictions, a post-base name reference; the table's lowercasing;
   encoder- and decoder-stream errors; partial
   instructions; blocked sections; lines past the output; the encoder's policy (never
-  indexed, the insert share, the blocked-stream limit, pinned entries, full records); the
+  indexed, the insert share, the blocked-stream limit, pinned and unacknowledged entries,
+  full records); the
   fuzz oracle.
 - `qpack_qifs_test` (3 cases): the qifs offline-interop corpus (decision 0125 item 12;
   vendored NetBSD encodings in `tests/qifs`, MIT; the whole corpus when installed by

@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a buffered or awaited handler's response without content (a HEAD's, a 1xx,
+  204 or 304) whose handler wrote a body was reset with H3_INTERNAL_ERROR after its head;
+  it is now its head alone, as http2's (`server::answer`).
+- Fixed: a request stream whose reading is abandoned (retired after an early answer,
+  released, swept, reset, answered here, stopped by the peer) writes one Stream
+  Cancellation (RFC 9204 2.2.2.2), a section seen or not; only three paths did, and only
+  with a section unread, so the peer's encoder kept entries pinned for the connection's
+  life (`server_connection::abandon_reading`).
+- Fixed: the peer's STOP_SENDING while a request's section waited on QPACK no longer lets
+  the section's decoding offer the request.
+- Fixed: a blocked section refused its decode scratch on a retry kept its blocked slot,
+  and the next retry closed the connection with QPACK_DECOMPRESSION_FAILED; it is now
+  answered 503 with the slot given back.
+- Changed: a blocked section is decoded again only once the decoder's insert count reached
+  its Required Insert Count, read from its prefix before any scratch is taken; each
+  encoder-stream read took a scratch block per blocked stream.
+- Usage guide unchanged: its handlers answer GET, and no example holds a blocked section.
+
 - Added: a handler with `stream_started(const quic::connection&, stream)` is told each
   call's connection before the call, and a `serve` watch with `sent(connection)` is told
   after each turn's packets went; a handler or watch without them compiles to the same

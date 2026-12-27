@@ -64,6 +64,10 @@ void server_connection::maybe_retire(stream_record& s) noexcept {
     (void)quic_->stop_sending(s.id, code(error_code::no_error));
     s.stopped = true;
   }
+  // Answered and released: the input is not wanted, a trailers' section waiting on the
+  // encoder stream included (RFC 9204 2.2.2.2).
+  if (s.at == stream_record::phase::answered && !s.claimed && (s.stopped || s.blocked))
+    abandon_reading(s);
   if (s.at == stream_record::phase::answered && !s.claimed && s.out.empty() &&
       (s.fin_read || s.stopped))
     remove(&s);
@@ -78,10 +82,7 @@ void server_connection::write_decoder_stream(std::span<const std::byte> bytes) n
 
 void server_connection::stream_error(stream_record& s, error_code e) noexcept {
   ++stats_.stream_errors;
-  if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
-    std::byte out[qpack::decoder::max_instruction_size];
-    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
-  }
+  abandon_reading(s);
   if (!s.fin_read)
     (void)quic_->stop_sending(s.id, code(e));
   (void)quic_->reset_stream(s.id, code(e));
@@ -106,11 +107,7 @@ bool server_connection::answer_here(stream_record& s, std::uint16_t status) noex
     return false;
   }
   ++stats_.answered_here;
-  if (s.section_unread && cfg_.qpack_max_table_capacity != 0) {
-    std::byte out[qpack::decoder::max_instruction_size];
-    write_decoder_stream({out, qpack::decoder::stream_cancellation(out, s.id)});
-    s.section_unread = false;
-  }
+  abandon_reading(s); // the rest of the request is not read
   if (!encode_response(s, status, {}, {}, false)) {
     stream_error(s, error_code::internal_error);
     return false;
@@ -263,6 +260,8 @@ bool server_connection::respond_head(quic::stream_id stream, std::uint16_t statu
   if (!encode_head(*s, status, fields, content_length, 0))
     return false;
   ++stats_.responses;
+  // A response without content (RFC 9110 6.4.1): mirrored in http2's
+  // `detail/server_answer.hpp` (server_connection::answer's `end`): change both.
   s->no_content = s->head_request || status < 200 || status == 204 || status == 304;
   if (end || s->no_content) {
     s->out_fin = true;

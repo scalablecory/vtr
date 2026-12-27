@@ -355,6 +355,27 @@ TEST_CASE("qpack encoder: an entry an unacknowledged section references is never
   (void)e.end();
 }
 
+// RFC 9204 2.1.1: an entry is evictable only once its insertion is acknowledged, whether a
+// section references it or not.
+TEST_CASE("qpack encoder: an entry whose insertion is not acknowledged is never evicted") {
+  encoding e(100, 4);
+  std::byte cap[16];
+  e.enc.configure(cap, 100, 0); // no blocked stream: inserts are never referenced at once
+  e.enc.set_max_insert(100);
+  const std::string value(27, 'v'); // 1 + 27 + 32 = 60: two do not fit in 100
+  e.enc.begin_section(0);
+  e.add("a", value);
+  (void)e.end();
+  CHECK(!e.take_stream().empty()); // inserted, not referenced, not acknowledged
+  REQUIRE(e.table.count() == 1u);
+  REQUIRE(e.enc.known_received_count() == 0u);
+  e.enc.begin_section(4);
+  e.add("b", value); // would evict "a", whose insertion the decoder has not acknowledged
+  (void)e.end();
+  CHECK_EQ(e.table.first(), 0u);
+  CHECK(e.table.first() <= e.enc.known_received_count());
+}
+
 TEST_CASE("qpack encoder: with its section records full it writes static references only") {
   encoding e(4096, 1);
   std::byte cap[16];

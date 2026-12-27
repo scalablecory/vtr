@@ -393,25 +393,41 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [x] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`,
         2026-12-26: `plan/reviews/2026-12-26-field-coding-qpack-http3.md`, repro cases in
-        its `.patch`. http3's buffered and awaited handler kinds and qpack stay `partial`
-        until FQ3-1 to FQ3-4 are fixed; RFC 9204 rows #1 and #9 change with them.
-    - [ ] FQ3-1: a HEAD, or a 204 or 304, whose buffered or awaited handler writes a body
-          is reset with H3_INTERNAL_ERROR: `server::answer` ends at the head only for a
-          zero length (http2 also for no-content statuses and HEAD).
-    - [ ] FQ3-2: no QPACK Stream Cancellation is sent when a request is retired,
-          released, swept or reset with a field section unread (RFC 9204 2.2.2.2), so the
-          peer's encoder pins its entries for the connection's life.
-    - [ ] FQ3-3: the peer's STOP_SENDING on a request whose trailers wait on QPACK is
-          undone when they decode, and the request is offered after its response stopped.
-    - [ ] FQ3-4: the QPACK encoder evicts an entry whose insertion is not yet
-          acknowledged (RFC 9204 2.1.1 MUST).
-    - [ ] FQ3-5: a blocked stream refused its decode scratch keeps `blocked`, so a later
-          retry decodes an empty section and closes the connection.
+        its `.patch`. FQ3-1 to FQ3-4 are fixed, with RFC 9204 rows #1 and #9.
+    - [x] FQ3-1: a HEAD, or a 1xx, 204 or 304, whose buffered or awaited handler writes a
+          body is its head alone: `server::answer` ends when the head ended the stream
+          (`response_ended`, respond_head's predicate, which names http2's as its mirror).
+          The report's repro passes (`http3_server_test` "a HEAD answered by a handler
+          that writes a body, and a 304 with one, ...").
+    - [x] FQ3-2: every path that stops reading a request stream or drops its record
+          before its end or its sections' decoding writes one Stream Cancellation
+          (`server_connection::abandon_reading`, from `remove`, `maybe_retire`,
+          `stream_error`, `answer_here`, `on_peer_reset` and the STOP_SENDING event), a
+          section seen or not; none with a table capacity of 0. The report's repro passes;
+          `http3_blocked_test` "a request answered before its end was read cancels its
+          stream; one read whole does not". Matrix rfc9204 #9; `decoder.hpp`'s and the
+          qpack README's wording.
+    - [x] FQ3-3: the peer's STOP_SENDING on a request in its headers or body drops a
+          section waiting on QPACK (abandon_reading), so its decoding never offers the
+          request; the rest of the input is read and dropped and the record goes at its
+          end. The report's repro and its twin pass.
+    - [x] FQ3-4: the QPACK encoder evicts only entries below the Known Received Count and
+          unpinned (RFC 9204 2.1.1). The report's repro passes. Matrix rfc9204 #1.
+    - [x] FQ3-5: every exit from a blocked record clears `blocked` (abandon_reading), and
+          a blocked section is decoded again only with its inserts in, its scratch taken
+          after that: a refused scratch answers 503 with the slot given back.
+          `http3_blocked_test` "a blocked head refused its decode scratch is answered, its
+          blocked slot given back".
     - [ ] FQ3-6: `respond` with a 1xx status ends the stream (no 103 possible), and a
           status past 999 is accepted and written truncated.
     - [ ] FQ3-7: the QPACK decoder drops the never-indexed bit (RFC 9204 4.5.4).
-    - [ ] FQ3-8: each read of the encoder stream retries every blocked stream with a fresh
-          heap block of about twice its section; the report's wrong comments go with it.
+    - [x] FQ3-8: a blocked stream is decoded again only once the decoder's insert count
+          reached its Required Insert Count (kept in its record, read from the prefix by
+          `qpack::decoder::required_insert_count` before any scratch is taken), so one
+          scratch serves each section's one decoding. `http3_blocked_test` "a blocked
+          section takes no decode scratch until its inserts arrived". The report's wrong
+          comments (`respond_data`'s "drops the bytes", `decoder.hpp`'s "with a section
+          unread", rfc9204 #1 and #9) are corrected.
   - [x] `http3::server`'s 503 for a request refused at its start releases the request's
         record and arena when that 503 cannot be sent (found by the usage guide's reader,
         2026-12-25; the README hazard is removed). `server::refuse_unserved`

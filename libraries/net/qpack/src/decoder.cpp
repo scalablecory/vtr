@@ -352,6 +352,14 @@ std::expected<void, error> field_line_at(section_state& st, std::span<const std:
 
 } // namespace
 
+std::expected<std::uint64_t, error>
+decoder::required_insert_count(std::span<const std::byte> section) const noexcept {
+  const auto prefix = read_prefix(section, max_capacity(), insert_count());
+  if (!prefix)
+    return std::unexpected(prefix.error());
+  return prefix->required_insert_count;
+}
+
 std::expected<decoded, error> decoder::decode(std::span<const std::byte> section,
                                               const decode_output& out) noexcept {
   const auto prefix = read_prefix(section, max_capacity(), insert_count());
