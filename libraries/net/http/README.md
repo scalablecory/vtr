@@ -250,6 +250,9 @@ Footprint gate: `http_footprint`, `m1_footprint_linux`, `m1_footprint_tap`, `m1_
   write past the response buffer.
 - `src/response_more.cpp`: `response_more`'s bodies, every one cold.
 - `src/parser.cpp`: the request head, chunked, trailer and response parsers.
+- `src/authority.cpp`: `detail::same_authority`, whether a Host field and an `:authority`
+  name one entity after RFC 3986 6.2's normalization; for http2 and http3 (RFC 9113
+  8.3.1, RFC 9114 4.3.1), which link this one copy.
 - `src/request_parser.cpp`: the request builder off the kernel's path: the special fields,
   the whole head's checks, the entries' blocks, the copy of a token cut by a seam, rebase.
 - `include/vtr/http/detail/field_rules.hpp`: the field rules both request parsers apply

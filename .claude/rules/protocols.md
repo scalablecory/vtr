@@ -27,6 +27,8 @@ other side is a stranger to a client too.
   back for later use? Can it answer before I have finished?
 - For each loop on input: what ends it when the peer never does, and what may it pile up?
 - What if the clock, the authorities, the name servers or the entropy are wrong?
+- Before a close that we choose (a stop, an idle bound): what has the peer's application
+  not read yet? A peer's stack that acknowledged it may still drop it at the close.
 - For each header, method and value that a caller may give: who acts on it, we or the peer?
 - When two honest peers are asked and their answers differ or cross: which counts, and can
   the second throw away what the first gave?

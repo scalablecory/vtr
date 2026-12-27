@@ -39,7 +39,9 @@ What each test checks; the README's Verification is the summary.
   encoder stream lacks credit, one again once it is read; a 100-continue expectation
   answered 100 before the body (none without one, none when the body is already there); a
   request the peer stopped while its trailers waited on QPACK never offered (its twin
-  without the stop offered).
+  without the stop offered); `answers_acknowledged` false before a GOAWAY, and true under
+  loss only once every response, control and encoder octet is acknowledged, in runs where
+  an insert's packet was lost while every response arrived.
 - `http3_blocked_test`: a request answered before its end was read (413) cancels its
   stream on the decoder stream, one read whole does not; a blocked head refused its decode
   scratch at each take in turn answered without keeping its blocked slot (a second blocked
@@ -80,7 +82,18 @@ What each test checks; the README's Verification is the summary.
   with the handler still writing, which is stopped), the connection serving on; a client
   that takes half its window each second against a two-second deadline gets the whole
   response, and with no deadline a ten-second stall is never cut; `valid` refuses a
-  negative one. The connections per address, over three QUIC slots: a second from the
+  negative one. A response past one window but within QUIC's window and ring, its client
+  reading nothing, lies all in QUIC's stream buffer, none queued in the server, and is
+  reset at the deadline too, its record (kept for the acknowledgment) released, and a
+  read twin served whole after it. The idle deadline: requests every 1.5 s against two
+  seconds keep the connection; after the last, PINGs every half second do not: its
+  GOAWAY (naming stream 12) at the deadline and not before, its close (H3_NO_ERROR) one
+  deadline later, and the same for a client that sends nothing at all (the server's timer
+alone wakes it), the twin with no deadline open after ten seconds; a request whose body
+  never ends keeps it; a download read at half a window a second against a one-second
+  deadline, its last ring in QUIC for two seconds, read whole with and without a stall
+  deadline, then closed as idle; `valid` refuses a negative one, and it is off by
+  default. The connections per address, over three QUIC slots: a second from the
   same address (another port) closed at its handshake with H3_EXCESSIVE_LOAD and counted,
   another address served beside it, the address served again once its first has gone,
   also while the ended connection's handler still runs (its state held); a client whose
@@ -89,14 +102,22 @@ What each test checks; the README's Verification is the summary.
 - `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
   4 after one request; that request's handler not stopped (its whole second) and answered,
   serve returning when the client closes, not at `drain_timeout`; a request opened after
-  the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection its
-  client keeps open closed at `drain_timeout` with H3_NO_ERROR (idle, and with an hour's
-  handler running, which is stopped), counted, also when an earlier stall deadline took
-  the server's timer, and at once with a deadline of zero; a second client's handshake
-  ending after the stop closed with H3_NO_ERROR, never served; serve returning at once
-  with no connection open (stopped before its first turn, and after the last
-  connection's end); a second serve serving until its own stop; `valid` refusing a
-  negative `drain_timeout`.
+  the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection kept
+  open after its last answer closed with H3_NO_ERROR once its client has acknowledged the
+  GOAWAY (which it received first), within 200 ms of the stop (a round trip, the ACK delay
+  and a closing period), not at `drain_timeout`; under 10% loss both ways (four seeds) a
+  streamed 64 KiB response received whole before that close; the same response to a client
+  whose application reads at most a stream window every 150 ms over a 40 ms round trip,
+  behind its QUIC stack (a close at the acknowledgment would reach it before its next
+  read), and stops reading at the CONNECTION_CLOSE, read whole: the close waits a closing
+  period after the last acknowledgment; a connection its client keeps open with a request
+  unanswered closed at `drain_timeout` with H3_NO_ERROR (a request whose stream the client
+  never ends, and an hour's handler running, which is stopped), counted, also when an
+  earlier stall deadline took the server's timer, and at once with a deadline of zero; a
+  second client's handshake ending after the stop closed with H3_NO_ERROR, never served;
+  serve returning at once with no connection open (stopped before its first turn, and
+  after the last connection's end); a second serve serving until its own stop; `valid`
+  refusing a negative `drain_timeout`.
 - `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 

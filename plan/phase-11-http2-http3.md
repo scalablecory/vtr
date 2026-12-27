@@ -60,8 +60,8 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `http2` too, and both compare Host with `:authority` after RFC 3986 6.2's
           normalization (RFC 9113 8.3.1): the host in any case, percent-encoded unreserved
           octets decoded, the port without leading zeros and the scheme's default the same
-          as none, userinfo in its case (`detail::same_authority`, mirrored in both
-          `detail/fields.hpp`). `http2_edges_test` "h2 requests: Host and :authority are
+          as none, userinfo in its case (http's `detail::same_authority`, one copy for
+          both). `http2_edges_test` "h2 requests: Host and :authority are
           compared after RFC 3986 6.2's normalization, and an http or https :path is
           path-absolute or *" and its twin in `http3_streams_test`. Matrix rfc9113 #57 and
           #58, rfc9114 #16.
@@ -117,12 +117,20 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           the PING's ACK"; "h2 stop: a client that never acknowledges the PING gets the
           final GOAWAY after linger". Matrix rfc9113 #69. The report's six wrong comments
           and README lines are corrected (with H2R-1, H2R-2, H2R-3 and H2R-5).
-    - [ ] `same_authority` and `same_normalized` (Host against `:authority` after RFC 3986
-          6.2) are mirrored in `http2/src/connection_headers.cpp` and http3's
-          `src/request.cpp`, 1,335 and 687 bytes each in hello_web on kvm-x86_64: one copy
-          in `http`, which neither library's other users then pay twice.
-    - [ ] `http2/src/server_impl.hpp` is at the 1,000-line file limit: split it along its
-          seams (stop and GOAWAY, dispatch, writing) before its next change.
+    - [x] `same_authority` and `same_normalized` (Host against `:authority` after RFC 3986
+          6.2), which http2 and http3 each held in `detail/fields.hpp` (1,335 and 687
+          bytes each in hello_web on kvm-x86_64), are one copy in `http`:
+          `http::detail::same_authority` in `parser.hpp`, its body in `src/authority.cpp`.
+          The two copies were the same code, so no difference needed a case. hello_web's
+          .text 1,430,289 -> 1,427,665 (-2,624) on kvm-x86_64; hello_minimal and
+          web_app_uefi +0. `http_date_test` "http: Host and :authority name one entity
+          after RFC 3986 6.2's normalization", 13 mutants killed; both callers' cases
+          stay.
+    - [x] `http2/include/vtr/http2/detail/server_impl.hpp` was at the 1,000-line file
+          limit: split as a move along its seams, the loop (with its reads, writes, stop
+          and GOAWAY, 343 lines) left in it, the stream events and the handler's call in
+          `detail/server_dispatch.hpp`, `serve` and its admission in
+          `detail/server_serve.hpp`.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the
@@ -220,7 +228,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [x] Adversarial review (fresh session)... (done: plan/done/phase-11-http2-http3.md)
   - [x] Fixes for that review, each with the... (done: plan/done/phase-11-http2-http3.md)
 - [ ] HTTP/3 with QPACK. It and the pool (phase 11e since 2026-12-17) start after
-      [phase 11b](phase-11b-io-model.md)'s prototype has its verdict (the owner,
+      [phase 11b](done/phase-11b-io-model.md)'s prototype has its verdict (the owner,
       2026-12-13), so that they are written once, on the stream contract that stands.
       Decision 0125.
   - [x] `field-coding`: HPACK's prefix integers, string literals and Huffman code moved
@@ -510,11 +518,42 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         limit is closed at its handshake", "does not count while its handler ends",
         "a handshake never completed does not count against its address". The README
         hazard narrows to many addresses that each keep taking.
-    - [ ] Many addresses that each take a little before every stall deadline still hold
-          every slot, and a connection with no request open kept alive by PINGs holds
-          its slot (QUIC's idle timeout ends only a silent one); what QUIC's own stream
-          buffer holds of a response is not timed. Wanted: a bound on a connection no
-          request uses, and a minimum rate if the owner wants one (nginx has none).
+    - [x] A bound on a connection no request uses, and what QUIC's own stream buffer
+          holds of a response timed. Landed: `server_config::idle_timeout` (HTTP/2's and
+          HTTP/1's name; off unless set, as the stall deadline and the per-address limit
+          beside it, where HTTP/2's defaults to 30 s): a connection with no request open
+          and everything sent on request streams acknowledged (`server_connection::idle`,
+          over quic's new `streams_acknowledged(kind)`, so a response still in QUIC's
+          buffer is a use; the control and QPACK streams are not asked about, so a peer
+          that withholds their credit cannot keep a connection from idleness) gets a
+          GOAWAY (`idle_closes`), then, unless its client closes it, a close (H3_NO_ERROR)
+          one `idle_timeout` later: not at the GOAWAY's acknowledgment, since a client's
+          application may still be reading what its QUIC stack acknowledged. The stall
+          deadline counts what QUIC took and the client has not acknowledged, each octet
+          acknowledged restarting it, an answered record kept until its response is
+          acknowledged while it is set. No minimum rate: nginx has none and the owner gave
+          no word for one (README Known hazards). Tests: `http3_server_bounds_test`'s "a
+          response held in QUIC's stream buffer is reset at its stall deadline", "a
+          connection no request uses, kept alive by PINGs, gets a GOAWAY at its idle
+          deadline, then a close (H3_NO_ERROR)" (with a run whose client sends nothing,
+          woken by the server's timer alone), "a request still arriving keeps its
+          connection from the idle deadline", "a slow download, part of it in QUIC's
+          stream buffer for longer than the idle deadline, is never cut by it", "valid
+          refuses a negative idle deadline"; `quic_streams_test`'s "streams_acknowledged
+          waits for every octet and FIN written on any stream of its kind, not for a
+          reset one's nor one with nothing written".
+      - [ ] Many addresses that each take a little before every stall deadline still
+            hold every slot (no minimum rate; a bound between writes, as nginx's).
+      - [x] The stop's early close waits a closing period (three PTOs, RFC 9000 10.2's
+            measure, quic's new `closing_period()`) after `answers_acknowledged()`, unless
+            the client closes first, and never past `drain_timeout` (the lead's choice,
+            2026-12-27). Alternatives: the early close as it was, which truncates for a
+            client stack that drops unread data at CONNECTION_CLOSE; a whole
+            `idle_timeout`, often off and then no value. Test: `http3_server_stop_test`'s
+            "a stop's early close waits a closing period after the last answer is
+            acknowledged, so a client reading behind its QUIC stack gets all of it" (the
+            in-tree test client, which stops reading at CONNECTION_CLOSE, read every
+            octet).
   - [x] A stop sends GOAWAY and drains the requests in flight (the guide, 2026-12-25; a
         README hazard; filed by the lead). Landed: serve's stop sends each connection a
         GOAWAY naming the first request stream not taken, a later request refused with
@@ -534,11 +573,22 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         code when closing the connection." No MUST binds the server's own shutdown (the
         MUSTs are on the identifiers: never greater than a previous GOAWAY's, and none new
         from the receiver).
-    - [ ] A connection its client keeps open after its last answer holds the stop for all
-          of `drain_timeout`: the server closes early only what has ended, since quic
-          offers no "every octet sent was acknowledged" (closing on `in_flight() == 0`
-          would race a loss declared just before the turn). Wanted: such a signal in
-          quic, then a close once a connection's last response is acknowledged.
+    - [x] A connection its client keeps open after its last answer no longer holds the
+          stop for all of `drain_timeout`: quic has `send_acknowledged(stream)` (Data
+          Recvd or Reset Recvd, RFC 9000 3.1: only an acknowledgement reaches them, so no
+          loss undoes it) and `unacknowledged(stream)`; http3's
+          `server_connection::answers_acknowledged` is true once every request stream
+          below the GOAWAY's ID is acknowledged and so is every octet of the control (the
+          GOAWAY) and QPACK encoder streams, and the stop then closes the connection with
+          H3_NO_ERROR (`acknowledged_closes`, RFC 9114 5.2). Never on `in_flight() == 0`;
+          `drain_timeout`'s default unchanged. `quic_streams_test` "a stream whose first
+          packet is declared lost by the ACK of its FIN is not acknowledged until that
+          packet's data is" (in_flight() is 0 at that moment) and "a stream without its
+          FIN is never acknowledged ..."; `http3_server_stop_test` "a stop closes a
+          connection kept open after its last answer once the client has acknowledged its
+          GOAWAY, not at the drain deadline" and "a stop's early close waits for every
+          octet of a response sent over a lossy link" (10% loss, four seeds). Matrix
+          rfc9114 #51.
     - [x] quic: `connection::close` starts its closing period at the driver's next turn
           (`send` or `on_timeout`, which bring the time; `next_timeout()` is due until
           then), not at the connection's last event, so a close after a quiet spell sends

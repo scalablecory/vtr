@@ -4,7 +4,7 @@
 - Author: Codex, the implementation worker
 - Task: selected provided-buffer TCP and simulated exchange source preservation,
   release/recovery waiting and actual fixed/paged endpoint proof
-- Plan: [phase11b root-binding item](../phase-11b-io-model.md),
+- Plan: [phase11b root-binding item](../done/phase-11b-io-model.md),
   [implementation report](../adhoc/m5-exchange-source-cost.md)
 - Branch: codex/m5-exchange-source
 - Reviewed source: fbca1efc; final worker handoff 05c3855d43d9b9dff8b13c7f3f499a47c548ca72

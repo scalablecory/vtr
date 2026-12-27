@@ -321,6 +321,13 @@ struct tchar_table {
   }
 };
 inline constexpr tchar_table tchars{};
+
+// For http2 and http3 only (RFC 9113 8.3.1, RFC 9114 4.3.1): whether a Host field and an
+// :authority name one entity, compared after RFC 3986 6.2's normalization: the userinfo as
+// written but for its percent-encoding (an empty one is not none), the host in any case,
+// and the port without leading zeros, empty or `scheme`'s default (6.2.3: 80 for http, 443
+// for https) the same as none. Out of line (src/authority.cpp), so the two link one copy.
+bool same_authority(std::string_view a, std::string_view b, std::string_view scheme) noexcept;
 } // namespace detail
 
 // RFC 9110 token character.

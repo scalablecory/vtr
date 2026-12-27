@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::streams_acknowledged(kind)`, true while the peer has acknowledged
+  every octet and FIN written on every stream of that kind (a reset stream's are not asked
+  about, nor a stream with nothing written): what HTTP/3's idle bound asks of the request
+  streams before it calls a connection idle.
+- Added: `connection::closing_period()`, three times the current PTO (RFC 9000 10.2): how
+  long HTTP/3's stop waits after every answer is acknowledged before it closes.
+- Usage guide unchanged: the guide's tasks do not bound idle connections.
+- Added: `connection::send_acknowledged(stream)`, true once the peer has acknowledged a
+  stream's sending end (Data Recvd or Reset Recvd, RFC 9000 3.1; a stream gone counts),
+  which no loss can undo, and `connection::unacknowledged(stream)`, the octets written
+  that the peer has not acknowledged (for a stream that never ends, such as HTTP/3's
+  control stream).
+- Usage guide unchanged: the guide's tasks do not close on acknowledgement.
 - Added: `connection::send_ended(stream)`, true once a stream's sending part is done
   (Data Sent, Data Recvd or reset; a stream gone counts as done), and the driver's
   `sent(connection&)` call on a server handler that has it, after each turn's packets
