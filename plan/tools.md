@@ -3063,8 +3063,12 @@ Done:
   - [ ] What only reads a build folder says nothing of an old one: `check.py list`,
     `includers`, `affected-tests`, `sweep.py --alone` and `commit_checks.py`'s compile of
     new mutants. Each builds nothing and passes no test.
-- [ ] **N146.** `check_release.py` compares the titles of the hazards in a README and its
-  CHANGELOG below 0.4.0 too, where the CHANGELOG lists them. (Self-review of
+- [x] **N146.** `check_release.py` compares the titles of the hazards in a README with its
+  CHANGELOG below 0.4.0 too, once that has a "- Known hazards:" item (70 of 176
+  components). It found 9 titles of 6 components that the CHANGELOG lacked, one of them
+  renamed (`arena`), and from 0.4.0 on 3 more, whose titles take two lines and were never
+  looked at (`uring`, `executor`): all are named now. An old title that a CHANGELOG still
+  has is not reported: entries keep what was true at their release. (Self-review of
   `service_browser`, 2026-12-27.)
 - [ ] **N145.** From the self-review of tools batch 21 (2026-12-27).
   - [x] `commit_checks.py --commit FILE --amend [PATH...]` makes the last commit again: its

@@ -19,6 +19,7 @@ unlicensed (decision 0001).
   `hex`, `from_hex` and `as_text`. A source that says it repeats itself does not compile.
 - `error` has `describe` and an error domain, and the new calls throw it (README, Errors).
 - Known hazards (README): "A box does not say how old it is, and its key does not count."
+  and, of the first version, "A nonce must never repeat under one AEAD key."
 - Fix: a cipher's `seal` and `open` refuse a result that lies over what they still read:
   the content at another offset, and for `seal` the associated data or the nonce. They
   lost the content, or made a box that nobody can open, and answered `true`. In place,
