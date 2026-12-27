@@ -206,10 +206,20 @@ TEST_CASE("each cut of a format, at any byte of the first block, is formatted ag
   };
   for (const auto& [what, disk, is_mine] : trials) {
     unsigned done_again = 0, asked = 0;
+    // The first writes meet what was there. The last ones, up to the 12 of exFAT's first boot
+    // region, meet the format's own first block, the same over all disks: one disk is enough.
+    unsigned last_ones = 200;
+    if (&disk == &trials[0].disk) {
+      card one(disk);
+      rig r(one);
+      REQUIRE(run(r.in, r.on.erase_and_format()).ok());
+      last_ones = r.in.writes - std::min(r.in.writes, 12u);
+    }
     for (unsigned at = 1;; ++at) {
       REQUIRE(at < 200); // else it never comes to its end
       bool ended = false;
-      for (unsigned draw = 0; draw < (at <= 5 ? 60u : 2u) && !ended; ++draw) {
+      const unsigned draws = at <= 5 || at > last_ones ? 60 : 2;
+      for (unsigned draw = 0; draw < draws && !ended; ++draw) {
         card one(disk);
         {
           rig r(one);
