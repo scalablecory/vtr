@@ -20,7 +20,7 @@ vtr_example(NAME gpio_ready SOURCES examples/gpio_ready.cpp DEPS gpio executor s
 # Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
 vtr_example(NAME gpio_pi SOURCES examples/gpio_pi.cpp DEPS gpio executor bcm2835
   BOARD aarch64)
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   # Uses the concepts do not allow must not compile (case 0, the allowed ones, must).
   set(gpio_includes -I${CMAKE_CURRENT_SOURCE_DIR}/include
     -I${CMAKE_CURRENT_SOURCE_DIR}/../regs/include)
@@ -35,6 +35,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
       set_tests_properties(gpio_refused_${n} PROPERTIES WILL_FAIL TRUE)
     endif()
   endforeach()
+endif()
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # A static pin's write is one store of a constant to a constant address (x86-64 code).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     add_test(NAME gpio_asm_check COMMAND ${Python3_EXECUTABLE}

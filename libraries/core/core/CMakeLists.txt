@@ -8,7 +8,7 @@ vtr_test(NAME core_intrusive_test SOURCES tests/core_intrusive_test.cpp DEPS cor
 vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
 vtr_test(NAME core_bytes_test SOURCES tests/core_bytes_test.cpp DEPS core)
 vtr_test(NAME core_output_test SOURCES tests/core_output_test.cpp DEPS core)
-if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
+if(TARGET core_bytes_test AND VTR_COMPILE_TESTS)
   # What a header refuses does not compile and says why: tests/<name>.cpp, whose case 0 is
   # what it takes and compiles, and whose case N gives the Nth of the texts.
   function(core_refuses name)

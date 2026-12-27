@@ -10,7 +10,7 @@ if(TARGET wide_gnu_test)
   set_target_properties(wide_gnu_test PROPERTIES CXX_EXTENSIONS ON)
 endif()
 # A signed variable, a negative constant and a double are no unsigned number; case 0 compiles.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(wide_refused_expect "compiles" "constant expression" "panic" "no match|invalid operands")
   foreach(n 0 1 2 3)
     add_test(NAME wide_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only

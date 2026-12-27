@@ -15,7 +15,7 @@ vtr_example(NAME machine_dma SOURCES examples/machine_dma.cpp DEPS machine pools
   OUTPUT examples/machine_dma.out)
 vtr_example(NAME machine_board SOURCES examples/machine_board.cpp DEPS machine
   OUTPUT examples/machine_board.out)
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   # A board that lacks a part, or has it in another form, must not compile, and the compiler
   # must say which (case 0, a whole board, must compile). The rest of a sentence may be on
   # another line of the message.

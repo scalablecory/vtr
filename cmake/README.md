@@ -156,6 +156,7 @@ components of the registry's `components.wasm` and nothing else.
 | `VTR_MAX_CORES` | `x86_64-freestanding.cmake` (16; the `kvm-x86_64-1core` preset sets 1) | the core count an image supports |
 | `VTR_TEST_TIME_SCALE` | `vtr.cmake` | 20 under an emulator, 3 under ASan, else 1; a hand-written `add_test` multiplies its own `TIMEOUT` |
 | `VTR_URING_RUNS` | `vtr.cmake` | false under qemu-user and on Windows (no io_uring); tests that need a ring are not registered |
+| `VTR_COMPILE_TESTS` | `vtr.cmake` | whether the tests in which the compiler only reads a source (`-fsyntax-only`, a refusal) are registered: once with GCC and once with Clang, so not in a cross build or a Clang build with flags of its own (a sanitizer, FMA), which would repeat linux-clang (checked: `tools/tests/test_compile_tests.py`) |
 | `VTR_WINDOWS_VC_ROOT`, `VTR_WINDOWS_SDK_ROOT`, `VTR_WINDOWS_SDK_VERSION` | `windows-x86_64.cmake`, unless the user or the environment does | where Microsoft's compiler tools and the Windows SDK are on this machine (decision 0210) |
 | `VTR_WINDOWS_PLUGIN` | `windows-x86_64.cmake` | the compiler plugin it builds from `toolchains/catch_on_stack.cpp` and every compile loads (decision 0210 item 9; needs LLVM 20's development headers) |
 | `Python3_EXECUTABLE`, `Python3::Interpreter` | `vtr.cmake`, its one `find_package(Python3)` | the interpreter for generators and script tests. In `add_test` write `${Python3_EXECUTABLE}`: a cross build starts the target `Python3::Interpreter` under its emulator. No other file finds it again (`check.py lint`: `find-python`) |

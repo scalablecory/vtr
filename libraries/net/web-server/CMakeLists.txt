@@ -12,8 +12,8 @@ endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
 # Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
-# flags are web_server_https_test's, in a response file. On Linux alone: the check is the same code.
-if(TARGET web_server_https_test AND VTR_BUILD_TESTS AND NOT WIN32)
+# flags are web_server_https_test's, in a response file.
+if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
   set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/web_server_refused_flags.rsp)
   set(includes "$<TARGET_PROPERTY:web_server_https_test,INCLUDE_DIRECTORIES>")
   set(definitions "$<TARGET_PROPERTY:web_server_https_test,COMPILE_DEFINITIONS>")

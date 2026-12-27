@@ -45,7 +45,7 @@ vtr_example(NAME json_write SOURCES examples/json_write.cpp DEPS json
 # Nor does a struct that `members` cannot take, or a type that the one-line `read` cannot
 # (decision 0255), each with a message that says what to do; for a member's type (case 13)
 # the compiler's words around it name the struct and the type.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name"
     "compiles" "one member under two names" "one member under two names"
     "the struct has a constructor" "the struct has a base" "an array written with brackets"

@@ -19,7 +19,7 @@ vtr_test(NAME audio_rate_test SOURCES tests/audio_rate_test.cpp DEPS audio audio
 vtr_test(NAME audio_limiter_test SOURCES tests/audio_limiter_test.cpp DEPS audio audio-sample)
 # What must not compile, and what the compiler says (tests/audio_refused.cpp). The include
 # directories are those of a test of this library, in a response file.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(audio_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/audio_refused_flags.rsp)
   file(GENERATE OUTPUT ${audio_refused_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:audio_rate_test,INCLUDE_DIRECTORIES>,\n-I>\n")

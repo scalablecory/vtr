@@ -34,7 +34,7 @@ foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519
   endif()
 endforeach()
 # A dropped answer to "is it genuine?" draws a warning: tests/crypto_dropped.cpp.
-if(TARGET crypto_ed25519_test)
+if(TARGET crypto_ed25519_test AND VTR_COMPILE_TESTS)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/crypto_dropped.rsp)
   file(GENERATE OUTPUT ${dropped_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:crypto_ed25519_test,INCLUDE_DIRECTORIES>,\n-I>\n")
