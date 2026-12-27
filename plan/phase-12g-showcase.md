@@ -2596,6 +2596,12 @@ line), each part's absence still proven by a footprint gate.
               address, so a second record would pass unseen.
         - [ ] A Hyper-V machine (machine_clock other than the platform's clock) records
               no "platform ready" step: its stage counters are not on the stack's clock.
+              `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
+              `check_boot_screen` on main for it (the Web zone's boot rows lack "platform
+              ready" and "NIC up": the Hyper-V composition does not feed `host_log.hpp`'s
+              `record_early_boot`), found by the (j8) worker on 2026-12-26.
+        - [ ] `hello_web_hyperv_dns6_late_qemu` fails on main: "the responder was not told
+              of fd00:… within 5 s" (the (j8) worker, 2026-12-26).
         - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
               start column is cut, so the first screen shows the newest steps without
               their times.
