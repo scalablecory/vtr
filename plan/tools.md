@@ -3103,13 +3103,16 @@ Done:
   - [x] `commit_checks.py --commit` refuses a message file that is older than the last
     commit.
 - [ ] **N148.** From the self-review of a drive's smaller erase (2026-12-27).
-  - [ ] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
+  - [x] `size_table.py COMPONENT --alike` names the rows of `sizes.json` whose code
     differs by less than 1 % though the programs do different things: one of them links
-    the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`,
-    and it is about 29 KB still for an `any_drive` (105,272 and 105,288 bytes).
+    the other's steps. By hand it was 42 KB in an image that calls `erase_whole_disk()`.
+    Over both tables of the tree it names one pair, `drive`'s `append()` with all letters
+    and with `ascii_letters`, 576 bytes apart: a choice, not another call's steps.
+  - [ ] An `any_drive` links about 29 KB of another call's steps (105,272 and 105,288
+    bytes by hand). No `sizes.json` has it, so `--alike` cannot show it: its rows first.
   - [x] `check.py precheck` says that it ran no clang-tidy, and what does (tools batch
     22).
-  - [ ] `frames.py budget` refuses a key that ends in `-async` already.
+  - [x] `frames.py budget` refuses a key that ends in `-async` already.
 - [ ] **N147.** A build folder that exists follows its preset. When a preset gains or changes
   a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
   build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed

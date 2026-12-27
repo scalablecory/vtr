@@ -69,7 +69,7 @@ failure, and the path of the full log, so output stays small:
 | `python3 tools/perf/uprof.py doctor`, `bench LABEL --cpu N --binary FILE.exe --filter TEXT --iterations N`, `run LABEL --cpu N -- FILE.exe ARG...`, `show DIR --top N` | Optional AMD uProf timer profiles of `windows-clang` programs, from WSL and without elevation: the time each function took. `--counters core`, `memory`, `fills` or `windows` adds a table of the whole program's cycles, instructions, branches and misses, by Windows' tracing (`perf/win_counters.py`) through an elevated runner that is installed once (`perf/counters/`), and `--counter NAME` counts AMD's own events, which `perf/counters/register.ps1` enters into Windows' registry: uProf refuses counters while WSL2 is enabled. Lock, provenance and output as for VTune, in `build/uprof/LABEL/`. See [profile-uprof](../.claude/skills/profile-uprof/SKILL.md). Tests: `tools/tests/test_uprof.py`, `test_win_counters.py`; mutations: `tools/tests/uprof_mutations.json` (29, all killed). |
 | `tools/soak/summary.py [DIR]` | A soak run's serial log reduced to a screenful: gauges first/last/min/max with leak marks, trouble counters that grew, failures. |
 | `tools/repeat.py N [-j J] [--timeout S] [--stop K] -- COMMAND`, `repeat.py TEST_FILE [N] [-j J]` | Runs a command N times, or one of the tools' test files (200 times, eight at a time), to find what fails a few times of a hundred and to show that a repair holds. It ends with how many passed, the spread of the times, each kind of failure once (numbers left out of the comparison) with its count and last lines, and the logs of the failed runs and of the slowest one, in `build/logs/repeat-NAME/`. A run past its `--timeout` (300 s) has failed, and nothing it started stays behind. Exit status 0 when all passed, 1, or 2 for a wrong call. For a ctest test `check.py test NAME --repeat N` builds it first. Tests: `tools/tests/test_repeat.py`; mutations: `tools/tests/repeat_mutations.json`. |
-| `tools/half_written.py [--delete] [DIR...]` | After a crash of the machine: names what the build folders of this checkout, or of each checkout DIR, hold half written, which `ninja` takes for built (objects, archives, programs, dependency files and the configuration that are empty, begin with zeros or have lost their end); `--delete` deletes those that ninja makes again, never while a process works there, nothing outside `build/` or a folder of ninja's, and no stamp or fuzz input. Two worktrees of 14 GB take 4 s. The compiler cache repairs itself. Tests: `tools/tests/test_half_written.py`; mutations: `tools/tests/half_written_mutations.json`. |
+| `tools/half_written.py [--delete] [DIR...]` | After a crash of the machine: names what the build folders of this checkout, or of each checkout DIR, hold half written, which `ninja` takes for built (objects, archives, programs, dependency files and the configuration that are empty, begin with zeros or have lost their end); `--delete` deletes them, never while a process works or writes there, and nothing that ninja's log does not have but CMake's own files. All 30 checkouts take 9 s. The compiler cache repairs itself. Tests: `tools/tests/test_half_written.py`; mutations: `tools/tests/half_written_mutations.json`. |
 | `tools/wait.py --file LOG --until REGEX`, `--pid PID`, `--match REGEX`, `--exists PATH` | Blocks until a log line, a process exit (`--match`: every process whose command line matches) or a file, and prints one status line. For jobs the harness does not report on; replaces `sleep; cat`. One call waits at most `--cap` seconds (100, under the Bash tool's 120 s limit), then prints `[waiting]` with the command that resumes from where it stopped and exits 3; `--cap 0` in a background or longer-timeout call. Tests: `python3 -m unittest discover -s tools/tests -p test_wait.py`; mutations: `tools/mutate.py --spec tools/tests/wait_mutations.json` (eleven, all killed, 55 s: each test bounds its wait by a small `--timeout`, and the oracle stops at the first failure). The `--match` tests act on wait.py's `[wait]` line, not on a timer, so a loaded machine cannot reorder a kill and the process scan. |
 | `tools/hooks/no_shell_edits.py` | Claude Code `PreToolUse` hook (registered in `.claude/settings.json`): refuses Bash commands that edit files of a vtr checkout outside its `build/` (`sed -i`, redirects into sources, inline Python writers), resolving paths against the command's directory; scratch files elsewhere are allowed. `--self-test` checks its patterns. |
 | `tools/hooks/no_conflict_markers.py` | `PreToolUse` hook: refuses a `git commit` (or `rebase`/`merge --continue`) that would record merge conflict markers (`git diff --check`). `--self-test` checks its patterns. |
@@ -224,13 +224,13 @@ Components:
   `build/bases/`, per revision, compilers, preset and target, for the three revisions used
   last. With several, it ends with a sections line for each; it exits 2 when a build
   fails. `diff --symbols --patch FILE [--base REV] TARGET...` says what a change that is
-  only being tried costs: each TARGET at REV (HEAD) against the same with FILE (what `git
-  diff` prints) applied, in a temporary worktree, so nothing here is edited or built
-  (hello_minimal and hello_web on kvm-x86_64 with a warm ccache: 39 s, the next patch
-  21 s). `footprint.py probe BINARY REGEX... [--top N]` shows, per pattern, what it
-  matches in an existing image or object as `check`'s patterns search (demangled names):
-  the count, their bytes (and of code), the N largest; it exits 1 when one matches nothing
-  (a `--require` or a limit on it would be vacuous), and builds nothing: run it before
+  only being tried costs: each TARGET at REV (HEAD) against the same with FILE (what
+  `git diff` prints) applied, in a temporary worktree, so nothing here is edited or built
+  (hello_minimal and hello_web on kvm-x86_64 with a warm ccache: 39 s, the next patch 21
+  s). `footprint.py probe BINARY REGEX... [--top N]` shows, per pattern, what it matches
+  in an existing image or object as `check`'s patterns search (demangled names): the
+  count, their bytes (and of code), the N largest; it exits 1 when one matches nothing (a
+  `--require` or a limit on it would be vacuous), and builds nothing: run it before
   writing a gate. Tests `tools/tests/test_footprint.py` (`BaseDiff` mocks the builds;
   `test_build_at.py` makes and keeps real ones), mutations
   `tools/tests/footprint_mutations.json`. `diff --symbols ... --match REGEX` totals and
@@ -239,22 +239,23 @@ Components:
   clean-up as one line, whose names nm keeps apart, and before the lines what all bodies,
   starts, clean-ups, other functions and data take (`by_function.py`; tests
   `tools/tests/test_footprint_by_function.py`, mutations in the same file).
-  `diff --symbols ... --disasm REGEX [--lines N]`
-  also says what changed inside the functions REGEX matches (`full_client::handle`:
-  template arguments may be left out; a function whose parameters changed is paired with
-  its old self): its calls, what is inlined in it with bytes and places, from the line
-  tables, and the instructions' diff with what only moved masked; the whole listings go to
-  `build/disasm/`, and it exits 2 when REGEX matches nothing (`disasm_diff.py`; tests
-  `tools/tests/test_disasm_diff.py`, mutations
-  `tools/tests/disasm_diff_mutations.json`). `propagating_saves.py IMAGE [SYMBOL...]`
-  disassembles a Cortex-M image's propagating exception entries and fails one that writes
-  a callee-saved register it does not push (`cortex_m_propagating_saves`; tests
-  `tools/tests/test_propagating_saves.py`, mutations
-  `tools/tests/propagating_saves_mutations.json`, 9, all killed). `size_table.py COMPONENT`
-  builds the programs that the component's `tests/sizes.json` names (`vtr_size_programs`),
-  prints the rows of its README's table of sizes, and exits 1 when the README has others;
-  `--write` puts them in. The test `NAME_size_table` on linux-clang does it by itself and
-  lets a number be old by 2 % or 256 bytes. Tests `tools/tests/test_size_table.py`, mutations
+  `diff --symbols ... --disasm REGEX [--lines N]` also says what changed inside the
+  functions REGEX matches (`full_client::handle`: template arguments may be left out; a
+  function whose parameters changed is paired with its old self): its calls, what is
+  inlined in it with bytes and places, from the line tables, and the instructions' diff
+  with what only moved masked; the whole listings go to `build/disasm/`, and it exits 2
+  when REGEX matches nothing (`disasm_diff.py`; tests `tools/tests/test_disasm_diff.py`,
+  mutations `tools/tests/disasm_diff_mutations.json`).
+  `propagating_saves.py IMAGE [SYMBOL...]` disassembles a Cortex-M image's propagating
+  exception entries and fails one that writes a callee-saved register it does not push
+  (`cortex_m_propagating_saves`; tests `tools/tests/test_propagating_saves.py`, mutations
+  `tools/tests/propagating_saves_mutations.json`, 9, all killed).
+  `size_table.py COMPONENT` builds the programs that the component's `tests/sizes.json`
+  names (`vtr_size_programs`), prints the rows of its README's table of sizes, and exits 1
+  when the README has others; `--write` puts them in. The test `NAME_size_table` on
+  linux-clang does it by itself and lets a number be old by 2 % or 256 bytes. `--alike`
+  names the rows that add nearly the same code (less than 1 % apart): one call may link
+  the other's steps. Tests `tools/tests/test_size_table.py`, mutations
   `tools/tests/size_table_mutations.json`.
 - `frames/`: coroutine frame sizes from a binary's DWARF
   (`frames.py list BINARY [REGEX] [--members N] [--instances] [--nested [--depth N]]`: each
