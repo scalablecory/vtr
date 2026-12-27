@@ -79,6 +79,11 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A-new.** The pass that compiles each mutant alone took over 12 minutes for 58
+  entries on one header whose test has many files, and the run after it compiles them
+  again. It ends when its estimate is over that of the run, or compiles one file of the
+  test alone, instead of being left out by hand with `--no-compile`. (12m G,
+  `service_browser`, 2026-12-27.)
 - [x] **A74.** `mutate.py --spec PROPOSED --append-to SPEC --skip-proven` appends the
   entries that an earlier run killed at unchanged code and runs the others alone: a batch
   had run 45 killed entries twice for want of the option's name. (QUIC tests, 2026-12-25.)
