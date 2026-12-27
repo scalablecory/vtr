@@ -11,6 +11,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
 #include <vtr/web/found_as.hpp>
+#include <vtr/web/password.hpp>
 #include <vtr/x509-crypto/own_certificate.hpp>
 #include <vtr/x509/certificate.hpp>
 
@@ -67,12 +68,98 @@ TEST_CASE("web server https: it says where it serves, and the fingerprint of its
   play(at, ask_once, kept);
   REQUIRE(at.got.size() == 1u);
   CHECK_EQ(at.got[0], "off");
-  REQUIRE(at.net.told().size() == 2u);
+  REQUIRE(at.net.told().size() == 3u);
   const auto known = certificate_in(file_of(at.net));
+  std::string whole(x509_crypto::fingerprint(known).view());
   CHECK_EQ(at.net.told()[0],
-           "its certificate is its own, so browsers ask before they trust it: SHA-256 " +
-               std::string(x509_crypto::fingerprint(known).view()));
-  CHECK_EQ(at.net.told()[1], "serving on https://127.0.0.1:8080/porch");
+           "its certificate is its own, so browsers ask before they trust it: SHA-256 " + whole);
+  // As Edge writes it.
+  std::erase(whole, ':');
+  std::ranges::transform(whole, whole.begin(), [](char c) {
+    return c >= 'A' && c <= 'F' ? static_cast<char>(c - 'A' + 'a') : c;
+  });
+  REQUIRE(whole.size() == 64u);
+  CHECK_EQ(at.net.told()[1], "in a browser's details of the certificate it begins with " +
+                                 whole.substr(0, 8) + " and ends with " + whole.substr(56));
+  CHECK_EQ(at.net.told()[2], "serving on https://127.0.0.1:8080/porch");
+}
+
+TEST_CASE(
+    "web server https: with a password, a browser that signed in once gets in by its cookie") {
+  scene at;
+  const web::password locked{.kept = web::kept_in("house.password")};
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        secure_caller browser(on.net);
+        co_await browser.connect();
+        const auto& file = on.net.files()["house.password"].bytes;
+        const std::string password(reinterpret_cast<const char*>(file.data()), 14);
+        const auto says = [](std::string_view line, std::string_view fields) {
+          return std::string(line) + "\r\nHost: localhost:8080\r\n" + std::string(fields) + "\r\n";
+        };
+        co_await browser.say(says("GET /porch HTTP/1.1", ""));
+        on.got.push_back(co_await browser.hear());
+        const std::string body = "name=owner&password=" + password;
+        co_await browser.say(
+            says("POST /?vtr-password-form-8d2f41c6 HTTP/1.1",
+                 "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+                     std::to_string(body.size()) + "\r\n") +
+            body);
+        on.got.push_back(co_await browser.hear());
+        const std::size_t from = on.got[1].find("Set-Cookie: ") + 12;
+        const std::string cookie = on.got[1].substr(from, on.got[1].find(';', from) - from);
+        co_await browser.say(says("GET /porch HTTP/1.1", "Cookie: " + cookie + "\r\n"));
+        on.got.push_back(co_await browser.hear());
+        // The name without its prefix is not enough: another host's page could have set it.
+        co_await browser.say(says("GET /porch HTTP/1.1", "Cookie: " + cookie.substr(7) + "\r\n"));
+        on.got.push_back(co_await browser.hear());
+        on.stop();
+      },
+      kept, locked, web::from_everywhere{});
+  REQUIRE(at.got.size() == 4u);
+  CHECK(at.got[0].starts_with("HTTP/1.1 403 "));
+  CHECK(at.got[1].starts_with("HTTP/1.1 303 "));
+  CHECK(has(at.got[1], "\r\nSet-Cookie: __Host-vtr-8080="));
+  CHECK(has(at.got[1], "; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax; Secure\r\n"));
+  CHECK(at.got[2].ends_with("off"));
+  CHECK(at.got[3].starts_with("HTTP/1.1 403 "));
+  REQUIRE(at.net.told().size() == 4u);
+  CHECK(at.net.told()[2].starts_with("the password is "));
+}
+
+TEST_CASE("web server https: signing in leads to the longest address, or to the first page") {
+  scene at;
+  static const std::string longest = "/" + std::string(web::detail::most_own_path - 1, 'a');
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (const std::string& target : {longest, longest + "a"}) {
+          secure_caller browser(on.net);
+          co_await browser.connect();
+          const auto& file = on.net.files()["house.password"].bytes;
+          const std::string body = "to=" + target + "&password=" +
+                                   std::string(reinterpret_cast<const char*>(file.data()), 14);
+          co_await browser.say("POST /?vtr-password-form-8d2f41c6 HTTP/1.1\r\n"
+                               "Host: localhost:8080\r\nConnection: close\r\n"
+                               "Content-Type: application/x-www-form-urlencoded\r\n"
+                               "Content-Length: " +
+                               std::to_string(body.size()) + "\r\n\r\n" + body);
+          on.got.push_back(co_await browser.hear());
+        }
+        on.stop();
+      },
+      kept, web::password{.kept = web::kept_in("house.password")});
+  REQUIRE(at.got.size() == 2u);
+  for (const std::string& answer : at.got) {
+    CHECK(answer.starts_with("HTTP/1.1 303 "));
+    CHECK(has(answer, "\r\nSet-Cookie: __Host-vtr-8080="));
+    CHECK(has(answer, "\r\nConnection: close\r\n"));
+  }
+  CHECK(has(at.got[0], "\r\nLocation: " + longest + "\r\n"));
+  CHECK(has(at.got[1], "\r\nLocation: /\r\n"));
+  // A port of five digits is one more. What the server counts on is no less than what is sent.
+  CHECK(at.got[0].find("\r\n\r\n") + 4 + 1 <= web::detail::longest_lead);
 }
 
 TEST_CASE("web server https: without a place to keep it, each start has another certificate") {
@@ -86,8 +173,8 @@ TEST_CASE("web server https: without a place to keep it, each start has another 
   // Who does not know the certificate does not believe it.
   REQUIRE(at.got.size() == 2u);
   CHECK_EQ(at.got[0], "its certificate is from nobody that is trusted here");
-  REQUIRE(at.net.told().size() == 4u);
-  CHECK(at.net.told()[0] != at.net.told()[2]);
+  REQUIRE(at.net.told().size() == 6u);
+  CHECK(at.net.told()[0] != at.net.told()[3]);
   CHECK(at.net.files().empty());
 }
 
@@ -100,7 +187,7 @@ TEST_CASE("web server https: the kept one is the same after a restart, and nothi
   CHECK(file_of(at.net) == first);
   REQUIRE(at.got.size() == 2u);
   CHECK_EQ(at.got[1], "off");
-  CHECK_EQ(at.net.told()[0], at.net.told()[2]);
+  CHECK_EQ(at.net.told()[0], at.net.told()[3]);
 }
 
 TEST_CASE("web server https: the text of its path may be gone when it starts") {
@@ -213,7 +300,7 @@ TEST_CASE("web server https: who never gives the file's lock back keeps no serve
   const int asked = at.net.asked;
   play(at, ends_at_once, kept);
   CHECK_EQ(at.net.asked, asked);
-  CHECK_EQ(at.net.told()[0], at.net.told()[2]);
+  CHECK_EQ(at.net.told()[0], at.net.told()[3]);
 }
 
 TEST_CASE("web server https: a client trusts the fingerprint as the server printed it") {
@@ -359,14 +446,14 @@ TEST_CASE("web server https: a key that others can read is told, and served with
   play(at, ask_once, kept);
   at.net.files()[std::string(key_file)].others_can_read = false;
   play(at, ask_once, kept);
-  REQUIRE(at.net.told().size() == 11u);
+  REQUIRE(at.net.told().size() == 15u);
   const auto said = [](std::string_view what) {
     return "house.key holds the server's key, and others on this machine can " + std::string(what) +
            " it: chmod 600 helps, or another owner or disk if that changes nothing";
   };
-  CHECK_EQ(at.net.told()[2], said("read"));
-  CHECK_EQ(at.net.told()[5], said("read and change"));
-  CHECK_EQ(at.net.told()[8], said("change"));
+  CHECK_EQ(at.net.told()[3], said("read"));
+  CHECK_EQ(at.net.told()[7], said("read and change"));
+  CHECK_EQ(at.net.told()[11], said("change"));
   CHECK_EQ(at.got[3], "off");
 }
 
@@ -410,8 +497,8 @@ TEST_CASE(
   CHECK_EQ(place.saves, 1);
   play(at, client, on_the_shelf);
   CHECK_EQ(place.saves, 1);
-  REQUIRE(at.net.told().size() == 4u);
-  CHECK_EQ(at.net.told()[0], at.net.told()[2]);
+  REQUIRE(at.net.told().size() == 6u);
+  CHECK_EQ(at.net.told()[0], at.net.told()[3]);
   play(at, client, on_the_shelf, web::called{"porch.example"});
   CHECK_EQ(place.saves, 2);
   // No key, a certificate that is none, and one that is for another key.
