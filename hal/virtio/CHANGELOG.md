@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `disk.hpp` and `card.hpp` (decision 0265): `disk` and `card`, a machine's disk and
+  network card that start with one call on a `pci::host`, have their rings from the page
+  heap, and say in words why they do not start. `is_disk` and `is_card` find them. A disk
+  that gives up while nobody uses it is noticed, by its interrupt or within a second. The
+  usage guide's programs are built on them. New hazard:
+  "A device that is put back starts only where it was".
+- `testing/sim_pc.hpp`: a simulated machine with virtio disks and cards, for a program's
+  tests; the models of the two devices are public with it.
+- `pci_transport::find`: `probe` for a device that may have been left running.
+- `net_queue::receiving()` and `receive_ends()`: whether a receive waits, and whether the
+  next poll ends it.
+- `timed_disk::check()`: looks at the disk now.
+- Fixed: a program that a completion woke, and that started the disk again at once, had
+  requests of its new start ended by the rest of the old poll.
 - `blk_device::medium_stays`, and `timed_disk`'s: its medium cannot be taken out, so a
   `fat::drive` takes it without `find_medium()` (decision 0262).
   Usage guide unchanged: a program sees no difference.

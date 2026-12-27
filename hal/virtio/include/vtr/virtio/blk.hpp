@@ -141,10 +141,14 @@ enum class blk_init_error : std::uint8_t {
 inline constexpr unsigned blk_config_read_attempts = 100;
 
 // A device that nobody watches: it has no code or state for the time of each request, which
-// virtio::timed_disk (timed_disk.hpp) adds.
+// virtio::timed_disk (timed_disk.hpp) adds, nor for what a write may have lost, which
+// virtio::disk (disk.hpp) does.
 struct unwatched {
   static constexpr bool watches = false;
-  using owner = unwatched; // who may call the private functions
+  static constexpr bool counts_writes = false;
+  using owner = unwatched;             // who may call the private functions
+  using account_type = unwatched;      // who counts writes
+  using failures = io::block_failures; // what a request throws (vtr/io/block.hpp)
 };
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth = 32,
@@ -171,7 +175,7 @@ class blk_device {
     kind k;
     io::block_write option;
   };
-  struct ops_common : io::block_failures { // throws: decision 0096, README's Errors
+  struct ops_common : Watch::failures { // throws: decision 0096, README's Errors
     using backend_type = blk_device;
     using table_type = blk_device::table_type;
     using params_type = params;
@@ -266,6 +270,8 @@ private:
             bool device_writes) noexcept;
 
   void complete_used(const used_elem& e) noexcept;
+  // Tells a Watch that counts writes what the disk answered.
+  void count_answer(std::uint16_t triple, const payload& asked, std::int64_t result) noexcept;
 
   // Resets the device, then fails every request in flight with `e`.
   void stop(io::error e) noexcept;

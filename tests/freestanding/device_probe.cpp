@@ -21,6 +21,8 @@
 #include <vtr/pci/host.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/virtio/card.hpp>
+#include <vtr/virtio/disk.hpp>
 #include <vtr/virtio/pci_transport.hpp>
 #include <vtr/virtio/timed_disk.hpp>
 #include <vtr/xhci/controller.hpp>
@@ -112,6 +114,16 @@ template <class Disk>
 vtr::task<void> first_sector(Disk& disk) {
   alignas(4) static std::array<std::byte, 512> block;
   (void)co_await disk.read_blocks(0, 1, vtr::lease::borrow(block));
+}
+
+extern "C" bool vtr_freestanding_virtio(machine_pci& pc, vtr::exec::executor& time,
+                                        vtr::buffer_pool& buffers, vtr::machine::msi_message line) {
+  static vtr::virtio::disk disk(pc, time);
+  static vtr::virtio::card card(pc, time, buffers);
+  disk.start(pc.first(vtr::virtio::is_disk), {.interrupt = line});
+  card.start(pc.first(vtr::virtio::is_card), {.interrupt = line});
+  return disk.poll() && card.poll() && time.spawn(first_sector(disk)) &&
+         time.spawn(first_frame(card, time, buffers));
 }
 
 extern "C" bool vtr_freestanding_timed_disk(vtr::virtio::pci_transport& registers,

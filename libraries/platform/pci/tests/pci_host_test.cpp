@@ -284,6 +284,19 @@ TEST_CASE("pci host: interrupts go by MSI-X, and only the vector's own entry is 
   CHECK(pc.send_interrupts(disk_at, where, 0x41, 4) == pci::interrupt_kind::none); // four entries
 }
 
+TEST_CASE("pci host: a driver of several BARs gets the bridge and the mapping that it was given") {
+  static sim s;
+  s.clear();
+  pci::host_bridge shifted;
+  REQUIRE(
+      shifted.add({.from = bus_addr{0x1000}, .to = phys_addr{memory_map::base}, .size = 0x100}));
+  machine pc({&s}, shifted, {}, {.number = 7});
+  const auto at = pc.bridge().to_phys(bus_addr{0x1010}, 4);
+  REQUIRE(at.has_value());
+  CHECK_EQ(at->value, memory_map::base + 0x10);
+  CHECK(pc.mapper()(*at, 4) == memory_map::registers + 0x10);
+}
+
 TEST_CASE("pci host: interrupts go by MSI where MSI-X is missing or its table out of reach") {
   static sim s;
   s.clear();

@@ -4,6 +4,26 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- A machine in one object (decision 0265): `machine` for an image and `testing::machine`
+  on the simulated host, both a `guest`, whose `run` joins the bus, runs a program, stops
+  its devices and leaves again, whatever goes wrong. `storvsc::start`,
+  `storvsc_disk::open` and `read_host_time` take their memory from it, and their texts
+  name the device. New: `kept_adapter`, a network card that outlives the host's adapters,
+  and `shutdown_requested`, the host's wish that the machine goes off or starts again,
+  with its simulated service. The usage guide is written on these. New hazards: "The yes
+  to a shutdown is a promise" and "A device that `run` was not given hears nothing".
+- `vmbus::disconnect` also leaves a bus whose contact or unload was never answered: it
+  asks again, and takes a late answer. `vmbus::hold` keeps memory that a channel's packets
+  named until the channel's rings are back. A `netvsc` destroyed while the host has its
+  memory gives it to the bus, which releases it once the host lets go; before, it was
+  lost.
+- `vmbus_channel::owes_signal` and `signal_again`: a signal that the hypervisor refused is
+  made up for, and a reader does not sleep on it.
+- Fixed: `netvsc::stop` took a refused coroutine frame for a silent host. Canceled, it no
+  longer goes on to the next message of its goodbye.
+- Fixed in the simulated host: an unload also gives back memory whose teardown was
+  answered within the linger, and a late or doubled answer to an open no longer reaches
+  the next channel of the same number.
 - `storvsc_disk::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes it
   without `find_medium()` (decision 0262).
   Usage guide unchanged: a program sees no difference.

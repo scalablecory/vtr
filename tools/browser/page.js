@@ -21,11 +21,31 @@ export function report(passed, text) {
     { method: "POST", body: JSON.stringify({ passed, text, part: wanted !== null }) });
 }
 
-// Waits until `is_so()` is true; after `most` milliseconds the test fails, naming `what`.
+// What the frames of `page` are still loading, or asked for and did not get: a file whose connection
+// was lost, as happens on a busy machine, is no fault of the page.
+function lacks(page) {
+  return Array.from(page.frames).flatMap((frame) => {
+    let entries;
+    try {
+      entries = frame.performance.getEntriesByType("resource");
+    } catch {
+      return []; // a frame that nobody may look into
+    }
+    const lost = entries.filter(({ name, responseStatus }) => name.startsWith("http") && (responseStatus === 0 || responseStatus >= 400));
+    return [
+      ...frame.document.readyState === "complete" ? [] : [`${frame.location.pathname} was still loading`],
+      ...lost.map(({ name, responseStatus }) => `${new URL(name).pathname} did not arrive (${responseStatus || "no answer"})`),
+      ...lacks(frame),
+    ];
+  });
+}
+
+// Waits until `is_so()` is true; after `most` milliseconds the test fails, naming `what`, and what
+// did not arrive.
 export async function until(is_so, what, most = 20000) {
   const end = performance.now() + most;
   while (!is_so()) {
-    if (performance.now() > end) throw new Error(`waited in vain for ${what}`);
+    if (performance.now() > end) throw new Error([`waited in vain for ${what}`, ...lacks(window)].join("; "));
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }

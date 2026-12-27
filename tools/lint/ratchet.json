@@ -79,7 +79,6 @@
   "hal/virtio/include/vtr/virtio/detail/net_impl.hpp": ["comment: P9D-2"],
   "hal/virtio/include/vtr/virtio/net.hpp": ["comment: M3 review", "comment: M3A-3", "comment: P9D-1", "comment: P9D-6"],
   "hal/virtio/include/vtr/virtio/pci_transport.hpp": ["comment: M3 review", "comment: M3A-1"],
-  "hal/virtio/tests/sim_device.hpp": ["comment: P9D-6"],
   "hal/virtio/tests/virtio_test.cpp": ["comment: M3 review", "comment: M3 review", "comment: M3 review", "comment: M3A-1", "comment: M3A-1", "comment: M3A-3", "comment: P9D-1", "comment: P9D-2", "comment: P9D-6", "comment: P9R-3", "comment: Phase 7", "comment: Phase 7", "comment: phase 9"],
   "hal/x86_64/include/vtr/x86_64/x86_64.hpp": ["comment: M3 review", "comment: M3A-6"],
   "hal/x86_64/src/console.cpp": ["comment: 2026-12-13"],
@@ -281,8 +280,7 @@
   "platforms/x86_64-uefi/smoke/boot_smoke.cpp": ["comment: phase 0"],
   "platforms/x86_64-uefi/src/entry.cpp": ["comment: P9D-12"],
   "platforms/x86_64-uefi/tests/alloc_config_mismatch.cpp": ["comment: CA-3"],
-  "tests/interoperability/tcp_differential.cpp": ["comment: phase 6c", "comment: phase 9", "comment: phase 9"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["comment: C-G6", "comment: review 2026"]
+  "tests/interoperability/tcp_differential.cpp": ["comment: phase 6c", "comment: phase 9", "comment: phase 9"]
  },
  "header-comment": {
   "libraries/core/core/include/vtr/core/memory.hpp": ["no header comment"]
@@ -567,7 +565,6 @@
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/outputs.hpp": ["outputs_controller", "outputs_input", "outputs_report"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/receiver.hpp": ["receiver_counters", "receiver_link", "receiver_state"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp": ["rp2350_board"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["entry", "registrar"],
   "tools/testing/include/vtr/testing/testing.hpp": ["registrar", "test_case"]
  },
  "header-bodies": {
@@ -773,7 +770,6 @@
   "hal/virtio/include/vtr/virtio/pci_transport.hpp": ["parameter `f` of `basic_pci_transport::set_driver_features`", "parameter `m` of `basic_pci_transport::set_msix`", "parameter `q` of `basic_pci_transport::enable_queue`", "parameter `q` of `basic_pci_transport::notify`", "parameter `q` of `basic_pci_transport::queue_max`", "parameter `q` of `basic_pci_transport::setup_queue`", "parameter `s` of `basic_pci_transport::set_status`"],
   "hal/virtio/include/vtr/virtio/virtqueue.hpp": ["parameter `a` of `split_queue::align`", "parameter `i` of `split_queue::descriptor`", "parameter `n` of `split_queue::avail_offset`", "parameter `n` of `split_queue::bytes_needed`", "parameter `n` of `split_queue::init`", "parameter `n` of `split_queue::used_offset`", "parameter `v` of `split_queue::align`"],
   "hal/virtio/tests/blk_test.cpp": ["name `l` in `do_read`", "name `l` in `do_write`", "name `l` in `filled`"],
-  "hal/virtio/tests/sim_device.hpp": ["local `d` in `walk`", "local `i` in `walk`", "local `q` in `process_tx`"],
   "hal/virtio/tests/virtio_test.cpp": ["local `e` in `TEST_CASE(\"virtio: the simulated device catches a driver that breaks the device rules\")`", "local `f` in `TEST_CASE(\"virtio: segmentation offload: a TCP frame over IPv4 or IPv6 goes with GSO fields, \")`", "local `g` in `TEST_CASE(\"virtio: the simulated device catches a driver that breaks the device rules\")`", "member `m` of `pair_fixture`", "name `l` in `TEST_CASE(\"virtio: MRG_RXBUF doubles the receive buffers, INDIRECT_DESC the frames in flight\")`", "name `l` in `TEST_CASE(\"virtio: a refused pair count leaves one pair; an unanswered one fails init\")`", "name `l` in `TEST_CASE(\"virtio: a send the DMA domain cannot map is refused and counted; the slot stays \")`", "name `l` in `TEST_CASE(\"virtio: a used id inside a two-descriptor chain, not its head, is refused\")`", "name `l` in `TEST_CASE(\"virtio: checksum offload marks TCP and UDP frames; the device completes them\")`", "name `l` in `TEST_CASE(\"virtio: checksum offload marks TCP and UDP frames; the device completes them\")`", "name `l` in `TEST_CASE(\"virtio: shutdown resets the device before releasing in-flight buffers\")`", "name `l` in `TEST_CASE(\"virtio: the rings, headers and indirect tables fit in memory_needed\")`", "name `l` in `TEST_CASE(\"virtio: transmit backpressure, hostile used ids, small receive buffers\")`", "name `l` in `copy_into`", "name `l` in `many`", "name `l` in `receive_into`"],
   "hal/x86_64/include/vtr/x86_64/cpu.hpp": ["parameter `v` of `outb`", "parameter `v` of `outl`", "parameter `v` of `wrmsr`"],
   "hal/x86_64/include/vtr/x86_64/x86_64.hpp": ["parameter `a` of `pci_config_access::read32`", "parameter `a` of `pci_config_access::through_ecam`", "parameter `a` of `pci_config_access::write32`", "parameter `a` of `port_config_access::read32`", "parameter `a` of `port_config_access::write32`", "parameter `n` of `format`", "parameter `n` of `vformat`", "parameter `n` of `write`", "parameter `p` of `identity_memory::phys_of`", "parameter `s` of `apic_lines::set_sink`", "parameter `s` of `serial_console::write`", "parameter `s` of `write`", "parameter `s` of `write`", "parameter `v` of `pci_config_access::write32`", "parameter `v` of `port_config_access::write32`", "parameter `v` of `x86_rng::rand`", "parameter `v` of `x86_rng::seed`"],
@@ -1304,7 +1300,7 @@
   "tests/interoperability/tcp_differential.cpp": ["name `l` in `serve_one`", "local `r` in `describe`", "local `s` in `send`", "member `s` of `session::seen`", "member `t` of `session`", "name `l` in `listen_on`", "name `l` in `send`", "name `l` in `serve`"],
   "tools/audio-artifacts/alias_reference.cpp": ["local `c` in `main`", "member `c` of `model`"],
   "tools/audio-artifacts/export.cpp": ["local `t` in `run`", "local `u` in `run`", "local `v` in `run`", "local `x` in `run`", "member `p` of `file`"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["parameter `e` of `time_ns`", "parameter `n` of `registrar::registrar`", "parameter `n` of `time_ns`", "parameter `v` of `do_not_optimize`"],
+  "tools/bench/include/vtr/bench/bench.hpp": ["parameter `e` of `time_ns`", "parameter `n` of `time_ns`"],
   "tools/testing/include/vtr/testing/testing.hpp": ["parameter `a` of `detail_check_eq`", "parameter `a` of `detail_print_pair`", "parameter `a` of `detail_print_pair`", "parameter `b` of `detail_check_eq`", "parameter `b` of `detail_print_pair`", "parameter `b` of `detail_print_pair`", "parameter `s` of `write`", "parameter `t` of `register_test`", "parameter `t` of `registrar::registrar`", "parameter `v` of `write_int`"]
  },
  "out-name": {

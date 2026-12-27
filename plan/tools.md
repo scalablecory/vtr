@@ -2882,6 +2882,14 @@ Done:
   - [ ] The gate's estimate counts the processors that it may use (`taskset`,
     `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s. Near the limit it names the
     component that weighs most and can go first. (The same.)
+  - [ ] `frames.py try TARGET --copy HEADER`: a program's frames with a changed copy of a
+    header, beside those of the tree. (Self-review of the password, 2026-12-26.)
+  - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it
+    may listen beyond loopback, and writes only into its own folder. (The same.)
+  - [ ] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
+    chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
+  - [ ] `rewrap.py --fix` leaves out what `plan.py write` and `indexes.py write` make, and
+    `usage.py status` names all that is missing in one run. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).

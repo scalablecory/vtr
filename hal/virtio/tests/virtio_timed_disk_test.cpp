@@ -1,9 +1,6 @@
 // virtio::timed_disk (decision 0246) on the simulated disk: the block contract, a disk that never
 // answers, one of several requests that is lost, a disk that gives up or leaves the bus, a start
 // after the limit, and how long the processor may sleep.
-#include "sim_blk_device.hpp"
-#include "sim_device.hpp" // host_dma
-
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -16,6 +13,7 @@
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/virtio/testing/sim_blk_device.hpp>
 #include <vtr/virtio/timed_disk.hpp>
 
 using namespace vtr;
@@ -249,6 +247,34 @@ TEST_CASE("timed_disk: after the limit init starts it again") {
     run_for(b, milliseconds(1));
     CHECK(good.ended && !good.failure);
   }
+}
+
+// A waiter that starts the disk again as soon as it has its answer.
+task<void> read_and_restart(bench& b, answer& out, bool& started) {
+  co_await read(b, out);
+  started = b.start();
+}
+
+TEST_CASE(
+    "timed_disk: a waiter that starts the disk again ends the requests answered with its own") {
+  bench b;
+  b.disk.hold = true;
+  answer first, second;
+  bool started = false;
+  b.loop.spawn(read_and_restart(b, first, started));
+  b.loop.spawn(read(b, second));
+  run_for(b, milliseconds(1));
+  CHECK_EQ(b.disk.pending(), std::size_t{2});
+  b.disk.release(); // both answers are there at the next poll
+  run_for(b, seconds(2));
+  CHECK(first.ended && !first.failure);
+  CHECK(started);
+  CHECK_EQ(b.drv.facts().stats().bad_used, 0u);
+  CHECK(second.failure == io::error::closed);
+  answer good;
+  b.loop.spawn(read(b, good));
+  run_for(b, milliseconds(1));
+  CHECK(good.ended && !good.failure);
 }
 
 TEST_CASE("timed_disk: a shutdown ends the requests with closed") {

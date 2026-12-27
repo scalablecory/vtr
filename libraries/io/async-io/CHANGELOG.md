@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added (decision 0265): `must(request)` (`must.hpp`), for a request whose failure ends
+  the task. It throws `canceled` and `no_buffer_space` too, and gives a `finished<T>`,
+  whose value and buffer are there.
+  Usage guide unchanged: the guide of `virtio` shows it with a disk.
+
 - The packet contract destroys a coroutine that waits for a receive (`abandoned_receive`).
   A fixture whose device panics there says so with `refuses_abandoned_receive`.
   Usage guide unchanged: no call of the library changes.

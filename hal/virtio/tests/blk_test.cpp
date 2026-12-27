@@ -3,9 +3,6 @@
 // event indexes), sector arithmetic, FUA as write and flush, the device's error answers,
 // hostile used entries, completions out of order, an abandoned request, a full queue,
 // DMA mapping failures, DEVICE_NEEDS_RESET and shutdown with requests in flight.
-#include "sim_blk_device.hpp"
-#include "sim_device.hpp" // host_dma
-
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -13,6 +10,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/blk.hpp>
 #include <vtr/virtio/pci_transport.hpp>
+#include <vtr/virtio/testing/sim_blk_device.hpp>
 
 using namespace vtr;
 using virtio::testing::host_dma;

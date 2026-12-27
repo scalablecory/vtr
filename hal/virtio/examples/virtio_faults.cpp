@@ -1,97 +1,62 @@
-// The start counter on disks that fail, each in its own way, and what the program does.
-#include "../tests/sim_blk_device.hpp"
-#include "../tests/sim_device.hpp"
+// The start counter on disks that fail, each in its own way, and what the program says.
 #include "start_counter.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <cstring>
-#include <utility>
 #include <vtr/core/failure.hpp>
-#include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/virtio/timed_disk.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/virtio/disk.hpp>
+#include <vtr/virtio/testing/sim_pc.hpp>
 
 namespace virtio = vtr::virtio;
 
 namespace {
 
-using hardware = virtio::testing::sim_blk_device;
-// guide: timed
-using driver = virtio::timed_disk<hardware, virtio::testing::host_dma, vtr::exec::executor>;
-// guide: end
-
-// guide: bench
-// Time on the bench. The loop calls `wait` when there is nothing to do until the next timer,
-// and it is that late at once.
-struct bench {
-  vtr::time::instant time{};
-  vtr::time::instant now() const noexcept { return time; }
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant until) noexcept { time = until; }
-};
-// guide: end
+using vm = virtio::testing::sim_pc<vtr::sim::world>;
+using vm_disk = virtio::disk<vm, vtr::exec::executor>;
 
 // guide: life
-vtr::task<void> life(driver& disk, vtr::exec::executor& loop, vtr::lease buffer) {
+vtr::task<void> life(vm& pc, std::size_t slot, vm_disk& disk, vtr::exec::executor& loop) {
+  static std::array<std::byte, 4096> storage;
+  const auto from = loop.now();
   try {
-    const unsigned starts = co_await count_start(disk, std::move(buffer));
+    disk.start(pc.place(slot), {.interrupt = pc.line(0)});
+    const unsigned starts = co_await count_start(disk, vtr::lease::borrow(storage));
     if (starts != 0)
       std::printf("start number %u\n", starts);
     else
       std::puts("somebody else's disk, left alone");
   } catch (const vtr::failure& failed) {
-    std::printf("%s, after %d s\n", failed.what(), static_cast<int>(loop.now().ns / 1'000'000'000));
+    std::printf("%s (after %d s)\n", failed.what(),
+                static_cast<int>((loop.now() - from).ns / 1'000'000'000));
   }
 }
 // guide: end
-
-void switch_on(const char* name, hardware& device) {
-  std::printf("%-12s ", name);
-  virtio::testing::host_dma dma;
-  alignas(64) std::array<std::byte, driver::memory_needed(128)> rings{};
-  std::array<std::byte, 4096> storage;
-  bench time;
-  vtr::exec::executor loop{vtr::time::clock_ref(time)};
-  driver disk(loop);
-  // guide: why
-  if (const auto started = disk.init(device, dma, rings, {.vector = 0}); !started) {
-    std::printf("no disk: %s\n", describe(started.error()));
-    return;
-  }
-  // guide: end
-  vtr::exec::run(loop, life(disk, loop, vtr::lease::borrow(storage)), time, disk);
-}
-
-hardware marked(hardware::options kind = {}) {
-  hardware device(kind);
-  std::memcpy(device.disk.data(), "starts: ", 8);
-  return device;
-}
 
 } // namespace
 
 int main() {
   // guide: disks
-  hardware good = marked();
-  switch_on("good:", good);
-
-  hardware other; // no "starts: " on it
-  switch_on("another's:", other);
-
-  hardware worn = marked();
-  worn.force_status = virtio::blk_req::ioerr; // it cannot read this block
-  switch_on("worn:", worn);
-
-  hardware locked = marked({.features = virtio::feature::version_1 | virtio::blk_feature::ro});
-  switch_on("read-only:", locked);
-
-  hardware silent = marked();
-  silent.hold = true; // it takes requests and never answers
-  switch_on("silent:", silent);
-
-  hardware dead = marked({.never_resets = true});
-  switch_on("dead:", dead);
+  vtr::sim::world world;
+  vm pc(world);
+  pc.add_disk({.text = "starts: "});
+  pc.add_disk({.text = "somebody else's"});
+  const std::size_t worn = pc.add_disk({.text = "starts: "});
+  pc.disk(worn).force_status = virtio::blk_req::ioerr; // it cannot read this block
+  pc.add_disk({.text = "starts: ",
+               .device = {.features = virtio::feature::version_1 | virtio::blk_feature::ro}});
+  pc.add_disk({.text = "starts: ", .mute = true});
+  pc.add_disk({.device = {.never_resets = true}});
   // guide: end
+
+  vtr::sim::virtual_clock clock{world};
+  vtr::exec::executor loop{vtr::time::clock_ref(clock)};
+  vm_disk disk(pc, loop);
+  const char* const names[] = {"good:", "another's:", "worn:", "read-only:", "silent:", "dead:"};
+  for (std::size_t slot = 0; slot < std::size(names); ++slot) {
+    std::printf("%-12s ", names[slot]);
+    vtr::exec::run(loop, life(pc, slot, disk, loop), world, pc, disk);
+  }
 }

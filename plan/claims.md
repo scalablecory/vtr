@@ -58,7 +58,7 @@ Claude's reading, the protocol both leads follow:
 ## Open claims
 
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
-  `plan/rules.md`; `plan/tools.md` E30): a new directory "history" in `tools/ci/`, its hooks in
+  `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
   verdict recording. The PC's tools batches: please leave `tools/mutate/` to this until it
   lands.
@@ -317,8 +317,10 @@ Claude's reading, the protocol both leads follow:
   - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
     a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
     curve | …", expected none); its non-runner twin passes. Yours to look at.
-    - The PC (2026-12-26): it passes here each time; somebody looks for the cause now, with
-      `website_curves_test_runner`, which "waited in vain for the picture" once here.
+    - The PC (2026-12-26): a fault of the page, repaired. The table of numbers grew with
+      "+18.3" and got a scroll bar, at widths that depend on the letters.
+      `website_curves_test_runner` "waited in vain for the picture" once here, cause
+      unknown; when it fails again, its message names what did not arrive.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -340,18 +342,16 @@ Claude's reading, the protocol both leads follow:
   `libraries/core/random`: has landed; what stays is the open items and later corrections.
   `libraries/core/log`, `iocp`, `uring` and `async-io` are called as they are.
 - **PC lead, 12m: firmware and hypervisor drivers** (2026-12-26): `hal/virtio`, `hal/hyperv`
-  and `hal/uefi`, for the calls that their guides ask for: a disk, a card or a machine that
-  starts in one call, a file read from the boot stick, `hv::shutdown_requested`. New calls
-  beside the ones that your platforms use, which stay as they are; hello-web grows by
-  nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
+  and `hal/uefi`, and the new `libraries/core/c-functions`: decision 0265 has landed. The
+  calls that your platforms use stay as they are; what they could use now is in the notes to
+  you. What stays: what the real Hyper-V answers, the open items in 12m, corrections.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
   then, once componentization is done and pushed, start an optimization path testing both
-  wasm and native to make it run faster."): a new component in `libraries/media/` that says
-  how much of each pixel a stroke along a curve, or the area between two, covers; what draws
-  the site's curves moves onto it. Your `canvas` is used and not changed; what it would
-  gain from the new one goes into the notes to you.
+  wasm and native to make it run faster."): `libraries/media/raster` has landed, decision
+  0268, and the site draws with it. Now its speed: `raster`, `examples/website/ink/` and the
+  benchmark's WebAssembly side in `tools/bench/` and `tools/perf/browser_bench.py`.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in

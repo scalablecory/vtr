@@ -96,7 +96,8 @@ to 4). This file is how tests are written here.
   whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
   changes, though its own lines did not.
 - A mutant that survives may mean that the code is not needed: look for an input that needs
-  it before writing a test for it.
+  it before writing a test for it. `"expect": "survives"` goes into an entry after a run
+  that showed it, never by guess.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.

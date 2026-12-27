@@ -86,7 +86,7 @@ public:
   // A completion's transaction id is the host's word: look it up (io::op_table's lookup
   // refuses one that is not outstanding), never index with it.
   // Throws: `state_conflict` (`channel_ended`); `protocol_failure` (`ring_corrupt`);
-  // `io_failure` as try_send, the packet lost.
+  // `io_failure` as try_send, once there is no packet left to give.
   [[nodiscard]] std::optional<incoming_packet> try_receive(std::span<std::byte> into);
 
   // Whether a packet of `bytes` (packet_bytes) fits now. If not, the host interrupts when it
@@ -94,17 +94,27 @@ public:
   [[nodiscard]] bool request_space(std::size_t bytes) noexcept;
 
   // Suspend until try_receive has a packet, or a packet of `bytes` fits; `ready` too when the
-  // channel ended or its ring is corrupt, which the next call then throws. A wait for the
-  // host's next word has no natural bound, so readable's deadline is the caller's choice.
+  // channel ended or its ring is corrupt, which the next call then throws, and readable while a
+  // signal is owed, which try_receive repeats: the host may be asleep. A wait for the host's next
+  // word has no natural bound, so readable's deadline is the caller's choice.
   [[nodiscard]] auto readable(time::instant deadline = time::instant::max(),
                               io::cancel_token token = {}) noexcept {
     return waits_.until(
-        *ex_, [this]() noexcept { return ended() || in_->readable(); }, deadline, token);
+        *ex_, [this]() noexcept { return ended() || unsignaled_ || in_->readable(); }, deadline,
+        token);
   }
   [[nodiscard]] auto writable(std::size_t bytes, time::instant deadline,
                               io::cancel_token token = {}) noexcept {
     return waits_.until(
         *ex_, [this, bytes]() noexcept { return request_space(bytes); }, deadline, token);
+  }
+
+  // Whether the hypervisor refused a signal and the host has had none since: it may sleep on what
+  // it would find in the rings. try_send and try_receive signal again, and so does signal_again():
+  // true when nothing is owed any more. Between two tries the caller lets time pass.
+  [[nodiscard]] bool owes_signal() const noexcept { return unsignaled_; }
+  [[nodiscard]] bool signal_again() noexcept {
+    return !unsignaled_ || ended() || signal_status() == 0;
   }
 
   // Not open: never opened, closed, or rescinded by the host. Any core.
@@ -123,7 +133,8 @@ private:
 
   void end() noexcept; // the bus's core: nothing more comes
   void interrupted() noexcept;
-  void signal_host();
+  std::uint16_t signal_status() noexcept; // signals the host: the hypervisor's status
+  void signal_host();                     // the same, and throws it
 
   exec::executor* ex_;
   // Set by vmbus::open, and what they point to is the bus's.
@@ -134,9 +145,11 @@ private:
   std::optional<ring_writer> out_;
   std::optional<ring_reader> in_;
   std::uint32_t relid_ = 0, connection_ = 0;
+  std::uint32_t rings_id_ = 0; // of the rings' share, kept when the channel is closed
   std::uint64_t requests_ = 0; // completions the host may still send
   std::uint64_t stray_completions_ = 0;
   detail::condition_list waits_;
+  bool unsignaled_ = false; // the host is to be signaled, and was not: a signal was refused
   // Written by one core and read by the other, when they are two.
   std::atomic<bool> ended_ = true;
   std::atomic<vmbus_interrupts*> interrupts_ = nullptr; // while attached

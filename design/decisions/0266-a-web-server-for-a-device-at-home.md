@@ -311,8 +311,17 @@ That closes a hazard of today's README.
   | a connection's largest | 536 | 1,176 | 7,520 | 13,448 |
 
   This was expected to grow by 64 bytes at the most, and with Clang a connection grows by
-  5.8 KiB: `http` awaits the handler and the stream there, where a table of plain
-  functions alone awaits nothing, and Clang puts such frames into the connection's.
+  5.8 KiB, also for who has signed in. None of it is the page's or the check's: the page's
+  frame is taken from the pool while a stranger is answered (`gnu::noinline` keeps it out of
+  the connection's, which has 18,784 bytes without it), and the guard hands on the
+  program's own task. It is `http`'s. A server whose handler may stream has
+  `connection::stream_request`, 4,672 bytes, which Clang puts into the connection's frame
+  beside that of the plain way; and such a handler has to be awaited, 1,072 bytes more, also
+  where the program's functions are plain. In a copy of `http` with `gnu::noinline` at
+  `stream_request` a connection has 8,784 bytes, and 7,712 when `mixed` in its `server.hpp`
+  also takes a handler that is not awaited: 192 more than without a password, and the
+  program is 6 KiB smaller. By the code a table with a stream of its own pays for both
+  without a password too; that was not measured.
   What pages a waiting connection then has was not measured. The program's code and
   constants are 821,454 bytes with GCC and 647,501 with Clang (`size`), of which some 48
   KiB with Clang are the password's: that much more than https and the name add to

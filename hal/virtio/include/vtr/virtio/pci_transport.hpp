@@ -52,15 +52,41 @@ public:
     requires machine::mmio_mapper<std::remove_cvref_t<Map>>
   [[nodiscard]] bool probe(pci::device<C>& dev, const pci::host_bridge& bridge,
                            Map&& map) noexcept {
+    begin();
+    dev.set_command(0x6); // memory space + bus master
+    return look_up(dev, bridge, map);
+  }
+  // The same, but the device gets no DMA: whatever had it before may have left it running, so the
+  // caller resets it first, and then sets pci::cmd::bus_master. False too for a device that has
+  // lost the addresses of its registers, as one that was pulled out and is back.
+  template <pci::config_access C, class Map>
+    requires machine::mmio_mapper<std::remove_cvref_t<Map>>
+  [[nodiscard]] bool find(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept {
+    begin();
+    dev.set_command(pci::cmd::intx_disable, pci::cmd::bus_master);
+    for (unsigned i = 0; i < 6; ++i)
+      if (const pci::bar b = dev.read_bar(i); b.present() && b.memory && b.base.value == 0)
+        return false;
+    dev.set_command(pci::cmd::memory);
+    return look_up(dev, bridge, map);
+  }
+
+private:
+  void begin() noexcept {
     VTR_ASSERT(used_ == 0);
     forget();
     map_failures_ = 0;
+  }
+  // The structures of a device that decodes memory, and its MSI-X table. Inline, so that a
+  // program with one of the two callers has one function.
+  template <pci::config_access C, class Map>
+  [[gnu::always_inline]] bool look_up(pci::device<C>& dev, const pci::host_bridge& bridge,
+                                      Map& map) noexcept {
     const auto map_bar = [&](const pci::bar& b, std::uint64_t off,
                              std::uint64_t size) -> volatile void* {
       const auto phys = bridge.to_phys(b.base + off, size);
       return phys ? map(*phys, size) : nullptr;
     };
-    dev.set_command(0x6); // memory space + bus master
     // Bounded: a capability list that loops has no last entry.
     unsigned seen = 0;
     bool misplaced_config = false;
@@ -139,6 +165,8 @@ public:
     }
     return true;
   }
+
+public:
   // Structures or the MSI-X table that the mapper could not map in the last probe, which
   // treated them as absent.
   [[nodiscard]] unsigned map_failures() const noexcept { return map_failures_; }
