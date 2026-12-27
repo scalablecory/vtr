@@ -548,7 +548,7 @@ TEST_CASE("dwc2 splits: whenever something is lost, no report is missing between
   for (const fault what : {fault::deaf_shortly, fault::deaf_long, fault::start_lost,
                            fault::ack_lost, fault::complete_lost}) {
     unsigned lost = 0;
-    for (unsigned at = 0; at < 60; ++at) {
+    for (unsigned at = 0; at < count * 8u + 16; ++at) { // past the last report, a frame for each
       keys_fixture f;
       for (std::uint8_t n = 0; n < count; ++n)
         f.kbd.press(0, {static_cast<std::uint8_t>(first + n)});
@@ -612,6 +612,7 @@ TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt writ
   usb::pipe out = f.out;
   out.type = usb::transfer_type::interrupt;
   waiter t(out, f.filled(8));
+  const auto starts = f.dev.tt.starts;
   f.drv.submit(t);
   for (int i = 0; i < 60 && !t.done; ++i) {
     f.deaf = 6;
@@ -622,6 +623,7 @@ TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt writ
   CHECK(t.error() == io::error::io_failure);
   CHECK_EQ(f.drv.split_counts().late, 3u);
   CHECK_EQ(f.drv.stats().frame_overruns, 1u);
+  CHECK_EQ(f.dev.tt.starts, starts + 3);
   // The packet had arrived, and a repeat of it is one that a device takes and drops (8.6.4).
   CHECK_EQ(f.dev.toggle_mismatches, 1u);
   f.dev.toggle_mismatches = 0;
