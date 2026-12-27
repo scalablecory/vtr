@@ -2813,7 +2813,7 @@ Done:
 - [x] **N6.** `probe.py --insn` builds and counts in one step, with `tools/bench/include`
   on its include path; a compile that fails leaves no program to count. (From the
   exception-traces research self-review, 2026-12-14; also one-arena design, 2026-12-16.)
-- [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
+- [x] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
 - [x] **N65.** `probe.py` gives a probe with `TEST_CASE`s and no `main()` the test
   runner's. (From the 12m time self-review, 2026-12-24.)
@@ -3032,9 +3032,11 @@ Done:
     which 11 were right, each an item that the commit itself had changed already; by an
     option or a name that an item quotes, 2 hints, one right. Instead a batch tries each
     request first, as batch 21 did with N1 to N6: two of its eleven were there.
-- [ ] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through
-  `tools/frames/try_copy.py`) refuse a header that the tree does not have, so a variant that
-  splits one in two cannot be tried. (Tools batch 20, 2026-12-27.)
+- [x] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through
+  `tools/frames/try_copy.py`) take a header that the tree does not have, for another copy
+  to include, so a variant that splits one in two can be tried. (Tools batch 20,
+  2026-12-27. First use: `tcp.hpp`, 1,091 lines, with its congestion control in a header
+  of its own: no instruction and no frame changes.)
 - [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
   (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
   - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a

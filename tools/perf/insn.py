@@ -24,8 +24,8 @@ of build/PRESET. Without a REV (then write it after the binary) it is the merge 
 note says when a REV counts main's changes as the branch's. `--base-headers DIR` compares with a
 variant that no revision has: this tree's program and the same program with each file
 of DIR in place of the header of its name, or of the end of its path (DIR/vtr/raster/line.hpp) when
-the tree has several of that name. A benchmark that the second binary lacks is printed without a
-base.
+the tree has several of that name; one that the tree does not have is there for the others to
+include. A benchmark that the second binary lacks is printed without a base.
 
 `--image ELF` counts a Cortex-M or RV32 image under QEMU instead, from its reset to its exit,
 and prints the K functions (20) that executed most (image_insn.py): all that the image does, its
