@@ -2,12 +2,15 @@
 // the time, which ends when the program says stop.
 #pragma once
 
+#include <algorithm>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <new>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -57,44 +60,104 @@ private:
   exec::executor* loop_;
 };
 
+// Finds where heads end in what comes: at an empty line. http does not say that something came
+// behind a head that has no body.
+class head_ends {
+public:
+  void see(std::string_view more) noexcept {
+    while (!more.empty()) {
+      if (matched_ == 0) {
+        const std::size_t at = more.find('\r');
+        if (at == std::string_view::npos) {
+          at_one_ = false;
+          return;
+        }
+        more.remove_prefix(at);
+      }
+      const char c = more.front();
+      more.remove_prefix(1);
+      if (c == (matched_ % 2 == 0 ? '\r' : '\n'))
+        ++matched_;
+      else
+        matched_ = c == '\r' ? 1 : 0;
+      at_one_ = matched_ == 4;
+      if (at_one_) {
+        ++count_;
+        matched_ = 0;
+      }
+    }
+  }
+  // Whether exactly `heads` came, and nothing behind them.
+  [[nodiscard]] bool only(std::uint64_t heads) const noexcept { return at_one_ && count_ == heads; }
+
+private:
+  std::uint64_t count_ = 0;
+  int matched_ = 0;     // characters of CR LF CR LF, 0 to 3
+  bool at_one_ = false; // the last byte ended a head
+};
+
 // What a wire saw.
 struct wire_marks {
   bool heard = false;          // a byte of the server came
   std::optional<errc> failure; // how the last read or write failed, if one did
+  head_ends heads;             // of the answer that is being read
 };
 
-// A read or write of one of two streams, chosen when it is made.
+// What an operation of a wire is for: http's, or an ear beside its writes, whose failure and
+// bytes are nobody's yet.
+enum class wire_use : std::uint8_t { reads, writes, listens };
+
+// A read or write of one of two streams, chosen when it is made, or one that has ended already.
 template <class Plain, class Secure>
 class wire_op {
+  using result_type = io::completion<std::size_t>;
+  enum class form : std::uint8_t { plain, secure, ended };
+
 public:
   // `plain()` or `secure()` returns the operation, which is built in place.
   template <class MakePlain, class MakeSecure>
-  wire_op(wire_marks& marks, bool is_secure, bool reads, MakePlain plain, MakeSecure secure)
-      : marks_(&marks), is_secure_(is_secure), reads_(reads) {
+  wire_op(wire_marks& marks, bool is_secure, wire_use use, MakePlain plain, MakeSecure secure)
+      : marks_(&marks), form_(is_secure ? form::secure : form::plain), use_(use) {
     if (is_secure)
       ::new (&secure_) Secure(secure());
     else
       ::new (&plain_) Plain(plain());
   }
+  wire_op(wire_marks& marks, wire_use use, result_type ended) noexcept
+      : marks_(&marks), form_(form::ended), use_(use), ended_(std::move(ended)) {}
   wire_op(const wire_op&) = delete;
   wire_op& operator=(const wire_op&) = delete;
   ~wire_op() {
-    if (is_secure_)
+    if (form_ == form::ended)
+      ended_.~result_type();
+    else if (form_ == form::secure)
       secure_.~Secure();
     else
       plain_.~Plain();
   }
 
-  bool await_ready() noexcept { return is_secure_ ? secure_.await_ready() : plain_.await_ready(); }
-  std::coroutine_handle<> await_suspend(std::coroutine_handle<> waiter) noexcept {
-    return is_secure_ ? suspend(secure_, waiter) : suspend(plain_, waiter);
+  bool await_ready() noexcept {
+    if (form_ == form::ended)
+      return true;
+    return form_ == form::secure ? secure_.await_ready() : plain_.await_ready();
   }
-  io::completion<std::size_t> await_resume() {
-    auto done = is_secure_ ? secure_.await_resume() : plain_.await_resume();
-    if (!done.status)
-      marks_->failure = done.status.error();
-    else if (reads_ && *done.status != 0)
+  std::coroutine_handle<> await_suspend(std::coroutine_handle<> waiter) noexcept {
+    return form_ == form::secure ? suspend(secure_, waiter) : suspend(plain_, waiter);
+  }
+  result_type await_resume() {
+    auto done = form_ == form::ended    ? std::move(ended_)
+                : form_ == form::secure ? secure_.await_resume()
+                                        : plain_.await_resume();
+    if (!done.status) {
+      if (use_ != wire_use::listens)
+        marks_->failure = done.status.error();
+    } else if (use_ != wire_use::writes && *done.status != 0) {
       marks_->heard = true;
+      if (use_ == wire_use::reads) {
+        const auto came = done.buffer.bytes().last(*done.status);
+        marks_->heads.see({reinterpret_cast<const char*>(came.data()), came.size()});
+      }
+    }
     return done;
   }
 
@@ -102,11 +165,11 @@ private:
   // The three forms of await_suspend as the one that says whom to go on with.
   template <class Op>
   static std::coroutine_handle<> suspend(Op& op, std::coroutine_handle<> waiter) noexcept {
-    using form = decltype(op.await_suspend(waiter));
-    if constexpr (std::is_void_v<form>) {
+    using next = decltype(op.await_suspend(waiter));
+    if constexpr (std::is_void_v<next>) {
       op.await_suspend(waiter);
       return std::noop_coroutine();
-    } else if constexpr (std::is_same_v<form, bool>) {
+    } else if constexpr (std::is_same_v<next, bool>) {
       const bool waits = op.await_suspend(waiter);
       return waits ? std::coroutine_handle<>(std::noop_coroutine()) : waiter;
     } else {
@@ -115,11 +178,12 @@ private:
   }
 
   wire_marks* marks_;
-  const bool is_secure_;
-  const bool reads_;
+  const form form_;
+  const wire_use use_;
   union {
     Plain plain_;
     Secure secure_;
+    result_type ended_;
   };
 };
 
@@ -193,42 +257,70 @@ public:
   using line_type = line<Plain, WithTls>;
   void open(line_type made) noexcept {
     marks = {};
+    early_ = {};
     line_ = std::move(made);
   }
   [[nodiscard]] bool is_open() const noexcept { return line_.is_open(); }
   // The connection, for the next request; none is open after it.
   [[nodiscard]] line_type take() noexcept { return std::move(line_); }
   [[nodiscard]] const line_type& below() const noexcept { return line_; }
-  void close() noexcept { line_.say_goodbye(); }
+  void close() noexcept {
+    early_ = {};
+    line_.say_goodbye();
+  }
 
   auto read(vtr::lease buffer, io::cancel_token token = {}) {
-    return make(true, [&](auto& stream) { return stream.read(std::move(buffer), token); });
+    const std::size_t count = std::min<std::size_t>(early_.size(), buffer.tailroom());
+    if (count != 0) {
+      std::memcpy(buffer.append(count).data(), early_.bytes().data(), count);
+      early_.trim_front(count);
+      if (early_.size() == 0)
+        early_ = {};
+    }
+    return make(wire_use::reads, count, buffer,
+                [&](auto& stream) { return stream.read(std::move(buffer), token); });
   }
   auto write(vtr::lease buffer, io::cancel_token token = {},
              io::write_option option = io::write_option::none) {
-    return make(false,
+    return make(wire_use::writes, swallows ? buffer.size() : 0, buffer,
                 [&](auto& stream) { return stream.write(std::move(buffer), token, option); });
   }
+  // A read beside a write, by one who gives what comes back with `hear_first`.
+  auto listen(vtr::lease buffer, io::cancel_token token) {
+    return make(wire_use::listens, 0, buffer,
+                [&](auto& stream) { return stream.read(std::move(buffer), token); });
+  }
+  // `came` is what the next reads give, before anything that comes from here on.
+  void hear_first(vtr::lease came) noexcept { early_ = std::move(came); }
   io::result<void> shutdown_write() noexcept {
     return std::unexpected(io::error::invalid_argument); // http/1.1 never half closes
   }
 
   wire_marks marks;
+  bool swallows = false; // while this is so nothing is sent, and every write says that it was
 
 private:
+  // `call(stream)`, or when `ended` bytes are done with already, that.
   template <class Call>
-  auto make(bool reads, Call call) {
+  auto make(wire_use use, std::size_t ended, vtr::lease& buffer, Call call) {
     const auto plain = [&] { return io::make_legacy_op([&] { return call(*line_.plain); }); };
     using plain_op = decltype(plain());
     if constexpr (WithTls) {
       const auto secure = [&] { return io::make_legacy_op([&] { return call(*line_.secure); }); };
-      return wire_op<plain_op, decltype(secure())>(marks, line_.is_secure(), reads, plain, secure);
+      using op = wire_op<plain_op, decltype(secure())>;
+      if (ended != 0)
+        return op(marks, use, {ended, std::move(buffer)});
+      return op(marks, line_.is_secure(), use, plain, secure);
     } else {
-      return wire_op<plain_op, plain_op>(marks, false, reads, plain, plain);
+      using op = wire_op<plain_op, plain_op>;
+      if (ended != 0)
+        return op(marks, use, {ended, std::move(buffer)});
+      return op(marks, false, use, plain, plain);
     }
   }
 
   line_type line_;
+  vtr::lease early_; // came while a request went out, and nobody has read it
 };
 
 } // namespace vtr::web::detail

@@ -30,5 +30,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `web::error::maybe_done`: what is not to be sent twice went out, and no answer came. It
   takes the place of `cut_off`, `no_memory` and this machine's own trouble there.
 - An answer that outlives its client ends the program and says so.
+- `web.post(address, web::file("garden.jpg"))`: what is sent may come in pieces, from a
+  file or a class of the program's own, and never lies in memory whole. `web::body`,
+  `web::file`, `web::file_error`, `web::error::body_too_short`.
+- A server that says no before it has all of a large body is heard, and is sent no more; a
+  413 was a connection that broke.
+- The connection of an answer without a body, to a HEAD or a DELETE, is kept too.
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

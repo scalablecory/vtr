@@ -58,6 +58,10 @@ inline constexpr std::size_t max_request_head = 8192;
 // Whether `status` is a redirect that a client follows by itself.
 [[nodiscard]] bool is_redirect(int status) noexcept;
 
+// The status of an answer that begins with `text`, behind the 1xx heads before it; 0 while that
+// cannot be said.
+[[nodiscard]] int early_status(std::string_view text) noexcept;
+
 // Which of the program's fields go along.
 struct going_along {
   bool same_origin = true; // else only those that say what the client can read, and what a body is

@@ -184,6 +184,29 @@ TEST_CASE("web client kept: an answer that ends the connection, or may, is the l
   });
 }
 
+TEST_CASE("web client kept: an answer without a body keeps it when nothing came behind its head") {
+  both_ways([](visitor& v) {
+    const auto twice = [&](const char* method, const std::string& first, std::string later = "") {
+      v.answer = [=](const std::string&) { return reply{first, then::listens, later}; };
+      return v.goes({{.method = method}, {.after = 100_ms, .method = method}}) == order{1, 1};
+    };
+    const std::string none = "HTTP/1.1 204 No Content\r\nX: y\r\n\r\n";
+    const std::string hint = "HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n";
+    CHECK(twice("DELETE", none));
+    CHECK(twice("GET", "HTTP/1.1 304 Not Modified\r\nContent-Length: 5\r\n\r\n"));
+    CHECK(twice("HEAD", "HTTP/1.1 200 OK\r\nContent-Length: 60\r\n\r\n"));
+    CHECK(twice("GET", hint + hint + none));
+    CHECK(twice("GET", hint, none));
+    for (std::size_t cut = 1; cut != none.size(); ++cut) // it comes in two pieces
+      CHECK(twice("GET", none.substr(0, cut), none.substr(cut)));
+    for (const char* const behind :
+         {"x", "\r\n", "\r\n\r\n", "hello\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"})
+      CHECK(!twice("GET", none + behind));
+    CHECK(!twice("GET", "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"));
+    CHECK(!twice("GET", "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\n"));
+  });
+}
+
 TEST_CASE("web client kept: one on which the server hung up or spoke is not used") {
   both_ways([](visitor& v) {
     for (const bool polite : {true, false}) {

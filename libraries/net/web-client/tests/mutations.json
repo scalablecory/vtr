@@ -146,7 +146,7 @@
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
   "from": "    if (!body.empty() || has_a_body(request.method))",
-  "to": "    if (!body.empty())",
+  "to": "    if (!body.empty() || (has_a_body(request.method) && false))",
   "test": "web_client_test",
   "filter": "a body goes out whole",
   "why": "an empty POST does not say that it is empty"
@@ -250,10 +250,10 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "      end_well(false);",
-  "to": "      end_well();",
-  "test": "web_client_unasked_test",
-  "filter": "bytes behind an answer without a body",
+  "from": "      end_well(nothing_behind_);",
+  "to": "      end_well(nothing_behind_ || true);",
+  "test": "web_client_kept_test",
+  "filter": "nothing came behind its head",
   "why": "the rest of a wrong body is the next answer"
  },
  {
@@ -405,7 +405,7 @@
  {"file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp", "from": "longest_life = time::minutes(10);", "to": "longest_life = time::minutes(11);", "test": "web_client_kept_test", "filter": "that is always busy ends", "why": "a busy connection outlives a change of who answers for the name"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/kept.hpp", "from": " && one.secure == server.secure &&", "to": " &&", "test": "web_client_kept_test", "filter": "a server is its scheme", "why": "an https request goes over a plain connection"},
  {"file": "libraries/net/web-client/src/place.cpp", "from": "    return said - std::min(time::seconds(1), said / 2);", "to": "    return said;", "test": "web_client_kept_test", "filter": "is believed when that is less", "why": "a request leaves just as its server's announced time ends"},
- {"file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp", "from": "      *what.maybe_done = *what.maybe_done || !harmless_twice;", "to": "      (void)*what.maybe_done;", "test": "web_client_kept_test", "filter": "is not, and the failure says so", "why": "a POST that a server may have got reads as one that failed"},
+ {"file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp", "from": "      what.so_far->maybe_done = what.so_far->maybe_done || !harmless_twice;", "to": "      what.so_far->maybe_done = false;", "test": "web_client_kept_test", "filter": "is not, and the failure says so", "why": "a POST that a server may have got reads as one that failed"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp", "from": "      if (failed && (!was_dead || !harmless_twice))", "to": "      if (failed && !was_dead)", "test": "web_client_kept_test", "filter": "is not, and the failure says so", "why": "a POST is sent a second time"},
  {"file": "libraries/net/web-client/src/answer.cpp", "from": "  if (below.is(error::timed_out) || below.is(tls_error::timed_out))", "to": "  if ((below.is(error::timed_out) || below.is(tls_error::timed_out)) && false)", "test": "web_client_made_up_test", "filter": "own trouble is named in place", "preset": "linux-clang", "why": "a POST that took too long does not say so"},
  {"file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp", "from": "      if (was_dead && failed)", "to": "      if (was_dead && failed && false)", "test": "web_client_kept_test", "filter": "with one that is dead without a word", "why": "each dead connection to a server costs a try of its own"},

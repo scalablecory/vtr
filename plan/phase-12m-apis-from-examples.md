@@ -431,13 +431,16 @@ stack) go together.
       decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
       - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
         wanted that Windows is asked for the authority that is missing (slice 2 above).
-      - [ ] Keep the connection of an answer without a body: the workaround in
-        `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
-        bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").
-      - [ ] Read an answer that comes while a large body goes out: a 413 with a hang-up is
-        told as `cut_off` today. It needs a read beside the write, which `http::client`
-        does not have.
-      - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
+      - [x] The connection of an answer without a body is kept: the wire counts where
+        heads end (`head_ends` in `detail/wire.hpp`), as `http::client` does not tell that
+        bytes came behind one.
+      - [x] An answer that comes while a large body goes out is read, and a no ends the
+        sending (`send_and_listen` in `detail/exchange.hpp`).
+      - [x] `web.post(address, web::file(name))`, or any source of pieces.
+      - [ ] Both workarounds in `detail/` go when `http::client` has what
+        `plan/briefs/windows-pc-notes.md` proposes ("Known gaps").
+      - [ ] A `web::file` blocks the loop while the disk gives a piece: the tree has no
+        file that is read beside the loop, by io_uring and IOCP.
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.

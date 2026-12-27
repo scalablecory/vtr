@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <new>
 #include <optional>
 #include <span>
@@ -19,6 +20,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/when_all.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
@@ -29,6 +31,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/uri/redirect.hpp>
+#include <vtr/web/body.hpp>
 #include <vtr/web/detail/kept.hpp>
 #include <vtr/web/detail/kept_text.hpp>
 #include <vtr/web/detail/open_answer.hpp>
@@ -69,12 +72,17 @@ struct common {
   kept_text host = {}; // whom the last request was at
 };
 
+// What a failure of a request means.
+struct progress {
+  bool maybe_done = false;  // a server may have done what is not to be done twice
+  bool in_the_body = false; // it is the program's own, from what gives the body
+};
 // What the program asks for. Its views live until the answer's head is there.
 struct asked_for {
-  std::string_view method, address, body;
+  std::string_view method, address;
+  web::body body;
   std::span<const http::field> fields;
-  // Set as soon as a server may have done what is not to be done twice.
-  bool* maybe_done;
+  progress* so_far;
 };
 
 template <net::network Network, class Names, bool WithTls>
@@ -90,6 +98,8 @@ class exchange final : public open_answer {
   // than that takes a new connection on most ways.
   static constexpr time::duration rest_within = time::milliseconds(100);
   static constexpr int max_redirects = 10;
+  // What http wants around a piece to put a chunk's line and end there.
+  static constexpr std::uint32_t chunk_head = 18, chunk_tail = 2;
   static constexpr std::string_view protocols[] = {"http/1.1"};
 
 public:
@@ -143,6 +153,11 @@ public:
         co_return true;
       if (redirects == max_redirects)
         raise_error(error::too_many_redirects);
+      if (!becomes_get(head.status, what.method) && what.body.in_pieces()) {
+        const bool again = from_program(what, [&] { return what.body.rewind(); });
+        if (!again)
+          co_return true;
+      }
       const auto next = uri::follow_redirect(address, location, words);
       if (!next)
         raise_error(why_not(next.error()));
@@ -247,9 +262,10 @@ private:
     return head.body == http::response_framing::length && head.content_length <= buffer_bytes;
   }
   // Whether the server takes another request on this connection, once the body is over. HTTP/1.0
-  // has several ways to say so, and none that everybody understands.
+  // has several ways to say so, and none that everybody understands. After a 101 it speaks another
+  // protocol, and one that did not get a whole request waits for the rest of that.
   [[nodiscard]] bool may_go_on() const noexcept {
-    return head.keep_alive && head.version_minor >= 1;
+    return head.keep_alive && head.version_minor >= 1 && head.status != 101 && !cut_short_;
   }
 
   // Reads the few words that come with a redirect, or that the program left, so that the
@@ -279,12 +295,16 @@ private:
     bool kept = co_await open_kept(!harmless_twice, stop);
     while (true) {
       if (!wire_.is_open()) {
-        const bool open = co_await reach(stop);
+        bool open = false;
+        if (what.body.in_pieces())
+          open = co_await reach_in_time(stop);
+        else
+          open = co_await reach(stop);
         if (!open)
           co_return false;
       }
-      *what.maybe_done = *what.maybe_done || !harmless_twice;
-      const auto failed = co_await talk(request, what.body, stop);
+      what.so_far->maybe_done = what.so_far->maybe_done || !harmless_twice;
+      const auto failed = co_await talk(request, what, stop);
       // It hung up before it saw the request, or nothing reaches it any more, or it says that it
       // waited long enough for one.
       const bool was_dead =
@@ -301,11 +321,10 @@ private:
         raise_error(*failed);
       kept = false;
     }
-    // Its connection is not kept: http drops what came behind such a head and does not say so,
-    // and the rest of it would be the next answer (plan 12m, "keep the connection of an answer
-    // without a body").
+    // http drops what came behind such a head and does not say so: the rest of it would be the
+    // next answer.
     if (head.body == http::response_framing::none)
-      end_well(false);
+      end_well(nothing_behind_);
     co_return true;
   }
 
@@ -351,6 +370,14 @@ private:
     co_return silent;
   }
 
+  // `reach` for a request that has no limit as a whole. Throws also timed_out.
+  [[gnu::noinline]] task<bool> reach_in_time(io::cancel_token stop) {
+    const bool open = co_await io::within(*loop, within, stop,
+                                          [this](io::cancel_token end) { return reach(end); });
+    if (!open && !stop.requested())
+      raise_error(error::timed_out);
+    co_return open;
+  }
   // Opens the wire with a new connection. When this machine has no memory or socket left for
   // one, those that are kept go, and it is tried once more. False when `stop` came first. Throws:
   // what net::connect and tls::connect do.
@@ -417,30 +444,52 @@ private:
   }
 
   // Sends the request and reads the head of its answer. Why there is none, or empty.
-  task<std::optional<error>> talk(const http::prepared_request& request, std::string_view body,
+  task<std::optional<error>> talk(const http::prepared_request& request, const asked_for& what,
                                   io::cancel_token stop) {
+    hangs_up unless_answered{this};
     time_.stop = stop;
+    cut_short_ = false;
     config_.read_timeout = config_.head_timeout;
-    http_.emplace(wire_, time_, buffers_, config_, stats_);
-    if (!http_->begin(request, there_.host))
-      raise_error(error::request_too_large);
-    if (!body.empty() || has_a_body(request.method))
-      http_->set_content_length(body.size());
+    config_.write_timeout = what.body.in_pieces() ? silence_ : config_.head_timeout;
+    begin(request);
     asked_ = shared_->kept.now();
-    const bool sent = co_await send(body);
+    const bool large = what.body.in_pieces() || what.body.text().size() > buffer_bytes;
+    bool sent = false;
+    if (large)
+      sent = co_await send_and_listen(request, what, stop);
+    else
+      sent = co_await send_text(request, what.body.text());
     if (!sent)
       co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
     heads.reset();
     head_room.limit();
+    wire_.marks.heads = {};
+    const std::uint64_t interim = stats_.interim;
     const auto came = co_await http_->receive(heads);
     time_.stop = {};
     if (!came)
       co_return why_no_head(came.error());
+    nothing_behind_ = wire_.marks.heads.only(stats_.interim - interim + 1);
     head_room.lift();
     keep_head(**came);
+    unless_answered.on = nullptr;
     config_.read_timeout = silence_;
     co_return std::nullopt;
   }
+  void begin(const http::prepared_request& request) {
+    http_.emplace(wire_, time_, buffers_, config_, stats_);
+    if (!http_->begin(request, there_.host))
+      raise_error(error::request_too_large);
+  }
+  // Hangs up unless there is an answer, also when a failure of the program's own passes by: half
+  // a request is on that connection.
+  struct hangs_up {
+    exchange* on;
+    ~hangs_up() {
+      if (on != nullptr)
+        on->hang_up();
+    }
+  };
 
   // http has one code for a head that is none and for an arena that refuses, and another for a
   // head that does not fit the buffer.
@@ -451,12 +500,125 @@ private:
   }
 
   // Out of line, or Clang puts its 3 KiB into the frame that waits for the answer.
-  [[gnu::noinline]] task<bool> send(std::string_view body) {
+  [[gnu::noinline]] task<bool> send_text(const http::prepared_request& request,
+                                         std::string_view body) {
+    if (!body.empty() || has_a_body(request.method))
+      http_->set_content_length(body.size());
     const bool written = co_await http_->write_borrowed(std::as_bytes(std::span(body)));
     if (!written)
       co_return false;
     const bool ended = co_await http_->finish();
     co_return ended;
+  }
+
+  // What the program does for its body: a failure in it is told as it is, and as the server has
+  // only a part then, it has not done what was asked.
+  template <class Call>
+  static auto from_program(const asked_for& what, Call call) {
+    const bool before = std::exchange(what.so_far->maybe_done, false);
+    what.so_far->in_the_body = true;
+    auto got = call();
+    *what.so_far = {.maybe_done = before};
+    return got;
+  }
+  // Sends a body from its source, each piece in a buffer that http puts its framing into.
+  [[gnu::noinline]] task<bool> send_pieces(const asked_for& what) {
+    const auto size = from_program(what, [&] { return what.body.size(); });
+    if (size)
+      http_->set_content_length(*size);
+    std::uint64_t left = size.value_or(std::numeric_limits<std::uint64_t>::max());
+    for (std::uint32_t before = max_request_head + chunk_head; left != 0; before = chunk_head) {
+      vtr::lease piece = buffers_.try_acquire(before);
+      if (piece.empty())
+        co_return false;
+      const auto room =
+          static_cast<std::size_t>(std::min<std::uint64_t>(left, piece.tailroom() - chunk_tail));
+      const progress so_far = *what.so_far;
+      *what.so_far = {.maybe_done = false, .in_the_body = true};
+      const std::size_t count = co_await what.body.read(piece.spare().first(room), time_.stop);
+      *what.so_far = so_far;
+      if (time_.stop.requested()) // not the end of the body, whatever it says
+        co_return false;
+      if (count > room)
+        panic("web: a body's read() says that it wrote more than there was room for");
+      if (count == 0) {
+        if (size)
+          raise_error(error::body_too_short);
+        if (before != chunk_head)
+          http_->set_content_length(0);
+        break;
+      }
+      left -= count;
+      piece.commit(count);
+      const bool written = co_await http_->write(std::move(piece));
+      if (!written)
+        co_return false;
+    }
+    const bool ended = co_await http_->finish();
+    co_return ended;
+  }
+
+  // Sends a large body, and listens meanwhile: a server may say no before it has all, and hang
+  // up; no more is sent to it then (RFC 9112 9.5). True when there is an answer to read.
+  [[gnu::noinline]] task<bool> send_and_listen(const http::prepared_request& request,
+                                               const asked_for& what, io::cancel_token stop) {
+    vtr::lease early = buffers_.try_acquire();
+    if (early.empty())
+      co_return false;
+    bool sent = false;
+    {
+      io::linked_cancel_source sending(stop);
+      io::cancel_source listening, heard;
+      time_.stop = sending.token();
+      co_await vtr::when_all(send_beside(request, what, sent, listening, heard.token()),
+                             listen(early, listening.token(), sending.source(), heard));
+    }
+    time_.stop = stop;
+    if (early.size() == 0 || stop.requested())
+      co_return sent;
+    if (!sent) {
+      // http reads an answer to a request that went out whole: this one does so into nothing.
+      cut_short_ = true;
+      wire_.swallows = true;
+      begin(request);
+      const bool ended = co_await http_->finish();
+      wire_.swallows = false;
+      if (!ended)
+        co_return false;
+    }
+    wire_.hear_first(std::move(early));
+    co_return true;
+  }
+  // The one who sends. `listening` ends when that has.
+  task<void> send_beside(const http::prepared_request& request, const asked_for& what, bool& sent,
+                         io::cancel_source& listening, io::cancel_token heard) {
+    const struct at_the_end {
+      io::cancel_source* source;
+      ~at_the_end() { source->request_cancel(); }
+    } end{&listening};
+    if (what.body.in_pieces())
+      sent = co_await send_pieces(what);
+    else
+      sent = co_await send_text(request, what.body.text());
+    // A server that hung up may have said why.
+    if (!sent && !time_.stop.requested())
+      (void)co_await loop->sleep_for(rest_within, heard);
+  }
+  // The one who listens, until there is the status of an answer. A no ends the `sending`.
+  task<void> listen(vtr::lease& early, io::cancel_token listening, io::cancel_source& sending,
+                    io::cancel_source& heard) {
+    int status = 0;
+    while (status == 0 && early.tailroom() != 0) {
+      auto more = co_await wire_.listen(std::move(early), listening);
+      early = std::move(more.buffer);
+      if (!more.status || *more.status == 0)
+        break;
+      const auto all = early.bytes();
+      status = early_status({reinterpret_cast<const char*>(all.data()), all.size()});
+    }
+    if (status >= 400)
+      sending.request_cancel();
+    heard.request_cancel();
   }
 
   // The error for a code of http's, which has one for a broken wire and for a broken answer.
@@ -494,8 +656,10 @@ private:
   http::client_stats stats_;
   paged_buffer_pool<> buffers_{buffer_bytes};
   wire_type wire_;
-  moment born_;  // the connection in `wire_`
-  moment asked_; // when its last request began to go out
+  moment born_;                 // the connection in `wire_`
+  moment asked_;                // when its last request began to go out
+  bool nothing_behind_ = false; // when the answer's head was read nothing had come behind it
+  bool cut_short_ = false;      // the server answered before it had the request whole
   std::optional<http_type> http_;
 };
 

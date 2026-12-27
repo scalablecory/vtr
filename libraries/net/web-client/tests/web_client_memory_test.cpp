@@ -16,6 +16,11 @@
 using namespace vtr;
 using namespace fixture;
 
+// The page heap keeps its chunks for the next program, and at the end only its free pages, which
+// AddressSanitizer has poisoned, may point to one: that is no leak. No other build calls it.
+extern "C" const char* __lsan_default_options(); // NOLINT(bugprone-reserved-identifier)
+extern "C" const char* __lsan_default_options() { return "use_poisoned=1"; } // NOLINT
+
 namespace {
 
 // Until it goes there are no pages, and in the pool no block of `size` bytes. It still has those

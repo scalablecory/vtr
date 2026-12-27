@@ -160,6 +160,11 @@ def enter(sites):
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
+def has_file(name, content):
+    """Puts a file where the examples run."""
+    (_where / name).write_bytes(content)
+
+
 def run(*arguments):
     """Runs the example with the arguments, and shows its command line and all that it says. Where
     there is no io_uring the test is skipped."""

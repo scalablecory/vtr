@@ -105,6 +105,8 @@ public:
   time::duration patience = time::duration::max();
   bool polite = true;
   time::duration late = a_while; // before they say what a reply has for `later`
+  // When this is not 0 they answer as soon as they have so many bytes of a request.
+  std::size_t impatient_after = 0;
 
   // What was seen.
   std::vector<std::string> heard; // the requests
@@ -151,6 +153,8 @@ private:
     const std::size_t end = request.find("\r\n\r\n");
     if (end == std::string::npos)
       return false;
+    if (request.find("Transfer-Encoding: chunked") < end)
+      return request.ends_with("\r\n0\r\n\r\n");
     constexpr std::string_view name = "Content-Length: ";
     std::size_t length = 0;
     const std::size_t at = request.find(name);
@@ -171,7 +175,7 @@ private:
   static task<void> talk(world& w, auto& peer, int number, io::cancel_token stop) {
     try {
       for (std::string request;;) {
-        while (!whole(request)) {
+        while (!whole(request) && (w.impatient_after == 0 || request.size() < w.impatient_after)) {
           const auto more =
               co_await io::within(w.net->loop(), w.patience, stop,
                                   [&](io::cancel_token end) { return hear(peer, end); });

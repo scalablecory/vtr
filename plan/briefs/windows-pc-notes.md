@@ -1279,14 +1279,29 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   `net::system_network` asks for it at both places; who opens `uring`'s streams directly
   has to. Wanted in `hal/linux/uring/include/vtr/uring/net.hpp`: `set_nodelay(bool)`, as
   the native stack's streams have it.
-- Two faults in `http::client` (`detail/client_read.hpp`), found by a reader of
-  `web-client`, which works around both:
+- Three gaps in `http::client` (`detail/client_read.hpp`), found by a reader of
+  `web-client`, which works around each:
   - Bytes behind the head of an answer without a body are dropped, and `reusable()` stays
     true. `HTTP/1.1 204 No Content\r\n\r\nxxxx` in one segment, then a second request on
     the connection: the rest of what the server sends there is read as its answer. The
     same behind `Content-Length: 0` and an answer to HEAD. Proposed: in `receive`, where
     the phase becomes `done`, the check that `end_body` makes: `keep_alive = false` when
-    the buffer holds more than the head.
+    the buffer holds more than the head. `web-client` counts the ends of heads below it
+    (`head_ends` in `detail/wire.hpp`), which goes then. In `receive`, behind the line
+    that sets `phase_`, untested as it stands in your component:
+
+    ```cpp
+    if (phase_ == phase::done && in_.size() > body_from_)
+      head_.keep_alive = false; // more than the answer: nobody knows whose it is
+    ```
+  - An answer that comes before the request is out cannot be read: `receive` wants the
+    phase `response`, which only a whole `finish()` gives, and after a failed send the
+    client is broken. `web-client` listens beside the sending, and then plays `begin` and
+    `finish` again into nothing and lets `receive` read what came (`send_and_listen`).
+    Proposed: `bool stop_sending()`, which from the phases `request` and `broken` by a
+    failed send goes to `response`, sets `response_started_` as `finish` does, and makes
+    `keep_alive` false for good; and a `pool` buffer that `receive` begins with, for who
+    has read already.
   - Interim heads add up in the caller's arena without a limit: 32 MiB of `103` heads held
     about 300 MiB. Proposed: rewind the arena after each interim head, and count them all
     against `lim.max_head`.
@@ -1306,8 +1321,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.
-  - `http::client`: the cause of a failed send is lost, and an answer that came before the
-    end of the request (a 413) cannot be read after it.
+  - `http::client`: the cause of a failed send is lost.
   - `http::client`: a head that is too large, one that is none, and a refused arena are
     the same `io_failure`; `error()` says which only in words.
   - `http::client`: eight fields besides the prepared ones, a request head of 1,024 bytes

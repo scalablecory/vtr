@@ -186,6 +186,44 @@ redirects are followed, but never from https to http, where others could read al
 another host, port or scheme only harmless fields go along, such as `Accept`: no password,
 no cookie, and no field that the client does not know.
 
+## Send a file, however large it is
+
+`web::file` reads the file while it is sent, 16 KiB at a time, so a film takes no more
+memory than a photo:
+
+<!-- example: examples/upload.cpp#upload -->
+```cpp
+task<bool> upload(auto& net, std::string_view address, const char* name) {
+  web::client web(net);
+  auto answer = co_await web.post(address, web::file(name),
+                                  {.extra = {{"Content-Type", "application/octet-stream"}}});
+  std::print("{}\n{}", answer.reason(), co_await answer.text());
+  co_return answer.ok();
+}
+```
+
+<!-- output: examples/upload.out -->
+```text
+$ upload https://photos.example/garden garden.jpg
+201 Created
+thank you
+$ upload https://photos.example/stamps garden.jpg
+403 Forbidden
+only stamps, please
+$ upload https://photos.example/garden gardn.jpg
+gardn.jpg: there is no file with this name
+```
+
+What comes from somewhere else, a camera or a database, comes from a class of your own
+with one function, `std::size_t read(std::span<std::byte> room)`, or a `task` that waits
+for the next bytes. It says how many it wrote, and 0 at the end. With a `size()` too the
+server hears first how much it will be; without one the body goes out in chunks, which a
+few servers refuse. `vtr/web/body.hpp` has the few rules.
+
+A server that wants no such thing often says so in the middle of it. Then the rest is not
+sent, and what it said is the answer, a 413 for example. The program's other tasks wait
+while the disk gives a piece, which on a disk that sleeps can take seconds.
+
 ## Send something to a server of your own
 
 A service in your own network often has a certificate that your own authority signed. Name
@@ -237,10 +275,12 @@ one with a redirect (307 or 308): the body goes there too, a password in a field
 **The time limit.** `.within` covers everything until the head of the answer is there: the
 lookup, the connection, the handshake and all redirects. It is 30 seconds unless you say
 otherwise. `text()` has the same time again. A `read()` waits at most 30 seconds for the
-next piece, or as long as you say with `.silence`; a whole film has no limit.
+next piece, or as long as you say with `.silence`; a whole film has no limit. The same
+holds for one that you send: the server has `.silence` to take each piece, and `.within`
+begins anew when it has all.
 
-With an `io::cancel_token` as the last argument a call can be stopped at any of these
-steps, and gives a `std::optional` that is then empty.
+With an `io::cancel_token` after the options, `web.get(address, {}, stop)`, a call can be
+stopped at any of these steps, and gives a `std::optional` that is then empty.
 
 ## Know what it costs
 
@@ -283,10 +323,10 @@ and ten minutes in all. That is a socket for each, and the 64 KiB for a secure o
 `.keep_for` is another time, and 0 keeps none. A program whose work is done ends at once
 all the same.
 
-These end their connection, and the next request makes one: an answer without a body, as
-to a HEAD; a body that you did not read to its end, unless it is short; a server that says
-so. A POST goes only over a connection whose last request is less than a second old, or
-that the server has said it keeps for longer.
+These end their connection, and the next request makes one: a body that you did not read
+to its end, unless it is short; a server that says so, or that answered before it had all
+of what you sent. A POST goes only over a connection whose last request is less than a
+second old, or that the server has said it keeps for longer.
 
 ## When it goes wrong
 
@@ -306,6 +346,8 @@ you asked. To act on one, ask for it:
 - `web::error::maybe_done`: a POST went out, and no answer came. Look on the server
   whether it was done before you send it again.
 - `web::error::too_long`: `text()` would have been longer than its limit.
+- `web::error::body_too_short`: the file got shorter while it was sent. A file that is not
+  there or cannot be read is a `web::file_error`.
 - a `vtr::authentication_failure`: do not try again; somebody has to look.
 - a `vtr::invalid_argument`: the address, the method or a field is not one that can be
   sent. A line end in a field's value is refused, so a value from a stranger adds no
@@ -419,8 +461,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - "On Windows, https to a site whose authority Windows would have to fetch." breaks 4: a
   few good sites are refused there. Wanted: Windows may fetch it, beside the loop.
-- "Bodies that are sent in pieces." breaks 4: what a POST sends has to lie in memory
-  whole. Wanted: `web.post(address, file)`.
 - "HTTP/2, proxies, cookies, compressed answers," breaks 4: a service that compresses
   whether asked or not cannot be read.
   Wanted: `text()` unpacks them.

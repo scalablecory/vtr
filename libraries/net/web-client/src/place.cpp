@@ -118,6 +118,25 @@ bool is_redirect(int status) noexcept {
   return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
+int early_status(std::string_view text) noexcept {
+  // "HTTP/1.1 100 "
+  while (text.size() >= 12 && text.starts_with("HTTP/1.")) {
+    int status = 0;
+    for (const char digit : text.substr(9, 3)) {
+      if (digit < '0' || digit > '9')
+        return 0;
+      status = status * 10 + (digit - '0');
+    }
+    if (status / 100 != 1 || status == 101)
+      return status;
+    const std::size_t end = text.find("\r\n\r\n");
+    if (end == std::string_view::npos)
+      return 0;
+    text.remove_prefix(end + 4);
+  }
+  return 0;
+}
+
 http::prepared_view image_of(std::span<const http::field> fields, going_along which,
                              alloc::arena& words) {
   const auto kept = words.make_array<http::field>(fields.size());
