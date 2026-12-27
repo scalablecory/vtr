@@ -29,6 +29,10 @@ hour of mixed music is that of its highest song.
 | deeper as it rings | 18.5 | 13.6, 15.2 | 6.3, 11.9 |
 | deeper as it hits | 19.5 | 14.6, 16.3 | 7.2, 12.0 |
 
+At `yellow`, where the effect stands after it is installed, still: a room of 8.6 dB, 7.7
+and 8.9 for the records, and 0.4 and 5.8 streamed. So one record in 37 goes over even the
+full room there, by 0.3 dB. At `red` it is 14.9, 11.8 and 13.8, and 4.5 and 9.7 streamed.
+
 With 1 dB to spare, a room learned over mixed music makes Contour at still no louder for
 records and about 3 dB louder for streamed music. With a movement it is about 2 dB and
 about 6 dB. A single song can gain more: 8.2 dB for the middle one, streamed and still.
@@ -123,18 +127,56 @@ struct contour_effect {
     the function. A shelf is the second user, in a test and in the guide.
 - **3. The ways.** Each is a type, so a program links only the one that it names.
 
-  | in the program | in the plan | begins at | when more is needed |
+  | in the program | in the plan | begins at | when more is needed, 1 dB a second |
   |---|---|---|---|
   | `full` (nothing named) | as today | `room(effect)` | nothing: no song of the 37 went over, a tone that begins at once by 0.7 dB |
-  | `remembers{}` | A | the highest need of the last hour and 1 dB, at most the full room | sinks |
-  | `sinks{}` | B | 3 dB | all of the sound sinks by 1 dB a second |
-  | `gives_way{}` | C | 3 dB | the effect shrinks by 1 dB a second |
+  | `remembers{}` | A | the highest need of the last hour and 1 dB, at most the full room | all of the sound sinks |
+  | `sinks{}` | B | two thirds of the full room | all of the sound sinks |
+  | `gives_way{}` | C | two thirds of the full room | half is taken from all of the sound, half from the effect |
   | `chosen{way}` | | as the one chosen | as the one chosen |
 
   Nothing comes up while something plays. After a pause, two seconds below -60 dB, each
-  goes to where it begins. `full` stays the default until the owner has chosen. Open: A
-  could also give the bass away in place of sinking, which Claude had preferred. The page
-  had no trial of that.
+  goes to where it begins. `full` is the default, and the same as before to the bit. So
+  the part and the setting change no sound, and wait for nobody. A new default waits for
+  the owner's word.
+  - **Why two thirds.** The page's B and C began at 3 dB, whatever the knobs. A record of
+    the middle was then 4.7 dB over at `yellow`, 7.1 at `orange` and 8.8 at `red`. A part
+    of the full room follows the knobs: from two thirds it is 2.0, 2.1 and 1.9 dB, and the
+    highest of the 37 songs 3.2, 3.7 and 3.9. Streamed, one song of them goes over at
+    `yellow`, by 0.1 dB, and none at the other two. From one half a record is twice as far
+    over, and from three quarters there is little left to win. A number that the listener
+    sets would be one more knob to understand; a program that wants one brings a way.
+  - **Why `gives_way` takes from both.** The table is what is left of the added bass,
+    still, in dB: for the middle record and for the worst. The effect alone gave it all
+    away from 3 dB on, which leaves a strength that the owner called "very subtle". Half
+    and half from two thirds of the room keeps nine tenths of it.
+
+    | | full | bass alone, from 3 dB | bass alone, from two thirds | both, from two thirds | the voices then |
+    |---|---|---|---|---|---|
+    | `yellow` | 8.6 | 2.1, 1.7 | 5.9, 4.7 | 7.4, 6.9 | 6.8 softer, not 8.6 |
+    | `orange` | 12.0 | 2.2, 1.7 | 9.0, 7.6 | 10.8, 9.9 | 9.2, not 12.0 |
+    | `red` | 14.9 | 2.2, 1.7 | 11.8, 9.8 | 13.7, 12.6 | 11.1, not 14.9 |
+
+    Streamed, all of the bass stays, at worst 0.1 dB less, and the voices are 5.7, 8.0 and
+    9.9 dB softer. With a movement at `orange` 17.8 of 18.5 dB are left as it rings and
+    18.7 of 19.5 as it hits, at worst 1.7 and 1.8 dB less.
+  - **A fifth way is a program's own.** A way is a small public part, by a concept with
+    one function, or two if it listens. The four above are written with it, and the
+    programs at the top stay as they are. What every way promises is the part's own and
+    not theirs: nothing comes up while something plays, and the room stays from 0 to the
+    full one. So a way cannot pump. This one is as `sinks`, for somebody who wants the
+    voices nearer:
+
+    ```cpp
+    struct nearer {
+      friend constexpr bool operator==(const nearer&, const nearer&) = default;
+      static constexpr decibels begins(decibels full, std::optional<decibels>) noexcept {
+        return decibels(full.value / 2);
+      }
+      static constexpr giving when_over() noexcept { return {.sinks = 2}; } // dB a second
+    };
+    ```
+
 - **4. `turned_down` moves in.** What it does at a turn of a knob, 10 ms down with 1.6 dB
   to spare and up again half a second later, is the same for each way. The file in
   `examples/contour-windows` goes. For `full` the sound stays what it is, bit for bit.
@@ -144,7 +186,8 @@ struct contour_effect {
   - **A knob turned up** adds what the full room grows by, which was more than the need
     grew for every step that was measured. **A knob turned down** leaves the need as it
     is, at most the new full room. To subtract would be wrong: from "rings" to still the
-    room shrinks by 6.5 dB and the need of a loud song by 4. The next pause learns anew.
+    room shrinks by 6.5 dB and the need of a loud song by 4. Each need is kept with the
+    knobs that it was measured at, so to turn up and back again changes nothing.
   - **Music without a pause** never gets louder. That is the price of not pumping.
 - **6. Who takes the first loud beat.** A way that learns goes over full scale at times, A
   too, when a song needs more than the last hour did. `chain` refuses at compile time a
@@ -154,21 +197,43 @@ struct contour_effect {
     `needed_by(song, deep)` beside `loudness_of`, then
     `apply(song, gain(-needed_by(song, deep)), deep)`.
   - **Windows' limiter** was measured with a steady tone only (decision 0254 item 10). B
-    leans on it for up to 8 seconds, by up to 7 dB, and nobody has heard that.
+    leans on it for up to 4 seconds at still, by up to 4 dB, and nobody has heard that.
 - **7. For a UI.** Contour keeps the numbers, the UI the words:
 
-  | `way` | stored | what a listener reads |
-  |---|---|---|
-  | `full` | 0 | always enough room |
-  | `remembers` | 1 | learns from what you play |
-  | `sinks` | 2 | starts loud, gets softer if it must |
-  | `gives_way` | 3 | stays loud, less bass if it must |
+  | `way` | stored | typed | what a listener reads |
+  |---|---|---|---|
+  | `full` | 0 | `contour room full` | always room for the loudest bass: the voices are softest |
+  | `remembers` | 1 | `contour room remembers` | learns from the last hour, and is louder after the next pause |
+  | `sinks` | 2 | `contour room sinks` | begins louder; a loud song gets a little softer while it plays |
+  | `gives_way` | 3 | `contour room gives way` | begins louder; a loud song gets a little softer and loses a little bass |
+
+  What the listener sees, at `orange`, first at once and then after some hours of streamed
+  music and a pause:
+
+  ```
+  > contour room remembers
+  Speakers (the default output)
+    Contour is on, at strength 1
+    bass 0.8, treble 0, movement 0 (still)
+    room remembers: it learns from the last hour, and is louder after the next pause
+    the rest of the sound is 12.0 dB softer, to make room for that
+
+  > contour status
+  Speakers (the default output)
+    Contour is on, at strength 1
+    bass 0.8, treble 0, movement 0 (still)
+    room remembers: it learns from the last hour, and is louder after the next pause
+    the rest of the sound is 8.9 dB softer now, to make room for that; "room full" is 12.0
+    the last hour of sound needed 7.9
+  ```
+
+  With `gives_way` a line more says how much weaker the bass is at the moment. With `full`
+  the text is that of before, without a line about the room.
 
   - `audio-effect` gets a third kind of knob, a choice with names, stored as its number
     like the others.
   - `running` tells any thread the room of now and the need, each one atomic number. For
-    `contour status`: "8.0 dB of room for the bass; the last hour needed 3.0". With `full`
-    it says what it says today.
+    `contour status`, as above.
   - **Kept over a restart:** the choice as every knob is. The need of A is kept for each
     output, since Windows' store and the effect are per output. It is one for all
     programs, whose sounds reach the effect mixed. It is written when the output stops,

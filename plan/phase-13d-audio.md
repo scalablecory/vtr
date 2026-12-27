@@ -475,8 +475,12 @@ the owner.
         the sound's level never moves. The first loud beat is as in B. One hears less
         added bass in the loudest songs, and the voices as loud as they were. It asks for
         no turning of the volume, and it gives least where somebody wants most.
-      - Claude would try A with C as its way down: nothing goes over at first, the voices
-        stay where they are within a song, and only the added bass of a rare song shrinks.
+      - Measured with the 37 songs, B and C as on the page are too much: from 3 dB, C
+        leaves 2.2 of the 12.0 dB of bass at `orange` for a record of the middle. As built
+        they begin at two thirds of the full room, and C takes half from the voices: 10.8
+        dB of the bass are left, at worst 9.9, and all of it for streamed music. The
+        voices are then 9.2 dB softer for the record, and 8.0 for the streamed song, in
+        place of 12.0.
       - The owner heard of the ways and of a tighter room for the movement, has a page to
         listen to them, and named none as the best yet. Their words: "in vtr this can
         hopefully be done by composing some libraries together. in a UI it can be
@@ -484,11 +488,13 @@ the owner.
         Contour's effect. How much room to leave is a part that any effect in a chain can
         use, and which way it works is a setting that a UI shows.
       - [x] The design, as a proposal: decision 0264, `with_room(effect, way)` in `audio`.
-      - [ ] The part with its ways and tests, a shelf as its second user (a batch), once
-        the design was read by somebody else and the owner has chosen.
+      - [ ] The part with its ways and tests, a shelf as its second user (a batch). `full`
+        is the default and changes no sound, so this does not wait for the owner.
       - [ ] The ways as a setting of `contour-windows`, with the room of now in
         `contour status`, and what was learned kept for each output (half a batch and a
         round in the machine, with the hour of real music).
+      - [ ] Another default than `full`: waits for the owner, who can then try each way on
+        what they play.
       - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
         item 8): waits for the owner. The other places of the knobs are to be measured.
 
