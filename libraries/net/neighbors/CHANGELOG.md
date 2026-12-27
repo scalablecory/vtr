@@ -19,4 +19,4 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards: "What is found was said by a stranger", "A stranger can announce a million
   printers", "Two seconds miss who answers late", "Two programs with one name are one
   computer", "What the system gives names is the system's", "Two machines that say the same
-  are one".
+  are one", "The computer's own name, just before the system's responder starts".

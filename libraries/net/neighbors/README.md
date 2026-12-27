@@ -140,6 +140,10 @@ the same name, which makes them one for the others.
   name offers its services under it, and leaves the addresses to the system's responder.
 - **Two machines that say the same are one.** Two printers of one name whose hosts have
   one name too, each in a network of its own, are given as one, with one address.
+- **The computer's own name, just before the system's responder starts.** When avahi
+  starts within a second after such a program, it can take the program's second
+  announcement for a conflict and call the computer `coffee-2`. Give the program a name of
+  its own, or start it after the responder.
 
 ## Not supported
 - A connection to a neighbor that has a link-local IPv6 address alone: it is found, and

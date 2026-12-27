@@ -556,6 +556,7 @@ def run_main(doc, argv, root, held):
                              a.places, [m for _, sel in groups for _, m in sel],
                              failed is not None)
         held.callback(book.close)
+        book.history = history_of(tree, a, proofs)
         print('mutate: each verdict goes to %s' % os.path.relpath(book.path, tree.root))
         sys.stdout.flush()
 
@@ -595,6 +596,18 @@ def run_main(doc, argv, root, held):
         print(out_of_time(argv, time.monotonic() - began, len(results),
                           sum(len(sel) for _, sel in groups) - a.here, proofs.kept()))
         return OUT_OF_TIME
+
+
+def history_of(tree, a, proofs):
+    """What gives each verdict to the record of runs (tools/ci/history/record.py), with the
+    entry's key and the digest of its code from `proofs`; None when it cannot be loaded."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from ci.history import record
+    except Exception:  # noqa: BLE001  recording never fails a run
+        return None
+    return record.Mutations(tree.root, a.preset, proofs.key,
+                            lambda m: (proofs.ran.get(proofs.key(m)) or (None, None))[1])
 
 
 def file_ids(tree):

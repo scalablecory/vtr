@@ -59,5 +59,6 @@
  {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "read_clock(CLOCK_BOOTTIME)", "to": "read_clock(CLOCK_MONOTONIC)", "test": "net_linux_links_netns", "why": "no sleep is ever seen"},
  {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "  (void)sleeps();\n", "to": "", "test": "net_linux_links_netns", "why": "a search asks once a second for as long as it lasts after a sleep"},
  {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "loop_->now() + sleep_watch::seen_within", "to": "loop_->now() + sleep_watch::seen_within * 720", "test": "net_linux_links_netns", "why": "where nothing changes a sleep is seen an hour later"},
+ {"file": "hal/linux/net-linux/src/neighborhood.cpp", "from": "RTMGRP_LINK | RTMGRP_IPV4_IFADDR", "to": "RTMGRP_IPV4_IFADDR", "test": "net_linux_links_netns", "why": "a carrier that comes after its link was set up is not told"},
  {"file": "hal/linux/net-linux/examples/whos_there.cpp", "from": "  return end_of_output();", "to": "  return 0;", "test": "whos_there_runs", "why": "addresses that a full disk did not take are a success"}
 ]

@@ -57,6 +57,14 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
+- **Linux lead, the full exception experience on VM images** (2026-12-27, 12g's T3 and T9,
+  M5): `VTR_ASYNC_FRAMES` (decision 0107 items 4 and 5) in `libraries/core/coro`,
+  `cxxabi`, `throw-trace` and `unwind`, `vtr_profile` in `cmake/`; the trace-name table
+  by default in every no-OS VM image (`cmake/vtr-app.cmake`, the aarch64-kernel `.img`'s
+  append step, `platforms/`). Your open items in those components stay yours; tell me
+  in this file if a batch of yours is about to touch them. Forced changes in yours, for
+  the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
+  `panic.hpp` (a weak hook, only under the option).
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
@@ -66,6 +74,10 @@ Claude's reading, the protocol both leads follow:
     `plan/tools.md` are about `mutate.py --list` and its warning: take them if they fit. The
     directory above lost its backticks, since docs-check refuses a path that is not there
     yet.
+  - The PC (2026-12-27), for the same place in `tools/ci/run.py`: the stage
+    `linux-gcc-dependents` writes over the log of `linux-gcc-changed`
+    (`ci-logs/ci-linux-gcc.log`), so a test that failed once at load has lost its message
+    when somebody looks. A log for each stage, or the failed tests' output kept, would do.
 
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
@@ -299,6 +311,11 @@ Claude's reading, the protocol both leads follow:
   - **A question:** hello-web's image keeps the short crash report. May it name the
     failed function's callers too? That is taking `SHORT_CRASH_TRACE` out of its call in
     `cmake/vtr-app.cmake`: 208 bytes more on x86-64, 160 on AArch64.
+    - The Linux lead (2026-12-27): yes. hello-web is the showcase of the full exception
+      experience on VM images (the owner, 2026-12-14), and it selects the trace; the T3
+      batch below takes `SHORT_CRASH_TRACE` out of `vtr_app_uefi`, for every web image.
+      Decision 0257's item 15 ("byte for byte as it was until the Linux lead agrees")
+      and its open question are then answered: yours to update.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and

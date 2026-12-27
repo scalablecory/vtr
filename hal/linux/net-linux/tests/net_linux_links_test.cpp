@@ -93,16 +93,52 @@ struct seen_links {
   }
 };
 
-// Whether a change is told within a second.
-task<bool> told(auto& net, net::system_neighborhood& around) {
+// How long a busy computer may take for what has to come.
+constexpr time::duration patience = 30_s;
+
+// Whether a change is told.
+task<bool> told(auto& net, net::system_neighborhood& around, time::duration within = patience) {
   io::cancel_source late;
-  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + 1_s);
+  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + within);
   co_return co_await around.changed(late.token());
+}
+
+// The links once they are `right`, looked at again only when a change is told; when patience ends
+// as they are. A link that is set up has no carrier yet: the kernel says so later, up to a second
+// or for as long as others keep its lock of links, and gives an address without a question to the
+// others (nodad) no sooner.
+task<seen_links> settled(auto& net, net::system_neighborhood& around, auto right) {
+  io::cancel_source late;
+  const exec::executor::deadline limit(net.loop(), late, net.loop().now() + patience);
+  seen_links now(around);
+  while (!right(now)) {
+    const bool news = co_await around.changed(late.token());
+    if (!news)
+      break;
+    now = seen_links(around);
+  }
+  co_return now;
+}
+auto links_are(std::size_t count) {
+  return [count](const seen_links& now) { return now.count == count; };
+}
+auto one_with_ipv6(std::size_t addresses) {
+  return [addresses](const seen_links& now) {
+    return now.count == 1 && now.all[0].ipv6_count == addresses;
+  };
+}
+// Until nothing has been told for a second.
+task<void> quiet(auto& net) {
+  auto around = net.neighborhood(virtual_too);
+  for (bool news = true; news;) {
+    (void)around.links({});
+    news = co_await told(net, around, 1_s);
+  }
 }
 
 task<void> follows_changes(auto& net) {
   auto around = net.neighborhood(virtual_too);
-  const seen_links first(around);
+  const seen_links first = co_await settled(net, around, one_with_ipv6(2));
   REQUIRE(first.count == 1);
   const net::link_info link = first.all[0];
   CHECK(link.ipv4 == here);
@@ -121,16 +157,21 @@ task<void> follows_changes(auto& net) {
   sh("ip link set home0 down");
   news = co_await told(net, around);
   CHECK(news);
-  CHECK_EQ(seen_links(around).count, 0u);
+  seen_links now = co_await settled(net, around, links_are(0));
+  CHECK_EQ(now.count, 0u);
   // A change before the wait is not lost.
   sh("ip link set home0 up && ip addr add fd77::1/64 dev home0 nodad");
   news = co_await told(net, around);
   CHECK(news);
-  CHECK_EQ(seen_links(around).count, 1u);
-  // What links() has shown is no news any more.
-  sh("ip addr add 10.77.0.9/24 dev home0 && ip addr del 10.77.0.9/24 dev home0");
-  CHECK_EQ(seen_links(around).count, 1u);
-  news = co_await told(net, around);
+  now = co_await settled(net, around, one_with_ipv6(2));
+  CHECK_EQ(now.count, 1u);
+  // What links() has shown is no news any more. What the kernel says late of the link is, so once
+  // of three times is enough.
+  for (int i = 0; i < 3 && news; ++i) {
+    sh("ip addr add 10.77.0.9/24 dev home0 && ip addr del 10.77.0.9/24 dev home0");
+    CHECK_EQ(seen_links(around).count, 1u);
+    news = co_await told(net, around, 1_s);
+  }
   CHECK(!news);
 }
 
@@ -138,7 +179,7 @@ task<void> only_a_link(auto& net) {
   auto real = net.neighborhood();
   CHECK_EQ(seen_links(real).count, 0u); // neither has a device, as a container's has none
   auto one = net.neighborhood({.only = "guest0"});
-  const seen_links links(one);
+  const seen_links links = co_await settled(net, one, links_are(1));
   REQUIRE(links.count == 1);
   CHECK(links.all[0].ipv4 == io::ipv4_address::from_octets(10, 78, 0, 1));
   auto none = net.neighborhood({.only = "guest7"});
@@ -146,16 +187,16 @@ task<void> only_a_link(auto& net) {
   // Of all links, not this computer's own, nor one that has no groups.
   auto all = net.neighborhood(virtual_too);
   sh("ip link set lo multicast on");
-  CHECK_EQ(seen_links(all).count, 2u);
+  const seen_links both = co_await settled(net, all, links_are(2));
+  CHECK_EQ(both.count, 2u);
   sh("ip link set lo multicast off && ip link set guest0 multicast off");
   CHECK_EQ(seen_links(all).count, 1u);
-  co_return;
 }
 
-// The link of `second_link`, whose IPv6 the system still asks the others about for a second.
+// The link of `second_link`, whose IPv6 the system still asks the others about.
 task<void> takes_usable_addresses(auto& net) {
   auto around = net.neighborhood({.only = "guest0"});
-  const seen_links early(around);
+  const seen_links early = co_await settled(net, around, links_are(1));
   REQUIRE(early.count == 1);
   CHECK_EQ(early.all[0].ipv6_count, 0);
   // Until then there is nothing to send from, which is no failure of the socket.
@@ -169,7 +210,7 @@ task<void> takes_usable_addresses(auto& net) {
      "ip addr add 10.78.0.7/24 dev guest0 && ip addr add 10.78.0.8/24 dev guest0 && "
      "ip addr add fd78::2/64 dev guest0 nodad && ip addr add fe80::7/64 dev guest0 nodad && "
      "ip addr add fd78::1/64 dev guest0 nodad preferred_lft 0");
-  const seen_links links(around);
+  const seen_links links = co_await settled(net, around, one_with_ipv6(3));
   REQUIRE(links.count == 1);
   const net::link_info& link = links.all[0];
   CHECK(link.ipv4 == io::ipv4_address::from_octets(10, 78, 0, 7));
@@ -182,26 +223,31 @@ task<void> takes_usable_addresses(auto& net) {
   // More than there is room for: those to be used stay.
   for (int i = 0; i < static_cast<int>(net::link_info::max_ipv6); ++i)
     sh("ip addr add fd78::1" + std::to_string(i) + "/64 dev guest0 nodad");
-  const seen_links many(around);
+  constexpr auto ending = io::ipv6_address::from_groups(0xfd78, 0, 0, 0, 0, 0, 0, 1);
+  const seen_links many = co_await settled(net, around, [&](const seen_links& now) {
+    return one_with_ipv6(net::link_info::max_ipv6)(now) &&
+           !now.all[0].has(ending); // until the last of them is there
+  });
   REQUIRE(many.count == 1);
   const net::link_info& full = many.all[0];
   REQUIRE(full.ipv6_count == net::link_info::max_ipv6);
   CHECK(full.ipv6[0].is_link_local());
-  for (std::size_t i = 0; i < full.ipv6_count; ++i)
-    CHECK(full.ipv6[i] != io::ipv6_address::from_groups(0xfd78, 0, 0, 0, 0, 0, 0, 1));
+  CHECK(!full.has(ending));
 }
 
-// Links lose their carrier and get it back: the count of that is another one.
+// A link that is set up, has an address and has no carrier does not count. The carrier is told of
+// when it comes and when it goes, and the count of its returns is another one then.
 task<void> counts_returns(auto& net) {
   auto around = net.neighborhood({.only = "veth0"});
-  const seen_links first(around);
-  REQUIRE(first.count == 1);
-  sh("ip link set veth1 down");
-  co_await net.loop().sleep_for(100_ms);
   CHECK_EQ(seen_links(around).count, 0u);
   sh("ip link set veth1 up");
-  co_await net.loop().sleep_for(100_ms);
-  const seen_links then(around);
+  const seen_links first = co_await settled(net, around, links_are(1));
+  REQUIRE(first.count == 1);
+  sh("ip link set veth1 down");
+  const seen_links gone = co_await settled(net, around, links_are(0));
+  CHECK_EQ(gone.count, 0u);
+  sh("ip link set veth1 up");
+  const seen_links then = co_await settled(net, around, links_are(1));
   REQUIRE(then.count == 1);
   CHECK_EQ(then.all[0].number, first.all[0].number);
   CHECK(then.all[0].returns != first.all[0].returns);
@@ -212,7 +258,9 @@ task<void> counts_returns(auto& net) {
 task<void> links_are_apart(auto& net) {
   using net::testing::neighborhood_cases::hears;
   auto around = net.neighborhood(virtual_too);
-  const seen_links links(around);
+  const seen_links links = co_await settled(net, around, [](const seen_links& now) {
+    return now.count == 2 && now.all[0].ipv6_count != 0 && now.all[1].ipv6_count != 0;
+  });
   REQUIRE(links.count == 2);
   auto a = around.join(links.with(here)->number);
   auto b = around.join(links.all[links.all[0].ipv4 == here ? 1 : 0].number);
@@ -244,7 +292,7 @@ task<void> links_are_apart(auto& net) {
 task<void> ipv4_alone(auto& net) {
   using net::testing::neighborhood_cases::hears;
   auto around = net.neighborhood({.only = "guest0"});
-  const seen_links links(around);
+  const seen_links links = co_await settled(net, around, links_are(1));
   REQUIRE(links.count == 1);
   CHECK_EQ(links.all[0].ipv6_count, 0);
   auto a = around.join(links.all[0].number);
@@ -423,6 +471,7 @@ task<void> has_a_name(auto& net) {
 } // namespace
 
 TEST_CASE("net linux links: the system's neighborhood passes the contract suite") {
+  net::run([](auto& net) { return quiet(net); }); // one case is that nothing changes
   for (const char* const name : net::testing::neighborhood_case_names) {
     contract_fixture fixture;
     const auto report = net::testing::run_neighborhood_case(fixture, name);
@@ -437,6 +486,7 @@ TEST_CASE("net linux links: an address and a link that come and go are told") {
 }
 
 TEST_CASE("net linux links: a computer that slept is told of, by its clocks") {
+  net::run([](auto& net) { return quiet(net); });
   const char* const wrong = net::run([](auto& net) {
     return net::testing::neighborhood_cases::tells_of_a_sleep(net, virtual_too,
                                                               [] { ++slept_seconds; });
@@ -450,17 +500,23 @@ TEST_CASE("net linux links: only real links count, or the one that is named") {
 }
 
 TEST_CASE("net linux links: addresses that can be used are taken, the lasting ones first") {
-  // The system asks the others about a new address, which it does not on a dummy by itself.
+  // The system asks the others about a new address, which it does not on a dummy by itself, and a
+  // hundred times, so that it is still at it however slow this computer is.
   const second_link other("ip link set guest0 arp on && "
+                          "echo 100 > /proc/sys/net/ipv6/conf/guest0/dad_transmits && "
                           "echo 1 > /proc/sys/net/ipv6/conf/guest0/accept_dad && ");
   net::run([](auto& net) { return takes_usable_addresses(net); });
 }
 
 TEST_CASE("net linux links: a cable that was out counts as a return") {
-  sh("ip link add veth0 type veth peer name veth1 && ip addr add 10.79.0.1/24 dev veth0 && "
-     "ip link set veth0 up && ip link set veth1 up");
+  const struct cable {
+    cable() {
+      sh("ip link add veth0 type veth peer name veth1 && ip addr add 10.79.0.1/24 dev veth0 && "
+         "ip link set veth0 up");
+    }
+    ~cable() { sh("ip link del veth0"); } // also when the case fails: the next ones count links
+  } plugged;
   net::run([](auto& net) { return counts_returns(net); });
-  sh("ip link del veth0");
 }
 
 TEST_CASE("net linux links: what is said on one link is heard there alone") {
@@ -514,9 +570,10 @@ TEST_CASE("net linux links: a program on a system without IPv6 is found by its n
   net::run([](auto& net) { return has_a_name(net); });
   // And without the sockets: a kernel that has none has no address for a link either.
   CHECK_EQ(net_linux_test::said_in_child([] {
+             const auto before = testing::failures(); // of the cases above, which the child has too
              if (net_linux_test::no_ipv6_sockets())
                net::run([](auto& net) { return has_a_name(net); });
-             if (testing::failures() == 0)
+             if (testing::failures() == before)
                std::fputs("found", stderr);
            }),
            "found");
