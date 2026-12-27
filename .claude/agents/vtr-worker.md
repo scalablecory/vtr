@@ -70,8 +70,9 @@ the lead's messages are lost with it. This file stays.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
-- **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
-  mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
+- **While `mutate.py` runs, no `git add`, no commit and no merge** in that checkout (look
+  for its PID file before any git step, and act on a lead's message after the run): it
+  stages the mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
   mutate it then; the message says which entries have not run. No scratch program on the
   tree's headers is compiled in that time either: it would be built from a mutant.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
