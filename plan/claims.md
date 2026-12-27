@@ -325,11 +325,18 @@ Claude's reading, the protocol both leads follow:
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
   `examples/contour-windows`.
-- **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
-  `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
-  `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new
-  tool that repeats a command, and where compile-only tests are registered. Not `tools/ci/`,
-  `tools/hooks/`, `tools/interop/` or `tools/screenshots/`, yours.
+- **PC lead, tools batch 18** (2026-12-26; batch 17 is on its way to main): N134, a limit on
+  counted instructions, then the rest of N122, N126 and N131, N135, N118 and N110 in
+  `plan/tools.md`: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+  `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
+  `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
+  `tools/screenshots/`, yours.
+- **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
+  decision 0266 first; a password with a limit on guesses, a short way to trust the
+  device's own certificate, a limit on connections that comes with
+  `web::from_everywhere`. `libraries/net/web-server`, its examples, and at most a new
+  component for the password. Nothing in your `web`, `http` or `tls`: what they lack goes
+  into the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
