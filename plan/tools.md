@@ -3459,12 +3459,24 @@ Done:
   drops the first connections shows it each time. A page that reports success while its
   own error is still being sent waits for that. `look.py` took a page that never reported
   for a good picture, and says so now. (Tools batch 22, 2026-12-27.)
-- [ ] **N143.** One form of what page tests ask, from that self-review (2026-12-27).
-  - [ ] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
+- [x] **N143.** One form of what page tests ask, from that self-review (2026-12-27; tools
+  batch 22).
+  - [x] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
     pixels beside the middle hit it), which the website's and the studio's tests each
-    write for themselves.
-  - [ ] `check_site.py audit`: per page, width and letters, what is wider than the window,
-    under 24 pixels high or under 12 pixels of type; `words.py` has the rest of it.
+    wrote for themselves.
+  - [x] `check_site.py audit`: per page, width and letters, what is wider than the window,
+    under 24 pixels high or under 12 pixels of type; `words.py --sizes` has it. What it
+    found at its first run is `N-new` below.
+- [ ] **N-new.** What `check_site.py audit` found on 5 of the site's 7 pages. (Tools batch
+  22, 2026-12-27.)
+  - [ ] Under 24 pixels high: the 139 links to a guide on the page of the libraries and
+    the 12 to the tests on that of the boards (22, on lines of their own), the lines of
+    hello-web's program in the wide layout (21) and its `/ntp` buttons (23), and in the
+    studio "How this works" (22), the "×" of a line (21) and the parts of its previews
+    (18 to 23).
+  - [ ] Type under 12 pixels: the first page's program up to 700 pixels (11.2), and in the
+    studio at 390 and 320 the names of the color pairs (10.9 and 10.0), at 320 also
+    "Light" and "Dark" and the previews' small buttons (11.0).
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
@@ -3475,17 +3487,19 @@ Done:
   changed between the two is not tested again when its record is stale. The changed stage
   should take those tests in. The tier run in another checkout gets past it. (The PC's
   lead, a round that failed twice with no failing test, 2026-12-25.)
-- [ ] **N91.** Three from the self-review of the page of Contour. (2026-12-25; tools batch
+- [x] **N91.** Three from the self-review of the page of Contour. (2026-12-25; tools batch
   20.)
   - [x] `tools/browser/look.py` takes a script to put into the page: `script=FILE`.
   - [x] `check.py test` takes a word that names several tests: `--like WORD`.
   - [x] The check for words cut off or on each other runs over every page of a site:
     `tools/browser/words.py --site DIR`. It found none on the site's 7 pages.
-  - [ ] No test of the website runs it yet (`examples/website` belonged to another
-    worker). `contour_looks_test.html` has checks of its own for its pictures, which
-    `words` of `tools/browser/words.js` could replace. A page test calls it after each
-    click that changes the page, where the faults that people met were; and it is tried
-    first on a revision that had such a fault.
+  - [x] The tests of the first page, hello-web, the lists and Contour's looks look at the
+    words after each change that they wait for (`reader` of `tools/browser/words.js`):
+    none cannot be read. Tried with faults put into the built pages: a long file name cut
+    without "..." and a cut word on "Pause" are seen by it alone; answers and guides on
+    one line, and two words under the curve on each other, also by the tests' own checks.
+    The words that ba8dff9d5 moved apart were near each other and not on each other,
+    which it does not tell; `contour_looks_test.html` keeps its own checks for that.
 - [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands
   in both modes: how many changed, in which roles and by how much, and any new finding of
   `check`. (From the self-review of the blue gap, 2026-12-25; its second request, a probe

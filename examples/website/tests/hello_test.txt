@@ -57,3 +57,4 @@ asked for beyond its own folder: none
 links of its own: some: true, broken: none
 links elsewhere: https://github.com/scalablecory/vtr
 kept in the browser: cookies: "", storage: 0
+words that cannot be read, in any of these states: none

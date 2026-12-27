@@ -327,6 +327,40 @@ class SaidTest(Tree):
                     self.assertIn(text, out.getvalue())
                     self.assertNotIn('Failed to fetch', out.getvalue())
 
+    def test_what_is_seen_in_sight_and_reached_by_a_finger(self):
+        self.file('in.html', '''<!DOCTYPE html><style>body { margin: 0 }
+            div, a { position: absolute; left: 0; width: 80px; display: block }</style>
+            <div id="top" style="top:0;height:20px"></div>
+            <div id="last" style="top:180px;height:20px"></div>
+            <div id="low" style="top:181px;height:20px;left:100px"></div>
+            <div id="high" style="top:-1px;height:20px;left:100px"></div>
+            <div id="far" style="top:500px;height:40px"></div>
+            <div id="gone" style="top:40px;height:40px;visibility:hidden"></div>
+            <div style="display:none"><b id="inside">b</b></div>
+            <a id="big" style="top:60px;height:29px"><b style="display:block;height:29px"></b></a>
+            <a id="slim" style="top:100px;height:27px"></a>
+            <a id="under" style="top:130px;height:40px"></a>
+            <div style="top:160px;height:10px"></div>
+            <a id="over" style="top:130px;height:40px;left:200px"></a>
+            <div style="top:130px;height:10px;left:200px"></div>''')
+        self.file('a.html', '''<!DOCTYPE html>
+            <iframe src="in.html" style="width:300px;height:200px;border:0"
+                    onload="window.there = true"></iframe>
+            <script type="module">
+            import { inSight, isSeen, reached, report, until } from "/_test/page.js";
+            await until(() => window.there, "the frame");
+            const all = [...document.querySelector("iframe").contentDocument
+                         .querySelectorAll("[id]")];
+            const named = (is) => all.filter((each) => is(each)).map(({ id }) => id).join(" ");
+            const taller = all.filter((each) => reached(each, 13)).map(({ id }) => id).join(" ");
+            report(false, [named(isSeen), named(inSight), named((each) => reached(each)),
+                           taller].join("|"));</script>''')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run_page.main(['--mount', '/', self.dir, '--timeout', '20', 'a.html'])
+        self.assertIn('\ntop last low high far big slim under over|top last big slim under over|'
+                      'big|big slim\n', out.getvalue())
+
     def test_an_error_without_a_text_is_told_by_its_own_words(self):
         self.file('in.html', '<!DOCTYPE html>')
         self.file('x.css', 'p { color: red }')

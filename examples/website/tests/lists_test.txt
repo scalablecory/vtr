@@ -36,3 +36,4 @@ the boards:
   390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   links alone in a line: none
+words that cannot be read, in any of these states: none

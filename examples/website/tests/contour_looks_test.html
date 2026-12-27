@@ -7,6 +7,7 @@
 // What it does with a file is in contour_test.html.
 import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
+import { reader } from "/_test/words.js";
 import { wav } from "/_sounds/sounds.js";
 import { contrast, looks, numbers, ringed, texts, under } from "./contrast.js";
 
@@ -16,7 +17,11 @@ const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
 const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
 const all = (what) => [...doc.querySelectorAll(what)];
-const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const eyes = reader(); // looks at the words after each change
+const drawn = async () => {
+  await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+  eyes.look(page);
+};
 const words = (at) => at.textContent.trim().replace(/\s+/g, " ");
 const { tree, press } = await connect();
 await letters(page);
@@ -263,5 +268,6 @@ for (const longest of [
   say("  a long sentence", `${await jumped()}; over other words: ${sees("quieter") && again("quieter").querySelector(".steady").checkVisibility({ visibilityProperty: true })}`);
 }
 
+say("words that cannot be read, in any of these states", eyes.told());
 await report(true, lines.join("\n") + "\n");
 </script>

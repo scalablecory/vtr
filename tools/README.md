@@ -133,8 +133,11 @@ Components:
   `words.py --site DIR [--widths W[,W]] [--letters both|system|runner] [PATH...]` looks at
   every page of a site, at six widths and in both kinds of letters, for words that are cut
   off, beyond the window or their box, or on each other (14 s for the website's 7 pages).
-  What a click brings about is for a page test, which imports `words` from
-  "/_test/words.js". Tests: `tools/tests/test_words.py`; mutations:
+  With `--sizes` also what makes a page wider than its window, controls that a finger hits
+  over less than 24 pixels, and type under 12. What a click brings about is for a page
+  test: `const eyes = reader()` from "/_test/words.js", `eyes.look(page)` after each
+  change, `eyes.told()` at the end. `page.js` has `isSeen`, `inSight` and `reached` for
+  the questions that page tests ask of an element. Tests: `tools/tests/test_words.py`; mutations:
   `tools/tests/words_mutations.json`.
 - `check-deps/`: dependency-rule checker (`rules.json`) over linux-gcc's components and the
   Windows backends, and the ratchet of includes of
