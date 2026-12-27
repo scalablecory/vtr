@@ -141,8 +141,8 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 
 - `tests/core_test.cpp`: the lists and the queue, byte order, the address types and their
   windows, `memory_overlaps`, `crc32`, `upcase` against the checksum in exFAT's
-  specification, UTF-8 read as UTF-16 and where it is malformed, and that a misused list
-  panics.
+  specification, UTF-8 read as UTF-16 and where it is malformed, that a misused list
+  panics, and what a panic prints. `tests/core_panic_refused.cpp`: what does not compile.
 - `tests/core_intrusive_test.cpp`: elements copied, assigned, destroyed and taken out in a
   loop.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and

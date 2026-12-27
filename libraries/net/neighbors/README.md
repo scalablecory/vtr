@@ -49,6 +49,7 @@ page of what was found), `printer_evening.cpp` (what comes and goes) and
 `coffee_at_home.cpp` (a name, and a neighbor's address).
 
 Standards: RFC 6762, RFC 6763, by `mdns`.
+Compliance matrices (`research/protocols/compliance/`): `rfc6763.md`.
 
 Untrusted input: messages of any machine in the network, which `mdns` and `dns` parse; what
 is kept of them is fuzzed here (`neighbors_services_fuzz`).

@@ -137,11 +137,13 @@ bool within(std::uintptr_t pc, std::uintptr_t start, std::uintptr_t size = 8192)
   return start != 0 && pc > start && pc <= start + size;
 }
 
+#if VTR_ASYNC_FRAMES
 // Whether `pc` lies in the function that starts at `start` rather than in the one at `other`:
 // within `start`'s bytes, and `other` does not start between them.
 bool nearer(std::uintptr_t pc, std::uintptr_t start, std::uintptr_t other) {
   return within(pc, start) && !(other > start && other < pc);
 }
+#endif
 
 } // namespace
 

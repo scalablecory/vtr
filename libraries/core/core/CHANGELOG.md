@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A program holds no function's name for its assertions, which no panic printed: `hello_web`
+  has 85,256 bytes fewer of them, and 2,992 more of code. `vtr::panic(message)` prints what
+  it did; its optional arguments are the file and the line in the place of a
+  `std::source_location`.
+  Usage guide unchanged: it calls `panic` with a message alone.
 - New: with `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) a hosted
   `vtr::panic` calls the weak `vtr_panic_async_trace` after its message, which
   throw-trace's capture defines to print the running task's chain. Off, `panic` is as it

@@ -426,7 +426,7 @@ vtr::task<void> answer(std::allocator_arg_t, frames&, vtr::exec::executor& loop,
 
 <!-- output: examples/rio_cost.out -->
 ```text
-the server, 1000 rounds: 1 frame(s), the largest 472 bytes
+the server, 1000 rounds: 1 frame(s), the largest 432 bytes
 the socket object:       40 bytes
 locked in RAM for it:    53248 bytes
 ```
@@ -436,7 +436,7 @@ locked in RAM for it:    53248 bytes
   coroutine that asked for it. But a batch as in `tell_all` takes two frames for each
   packet, one for `tell` and one for `spawn`, from vtr's pool, and gives them back when
   the packet is out.
-- **How large is the coroutine?** 464 bytes for this server, once.
+- **How large is the coroutine?** 432 bytes for this server, once.
 - **Is error handling simple?** One `catch` for each coroutine that you spawn. After a
   packet that was too large, or an error of Windows', the socket goes on.
 
