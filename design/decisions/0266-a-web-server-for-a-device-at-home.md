@@ -314,7 +314,7 @@ That closes a hazard of today's README.
   5.8 KiB: `http` awaits the handler and the stream there, where a table of plain
   functions alone awaits nothing, and Clang puts such frames into the connection's.
   What pages a waiting connection then has was not measured. The program's code and
-  constants are 821,454 bytes with GCC and 647,485 with Clang (`size`), of which some 48
+  constants are 821,454 bytes with GCC and 647,501 with Clang (`size`), of which some 48
   KiB with Clang are the password's: that much more than https and the name add to
   `porch_lamp`, each alone.
 - **20. Errors** are thrown before it serves, as for the key: `malformed_data` for a file
