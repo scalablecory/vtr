@@ -7,18 +7,20 @@ using namespace fixture;
 
 namespace {
 
-// Two requests, the second one when the server had time to say something more.
+// Two requests, the second one when the server had time to say something more; over https when
+// `address` says so.
 constexpr world::act one_then_another = [](world& on, test_client& web) -> task<std::string> {
   const std::string method = std::exchange(on.method, "GET");
+  const bool secure = on.address == "https";
   std::string out;
   {
-    auto page = co_await web.request(method, on.at("/one"), "");
+    auto page = co_await web.request(method, secure ? on.secure_at("/one") : on.at("/one"), "");
     out = page.reason();
     out += ": ";
     out += co_await page.text();
   }
   (void)co_await on.net->loop().sleep_for(a_while * 2);
-  on.address = "/other";
+  on.address = secure ? on.secure_at("/other") : "/other";
   out += ", then ";
   out += co_await world::ask(on, web);
   co_return out;
@@ -44,6 +46,16 @@ TEST_CASE("web client: what a server says unasked is not the next answer") {
   begins_with(w, ok("one")); // a silent one is used again
   CHECK_EQ(w.run(one_then_another), "200 OK: one, then 200 OK: hello");
   CHECK_EQ(w.connections, 1);
+  // Over https it may come behind what TLS says for itself, and be more than one read takes.
+  for (const std::size_t more : {0, 4, 16'000, 60'000}) {
+    reply first = ok("one");
+    first.new_key = true;
+    first.later = more == 0 ? "" : ok(std::string(more, 'x')).bytes;
+    begins_with(w, first);
+    w.address = "https";
+    CHECK_EQ(w.run(one_then_another), "200 OK: one, then 200 OK: hello");
+    CHECK_EQ(w.connections, more == 0 ? 1 : 2);
+  }
 }
 
 TEST_CASE("web client: a 408 on a kept connection is about the wait, on a new one an answer") {

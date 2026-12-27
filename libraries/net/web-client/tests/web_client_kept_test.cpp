@@ -386,6 +386,7 @@ TEST_CASE("web client kept: a server is its scheme, its name in any case, and it
     if (!v.secure)
       v.exactly = {};
     CHECK(v.goes({{}, {.name = "other.example"}, {}}) == order{1, 2, 1});
+    CHECK(v.goes({{}, {.name = "a.wild.test"}}) == order{1, 2});
   });
   made_up_network net;
   net::run(net, [](auto& on) -> task<void> {
@@ -571,14 +572,17 @@ TEST_CASE("web client kept: a server that changes its key loses no connection by
     CHECK(v.goes({{.method = "POST"}, {.method = "POST"}}) == order{1, 1});
   }
   v.patience = time::duration::max();
-  v.answer = [](const std::string&) {
-    reply said = ok("hello");
-    said.new_key = true;
-    said.later = ok("EVIL").bytes;
-    return said;
-  };
-  CHECK(v.goes({{}, {.after = 1_s}}) == order{1, 2});
-  CHECK_EQ(v.answers, "200 OK: hello, 200 OK: hello");
+  // Also what comes behind that, though it is more than one read of the connection takes.
+  for (const std::size_t more : {4, 16'000, 40'000}) {
+    v.answer = [more](const std::string&) {
+      reply said = ok("hello");
+      said.new_key = true;
+      said.later = ok(std::string(more, 'x')).bytes;
+      return said;
+    };
+    CHECK(v.goes({{}, {.after = 1_s}}) == order{1, 2});
+    CHECK_EQ(v.answers, "200 OK: hello, 200 OK: hello");
+  }
 }
 
 TEST_CASE("web client kept: after a request that ran out of time all to that server go") {
