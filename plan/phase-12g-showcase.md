@@ -1107,13 +1107,23 @@ line), each part's absence still proven by a footprint gate.
                 `hello_web_qemu_no_rtc` runs the ping where the link-local bind can come
                 first; the ping would add 3 s to each other boot and test the race nowhere
                 more. The alternative was the ping in every lab.
-          - [ ] `hello_web_qemu_no_rtc` waits 30 s for the lease (`LEASE_AFTER_DHCP_S`,
-                raised from 15 s after 1 of 5 boots failed: dnsmasq ACKed the next
-                DISCOVER 10 s after it started, and the lease line follows the RFC 5227
-                probe of up to 7 s). The bound fails again if dnsmasq starts after the
-                client's fourth DISCOVER (~29 s after power-on). Claude's reading: cycle
-                the link after dnsmasq starts, which is deterministic but tests the
-                link-return path instead; or start dnsmasq at a fixed point before it.
+          - [x] `hello_web_qemu_no_rtc` starts dnsmasq at a fixed point: a packet socket
+                on tap0 (`tests/dhcp_watch.py`) sees the client's DISCOVERs, and once the
+                image has bound its 169.254/16 address (its console line), dnsmasq starts
+                2 s before the earliest moment the next DISCOVER may leave (RFC 2131 4.1's
+                4 s doubled, +/- 1 s), which is the fourth. The lease's bound,
+                `LEASE_AFTER_DHCP_S`, is 18 s from dnsmasq's start, down from 30. The ping
+                race stays and is now there every run: tap0 shows the OFFER 3.0 s after
+                its DISCOVER (dnsmasq's ping, which never crosses tap0: no host answers
+                its ARP) and the 169.254/16 address announced 14.4 s before the OFFER;
+                each REQUEST from 0.0.0.0, which the test now requires. Claude's
+                decision: waiting for the bind keeps the race in every run; it costs the
+                test 16 s (DISCOVER 3 comes before the bind), 44 s instead of 27; the
+                alternative, the next DISCOVER after the checks, left the race out (a run
+                showed no 169.254/16 address before the OFFER). 5 of 5 passed (43.9 /
+                45.4 / 50.2 s). Cases: test_hello_lab's DhcpWatchTest and
+                StartBeforeDiscoverTest; a dhcp mutant sending the REQUEST from the bound
+                address, with `hello_web_qemu_no_rtc` as its oracle.
           - [ ] netstack: fold `src/stack_udp_from.cpp` into `src/stack_udp.cpp` when next
                 touched; the linker drops an uncalled `send_from`, so the file saves
                 nothing.

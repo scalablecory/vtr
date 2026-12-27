@@ -119,9 +119,11 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           DHCP server until /now has answered 503 at the link-local address;
                           with --display, the screendump then the grid the console draws,
                           the 503's line on it and the status line with no address or time;
-                          then dnsmasq, pinging the address it offers (the OFFER 3 s late,
-                          often after the image's 169.254/16 address is bound), the lease
-                          within LEASE_AFTER_DHCP_S and NTP's time: nothing else)
+                          then dnsmasq, started DHCP_LEAD_S before the client's next
+                          DISCOVER, read from tap0 (dhcp_watch.py), pinging the address it
+                          offers (the OFFER 3 s late, after the image's 169.254/16 address
+                          is bound), the lease within LEASE_AFTER_DHCP_S, its REQUEST from
+                          0.0.0.0, and NTP's time: nothing else)
                           [--keep-console FILE]   (the console goes to FILE as it comes, and
                           stays; without, it is a file in the lab's directory, whose path is
                           printed at the start and which stays unless the test passes)
@@ -141,6 +143,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import hello_lab  # noqa: E402  (first: it finds the tools' modules)
+import dhcp_watch  # noqa: E402
 import log_lines  # noqa: E402
 import netns  # noqa: E402
 import mdns_rival  # noqa: E402
@@ -808,14 +811,17 @@ def check_announced_late(out):
 IMPLAUSIBLE_LINE = r' W ntp  the RTC\'s %sT[0-9:]+Z is implausible: no time until NTP\'s$'
 LINK_LOCAL_LINE = re.compile(r'IPv6 address (fe80::[0-9a-f:]+) at \d+ ms since power-on')
 LEASE_LINE = re.compile(r' I dhcp address (192\.168\.100\.\d+), DNS server ')
-# How soon after dnsmasq starts the lease comes: the DISCOVER after it (dnsmasq starts about
-# 20 s after power-on, after the screendump, between the client's third and fourth, which
-# are 15 to 17 s apart, RFC 2131 4.1), dnsmasq's 3 s ping, the probe of the address before
-# the lease's line (dhcp::config's RFC 5227 times: up to 1 s, three probes up to 2 s apart,
-# 2 s for late answers, 7 s at most) and a margin. The REQUEST may leave once the image
-# holds its 169.254/16 address: it leaves from 0.0.0.0 all the same, or dnsmasq's host
-# would drop it.
-LEASE_AFTER_DHCP_S = 30
+# dnsmasq starts DHCP_LEAD_S before the earliest moment the client's next DISCOVER may leave
+# (dhcp_watch.next_discover, from the DISCOVERs seen on tap0; its start takes 0.3 s), so
+# that DISCOVER is the one it answers.
+DHCP_LEAD_S = 2.0
+# How soon after dnsmasq starts the lease comes: that DISCOVER (within DHCP_LEAD_S and its
+# 2 s window), dnsmasq's 3 s ping, the probe of the address before the lease's line
+# (dhcp::config's RFC 5227 times: up to 1 s, three probes up to 2 s apart, 2 s for late
+# answers, 7 s at most) and a margin. The REQUEST may leave once the image holds its
+# 169.254/16 address: it leaves from 0.0.0.0 all the same (dhcp_watch's race), or dnsmasq's
+# host would drop it.
+LEASE_AFTER_DHCP_S = 18
 
 
 # The status line before any address or time (format_status: no IPv4 or global IPv6
@@ -861,13 +867,41 @@ def check_screen_shows(out, tmp, line, status):
     return None
 
 
-def check_before_lease(out, date, start_dhcp, tmp=None):
+def start_before_discover(watch, start, bound=lambda: True):
+    """Once BOUND() (a wait for the image's 169.254/16 address, so that each REQUEST comes
+    after it) is true, calls START (dnsmasq's start) DHCP_LEAD_S before the earliest moment
+    the client's next DISCOVER may leave, by the DISCOVERs WATCH (a dhcp_watch.Watch) has
+    seen: a moment already past waits for that DISCOVER and aims at the one after. The
+    DISCOVER's index, or a problem string."""
+    if not bound():
+        return 'no 169.254/16 address before the DHCP server\'s start'
+    while True:
+        if not watch.wait_count('discover', 1, 10):
+            return 'no DISCOVER on tap0 by now'
+        nxt = dhcp_watch.next_discover(watch.times('discover'))
+        if isinstance(nxt, str):
+            return nxt
+        earliest, latest, index = nxt
+        if earliest - DHCP_LEAD_S > time.monotonic():
+            break
+        if not watch.wait_count('discover', index, latest - time.monotonic() + 1):
+            return 'no DISCOVER %d by %.1f s after the one before' % (index, latest)
+    time.sleep(max(0.0, earliest - DHCP_LEAD_S - time.monotonic()))
+    start()
+    print('hello_qemu: dnsmasq started %.1f s before DISCOVER %d may leave' % (
+        earliest - time.monotonic(), index))
+    return index
+
+
+def check_before_lease(out, date, start_dhcp, tmp=None, watch=None):
     """--rtc DATE's checks, from the ready line on: the image took no time from an
     RTC reading DATE (implausible) and has no lease (no DHCP server yet), so nothing can give
     it a time and /now over its link-local address answers 503 with Retry-After, logged as
     a warning, and with a display (`tmp`, the lab's directory, given) shown on it
-    (check_screen_shows); then `start_dhcp()` starts the lease's server, and /now gives NTP's
-    time at the leased address (check_time): why not, or None."""
+    (check_screen_shows); then `start_dhcp()` starts the lease's server (a problem string
+    when it could not), the lease comes within LEASE_AFTER_DHCP_S, each REQUEST from 0.0.0.0
+    by WATCH (a dhcp_watch.Watch, given), and /now gives NTP's time at the leased address
+    (check_time): why not, or None."""
     if not wait_console(out, re.compile(IMPLAUSIBLE_LINE % re.escape(date), re.M), 5):
         return 'no line saying the RTC\'s %s is implausible' % date
     link_local = wait_console(out, LINK_LOCAL_LINE, 10)
@@ -889,10 +923,18 @@ def check_before_lease(out, date, start_dhcp, tmp=None):
         if problem:
             return 'before the lease: ' + problem
         print('hello_qemu: the display shows /now\'s 503 before the lease')
-    start_dhcp()
+    started = start_dhcp()
+    if isinstance(started, str):
+        return started
     lease = wait_console(out, LEASE_LINE, LEASE_AFTER_DHCP_S)
     if not lease:
-        return 'no lease once the DHCP server started'
+        return 'no lease within %d s of the DHCP server\'s start' % LEASE_AFTER_DHCP_S
+    if watch is not None:
+        # RFC 2131 4.1: a REQUEST with ciaddr 0 leaves from 0.0.0.0, also after the image
+        # bound its 169.254/16 address (dnsmasq's ping gives that time).
+        print('hello_qemu: the lease on tap0: %s' % watch.race())
+        if watch.requests_from() != {'0.0.0.0'}:
+            return 'REQUESTs from %r, wanted 0.0.0.0 alone' % sorted(watch.requests_from())
     synced = time.monotonic()
     problem = check_time(lease.group(1), None, HOST_ADDR)
     if problem is None:
@@ -1570,6 +1612,8 @@ class Run:
         self.addr = None
         self.schemes = [None]  # what get() takes: plain HTTP, then HTTPS's context
         self.boot_watch = None  # with a zoned display, /log's boot lines from the lease on
+        # With --rtc DATE, tap0's DHCP from before power-on (dhcp_watch.Watch).
+        self.dhcp = None
 
     def console(self):
         return hello_lab.output(self.out)
@@ -1585,6 +1629,8 @@ class Run:
             # alone).
             self.rival = mdns_rival.Rival('tap0', args.mdns, HOST_ADDR)
         date = args.rtc[1] if args.rtc and args.rtc[0] == 'date' else None
+        if date:
+            self.dhcp = dhcp_watch.Watch('tap0', hello_lab.MAC)
         self.guest = subprocess.Popen(
             hello_lab.boot_command(args.image, args.arch, self.lab.tmp, args.display, args.cpu,
                                    date), stdout=self.out, stderr=subprocess.STDOUT)
@@ -1596,6 +1642,8 @@ class Run:
             self.guest.wait()
         if self.rival:
             self.rival.stop()
+        if self.dhcp:
+            self.dhcp.stop()
         self.lab.stop()
 
     def wait_ready(self):
@@ -1684,9 +1732,12 @@ class Run:
 def scenario_before_lease(run):
     """--rtc DATE."""
     run.wait_ready()
-    return check_before_lease(run.out, run.args.rtc[1],
-                              lambda: run.lab.start_dnsmasq(ping=True),
-                              run.lab.tmp if run.args.display else None)
+    return check_before_lease(
+        run.out, run.args.rtc[1],
+        lambda: start_before_discover(
+            run.dhcp, lambda: run.lab.start_dnsmasq(ping=True),
+            lambda: wait_console(run.out, LINK_LOCAL4_LINE, LINK_LOCAL4_S)),
+        run.lab.tmp if run.args.display else None, run.dhcp)
 
 
 def scenario_mdns_conflict(run):

@@ -553,7 +553,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   script takes `--keep-console FILE`, which keeps a passing run's console too, `--cpu`,
   `--expect TEXT` and `--rtc`: `none:WHY` for a machine whose time comes from its host
   and which has none (platforms/hyperv-x86_64), or a DATE for QEMU's RTC. Checked
-  without QEMU: `tools/tests/test_hello_lab.py`, its mutations beside it.
+  without QEMU: `tools/tests/test_hello_lab.py` (`tests/dhcp_watch.py` too), its
+  mutations beside it.
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
@@ -601,12 +602,15 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `/metrics`' memory gauges: the page heap's pages held, the default pool's chunks, each
   host and service pool listed in order (none unlisted) with its buffers held and leased,
   printed, and the request arenas back to their spare.
-- `hello_web_qemu_no_rtc` (kvm-x86_64, 25 s): QEMU's RTC at 2000-01-01, which the clock
+- `hello_web_qemu_no_rtc` (kvm-x86_64, 44 s): QEMU's RTC at 2000-01-01, which the clock
   refuses as implausible (`--rtc`), and no DHCP server until `/now` at the link-local
   address has answered 503 with Retry-After and no Date, and the console has its
   warning, and the display (q35's VGA) shows it: the screendump is the grid the console's
   lines draw, the 503's line on it, the status line with no address, the uptime and NTP
-  not synchronized; then the lease and NTP's time.
+  not synchronized. Once the image has bound its 169.254/16 address, dnsmasq (pinging
+  before it offers) starts 2 s before the client's next DISCOVER may leave, read from tap0
+  (`tests/dhcp_watch.py`); then the lease within 18 s, its REQUEST from 0.0.0.0 (RFC 2131
+  4.1) as tap0 shows it, and NTP's time.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.

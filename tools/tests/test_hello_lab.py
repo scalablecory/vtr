@@ -1,6 +1,7 @@
 """examples/hello-web/tests/hello_lab.py and what it takes from tools/test-runner/qemu_run.py
 and ntp_peer.py: the options, the lab's servers, the console and its waits, the monitor; and
-which scenario hello_qemu_test.py runs. No QEMU, no namespace. Mutations:
+which scenario hello_qemu_test.py runs; dhcp_watch.py's reading of tap0's frames and the
+DISCOVER that hello_qemu_test.py starts dnsmasq before. No QEMU, no namespace. Mutations:
 tools/tests/hello_lab_mutations.json."""
 import contextlib
 import io
@@ -18,6 +19,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / 'examples' / 'hello-web' / 'tests'
 sys.path.insert(0, str(TESTS))
+import dhcp_watch  # noqa: E402
 import hello_lab  # noqa: E402
 import hello_qemu_test as hello  # noqa: E402
 import events_qemu_test as events  # noqa: E402
@@ -455,6 +457,163 @@ class NtpProbeTest(unittest.TestCase):
                 mock.patch.object(ntp_peer, 'serves', side_effect=[False]), \
                 self.assertRaisesRegex(RuntimeError, r'failed to start \(status 1\)'):
             ntp_peer.Chronyd('192.168.100.1', '192.168.100.0/24')
+
+
+MAC = bytes.fromhex('027674720003')
+OTHER_MAC = bytes.fromhex('02767472ffff')
+
+
+def ipv4(proto, src, dst, payload):
+    """An Ethernet frame holding an IPv4 packet (a 20-byte header) of PROTO."""
+    header = bytes([0x45, 0]) + (20 + len(payload)).to_bytes(2, 'big') + \
+        bytes([0, 0, 0, 0, 64, proto, 0, 0]) + socket.inet_aton(src) + socket.inet_aton(dst)
+    return b'\xff' * 6 + MAC + b'\x08\x00' + header + payload
+
+
+def dhcp(kind, src='0.0.0.0', ciaddr='0.0.0.0', xid=0x01020304, options=b'', ports=(68, 67),
+         magic=dhcp_watch.MAGIC):
+    """A DHCP message of message type KIND (option 53 after OPTIONS) in a UDP datagram."""
+    bootp = bytearray(236)
+    bootp[0] = 1
+    bootp[4:8] = xid.to_bytes(4, 'big')
+    bootp[12:16] = socket.inet_aton(ciaddr)
+    body = bytes(bootp) + magic + options + bytes([53, 1, kind, 255])
+    udp = ports[0].to_bytes(2, 'big') + ports[1].to_bytes(2, 'big') + \
+        (8 + len(body)).to_bytes(2, 'big') + b'\0\0'
+    return ipv4(17, src, '255.255.255.255', udp + body)
+
+
+def arp(sender, target, mac=MAC):
+    body = bytes([0, 1, 8, 0, 6, 4, 0, 1]) + mac + socket.inet_aton(sender) + b'\0' * 6 + \
+        socket.inet_aton(target)
+    return b'\xff' * 6 + mac + b'\x08\x06' + body
+
+
+class DhcpWatchTest(unittest.TestCase):
+    def test_each_dhcp_message_is_its_type_with_source_xid_and_ciaddr(self):
+        for code, name in dhcp_watch.MESSAGE_TYPES.items():
+            self.assertEqual(dhcp_watch.classify(dhcp(code, '169.254.9.8', '192.168.100.7'),
+                                                 MAC),
+                             (name, {'src': '169.254.9.8', 'xid': 0x01020304,
+                                     'ciaddr': '192.168.100.7', 'yiaddr': '0.0.0.0'}))
+        # A pad and another option before option 53; a server's message (from port 67).
+        self.assertEqual(dhcp_watch.classify(dhcp(2, options=b'\0' + bytes([61, 2, 1, 2]),
+                                                  ports=(67, 68)), MAC)[0], 'offer')
+
+    def test_what_is_not_a_whole_dhcp_message_is_nothing(self):
+        self.assertIsNone(dhcp_watch.classify(dhcp(1, magic=b'\0\0\0\0'), MAC))
+        self.assertIsNone(dhcp_watch.classify(dhcp(1, ports=(5353, 5353)), MAC))
+        self.assertIsNone(dhcp_watch.classify(dhcp(1)[:-30 - 240], MAC))
+        self.assertIsNone(dhcp_watch.classify(dhcp(1)[:13], MAC))
+        self.assertIsNone(dhcp_watch.classify(dhcp(99), MAC))  # no such message type
+
+    def test_an_arp_is_the_guests_alone(self):
+        self.assertEqual(dhcp_watch.classify(arp('169.254.1.2', '169.254.1.2'), MAC),
+                         ('arp', {'sender': '169.254.1.2', 'target': '169.254.1.2'}))
+        self.assertIsNone(dhcp_watch.classify(arp('192.168.100.1', '192.168.100.9', OTHER_MAC),
+                                              MAC))
+        self.assertIsNone(dhcp_watch.classify(arp('169.254.1.2', '169.254.1.2')[:41], MAC))
+        echo = ipv4(1, '192.168.100.1', '192.168.100.79', bytes([8, 0, 0, 0]))
+        self.assertIsNone(dhcp_watch.classify(echo, MAC))
+
+    def test_the_next_discover_doubles_the_wait_up_to_64_s(self):
+        self.assertIsNone(dhcp_watch.next_discover([]))
+        self.assertEqual(dhcp_watch.next_discover([10.0]), (13.0, 15.5, 2))
+        self.assertEqual(dhcp_watch.next_discover([10.0, 14.9, 22.1]), (37.1, 39.6, 4))
+        # The edges of each interval, 1 s and the slack either side: taken.
+        self.assertEqual(dhcp_watch.next_discover([0.0, 2.5, 2.5 + 6.5])[2], 4)
+        self.assertEqual(dhcp_watch.next_discover([0.0, 5.5, 5.5 + 9.5])[2], 4)
+        times = [0.0]
+        for wait in (4, 8, 16, 32, 64, 64):
+            times.append(times[-1] + wait)
+        self.assertEqual(dhcp_watch.next_discover(times)[:2], (times[-1] + 63, times[-1] + 65.5))
+
+    def test_a_discover_off_its_interval_is_named(self):
+        for times in ([0.0, 2.4], [0.0, 5.6], [0.0, 4.0, 10.4], [0.0, 4.0, 13.6]):
+            self.assertIsInstance(dhcp_watch.next_discover(times), str, times)
+
+    def test_race_names_the_link_local_announcement_against_the_offer(self):
+        watch = dhcp_watch.Watch.__new__(dhcp_watch.Watch)
+        watch.seen = [(1.0, 'discover', {'src': '0.0.0.0'}),
+                      (2.0, 'arp', {'sender': '0.0.0.0', 'target': '169.254.3.4'}),
+                      (2.5, 'arp', {'sender': '169.254.3.4', 'target': '169.254.0.1'}),
+                      (3.0, 'arp', {'sender': '169.254.3.4', 'target': '169.254.3.4'}),
+                      (4.0, 'discover', {'src': '0.0.0.0'}),
+                      (4.5, 'arp', {'sender': '169.254.3.4', 'target': '169.254.3.4'}),
+                      (7.0, 'offer', {'src': '192.168.100.1'}),
+                      (7.1, 'request', {'src': '0.0.0.0'}),
+                      (9.0, 'discover', {'src': '0.0.0.0'})]
+        self.assertIsNone(dhcp_watch.Watch.race(
+            type('W', (), {'seen': watch.seen[:6]})()))
+        # The OFFER answers the last DISCOVER before it; the first announcement (an ARP
+        # whose sender is its target) counts.
+        self.assertEqual(watch.race(), 'the OFFER 3.0 s after its DISCOVER; its 169.254/16 '
+                         'address announced 4.0 s before the OFFER; 4 ARP(s) of the guest; '
+                         'REQUEST from 0.0.0.0')
+        watch.seen.append((8.0, 'request', {'src': '169.254.3.4'}))
+        self.assertEqual(watch.requests_from(), {'0.0.0.0', '169.254.3.4'})
+        watch.seen = [(1.0, 'offer', {}), (2.0, 'arp', {'sender': '169.254.3.4',
+                                                        'target': '169.254.3.4'})]
+        self.assertTrue(watch.race().startswith('its 169.254/16 address announced 1.0 s after'))
+        watch.seen = [(1.0, 'offer', {})]
+        self.assertTrue(watch.race().startswith('no 169.254/16 address announced'))
+
+
+class FakeWatch:
+    """DISCOVERs at the CLOCK's times DISCOVERS, seen once it passes each."""
+
+    def __init__(self, clock, discovers):
+        self.clock, self.discovers = clock, discovers
+
+    def times(self, kind):
+        assert kind == 'discover'
+        return [at for at in self.discovers if at <= self.clock.now]
+
+    def wait_count(self, kind, count, within):
+        if count > len(self.discovers) or self.discovers[count - 1] > self.clock.now + within:
+            self.clock.now += within
+            return False
+        self.clock.now = max(self.clock.now, self.discovers[count - 1])
+        return True
+
+
+class StartBeforeDiscoverTest(unittest.TestCase):
+    def started(self, discovers):
+        """Where dnsmasq's start falls (clock time) when the checks end at 100, and what
+        start_before_discover returned."""
+        clock, at = Clock(), []
+        with mock.patch.multiple(hello.time, monotonic=clock, sleep=clock.sleep), \
+                contextlib.redirect_stdout(io.StringIO()):
+            got = hello.start_before_discover(FakeWatch(clock, discovers),
+                                              lambda: at.append(clock.now))
+        return got, at
+
+    def test_dnsmasq_starts_its_lead_before_the_next_discovers_earliest_moment(self):
+        # The fourth DISCOVER may leave from 92 + 16 - 1: dnsmasq at 2 s before.
+        self.assertEqual(self.started([80.0, 84.0, 92.0]), (4, [105.0]))
+
+    def test_a_moment_already_past_waits_for_that_discover_and_aims_at_the_next(self):
+        # The third may leave from 94 + 7 = 101, under the lead's 2 s from now: it comes at
+        # 102, and the fourth from 102 + 15.
+        self.assertEqual(self.started([90.0, 94.0, 102.0]), (4, [115.0]))
+
+    def test_no_discover_or_one_off_its_interval_starts_nothing(self):
+        got, at = self.started([])
+        self.assertEqual((got, at), ('no DISCOVER on tap0 by now', []))
+        got, at = self.started([80.0, 90.0])
+        self.assertIsInstance(got, str)
+        self.assertEqual(at, [])
+        got, at = self.started([90.0, 94.0])  # the third never comes
+        self.assertTrue(got.startswith('no DISCOVER 3'), got)
+        self.assertEqual(at, [])
+
+    def test_nothing_starts_before_the_link_local_address_is_bound(self):
+        clock, at = Clock(), []
+        with mock.patch.multiple(hello.time, monotonic=clock, sleep=clock.sleep):
+            got = hello.start_before_discover(FakeWatch(clock, [80.0, 84.0, 92.0]),
+                                              lambda: at.append(clock.now), lambda: False)
+        self.assertEqual((got, at), ('no 169.254/16 address before the DHCP server\'s start',
+                                     []))
 
 
 if __name__ == '__main__':
