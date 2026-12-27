@@ -2137,6 +2137,10 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             takes that disk again.
       - [ ] With a card detect that is tied to ground, the first call after an exchange
             throws `was_away`, and one that needs no request answers for the old card.
+      - [x] A name in every alphabet costs no search for each of its letters: a `load()`
+            took 10 to 29 % more instructions than on 2026-12-25, a `keep()` 19 to 22 %,
+            and now 4 to 6 % fewer and up to 1 % more (`drive_bench` with
+            `tools/perf/insn.py`).
       - [ ] No test compiles a device without either and sees it refused.
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile

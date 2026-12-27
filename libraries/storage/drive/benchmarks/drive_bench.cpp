@@ -63,11 +63,11 @@ struct big_disk : device {
   }
   auto read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease into,
                    io::cancel_token stop = {}) noexcept {
-    return device::read_blocks(in_memory(lba), count, std::move(into), std::move(stop));
+    return device::read_blocks(in_memory(lba), count, std::move(into), stop);
   }
   auto write_blocks(std::uint64_t lba, vtr::lease from, io::cancel_token stop = {},
                     io::block_write how = {}) noexcept {
-    return device::write_blocks(in_memory(lba), std::move(from), std::move(stop), how);
+    return device::write_blocks(in_memory(lba), std::move(from), stop, how);
   }
 
 private:
