@@ -134,6 +134,7 @@ TEST_CASE("read_file: the size that the medium tells is checked against what com
   CHECK_EQ(both(medium, u"a"), "abcdef");
   medium.boast = 1; // a read that says that it gave more than was asked for
   CHECK_EQ(both(medium, u"a"), said(uefi_error::unreadable));
+  CHECK_EQ(medium.largest_read, std::uint64_t{7}); // of the call before: never more than fits
 }
 
 TEST_CASE("read_file: no memory is an error of its own, a size beyond all memory included") {

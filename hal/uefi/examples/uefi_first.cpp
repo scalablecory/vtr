@@ -24,13 +24,14 @@ extern "C" unsigned vtr_cpu_index() noexcept { return 0; } // this program has o
 // The firmware starts a program here, with everything that it offers in one table.
 extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* firmware) {
   uefi::firmware_console screen(firmware->con_out);
-  if (const auto greeting = uefi::read_file(*firmware, image, u"greeting.txt"))
-    screen.write(greeting->text());
-  else
-    screen.write(describe(greeting.error())); // "there is no file of this name on the medium"
-
   char text[80];
   const auto say = [&](std::size_t size) { screen.write(std::string_view(text, size)); };
+
+  if (const auto greeting = uefi::read_file(*firmware, image, u"greeting.txt"))
+    screen.write(greeting->text());
+  else // "there is no file of this name on the medium", for one
+    say(vtr::x86_64::format(text, sizeof text, "%s\n", describe(greeting.error())));
+
   if (const auto now = uefi::read_rtc(*firmware->runtime))
     say(vtr::x86_64::format(text, sizeof text, "clock:  %lld seconds since 1970\n",
                             static_cast<long long>(*now)));

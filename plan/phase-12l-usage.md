@@ -133,7 +133,8 @@ guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 teaches; and `malloc-shim`, which a program is started with and does not call. From batch
 14 `sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins
 and buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is
-how the chip is found, and no board here starts with it yet.
+how the chip is found, and no board here starts with it yet. From phase 12m
+`c-functions`, which a program links and does not call.
 
 ## Who does it
 

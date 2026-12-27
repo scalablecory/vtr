@@ -3654,19 +3654,32 @@ does not follow. Not `color`, `theme` and `text-grid`.
         the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a
         defect.
-- [ ] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
-      program that needs no file of `memcpy`.
-      Target example: examples/uefi_target.cpp (new): the stick that tells what computer it
-      is in, with one file, and its greeting read from the stick.
-      - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
-        wanted `taken.memory`.
-      - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
+- [x] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
+      program that needs no file of `memcpy` (decision 0265, items 11 to 13).
+      Target example: `hal/uefi/examples/uefi_first.cpp`: one file, and its greeting
+      read from the stick.
+      - [x] `uefi::take_computer(*firmware, image)`: a `std::expected` with the memory map
+            as `->memory` (`uefi_take_computer_test`).
       - [x] The three `describe`s return one kind of text.
-      - "Other boot services (events, file access" breaks 4: wanted
-        `uefi::read_file(*firmware, image, u"settings.txt")`.
-      - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
-        wanted a component with the C functions that compiled code calls, which
-        `platforms/uefi-common/src/runtime.cpp` keeps for the two platforms.
+      - [x] `uefi::read_file(*firmware, image, u"greeting.txt")`, in the firmware's memory
+            or in an array (`uefi_read_file_test`, `uefi_read_file_fuzz`,
+            `guides_uefi_qemu`).
+      - [x] `c-functions`, the C functions that compiled code calls, in `libraries/core/`
+            (`c_functions_test`, `c_functions_no_calls` on each no-OS preset).
+      - [ ] `const auto say = [&](std::size_t size) { screen.write(std::string_view(text, size)); };`
+            breaks 1: wanted `screen.print("clock:  %lld seconds since 1970\n", ...)`.
+      - [ ] `extern "C" unsigned vtr_cpu_index() noexcept { return 0; } // this program has one processor`
+            breaks 5: wanted a default that a platform with several processors replaces.
+      - [ ] "writing a file, and a list of what is in a directory" breaks 4: wanted
+            `uefi::write_file(*firmware, image, u"report.txt", text)`, and a list.
+            What it writes to is somebody's stick, so it needs the rule of
+            `.claude/rules/drivers.md`, "Demos that write".
+      - [ ] Four platforms and `hal/wasm` have C functions of their own:
+            `platforms/uefi-common`, `platforms/mps2-an505`, `platforms/riscv32-virt` and
+            `platforms/rp2350-gpsdo-hat`, each in src/runtime.cpp. Those that are no
+            faster than `c-functions` could link it. The platforms are the Linux lead's.
+      - Holds 2: every answer that can fail is a `std::expected`, and each error has a
+        text.
       - Holds 3: the retry rules take any firmware, so a test scripts one.
       - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
 - [x] `virtio` ([guide](../hal/virtio/USAGE.md)): `virtio::disk` and `virtio::card`, each

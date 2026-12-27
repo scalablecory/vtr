@@ -37,7 +37,7 @@ decision records behind it.
 
 ```text
 core       <- buffer, pools, allocators, coro, time, random, telemetry, wide, charconv,
-              parse
+              parse, c-functions
 buffer     <- pools
 allocators <- coro, gheap
 allocators, buffer, pools <- arena

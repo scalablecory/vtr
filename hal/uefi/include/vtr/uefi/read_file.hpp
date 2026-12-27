@@ -142,8 +142,8 @@ inline std::expected<void, file_error> open_root(system_table& firmware, void* i
     return std::unexpected(file_error::no_medium);
   void* const device = static_cast<loaded_image_protocol*>(found)->device;
   found = nullptr;
-  if (device == nullptr ||
-      firmware.boot->handle_protocol(device, &file_system_guid, &found) != success ||
+  // A `device` of null, that of a program that came from no device, is refused there.
+  if (firmware.boot->handle_protocol(device, &file_system_guid, &found) != success ||
       found == nullptr)
     return std::unexpected(file_error::no_medium);
   auto* const files = static_cast<file_system_protocol*>(found);

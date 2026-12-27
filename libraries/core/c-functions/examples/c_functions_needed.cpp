@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string_view>
 
-// The compiler clears `out` with a call of memset, and copies it with one of memcpy.
+// The compiler clears `out` with a call of memset.
 struct message {
   std::array<char, 500> text;
   std::uint32_t size;
@@ -15,7 +15,7 @@ message greet(std::string_view name) {
   return out;
 }
 
-// The C++ library compares with memcmp, or bcmp.
+// The C++ library measures "stick" with strlen, and compares with memcmp.
 bool known(std::string_view name) { return name == "vtr" || name == "stick"; }
 
 // Yours to say: what a failed check does, and an exception that nobody catches. Here it stops.

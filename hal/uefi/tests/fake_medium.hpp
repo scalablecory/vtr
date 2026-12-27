@@ -39,8 +39,8 @@ struct medium {
   // --- faults -------------------------------------------------------------------------------
   bool image_unknown = false, no_device = false, no_files = false; // of handle_protocol
   status volume = uefi::success, open = uefi::success, info = uefi::success;
-  std::uint64_t info_bytes = 0; // given back for a file's record, if not 0
-  int reads_before_failure = -1;
+  std::uint64_t info_bytes = 0;                // given back for a file's record, if not 0
+  int reads_before_failure = 10'000;           // more than any file here takes
   std::uint64_t read_most = ~std::uint64_t{0}; // of one read
   std::uint64_t boast = 0;                     // added to what a read says that it gave
   bool pool_empty = false;
@@ -167,15 +167,14 @@ inline status VTR_EFIAPI open_volume(uefi::detail::file_system_protocol*,
   return uefi::success;
 }
 inline status VTR_EFIAPI handle_protocol(void* of_what, const uefi::guid* protocol, void** out) {
-  if (of_what == now->image() && *protocol == uefi::detail::loaded_image_guid &&
-      !now->image_unknown) {
+  // A refusal gives an address all the same: only the status says that it is worth nothing.
+  if (*protocol == uefi::detail::loaded_image_guid) {
     *out = &now->loaded;
-    return uefi::success;
+    return of_what == now->image() && !now->image_unknown ? uefi::success : unsupported;
   }
-  if (of_what == &now->device_handle_ && *protocol == uefi::detail::file_system_guid &&
-      !now->no_files) {
+  if (*protocol == uefi::detail::file_system_guid) {
     *out = &now->system;
-    return uefi::success;
+    return of_what == &now->device_handle_ && !now->no_files ? uefi::success : unsupported;
   }
   return unsupported;
 }
