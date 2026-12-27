@@ -84,6 +84,7 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes-per-function B]
          (appends the table to PROGRAM, replacing one appended before; with --lines, the
          line table too)
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
+       trace_names.py --fixture-bench OUT.bin  (the table throw_trace_bench reads)
 """
 import argparse
 import bisect
@@ -834,6 +835,19 @@ def fixture():
     return encode(functions, types, {0x200, 0x2700})
 
 
+def bench_fixture(count=2618):
+    """The table throw_trace_bench looks names up in: `count` functions (hello_web's on
+    kvm-x86_64), each 16 to 2,063 bytes long after a gap of 0 to 15 (a fixed generator),
+    named in 40 namespaces as `vtr::nsNN::function_NNNN(...)`, unclassed."""
+    functions, at, state = [], 0x1000, 1
+    for i in range(count):
+        state = (state * 1103515245 + 12345) % 2**31
+        size = 16 + (state >> 8) % 2048
+        functions.append((at, size, b'vtr::ns%02d::function_%04d(...)' % (i % 40, i)))
+        at += size + (state >> 4) % 16
+    return encode(functions, [])
+
+
 def lines_fixture():
     """The line table throw_trace_lines_test reads (libraries/core/throw-trace/tests/
     throw_trace_lines_test.cpp checks these rows: change both): 100 calls that return to
@@ -879,9 +893,11 @@ def append_to(argv):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] in ('--fixture', '--fixture-lines'):
+    fixtures = {'--fixture': fixture, '--fixture-lines': lines_fixture,
+                '--fixture-bench': bench_fixture}
+    if len(argv) == 3 and argv[1] in fixtures:
         with open(argv[2], 'wb') as f:
-            f.write(fixture() if argv[1] == '--fixture' else lines_fixture())
+            f.write(fixtures[argv[1]]())
         return 0
     if len(argv) >= 3 and argv[1] == '--append':
         return append_to(argv[2:])
