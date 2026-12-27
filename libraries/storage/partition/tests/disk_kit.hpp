@@ -112,6 +112,19 @@ inline std::vector<image> new_disks() {
   return out;
 }
 
+// A disk that gives no answer for the blocks from `first` to `end`, which is another failure than a
+// bad block's.
+struct silent_disk : simulated_disk {
+  using simulated_disk::simulated_disk;
+  std::uint64_t first = 0, end = 0;
+  auto read_blocks(std::uint64_t at, std::uint32_t count, lease buffer,
+                   io::cancel_token stop = {}) {
+    if (at < end && at + count > first)
+      raise<io_failure>(errc::timed_out);
+    return simulated_disk::read_blocks(at, count, std::move(buffer), stop);
+  }
+};
+
 inline void put(image& on, std::size_t at, std::string_view text) {
   std::memcpy(on.data() + at, text.data(), text.size());
 }

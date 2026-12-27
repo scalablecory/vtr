@@ -15,7 +15,7 @@
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/fat.hpp>
 #include <vtr/io/legacy.hpp>
-#include <vtr/partition/partition.hpp>
+#include <vtr/partition/disk.hpp>
 #include <vtr/uring/block.hpp>
 
 namespace fat = vtr::fat;
@@ -66,21 +66,16 @@ vtr::task<bool> show(vtr::block::slice<disk_type> part, std::string path) {
 
 // Returns the program's status.
 vtr::task<int> show_card(disk_type& disk, std::string path) {
-  const vtr::io::block_geometry shape = disk.geometry();
-  std::vector<std::byte> memory(shape.block_size);
-  vtr::lease buffer = vtr::lease::borrow(memory);
   try {
-    const auto table = co_await partition::read_table(disk, buffer);
-    if (!table)
-      throw std::runtime_error(describe(table.error()));
-    if (table->k == partition::kind::none && // no table: the disk is one file system
-        co_await show({disk, 0, shape.block_count}, path))
+    const auto table = co_await partition::read_table(disk);
+    if (table.k == partition::kind::none && // no table: the disk is one file system
+        co_await show({disk, 0, disk.geometry().block_count}, path))
       co_return 0;
-    for (const partition::partition_info& part : table->partitions())
-      if (co_await show({disk, part.first, part.count}, path))
+    for (const partition::partition_info& part : table.partitions())
+      if (co_await show(part.on(disk), path))
         co_return 0;
     std::fputs("no FAT file system on it\n", stderr);
-  } catch (const std::runtime_error& e) {
+  } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
   }
   co_return 1;

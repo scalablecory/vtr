@@ -242,9 +242,9 @@ hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 and lat
   sgdisk and sfdisk as peers (a skip without the tools).
 - `partition_format_test` (31 cases): `find_data`, `look`, whole volumes, foreign marks,
   and the first two writes of a format torn at each byte.
-- `partition_disk_test` (33 cases): what `make_table` and `repair` refuse; a cut at each
+- `partition_disk_test` (35 cases): what `make_table` and `repair` refuse; a cut at each
   write, and a second one at each write of the next call; what `open` finds and says.
-- `partition_prepare_test` (7 cases): the same cuts where a torn sector cannot be read.
+- `partition_prepare_test` (8 cases): the same cuts where a torn sector cannot be read.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.

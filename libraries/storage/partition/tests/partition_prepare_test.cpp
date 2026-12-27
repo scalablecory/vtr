@@ -214,6 +214,26 @@ TEST_CASE("make_table: a card that has another table since is refused, also when
   worn.fail_reads(0, 1); // and one that is bad for good
   CHECK(make(worn).threw(disk_error::start_unreadable));
   CHECK_EQ(worn.stats().writes, 0u);
+  // Something in block 0 alone, which nothing else on the disk speaks of.
+  image program = blank();
+  put(program, 0, "a start program");
+  for (std::uint32_t failed = 0; failed <= 2; ++failed) {
+    simulated_disk disk(program);
+    disk.fail_next(failed);
+    CHECK(make(disk).threw(disk_error::has_data));
+    CHECK_EQ(disk.stats().writes, 0u);
+  }
+}
+
+TEST_CASE("make_table: a blank disk whose first sector cannot be read gets its table") {
+  for (const std::uint32_t sector_blocks : {1u, 8u}) {
+    simulated_disk disk(blank());
+    disk.torn_blocks_fail(sector_blocks);
+    make_unreadable(disk, 0);
+    CHECK_EQ(can_read(disk, 7), sector_blocks == 1);
+    REQUIRE(make(disk).good());
+    CHECK(is_whole(disk));
+  }
 }
 
 TEST_CASE("make_table: a first sector that cannot be read permits nothing where there is more") {
@@ -241,6 +261,21 @@ TEST_CASE("make_table: a first sector that cannot be read permits nothing where 
   other.fail_reads(9, 1);
   CHECK(make(other).kind == thrown::io_failure);
   CHECK_EQ(other.stats().writes, 0u);
+  // The same behind a first sector that cannot be read either.
+  simulated_disk more(blank());
+  more.fail_reads(0, 10);
+  CHECK(make(more).kind == thrown::io_failure);
+  CHECK_EQ(more.stats().writes, 0u);
+  // A marked disk that does not answer has no torn blocks.
+  image marked = blank();
+  partition::put_format_mark(std::span(marked).first(512));
+  silent_disk silent(marked);
+  silent.first = 1;
+  silent.end = marked.size() / 512;
+  random::seeded_source chance(1);
+  const auto ended = run(silent, partition::make_table(silent, door, chance));
+  CHECK(ended.kind == thrown::io_failure && ended.code == errc::timed_out);
+  CHECK_EQ(silent.stats().writes, 0u);
 }
 
 TEST_CASE(
@@ -260,6 +295,25 @@ TEST_CASE(
       },
       {.tries = 6});
   CHECK(tried.ok());
+  // Also when the first sector goes bad after the cut, and a call believes the second copy.
+  const auto believed = [](simulated_disk& disk, random::entropy_ref numbers) -> task<bool> {
+    disk.fail_reads(0, 2);
+    bool is_made = true;
+    try {
+      co_await prepared(disk, numbers);
+    } catch (const io_failure&) {
+      is_made = false; // the disk is not taken for this program's
+    }
+    disk.fail_reads(0, 0);
+    if (!is_made)
+      co_return true;
+    auto settings = co_await partition::open(disk, "settings");
+    co_return co_await has_text(settings, 0, "ready for settings");
+  };
+  const auto worn = block::at_every_cut(
+      new_disks()[1], [&](auto& disk) { return prepared(disk, chance); },
+      [&](simulated_disk& disk) { return believed(disk, chance); }, {.tries = 24});
+  CHECK(worn.ok());
 }
 
 namespace {

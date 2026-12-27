@@ -1,17 +1,15 @@
 // Several disks, and one of them is the program's: it takes the one that has its file. The
 // others are left as they are.
 #include <array>
-#include <cstddef>
 #include <cstdio>
 #include <optional>
 #include <string_view>
-#include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/drive.hpp>
 
-using disk_type = vtr::block::memory_device<>;
+using disk_type = vtr::block::simulated_disk;
 using drive_type = vtr::fat::drive<disk_type>;
 
 constexpr const char* diary = "/cellar-diary.txt"; // a name that no other program gives
@@ -41,8 +39,7 @@ vtr::task<void> prepare(disk_type& disk, const char* file) {
 // A disk made of memory, and the drive on it.
 struct bay {
   const char* name;
-  std::vector<std::byte> memory = std::vector<std::byte>(2048 * 512);
-  disk_type disk{{.volatile_cache = false}, memory, {}, {}};
+  disk_type disk{{.blocks = 2048}};
   drive_type drive{disk, {.ours = diary}};
 };
 

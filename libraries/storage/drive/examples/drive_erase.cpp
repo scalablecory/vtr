@@ -7,14 +7,14 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/block/memory_device.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/fat/drive.hpp>
 #include <vtr/partition/build.hpp>
 #include <vtr/partition/identify.hpp>
 
-using disk_type = vtr::block::memory_device<>;
+using disk_type = vtr::block::simulated_disk;
 using drive_type = vtr::fat::drive<disk_type>;
 
 constexpr const char* tape = "/tape-recorder.txt"; // a name that no other program gives
@@ -82,10 +82,9 @@ vtr::task<void> press(const char* name, drive_type& drive) {
 }
 
 int main() {
-  std::vector<std::byte> blank(4096 * 512), used = linux_disk();
-  for (auto [name, memory] : {std::pair{"a new disk", &blank}, std::pair{"a Linux disk", &used}}) {
-    disk_type disk({.volatile_cache = false}, *memory, {}, {});
-    drive_type drive(disk, {.ours = tape});
-    vtr::exec::run(press(name, drive), disk);
+  disk_type blank({.blocks = 4096}), used(linux_disk());
+  for (auto [name, disk] : {std::pair{"a new disk", &blank}, std::pair{"a Linux disk", &used}}) {
+    drive_type drive(*disk, {.ours = tape});
+    vtr::exec::run(press(name, drive), *disk);
   }
 }

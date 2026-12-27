@@ -124,6 +124,43 @@ TEST_CASE("repair: a disk that is gone, or fails within the copy, is not taken f
     CHECK(!out.good());
     CHECK_EQ(disk.stats().writes, 0u);
   }
+  // One that does not answer for a block, and for the others does.
+  image hurt = made();
+  hurt[512 + 60] ^= std::byte{1};
+  silent_disk disk(hurt);
+  disk.first = 20;
+  disk.end = 21;
+  const auto ended = run(disk, partition::repair(disk));
+  CHECK(ended.kind == thrown::io_failure && ended.code == errc::timed_out);
+  CHECK_EQ(disk.stats().writes, 0u);
+}
+
+TEST_CASE("repair: a sound copy that is another one when it is read again is not written") {
+  const image other(512, std::byte{0x21});
+  unsigned stopped = 0;
+  for (std::uint32_t good = 0;; ++good) {
+    image hurt = made();
+    hurt[512 + 60] ^= std::byte{1};
+    simulated_disk disk(hurt);
+    ending<repaired> out;
+    start_detached(watched(partition::repair(disk), out));
+    std::uint32_t done = 0;
+    while (done < good && disk.poll())
+      ++done;
+    if (done < good)
+      break;
+    ending<> written; // over a block of the second copy's list
+    start_detached(watched(block::write(disk, hurt.size() / 512 - 33, other), written));
+    while (disk.poll()) {
+    }
+    REQUIRE(written.good());
+    stopped += !out.good();
+    if (out.good()) {
+      const auto after = run(disk, partition::read_table(disk));
+      CHECK(after.good() && after.value->primary == partition::copy_state::sound);
+    }
+  }
+  CHECK(stopped > 1);
 }
 
 TEST_CASE("repair: two copies that differ are for a person, also when a part cannot be read") {
@@ -189,6 +226,13 @@ void change_header(image& on, std::uint64_t at, std::size_t field, std::uint64_t
   store_le32(header + 16, partition::crc32(std::span<const std::byte>(header, 92)));
 }
 } // namespace
+
+TEST_CASE("repair: a first copy that would lie over the usable blocks is not written") {
+  image tight = made();
+  change_header(tight, tight.size() / 512 - 1, 40, 10); // the first usable block
+  tight[512 + 60] ^= std::byte{1};
+  CHECK(refuses(tight, disk_error::place_in_use));
+}
 
 TEST_CASE("repair: a sound copy whose array lies in the other one's place is not written over") {
   constexpr std::size_t entries = 72, last_usable = 48;

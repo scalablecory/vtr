@@ -2516,16 +2516,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
       and go, without knowing what a controller wants.
-      Target example: [`sd_log.cpp`](../libraries/storage/sd/examples/sd_log.cpp): the
-      weather station, which writes to whatever card is in the slot, with one kind of error.
+      Target example: examples/sd_log.cpp: the weather station, which writes to whatever
+      card is in the slot, with one kind of error.
       - [x] A program that writes now and then needs no wait for a card and no memory of the
             last one: a `fat::drive` looks at the card in each call (`find_medium()`, which
             is `init()`).
       - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
         `co_await card.init();`, which throws.
-      - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
-        buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
-        plain way to write it fails there only.
+      - [x] A card's block is read into any memory, in one line: `block::read(card, 0, bytes)`,
+            where a program needed a type with `alignas(4)` before.
       - [x] `sd::card` in its usual form is under a file system, and the partition is found by
             the drive.
       - [x] A drive waits for a card: `drive.changed()`, over `card.medium_sign()`.
@@ -2539,6 +2538,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] A locked card is `read_only` where the slot's owner says that it has the wire:
             `sd::obeys_lock`, over `sdhci::host::write_protected()`. The SDHOST controller
             has no register for it.
+      - Holds 1: a block is one call with its number and any memory.
       - Holds 3: the controller is the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio chip

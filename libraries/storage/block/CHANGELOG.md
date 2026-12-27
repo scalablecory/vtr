@@ -8,6 +8,8 @@ unlicensed (decision 0001).
 
 - New: `block::write`, `block::read` and `block::flush` (`read_write.hpp`), a program's
   bytes to and from any disk in one line, without a lease and without a result to look at.
+  For a disk without a block, such as a slot in which no card was looked for, they throw
+  `io_failure` (`not_connected`).
 - New: `block::simulated_disk`, the simulated device made in one line, whose queue and log
   grow, and `block::at_every_cut`, a program tried against a power cut at each of its
   writes.

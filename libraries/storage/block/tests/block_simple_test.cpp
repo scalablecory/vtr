@@ -97,6 +97,18 @@ TEST_CASE("block::write and read: what is no whole block of the disk is refused,
   CHECK_EQ(disk.stats().writes + disk.stats().reads, 0u);
   CHECK(run(disk, block::write(disk, 8, {})).good()); // nothing, at the end
   CHECK(run(disk, block::write(disk, 7, std::span(bytes).first(sector))).good());
+  // A slot without a card: a program that asked too early hears that, and not of its bytes.
+  struct empty_slot : simulated_disk {
+    using simulated_disk::simulated_disk;
+    [[nodiscard]] io::block_geometry geometry() const noexcept {
+      io::block_geometry shape = simulated_disk::geometry();
+      shape.block_count = 0;
+      return shape;
+    }
+  };
+  empty_slot slot({.blocks = 8});
+  const auto read = run(slot, block::read(slot, 0, std::span(bytes).first(sector)));
+  CHECK(read.kind == thrown::io_failure && read.code == errc::not_connected);
 }
 
 TEST_CASE("block::write, read and flush: what the disk cannot do is thrown") {

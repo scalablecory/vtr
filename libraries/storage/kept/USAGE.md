@@ -206,7 +206,8 @@ block that was being written. With blocks of 512 bytes, as here and on most card
 is therefore a multiple of 8; on a disk with blocks of 4096 it is any number and counts
 those, and the place is 4 of them. Another one is refused. **Those blocks must be free**:
 on a card with files they are not, whatever is in them today. Use a disk of your own, or a
-partition of your own ([block](../block/USAGE.md) has a window onto one).
+partition of your own: [partition](../partition/USAGE.md) makes one by its name on a new
+card, with this library's settings in it from the first moment.
 
 Call `claim` where a person has asked for it, as `--new` does here, and never because
 `save` threw: that would wipe the very thing that `save` spared.

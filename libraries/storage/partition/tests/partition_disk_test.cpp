@@ -193,6 +193,20 @@ TEST_CASE("make_table: a disk that is locked, and a source without a number, are
   simulated_disk locked(blank(), {.read_only = true});
   const auto on_locked = make(locked);
   CHECK(on_locked.kind == thrown::state_conflict && on_locked.code == errc::read_only);
+  // A card whose switch says so, and that would take the writes.
+  struct switched : simulated_disk {
+    using simulated_disk::simulated_disk;
+    [[nodiscard]] io::block_geometry geometry() const noexcept {
+      io::block_geometry shape = simulated_disk::geometry();
+      shape.read_only = true;
+      return shape;
+    }
+  };
+  switched card(blank());
+  random::seeded_source source(1);
+  const auto on_card = run(card, partition::make_table(card, door, source));
+  CHECK(on_card.kind == thrown::state_conflict && on_card.code == errc::read_only);
+  CHECK_EQ(card.stats().writes, 0u);
   struct dry {
     static bool fill(std::span<std::byte>) { return false; }
   };
@@ -304,6 +318,21 @@ TEST_CASE("make_table: each step of block 0 is recognized when any bytes of it h
     first[511] = std::byte{0xaa};
   });
   add([](auto first) { (void)partition::detail::take_mark_away(first); });
+  {
+    // They are what make_table() writes to block 0, one after the other.
+    simulated_disk disk(image(small_disk, std::byte{0}));
+    random::seeded_source chance(1);
+    ending<> out;
+    start_detached(watched(partition::make_table(disk, only_settings, chance), out));
+    std::vector<image> seen = {image(512)};
+    while (disk.poll())
+      if (const auto now = disk.visible().first(512); !std::ranges::equal(now, seen.back()))
+        seen.emplace_back(now.begin(), now.end());
+    steps.erase(steps.begin() + 2); // the one with the copies has the same block 0
+    REQUIRE(seen.size() == steps.size());
+    for (std::size_t step = 0; step < seen.size(); ++step)
+      CHECK(std::ranges::equal(seen[step], std::span(steps[step]).first(512)));
+  }
   for (std::size_t step = 1; step < steps.size(); ++step)
     for (std::size_t at = 0; at <= 512; at += at >= 440 ? 1 : 40)
       for (const bool new_first : {true, false}) {

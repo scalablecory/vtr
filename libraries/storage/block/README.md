@@ -117,10 +117,11 @@ task that is destroyed on its way leaves the disk nothing that has gone.
 ### Errors
 
 - `write`, `read`: `invalid_argument` for bytes that are no whole blocks of the disk, with
-  nothing written; `out_of_space` (`no_buffer_space`) without memory for one block, or when
-  the disk's queue is full; `state_conflict` (`unsupported`) for a disk that wants buffers
-  at multiples of more than a page; and what the disk throws. After a throw any of the
-  blocks may be written, and one or more in part.
+  nothing written; `io_failure` (`not_connected`) for a disk without a block, as a slot is
+  before a card was looked for; `out_of_space` (`no_buffer_space`) without memory for one
+  block, or when the disk's queue is full; `state_conflict` (`unsupported`) for a disk
+  that wants buffers at multiples of more than a page; and what the disk throws. After a
+  throw any of the blocks may be written, and one or more in part.
 - `flush`: what the disk throws. Any write since the last good flush may then be lost.
 - `slice_of`: `invalid_argument` (`out_of_range`).
 - `simulated_disk`: `invalid_argument` for a size that is none, `std::bad_alloc`. Its

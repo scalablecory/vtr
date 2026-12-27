@@ -215,7 +215,7 @@ the power once more ([below](#when-the-power-goes)):
 
 <!-- output: examples/fat_station.out -->
 ```text
-2500 power cuts, something lost 0 times
+2600 power cuts, something lost 0 times
       11 cellar-station.txt
       25 cellar-log.txt
 started
@@ -373,7 +373,7 @@ station two hundred times on a card that is too small for that:
 ```text
 nothing known is on this disk: see that it is the right one
 To erase it and use it for the log, press the button for ten seconds.
-340 power cuts: lines were missing after 0
+360 power cuts: lines were missing after 0
 a card of 64 KB after 200 starts: files 119 to 200, the last of 2026-12-24 with 351 bytes
 ```
 
@@ -453,21 +453,16 @@ vtr::task<bool> show(vtr::block::slice<disk_type> part, std::string path) {
 
 // Returns the program's status.
 vtr::task<int> show_card(disk_type& disk, std::string path) {
-  const vtr::io::block_geometry shape = disk.geometry();
-  std::vector<std::byte> memory(shape.block_size);
-  vtr::lease buffer = vtr::lease::borrow(memory);
   try {
-    const auto table = co_await partition::read_table(disk, buffer);
-    if (!table)
-      throw std::runtime_error(describe(table.error()));
-    if (table->k == partition::kind::none && // no table: the disk is one file system
-        co_await show({disk, 0, shape.block_count}, path))
+    const auto table = co_await partition::read_table(disk);
+    if (table.k == partition::kind::none && // no table: the disk is one file system
+        co_await show({disk, 0, disk.geometry().block_count}, path))
       co_return 0;
-    for (const partition::partition_info& part : table->partitions())
-      if (co_await show({disk, part.first, part.count}, path))
+    for (const partition::partition_info& part : table.partitions())
+      if (co_await show(part.on(disk), path))
         co_return 0;
     std::fputs("no FAT file system on it\n", stderr);
-  } catch (const std::runtime_error& e) {
+  } catch (const std::exception& e) {
     std::fprintf(stderr, "%s\n", e.what());
   }
   co_return 1;
@@ -671,18 +666,18 @@ other: `other.other_flush_failed()`.
 
 ## Testing your program
 
-All programs here but the reader ran without a card. `vtr::block::memory_device` is one
+All programs here but the reader ran without a card. `vtr::block::simulated_disk` is one
 made of memory, and it can do what a card on your desk does not do on demand. This is the
 test of the station that keeps its settings:
 
 <!-- example: examples/fat_station.cpp#test -->
 ```cpp
 // What a call has written is there once the call has returned, and until then the old is.
-vtr::task<bool> right(drive_type& drive, std::string_view before, std::string_view wanted,
-                      int done) {
+vtr::task<bool> right(card_type& card, int done) {
+  drive_type drive(card, {.ours = settings});
   std::array<char, 64> memory;
   const std::optional<std::string_view> found = co_await drive.load(settings, memory);
-  if (!found || (*found != wanted && (*found != before || done >= 2)))
+  if (!found || (*found != "21 degrees\n" && (*found != "20 degrees\n" || done >= 2)))
     co_return false;
   const std::string_view lines = (co_await drive.load(log, memory)).value_or("");
   const std::string_view safe = done == 0  ? ""
@@ -696,33 +691,28 @@ vtr::task<void> prepare(drive_type& drive) {
   co_await drive.keep(settings, "20 degrees\n");
 }
 
-// `media`: a card, `cache`: what it shows, `waiting`: what it has not saved yet.
-void cut_the_power(std::span<std::byte> media, std::span<std::byte> cache,
-                   std::span<std::byte> waiting) {
-  int cuts = 0, wrong = 0;
-  bool finished = false;
-  for (unsigned write = 1; !finished; ++write)    // the power goes during this write
-    for (unsigned seed = 0; seed < 100; ++seed) { // and this decides what it leaves
-      card_type card({}, media, cache, waiting);
-      drive_type drive(card, {.ours = settings});
-      vtr::exec::run(prepare(drive), card);
-      card.cut_power_after_writes(write, {.seed = seed});
-      int done = 0;
-      finished = vtr::exec::run(try_work(drive, "21 degrees\n", done), card);
-      card.power_on();
-      cuts += !finished;
-      wrong += !vtr::exec::run(right(drive, "20 degrees\n", "21 degrees\n", done), card);
-    }
-  std::printf("%d power cuts, something lost %d times\n", cuts, wrong);
+vtr::task<void> one_start(card_type& card, int& done) {
+  drive_type drive(card, {.ours = settings});
+  done = 0;
+  co_await work(drive, "21 degrees\n", done);
+}
+
+void cut_the_power(const card_type& prepared) {
+  int done = 0;
+  const auto tried = vtr::block::at_every_cut(
+      prepared.visible(), [&](auto& card) { return one_start(card, done); },
+      [&](auto& card) { return right(card, done); });
+  std::printf("%d power cuts, something lost %d times\n", static_cast<int>(tried.cuts),
+              static_cast<int>(tried.wrong));
 }
 ```
 
-`{}` in the place of the options gives a card that keeps writes in a cache until it is
-told to flush, as real ones do. That needs the second and the third piece of memory; the
-third may have any size, and a larger one lets more writes be lost together.
-`cut_power_after_writes(1, ...)` cuts during the next write, counted from the call, and
-`power_on` also calls off a cut that has not come yet.
-`{.volatile_cache = false}`, as in the first program, writes at once.
+[`at_every_cut`](../block/USAGE.md) starts the station on the prepared card, cuts the
+power at each of its writes, a hundred times with other damage, and calls `right` when the
+power is back. The card keeps writes in a cache until it is told to flush, as real ones
+do, and loses them in a cut. For one cut of your own,
+`card.cut_power_after_writes(1, ...)` cuts during the next write, counted from the call,
+and `power_on` also calls off a cut that has not come yet.
 `card.fail_writes(500, 100)` makes a hundred blocks bad from block 500 on, `fail_reads`
 does the same for reading, and `{.read_only = true}` is a device that says it cannot be
 written. An SD card with its switch on "lock" does not say so by itself: the driver in

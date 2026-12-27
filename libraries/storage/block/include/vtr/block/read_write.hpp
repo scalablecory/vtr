@@ -25,8 +25,9 @@
 // Throws, all of them: what the disk throws, and io::raise_block_failure's kinds for a code that it
 // returns, `out_of_space` (no_buffer_space) for a full queue among them; `invalid_argument` for
 // bytes that are no whole number of blocks, and for blocks that the disk does not have, with
-// nothing written; `out_of_space` (no_buffer_space) without memory for one block; and
-// `state_conflict` (unsupported) for a disk that wants its buffers at multiples of more than a
+// nothing written; `io_failure` (not_connected) for a disk without a block, as a card slot is
+// before somebody looked for a card; `out_of_space` (no_buffer_space) without memory for one block;
+// and `state_conflict` (unsupported) for a disk that wants its buffers at multiples of more than a
 // page.
 #pragma once
 
@@ -76,11 +77,15 @@ inline constexpr std::size_t largest_piece = 64 * 1024;
 
 namespace detail {
 
-// Throws `invalid_argument` for bytes that do not fill whole blocks which the disk has.
+// Throws `invalid_argument` for bytes that do not fill whole blocks which the disk has, and
+// `io_failure` when it has none.
 inline void check_blocks(const io::block_geometry& disk, std::uint64_t first, std::size_t bytes) {
-  if (disk.block_size == 0 || bytes % disk.block_size != 0 || first > disk.block_count ||
-      bytes / disk.block_size > disk.block_count - first)
-    raise<invalid_argument>();
+  if (disk.block_size != 0 && bytes % disk.block_size == 0 && first <= disk.block_count &&
+      bytes / disk.block_size <= disk.block_count - first)
+    return;
+  if (disk.block_count == 0)
+    raise<io_failure>(errc::not_connected);
+  raise<invalid_argument>();
 }
 
 } // namespace detail
