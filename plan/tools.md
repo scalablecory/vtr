@@ -3028,11 +3028,11 @@ Done:
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
 - [ ] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
-  - [ ] `commit_checks.py` refuses a message whose subject the commit before has: twice in
-    two batches a commit took the text of the last one, because the Write of the new text
-    had been refused.
-  - [ ] `insn.py --base-rev` builds the tree's own binary first, as `--base-headers` does.
-    It can count an old one now.
+  - [x] `commit_checks.py` refuses a message whose subject the branch's last commit has,
+    merges aside: twice in two batches a commit took the text of the last one, because the
+    Write of the new text had been refused. It happened six times in 7,716 commits.
+  - [x] `insn.py` builds a program of `build/PRESET` before it counts it, with every option:
+    without `--base-headers` it counted the last build, whatever the tree was by then.
   - [ ] `plan.py` names the open items whose words a commit's subject or change has: three
     requests of batch 20 were done long before.
 - [ ] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through

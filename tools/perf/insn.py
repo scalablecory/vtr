@@ -8,19 +8,21 @@
 Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
 iterations, no calibration) under `valgrind --tool=callgrind` twice per benchmark: once with N
 iterations and once with 0. The difference over N is the instructions of one operation, without
-start-up, static initialization or the harness's header. Prints one line per benchmark whose
-name holds TEXT (`--filter`; default every benchmark), or for the one named NAME (`--exact`).
-A name that other benchmarks' names hold runs them too, as the binary selects by substring:
-their instructions, measured apart, are taken off.
+start-up, static initialization or the harness's header. A BENCH_BINARY of this checkout's
+build/PRESET is built first, so that it is the tree as it is and not what was built last; nothing is
+counted when that fails. A copy of it elsewhere is counted as it is. Prints one line per benchmark
+whose name holds TEXT (`--filter`; default every benchmark), or for the one named NAME (`--exact`).
+A name that other benchmarks' names hold runs them too, as the binary selects by substring: their
+instructions, measured apart, are taken off.
 
 `--by-function K` adds the K functions with the largest self cost per operation (the same
 difference, function by function; names without their file, so a function inlined in several places
 counts once per name), with a line for the rest. `--base OTHER` runs a second binary (the code
-before a change) the same way and prints both counts and the change in percent; `--base-rev REV`
-builds that binary first, from REV's sources (`check.py build --at`), for a BENCH_BINARY of this
-checkout's build/PRESET. Without a REV (then write it after the binary) it is the merge base with
-main; a note says when a REV counts main's changes as the branch's. `--base-headers DIR` compares
-with a variant that no revision has: this tree's program, built, and the same program with each file
+before a change), as it is, the same way and prints both counts and the change in percent;
+`--base-rev REV` builds that binary from REV's sources (`check.py build --at`), for a BENCH_BINARY
+of build/PRESET. Without a REV (then write it after the binary) it is the merge base with main; a
+note says when a REV counts main's changes as the branch's. `--base-headers DIR` compares with a
+variant that no revision has: this tree's program and the same program with each file
 of DIR in place of the header of its name, or of the end of its path (DIR/vtr/raster/line.hpp) when
 the tree has several of that name. A benchmark that the second binary lacks is printed without a
 base.
@@ -139,9 +141,16 @@ def measure(binary, name, iterations, out_dir, top):
     return got[0], rows
 
 
+def build(preset, target, root):
+    """Builds the tree's own program TARGET, or exits: an old one would be counted in silence."""
+    if subprocess.run([sys.executable, os.path.join(root, 'tools', 'check.py'), 'build', '-p',
+                       preset, target], stdout=sys.stderr).returncode:
+        sys.exit(f'insn: {target} of {preset} is not built, so nothing is counted')
+
+
 def with_headers(folder, preset, target, out, root):
-    """The path of the program TARGET with the files of FOLDER in place of the tree's headers,
-    linked in OUT. Builds the tree's own first: both are then of the sources as they are now."""
+    """The path of the program TARGET, which is built, with the files of FOLDER in place of the
+    tree's headers, linked in OUT."""
     files = sorted(os.path.relpath(os.path.join(at, name), folder)
                    for at, _, names in os.walk(folder) for name in names)
     if not files:
@@ -153,9 +162,6 @@ def with_headers(folder, preset, target, out, root):
         except try_copy.Bad as e:
             sys.exit(f'insn: {str(e).partition(": say")[0]}: a file of {folder} lies there as the '
                      'end of its header\'s path says, vtr/raster/line.hpp')
-    if subprocess.run([sys.executable, os.path.join(root, 'tools', 'check.py'), 'build', '-p',
-                       preset, target], stdout=sys.stderr).returncode:
-        sys.exit(f'insn: no {target} to compare with')
     try:
         program = linked.Program(os.path.join(root, 'build', preset), target)
         exe, count = try_copy.make(program, copies, os.path.join(out, 'program'),
@@ -216,7 +222,10 @@ def main(argv=None):
 def count(a, at, tmp, old):
     """Counts and prints what the options A name, with files of its own in TMP and those of the
     base in OLD. AT is the binary's path from ROOT, in parts."""
-    if a.base_headers:  # first: it builds the binary, too
+    if at[0] == 'build' and len(at) > 2 and \
+            os.path.isfile(os.path.join(ROOT, 'build', at[1], 'CMakeCache.txt')):
+        build(at[1], at[-1], ROOT)
+    if a.base_headers:
         a.base = with_headers(a.base_headers, at[1], at[-1], old, ROOT)
     selected = names(a.binary, a.exact or a.filter)
     if a.exact is not None:
