@@ -153,7 +153,8 @@ frames.
 
 What a program links, in bytes, over the same program with the device alone (Clang 20,
 `-O2`, x86-64, `--gc-sections`, a `fat::drive` over `block::memory_device`), as
-`tools/footprint/size_table.py drive` measures it:
+`tools/footprint/size_table.py drive` measures it (within 2 % or 256 bytes, by the test
+`drive_size_table`):
 
 | the program | code | constants |
 |---|---|---|
@@ -163,8 +164,8 @@ What a program links, in bytes, over the same program with the device alone (Cla
 | or calls `keep()` | +7,648 | +176 |
 | calls `load()` alone, and so has no code that writes | 95,616 | 13,384 |
 
-Each further type of device has nearly all of this code once more. Of the first line
-75,840 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
+Each further type of device has nearly all of this code once more. Of the first line about
+75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
 each line: a program with one coroutine has them too, as its calls go through the same
 code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
 calls them.

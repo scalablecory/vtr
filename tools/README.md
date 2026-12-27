@@ -222,7 +222,8 @@ Components:
   `tools/tests/propagating_saves_mutations.json`, 9, all killed). `size_table.py COMPONENT`
   builds the programs that the component's `tests/sizes.json` names (`vtr_size_programs`),
   prints the rows of its README's table of sizes, and exits 1 when the README has others;
-  `--write` puts them in. Tests `tools/tests/test_size_table.py`, mutations
+  `--write` puts them in. The test `NAME_size_table` on linux-clang does it by itself and
+  lets a number be old by 2 % or 256 bytes. Tests `tools/tests/test_size_table.py`, mutations
   `tools/tests/size_table_mutations.json`.
 - `frames/`: coroutine frame sizes from a binary's DWARF (`frames.py list BINARY
   [REGEX] [--members N] [--instances] [--nested]`: each instantiation's frame, and the

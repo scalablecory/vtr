@@ -281,16 +281,18 @@ on a directory of a few thousand slots.
 ### Size
 
 What a program links, in bytes, over the same program with the device alone (Clang 20,
-`-O2`, x86-64, `--gc-sections`, over `block::memory_device`). Each further device type is
-a volume's code once more, but for the work on names, which a program has once.
+`-O2`, x86-64, `--gc-sections`, over `block::memory_device`), as
+`tools/footprint/size_table.py fat` measures it (within 2 % or 256 bytes, by the test
+`fat_size_table`). Each further device type is a volume's code once more, but for the work
+on names, which a program has once.
 
 | the program | code | constants |
 |---|---|---|
-| mounts, makes and writes a file, unmounts | 75,840 | 4,840 |
-| and calls `mkdir` | +5,616 | +96 |
-| or lists a directory | +1,712 | +160 |
-| or calls `remove` | +5,056 | +96 |
-| takes `all_letters`, not `ascii_letters` (measured in a drive) | +432 | +728 |
+| mounts, makes and writes a file, unmounts | 75,248 | 4,744 |
+| and calls `mkdir` | +5,648 | +80 |
+| or lists a directory | +1,728 | +160 |
+| or calls `remove` | +5,040 | +80 |
+| takes `all_letters`, not `ascii_letters` | +224 | +728 |
 
 The table of capitals is linked with `all_letters` only.
 

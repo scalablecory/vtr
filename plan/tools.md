@@ -2937,7 +2937,7 @@ Done:
   are known stand in `tools/usage/careless_known.json` with their reasons and count for
   nothing, until one is repaired and still listed; "a full disk" says which file was lost,
   or `stdout`. (12m end-of-output, 2026-12-26.)
-- [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
+- [x] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
   names and prints the README's size table, or says that the table is old; and a gate
   says when a test is far past its usual time ("still running, usually 1 s"). (12m
   any-drive, 2026-12-26.)
@@ -2946,8 +2946,11 @@ Done:
   - [x] The size table: `tests/sizes.json` has the rows, `vtr_size_programs` the programs.
     `drive` has one, of which three rows of five differed from its README by 144 or 208
     bytes of code.
-  - [ ] [fat](../libraries/storage/fat/README.md)'s table, which has the same form, and a
-    check of the tables that nobody has to start.
+  - [x] [fat](../libraries/storage/fat/README.md)'s table: all five of its rows differed, the
+    first by 592 bytes. And a check of the tables that nobody has to start: the tests
+    `fat_size_table` and `drive_size_table` on linux-clang (tools batch 18). They fail over
+    2 % or 256 bytes, whichever is more; a gate runs them for a change below, too. Building
+    the six programs of one took 11 and 18 s, the comparison 0.3 s.
 - [x] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
   one sheet; and a gate's note on entries without a verdict names exactly those in its
   command. (12q runner-letters, 2026-12-26.)

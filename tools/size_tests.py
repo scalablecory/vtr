@@ -4,7 +4,7 @@ is in: `merge.py tests` and `check.py gate` run them beside the changed componen
 Such a test fails when a library below it grows, and only then: `dns-windows`' resolver took 152
 bytes more, and an example of `net-windows`, which had not changed, failed on main for hours. They
 are known by their names (NAME): an example that prints what a call costs, the coroutine frames
-against their budgets, and the instructions of a benchmark (counts.json).
+against their budgets, the instructions of a benchmark (counts.json), a README's table of sizes.
 
 A change of `core` reaches every one of them: MOST on each preset run, first those of the components
 whose CMake files name a changed one, and the others are named with their command. What reaches
@@ -21,7 +21,7 @@ import cmake_tests  # noqa: E402
 import own_tests  # noqa: E402
 import preset_reach  # noqa: E402
 
-NAME = re.compile(r'_cost_runs$|_frames$|_bench_counts$')
+NAME = re.compile(r'_cost_runs$|_frames$|_bench_counts$|_size_table$')
 MOST = 12
 
 

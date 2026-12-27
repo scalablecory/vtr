@@ -609,13 +609,20 @@ function(vtr_benchmark)
 endfunction()
 
 # The programs whose sizes a README's table compares: SOURCE built once for each of PARTS, as
-# <NAME>_<part> with PART defined. Nothing builds them but tools/footprint/size_table.py, or their
-# name.
+# <NAME>_<part> with PART defined. On linux-clang on an x86-64, where the table holds, the test
+# <NAME>_table compares them with it (tools/footprint/size_table.py); elsewhere nothing builds them.
 function(vtr_size_programs)
   cmake_parse_arguments(A "" "NAME;SOURCE" "PARTS;DEPS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_TESTS OR unavailable)
     return()
+  endif()
+  set(compared FALSE)
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+     CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND NOT CMAKE_CXX_FLAGS AND
+     CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+     CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+    set(compared TRUE)
   endif()
   set(deps "")
   foreach(d IN LISTS A_DEPS)
@@ -623,12 +630,26 @@ function(vtr_size_programs)
     vtr_target_name(${d} dt)
     list(APPEND deps ${dt})
   endforeach()
+  set(programs "")
   foreach(part IN LISTS A_PARTS)
-    add_executable(${A_NAME}_${part} EXCLUDE_FROM_ALL ${A_SOURCE})
+    add_executable(${A_NAME}_${part} ${A_SOURCE})
     target_compile_definitions(${A_NAME}_${part} PRIVATE PART=${part})
     target_link_libraries(${A_NAME}_${part} PRIVATE ${deps})
     _vtr_link_common(${A_NAME}_${part})
+    if(NOT compared)
+      set_target_properties(${A_NAME}_${part} PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
+    list(APPEND programs $<TARGET_FILE:${A_NAME}_${part}>)
   endforeach()
+  if(compared)
+    get_filename_component(component ${CMAKE_CURRENT_SOURCE_DIR} NAME)
+    add_test(NAME ${A_NAME}_table COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/size_table.py ${component} --built ${programs})
+    set_tests_properties(${A_NAME}_table PROPERTIES TIMEOUT 60)
+    foreach(part IN LISTS A_PARTS)
+      _vtr_build_target(${A_NAME}_table ${A_NAME}_${part})
+    endforeach()
+  endif()
 endfunction()
 
 # Hosted example executable.
