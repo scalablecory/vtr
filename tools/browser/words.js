@@ -110,12 +110,15 @@ const least_finger = 24, least_type = 12;
 //                          room may be larger than what is drawn. A link within a sentence is as
 //                          high as its line and is not told;
 //   small type             words of less than 12 pixels, as they are drawn in a picture's scale.
+// What lies in an element with data-kept="low", or "small-type", is so on purpose: its text begins
+// with "kept, ".
 export function sizes(page) {
   const doc = page.document, faults = [], alike = new Map(), top = doc.documentElement, by = top.scrollWidth - top.clientWidth;
   const add = (what, at, words) => { // those of one kind in one place become one line, with the words of the first
     const kind = `${what}: ${at.id ? "" : `${about(at.parentElement)} `}${about(at)}`, one = alike.get(kind);
     if (one) ++one.more; else alike.set(kind, { said: text({ data: words }), more: 0 });
   };
+  const kept = (at, what) => at.closest(`[data-kept~="${what}"]`) ? "kept, " : "";
   if (by > near) {
     const right = (each) => each.getBoundingClientRect().right;
     const far = [...doc.body.querySelectorAll("*")].filter(isSeen).reduce((a, b) => right(b) > right(a) ? b : a, doc.body);
@@ -130,7 +133,7 @@ export function sizes(page) {
     const all = [each, ...each.labels ?? []].filter((one) => one.getBoundingClientRect().height > 2);
     if (all.some((one) => one.getBoundingClientRect().height >= least_finger - 0.5)) continue;
     each.scrollIntoView({ block: "center", behavior: "instant" });
-    if (!all.some((one) => reached(one, (least_finger - 1) / 2))) add(`low for a finger, ${Math.round(box.height)}`, each, each.textContent);
+    if (!all.some((one) => reached(one, (least_finger - 1) / 2))) add(`${kept(each, "low")}low for a finger, ${Math.round(box.height)}`, each, each.textContent);
   }
   page.scrollTo({ left: from[0], top: from[1], behavior: "instant" });
   const walk = doc.createTreeWalker(doc.body, 4);
@@ -139,7 +142,7 @@ export function sizes(page) {
     if (!node.data.trim() || at.closest("script, style, noscript, template") || !isSeen(at) || !around(page, at)) continue;
     const drawing = at.closest("svg") && at.getScreenCTM?.(), scale = drawing ? Math.hypot(drawing.b, drawing.d) : 1;
     const high = parseFloat(page.getComputedStyle(at).fontSize) * scale;
-    if (high < least_type - 0.05) add(`small type, ${high.toFixed(1)}`, at, node.data);
+    if (high < least_type - 0.05) add(`${kept(at, "small-type")}small type, ${high.toFixed(1)}`, at, node.data);
   }
   for (const [what, { said, more }] of alike) faults.push(what.replace(": ", `: ${said}${more ? ` and ${more} more` : ""} in `));
   return faults;

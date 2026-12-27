@@ -130,6 +130,8 @@ for (const wide of [...Array.from({ length: 28 }, (_, i) => 320 + 40 * i), 1920]
     [shot.height > 900 * 0.6, "the screen is too high"],
     [Math.abs(shot.width / shot.height - 1.6) > 0.01, "the screen is distorted"],
     [wide > 1200 && box(sample).height > (written + 0.5) * parseFloat(page.getComputedStyle(sample).lineHeight), "a line of the code takes two"],
+    // The audit cannot tell: the mark data-kept, which is for telephones, is there at every width.
+    [wide >= 440 && parseFloat(page.getComputedStyle(sample).fontSize) < 12, "the code's letters are too small"],
     [wide > 800 && box(find(".sample")).bottom > box(find(".on")).bottom + 60, "the code goes on far below what is beside it"],
     [Math.abs(find("#curves").viewBox.baseVal.width - curve.width) > 1, "the curve is drawn for another size"],
     [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],

@@ -46,6 +46,10 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
           LABELS build-target:website)
       endforeach()
     endforeach()
+    add_test(NAME website_audit_test COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/browser/words.py --sizes --site ${root})
+    set_tests_properties(website_audit_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+      LABELS build-target:website)
     add_test(NAME website_curves_tool_test COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/curves_tool_test.py ${root}/vtr)
     set_tests_properties(website_curves_tool_test PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120

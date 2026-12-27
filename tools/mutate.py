@@ -175,7 +175,9 @@ form `--only` takes.
 `--unproven` runs and builds nothing: over every tracked spec, or --spec's, it names the
 entries whose last recorded verdict was no pass, those without a run and those that passed at
 other code (tools/mutate/standing.py), by the runs that this checkout and its worktrees
-recorded on this machine. `--skip-proven` is stricter: it asks for a run in this checkout.
+recorded on this machine. Its last line begins with how many last verdicts were no pass, the
+count to act on; the total counts every entry that has not run since the record began, and
+says how long ago that was. `--skip-proven` is stricter: it asks for a run in this checkout.
 
 `--at REV` runs the mutations in a checkout of REV (a worktree kept in build/mutate-at/,
 so its build is reused; `git worktree remove` it when done), to show that a survivor

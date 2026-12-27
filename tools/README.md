@@ -134,7 +134,8 @@ Components:
   every page of a site, at six widths and in both kinds of letters, for words that are cut
   off, beyond the window or their box, or on each other (14 s for the website's 7 pages).
   With `--sizes` also what makes a page wider than its window, controls that a finger hits
-  over less than 24 pixels, and type under 12. What a click brings about is for a page
+  over less than 24 pixels, and type under 12; what lies in an element with
+  `data-kept="low"` or `"small-type"` is told as kept and is no fault. What a click brings about is for a page
   test: `const eyes = reader()` from "/_test/words.js", `eyes.look(page)` after each
   change, `eyes.told()` at the end. `page.js` has `isSeen`, `inSight` and `reached` for
   the questions that page tests ask of an element. Tests: `tools/tests/test_words.py`; mutations:
