@@ -4,6 +4,7 @@
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/web/found_as.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/password.hpp>
 #include <vtr/web/serve.hpp>
 
 using namespace vtr;
@@ -17,9 +18,12 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
 #if VTR_CASE == 0
   co_await web::serve<api>(net, home, web::port{80}, web::limits{}, web::times{}, web::https{},
                            web::called{"a.example", "b.example"}, stop.token());
-#elif VTR_CASE == 1 // the source for its token
+  co_await web::serve<api>(net, home, web::from_everywhere{}, web::https{}, web::password{});
+  co_await web::serve<api>(net, home, web::from_everywhere{}, web::password_over_http{});
+  co_await web::serve<api>(net, home, web::password{}); // for this machine alone
+#elif VTR_CASE == 1                                     // the source for its token
   co_await web::serve<api>(net, home, stop);
-#elif VTR_CASE == 2 // a number for a port
+#elif VTR_CASE == 2                                     // a number for a port
   int port = 80;
   co_await web::serve<api>(net, home, port);
 #elif VTR_CASE == 3
@@ -38,5 +42,9 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
 #elif VTR_CASE == 8
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::found_as{"lamp"},
                            web::found_as{"light"});
+#elif VTR_CASE == 9
+  co_await web::serve<api>(net, home, web::from_everywhere{}, web::password{});
+#elif VTR_CASE == 10
+  co_await web::serve<api>(net, home, web::password{}, web::password_over_http{});
 #endif
 }

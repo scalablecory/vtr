@@ -144,27 +144,38 @@ struct not_named {
   using name_on = without_name;
 };
 
-template <class Network, class Router, class Told, class Secured, class Name = without_name>
+// A server without a password (vtr/web/password.hpp), and what stands in the place of that option.
+struct not_guarded;
+struct open_to_all {
+  explicit open_to_all(const not_guarded&) noexcept {}
+};
+struct not_guarded {
+  using guarded_by = open_to_all;
+};
+
+template <class Network, class Router, class Told, class Secured, class Name = without_name,
+          class Guard = open_to_all>
 class server {
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
   static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
   static constexpr bool has_name = !std::same_as<Name, without_name>;
+  static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
 
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the
   // program. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
   // port_refused), after a line that names the port; what the network's listen throws; what
   // net::machine_name's constructor does.
-  template <class Security, class Named>
+  template <class Security, class Named, class Guarding>
   server(Network& net, Router& router, Told told, const Security& secured, const Named& named,
-         std::uint16_t port, std::string_view page, bool everybody, const web::limits& most,
-         const web::times& waits, alloc::arena_memory* arenas)
+         const Guarding& guarding, std::uint16_t port, std::string_view page, bool everybody,
+         const web::limits& most, const web::times& waits, alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
         all_(most, waits, arenas),
         listener_(listen(net, port, everybody || !has_loopback<Network>())),
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
-        name_(net, named, at_) {
+        name_(net, named, at_), guard_(guarding) {
     all_.for_everybody = everybody || !has_loopback<Network>();
   }
   server(const server&) = delete;
@@ -174,7 +185,7 @@ public:
 
   // Serves until `stop`, or Ctrl-C where the network hears of it, and to the end of the last
   // connection. Throws: out_of_space when there is not even memory to begin; what the key and
-  // its certificate can throw (vtr/web/https.hpp).
+  // its certificate can throw (vtr/web/https.hpp), and the password (vtr/web/password.hpp).
   vtr::task<void> run(io::cancel_token stop) {
     // The port is taken already: who comes now waits for a moment.
     if constexpr (in_secret)
@@ -184,6 +195,9 @@ public:
     // machine may have such a name, whose pages may change nothing here.
     if constexpr (in_secret && has_name)
       all_.names = all_.names.first(all_.names.size() - Name::certified::count);
+    if constexpr (has_password)
+      co_await guard_.begin(*net_, at_.port, in_secret, all_.for_everybody,
+                            [this](std::string_view text) noexcept { tell(text); });
     if constexpr (has_loopback<Network>())
       tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
     co_await exec::with_scope(
@@ -376,9 +390,10 @@ private:
   vtr::task<void> serve_one(stream_type&& accepted) {
     {
       visit of(all_);
+      const auto from = visitor_of(accepted);
       watched_stream<stream_type> stream(std::move(accepted), of);
       try {
-        co_await answer(stream, of);
+        co_await answer(stream, of, from);
       } catch (const vtr::out_of_space&) { // for a frame that the connection needed
         ++all_.stats.frame_refusals;
       } catch (const std::bad_alloc&) {
@@ -393,6 +408,7 @@ private:
     {
       visit of(all_);
       io::no_delay(accepted);
+      const auto from = visitor_of(accepted);
       try {
         using below = typename Network::stream_type;
         const auto line = secured_.open(static_cast<below&&>(accepted));
@@ -404,7 +420,7 @@ private:
           if (secure) {
             using handle = io::legacy_stream<decltype(state.handle())>;
             watched_stream<handle> stream(handle(state.handle()), of);
-            co_await answer(stream, of);
+            co_await answer(stream, of, from);
             stream.close();
           }
         } catch (const vtr::out_of_space&) {
@@ -444,17 +460,43 @@ private:
     co_return secure;
   }
 
-  template <class Stream>
-  vtr::task<void> answer(Stream& stream, visit& of) {
+  // Who is at the other end, for the line that tells of a wrong password; a server without one asks
+  // nobody.
+  struct nobody {};
+  static auto visitor_of(const stream_type& accepted) noexcept {
+    if constexpr (!has_password)
+      return nobody{};
+    else if constexpr (requires { accepted.peer_endpoint().address(); })
+      return std::optional<io::ipv6_address>(accepted.peer_endpoint().address());
+    else
+      return std::optional<io::ipv6_address>();
+  }
+
+  template <class Stream, class Visitor>
+  vtr::task<void> answer(Stream& stream, visit& of, Visitor from) {
     const auto failed = [this](const http::request_head& head,
                                const std::exception* thrown) noexcept {
       tell_failure(head, thrown);
     };
-    watched_handler<Router, decltype(failed)> handler(*router_, of, failed);
-    http::connection<Stream, exec::executor, decltype(handler)> connection(
-        stream, net_->loop(), all_.requests, all_.answers, handler, all_.config, all_.stats,
-        vtr::default_frames, *all_.arenas);
-    co_await connection.run(of.hard.token());
+    using watched = watched_handler<Router, decltype(failed)>;
+    watched handler(*router_, of, failed);
+    if constexpr (has_password) {
+      auto wrong = [this, from]() noexcept {
+        guard_.wrong_password(from, net_->loop().now(),
+                              [this](std::string_view text) noexcept { tell(text); });
+      };
+      typename Guard::template handler<watched, decltype(wrong)> guarded(handler, of, guard_.who(),
+                                                                         wrong);
+      http::connection<Stream, exec::executor, decltype(guarded)> connection(
+          stream, net_->loop(), all_.requests, all_.answers, guarded, all_.config, all_.stats,
+          vtr::default_frames, *all_.arenas);
+      co_await connection.run(of.hard.token());
+    } else {
+      http::connection<Stream, exec::executor, watched> connection(
+          stream, net_->loop(), all_.requests, all_.answers, handler, all_.config, all_.stats,
+          vtr::default_frames, *all_.arenas);
+      co_await connection.run(of.hard.token());
+    }
   }
 
   // Says that there is no room, and reads on for a moment: a close with a request unread is a
@@ -493,6 +535,7 @@ private:
   std::optional<listener_type> listener_; // none once nobody new is let in
   place_served at_;                       // for its lines, with its own port
   [[no_unique_address]] Name name_;
+  [[no_unique_address]] Guard guard_;
 };
 
 } // namespace vtr::web::detail

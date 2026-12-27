@@ -38,7 +38,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
-Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
+Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz`; the form, the cookie and the field with a password, and its file, fuzzed by `web_server_sign_in_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
 Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_server_nameless_footprint`
 
 ## Files
@@ -52,6 +52,18 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
   and the format of the file.
 - `include/vtr/web/detail/own_identity.hpp`, `src/own_identity.cpp`: makes the key and the
   certificate, and looks at a kept one.
+- `include/vtr/web/kept_in.hpp`: where an option keeps its secret.
+- `include/vtr/web/password.hpp`: the options for a password.
+- `include/vtr/web/password_error.hpp`: why there is no password.
+- `include/vtr/web/kept_password.hpp`: the password as a place of `kept::value` has it.
+- `include/vtr/web/detail/own_password.hpp`, `src/own_password.cpp`: makes the password,
+  reads a kept one, and compares it with what somebody types.
+- `include/vtr/web/detail/sign_in.hpp`, `src/sign_in.cpp`: who knows the password, the
+  cookie, and the page that asks for it.
+- `include/vtr/web/detail/guarded.hpp`: the handler that stands before the program's.
+- `include/vtr/web/detail/kept_file.hpp`, `src/kept_file.cpp`: a file with a secret, which
+  servers that start at once agree on.
+- `include/vtr/web/detail/wiped.hpp`: a value that is wiped when it goes.
 - `include/vtr/web/found_as.hpp`, `src/found_as.cpp`: the option for a name under
   `.local`, that name while the server runs, and its lines.
 - `include/vtr/web/testing/caller.hpp`: calls an API in a test.

@@ -197,6 +197,7 @@ int main(int argc, char** argv) try {
 ```text
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
 serving on https://127.0.0.1:8080/porch and for other machines
 $ curl http://10.0.0.7:8080/porch
 This server speaks https: write https:// before the address.
@@ -210,6 +211,7 @@ $ fg
 ^C
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
 serving on https://127.0.0.1:8080/porch and for other machines
 $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off

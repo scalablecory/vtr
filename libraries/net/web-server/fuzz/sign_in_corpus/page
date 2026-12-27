@@ -1,0 +1,4 @@
+3GET
+/porch?a=1
+lamp.local:8080
+text/html,application/xhtml+xml;q=0.9,*/*;q=0.8

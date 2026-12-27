@@ -4,24 +4,14 @@
 //   web::serve<lamp_api>(net, home, web::https{.credentials = web::kept_in("house.key")});
 //
 // Nobody has signed such a certificate, so a browser warns, and asks whether to go on. The
-// server prints the certificate's fingerprint, to compare with what the browser shows. A
-// program trusts the server with tls::connect's and web::client's option `exactly`, which takes
-// that text as it is printed, from "SHA-256" on.
+// server prints the certificate's fingerprint, and in a second line its beginning and its end as
+// a browser shows them, for a person to compare. A program trusts the server with
+// tls::connect's and web::client's option `exactly`, which takes the first line's text as it is
+// printed, from "SHA-256" on.
 //
 // Without `credentials` each start makes a new key, and the browser asks again. With
-// `web::kept_in` the server stays the same one:
-// - kept_in("house.key"): in a file, which only the person who runs the program can read. It is
-//   made at the first start, and replaced whole, so that a power cut leaves the old one or the
-//   new one. Where others can read or change it, the server says so and goes on. Servers
-//   that start at the same time, in threads or programs, make it one at a time, and all serve
-//   what is in it. They ask for its lock for 2 s at most, and go on without it: then, or where
-//   files have no locks, one can serve a certificate that another has replaced in the file. A
-//   link by that name is followed when the file is read, and gives way to a file when it is
-//   replaced.
-// - kept_in(place): in a place that keeps one web::kept_identity, as kept::value has them in
-//   flash or on a disk (vtr/kept/value.hpp). It outlives the server.
-// A place that holds something else, or a key that is damaged, ends serve before it serves, and
-// nothing is written over.
+// `web::kept_in` (vtr/web/kept_in.hpp) the server stays the same one: its key and certificate
+// stay in a file, or in a place that keeps one web::kept_identity.
 //
 // The certificate is for `localhost`, 127.0.0.1, [::1] and what web::called names, host names
 // and addresses. It does not run out. When the names change, the next start makes a new one
@@ -53,47 +43,21 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/legacy.hpp>
-#include <vtr/net/secret_file.hpp>
 #include <vtr/random/entropy.hpp>
-#include <vtr/time/time.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/provider.hpp>
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/web/detail/kept_file.hpp>
 #include <vtr/web/detail/own_identity.hpp>
+#include <vtr/web/detail/wiped.hpp>
 #include <vtr/web/https_error.hpp>
 #include <vtr/web/kept_identity.hpp>
+#include <vtr/web/kept_in.hpp> // IWYU pragma: export
 #include <vtr/web/serve.hpp>
 
 namespace vtr::web {
-
-// A place that keeps one kept_identity, as kept::kept_value<kept_identity, ...> is.
-template <class Place>
-concept identity_place = requires(Place& place, kept_identity value) {
-  { place.load() } -> std::same_as<task<std::optional<kept_identity>>>;
-  { place.save(value) } -> std::same_as<task<void>>;
-};
-
-// What `credentials` can be: made anew at each start, a file, or a place of kept::value.
-struct kept_nowhere {};
-// kept_in(path) makes it.
-struct kept_in_file {
-  detail::own_text path;
-};
-// The place outlives the server.
-template <identity_place Place>
-struct kept_in_place {
-  Place* place;
-};
-
-// Where the server's key and certificate stay. The file is for one server. The path is copied,
-// into a block of the default pool that the server keeps to its end. Throws: out_of_space.
-inline kept_in_file kept_in(std::string_view path) { return {detail::own_text(path)}; }
-template <identity_place Place>
-constexpr kept_in_place<Place> kept_in(Place& place) noexcept {
-  return {&place};
-}
 
 namespace detail {
 template <class Kept>
@@ -103,6 +67,10 @@ class secure_end;
 // The option.
 template <class Kept = kept_nowhere>
 struct https {
+  static_assert(
+      detail::can_keep<Kept, kept_identity>,
+      "web::https: credentials is web::kept_in(\"house.key\"), or web::kept_in(place) with "
+      "a place of kept::value<web::kept_identity>");
   using serve_option = void;
   using secured_by = detail::secure_end<Kept>;
   Kept credentials = {};
@@ -112,17 +80,6 @@ template <class Kept>
 https(Kept) -> https<Kept>;
 
 namespace detail {
-
-// A network whose system keeps a file that only its user can read, as net::system_network does.
-template <class Network>
-concept keeps_secrets = requires(Network& net, std::string_view path, std::span<std::byte> out,
-                                 std::span<const std::byte> bytes) {
-  { net.read_secret(path, out)->size } -> std::convertible_to<std::size_t>;
-  { net.read_secret(path, out)->others_can_read } -> std::convertible_to<bool>;
-  { net.read_secret(path, out)->others_can_write } -> std::convertible_to<bool>;
-  net.write_secret(path, bytes);
-  { net.lock_secret(path).has_value() } -> std::convertible_to<bool>;
-};
 
 // A clock at which nothing happens: a server without tickets reads none.
 struct no_time {
@@ -229,6 +186,24 @@ private:
   secure_line<Stream>* line_;
 };
 
+// Who a server is, as a file keeps it for this start (detail/kept_file.hpp).
+struct identity_in_file {
+  static constexpr std::size_t most_file = most_identity_file;
+  static constexpr std::string_view what = "the server's key";
+  own_identity* who;
+  std::span<const std::string_view> names;
+  std::optional<std::int64_t> now;
+  random::entropy_ref chance;
+
+  bool take(std::span<const std::byte> file) { return who->take_file(file, names, now); }
+  void make() { who->make(names, chance); }
+  std::span<const std::byte> to_file(std::span<std::byte, most_file> room) const {
+    wiped<kept_identity> keep;
+    who->to_keep(keep.value);
+    return file_of_identity(keep.value, room);
+  }
+};
+
 // What a server with web::https has beside one without: who it is, and how a connection begins.
 template <class Kept>
 class secure_end {
@@ -251,16 +226,16 @@ public:
     if constexpr (knows_time<Network>)
       now = static_cast<std::int64_t>(net.wall_clock().unix_ms() / 1000);
     if constexpr (std::same_as<Kept, kept_in_file>) {
-      static_assert(keeps_secrets<Network>,
-                    "web::kept_in: this network's machine has no files. Keep the key in flash or "
-                    "on a disk: web::kept_in(place), with a place of kept::value");
-      co_await from_file(net, names, now, tell);
+      identity_in_file one{&who_, names, now, random::entropy_ref(net.entropy())};
+      kept_file<identity_in_file, Network, Tell> file(net, kept_.path.view(), one, tell);
+      (void)co_await file.take_or_make();
     } else if constexpr (!std::same_as<Kept, kept_nowhere>) {
       co_await from_place(names, now, random::entropy_ref(net.entropy()));
     } else {
       who_.make(names, random::entropy_ref(net.entropy()));
     }
     tell(certificate_line(who_.certificate()).view());
+    tell(compare_line(who_.certificate()).view());
     co_return;
   }
 
@@ -277,66 +252,6 @@ public:
   }
 
 private:
-  // Servers that start at once have one file, and each serves what is in it: one makes it or
-  // replaces it at a time, under the file's lock. The wait for that lock has an end, after which
-  // the file is written without it: a holder that hangs keeps no server from its start.
-  template <class Network, class Tell>
-  task<void> from_file(Network& net, std::span<const std::string_view> names,
-                       std::optional<std::int64_t> now, Tell tell) {
-    bool warned = false;
-    const auto warn = [&](const auto& found) {
-      if (!warned && (found.others_can_read || found.others_can_write)) {
-        warned = true;
-        tell(open_file_line(kept_.path.view(), found.others_can_read, found.others_can_write)
-                 .view());
-      }
-    };
-    for (int turn = 0; !settle(net, names, now, warn, turn == most_turns); ++turn)
-      (void)co_await net.loop().sleep_for(time::milliseconds(10));
-  }
-  static constexpr int most_turns = 200; // of 10 ms
-
-  enum class file_is : std::uint8_t { missing, out_of_date, taken };
-  // Whether there is a file, and whether it says who the server is, who is that one then.
-  template <class Network, class Warn>
-  file_is look(Network& net, std::span<const std::string_view> names,
-               std::optional<std::int64_t> now, Warn& warn) {
-    wiped<std::array<std::byte, most_identity_file + 1>> file; // one more shows a longer one
-    const auto found = net.read_secret(kept_.path.view(), file.value);
-    if (!found)
-      return file_is::missing;
-    const bool good =
-        who_.take_file(std::span<const std::byte>(file.value).first(found->size), names, now);
-    warn(*found);
-    return good ? file_is::taken : file_is::out_of_date;
-  }
-  // Takes what the file says, or makes it anew and writes it. False when somebody else has the
-  // file's lock; `without_lock` it goes on then.
-  template <class Network, class Warn>
-  bool settle(Network& net, std::span<const std::string_view> names,
-              std::optional<std::int64_t> now, Warn& warn, bool without_lock) {
-    if (look(net, names, now, warn) == file_is::taken)
-      return true;
-    const std::string_view path = kept_.path.view();
-    const auto lock = net.lock_secret(path);
-    if (!lock && !without_lock)
-      return false;
-    // Another may have written it since that look.
-    if (look(net, names, now, warn) == file_is::taken)
-      return true;
-    {
-      wiped<kept_identity> keep;
-      wiped<std::array<std::byte, most_identity_file>> file;
-      who_.make(names, random::entropy_ref(net.entropy()));
-      who_.to_keep(keep.value);
-      net.write_secret(path, file_of_identity(keep.value, file.value));
-    }
-    // What is there now is served: without a lock another may have written it once more. The disk
-    // of a stick also forgets that the file is for its user alone, which this look says.
-    if (look(net, names, now, warn) == file_is::out_of_date)
-      who_.make(names, random::entropy_ref(net.entropy())); // theirs has other names
-    return true;
-  }
   task<void> from_place(std::span<const std::string_view> names, std::optional<std::int64_t> now,
                         random::entropy_ref chance) {
     wiped<kept_identity> keep;
