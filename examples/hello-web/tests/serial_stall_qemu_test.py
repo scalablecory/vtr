@@ -16,7 +16,8 @@ instead (hw/char/pl011.c's pl011_write_txdata), which no guest code can avoid. I
    that polls the UART per byte stops answering here: no answer within 20 s);
 4. resume: the reader drains the pipe and the console goes quiet; then GET / has its log
    line, and a line after the stall says lines were lost (the paced console's notice of
-   lines it cut, or the drain's report of records a full ring dropped: LOSS_LINE).
+   lines it cut, the console's queue's report of the records it had no slot for, or the
+   drain's report of records a full ring dropped: LOSS_LINE).
 
 usage: serial_stall_qemu_test.py IMAGE [--cpu MODEL] [--expect TEXT]... [--keep-console FILE]
        (hello_lab.py's options)
@@ -46,7 +47,10 @@ CUT_LINE = r'^log: \d+ console lines? cut short$'
 # The drain's report of records a full ring dropped (libraries/core/log's logger.hpp):
 # change both.
 DROPPED_LINE = r' W log  dropped \d+ records on core 0$'
-LOSS_LINE = '(%s|%s)' % (CUT_LINE, DROPPED_LINE)
+# The console's queue's report of the records it had no slot for while the console fell
+# behind (libraries/core/log's queued.hpp): change both.
+BEHIND_LINE = r' W log  dropped \d+ records: this sink fell behind$'
+LOSS_LINE = '(%s|%s|%s)' % (CUT_LINE, BEHIND_LINE, DROPPED_LINE)
 # The first GET of / in the run, after the stall (the others are of /items/1).
 REQUEST_LINE = r' I http %s GET / HTTP/1\.1 200 ' % re.escape(hello_lab.HOST_ADDR)
 PIPE_BYTES = 4096   # the output pipe's size: one page, the smallest Linux allows

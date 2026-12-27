@@ -29,15 +29,11 @@ the lead's messages are lost with it. This file stays.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
-  repeats run once, at the end. A new entry's run that takes minutes, not seconds, waits
-  for the end too. The cheap checks of each image an item changes run with the item: its
-  kvm-x86_64 test list (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a
-  minute: the footprint and name-size budgets, the QEMU cases), so a budget an item breaks
-  fails beside its change, not in the closing gate. So does the gate: one call that names
-  all components, since each call repeats the deps step (100 s and more). With more than
-  four, gate each group as it is finished with `--only lint,tests,release`, and in the
-  closing call whatever changed since. A component in which only tests changed that nothing
-  else includes: `--only lint,release`, and its tests on one compiler. A header under
+  repeats run once, at the end. So does the gate: one call that names all components,
+  since each call repeats the deps step (100 s and more). With more than four, gate each
+  group as it is finished with `--only lint,tests,release`, and in the closing call
+  whatever changed since. A component in which only tests changed that nothing else
+  includes: `--only lint,release`, and its tests on one compiler. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
@@ -49,6 +45,15 @@ the lead's messages are lost with it. This file stays.
   written while mutations and fuzzing run, not before.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
+- **What waits for the closing pass:** a new entry whose run takes minutes (every QEMU
+  oracle), and an entry `--check-spec` reports stale: update its quote and say in the
+  commit message that it has not run. "Its tests green" below means the item's tests, not
+  its mutation entries.
+- **What runs with each item:** the kvm-x86_64 test list of each image the item changes
+  (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a minute: the footprint
+  and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
+  change. Run it once before the first item too: a failure there is main's, and the report
+  says so.
 - **A finished item is committed** before the next one begins, its tests green, also when
   one gate comes at the end for all: until then only the working tree holds it.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to

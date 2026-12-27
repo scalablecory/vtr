@@ -80,6 +80,7 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/busy_meter.hpp>
+#include <vtr/web_host/host_boot.hpp>
 #include <vtr/web_host/host_input.hpp>
 #include <vtr/web_host/machine.hpp>
 
@@ -365,6 +366,13 @@ nic_machine<Nic, Host>* start(const net::stack_limits& limits) noexcept {
   const started_nic<typename Nic::device> nic = Nic::start(*wiring);
   if (nic.device == nullptr)
     return nullptr;
+#ifdef VTR_WEB_HOST_EVENT_LOG
+  // For the event log's boot timeline (host_boot.hpp): when the NIC came up.
+  if constexpr (requires { nic.device->link_up(); })
+    note_nic(detail::stack_clock().now(), nic.device->link_up());
+  else
+    note_nic(detail::stack_clock().now(), true);
+#endif
   const net::tcp_pools tcp_buffers = detail::tcp_pools().pools();
   alignas(stack_type) static std::byte stack_place[sizeof(stack_type)];
   stack_type* built = nullptr;

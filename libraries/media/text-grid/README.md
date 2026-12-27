@@ -134,9 +134,9 @@ reading back the screen.
   status line, and painting in bounded passes.
 - `text_grid_pixels_test` (14 cases): framebuffers equal byte for byte to a separate
   renderer's, in five pixel formats, with the stride padding untouched.
-- `text_grid_log_test` (19 cases): a record's line equal to the console's (an operation's
-  mark, number, parent and time included, the mark in its kind's colour, a status drawing
-  no row), and the paint task's timing, wake-ups and end.
+- `text_grid_log_test` (20 cases): a record's line equal to the console's (an operation's
+  mark, number, parent and time included, the mark in its kind's colour, a status or an
+  aside drawing no row), and the paint task's timing, wake-ups and end.
 - `text_grid_render_fuzz`: any bytes as text and operations.
 - On QEMU, four display tests compare whole screendumps, pixel for pixel, on x86-64 and
   aarch64.

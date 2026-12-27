@@ -2480,7 +2480,12 @@ Done:
 - [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
   show a given record kind, and how many console lines a request makes; with a
   display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
-  console filter. (12g j observe, 2026-12-26.)
+  console filter. (12g j observe, 2026-12-26.) The feed to `/log` carries an aside marker
+  too, so log.js filters by the flag, not by matching words. (12g j extras, 2026-12-26.)
+- [ ] **J29.** `check.py gate --base REV`: names which failures the merge base has too, so
+  main's failing tests are told from the branch's at once; and `commit_checks.py` reminds
+  of an image's kvm-x86_64 test list when a commit changes code the image links. (12g j
+  extras, 2026-12-26: three failures, all main's, found only at the closing gate.)
 
 ## K. README image and screenshots
 
@@ -2556,6 +2561,13 @@ Done:
   2026-12-18.)
 - [ ] **K12.** `screenshots.py --dashboard-only --hold S` boots the image and keeps it up
   for probing. (From the dashboard screenshot self-review, 2026-12-18.)
+- [ ] **K13.** A per-frame report of a GIF trial (bytes a frame, what changed in it) with
+  the budget projected, so a held page's cost is known before a second trial; and
+  `make_site_test --docs DIR` over a trial's frames, with `make_site.py` reading the lane
+  count and the QR corner from the console's `display:` line instead of copies. (12g j
+  extras, 2026-12-26: five GIF trials, a reader fixed after the locked retake.)
+- [ ] **K14.** A theme-recipe trial script: each recipe's least differences under the
+  four visions and its contrasts, without a probe per guess. (12g j extras, 2026-12-26.)
 
 Done:
 

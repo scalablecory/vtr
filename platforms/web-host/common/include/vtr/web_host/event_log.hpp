@@ -40,6 +40,14 @@
 //         mdns_state(state, hostname, wanted)    waiting for an address, a renamed probe
 //         mdns_addresses(change, hostname)       the addresses it advertises changed (the
 //                                                cause)
+//   boot  (the UEFI host's part with             the boot's steps, each at the instant it
+//         web::zoned_display, host_log.hpp)      happened (log::logger::aside_at): the
+//                                                platform ready, the NIC, the listeners,
+//                                                the first address, the clock synchronized.
+//                                                Asides: on /log and the display, no line on
+//                                                the console (which printed those steps
+//                                                itself); one record each per boot, none
+//                                                per request
 //
 // The resolvers, the NTP service, the HTTPS server and the mDNS part call them through
 // their `Reports` (reports.hpp), which the host points at these events.
@@ -494,11 +502,12 @@ public:
       op.template status<"streaming">();
   }
   // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
-  // end, "acked at" the time since the request's start. Its parts stay ended.
+  // end, "acked at" the time since the request's start: an aside (log::site::aside), which
+  // /log and the display show and the console leaves out (hello-web's log.js too, by these
+  // words: change both). Its parts stay ended.
   void request_acked(const held_request& held) noexcept {
     request_op op = resumed<log::cat::http>(held.op);
-    op.template progress<"acked at {elapsed}">(lg_.clock().now() -
-                                               time::instant{held.op.started_ns});
+    op.template aside<"acked at {elapsed}">(lg_.clock().now() - time::instant{held.op.started_ns});
     (void)op.release();
   }
   void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,

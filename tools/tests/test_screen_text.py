@@ -475,6 +475,116 @@ class WaterfallReadTest(unittest.TestCase):
                          'lane 0: 1 2 +3\nlane 1: -')
 
 
+# "http://10.0.2.15" as qr::encode<2>(url, {.min_version = 2}) draws it: version 2, level M,
+# mask 0 (libzbar reads it so too).
+SCAN_SYMBOL = [
+    '#######.......#...#######', '#.....#.#..###....#.....#', '#.###.#..#.#...#..#.###.#',
+    '#.###.#..##.##....#.###.#', '#.###.#.#.#.##..#.#.###.#', '#.....#....#..###.#.....#',
+    '#######.#.#.#.#.#.#######', '.........##.#..##........', '#.#.#.#..##.#.......#..#.',
+    '.#.##...#....#...###....#', '.##...#..##.#.#..#..#.###', '#...##..###..###.###...#.',
+    '.#.####.##.#..#...##.#.##', '....#..##.##..#...##.#..#', '#.#...#.#....#..#.###.###',
+    '.##..#.#...#....##.#.#.#.', '#..##.#.##..#..#######...', '........#.####.##...#####',
+    '#######..#.##.###.#.#..##', '#.....#..#..#####...##.#.', '#.###.#.##.#..#.#####...#',
+    '#.###.#...##..####..#.#..', '#.###.#.#.#..#..#...##..#', '#.....#....#....#.#.##.#.',
+    '#######.##..#...#..#...##',
+]
+
+
+def scan_modules(rows=SCAN_SYMBOL):
+    return [[c == '#' for c in row] for row in rows]
+
+
+class ScanCodeReadTest(unittest.TestCase):
+    """read_code on a 1280x720 screen (scale 1) or twice that, the corner drawn as draw_code
+    draws it: the square of 33 modules of 4 pixels (the quiet zone's 4 around 25), light, a
+    margin of 20 from the right and 14 under the 40 of the status bar, the dark modules in
+    the ground's colour; the caption 4 under it, centred."""
+
+    def screen(self, modules, caption, scale=1):
+        width, height = 1280 * scale, 720 * scale
+        rgb = canvas(width, height)
+        module, whole = 4 * scale, 33 * 4 * scale
+        left, top = width - 20 * scale - whole, 54 * scale
+        if modules is not None:
+            for y in range(top, top + whole):
+                for x in range(left, left + whole):
+                    my, mx = (y - top) // module - 4, (x - left) // module - 4
+                    dark = 0 <= mx < 25 and 0 <= my < 25 and modules[my][mx]
+                    put(rgb, width, x, y, PAPER if dark else INK)
+        caption_x = max(width - 160 * scale, left + (whole - len(caption) * 8 * scale) // 2)
+        draw_text(rgb, width, caption_x, top + whole + 4 * scale, caption, scale)
+        return rgb, width, height
+
+    def test_a_code_reads_back_as_its_text_and_its_caption(self):
+        for scale in (1, 2):
+            rgb, w, h = self.screen(scan_modules(), 'vtr.local', scale)
+            self.assertEqual(st.read_code(rgb, w, h, 160), ('http://10.0.2.15', 'vtr.local'))
+
+    def test_a_caption_of_another_length_reads_whole(self):
+        for caption in ('vtr-2.local', 'v', 'a-much-longer.lo'):
+            rgb, w, h = self.screen(scan_modules(), caption)
+            self.assertEqual(st.read_code(rgb, w, h, 160)[1], caption)
+
+    def test_a_corner_without_a_square_holds_no_code(self):
+        rgb, w, h = self.screen(None, 'vtr.local')
+        self.assertEqual(st.read_code(rgb, w, h, 160), (None, 'vtr.local'))
+
+    def test_a_flipped_data_module_reads_as_other_text_or_none(self):
+        modules = scan_modules()
+        modules[12][20] = not modules[12][20]  # a data module of the first codewords
+        rgb, w, h = self.screen(modules, 'vtr.local')
+        self.assertNotEqual(st.read_code(rgb, w, h, 160)[0], 'http://10.0.2.15')
+
+    def test_a_format_copy_that_differs_is_unreadable(self):
+        modules = scan_modules()
+        modules[0][8] = not modules[0][8]  # bit 0 of the first copy only
+        body, why = st.decode_qr(modules)
+        self.assertIsNone(body)
+        self.assertIn('format copies differ', why)
+
+    def test_format_bits_that_are_no_code_word_are_unreadable(self):
+        modules = scan_modules()
+        for x, y in (st._format_place(25)[0][0], st._format_place(25)[1][0]):
+            modules[y][x] = not modules[y][x]  # bit 0 in both copies
+        body, why = st.decode_qr(modules)
+        self.assertIsNone(body)
+        self.assertIn('no code word', why)
+
+    def test_the_level_and_mask_come_from_the_format(self):
+        self.assertEqual(st.decode_qr(scan_modules()), (b'http://10.0.2.15', 'M'))
+        # Mask 1 read in place of mask 0: both copies rewritten to M, mask 1, a valid word.
+        modules = scan_modules()
+        word = st._bch_format(0b00001) ^ st.FORMAT_XOR
+        for place in st._format_place(25):
+            for k, (x, y) in enumerate(place):
+                modules[y][x] = bool(word >> k & 1)
+        self.assertIsNone(st.decode_qr(modules)[0])
+
+    def test_only_versions_1_and_2_are_read(self):
+        body, why = st.decode_qr([[False] * 29 for _ in range(29)])
+        self.assertIsNone(body)
+        self.assertIn('not version 1 or 2', why)
+
+    def test_the_display_line_names_the_corners_width(self):
+        serial = 'display: 1280x720, zoned, scale 1, 7 lanes, zones 9:9|3, code 160\n'
+        self.assertEqual(st.zoned_shape(serial), (1280, 720, 1, 7, [9, 9, 0]))
+        self.assertEqual(st.zoned_code(serial), 160)
+        self.assertEqual(st.zoned_code('display: 1280x720, zoned, scale 1, 7 lanes, '
+                                       'zones 9:9|3\n'), 0)
+
+    def test_the_tracks_end_before_the_corner(self):
+        rgb, width, right = canvas(1280, 800), 1280, 1196 - 160
+        for y in range(81, 95):
+            for x in range(74, right):
+                put(rgb, width, x, y, (126, 133, 131) if x >= right - 2 else (24, 30, 40))
+        for y in range(83, 93):
+            for x in range(300, 320):
+                put(rgb, width, x, y, INK)
+        self.assertEqual(st.read_waterfall(rgb, width, 800, 1, code=160),
+                         [{'bars': [1], 'more': 0, 'height': 14}])
+        self.assertEqual(st.read_waterfall(rgb, width, 800, 1), [])
+
+
 class ZonedReadTest(unittest.TestCase):
     SHAPES = {tuple(rows): cp for cp, rows in FONT.items()}
 
@@ -541,6 +651,55 @@ class ZonedReadTest(unittest.TestCase):
         self.assertEqual(st.zones_text([[row, None, live], [bare]], ['Web', 'Net']),
                          'Web\n  v HTTP   GET /: 200\n  o HTTP   GET /: fetching\n'
                          'Net\n  . HTTP   GET /')
+
+    def test_a_row_in_the_chain_has_its_strip_and_prints_a_bar(self):
+        # Two done rows of the Web zone on 1280x800, the lower with draw_row's chain strip
+        # (chain_strip wide at the row's left edge, 3 in from its top and bottom).
+        weights = [9, 9, 0]
+        zones, _, row_h = st.zoned_layout(1280, 800, 7, weights)
+        left, top, _, rows = zones[0]
+        rgb = canvas(1280, 800)
+        x = left + 4 + 14 + 10 + 12 * 8 + 10
+        for r in (rows - 2, rows - 1):
+            y0 = top + r * row_h
+            draw_text(rgb, 1280, x, y0 + 2, 'HTTP', 1)
+            draw_text(rgb, 1280, x + 5 * 8 + 10, y0 + 2, 'GET /', 1)
+            for fx, fy in st.MARKS[1][1]:
+                put(rgb, 1280, left + 4 + int(fx * 14), y0 + 3 + int(fy * 14), INK)
+        y0 = top + (rows - 1) * row_h
+        for y in range(y0 + 3, y0 + row_h - 3):
+            for dx in range(st.L['chain_strip']):
+                put(rgb, 1280, left + dx, y, (122, 174, 255))
+        shown = st.read_zones(bytes(rgb), 1280, 800, 7, weights, FONT)[0]
+        self.assertEqual([row['chain'] for row in shown[-2:]], [False, True])
+        self.assertEqual(st.zones_text([shown[-2:]], ['Web']),
+                         'Web\n  v HTTP   GET /\n| v HTTP   GET /')
+
+    def test_a_visitors_row_has_you_at_its_label_columns_end_and_prints_it(self):
+        # Three done rows of the Web zone on 1280x800: one with " you" in the label column's
+        # last cells (draw_row's you_glyphs), one whose label ends in " you" short of them,
+        # and one whose label fills the column and ends in "you" with no space before.
+        weights = [9, 9, 0]
+        zones, _, row_h = st.zoned_layout(1280, 800, 7, weights)
+        left, top, w, rows = zones[0]
+        rgb = canvas(1280, 800)
+        x = left + 4 + 14 + 10 + 12 * 8 + 10
+        label_x = x + 5 * 8 + 10
+        cells = (left + w - 4 - 8 * 8 - 10 - 28 * 8 - 10 - label_x) // 8
+        labels = ('GET /?you=k3x9'.ljust(cells - 4) + ' you', 'GET / thank you',
+                  ('GET /' + 'a' * cells)[:cells - 3] + 'you')
+        for r, label in zip(range(rows - 3, rows), labels):
+            y0 = top + r * row_h
+            draw_text(rgb, 1280, x, y0 + 2, 'HTTP', 1)
+            draw_text(rgb, 1280, label_x, y0 + 2, label, 1)
+            for fx, fy in st.MARKS[1][1]:
+                put(rgb, 1280, left + 4 + int(fx * 14), y0 + 3 + int(fy * 14), INK)
+        shown = st.read_zones(bytes(rgb), 1280, 800, 7, weights, FONT)[0][-3:]
+        self.assertEqual([(row['label'], row['you']) for row in shown],
+                         [('GET /?you=k3x9', True), ('GET / thank you', False),
+                          (labels[2], False)])
+        self.assertEqual(st.zones_text([shown[:2]], ['Web']),
+                         'Web\n  v HTTP   GET /?you=k3x9 [you]\n  v HTTP   GET / thank you')
 
     def test_expect_compares_the_whole_reading(self):
         d = tempfile.mkdtemp()

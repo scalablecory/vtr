@@ -144,6 +144,8 @@ public:
   // Sends `rec`'s line (after the notice of cut lines, if any), suspending while the port's
   // FIFO is full. Never throws: a line that cannot go out is cut and counted.
   vtr::task<void> send(const record& rec, io::cancel_token stop);
+  // As console_sink's: whether send has a line for `rec` (a queue asks it, queued.hpp).
+  [[nodiscard]] bool prints(const record& rec) const noexcept { return console_.prints(rec); }
 
   // Lines cut short since construction (the header comment).
   [[nodiscard]] std::uint64_t cut_lines() const noexcept { return cut_; }

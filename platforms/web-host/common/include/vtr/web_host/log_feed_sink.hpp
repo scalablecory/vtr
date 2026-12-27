@@ -1,7 +1,9 @@
 // The live log's sink (decision 0116 amendment A2): `log_feed_sink<Marks>` is a writing
 // log sink that prints each record into a web::log_feed (<vtr/web/live_log.hpp>) as log's
 // console_sink prints it with colours, and passes the host's UTC offsets on to it (with
-// `Marks`, the approximate one too), so a line's time is the console's. `feed_sinks` is how
+// `Marks`, the approximate one too), so a line's time is the console's. The feed keeps the
+// asides the console leaves out (log::site::aside: a request's "acked at"), and leaves out
+// the statuses, as the console does (log::site::quiet). `feed_sinks` is how
 // a host's event-log part adds it to its sinks only with web::live_log: the feed and the
 // sink with the option, and with neither an empty `no_feed` and the sinks as they were.
 #pragma once
@@ -22,8 +24,8 @@ template <bool Marks>
 class log_feed_sink {
 public:
   log_feed_sink(web::log_feed& feed, time::instant uptime_origin) noexcept
-      : feed_(&feed),
-        console_(log::text_target(feed), {.colors = true, .uptime_origin = uptime_origin}) {}
+      : feed_(&feed), console_(log::text_target(feed),
+                               {.colors = true, .asides = true, .uptime_origin = uptime_origin}) {}
 
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     console_.set_utc_offset(utc_minus_monotonic, since);

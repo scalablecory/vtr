@@ -26,6 +26,13 @@ inline constexpr std::int32_t lane_pitch = 24;
 // The waterfall's foot below its last lane's usual pitch (a lane's row is its pitch less 4,
 // then the track's margin and the rule): -4 + 10 + 1.
 inline constexpr std::int32_t waterfall_foot = 7;
+// With zoned_config::scan_code, the corner at the waterfall's right end, which its tracks
+// stop short of: the gap before the code, the code (a module's side, and its quiet zone in
+// modules on each side), the screen's margin after it; the caption's gap below it.
+inline constexpr std::int32_t code_width = 160;
+inline constexpr std::int32_t code_module = 4;
+inline constexpr std::int32_t code_quiet = 4;
+inline constexpr std::int32_t code_caption_gap = 4;
 // The screen's side margins, the lanes' name column and the live count's column.
 inline constexpr std::int32_t margin = 20;
 inline constexpr std::int32_t lane_names = 54;
@@ -43,6 +50,11 @@ inline constexpr std::int32_t zone_inset = 8;
 // A zone row's height, and the mark's box at its left.
 inline constexpr std::int32_t row_height = 21;
 inline constexpr std::int32_t mark_box = 14;
+// The strip at a row's left edge that marks it in the newest request's chain (left of the
+// mark's box, which starts 4 in).
+inline constexpr std::int32_t chain_strip = 3;
+// The cells a visitor's row gives "you" at its label column's end: a space, then the word.
+inline constexpr std::int32_t you_glyphs = 4;
 // A row narrower than this has no start time and the narrow state column (glyphs).
 inline constexpr std::int32_t narrow_row_width = 900;
 inline constexpr std::int32_t wide_state_glyphs = 28;
