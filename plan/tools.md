@@ -3526,6 +3526,10 @@ Done:
   - [x] Kept low, by decision: the lines of hello-web's program in the wide layout (21),
     which touch each other, and the parts of the studio's previews (18 to 23). These are
     pictures of a page, though a click on one gives it a color of its own.
+- [ ] **N-new.** `examples/website/tests/mutations.json` #166 survives ("the code and what
+  is beside it do not end together", by `website_first_test`): nothing tests that the code
+  on the first page ends with what is beside it. It survived before N152 too, at
+  `05771dac5`. (Tools batch 22's follow-up, 2026-12-27.)
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
