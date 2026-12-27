@@ -177,7 +177,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   batch such an item comes after the small ones.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
   moment, and is tested with two at once before it is reported.
-- A library that gets an option runs its `*_cost_runs` with the option's first build.
+- A library that gets an option, or a public class that gets a data member, runs the
+  component's `*_runs` examples in the same commit: some print sizes.
+- When a check fails on a text, print the text before you change the code.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
