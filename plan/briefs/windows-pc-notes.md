@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **After a retake of hello-web's pictures, run the website's page tests too** (2026-12-26):
+  `tools/check.py test website_hello_test -p wasm` reads the rows of the new picture. After
+  your retake it failed on main ("streaming…", "acked at"), and so would the publishing of
+  the site have; repaired here, and the times no longer matter to it.
 - **The gate runs `careless.py`** (2026-12-26, N116): a step `careless` on linux-gcc, for
   components whose `examples/` changed, 50 s each at most; only a new bad line fails it.
   Known ones are in `tools/usage/careless_known.json`, with reasons. **For you**: yours there
