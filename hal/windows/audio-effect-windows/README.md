@@ -18,6 +18,10 @@ object (APO). A programmer writes one struct and one line of CMake, and nothing 
   no other file beside it.
 - `settings<Effect>` turns the knobs from another program, by their names in the struct:
   Windows 11 keeps them for each output, and tells the effect of a change.
+- An effect that leaves room by itself (`audio::with_room`) says how much when a program
+  asks it with `settings::ask_room()`, and Windows keeps for it how much the last hour of
+  sound needed (`settings::needed()`). The next sound then begins with that, also after a
+  restart.
 - `default_output()` and `outputs()` name the outputs of the computer, for `settings`, and
   `installed<Effect>()` says whether Windows knows the effect at all.
 - `installation` puts the effect onto an output and takes it away again: the driver
@@ -97,8 +101,18 @@ while it calls the store, the output or the log. Settings are read when the obje
 initialized, when Windows asks which changes it wants to hear of, when a format is locked and
 at each change. Of two reads that overlap, the one that began last counts.
 
+The effect has no thread of its own. How much room it leaves goes from the audio call to its
+other methods by atomics. A program that asks writes the time of its question into the part
+of the store that Windows forgets with a restart; Windows tells the effect, on its thread for
+that, and the effect writes its numbers there, and then the time of the question that they
+answer. So an answer to an earlier question is never taken for one, and each of up to 8
+sounds on the computer has a place of its own. What the sound needed is written once, one
+number, when a format is unlocked and only if it differs from the stored one. If that fails,
+the log has a line, and the next sound begins with the number before.
+
 `settings` holds a reference to the store and nothing else: each call reads or writes there.
-It belongs to one thread.
+It belongs to one thread. `ask_room` alone waits: 0.05 s after the first answer, for others,
+and at most about 0.4 s when none comes.
 
 `installation` keeps a view of the DLL's bytes, which must outlive it, and allocates from
 the heap. What it did is written down in the registry (`HKLM\SOFTWARE\vtr\<name>`) before
@@ -182,6 +196,9 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 - **`Reset` keeps the tail.** Windows may call it to begin anew without a new format. What
   still sounds in the filters is then heard. The interface lets the effect choose, and to
   clear the chain there would race with the audio call.
+- **What a sound needed is lost if it never ends.** The number is written when Windows ends
+  the sound's format. If the computer is switched off while it plays, the next sound begins
+  with the number from before.
 - **A change can come too early to be heard of.** What is stored after the effect has said
   which changes it wants, and before Windows has set that up, plays from the next change or
   the next start on.
@@ -218,8 +235,10 @@ All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 - `audio_effect_object_test` (40 cases): every method in the engine's order and in wrong
   ones, with other calls in between; blocks bit for bit as the chain makes them; what is
   locked in memory. Audio calls are watched, but where another thread turns knobs.
-- `audio_effect_settings_test` (15 cases): what a program stores; the DLL's code, locked
+- `audio_effect_settings_test` (16 cases): what a program stores; the DLL's code, locked
   while it plays; no manifest in the finished DLL.
+- `audio_effect_room_test` (12 cases): questions about the room and their answers, by none,
+  one or several sounds, also while an effect ends; what a sound needed, kept for the next.
 - `audio_effect_output_test` (10 cases): the outputs of this computer, only read; the
   settings forgotten, on outputs of the test.
 - `audio_effect_rude_runs`, `audio_effect_rude_log_runs`: calls that the watch finds.

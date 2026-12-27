@@ -3,6 +3,7 @@
 #include "effect_object.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <span>
 
@@ -17,12 +18,24 @@ void copy_text(WCHAR (&to)[256], const char* from) noexcept {
 bool same_sound(const wave_format& a, const wave_format& b) noexcept {
   return a.rate == b.rate && a.channels == b.channels;
 }
+// The places for answers that objects of this DLL have, a bit each.
+constinit std::atomic<unsigned> places_taken{0};
+std::optional<unsigned> take_place() noexcept {
+  for (unsigned place = 0; place < most_answers; ++place)
+    if ((places_taken.fetch_or(1U << place) & 1U << place) == 0)
+      return place;
+  return std::nullopt;
+}
 } // namespace
 
 effect_object::effect_object(IUnknown* outer)
     : inner_(*this), outer_(outer != nullptr ? outer : &inner_), id_(guid_of(the_effect.id)),
       now_(the_effect.dials), played_(now_.knobs) {}
-effect_object::~effect_object() { drop(); }
+effect_object::~effect_object() {
+  drop();
+  if (answers_at_)
+    places_taken.fetch_and(~(1U << *answers_at_));
+}
 
 void* effect_object::operator new(std::size_t bytes) {
   void* const at = VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -277,16 +290,35 @@ HRESULT effect_object::lock_format(const std::optional<wave_format>& from,
   late_ticks_ = static_cast<std::uint64_t>(static_cast<double>(the_effect.delay(pages_.at())) *
                                            static_cast<double>(ticks.QuadPart) / rate_);
   room_ = pages_.at();
+  if (!answers_at_ && the_effect.now(room_))
+    answers_at_ = take_place();
   if (refused_)
     signal_lists();
   return S_OK;
 }
 
 HRESULT effect_object::UnlockForProcess() noexcept {
-  const holding held(lock_);
-  if (channels_ == 0)
-    return APOERR_ALREADY_UNLOCKED;
-  drop();
+  std::optional<double> learned; // that the store does not have yet
+  {
+    const holding held(lock_);
+    if (channels_ == 0)
+      return APOERR_ALREADY_UNLOCKED;
+    if (room_ != nullptr)
+      if (const auto now = the_effect.now(room_); now && now->needed)
+        if (!now_.needed || std::fabs(now->needed->value - now_.needed->value) >= 0.05)
+          learned = now->needed->value;
+    drop();
+  }
+  const engine_faces theirs = faces();
+  if (learned && theirs.store != nullptr) {
+    const change one{.key = needed_key, .value = *learned, .is_switch = false};
+    if (const HRESULT kept = write_settings(*theirs.store, id_, {&one, 1}); FAILED(kept)) {
+      lines_to_log lines;
+      lines.add(APO_LOG_LEVEL_WARNING, "it cannot keep how much room was needed",
+                static_cast<DWORD>(kept));
+      lines.write(theirs.log);
+    }
+  }
   return S_OK;
 }
 void effect_object::drop() noexcept {
@@ -521,8 +553,40 @@ HRESULT effect_object::GetApoNotificationRegistrationInfo(APO_NOTIFICATION_DESCR
 }
 
 void effect_object::HandleNotification(APO_NOTIFICATION* what) noexcept {
-  if (what != nullptr && what->type == APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE &&
-      what->audioSystemEffectsPropertyChange.propertyStoreContext == id_)
+  if (what == nullptr || what->type != APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE ||
+      what->audioSystemEffectsPropertyChange.propertyStoreContext != id_)
+    return;
+  const DWORD key = what->audioSystemEffectsPropertyChange.propertyKey.pid;
+  if (key == question_key)
+    answer();
+  else if (key < question_key) // behind it are the answers, which change no setting
     (void)reload();
+}
+
+void effect_object::answer() noexcept {
+  const engine_faces theirs = faces();
+  if (theirs.store == nullptr)
+    return;
+  // First the question: the numbers are then no older than it.
+  const std::uint64_t question = read_question(*theirs.store, id_);
+  if (question == 0)
+    return;
+  std::optional<room_now> now;
+  unsigned place = 0;
+  {
+    const holding held(lock_);
+    if (room_ != nullptr && answers_at_) {
+      now = the_effect.now(room_);
+      place = *answers_at_;
+    }
+  }
+  if (!now)
+    return;
+  if (const HRESULT told = write_answer(*theirs.store, id_, place, question, *now); FAILED(told)) {
+    lines_to_log lines;
+    lines.add(APO_LOG_LEVEL_WARNING, "it cannot answer how much room it leaves",
+              static_cast<DWORD>(told));
+    lines.write(theirs.log);
+  }
 }
 } // namespace vtr::audio_effect::windows

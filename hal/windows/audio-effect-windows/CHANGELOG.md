@@ -21,6 +21,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   at first; before, it was put at the stop. `save` still puts a number at the nearest
   stop.
   Usage guide unchanged: it does not speak of values that somebody else stored.
+- `settings::ask_room()`: an effect with `audio::with_room` answers how much room it leaves
+  now, and `settings::needed()` is what the last hour of sound needed, which Windows keeps
+  for the next sound (decision 0264 item 7). Known hazard: What a sound needed is lost if it
+  never ends.
+  Usage guide unchanged: its effect leaves no room by itself.
 - Fixed, found in the virtual machine: `installation::remove` left what a listener had set
   in the registry, and the next installation took it up. Now it is forgotten.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked
