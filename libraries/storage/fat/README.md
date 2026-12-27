@@ -401,6 +401,9 @@ Taking and giving back the one free cluster of 40,000 (FAT16), the longest searc
 of the FAT's 157 sectors. A request for one sector takes over 60 µs on the NVMe below
 (8.1 ms for 128 of them), so the search is left an entry at a time.
 
+`fat_bench_counts` holds the instructions of each case within 5 %
+(`benchmarks/counts.json`).
+
 On QEMU's NVMe (kvm-x86_64, `storage_demo_uefi`, three runs, a load of 2) 64 KiB of a file
 take 112 to 138 µs to write and 83 to 97 µs to read; one request of that size takes 104 to
 109 µs. One sector a request, they took 8.1 to 9.0 ms.

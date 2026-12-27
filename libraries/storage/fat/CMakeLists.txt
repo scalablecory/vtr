@@ -72,4 +72,5 @@ elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
   set(fat_cost_output OUTPUT examples/fat_cost.clang.out)
 endif()
 vtr_example(NAME fat_cost SOURCES examples/fat_cost.cpp DEPS fat block ${fat_cost_output})
-vtr_benchmark(NAME fat_bench SOURCES benchmarks/fat_bench.cpp DEPS fat block)
+vtr_benchmark(NAME fat_bench SOURCES benchmarks/fat_bench.cpp DEPS fat block
+  COUNTS benchmarks/counts.json)

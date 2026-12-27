@@ -2856,15 +2856,27 @@ Done:
   desktop libraries, 2026-12-26.)
   - [x] `careless.py`: "nothing was tried", and why, in place of "0 bad".
   - [ ] `check.py test`.
-- [ ] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
-  component whose README has bench numbers keeps a counts.json beside its benches (case,
-  iterations, instructions on linux-clang), and a test of its own compares it by
-  `insn.py`. Over 5 % more fails, and the commit that wants it raises the count with its
-  reason; over 5 % fewer asks for the lower count. It takes about 1.4 s a case, with no
-  base to build, and runs where the component is gated. To find out first: whether another
-  processor counts the same, since `memset` and `memcpy` are chosen by it. `drive`'s calls
-  became 10 to 29 % dearer through a gate, a reader and a round of checks. (Self-review of
-  `any-drive`'s follow-ups, 2026-12-26.)
+- [x] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
+  `counts.json` beside a component's benches (case, iterations, instructions on
+  linux-clang), and `vtr_benchmark(... COUNTS ...)`, whose test `NAME_counts` compares it
+  by `insn.py` (`tools/perf/counts.py`). Over 5 % more fails, and the commit that wants it
+  raises the count with its reason; over 5 % fewer asks for the lower count. `drive`'s
+  calls had become 10 to 29 % dearer through a gate, a reader and a round of checks.
+  (Self-review of `any-drive`'s follow-ups, 2026-12-26; tools batch 18.)
+  - [x] How steady a count is: ten counts of each of nine cases, each with another
+    environment, lay within 0.024 % of each other at a load of 22 to 62, and a build from
+    nothing without ccache within 0.02 %. A case takes 1.2 to 3 s; the tests of `drive` (5
+    cases) and `fat` (6) took 5 and 10 s.
+  - [x] Another processor counted otherwise: a `rep movsb` counts once for each byte, so 64
+    KiB written to a file were 73,430 instructions here and 14,030 with it masked.
+    `insn.py` masks what differs, in every run.
+  - [x] Users: `drive`, `fat` and `charconv`. With `drive` as it was before the repair of
+    its names (a736b9195) the four calls are 18.4 to 35.6 % over the limit, and `fat`'s
+    `stat` 5.7 %.
+  - [ ] Tried with a masked processor only, not on another real one, nor with another
+    glibc or patch of Clang 20: a failure there names the compiler it was counted with.
+  - [ ] The other components whose README has bench numbers have no limit yet; one is added
+    with a few cases when its hot path is next touched.
 - [ ] **N130.** `winvm.py run`: `--again PART` also for a part that has no result yet; a line
   with the minutes when each start of the machine ends; `--short`, the 20 minutes that a
   batch needs (installed and removed, the card taken out, one place of the movement). And

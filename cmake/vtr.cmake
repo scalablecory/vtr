@@ -571,9 +571,10 @@ function(vtr_test)
   endforeach()
 endfunction()
 
-# Hosted benchmark executable (not run by ctest except as a smoke run with --quick).
+# Hosted benchmark executable (not run by ctest except as a smoke run with --quick). COUNTS is the
+# file of its limits on counted instructions, which hold on linux-clang (tools/perf/counts.py).
 function(vtr_benchmark)
-  cmake_parse_arguments(A "ASKS_NAMES" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "ASKS_NAMES" "NAME;COUNTS" "SOURCES;DEPS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_BENCHMARKS OR unavailable)
     return()
@@ -594,6 +595,16 @@ function(vtr_benchmark)
     add_test(NAME ${A_NAME}_smoke COMMAND ${A_NAME} --quick)
     set_tests_properties(${A_NAME}_smoke PROPERTIES LABELS bench-smoke TIMEOUT 120)
     _vtr_build_target(${A_NAME}_smoke ${A_NAME})
+    if(A_COUNTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
+       CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND NOT CMAKE_CXX_FLAGS AND
+       CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+      add_test(NAME ${A_NAME}_counts COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/perf/counts.py check ${CMAKE_CURRENT_SOURCE_DIR}/${A_COUNTS}
+        $<TARGET_FILE:${A_NAME}>)
+      set_tests_properties(${A_NAME}_counts PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+      _vtr_build_target(${A_NAME}_counts ${A_NAME})
+    endif()
   endif()
 endfunction()
 

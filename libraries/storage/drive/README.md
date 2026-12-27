@@ -275,4 +275,5 @@ takes no time. On 2026-12-25, preset linux-clang (Clang 20), a Ryzen 9 5950X (32
 under WSL2, quiet at a load of 1.6 at most, `drive_bench --cpu 6`, the median of three runs:
 64 bytes over FAT take 5.85 us to keep and 0.52 us to load on an open drive, 6.90 us and
 1.14 us on a closed one. A card's flushes take far longer ("Limits and frames" counts
-them).
+them). `drive_bench_counts` holds the instructions of each case within 5 %
+(`benchmarks/counts.json`).

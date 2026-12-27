@@ -411,6 +411,11 @@ Before asking for a quiet window, read the measured loop's disassembly: two case
 should differ and measure the same are a sign the compiler folded the work away, and one
 below 0.3 ns for each operation counts as empty until its loop has been read.
 
+A library whose speed matters keeps a limit on the instructions of a few cases:
+`tools/perf/counts.py write SPEC BINARY NAME...` makes `benchmarks/counts.json`, and
+`COUNTS` of its `vtr_benchmark` the test, which needs no quiet machine. A commit that raises
+a count says why in its message.
+
 A benchmark of a state machine asserts the state that its name says ("locked", "steady").
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
