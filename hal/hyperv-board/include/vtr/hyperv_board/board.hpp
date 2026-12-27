@@ -15,15 +15,16 @@
 // net::machine has it join again. In between `vm().running()` is false, and the host's devices and
 // functions are not there.
 //
-// The host's wish to switch off may never come, so a program that can also end by itself ends that
-// wait too:
+// off() is requested when somebody shuts the machine down, for a program that then ends:
 //
-//   auto ended = co_await exec::when_any(
-//       [&](auto stop) { return hv::shutdown_requested(board.vm(), stop); },
-//       [&](auto stop) { return serve(on, stop); });
+//   net::run(net, [&](auto& on) { return serve(on, board.off()); });
 //
-// exec::with_scope and its token do as well. `spawn`ed on `loop()`, the wait would keep net::run
-// from returning; a detached one is still there when the board ends, which panics.
+// A program that waits for the wish itself, with shutdown_requested, also ends that wait when it
+// ends by itself, by exec::when_any or the token of exec::with_scope. `spawn`ed on `loop()`, the
+// wait would keep net::run from returning; a detached one is still there when the board ends, which
+// panics.
+//
+// Why there is no network is told as a line, once for each cause, with what cures it.
 //
 // For an image. On a desk and in tests: hv::testing::board (testing/board.hpp).
 #pragma once
@@ -33,8 +34,10 @@
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
 #include <vtr/hyperv/machine.hpp>
+#include <vtr/hyperv/shutdown.hpp>
 #include <vtr/hyperv_board/detail/time_on_bus.hpp>
 #include <vtr/hyperv_board/network_adapter.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/x86_64/x86_64.hpp>
@@ -71,6 +74,14 @@ public:
   // The network's card, for its counts and for why there is none.
   [[nodiscard]] const kept_adapter& adapter() const noexcept { return time_.card; }
 
+  // The switch of the device: requested by "Shut Down" in Hyper-V Manager, and by a wish to restart
+  // (wants_restart). The host has our yes by then, so the program ends.
+  // Throws: `out_of_space` without memory to listen for it, from the first call.
+  [[nodiscard]] io::cancel_token off() { return time_.off(); }
+  // Whether the host wants the machine to start again and not to stay off, once off() is requested.
+  // Ask before the board ends, and reset the machine after that: the board says goodbye there.
+  [[nodiscard]] bool wants_restart() noexcept { return vm_.granted_wish() == power_wish::restart; }
+
   // --- net::board ------------------------------------------------------------------------
   [[nodiscard]] exec::executor& loop() noexcept { return time_.program_loop(); }
   [[nodiscard]] x86_64::cpu_entropy& entropy() noexcept { return entropy_; }
@@ -78,10 +89,19 @@ public:
   // the last network's unanswered, and the machine has to join the bus again.
   network_adapter make_card(buffer_pool& frames) {
     time_.begin_network(vm_);
-    return {time_.card, frames, this, [](void* self, buffer_pool& its) noexcept {
+    static constexpr network_adapter::board_calls calls{
+        .let_go =
+            [](void* self, buffer_pool& its) noexcept {
               auto& on = *static_cast<board*>(self);
               on.time_.let_go(on.vm_, its);
+            },
+        .tell_news =
+            [](void* self) noexcept {
+              auto& on = *static_cast<board*>(self);
+              if (const std::string_view line = on.time_.news(); !line.empty())
+                on.tell(line);
             }};
+    return {time_.card, frames, this, calls};
   }
   bool poll() noexcept { return time_.poll(vm_); }
   void wait(time::instant deadline) noexcept { time_.wait(vm_, deadline); }

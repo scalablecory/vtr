@@ -75,6 +75,11 @@ concept changing_card = machine_card<C> && C::mac_may_change;
 // numbers, and the network card. `make_card` gives a card that takes its buffers from `frames`;
 // a card that has to be started where it lies has `start(card)` in its board. With
 // `tell(line)`, a board has a place for the lines of net::machine::tell.
+//
+// A device's program, which runs until it is switched off, asks its board for `off()`: a token
+// (io::cancel_token) that the device's switch requests, or an empty one where the switch cuts the
+// power. The machine does not need it, so a board without one is a board, for programs that end
+// by themselves; every board of this repository has it.
 template <class B>
 concept board = io::blocking_event_source<B> && machine_card<typename B::card_type> &&
                 requires(B& on, buffer_pool& frames) {

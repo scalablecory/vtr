@@ -7,5 +7,7 @@ switching off
 the machine: clip.local waits for a network
 the machine: serving on http://10.0.0.50:80/
 the machine: serving on http://clip.local/
+the machine: no network: the network adapter was taken away. Add one in Hyper-V Manager: Settings, Add Hardware, Network Adapter
+the machine: there is a network adapter
 the machine: clip.local waits for a network
 the machine: serving on http://clip.local/

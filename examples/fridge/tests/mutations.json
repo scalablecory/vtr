@@ -1,5 +1,6 @@
 [
  {"file": "examples/fridge/home.hpp", "from": "news->what == vtr::net::service_change::gone ? std::nullopt : std::optional(*news)", "to": "std::optional(*news)", "test": "fridge_test", "filter": "at home it finds the hub by itself", "why": "a hub that went gets no report"},
  {"file": "examples/fridge/home.hpp", "from": "hubs.next(10_s, stop)", "to": "hubs.next(3600_s, stop)", "test": "fridge_test", "filter": "at home it finds the hub by itself", "why": "it reports every ten seconds, news or not"},
- {"file": "examples/fridge/home.hpp", "from": "\"/api/webhook/fridge-3\"", "to": "\"/api/webhook\"", "test": "fridge_home_qemu", "preset": "kvm-x86_64", "why": "the hub takes reports at the name that its owner chose"}
+ {"file": "examples/fridge/home.hpp", "from": "\"/api/webhook/fridge-3\"", "to": "\"/api/webhook\"", "test": "fridge_home_qemu", "preset": "kvm-x86_64", "why": "the hub takes reports at the name that its owner chose"},
+ {"file": "examples/fridge/pc_board.hpp", "from": "return it.class_code() == 0x02;", "to": "return it.class_code() == 0x01;", "test": "plant_pot_other_card_qemu", "preset": "kvm-x86_64", "why": "the cards that the PC has are not named"}
 ]

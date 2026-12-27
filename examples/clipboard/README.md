@@ -39,7 +39,7 @@ address. Not tried there: `clip.local` in a browser, "Shut Down", and two people
 ## Verification
 
 - `clipboard_qemu` (`kvm-x86_64`): the image starts on QEMU's bus, which has no network
-  adapter, and waits for one.
+  adapter, and waits for one. It says so, with the place in Hyper-V Manager to add one.
 - `clipboard_elsewhere_qemu`: without Hyper-V it says so and ends with 1.
 - Its simulated twin is `clipboard_day`, in `hal/hyperv-board` with the program: the
   machine on a simulated host, whose adapter is taken away and replaced while somebody
