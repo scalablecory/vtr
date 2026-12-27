@@ -9,7 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   of 16, where version 2 took 12 bytes. `name_table` searches the blocks' first starts and
   walks one block; the line table's number reader is shared (`detail/numbers.hpp`). A
   table of version 2 is refused: trace_names.py writes every image's and program's at
-  build time. Usage guide unchanged: no call or output a guide shows changed.
+  build time.
+  Usage guide unchanged: no call or output a guide shows changed.
 
 - With `VTR_ASYNC_FRAMES`, a throw from a foreign awaiter's `await_suspend` records the
   awaiting task's chain (coro's wrapper keeps the task current while a suspend that may
