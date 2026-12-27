@@ -32,16 +32,12 @@ option(VTR_FUZZ "Build libFuzzer targets (clang only)" OFF)
 option(VTR_FREESTANDING "Freestanding (native) profile" OFF)
 # The full tier of async traces (decision 0107 items 4 and 5, libraries/core/coro's
 # async_frame.hpp): every coroutine frame says which one runs and where each awaits. A
-# build-wide choice, since its code is inline in every coroutine: on for Linux and the
-# 64-bit no-OS images, off for Windows and the microcontrollers, where a build may turn it
-# on (-DVTR_ASYNC_FRAMES=ON). Off, nothing of it is compiled.
-if(VTR_FREESTANDING)
-  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
-    set(_vtr_async_frames ON)
-  else()
-    set(_vtr_async_frames OFF)
-  endif()
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+# build-wide choice, since its code is inline in every coroutine. On by default for the
+# 64-bit no-OS images; off for every hosted build, so a library shipped alone does not pay
+# it per await, and the Linux development presets turn it on (CMakePresets.json's
+# async-frames); off for the microcontrollers. Any build may set -DVTR_ASYNC_FRAMES=ON or
+# OFF. Off, nothing of it is compiled.
+if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64)$")
   set(_vtr_async_frames ON)
 else()
   set(_vtr_async_frames OFF)

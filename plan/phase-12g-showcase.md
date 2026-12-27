@@ -3426,9 +3426,14 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         `vtr_cpu_index()`. Done also requires: `hello_web_qemu`'s page shows the
         full chain on kvm-x86_64 and qemu-aarch64, and a trace for an exception
         caught where it was thrown, printed by a QEMU test.
-        - [x] The option (`cmake/vtr.cmake`): on for Linux and the 64-bit no-OS presets
+        - [x] The option (`cmake/vtr.cmake`): on by default for the 64-bit no-OS presets
               (kvm-x86_64, kvm-x86_64-1core, qemu-aarch64, qemu-aarch64-kernel and the
-              boards on them), off on Windows, qemu-cortex-m and qemu-riscv32. Claude's
+              boards on them); off by default for every hosted build, so a library
+              configured alone pays nothing per await, and turned on by the Linux
+              development presets (linux-gcc, linux-clang, linux-asan, linux-tsan,
+              linux-fuzz, linux-coverage, linux-fma, linux-aarch64: `CMakePresets.json`'s
+              hidden `async-frames`), under which the twins build; off on windows-clang,
+              wasm, qemu-cortex-m and qemu-riscv32. Claude's
               reading: a microcontroller build opts in with `-DVTR_ASYNC_FRAMES=ON` for
               the whole build, not per image, since every library's coroutines are
               compiled with it (`cmake/README.md`). The current frame is

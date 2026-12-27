@@ -43,9 +43,13 @@ header-only library cannot: its headers are compiled with its consumer's flags.
 
 `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 items 4 and 5) makes `vtr_profile`
 define the macro of that name for every target, so no two files of a build see a coroutine
-frame differently. It is on for Linux and the 64-bit no-OS images (x86-64, AArch64), and off
-on Windows and the 32-bit microcontroller presets (qemu-cortex-m, qemu-riscv32). Claude's
-reading: a microcontroller build that wants the chain configures with
+frame differently. Its default is on for the 64-bit no-OS images (x86-64, AArch64) and off
+for every hosted build, so a library configured alone does not pay for it on each await;
+the Linux development presets (linux-gcc, linux-clang, linux-asan, linux-tsan, linux-fuzz,
+linux-coverage, linux-fma, linux-aarch64) turn it on through the hidden `async-frames`
+preset in `CMakePresets.json`, and the simulated twins build under them. It stays off on
+windows-clang, wasm and the 32-bit microcontroller presets (qemu-cortex-m, qemu-riscv32).
+Claude's reading: a microcontroller build that wants the chain configures with
 `-DVTR_ASYNC_FRAMES=ON`. That turns the option on for the whole build, not for one image,
 since every library's coroutines are compiled with it.
 

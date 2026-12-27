@@ -912,21 +912,27 @@ def preset_variables(preset, root=ROOT):
 
 
 def preset_of(text, preset, root):
-    """preset_variables, from the text of a CMakePresets.json."""
+    """preset_variables, from the text of a CMakePresets.json. Every preset an `inherits`
+    list names counts, as in CMake: a value of the preset's own wins, then the first parent's
+    that has it, then the next's."""
     presets = {p['name']: p for p in json.loads(text)['configurePresets']}
     if preset not in presets:
         raise Unsupported('no configure preset %r' % preset)
-    chain, p = [], presets[preset]
-    while p is not None:
-        chain.append(p)
-        inh = p.get('inherits')
-        inh = inh[0] if isinstance(inh, list) else inh
-        p = presets.get(inh) if inh else None
-    cache, toolchain = {}, None
-    for p in reversed(chain):
+
+    def resolve(name):
+        p = presets[name]
+        parents = p.get('inherits') or []
+        parents = [parents] if isinstance(parents, str) else parents
+        cache, toolchain = {}, None
+        for parent in reversed([n for n in parents if n in presets]):
+            above, above_toolchain = resolve(parent)
+            cache.update(above)
+            toolchain = above_toolchain or toolchain
         for k, v in p.get('cacheVariables', {}).items():
             cache[k] = v['value'] if isinstance(v, dict) else str(v)
-        toolchain = p.get('toolchainFile', toolchain)
+        return cache, p.get('toolchainFile', toolchain)
+
+    cache, toolchain = resolve(preset)
     if toolchain:
         toolchain = toolchain.replace('${sourceDir}', root)
     return cache, toolchain
