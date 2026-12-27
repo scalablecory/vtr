@@ -3095,6 +3095,12 @@ Done:
     times its usual time, and names it with what it was doing (`tools/tool_tests.py`;
     nobody was told for those 80 minutes).
   - [ ] `ci.sh deps` runs `tools/ci/unit_tests.py` without that limit.
+- [ ] **N155.** From the self-review of a disk in one line (2026-12-27).
+  - [ ] `check.py gate` goes by its upper estimate when most steps are guessed: it said
+    "likely 11 min" of eight components, 39 of whose 41 steps had never run there, and was
+    stopped after 29 minutes with 27 steps to start.
+  - [ ] A shorter gate for a component of which only examples and guides changed: lint,
+    release, and the changed examples on linux-asan.
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [x] `footprint.py diff OLD NEW --symbols --part NAME=REGEX` says what one saved image

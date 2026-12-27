@@ -453,6 +453,11 @@ event comes first.
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
 
+A test "at every cut" or "at every step" says what its model of the medium forgives (a torn
+sector that can be read, a failure that passes), and goes through a table of states, faults
+and calls: a sweep over every cut on one kind of medium missed a disk that was stuck for
+good and a stranger's table written over.
+
 A check that every wait or every window size of a page test repeats is timed first, with
 and without it: 27 ms each were 15 s in one test. A change of a style sheet begins with
 pictures of the page, which a script compares afterwards. Room for a finger needs no

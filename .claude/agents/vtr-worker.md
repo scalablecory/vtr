@@ -530,7 +530,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   prints the marker leaves the loop running for good). To wait for a process you started
   that is not a background job of yours, run `tools/wait.py --pid PID --cap 0` as one (in
   the foreground a call waits at most 100 s, then prints the command that resumes). When a
-  turn ends while a job runs, say which job and that the report is still to come.
+  turn ends while a job runs, say which job and that the report is still to come. A job
+  that hangs sends no notice: start each under `timeout`, at some five times what it should
+  take (a gate: its upper estimate), so that a notice always comes.
 - Never filter a check's output to its last lines or to those that match `FAIL`: a test
   that is not in a preset is neither. Read the log it names, or its summary, whole. A
   commit message names a preset only from the log's line for that test.
