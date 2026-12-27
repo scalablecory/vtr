@@ -340,8 +340,8 @@ class Estimate(unittest.TestCase):
         self.assertEqual(self.sum('tests p new'), (50, 50, 50, []))
         self.assertEqual(self.line('tests p a', 'tests p new'), 'estimate: likely 100.0 s '
                          '(90.0 s to 110.0 s) for 2 steps, 1 of them guessed from other '
-                         'components; 2 of them run here for the first time, which has taken up '
-                         'to 4 times as long')
+                         'presets or components; 2 of them run here for the first time, which '
+                         'has taken up to 4 times as long')
         # After its first, which held a build from nothing, the others' later ones.
         self.took(('tests p a', 90))
         self.assertEqual(self.sum('tests p a'), (2, 90, 2, []))
@@ -350,6 +350,17 @@ class Estimate(unittest.TestCase):
         for root in self.others:
             self.took(('link probe x', 8), root=root)
         self.assertEqual(self.sum('link probe x'), (6, 6, 6, []))
+
+    def test_a_step_never_timed_is_priced_by_the_component_s_other_presets_first(self):
+        self.took(('tests linux-asan slow', 536), ('tests linux-gcc slow', 400))
+        self.took(('tests linux-gcc small', 12), ('tests linux-clang small', 16),
+                  ('tests kvm-x86_64 small', 90), root=self.others[0])
+        self.assertEqual(self.sum('tests linux-asan small')[2], 12)
+        self.assertEqual(self.sum('tests qemu-aarch64 small')[2], 90)
+        # A component of which nothing is known: the middle one of all, here and elsewhere.
+        for root, secs in zip(self.others[1:], (5, 7)):
+            self.took(('tests linux-asan other%d' % secs, secs), root=root)
+        self.assertEqual(self.sum('tests linux-asan new')[2], 7)
 
     def test_the_others_are_the_repository_s_checkouts(self):
         with patch.object(gate_price.mutate_times, 'worktrees', return_value=self.others):

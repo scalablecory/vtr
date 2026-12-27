@@ -3064,10 +3064,12 @@ Done:
     left half written: objects, archives and programs that are empty, begin with zeros or
     have lost their end. `ninja` took a `clipboard_day` of 18 MB of zeros for built. The
     compiler cache is left out: ccache makes a broken result anew by itself.
-  - [ ] `check.py gate` prices a step that never ran here from the same step on another
-    preset, or from the number and kind of its tests, before that of another component: it
-    refused three times for 8 min 56 s that were 16 s.
-  - [ ] `check.py test` shows the last output of a script test that timed out.
+  - [x] `check.py gate` prices the tests of a component that never ran on a preset from its
+    tests on other presets of the sort, else from the middle one of all components of all
+    checkouts: from the one component timed here it refused three times for 8 min 56 s
+    that were 16 s.
+  - [x] `check.py test` shows the last output of a script test that timed out: a script's
+    print was held back in its buffer, and lost when ctest ended it.
   - [x] `merge.py builds` says which worktrees' build folders can go, since their
     self-review is merged, and deletes them by name; `check.py` warns under 40 GB of free
     space. 91 worktrees held 187 GB, and the disk ran full.

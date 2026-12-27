@@ -166,6 +166,10 @@ CTEST_NOISE_RX = re.compile(r'(^\d+% tests passed|^Total Test time|^The followin
                             r'^check\.py: peak resident size)')
 
 
+# ctest's limit, and this tool's own.
+TIMED_OUT_RX = re.compile(r'\*\*\*Timeout|^check\.py: timed out after', re.M)
+
+
 def rel(line):
     return line.replace(ROOT + '/', '')
 
@@ -600,6 +604,9 @@ def test_excerpt(out):
     if more:
         keep.append('(%d more failed checks; see the log)' % more)
     summary = summary_line(out)
+    if keep and TIMED_OUT_RX.search(out):  # what it was doing then
+        own = [l for l in lines if re.match(r'\d+: ', l)] or lines
+        keep += ['its last output:'] + [l for l in own if l.strip()][-8:]
     if keep:
         return [rel(l)[:300] for l in keep + ([summary] if summary else [])]
     return [rel(l)[:300] for l in [l for l in lines if l.strip()][-15:]]
@@ -1341,6 +1348,8 @@ def started(args, preset, build_dir, name, command, props):
     cmd, env, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
     env, folder = test_tmp.given(preset, env)
+    # Else what a script printed is lost with it when ctest ends it at its limit.
+    env = dict(os.environ if env is None else env, PYTHONUNBUFFERED='1')
     ran = run(cmd, log, timeout=timeout, env=env, memory=True)
     return *ran, log, test_tmp.left(folder, ran[0] != 0)
 
