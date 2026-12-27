@@ -113,6 +113,7 @@ public:
   [[nodiscard]] std::uint32_t sleeps() noexcept;
   [[nodiscard]] system_group_socket join(unsigned number);
   [[nodiscard]] system_group_socket ask(unsigned number);
+  [[nodiscard]] own_name called() const noexcept; // gethostname(2)
 
 private:
   // Reads all that there is from `news_`; whether there was something.

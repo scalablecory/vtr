@@ -274,7 +274,9 @@ stack) go together.
           Windows, a machine without an operating system and a made-up network.
       - [ ] An image that asks on QEMU: it is compiled for the no-OS presets, and run on
             simulated cables (`door_diary_runs`).
-      - [ ] First numbers of `ntp_keeper_bench`, on a quiet machine.
+      - [x] First numbers of `ntp_keeper_bench`, on a quiet machine: 242 and 69 ns, of the
+            build before `held_back`. The two builds run in turn at a load of 2.5 gave
+            241 and 248 ns, 67 and 68 ns, the best of four each.
       - [ ] `ntp::client::sample` lacks the server's root delay and dispersion, so no
             caller can say how good it is; with both, `ask` could stand on `query`. `ntp`
             is the Linux lead's.
@@ -286,6 +288,12 @@ stack) go together.
         - [ ] On a Windows with IPv6 disabled such a server ends in `no_way` after
               `within`, as read in the code: `net-windows` does not say that the machine
               has no IPv6.
+      - [x] `ask` tells why no question left this machine: its system refuses it, as its
+            own firewall does (`held_back`, after a second instead of ten), has no room
+            (`no_memory`), no IPv6, or no route. Tried on Linux with rules of iptables and
+            nft and a route that prohibits, which `clock_check_runs` keeps.
+        - [ ] Windows' own firewall is not tried: which error it gives a program that it
+              does not let out is read in the documentation alone (`WSAEACCES`).
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
@@ -306,17 +314,26 @@ stack) go together.
             its carrier does not count, and the change is told when it comes, which a case
             shows. With 16 programs that hold the kernel's lock of links, the old test
             failed 2 of 5 runs and the new one none of 5.
-      - [ ] A program can rename the computer. When `net::machine_name` has the computer's
-            own name and avahi starts 0.45 to 0.8 s after it, our second announcement
-            (RFC 6762 8.3) reaches avahi before its first probe. It holds the link-local
-            address, which avahi's own records lack, so avahi sees a conflict and calls
-            the computer `coffee-2`; `coffee.local` then had no answer for at least 3 s in
-            some runs. Measured with 3 runs for each start time in steps of 0.05 s
-            (2026-12-27): 15 of 15 from 0.60 to 0.80 s, 4 of 9 from 0.45 to 0.55 s, none
-            of 60 at the other times up to 1.35 s. `net_linux_beside_avahi_same-later`
-            found it, as a failure "under load"; it now starts avahi after both
-            announcements and does not show it. A program with a name of its own is not
-            concerned.
+      - [x] A program with the computer's own name does not have the computer renamed when
+            both start within a second (2026-12-27; numbers and reasons in the record's
+            G). It says no address for seven seconds and asks who has the name; `now()`
+            says so. `net_linux_beside_avahi_same-second` starts them up to 0.6 s apart in
+            both orders. By hand, up to 1.2 s apart: none of 39 starts renamed the
+            computer; 14 of 18 did with a program that did not know the name for its
+            computer's, and so took it at once.
+        - [ ] In the second in which the program takes the name, seven seconds after its
+              start, a responder that starts just then is still renamed (11 of 36 runs
+              from 6.8 to 9.2 s). RFC 6762 leaves no way that was found: 6.2 demands every
+              address, 8.2 the records in the probe, 8.3 the second announcement. An idea,
+              not tried: a program on a machine that was itself started a moment ago
+              waits longer, past the time in which its services start.
+        - [ ] Avahi with a `host-name` of its own in its configuration is not known to be
+              the computer's responder for that name.
+        - [ ] What Windows' own responder does in the same second is not tried.
+      - [ ] The name that `wait_for_name` and `name()` give lies in the link's frame, and
+            is gone when the link is: a program that prints it later reads freed memory
+            (found by a reader of the guide, seen on linux-asan). A copy, as `now().name`
+            is, would end it.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
@@ -2281,6 +2298,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             took 10 to 29 % more instructions than on 2026-12-25, a `keep()` 19 to 22 %,
             and now 4 to 6 % fewer and up to 1 % more (`drive_bench` with
             `tools/perf/insn.py`).
+      - [x] `drive_bench`, with `free_bytes()` of 32 GB, and `any_drive_bench` are
+            measured on a quiet machine (their READMEs, "Benchmarks").
+      - [x] The 8 to 9 % that a `keep()` took longer than on 2026-12-25 were mostly the
+            machine: the two binaries run in turn on a quiet one (8 rounds, pinned) differ by
+            1 % on an open drive and 3 % on a closed one, and a `load()` is 5 % faster.
       - [x] A device with neither way to tell an exchange is refused by the compiler
             (`drive_unusable_*`).
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card

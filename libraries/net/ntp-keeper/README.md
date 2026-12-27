@@ -54,7 +54,7 @@ refers to nothing.
 
 | Kind | Codes |
 |---|---|
-| `connection_failure` | the name: `no_such_name`, `local_name`, `names_silent`, `names_failed`; the way: `nobody_answers`, `no_way`, `only_ipv6`, and where the network knows more `no_cable`, `no_address`, `no_name_server`, `not_running`; the server: `asked_too_often`, `refuses`, `not_synchronized`, `too_uncertain`, `clock_jumped` |
+| `connection_failure` | the name: `no_such_name`, `local_name`, `names_silent`, `names_failed`; the way: `nobody_answers`, `no_way`, `held_back`, `only_ipv6`, and where the network knows more `no_cable`, `no_address`, `no_name_server`, `not_running`; the server: `asked_too_often`, `refuses`, `not_synchronized`, `too_uncertain`, `clock_jumped` |
 | `protocol_failure` | `broken_answer` |
 | `invalid_argument` | `bad_options`, before anything is sent |
 | `io_failure` | `no_random_numbers` |
@@ -63,9 +63,15 @@ refers to nothing.
 What the network's resolver throws passes through, and so does what its `bind` and its
 sockets throw, `out_of_space` for one; but a `connection_failure`, an `invalid_argument`
 or an `io_failure` of theirs costs only the address its turn, as another may be reached.
-Nothing is left behind by a call that failed. When several addresses failed, the last
-refusal is told, before silence. A datagram that answers no question of the call is
-dropped without a word: anybody can send one.
+When no question left this machine, the reason is told: `held_back` when a socket threw
+`io_failure`, as Linux does for a firewall's rule or a route that prohibits, and Windows
+for an access that is denied; `no_memory` when the system had no room to send;
+`only_ipv6`; and `no_way` when there is no route. Of several the first in this order is
+told. A route may come back, so it is tried for as long as `within`; what the system
+refused twice, a second apart, is not asked a third time. Nothing is left behind by a call
+that failed. When several addresses failed, the last refusal is told, before silence. A
+datagram that answers no question of the call is dropped without a word: anybody can send
+one.
 
 ## Limits and frames
 - `within`: 10 s, unless told, for all of it.
@@ -108,7 +114,7 @@ dropped without a word: anybody can send one.
 - A default server: each one belongs to somebody.
 
 ## Verification
-- `ntp_keeper_asking_test` (34 cases): the plan without I/O: who is asked when, each field
+- `ntp_keeper_asking_test` (36 cases): the plan without I/O: who is asked when, each field
   that a server can send at its last good value and its first bad one, answers late, twice
   and from elsewhere, clocks that jump, years from 1973 to 2107, leap seconds.
 - `ntp_keeper_trouble_test` (11 cases): sockets that fail every time or throw for one
@@ -125,5 +131,7 @@ dropped without a word: anybody can send one.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-`ntp_keeper_bench`: a question and its answer without the network, and `answer::at`. No
-numbers from a quiet machine yet.
+`tools/check.py build -p linux-clang ntp_keeper_bench`, then
+`tools/perf/lock.py run -- build/linux-clang/vtr/ntp-keeper/ntp_keeper_bench`. On an AMD
+Ryzen 9 5950X with Clang 20 (2026-12-27, load 0.96, median of 5): a question and its
+answer without the network 242 ns, `answer::at` 69 ns.

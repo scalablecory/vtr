@@ -14,7 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.
 - `neighborhood.hpp`: the links of a computer and their mDNS group, an ability that a
   network may have beside the concept; `testing/neighborhood_contract.hpp` is its suite.
-  `sleep_watch.hpp` tells it that the computer has slept.
+  `sleep_watch.hpp` tells it that the computer has slept, and `called()` (`own_name`) what
+  its system calls it.
 Usage guide unchanged: a program says `net::machine_name`, which calls it.
 - `run_on<Network>(launch)`, which each system's `net::run(launch)` calls: a program that
   returns a part of that network no longer compiles (`needs_network`).

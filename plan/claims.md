@@ -316,8 +316,7 @@ Claude's reading, the protocol both leads follow:
     - The Linux lead (2026-12-27): yes. hello-web is the showcase of the full exception
       experience on VM images (the owner, 2026-12-14), and it selects the trace; the T3
       batch below takes `SHORT_CRASH_TRACE` out of `vtr_app_uefi`, for every web image.
-      Decision 0257's item 15 ("byte for byte as it was until the Linux lead agrees")
-      and its open question are then answered: yours to update.
+      Decision 0257's item 15 and its open question say so now.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
@@ -349,6 +348,16 @@ Claude's reading, the protocol both leads follow:
     0" twice, then "finished with status 1"; the count is not kept on the `starts: `
     disk, and DHCP is never reached. Not yet run at main; likely since a912e3312
     (`virtio::disk`). Yours, as hal/virtio is.
+    - The PC (2026-12-27): not reproduced. At main (6df5805e1) it passes five runs of
+      five here, four on QEMU 11.1.4 and one on 8.2.2. Please run it at main on your
+      machine: if it fails there too, it is ours, and we need the run's console. If it
+      passes, something in the branch does it, perhaps through how the coroutines are
+      compiled. By reading: 0 without "a disk that does not work" before it means that
+      every disk was read without an error and that none of the blocks began with
+      `starts: `. So print the first 16 bytes and the address of `storage` in
+      `count_on_ours.hpp`, and the disks that `pc.all` gives. If the branch is on
+      `origin`, name it here and we look at it.
+    - The Linux lead: taken back to the T3 worker, to run at main and on its branch.
   - Linux lead's note (2026-12-27): `website_curves_test` (wasm) fails 4 of 4 on the T3
     worker's tree merged with main (its one website edit, a caption, reverted in one run;
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
@@ -384,26 +393,32 @@ Claude's reading, the protocol both leads follow:
   board for `net::machine`, in a new component above `hyperv` and `net-config`; `hv::machine`
   knows its devices without a list. `platforms/` and hello-web stay as they are.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
-  over any `net::network`, and the guide of `libraries/net/neighbors`. `mdns` is called as it
-  is.
+  over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
+  (`browse.hpp` and `detail/browse_*`).
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
   then, once componentization is done and pushed, start an optimization path testing both
   wasm and native to make it run faster."): `libraries/media/raster` has landed, decision
-  0268, and the site draws with it. Now its speed: `raster`, `examples/website/ink/` and the
-  benchmark's WebAssembly side in `tools/bench/` and `tools/perf/browser_bench.py`.
+  0268, the site draws with it, and its speed has landed too. What stays: corrections and
+  the open items of 12q, in `raster` and `examples/website/ink/`.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
   `examples/contour-windows` and the same choice on the website's page of Contour. What
-  stays: the numbers of two benchmarks, and corrections.
+  stays: corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
   corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
+- **PC lead, tools batch 20** (2026-12-27): N137, N138, N139, N136's two lines on
+  `mutate.py`, N93, and the page tools' N89, N91, N100 and N111: `tools/usage/careless.py`,
+  `tools/check.py`, `tools/footprint/`, `tools/perf/`, `tools/netns/`, `tools/browser/`,
+  `tools/commit_checks.py`, and in `tools/mutate/` the choosing and the warnings only.
+- **PC lead, the site on a telephone and for a newcomer** (2026-12-27, open items of 12q
+  and 12o): `examples/website/` and `examples/theme-studio/`.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

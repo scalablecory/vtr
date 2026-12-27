@@ -228,6 +228,9 @@ void made_up_network::bridge() noexcept {
   state_->links.bridged = true;
   give_address(made_up_link::wireless, ipv4_address::from_octets(192, 0, 2, 3));
 }
+void made_up_network::call_machine(std::string_view name) noexcept {
+  state_->links.called = own_name(name);
+}
 void made_up_network::keep_mdns_port(bool kept) noexcept { state_->links.port_kept = kept; }
 void made_up_network::has_slept(time::duration so_long) noexcept {
   state_->links.asleep += so_long;
@@ -249,6 +252,8 @@ made_up_neighborhood::made_up_neighborhood(detail::network_state& net,
 std::uint32_t made_up_neighborhood::sleeps() noexcept {
   return sleeps_ = watch_.sleeps(read_clocks(*net_));
 }
+
+own_name made_up_neighborhood::called() const noexcept { return net_->links.called; }
 
 std::size_t made_up_neighborhood::links(std::span<link_info> out) noexcept {
   detail::links_state& all = net_->links;

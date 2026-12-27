@@ -18,6 +18,7 @@ enum class ask_error : std::uint8_t {
   nobody_answers,
   no_way,    // not one question left this machine
   only_ipv6, // that is why: the name has no IPv4 address, and this machine no IPv6
+  held_back, // that is why: the system refuses to send it, as a firewall makes Linux do
   // The same way, where the network knows that it is this machine's own trouble.
   no_cable,
   no_address,
@@ -36,32 +37,34 @@ enum class ask_error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<ask_error, 20> errors_of(ask_error) noexcept {
+constexpr error_list<ask_error, 21> errors_of(ask_error) noexcept {
   using enum ask_error;
-  return {"ntp",
-          {{no_such_name, "there is no such name"},
-           {local_name, "names under .local are found on the local network, by mDNS, which was "
-                        "not asked"},
-           {names_silent, "no name server answered"},
-           {names_failed, "the name servers could not say, or none is set"},
-           {nobody_answers, "nobody there says the time"},
-           {no_way, "this machine has no way there"},
-           {only_ipv6, "it is reached over IPv6 alone, which this machine does not have"},
-           {no_cable, "this machine has no link: no cable is plugged in, or its other end is off"},
-           {no_address, "this machine has no address: nobody on its network gave it one"},
-           {no_name_server, "this machine was not told of any name server"},
-           {not_running, "this machine's network does not run: the program that net::run was "
-                         "given has ended, or not begun"},
-           {asked_too_often, "it wants to be asked less often"},
-           {refuses, "it does not tell this machine the time"},
-           {not_synchronized, "its own clock is not set"},
-           {too_uncertain, "it says itself that its clock may be wrong by more than a second"},
-           {clock_jumped, "its clock was set while it was asked"},
-           {broken_answer, "what it answered makes no sense as the time"},
-           {bad_options, "one of the options cannot be: `within` is over zero, `exchanges` from 1 "
-                         "to 8, and `port` not 0"},
-           {no_random_numbers, "this machine gives no random numbers"},
-           {no_memory, "there is no memory or socket left to ask for the time"}}};
+  return {
+      "ntp",
+      {{no_such_name, "there is no such name"},
+       {local_name, "names under .local are found on the local network, by mDNS, which was "
+                    "not asked"},
+       {names_silent, "no name server answered"},
+       {names_failed, "the name servers could not say, or none is set"},
+       {nobody_answers, "nobody there says the time"},
+       {no_way, "this machine has no way there"},
+       {only_ipv6, "it is reached over IPv6 alone, which this machine does not have"},
+       {held_back, "this machine does not let the question out; its own firewall may forbid it"},
+       {no_cable, "this machine has no link: no cable is plugged in, or its other end is off"},
+       {no_address, "this machine has no address: nobody on its network gave it one"},
+       {no_name_server, "this machine was not told of any name server"},
+       {not_running, "this machine's network does not run: the program that net::run was "
+                     "given has ended, or not begun"},
+       {asked_too_often, "it wants to be asked less often"},
+       {refuses, "it does not tell this machine the time"},
+       {not_synchronized, "its own clock is not set"},
+       {too_uncertain, "it says itself that its clock may be wrong by more than a second"},
+       {clock_jumped, "its clock was set while it was asked"},
+       {broken_answer, "what it answered makes no sense as the time"},
+       {bad_options, "one of the options cannot be: `within` is over zero, `exchanges` from 1 "
+                     "to 8, and `port` not 0"},
+       {no_random_numbers, "this machine gives no random numbers"},
+       {no_memory, "there is no memory or socket left to ask for the time"}}};
 }
 constexpr errc to_errc(ask_error code) noexcept {
   using enum ask_error;
@@ -74,6 +77,7 @@ constexpr errc to_errc(ask_error code) noexcept {
     return errc::timed_out;
   case names_failed:
   case no_way:
+  case held_back:
     return errc::host_unreachable;
   case only_ipv6:
   case no_cable:

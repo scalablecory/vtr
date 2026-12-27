@@ -232,7 +232,7 @@ TEST_CASE("ntp-keeper asking: an address that no question will ever reach is giv
   talk t({}, {six_a, four_a, six_b});
   while (const auto question = t.next_question()) {
     const bool four = question->to.address() == four_a;
-    t.plan.not_sent(t.now, four);
+    t.plan.not_sent(t.now, four ? ask_error::no_way : ask_error::only_ipv6);
   }
   // The third address is not asked before the one of the other family.
   CHECK_EQ(t.asked.size(), 12u);
@@ -241,15 +241,64 @@ TEST_CASE("ntp-keeper asking: an address that no question will ever reach is giv
 
   talk nothing_else({}, {six_a, six_b});
   while (nothing_else.next_question())
-    nothing_else.plan.not_sent(nothing_else.now, false);
+    nothing_else.plan.not_sent(nothing_else.now, ask_error::only_ipv6);
   CHECK_EQ(nothing_else.asked.size(), 2u);
   CHECK_EQ(nothing_else.now.ns, 0);
   CHECK(nothing_else.plan.why() == ask_error::only_ipv6);
 
   talk four_too({}, {four_a});
   while (four_too.next_question())
-    four_too.plan.not_sent(four_too.now, false);
+    four_too.plan.not_sent(four_too.now, ask_error::only_ipv6);
   CHECK(four_too.plan.why() == ask_error::no_way);
+}
+
+TEST_CASE(
+    "ntp-keeper asking: a question that the system refuses is tried once more, not for long") {
+  talk t;
+  while (t.next_question())
+    t.plan.not_sent(t.now, ask_error::held_back, true);
+  CHECK_EQ(t.asked.size(), 2u);
+  CHECK_EQ(t.now.ns, (1_s).ns);
+  CHECK(t.plan.why() == ask_error::held_back);
+
+  // Refused now and then, with another reason between: that is none that lasts.
+  talk mixed;
+  for (bool refused = true; mixed.next_question(); refused = !refused)
+    mixed.plan.not_sent(mixed.now, refused ? ask_error::held_back : ask_error::no_way, refused);
+  CHECK_EQ(mixed.asked.size(), 10u);
+
+  // A server that has answered is not given up: what it still has to say is heard, and ends the
+  // call when nothing else is to come.
+  talk half({.exchanges = 4});
+  half.exchange();
+  const auto slow = half.next_question();
+  REQUIRE(slow.has_value());
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(half.next_question().has_value());
+    half.plan.not_sent(half.now, ask_error::held_back, true);
+  }
+  CHECK(!half.over());
+  half.hear(half.honest(*slow), slow->to);
+  CHECK(half.over());
+  CHECK(half.plan.result().has_value());
+}
+
+TEST_CASE("ntp-keeper asking: of several reasons the one that somebody can change is told") {
+  using enum ask_error;
+  const auto why = [](ask_error six, ask_error four) {
+    talk t({}, {six_a, four_a});
+    while (const auto question = t.next_question()) {
+      const ask_error reason = question->to.address() == four_a ? four : six;
+      t.plan.not_sent(t.now, reason, reason == held_back);
+    }
+    return t.plan.why();
+  };
+  CHECK(why(no_way, held_back) == held_back); // as with a firewall and without IPv6 outside
+  CHECK(why(held_back, no_way) == held_back);
+  CHECK(why(only_ipv6, held_back) == held_back);
+  CHECK(why(no_way, no_memory) == no_memory);
+  CHECK(why(no_memory, held_back) == held_back);
+  CHECK(why(only_ipv6, no_way) == no_way);
 }
 
 TEST_CASE("ntp-keeper asking: that a name has no IPv4 address is said when the servers said so") {
@@ -257,7 +306,7 @@ TEST_CASE("ntp-keeper asking: that a name has no IPv4 address is said when the s
   plan.found(six_a);
   plan.looked_up();
   CHECK(plan.next({}).what == order::send);
-  plan.not_sent({}, false);
+  plan.not_sent({}, ask_error::only_ipv6);
   CHECK(plan.next({}).what == order::wait); // for the other lookup
   plan.looked_up(ask_error::names_silent);
   CHECK(plan.next({}).what == order::over);
@@ -746,7 +795,7 @@ TEST_CASE("ntp-keeper asking: every reason has a text and a code") {
     CHECK(std::ranges::find(texts, text) == texts.end());
     texts.push_back(text);
   }
-  CHECK_EQ(texts.size(), 20u);
+  CHECK_EQ(texts.size(), 21u);
   using enum ask_error;
   const std::pair<ask_error, errc> codes[] = {
       {no_such_name, errc::not_found},           {local_name, errc::not_found},
@@ -758,7 +807,8 @@ TEST_CASE("ntp-keeper asking: every reason has a text and a code") {
       {refuses, errc::connection_refused},       {not_synchronized, errc::io_failure},
       {too_uncertain, errc::io_failure},         {clock_jumped, errc::io_failure},
       {broken_answer, errc::protocol_violation}, {bad_options, errc::invalid_argument},
-      {no_random_numbers, errc::io_failure},     {no_memory, errc::no_space}};
+      {no_random_numbers, errc::io_failure},     {no_memory, errc::no_space},
+      {held_back, errc::host_unreachable}};
   for (const auto& [why, code] : codes)
     CHECK(ntp::to_errc(why) == code);
 }
