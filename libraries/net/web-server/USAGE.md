@@ -150,7 +150,8 @@ router is set up. Programs that list the web servers around show "lamp" too.
 
 It is http, without a password: everybody on your network can read along and switch the
 lamp. The next section has it encrypted, and works with a name as well: the certificate is
-then for `lamp.local` too, but not for `lamp-2.local`, at which browsers warn.
+then for `lamp.local` too, but not for `lamp-2.local`, at which browsers warn; the
+server's line says so then.
 
 ## Let the phones in the house use it, over https
 

@@ -56,14 +56,18 @@ task<void> program(machine_with_lamp& on) {
 
 task<void> program_that_keeps_the_port(machine_with_lamp& on) {
   auto kept = on.net.bind({{}, mdns::port});
-  bool refused = false;
-  try {
-    co_await serve(on);
-  } catch (const vtr::state_conflict& e) {
-    refused = e.is(errc::address_in_use);
-  }
-  CHECK(refused);
-  CHECK(on.told.empty());
+  on.net.loop().spawn(serve(on));
+  co_await on.net.loop().sleep_for(1_min);
+  REQUIRE(on.told.size() == 2); // once why there is no name, and where it serves
+  CHECK_EQ(on.told[0], "no name lamp.local: this program has UDP port 5353 open itself");
+  CHECK_EQ(on.told[1], "serving on http://10.0.0.50:80/");
+  auto caller = co_await on.net.connect({io::ipv6_address::loopback(), 80});
+  CHECK(caller.has_value());
+  kept.close();
+  co_await on.net.loop().sleep_for(30_s);
+  CHECK_EQ(count(on, named), 1u);
+  on.stop.request_cancel();
+  co_await on.net.loop().sleep_for(3_s);
 }
 
 } // namespace
@@ -73,7 +77,7 @@ TEST_CASE("web server machine: it has its name on a machine without an operating
   net::run(here.net, [&](auto&) { return program(here); });
 }
 
-TEST_CASE("web server machine: a program that has the port of names itself is told by a throw") {
+TEST_CASE("web server machine: a program that has the port of names itself is told, and served") {
   machine_with_lamp here;
   net::run(here.net, [&](auto&) { return program_that_keeps_the_port(here); });
 }

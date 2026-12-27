@@ -41,27 +41,27 @@ line name_line(std::string_view scheme, std::string_view whole, std::string_view
     out << ":" << std::uint64_t{port};
   out << "/";
   if (!same_name(name, asked))
-    out << " (another machine is called " << asked << ")";
+    out << " (another machine is called " << asked
+        << (scheme == "https" ? ", and the certificate is for that name: browsers warn)" : ")");
   return out;
 }
 
 line no_name_line(std::string_view scheme, std::string_view whole, mdns::trouble why,
                   const std::optional<io::ipv6_endpoint>& at) noexcept {
+  if (why != mdns::trouble::no_address)
+    return no_name_line(scheme, whole, mdns::describe(why), at);
   line out;
-  if (why == mdns::trouble::no_address) {
-    out << whole << " waits for a network";
-    return out;
-  }
-  out << "no name " << whole << ": " << mdns::describe(why);
-  if (at)
-    out << ". Open " << scheme << "://"
-        << (at->is_v4() ? io::text(at->v4()).c_str() : io::text(*at).c_str()) << "/";
+  out << whole << " waits for a network";
   return out;
 }
 
-line no_name_line(std::string_view whole, const char* why) noexcept {
+line no_name_line(std::string_view scheme, std::string_view whole, const char* why,
+                  const std::optional<io::ipv6_endpoint>& at) noexcept {
   line out;
   out << "no name " << whole << ": " << why;
+  if (at)
+    out << ". Open " << scheme << "://"
+        << (at->is_v4() ? io::text(at->v4()).c_str() : io::text(*at).c_str()) << "/";
   return out;
 }
 

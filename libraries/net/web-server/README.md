@@ -104,10 +104,8 @@ the number of those before it.
 An accept that fails for want of a descriptor is tried again each tenth of a second.
 
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
-`mdns::text_error`. What goes wrong with the name later is a line for the user, one in five
-seconds at the most, and is tried again; it does not end the server. On a `net::machine`
-whose UDP port 5353 the program itself has already, `serve` throws `state_conflict`
-(`address_in_use`) before it serves.
+`mdns::text_error`. What goes wrong with the name later is a line for the user, one in
+five seconds at the most, and is tried again; it does not end the server.
 
 ## Limits and frames
 
@@ -146,7 +144,7 @@ the ones after that are closed.
   certificate notices.
 - **After a rename the certificate has the first name.** A server that became
   `lamp-2.local`, since another machine is called lamp, is one that browsers warn about at
-  that name. Give each server a name of its own.
+  that name; the line with the name says so. Give each server a name of its own.
 - **A handler that computes holds up everybody.** All connections share one thread.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, and the server warns when others can read or change it, or own it. On Windows it
@@ -176,10 +174,11 @@ the ones after that are closed.
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (21 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
-- `web_server_name_test` (13 cases): a neighbor who opens the server by its name and finds
+- `web_server_name_test` (14 cases): a neighbor who opens the server by its name and finds
   it in the list, a name that is taken, once or again and again, a port or a network that
   is not to be had, one link alone, the certificate, the lines.
-- `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native stack.
+- `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
+  stack, also while the program itself has the port of names.
 - `web_server_refused_1` to `web_server_refused_8`: an object that no handler takes, an
   option that is there twice, and a name for a server that others cannot reach do not
   compile. Mutations: `tests/mutations.json`.

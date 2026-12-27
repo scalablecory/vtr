@@ -177,6 +177,13 @@ task<void> shows_its_certificate(at_home& on) {
   on.stop();
 }
 
+task<void> says_whose_certificate(at_home& on) {
+  co_await on.sleep(5_s);
+  CHECK_EQ(on.last(), "serving on https://lamp-2.local:8080/ (another machine is called lamp, and "
+                      "the certificate is for that name: browsers warn)");
+  on.stop();
+}
+
 task<void> is_on_the_wireless(at_home& on) {
   co_await on.sleep(5_s);
   CHECK_EQ(on.last(), "lamp.local waits for a network"); // it is on the cable alone
@@ -265,6 +272,11 @@ TEST_CASE("web server name: a certificate is for it, and pages from there have n
   play(at, shows_its_certificate, everybody, lamp, kept, web::called{"house.example"});
 }
 
+TEST_CASE("web server name: after a rename it is said that the certificate has the first name") {
+  at_home at("lamp");
+  play(at, says_whose_certificate, everybody, lamp, kept);
+}
+
 TEST_CASE("web server name: only the link that was named has it") {
   at_home at;
   play(at, is_on_the_wireless, everybody, web::found_as("lamp", {.only = "wireless"}));
@@ -303,6 +315,9 @@ TEST_CASE("web server name: the lines for people") {
            "serving on https://lamp.local:80/");
   CHECK_EQ(web::detail::no_name_line("http", "lamp.local", mdns::trouble::not_sent, {}).view(),
            "no name lamp.local: this machine's network stack fails to send");
-  CHECK_EQ(web::detail::no_name_line("lamp.local", "there is no memory for it").view(),
+  CHECK_EQ(web::detail::no_name_line("http", "lamp.local", "there is no memory for it", {}).view(),
            "no name lamp.local: there is no memory for it");
+  // The longest is whole.
+  const std::string fifty(50, 'a');
+  CHECK(name_line("https", fifty + ".local", fifty + "-2", 65535).view().ends_with("warn)"));
 }

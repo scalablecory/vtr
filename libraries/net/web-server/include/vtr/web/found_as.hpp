@@ -11,12 +11,11 @@
 // never ends a server. What it cannot see is a guest network that keeps its devices apart, and a
 // firewall.
 //
-// With web::https the certificate is for this name too, but not for lamp-2.local.
+// With web::https the certificate is for this name too, but not for lamp-2.local, and the line says
+// so.
 //
 // It takes what vtr/neighbors/machine_name.hpp describes, and any network that has that: Linux,
 // Windows, the made-up one of a test, and a net::machine with vtr/net_config/name_on_machine.hpp.
-// On that last one only the program itself can have UDP port 5353, by a second name for example:
-// then web::serve throws state_conflict (address_in_use) before it serves.
 #pragma once
 
 #include <algorithm>
@@ -70,14 +69,16 @@ struct found_as {
 namespace detail {
 
 // "serving on http://lamp.local:8080/", without the port that the scheme has anyway, and with
-// "(another machine is called lamp)" when `name` is not the one that was asked for.
+// "(another machine is called lamp)" when `name` is not the one that was asked for. With https it
+// says there, too, that the certificate has the first name alone.
 line name_line(std::string_view scheme, std::string_view whole, std::string_view name,
                std::uint16_t port) noexcept;
 // "no name lamp.local: another program ... Open http://192.0.2.7:8080/", or "lamp.local waits for
 // a network".
 line no_name_line(std::string_view scheme, std::string_view whole, mdns::trouble why,
                   const std::optional<io::ipv6_endpoint>& at) noexcept;
-line no_name_line(std::string_view whole, const char* why) noexcept;
+line no_name_line(std::string_view scheme, std::string_view whole, const char* why,
+                  const std::optional<io::ipv6_endpoint>& at) noexcept;
 
 // Where this machine is reached by an address: that of its first link, IPv4 if some link has one.
 template <class Network>
@@ -113,13 +114,12 @@ public:
   // Between two lines, so that who takes one name after another does not fill a log.
   static constexpr time::duration between_lines = time::seconds(5);
 
-  // The option outlives it. Throws: as net::machine_name's constructor.
+  // The option outlives it. Throws: as net::machine_name's constructor, but not for a port that is
+  // taken.
   server_name(Network& net, const found_as& option, std::string_view scheme, std::uint16_t port)
-      : net_(&net), option_(&option), scheme_(scheme), port_(port), hostname_(option.whole()),
-        name_(net, {.hostname = hostname_.text, .links = option.links},
-              mdns::service{.instance = hostname_.text,
-                            .type = scheme == "https" ? "_https._tcp" : "_http._tcp",
-                            .port = port}) {}
+      : net_(&net), option_(&option), scheme_(scheme), port_(port), hostname_(option.whole()) {
+    (void)make();
+  }
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>
@@ -128,14 +128,17 @@ public:
     while (!stop.requested()) {
       const char* why = nullptr;
       try {
-        co_await name_.run(stop);
+        if (name_ || make())
+          co_await name_->run(stop);
+        else
+          why = "this program has UDP port 5353 open itself";
       } catch (const vtr::failure& e) {
         why = e.what(); // a static text
       } catch (const std::bad_alloc&) {
         why = "there is no memory for it";
       }
       if (why != nullptr && !std::exchange(told, true))
-        tell(no_name_line(option_->whole(), why).view());
+        tell(no_name_line(scheme_, option_->whole(), why, address()).view());
       (void)co_await net_->loop().sleep_for(time::seconds(10), stop);
     }
   }
@@ -145,11 +148,15 @@ public:
   task<void> tell_changes(io::cancel_token stop, Tell tell) {
     state_type told{}; // not now(): what is wrong already is news
     while (!stop.requested()) {
-      const auto state = name_.now();
+      if (!name_) { // run() says why, and makes it later
+        (void)co_await net_->loop().sleep_for(time::seconds(1), stop);
+        continue;
+      }
+      const auto state = name_->now();
       if (!is_news(state, told)) {
         bool waited = false;
         try { // here, and not in a coroutine of its own, whose frame could be refused
-          const auto changed = co_await name_.wait_for_change(state, stop);
+          const auto changed = co_await name_->wait_for_change(state, stop);
           waited = changed.has_value();
         } catch (const vtr::failure&) { // no memory to wait
         } catch (const std::bad_alloc&) {
@@ -160,7 +167,7 @@ public:
       }
       if (state.name[0] == '\0') {
         (void)co_await net_->loop().sleep_for(told_after, stop);
-        if (stop.requested() || !same_news(name_.now(), state))
+        if (stop.requested() || !same_news(name_->now(), state))
           continue;
       }
       told = state;
@@ -183,6 +190,21 @@ private:
     }
     char text[mdns::max_hostname + 2]{}; // one too long stays that, and is refused
   };
+
+  // Makes the name; false while a net::machine's port 5353 is taken, which it opens at once.
+  bool make() {
+    try {
+      name_.emplace(*net_, net::name_options{.hostname = hostname_.text, .links = option_->links},
+                    mdns::service{.instance = hostname_.text,
+                                  .type = scheme_ == "https" ? "_https._tcp" : "_http._tcp",
+                                  .port = port_});
+      return true;
+    } catch (const vtr::state_conflict& e) {
+      if (!e.is(vtr::errc::address_in_use))
+        throw;
+    }
+    return false;
+  }
 
   // Two states that a person would be told the same of.
   static bool same_news(const state_type& a, const state_type& b) noexcept {
@@ -210,7 +232,7 @@ private:
   std::string_view scheme_;
   std::uint16_t port_;
   own_hostname hostname_;
-  name_type name_;
+  std::optional<name_type> name_; // empty until make() had the port
 };
 
 } // namespace detail
