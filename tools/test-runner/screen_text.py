@@ -359,8 +359,12 @@ ZONE_LINES = 32  # canvas::zone_lines
 ZONED_LINE = re.compile(
     r'^display: (\d+)x(\d+), zoned, scale (\d+), (\d+) lanes, zones ([\d:|]+)'
     r'(?:, code (\d+))?', re.MULTILINE)
-# A zone's row narrower than this (scale 1) has no start time and the narrow state column.
+# A zone's row narrower than this (scale 1) has no start time and the narrow state column;
+# one narrower than SHORT_START_WIDTH its start to the second (in SHORT_START cells) and the
+# narrow state column; a wider row, the start in START cells.
 NARROW_ROW_WIDTH = L['narrow_row_width']
+SHORT_START_WIDTH = L['short_start_width']
+START, SHORT_START = L['start_glyphs'], L['short_start_glyphs']
 WIDE_STATE, NARROW_STATE = L['wide_state_glyphs'], L['narrow_state_glyphs']
 # A screen narrower than this (scale 1) stacks the zones beside one another, each at the full
 # width.
@@ -543,15 +547,18 @@ def read_zones(rgb, width, height, lanes, weights, font=None, code=0):
             mark_left, mark_top = left + 4 * s, y0 + (row_h - box) // 2
             paper = _pixel(rgb, width, mark_left + box + 3 * s, y0 + 1)
             ty = y0 + (row_h - GLYPH_H * s) // 2
-            # A narrow row (zones side by side) has no start time and a narrower state.
+            # A narrow row (zones side by side) has no start time and a narrower state; a
+            # short-start one its start to the second and the narrower state.
             narrow = w < NARROW_ROW_WIDTH * s
+            short_start = w < SHORT_START_WIDTH * s
             x, start = mark_left + box + 10 * s, ''
             if not narrow:
-                start = read_text(rgb, width, x, ty, 12, s, shapes, paper)
-                x += 12 * GLYPH_W * s + 10 * s
+                start_cells = SHORT_START if short_start else START
+                start = read_text(rgb, width, x, ty, start_cells, s, shapes, paper)
+                x += start_cells * GLYPH_W * s + 10 * s
             category = read_text(rgb, width, x, ty, 5, s, shapes, paper)
             x += 5 * GLYPH_W * s + 10 * s
-            state_cells = NARROW_STATE if narrow else WIDE_STATE
+            state_cells = NARROW_STATE if short_start else WIDE_STATE
             state_left = left + w - 4 * s - 8 * GLYPH_W * s - 10 * s - state_cells * GLYPH_W * s
             cells = (state_left - 10 * s - x) // (GLYPH_W * s)
             label = read_text(rgb, width, x, ty, cells, s, shapes, paper)

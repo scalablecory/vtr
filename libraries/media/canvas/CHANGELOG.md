@@ -6,6 +6,10 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Changed: a zone row from 700 to 900 pixels wide at scale 1 (an 800-wide screen's whole
+  row) shows its start time, to the second (`layout::short_start_width`,
+  `short_start_glyphs`), with the narrow state; only a row under 700
+  (`layout::narrow_row_width`, which was 900) has none.
 - Changed: the scan code is the host's `scan_corner` (the code as `qr::modules`, a view
   that knows no version bound, and its caption), which `zoned_sink::scan_code(corner)`
   takes; the sink holds a pointer to it, so a sink without `scan_code` holds no code

@@ -705,9 +705,9 @@ class ZonedReadTest(unittest.TestCase):
         self.assertEqual(self.mark([]), 'unknown')
 
     def test_a_narrow_zone_has_the_narrow_state_and_an_event_label_runs_on(self):
-        # The Time zone beside Network on 1280x800: under 900 wide, so draw_row gives it no
-        # start time and a state of 24 glyphs; an event's label runs on to the duration's
-        # column.
+        # The Time zone beside Network on 1280x800: under NARROW_ROW_WIDTH, so draw_row gives
+        # it no start time and a state of 24 glyphs; an event's label runs on to the
+        # duration's column.
         weights = [9, 9, 0]
         zones, _, row_h = st.zoned_layout(1280, 800, 7, weights)
         left, top, w, rows = zones[2]
@@ -732,6 +732,31 @@ class ZonedReadTest(unittest.TestCase):
                          ('done', '', 'NTP', 'query time.local', 'offset 45 us, delay 1 ms'))
         self.assertEqual((event['state'], event['label'], event['words']),
                          ('event', 'ensemble acquired: 2 sources, offset 45.713 us', ''))
+
+    def test_a_whole_row_of_an_800_wide_screen_has_the_short_start_and_narrow_state(self):
+        # The Web zone on 800x600: between NARROW_ROW_WIDTH and SHORT_START_WIDTH, so
+        # draw_row gives it the start to the second in 9 glyphs and a state of 24.
+        weights = [9, 9, 0]
+        zones, _, row_h = st.zoned_layout(800, 600, 7, weights)
+        left, top, w, rows = zones[0]
+        self.assertTrue(st.NARROW_ROW_WIDTH <= w < st.SHORT_START_WIDTH)
+        rgb = canvas(800, 600)
+        x = left + 4 + 14 + 10
+        category_x = x + 9 * 8 + 10
+        label_x = category_x + 5 * 8 + 10
+        state_left = left + w - 4 - 8 * 8 - 10 - 24 * 8
+        y0 = top + (rows - 1) * row_h
+        label = '192.168.100.1 GET /a-path HTTP/1.1 ok'  # 37 of its 38 cells
+        draw_text(rgb, 800, x, y0 + 2, '~08:07:14', 1)
+        draw_text(rgb, 800, category_x, y0 + 2, 'HTTP', 1)
+        draw_text(rgb, 800, label_x, y0 + 2, label, 1)
+        draw_text(rgb, 800, state_left, y0 + 2, '200, 1 kB in a long state', 1)  # 25: cut
+        for fx, fy in st.MARKS[1][1]:  # a check: done
+            put(rgb, 800, left + 4 + int(fx * 14), y0 + 3 + int(fy * 14), INK)
+        row = st.read_zones(bytes(rgb), 800, 600, 7, weights, FONT)[0][-1]
+        self.assertEqual((row['state'], row['start'], row['category'], row['label'],
+                          row['words']),
+                         ('done', '~08:07:14', 'HTTP', label, '200, 1 kB in a long stat'))
 
     def test_rows_print_as_the_example_prints_them(self):
         row = {'state': 'done', 'start': '+1.0', 'category': 'HTTP', 'label': 'GET /',

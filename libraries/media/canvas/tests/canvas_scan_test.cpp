@@ -408,6 +408,44 @@ TEST_CASE("zoned display: a code given before the sink's first paint is drawn at
            0);
 }
 
+TEST_CASE("zoned display: an 800-wide screen's whole-width rows show their start times to the "
+          "second and the narrow state; rows beside the code's column or another zone none") {
+  // The start column: from the mark's right (28 + 4 + 14) and 10 on, 12 glyphs (9 when
+  // short), in the faint colour, which a zone's header summary has too ("idle", the lines all
+  // ended): each count is set against the same screen with no lines. The starts are
+  // uptimes, "+0.000" (6 glyphs), "+0" to the second.
+  constexpr std::int32_t start_left = 56, start_width = 12 * 8, second = start_left + 2 * 8;
+  const zoned_palette colors;
+  const auto drawn = [&](std::uint32_t w, std::uint32_t h, std::uint32_t ink, std::int32_t left,
+                         std::int32_t width, std::int32_t top, std::int32_t high) {
+    screen lines(with_code, w, h), none(with_code, w, h);
+    fill_zones(lines);
+    lines.paint();
+    none.paint();
+    return count(lines, ink, left, top, width, high) - count(none, ink, left, top, width, high);
+  };
+  const auto starts = [&](std::uint32_t w, std::uint32_t h, std::int32_t top, std::int32_t high) {
+    return drawn(w, h, colors.text_faint, start_left, start_width, top, high);
+  };
+  // 800 by 600: Web, the whole width (744 of row), from 193 to the second row (394), has
+  // them, to the second: nothing past "+0"; Network and Time, stacked beside the code's
+  // column (584 wide), none.
+  CHECK(starts(800, 600, 193, 394 - 193) > 0);
+  CHECK_EQ(drawn(800, 600, colors.text_faint, second, start_width - 2 * 8, 193, 394 - 193), 0);
+  CHECK_EQ(starts(800, 600, 394, 192), 0);
+  // The category ("HTTP", in its lane's ink) 10 after the short column, from 138.
+  CHECK(drawn(800, 600, lanes[0].ink, 138, 162 - 138, 193, 394 - 193) > 0);
+  // The narrow state column, from 502 (772 - 4 - 64 - 10 - 24 glyphs): the label runs to
+  // 492, and nothing in the state's colour lies between (the wide one would start at 470).
+  CHECK_EQ(drawn(800, 600, colors.text_soft, 470, 502 - 470, 193, 394 - 193), 0);
+  CHECK(drawn(800, 600, colors.text_soft, 502, 8 * 8, 193, 394 - 193) > 0);
+  // 1280 by 800: Web, whole, has them to the millisecond; Network beside Time (599 wide),
+  // none.
+  CHECK(starts(1280, 800, 193, 494 - 193) > 0);
+  CHECK(drawn(1280, 800, colors.text_faint, second, start_width - 2 * 8, 193, 494 - 193) > 0);
+  CHECK_EQ(starts(1280, 800, 494, 786 - 494), 0);
+}
+
 TEST_CASE("zoned display: a config without scan_code draws no code, and the Time zone's rows "
           "run under where it would be") {
   screen s(without_code);

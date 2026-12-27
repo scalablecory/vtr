@@ -715,21 +715,26 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     break;
   }
   // The columns: start time, category, label, state, duration. A row narrower than
-  // narrow_row_width (zones side by side) has no start time and a narrower state, so its
+  // narrow_row_width (zones side by side) has no start time and a narrower state, one
+  // narrower than short_start_width its start to the second and the narrower state, so its
   // label keeps room; the columns' gaps are mirrored in tools/test-runner/screen_text.py's
   // read_zones: change both.
   const bool narrow = area.width < narrow_row_width * scale;
+  const bool short_start = area.width < short_start_width * scale;
   const std::int32_t text_top = area.top + (area.height - glyph_height * scale) / 2;
-  std::int32_t x = mark.right() + 10 * scale;
+  std::int32_t column = mark.right() + 10 * scale;
   if (!narrow) {
-    draw_text(canvas_, x, text_top, {shown->start, shown->start_used}, colors.text_faint, scale);
-    x += 12 * glyph_width * scale + 10 * scale;
+    std::string_view start{shown->start, shown->start_used};
+    if (short_start)
+      start = start.substr(0, start.find('.'));
+    draw_text(canvas_, column, text_top, start, colors.text_faint, scale);
+    column += (short_start ? short_start_glyphs : start_glyphs) * glyph_width * scale + 10 * scale;
   }
-  draw_text(canvas_, x, text_top, lane.name, lane.ink, scale, 5 * glyph_width * scale);
-  x += 5 * glyph_width * scale + 10 * scale;
+  draw_text(canvas_, column, text_top, lane.name, lane.ink, scale, 5 * glyph_width * scale);
+  column += 5 * glyph_width * scale + 10 * scale;
   const std::int32_t duration_width = 8 * glyph_width * scale;
   const std::int32_t state_width =
-      (narrow ? narrow_state_glyphs : wide_state_glyphs) * glyph_width * scale;
+      (short_start ? narrow_state_glyphs : wide_state_glyphs) * glyph_width * scale;
   const std::int32_t state_left =
       area.right() - 4 * scale - duration_width - 10 * scale - state_width;
   // An event has no state: its label (its whole message) takes the state's column too, up
@@ -741,15 +746,16 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   // short of it (layout::you_glyphs; screen_text.py reads it so).
   // On the column's glyph cells, so the reader's cells find it.
   const std::int32_t cell = glyph_width * scale;
-  const std::int32_t label_cells = (label_right - x) / cell;
+  const std::int32_t label_cells = (label_right - column) / cell;
   const std::int32_t you_cells = yours && label_cells > you_glyphs ? you_glyphs : 0;
   char label[label_bytes];
   std::string_view drawn{shown->label, shown->label_used};
   if (!config_.visitor_key.empty())
     drawn = untagged(drawn, config_.visitor_key, label);
-  draw_text(canvas_, x, text_top, drawn, colors.text, scale, (label_cells - you_cells) * cell);
+  draw_text(canvas_, column, text_top, drawn, colors.text, scale, (label_cells - you_cells) * cell);
   if (you_cells != 0)
-    draw_text(canvas_, x + (label_cells - you_cells + 1) * cell, text_top, "you", lane.ink, scale);
+    draw_text(canvas_, column + (label_cells - you_cells + 1) * cell, text_top, "you", lane.ink,
+              scale);
   color state_ink = colors.text_soft;
   if (state == line_state::live)
     state_ink = lane.ink;

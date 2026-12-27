@@ -2673,9 +2673,15 @@ line), each part's absence still proven by a footprint gate.
               states. After it, 5 of 5 each: `hello_web_hyperv_dns6_late_qemu` (18.0 to 23.8
               s), `hello_web_hyperv_on_kvm_dns6_late_qemu` (18.3 to 19.5 s),
               `hello_web_qemu_dns6_late` (18.0 to 20.1 s).
-        - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
-              start column is cut, so the first screen shows the newest steps without
-              their times.
+        - [x] On qemu-aarch64's 800x600 screen the boot steps show with their times.
+              Measured first: the Web zone held the five steps and its 744-pixel rows
+              had no start column (rows under 900 had none). A row from 700 to 900
+              pixels now shows its start to the second, in 9 glyphs, with the narrow
+              state, so the label keeps 38 glyphs; only rows under 700 (beside a zone or
+              the stacked code column) have none. `hello_web_qemu` on qemu-aarch64 reads
+              the starts `+5`, `+5`, `~08:12:13`, `~08:12:22`, `~08:12:23`, in order
+              (29.3 s). Cases: canvas_scan_test's 800-wide case, test_screen_text's
+              short-start row. The pictures (1280 by 800) do not change: no retake.
       - [ ] What a live operation waits on ("timer, 180 ms left"): not built. The waits
             the event log already sees say it now: "reading body" and "streaming" for a
             request, "sending N" for a held response, a pending NTP query. The waits a

@@ -1169,6 +1169,8 @@ def check_boot_screen(st, serial, ppm, addr):
         return 'the Web zone\'s BOOT rows are %r, not the boot\'s steps %r' % (
             [(row['state'], row['label']) for row in rows], BOOT_STEPS)
     starts = [start_key(row['start']) for row in rows]
+    print('hello_qemu: the BOOT rows\' starts: %s' % ', '.join(
+        repr(row['start']) for row in rows))
     if all(not row['start'] for row in rows):  # a display too narrow for the start column
         return None
     if None in starts or starts != sorted(starts):

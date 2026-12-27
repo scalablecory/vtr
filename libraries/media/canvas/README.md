@@ -131,7 +131,8 @@ want more than that holds, the busiest gives up sub-rows first. A lane's height 
 pixels a frame. A bar with no sub-row drawn is counted in the lane's "+N" badge, and a
 one-shot event is a tick that takes none. Zones side by side (`zone_spec::beside`) split
 their row's width, or its height on a screen under 1200 pixels wide at scale 1; a row
-under 900 pixels has no start-time column and a state of 24 glyphs instead of 28. A zone
+under 700 pixels has no start-time column and a state of 24 glyphs instead of 28, and one
+under 900 its start to the second and the state of 24 (an 800-wide screen's). A zone
 shows at most `zone_lines` rows. A lane holds at most `max_lane_categories` (8)
 categories.
 
@@ -187,7 +188,9 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   with 1, 2, 3 and 8 bars and with every lane busy, its step a frame within the height, an
   event's tick, zones side by side, pinning, slots run out, counts, the marks' pixels,
   repaint only of what changed, and the paint task's timing.
-- `canvas_scan_test` (10 cases): the scan code read back module by module with its quiet
+- `canvas_scan_test` (11 cases): an 800-wide screen's whole rows with their starts to the
+  second and the narrow state, the rows beside the code's column or another zone without;
+  the scan code read back module by module with its quiet
   zone and caption, in Time's corner side by side at 1280 by 800 and in a column beside
   the stacked zones at 800 by 600, no zone text under it and the tracks to the margin;
   Time's rows above it drawn whole and those beside it short of it; a
