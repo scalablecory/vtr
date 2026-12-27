@@ -142,7 +142,7 @@ rule, and mixing colors.
 
 ## Verification
 
-- `raster_test` (17 cases): every share of a chart's shapes, of random ones, of steep
+- `raster_test` (18 cases): every share of a chart's shapes, of random ones, of steep
   lines that cross, of dense waves, and of lines and areas below and beside each other,
   against the area within the edges by a slow count;
   what a stroke covers against 40 x 40 places in a pixel that are nearer to the curve than

@@ -177,22 +177,32 @@ private:
       std::int32_t part = no_edge;
       float bottom = inside_.top;
       float turns = 0; // the widths of the edges, by their turns: if it is not 0, one is open
-      do {
+      bool done = false, more = true;
+      while (more) {
         edge& each = at(order[i].edge);
         const float from = std::max(each.from, left), to = std::min(each.to, right);
         bottom = std::max({bottom, height_at(each, from), height_at(each, to)});
         turns += each.turn > 0 ? to - from : from - to;
         std::int32_t* before = &part; // from left to right, as `two_sides` takes them
-        while (*before != no_edge && at(*before).from < each.from)
+        while (i - begin < most_of_two && *before != no_edge && at(*before).from < each.from)
           before = &at(*before).next;
         each.next = *before;
         *before = order[i].edge;
-      } while (++i < count &&
-               (order[i].top < bottom || turns > hair || turns < -hair || !closed(left, part)));
-      if (i - begin > most_of_two || !two_sides(x, part))
-        slices(x, part, i - begin);
-      *link = part;
-      while (*link != no_edge)
+        if (++i < count && (order[i].top < bottom || turns > hair || turns < -hair))
+          continue;
+        done = i - begin <= most_of_two && two_sides(x, part); // then nothing is open
+        more = i < count && !done && !closed(left, part);
+      }
+      // By their heights again, so that a slice and the next column have little to put in order.
+      std::int32_t& those = *link;
+      for (int k = begin; k < i; ++k) {
+        *link = order[k].edge;
+        link = &at(order[k].edge).next;
+      }
+      *link = no_edge;
+      if (!done)
+        slices(x, those, i - begin);
+      while (*link != no_edge) // in another order, `link` need not be the last
         link = &at(*link).next;
     }
   }

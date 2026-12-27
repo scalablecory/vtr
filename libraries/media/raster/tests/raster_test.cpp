@@ -213,6 +213,17 @@ TEST_CASE("raster: what lies below and beside each other in a column is the area
     CHECK_EQ(three[y * wide + 3], y >= 1 && y < 7 ? 1.0f : 0.0f);
 }
 
+TEST_CASE("raster: a line below a bundle of forty edges that cross is there in every column") {
+  drawn it(wide, high, [](raster::shape& of) {
+    for (int i = 0; i < 20; ++i) {
+      const float from = 2 + 0.6f * static_cast<float>(i), to = 14 - 0.6f * static_cast<float>(i);
+      of.between(places{{10, from}, {30, to}}, places{{10, from + 0.5f}, {30, to + 0.5f}});
+    }
+    of.between(places{{10, 20.3f}, {30, 25.6f}}, places{{10, 22.1f}, {30, 27.7f}});
+  });
+  CHECK(farthest(shares::of(it.of), raster::sweep_parts::plain(it.of, 1024)) < 1 / 14.0);
+}
+
 TEST_CASE("raster: areas that begin and end anywhere in a column and turn either way are exact") {
   std::mt19937 random(5);
   for (const unsigned grid : {4u, 8u, 4096u})
