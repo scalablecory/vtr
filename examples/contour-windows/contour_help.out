@@ -8,10 +8,13 @@ contour: more deep bass for what programs play through an output of Windows
   contour on             or off
   contour bass 0.8       from 0, nothing, to 1, all there is
   contour treble 0.3     from 0, nothing, to 1, as strong as the bass at 1
+  contour movement hits  the bass goes deeper by itself with every beat: "hits" is
+                         deeper as it hits, "rings" deeper as it rings, and "still"
+                         not at all. Or from -1, hits, to 1, rings: 0.3 is a little
   contour strength 0.5   from 0, the sound as it came, to 1
 
-More bass or treble needs room: the rest of the sound gets softer by as much as the
-stronger of the two goes up, and "status" says how much. Turn up the volume for it.
+More bass, treble or movement needs room: the rest of the sound gets softer for it, and
+"status" says by how much. Turn up the volume then.
 
   --output NAME          for "install", another output than the default one: a part of
                          its name will do

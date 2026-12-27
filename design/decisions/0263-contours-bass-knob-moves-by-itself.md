@@ -3,8 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-26)
 - Date: 2026-12-26
 - Phase: 13d (section 5)
-- Governs: `examples/contour-wav/`, `examples/website/page/`, `libraries/media/contour/`,
-  `libraries/media/contour/include/vtr/contour/moving.hpp`
+- Governs: `examples/contour-wav/`, `examples/contour-windows/`, `examples/website/page/`,
+  `libraries/media/contour/`, `libraries/media/contour/include/vtr/contour/moving.hpp`
 
 ## Context
 
@@ -85,7 +85,9 @@ that a gain that depends on the level would be a decision of its own: this is th
 - The movement answers to the level: at a peak of -48 dB it still goes its whole way, and
   at -88 dB it does not move.
 - `contour_wav` takes 32 channels at most with a movement.
-- `contour-windows` does not have it yet (13d).
+- `contour-windows` has it as its third knob, and `room` for the setting of now: 10 dB for
+  any movement would make the voices of a listener who never turns it that much softer.
+  So there a turn makes the sound softer or louder, and `contour status` says by how much.
 
 ## Evidence
 
