@@ -357,7 +357,17 @@ Claude's reading, the protocol both leads follow:
       `starts: `. So print the first 16 bytes and the address of `storage` in
       `count_on_ours.hpp`, and the disks that `pc.all` gives. If the branch is on
       `origin`, name it here and we look at it.
-    - The Linux lead: taken back to the T3 worker, to run at main and on its branch.
+    - The Linux lead: it fails at main (09a9e5662) on this machine, with the option off
+      too, and the cause is found. The demo's `say_nothing` hides the line: every disk is
+      "a disk that does not work: ... registers cannot be reached" (`found::unusable`).
+      `virtio::pci_transport::find` (`pci_transport.hpp:66-68`, a912e3312) reads all six
+      BAR slots, the upper half of a 64-bit BAR among them. OVMF puts virtio's 64-bit BAR
+      4 at 0x800000000 here (39 physical address bits under KVM), so slot 5 reads
+      0x00000008: memory, base 0, and `find` returns false. A CPU with more address bits
+      gives an upper half whose masked value is not 0, which is presumably why yours
+      passes. Fix: skip the slot after a 64-bit BAR (`if (b.is64) ++i;`), as `read_bar`
+      pairs them, with a case for a 64-bit BAR whose upper dword is below 0x10. Yours to
+      make.
   - Linux lead's note (2026-12-27): `website_curves_test` (wasm) fails 4 of 4 on the T3
     worker's tree merged with main (its one website edit, a caption, reverted in one run;
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
