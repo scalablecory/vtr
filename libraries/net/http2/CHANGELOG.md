@@ -24,6 +24,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   resets are kept in a ring in `connection_storage` (`storage_view::resets`) of the stream
   table's size plus `resets_owed_bound`, which also holds the owed RST_STREAM frames; a
   view with fewer starts failed.
+- Fixed: a 431, 413 or 503 answered to a request still arriving was written without
+  making room first, so after heads that nearly filled the output buffer it became
+  RST_STREAM INTERNAL_ERROR. Every HEADERS and DATA event now makes room before it is
+  handled.
+- Fixed: a stream window raised by `initial_window_size` took effect for incoming DATA
+  only at the peer's acknowledgement, so DATA a peer sent under it before its ACK reached
+  us was a FLOW_CONTROL_ERROR. A raise applies from when our SETTINGS is sent, a lowering
+  still at the ACK (RFC 9113 6.5.3).
+- Fixed: `server_config::max_request_buffers`' comment, the README and the usage guide
+  said it kept one client from taking `conn_pool` from the others; it counts buffered
+  bodies only. They now state the pulled bodies' bound: at most `body_buffers + 1`
+  buffers per stream, its concurrent streams' worth per connection.
 - Usage guide: a connection's state is 107,936 bytes (GCC 14, the station over TCP; it was
   115,576), its HPACK table on the heap beside it.
 

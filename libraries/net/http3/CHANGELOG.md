@@ -11,7 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   released, swept, reset, answered here, stopped by the peer) writes one Stream
   Cancellation (RFC 9204 2.2.2.2), a section seen or not; only three paths did, and only
   with a section unread, so the peer's encoder kept entries pinned for the connection's
-  life (`server_connection::abandon_reading`).
+  life (`server_connection::abandon_reading`). A request its caller still holds, reset by
+  the peer or by `reset()`, cancels at the reset, not at its release.
 - Fixed: the peer's STOP_SENDING while a request's section waited on QPACK no longer lets
   the section's decoding offer the request.
 - Fixed: a blocked section refused its decode scratch on a retry kept its blocked slot,

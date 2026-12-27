@@ -90,12 +90,21 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           still count as open are ignored. The report's repro (40 streams) passes, and
           "h2 streams: a stream we reset is remembered until streams + resets_owed_bound
           later resets, then its DATA is STREAM_CLOSED". Matrix rfc9113 #14.
-    - [ ] H2R-4: 431, 413 and 503 answers to a request still arriving skip the room check
-          and become RST_STREAM INTERNAL_ERROR when the output is nearly full.
-    - [ ] H2R-5: `max_request_buffers` bounds only bodies handed over whole; pulled bodies
-          hold up to 5 pool buffers per stream.
-    - [ ] H2R-6: a raised `initial_window_size` is applied to incoming DATA only after
-          the peer's SETTINGS acknowledgment.
+    - [x] H2R-4: 431, 413 and 503 answers to a request still arriving make room first:
+          the server's room check covers every HEADERS and DATA event, not only those
+          that end a request. "h2 answers: 431s to requests still arriving, after heads
+          that nearly filled the output, are each answered, not reset" (8 of 96 reset
+          INTERNAL_ERROR before the fix).
+    - [x] H2R-5: `max_request_buffers` is stated as what it is, a bound on buffered
+          bodies; a pulled body holds at most `body_buffers + 1` pool buffers, a
+          connection's pulled bodies at most its concurrent streams' worth, and the pool
+          is shared first come, first served, each refusal at once (server.hpp, README,
+          USAGE.md). "h2 streaming: unread bodies on several streams hold at most their
+          windows' buffers each, and max_request_buffers refuses none". No buffer-count
+          limit added (pools do not limit; the owner, 2026-12-15).
+    - [x] H2R-6: a raised `initial_window_size` applies to incoming DATA from when our
+          SETTINGS is sent, a lowered one at the ACK. "h2 settings: a stream window we
+          raise takes DATA under it from when it is sent". Matrix rfc9113 #34.
     - [ ] H2R-7: a graceful stop sends one GOAWAY, not the 2^31-1 one first (RFC 9113 6.8
           SHOULD), and no document records the choice; plus the report's six wrong
           comments and README lines.

@@ -64,10 +64,6 @@ void server_connection::maybe_retire(stream_record& s) noexcept {
     (void)quic_->stop_sending(s.id, code(error_code::no_error));
     s.stopped = true;
   }
-  // Answered and released: the input is not wanted, a trailers' section waiting on the
-  // encoder stream included (RFC 9204 2.2.2.2).
-  if (s.at == stream_record::phase::answered && !s.claimed && (s.stopped || s.blocked))
-    abandon_reading(s);
   if (s.at == stream_record::phase::answered && !s.claimed && s.out.empty() &&
       (s.fin_read || s.stopped))
     remove(&s);
@@ -82,11 +78,11 @@ void server_connection::write_decoder_stream(std::span<const std::byte> bytes) n
 
 void server_connection::stream_error(stream_record& s, error_code e) noexcept {
   ++stats_.stream_errors;
-  abandon_reading(s);
   if (!s.fin_read)
     (void)quic_->stop_sending(s.id, code(e));
   (void)quic_->reset_stream(s.id, code(e));
   if (s.claimed) { // the caller's still: kept, gone, until release()
+    abandon_reading(s);
     s.out.release();
     s.out_fin = false;
     s.stopped = true;
@@ -107,7 +103,6 @@ bool server_connection::answer_here(stream_record& s, std::uint16_t status) noex
     return false;
   }
   ++stats_.answered_here;
-  abandon_reading(s); // the rest of the request is not read
   if (!encode_response(s, status, {}, {}, false)) {
     stream_error(s, error_code::internal_error);
     return false;
@@ -398,6 +393,7 @@ void server_connection::reset(quic::stream_id stream, error_code e) noexcept {
   }
   if (!s->gone && !closed_)
     (void)quic_->reset_stream(s->id, code(e));
+  abandon_reading(*s); // kept for the caller, its input no longer read
   s->out.release();
   s->out_fin = false;
   s->gone = true;

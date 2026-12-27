@@ -308,13 +308,14 @@ private:
   void remove(stream_record* s) noexcept;
   // Frees a record, touching neither QUIC nor the decoder stream (the destructor's).
   void free_record(stream_record* s) noexcept;
-  // RFC 9204 2.2.2.2: a request stream whose input is no longer read (a reset read, a stream
-  // error, an answer without the caller, a STOP_SENDING either way, a record dropped before
-  // its end): a section waiting on the encoder stream is dropped (`blocked` cleared), and
-  // when something may be left undecoded (a section, or input not read to its end) one
-  // Stream Cancellation is written, so the peer's encoder unpins what the stream's sections
-  // reference. Not with a table capacity of 0 (4.4.2 lets such a decoder omit it), nor once
-  // the connection is closed. Once per stream.
+  // RFC 9204 2.2.2.2: a request stream whose input is no longer read: a record dropped (remove:
+  // released, swept, retired, reset, answered here, stopped), one kept for its caller though gone
+  // (drop_claimed, a claimed stream error, reset), or one the peer stopped while it still arrives
+  // (the STOP_SENDING event): a section waiting on the encoder stream is dropped (`blocked`
+  // cleared), and when something may be left undecoded (a section, or input not read to its end)
+  // one Stream Cancellation is written, so the peer's encoder unpins what the stream's sections
+  // reference. Not with a table capacity of 0 (4.4.2 lets such a decoder omit it), nor once the
+  // connection is closed. Once per stream.
   void abandon_reading(stream_record& s) noexcept;
   void fail(error_code e) noexcept;
   void on_readable(stream_record& s) noexcept;

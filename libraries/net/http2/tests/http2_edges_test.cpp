@@ -325,6 +325,42 @@ TEST_CASE("h2 hpack: a peer that fills a header_table_size past 4096, the size i
   CHECK_EQ(r.srv.fields[1].size(), 3u);
 }
 
+TEST_CASE("h2 hpack: before our smaller header_table_size is acknowledged, a peer filling the "
+          "initial 4096 octets is decoded") {
+  config k = server::make(role::server);
+  k.header_table_size = 1024; // offered, but the peer may use 4096 until it applies it
+  server srv(k);
+  peer from;
+  from.preface();
+  from.settings();
+  srv.feed(from);
+  srv.out(); // our SETTINGS, not acknowledged
+  static char bytes_4k[4096];
+  static hpack::dynamic_table::slot slots_4k[128];
+  hpack::dynamic_table table(bytes_4k, slots_4k, 4096);
+  hpack::encoder enc(&table); // the initial size, RFC 7541 4.2
+  const std::string a(1500, 'a'), b(1500, 'b');
+  const field fs[] = {{":method", "GET"}, {":scheme", "http"}, {":authority", "e"},
+                      {":path", "/"},     {"x-a", a},          {"x-b", b}};
+  for (std::uint32_t stream : {1u, 3u}) {
+    std::vector<std::byte> blk(hpack::encoder::max_begin_size + 6 * 1600);
+    std::size_t n = enc.begin_block(blk.data());
+    for (const field& f : fs)
+      n += enc.encode(blk.data() + n, f.name, f.value,
+                      f.name[0] == ':' ? hpack::indexing::without : hpack::indexing::incremental);
+    blk.resize(n);
+    from.frame_of(frame_type::headers,
+                  static_cast<std::uint8_t>(flags::end_headers | flags::end_stream), stream,
+                  std::span<const std::byte>(blk));
+  }
+  REQUIRE(table.size() > 1024); // each entry is past what we offered
+  const outcome o = failure_of(srv.feed(from));
+  CHECK(!conn_error(o, error_code::compression_error));
+  CHECK(!srv.c.failed());
+  REQUIRE(srv.fields.size() == 2u);
+  CHECK_EQ(srv.fields[1].size(), 2u);
+}
+
 TEST_CASE("h2 streams: DATA in flight on each of 40 open streams the server reset at once is "
           "ignored (RFC 9113 5.1), the connection kept") {
   endpoint<connection_storage<40>> srv;

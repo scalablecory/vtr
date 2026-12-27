@@ -7,16 +7,18 @@ What each test checks; the README's Verification is the summary.
 - `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
   for byte (the integers and Huffman alone are `field_coding_test`'s); table eviction,
   compaction and the self-evicting name of 4.4; a growing table's storage taken as entries
-  need it, given back, and refused; an entry that does not fit the decode buffer inserted
-  from a heap block, and that block refused; size update rules; an HPACK bomb counted,
-  not stored; the hpack-test-case corpus (decision 0048: stories 00 to 03 of each encoder
-  vendored in `hpack-test-case`, MIT; the whole corpus when installed under the user's
-  `.local/opt/hpack-test-case`), each story decoded, re-encoded by ours and decoded again.
+  need it, bounded by its size, given back, and refused; an entry that does not fit the
+  decode buffer inserted from a heap block, and that block refused; size update rules; an
+  HPACK bomb counted, not stored; the hpack-test-case corpus (decision 0048: stories 00 to
+  03 of each encoder vendored in `hpack-test-case`, MIT; the whole corpus when installed
+  under the user's `.local/opt/hpack-test-case`), each story decoded, re-encoded by ours
+  and decoded again.
 - `http2_connection_test`: 45 frame-error cases, each checked as a connection error
   (GOAWAY with its code) or a stream error (RST_STREAM, no GOAWAY); SETTINGS taking effect
-  on acknowledgement; windows at 2^31-1 and one past, negative windows after a SETTINGS
-  change; CONTINUATION in and out; the abuse limits (resets the peer's frames make a
-  server send spending the reset budget its own resets spend, CVE-2025-8671, beside
+  on acknowledgement, a raised stream window from when it was sent (its twin unsent
+  refusing the same DATA); windows at 2^31-1 and one past, negative windows after a
+  SETTINGS change; CONTINUATION in and out; the abuse limits (resets the peer's frames
+  make a server send spending the reset budget its own resets spend, CVE-2025-8671, beside
   streams answered, refused and a client's resets that spend none); GOAWAY in both roles;
   48 malformed requests (`:path` "*" without OPTIONS, userinfo in `:authority`, empty and
   colon names, CR, NUL and surrounding whitespace in values, controls, SP and high octets
@@ -27,7 +29,7 @@ What each test checks; the README's Verification is the summary.
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
-- `http2_edges_test` (16 cases): survey rows other suites test: HEADERS too short for its
+- `http2_edges_test` (17 cases): survey rows other suites test: HEADERS too short for its
   pad length or priority fields, an unknown frame inside a field block, a zero-length
   Huffman value, a RST_STREAM never answered with one; in the client role a server's
   SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames, HEADERS after a response
@@ -36,8 +38,9 @@ What each test checks; the README's Verification is the summary.
   writes ended when the reset ring holds only owed resets. Resets remembered: DATA in
   flight on 40 streams reset at once ignored, and a reset remembered for the ring's size
   of later resets and no more. The decoder's table: a peer filling a `header_table_size`
-  of 8192 decoded, a refused growth a COMPRESSION_ERROR; a view with too few resets
-  refused.
+  of 8192 decoded, a refused growth a COMPRESSION_ERROR, a peer filling the initial 4096
+  octets before it acknowledged our smaller `header_table_size` decoded; a view with too
+  few resets refused.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image
@@ -64,22 +67,24 @@ What each test checks; the README's Verification is the summary.
   times the connection buffer through the streaming and the pulling kinds, the mixed kind
   (a claimed request streamed beside a buffered or pulled one; its stop at a reset and at
   the peer's close), a slow reader's window held closed while other streams on the
-  connection complete (their completion order pinned), 413 mid-body, a reset and a close
-  mid-body, 408, DATA parked before our SETTINGS were acknowledged (stored once the reader
-  takes room, or its stream reset; another stream's response written during the park
-  flushed then), a response longer than a response buffer, a streamed response's trailers
-  (six, after a 40,000-byte body finished at once or flushed in pieces, or after no body;
-  dropped for HEAD; a section over `response_room` resetting the stream; a CR LF and a
-  `content-length` refused), a throw before and after the head, `failure_response`
-  answering a throw before the head (its HPACK set, a HEAD's length, after a failed body,
-  the buffer of the unsent piece, none free: a bare 500; not after the head or an
-  `abort()`), and a handler that took the arena into a local and freed it (a HEAD's writes
-  dropped; a throw, after a take at once or at the body's end, giving `on_failure` an
-  empty head); a streamed response with more added fields than `inline_fields`; the
-  whole-request deadline (`request_timeout`): a body trickled in before each
-  `read_timeout` answered 408 at it for the buffered, streaming and mixed kinds beside
-  streams answered as usual, none when unset, a deadline left by an ended request not
-  ending the connection, and a negative one refused.
+  connection complete (their completion order pinned), two unread bodies holding at most
+  their windows' buffers each with a `max_request_buffers` of 1 refusing neither, 96 431s
+  to requests still arriving after heads that nearly filled the output each answered (none
+  reset), 413 mid-body, a reset and a close mid-body, 408, DATA parked before our SETTINGS
+  were acknowledged (stored once the reader takes room, or its stream reset; another
+  stream's response written during the park flushed then), a response longer than a
+  response buffer, a streamed response's trailers (six, after a 40,000-byte body finished
+  at once or flushed in pieces, or after no body; dropped for HEAD; a section over
+  `response_room` resetting the stream; a CR LF and a `content-length` refused), a throw
+  before and after the head, `failure_response` answering a throw before the head (its
+  HPACK set, a HEAD's length, after a failed body, the buffer of the unsent piece, none
+  free: a bare 500; not after the head or an `abort()`), and a handler that took the arena
+  into a local and freed it (a HEAD's writes dropped; a throw, after a take at once or at
+  the body's end, giving `on_failure` an empty head); a streamed response with more added
+  fields than `inline_fields`; the whole-request deadline (`request_timeout`): a body
+  trickled in before each `read_timeout` answered 408 at it for the buffered, streaming
+  and mixed kinds beside streams answered as usual, none when unset, a deadline left by an
+  ended request not ending the connection, and a negative one refused.
 - `http2_window_test` (9 cases): a PING answer written before the DATA its window update
   lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline

@@ -149,49 +149,48 @@ before our SETTINGS), and gives it back with the connection; a refusal ends the 
 with COMPRESSION_ERROR (RFC 9113 7: the compression context cannot be kept), counted in
 `stats::table_refusals`. The rest is in its `connection_storage` (in the connection
 object: in the server's per-connection coroutine frame, in the client object) and on the
-caller's buffers: DATA payloads and decoded fields in an event are borrowed
-from the input and the decode buffer until the next `receive()`. The server copies each
-request's head out of the event into its stream's arena when its HEADERS arrive (with a
-body or without), and the trailers when they arrive, taking pages from the arena memory as
-they need them; the pages go back once the response's HEADERS are written, unless the
-handler took them (`http::request::take_arena(into)`). The server reads whether a request
-is HEAD when its HEADERS arrive and nothing of the head after a take, which may be into a
-local the handler lets go: a handler that throws after one gives `on_failure` and
-`failure_response` an empty head, and a pulling handler that takes before its body's end
-gets no trailers (they would go into the head it freed). No arena has a ceiling:
-`max_header_list_size` bounds a head (a list is counted with 32 octets per field, an
-entry's size), and a refusal of the memory is a 503 (`server_stats::arena_refusals`). The
-client copies each response's fields and trailers into the caller's arena
-(`client_response::arena`, an `alloc::arena*`); one whose memory refuses them, or none for
-a response with fields, fails the response as `too_large` and resets the stream, never
-truncating. The server takes its buffers from `conn_pool`, which it may share with
-HTTP/1.1: an input buffer for the connection's life, an output buffer while it has
-something to write (given back before a read that finds nothing to send), and one per
-request with a body, for the body, until its handler returns (at most
-`max_request_buffers` per connection, 4 by default; more are refused with REFUSED_STREAM
-and counted in `refused_no_buffer`); the most one connection held is
-`server_stats::buffers_peak`. A buffer need not hold a frame: the input takes
-`connection::min_full_input` octets (64), the output `response_room` plus 64, and a frame
-longer than the input buffer is taken in pieces (`connection::receive`'s `in_full`); one
-too small closes the connection, counted in `no_buffer`. A dry pool is out of memory,
-answered at once and never waited out (decision 0124): a new connection that finds no pair
-closes, giving back what it took (`no_buffer`); a request that finds no output buffer
-closes its connection (`no_buffer`); one that finds none for its body is refused with
-REFUSED_STREAM (`refused_no_buffer`), and a pulled body's DATA that finds none fails the
-body, answered 503 before the response's head (`refused_no_buffer`). It takes one
-`resp_pool` buffer per response until its last DATA frame is written. A handler's
-`forward()`ed body is sent from the retained buffer and released after. Every read and
-write has a deadline (`read_timeout` while streams are open, `idle_timeout` otherwise,
-`write_timeout`), always armed (decision 0093), except that a read has no deadline while
-an awaited handler runs (the peer is waiting for its answer, not idle). A request still
-arriving when `request_timeout` (none by default) passes bounds every read too, and is
-answered 408 (`request_timeouts`). A response that waits for flow-control window with no
-DATA of it sent for `window_timeout` (none by default) has its stream reset (CANCEL) and
-its buffers given back (`window_timeouts`); that deadline bounds every read too, and each
-DATA frame of the stream restarts it, so a long response whose window keeps reopening is
-never cut. Stopping the
-server sends GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the
-connection closes when none is left.
+caller's buffers: DATA payloads and decoded fields in an event are borrowed from the input
+and the decode buffer until the next `receive()`. The server copies each request's head
+out of the event into its stream's arena when its HEADERS arrive (with a body or without),
+and the trailers when they arrive, taking pages from the arena memory as they need them;
+the pages go back once the response's HEADERS are written, unless the handler took them
+(`http::request::take_arena(into)`). The server reads whether a request is HEAD when its
+HEADERS arrive and nothing of the head after a take, which may be into a local the handler
+lets go: a handler that throws after one gives `on_failure` and `failure_response` an
+empty head, and a pulling handler that takes before its body's end gets no trailers (they
+would go into the head it freed). No arena has a ceiling: `max_header_list_size` bounds a
+head (a list is counted with 32 octets per field, an entry's size), and a refusal of the
+memory is a 503 (`server_stats::arena_refusals`). The client copies each response's fields
+and trailers into the caller's arena (`client_response::arena`, an `alloc::arena*`); one
+whose memory refuses them, or none for a response with fields, fails the response as
+`too_large` and resets the stream, never truncating. The server takes its buffers from
+`conn_pool`, which it may share with HTTP/1.1: an input buffer for the connection's life,
+an output buffer while it has something to write (given back before a read that finds
+nothing to send), and one per buffered request with a body, for the body, until its
+handler returns (at most `max_request_buffers` per connection, 4 by default; more are
+refused with REFUSED_STREAM and counted in `refused_no_buffer`; a pulled body's buffers
+are under "Pulled bodies"); the most one connection held is `server_stats::buffers_peak`.
+A buffer need not hold a frame: the input takes `connection::min_full_input` octets (64),
+the output `response_room` plus 64, and a frame longer than the input buffer is taken in
+pieces (`connection::receive`'s `in_full`); one too small closes the connection, counted
+in `no_buffer`. A dry pool is out of memory, answered at once and never waited out
+(decision 0124): a new connection that finds no pair closes, giving back what it took
+(`no_buffer`); a request that finds no output buffer closes its connection (`no_buffer`);
+one that finds none for its body is refused with REFUSED_STREAM (`refused_no_buffer`), and
+a pulled body's DATA that finds none fails the body, answered 503 before the response's
+head (`refused_no_buffer`). It takes one `resp_pool` buffer per response until its last
+DATA frame is written. A handler's `forward()`ed body is sent from the retained buffer and
+released after. Every read and write has a deadline (`read_timeout` while streams are
+open, `idle_timeout` otherwise, `write_timeout`), always armed (decision 0093), except
+that a read has no deadline while an awaited handler runs (the peer is waiting for its
+answer, not idle). A request still arriving when `request_timeout` (none by default)
+passes bounds every read too, and is answered 408 (`request_timeouts`). A response that
+waits for flow-control window with no DATA of it sent for `window_timeout` (none by
+default) has its stream reset (CANCEL) and its buffers given back (`window_timeouts`);
+that deadline bounds every read too, and each DATA frame of the stream restarts it, so a
+long response whose window keeps reopening is never cut. Stopping the server sends
+GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the connection closes
+when none is left.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
@@ -199,6 +198,12 @@ buffers per stream, plus one while the reader still holds the front of the first
 stream's receive window advertised is at most four input buffers' worth (SETTINGS), the
 connection's window is given back as DATA arrives, and a stream's only as the handler
 reads, so a handler that stops reading holds those buffers and its sender, nothing more.
+A connection's pulled bodies together hold at most its concurrent streams times
+`body_buffers + 1` buffers (100 × 5 with `connection_storage<>`, beside its input and
+output buffers), the bound `server_stats::buffers_peak` is tested against;
+`max_request_buffers` counts buffered bodies only, and refuses no pulled one. The pool
+lends what it has to whoever asks first: a connection that holds that many takes them
+from the others, whose next take then fails at once (a refused stream, a 503).
 DATA that does not fit the stream's buffers (a peer using the default 65,535-octet window
 before it acknowledged a smaller one) is parked in the input buffer, counted in
 `server_stats::parked`: nothing more is read from the connection until it is stored, and
@@ -323,7 +328,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
   limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
   (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); the edge cases
-  other suites test, owed answers and reset streams (16 cases of `http2_edges_test`);
+  other suites test, owed answers and reset streams (17 cases of `http2_edges_test`);
   prepared sets and
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the

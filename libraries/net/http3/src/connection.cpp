@@ -300,6 +300,7 @@ void server_connection::drop_claimed(stream_record& s) noexcept {
   const bool sent = s.at == stream_record::phase::answered && s.out.empty() && s.out_fin;
   if (!sent)
     (void)quic_->reset_stream(s.id, code(error_code::request_cancelled));
+  abandon_reading(s); // kept for the caller, its input no longer read
   s.out.release();
   s.out_fin = false;
   s.gone = true;
@@ -565,8 +566,8 @@ void server_connection::on_peer_reset(quic::stream_id id) noexcept {
   if (s->kind == stream_record::role::control || s->kind == stream_record::role::encoder ||
       s->kind == stream_record::role::decoder)
     return critical_closed();
-  // RFC 9204 2.2.2.2: a reset before the stream's end or its sections' decoding is cancelled.
-  abandon_reading(*s);
+  // RFC 9204 2.2.2.2: a reset before the stream's end or its sections' decoding is cancelled
+  // (abandon_reading, from drop_claimed or remove).
   if (s->claimed) {
     drop_claimed(*s);
     return;

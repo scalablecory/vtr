@@ -44,7 +44,8 @@ What each test checks; the README's Verification is the summary.
   scratch at each take in turn answered without keeping its blocked slot (a second blocked
   stream at SETTINGS_QPACK_BLOCKED_STREAMS 1 served, the connection open); a blocked
   section's inserts delivered an octet at a time take no more of the heap than a twin with
-  nothing blocked.
+  nothing blocked; a request whose trailers wait on QPACK, stopped by the peer, reset by
+  the peer while its caller holds it, or reset by its caller, cancelled at once and once.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused

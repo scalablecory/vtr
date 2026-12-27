@@ -85,7 +85,78 @@ TEST_CASE("http3 server: a request answered before its end was read cancels its 
     if (early)
       fx.send(id, frame(h3::frame_type::data, text("more")), true); // the record then goes
     fx.settle();
-    CHECK_EQ(cancellations(fx, id), early ? 1u : 0u); // once, at the answer
+    CHECK_EQ(cancellations(fx, id), early ? 1u : 0u); // once
+    CHECK(!fx.server->closed());
+  }
+}
+
+TEST_CASE("http3 server: a request stopped while its trailers wait on QPACK cancels them at "
+          "once, and once") {
+  // The peer's STOP_SENDING of a request not yet offered: its input is still read to its
+  // end, its blocked section dropped and cancelled at the stop, not again when it goes.
+  fixture fx;
+  REQUIRE(fx.start());
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  const auto head = fx.headers( // static references only: the table is not set up yet
+      id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}});
+  use_dynamic_table(fx);
+  std::vector<std::byte> ins;
+  const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
+  REQUIRE(!ins.empty());
+  fx.send(id, cat({head, frame(h3::frame_type::data, text("body")),
+                   frame(h3::frame_type::headers, trailers)}));
+  fx.settle();
+  REQUIRE(fx.server->statistics().blocked == 1u);
+  REQUIRE(fx.net.client.stop_sending(id, h3::code(h3::error_code::request_cancelled)));
+  fx.settle();
+  CHECK_EQ(cancellations(fx, id), 1u);
+  fx.send(fx.encoder_stream, ins);
+  fx.send(id, {}, true);
+  fx.settle();
+  CHECK_EQ(cancellations(fx, id), 1u);
+  CHECK(fx.offered.empty());
+  CHECK(!fx.server->closed());
+}
+
+TEST_CASE("http3 server: a pulled request reset while its trailers wait on QPACK cancels them "
+          "at once, kept for its caller, and once") {
+  // The peer's RESET_STREAM, then the caller's own reset(): the record stays the caller's
+  // until release(), its blocked section dropped and cancelled at the reset, not again at
+  // the release.
+  for (const bool by_peer : {true, false}) {
+    h3::config cfg;
+    cfg.offer_heads = true;
+    fixture fx(cfg);
+    REQUIRE(fx.start());
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    const auto head = fx.headers( // static references only: the table is not set up yet
+        id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/up"}});
+    use_dynamic_table(fx);
+    std::vector<std::byte> ins;
+    const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
+    REQUIRE(!ins.empty());
+    fx.send(id, cat({head, frame(h3::frame_type::data, text("body")),
+                     frame(h3::frame_type::headers, trailers)}));
+    REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
+    fx.settle();
+    std::byte piece[64];
+    for (int i = 0; i < 8 && fx.server->statistics().blocked == 0; ++i) {
+      (void)fx.server->read_body(id, piece); // up to the trailers, which block
+      fx.settle();
+    }
+    REQUIRE(fx.server->statistics().blocked == 1u);
+    if (by_peer)
+      REQUIRE(fx.net.client.reset_stream(id, h3::code(h3::error_code::request_cancelled)));
+    else
+      fx.server->reset(id, h3::error_code::request_cancelled);
+    fx.settle();
+    CHECK(fx.server->request_head(id) != nullptr); // still the caller's
+    CHECK_EQ(cancellations(fx, id), 1u);
+    fx.send(fx.encoder_stream, ins); // the inserts: nothing left to decode
+    fx.settle();
+    fx.server->release(id);
+    fx.settle();
+    CHECK_EQ(cancellations(fx, id), 1u);
     CHECK(!fx.server->closed());
   }
 }

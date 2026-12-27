@@ -767,6 +767,33 @@ TEST_CASE("h2 settings: ours take effect when acknowledged, the peer's at once")
   CHECK_EQ(static_cast<unsigned>(b[9]), 0x88u); // :status 200, indexed
 }
 
+TEST_CASE("h2 settings: a stream window we raise takes DATA under it from when it is sent") {
+  // RFC 9113 6.5.3: the peer may send under our larger window before its ACK reaches us.
+  // Not yet sent, the default 65535 holds: the same DATA is past it.
+  for (const bool sent : {false, true}) {
+    config c = server::make(role::server);
+    c.initial_window_size = 1u << 20;
+    server s(c);
+    peer p;
+    p.preface();
+    p.settings();
+    s.feed(p);
+    if (sent)
+      s.out(); // our SETTINGS (and the connection's WINDOW_UPDATE), not acknowledged
+    p.get(1, "/", false);
+    for (int i = 0; i < 5; ++i)
+      p.data(1, std::string(16000, 'x')); // 80000 octets: past 65535
+    const outcome o = run(s, p);
+    CHECK_EQ(o.kind == event_kind::none, sent);
+    if (!sent)
+      continue;
+    CHECK_EQ(s.data.size(), 5u);
+    p.settings_ack(); // the ACK changes nothing: the window was in effect
+    p.data(1, std::string(16000, 'x'));
+    CHECK(run(s, p).kind == event_kind::none);
+  }
+}
+
 TEST_CASE("h2 settings: an encoder table is resized by the peer and announced") {
   using big = endpoint<connection_storage<8, 4096>>;
   big s;

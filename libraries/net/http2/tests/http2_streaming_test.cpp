@@ -489,6 +489,45 @@ TEST_CASE("h2 streaming: a stream's window is at most four connection buffers") 
   CHECK_EQ(text(held), "read 100000");
 }
 
+TEST_CASE("h2 streaming: unread bodies on several streams hold at most their windows' "
+          "buffers each, and max_request_buffers refuses none") {
+  // Two held streams, past a max_request_buffers of 1, which counts buffered bodies alone:
+  // each fills its window and holds what it was given, the connection at most
+  // streams x (body_buffers + 1) beside its input and output buffers (12 in the pool).
+  stream_fixture<streaming_h, 8192> f; // a window of 32 KB, under the default 65,535
+  f.scfg.max_request_buffers = 1;
+  f.start();
+  pump_state& st = f.st;
+  raw_peer& p = *f.peer;
+  constexpr std::uint32_t streams = 2;
+  REQUIRE(streams > f.scfg.max_request_buffers);
+  std::vector<peer_stream*> held;
+  for (std::uint32_t i = 0; i < streams; ++i)
+    held.push_back(&open(st, "POST", "/hold", 100000));
+  REQUIRE(f.until([&] {
+    for (const peer_stream* s : held)
+      if (s->sent == 0 || p.c.send_window(s->id) > 0)
+        return false;
+    return true;
+  }));
+  CHECK_EQ(f.sstats.refused_no_buffer, 0u);
+  for (const peer_stream* s : held)
+    CHECK(s->sent <= 4u * 8192u); // each stream's window: body_buffers of 8 KB
+  CHECK_EQ(f.sstats.parked, 0u);
+  // More than one stream's buffers at once: the bound is the connection's, not a stream's.
+  CHECK(f.sstats.buffers_peak > 2u + 5u);
+  CHECK(f.sstats.buffers_peak <= 2u + streams * 5u);
+  f.h.released = true;
+  REQUIRE(f.until([&] {
+    for (const peer_stream* s : held)
+      if (!s->ended)
+        return false;
+    return true;
+  }));
+  for (const peer_stream* s : held)
+    CHECK_EQ(text(*s), "read 100000");
+}
+
 TEST_CASE("h2 streaming: a slow reader's window stays closed while another stream on the "
           "connection completes") {
   stream_fixture<streaming_h> f;
@@ -1291,4 +1330,72 @@ TEST_CASE("h2 deadline: server_config refuses a negative request_timeout") {
   CHECK(cfg.valid());
   cfg.request_timeout = duration{} - milliseconds(1);
   CHECK(!cfg.valid());
+}
+
+// --- answers to a request still arriving --------------------------------------------------
+
+namespace {
+
+// A buffered handler whose GET /0 and /1 responses each carry an x-long field of 3900
+// octets, a different one each (the second not indexed by the first), so two heads leave
+// an 8 KB output buffer a few hundred octets; any other path answers "got N".
+struct long_heads_h {
+  exec::executor* ex = nullptr;
+  std::array<std::string, 2> values; // borrowed by add_field until the head is written
+  long_heads_h() {
+    for (std::size_t i = 0; i < values.size(); ++i) // Z: 8 bits in Huffman, sent as a literal
+      values[i] = std::string(1, static_cast<char>('a' + i)) + std::string(3899, 'Z');
+  }
+  void operator()(const http::request& rq, http::response& rs) {
+    const std::string_view path = rq.head.target;
+    if (path.size() == 2 && (path[1] == '0' || path[1] == '1'))
+      (void)rs.add_field("x-long", values[static_cast<std::size_t>(path[1] - '0')]);
+    rs.write("got ");
+    rs.write_number(rq.body.size());
+  }
+};
+
+} // namespace
+
+TEST_CASE("h2 answers: 431s to requests still arriving, after heads that nearly filled the "
+          "output, are each answered, not reset") {
+  // In one write: two GETs whose heads (each made room for: they end their requests) leave
+  // the 8 KB output buffer a few hundred octets, then POSTs whose fields are over
+  // max_header_list_size, each answered 431 as its HEADERS is read, before its body: more
+  // than that room before the pass ends (at resets_owed_bound owed resets), so each makes
+  // room first.
+  stream_fixture<long_heads_h, 8192> f;
+  f.scfg.protocol.max_header_list_size = 200; // the GETs' fields fit, the POSTs' do not
+  f.start();
+  pump_state& st = f.st;
+  std::vector<peer_stream*> gets;
+  for (int i = 0; i < 2; ++i)
+    gets.push_back(&open(st, "GET", std::string("/") + static_cast<char>('0' + i), 0));
+  std::vector<peer_stream*> posts;
+  for (int i = 0; i < 96; ++i)
+    posts.push_back(&open(st, "POST", "/upload-of-a-rather-long-name-to-pass-the-limit", 20));
+  REQUIRE(f.until([&] {
+    for (const peer_stream* s : gets)
+      if (!s->ended)
+        return false;
+    return true;
+  }));
+  for (const peer_stream* s : gets) {
+    CHECK_EQ(s->status, 200);
+    CHECK(s->fields.find("x-long: ") != std::string::npos);
+  }
+  REQUIRE(f.until([&] {
+    for (const peer_stream* s : posts)
+      if (!s->ended)
+        return false;
+    return true;
+  }));
+  CHECK_EQ(f.sstats.too_large, 96u);
+  std::size_t answered = 0, internal = 0;
+  for (const peer_stream* s : posts) {
+    answered += s->status == 431 ? 1 : 0;
+    internal += s->reset && s->code == http2::error_code::internal_error ? 1 : 0;
+  }
+  CHECK_EQ(answered, 96u);
+  CHECK_EQ(internal, 0u);
 }

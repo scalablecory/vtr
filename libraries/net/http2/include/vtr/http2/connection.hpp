@@ -320,6 +320,9 @@ private:
   [[nodiscard]] bool peer_initiated(std::uint32_t id) const noexcept;
   [[nodiscard]] bool idle(std::uint32_t id) const noexcept;
   [[nodiscard]] bool recently_reset(std::uint32_t id) const noexcept;
+  // Our streams' receive window becomes `size`: each open stream's moves by the difference
+  // (RFC 9113 6.9.2).
+  void set_local_window(std::uint32_t size) noexcept;
   event fail(error_code e) noexcept;
   event stream_fail(std::uint32_t id, error_code e) noexcept;
   // Records the reset in the ring, its RST_STREAM owed; false (nothing recorded) when the
@@ -401,7 +404,8 @@ private:
   std::int64_t conn_send_ = default_window;
   std::int64_t conn_recv_ = default_window;
   std::uint32_t conn_unacked_ = 0;
-  std::uint32_t local_initial_window_ = default_window; // in effect (ours once acknowledged)
+  // In effect: ours from when it was sent when larger, from its acknowledgement when smaller.
+  std::uint32_t local_initial_window_ = default_window;
   std::uint32_t peer_initial_window_ = default_window;
   std::uint32_t peer_max_frame_ = min_max_frame_size;
   std::uint32_t peer_max_streams_ = 0xffffffff;

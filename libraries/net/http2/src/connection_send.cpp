@@ -53,6 +53,10 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
     n += write_settings(out.data() + n, {s, k});
     settings_owed_ = false;
     ++settings_unacked_;
+    // A larger stream window is honoured from now: the peer may send under it before its
+    // ACK reaches us (RFC 9113 6.5.3). A smaller one waits for the ACK (on_settings).
+    if (cfg_->initial_window_size > local_initial_window_)
+      set_local_window(cfg_->initial_window_size);
   }
   if (conn_window_owed_) {
     if (!room(13))

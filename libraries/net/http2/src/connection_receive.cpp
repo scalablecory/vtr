@@ -262,6 +262,14 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
   return ev;
 }
 
+void connection::set_local_window(std::uint32_t size) noexcept {
+  const std::int64_t delta = static_cast<std::int64_t>(size) - local_initial_window_;
+  for (auto& s : st_.streams)
+    if (s.id != 0 && s.state != stream_state::idle_prioritized)
+      s.recv_window += delta;
+  local_initial_window_ = size;
+}
+
 event connection::on_settings(const frame_header& h, std::span<const std::byte> p) noexcept {
   bool first = false;
   if (event e = start_settings(h, first); e.kind != event_kind::none || (h.flags & flags::ack))
@@ -285,12 +293,7 @@ event connection::start_settings(const frame_header& h, bool& first) noexcept {
     --settings_unacked_;
     // Ours take effect (6.5.3).
     dec_.set_settings_max(cfg_->header_table_size);
-    const std::int64_t delta =
-        static_cast<std::int64_t>(cfg_->initial_window_size) - local_initial_window_;
-    for (auto& s : st_.streams)
-      if (s.id != 0 && s.state != stream_state::idle_prioritized)
-        s.recv_window += delta;
-    local_initial_window_ = cfg_->initial_window_size;
+    set_local_window(cfg_->initial_window_size); // a raise took effect when it was sent
     return {};
   }
   if (h.length % 6 != 0)

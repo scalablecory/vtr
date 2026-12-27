@@ -24,39 +24,37 @@
 //     response_stream&)`, its task started at the request's HEADERS, as an awaited one's.
 //     The body comes as its DATA arrives (detail/server_stream.hpp has the readers'
 //     contracts); the response's head goes out with its first piece or flush.
-// A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is
-// asked `streams(head)` at each request's HEADERS: a request it claims is served as the
-// streaming kind's, the others as the awaited (or pulling) kind's. A streamed request's
-// response_stream::stop() is requested at the stream's RST_STREAM, the connection's end
-// and the server's stop.
-// A pulled body (the pulling and streaming kinds) is held in at most body_buffers conn_pool
-// buffers per stream: the stream window advertised is at most that many input buffers'
-// worth, the connection window is given back as DATA arrives and the stream's only as the
-// handler reads, so a slow reader holds its own sender back and no other stream. DATA that
-// does not fit the stream's body_buffers (a peer over our window before acknowledging our
-// SETTINGS) is parked in the input buffer, nothing more read, until it fits, or
-// read_timeout passes and its stream is reset (CANCEL; parked, parked_resets).
-// The others are called with the head rebuilt as an http::request_head (pseudo fields as
-// method, target and host, version_major 2) and the whole body. The response goes out as HEADERS
-// (:status, the prepared set: an HPACK image or an HTTP/1.1 set's fields, then content-type,
-// server, date, the handler's always_fields, content-length, the added fields) and
-// DATA under flow control; the responses of every open stream are interleaved by RFC 9218
-// priority. The handler gets an http2::response, an http::response that also takes a
-// prepared HPACK set (http2::prepare). An http::prepared_head it uses that its handler lists
-// (the member type prepared_heads, an http::head_list) goes as that head's HPACK image
-// (http2::prepared_head), :status included; one it does not list is encoded field by field.
-// A handler that names alternative services (alt_svc_handler) has them sent once per
-// connection in an ALTSVC frame on stream 0 (RFC 7838 4), before a response's HEADERS.
-// Told: a handler with `response_written(std::uint32_t stream) noexcept` is told a
-// stream's id once its slot has ended and the flush that carried its last frame (the
-// response's END_STREAM, or a reset) has handed it to the stream; one whose task still
-// runs when its response ends, at the task's end (after the next flush if out_ holds bytes
-// then). With `stream_started(std::uint32_t stream) noexcept` it is told the id of the
-// stream each call (or task) serves, just before it starts. An event log ends a request
-// when its response is written (web_host's delivery.hpp); a handler without them pays
-// nothing. The streams held for one flush are a table from the connection's memory, as many
-// as end before it; only a stream that finds the table full and the memory refusing to grow
-// it is told a flush early.
+// A handler that is awaited and also streams (http::mixed_handler, decision 0117 item 1) is asked
+// `streams(head)` at each request's HEADERS: a request it claims is served as the streaming kind's,
+// the others as the awaited (or pulling) kind's. A streamed request's response_stream::stop() is
+// requested at the stream's RST_STREAM, the connection's end and the server's stop. A pulled body
+// (the pulling and streaming kinds) is held in at most body_buffers conn_pool buffers per stream
+// (one more while the reader holds the front of the first), so a connection's at most its
+// concurrent streams times that: the stream window advertised is at most that many input buffers'
+// worth, the connection window is given back as DATA arrives and the stream's only as the handler
+// reads, so a slow reader holds its own sender back and no other stream. DATA that does not fit the
+// stream's body_buffers (a peer over our window before acknowledging our SETTINGS) is parked in the
+// input buffer, nothing more read, until it fits, or read_timeout passes and its stream is reset
+// (CANCEL; parked, parked_resets). The others are called with the head rebuilt as an
+// http::request_head (pseudo fields as method, target and host, version_major 2) and the whole
+// body. The response goes out as HEADERS (:status, the prepared set: an HPACK image or an HTTP/1.1
+// set's fields, then content-type, server, date, the handler's always_fields, content-length, the
+// added fields) and DATA under flow control; the responses of every open stream are interleaved by
+// RFC 9218 priority. The handler gets an http2::response, an http::response that also takes a
+// prepared HPACK set (http2::prepare). An http::prepared_head it uses that its handler lists (the
+// member type prepared_heads, an http::head_list) goes as that head's HPACK image
+// (http2::prepared_head), :status included; one it does not list is encoded field by field. A
+// handler that names alternative services (alt_svc_handler) has them sent once per connection in an
+// ALTSVC frame on stream 0 (RFC 7838 4), before a response's HEADERS. Told: a handler with
+// `response_written(std::uint32_t stream) noexcept` is told a stream's id once its slot has ended
+// and the flush that carried its last frame (the response's END_STREAM, or a reset) has handed it
+// to the stream; one whose task still runs when its response ends, at the task's end (after the
+// next flush if out_ holds bytes then). With `stream_started(std::uint32_t stream) noexcept` it is
+// told the id of the stream each call (or task) serves, just before it starts. An event log ends a
+// request when its response is written (web_host's delivery.hpp); a handler without them pays
+// nothing. The streams held for one flush are a table from the connection's memory, as many as end
+// before it; only a stream that finds the table full and the memory refusing to grow it is told a
+// flush early.
 //
 // A handler may throw anything (decision 0096 item 19: the per-stream boundary). The
 // throw is caught where the handler is called or awaited, counted (handler_failures), and
@@ -138,9 +136,12 @@ struct server_config {
   time::duration linger = time::seconds(1);         // draining input before close
   std::string_view server_name = "vtr";
   time::duration accept_backoff = time::milliseconds(100);
-  // Requests with a body being received at once on one connection, each holding a
-  // conn_pool buffer; more are refused (REFUSED_STREAM, retryable), so one client cannot
-  // take the pool from the others by opening streams it never finishes.
+  // Buffered request bodies being received at once on one connection, each holding a
+  // conn_pool buffer; more are refused (REFUSED_STREAM, retryable). A pulled body is not
+  // counted: it holds at most body_buffers + 1 buffers, a connection's pulled bodies at
+  // most its concurrent streams' worth of that (server.hpp's header comment). The pool is
+  // shared first come, first served: what one connection holds the others' next take
+  // finds missing, and that take is refused at once.
   std::uint32_t max_request_buffers = 4;
   // A request's whole receipt, from its HEADERS to its END_STREAM, whatever arrives in
   // between (HTTP/1.1's head_timeout and body_timeout together): past it a request whose

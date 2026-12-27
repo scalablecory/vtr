@@ -100,7 +100,9 @@ void server_connection<Stream, Timers, Handler, Storage>::told_written() noexcep
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::needs_room(const event& ev) noexcept {
-  return (ev.kind == event_kind::headers || ev.kind == event_kind::data) && ev.end_stream;
+  // Every HEADERS or DATA may be answered: a handler's head at its END_STREAM, a 413, 431
+  // or 503 before it.
+  return ev.kind == event_kind::headers || ev.kind == event_kind::data;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

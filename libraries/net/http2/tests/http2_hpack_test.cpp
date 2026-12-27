@@ -307,6 +307,16 @@ TEST_CASE("hpack dynamic table: a growing table takes storage as entries need it
     CHECK(heap.live > 0u);
   }
   CHECK_EQ(heap.live, 0u); // every block back
+  {
+    // A maximum between two doublings: filled, the table holds no more than it can use.
+    constexpr std::uint32_t most = 5000;
+    hpack::dynamic_table t(&heap.memory, most, most);
+    for (int i = 0; i < 10; ++i)
+      REQUIRE(t.insert("x-" + std::to_string(100 + i), std::string(460, 'v')));
+    REQUIRE(t.size() > 4096u); // past the doubling under the maximum
+    CHECK(t.held() <= most + (most / 32) * sizeof(hpack::dynamic_table::slot));
+  }
+  CHECK_EQ(heap.live, 0u);
 }
 
 TEST_CASE("hpack dynamic table: a growing table refused its storage says so") {
