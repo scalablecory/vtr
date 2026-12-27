@@ -173,11 +173,11 @@ What a program links, in bytes, over the same program with the device alone (Cla
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 201,072 | 15,132 |
-| the same with `fat::ascii_letters` | 200,496 | 14,404 |
-| and calls `list()` | +6,080 | +160 |
-| or calls `keep()` | +9,232 | +192 |
-| calls `load()` alone, and so has no code that writes | 106,720 | 13,436 |
+| calls `append()`, for names in every alphabet | 200,960 | 9,400 |
+| the same with `fat::ascii_letters` | 200,384 | 8,672 |
+| and calls `list()` | +6,080 | +64 |
+| or calls `keep()` | +9,216 | +176 |
+| calls `load()` alone, and so has no code that writes | 106,816 | 7,752 |
 
 Each further type of device has nearly all of this code once more. Of the first line about
 75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in

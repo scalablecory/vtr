@@ -323,7 +323,7 @@ vtr::task<void> read_pages(std::allocator_arg_t, frames&, ioring::block_file& fi
  1 at a time: 256 pages in 256 calls
  8 at a time: 256 pages in  32 calls
 32 at a time: 256 pages in   8 calls
-a reader's frame: 336 bytes, once
+a reader's frame: 296 bytes, once
 the file object:  56 bytes
 ```
 
@@ -334,7 +334,7 @@ the file object:  56 bytes
   `{.direct = true}`.
 - **Where does it allocate?** In the ring, a table for the transfers under way, which grows
   with them and shrinks again. A read or a write has no coroutine of its own.
-- **How large is the coroutine?** 336 bytes for this reader, once, and not for each page.
+- **How large is the coroutine?** 296 bytes for this reader, once, and not for each page.
 - **Is error handling simple?** One `catch` for each coroutine that you spawn. The buffer is
   back in its pool by then, and the file can still be used.
 
