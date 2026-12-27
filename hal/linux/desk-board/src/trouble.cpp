@@ -117,13 +117,9 @@ holder who_has(std::string_view device) noexcept {
 
 error trouble_of(int refusal) noexcept {
   switch (refusal) {
-  case EBUSY:
-    return error::taken;
   case EPERM:
   case EACCES:
     return error::not_allowed;
-  case EINVAL:
-    return error::not_a_tap;
   case EMFILE:
   case ENFILE:
   case ENOMEM:
@@ -131,6 +127,13 @@ error trouble_of(int refusal) noexcept {
   default: // no file /dev/net/tun, or one without its driver
     return error::no_tap;
   }
+}
+
+error trouble_of_device(int refusal) noexcept {
+  if (refusal == EBUSY)
+    return error::taken;
+  const error why = trouble_of(refusal);
+  return why == error::no_tap ? error::not_a_tap : why; // EINVAL; E2BIG with several queues
 }
 
 sentence describe(error why, const char* device, asker who, const holder& by) noexcept {
@@ -144,10 +147,13 @@ sentence describe(error why, const char* device, asker who, const holder& by) no
     return write("%s is down. Turn it on: %sip link set %s up", device, sudo, device);
   case error::taken:
     return describe_taken(device, who, by);
-  case error::not_allowed:
-    return write("%s is not yours. Make it again: sudo ip link del %s; "
+  case error::not_allowed: { // whose user may be using it: so another one, and not this one made
+                             // again
+    const char* const other = std::strcmp(device, "desk0") == 0 ? "desk1" : "desk0";
+    return write("%s is another user's. Take one of your own, %s: "
                  "sudo ip tuntap add dev %s mode tap user $USER; sudo ip link set %s up",
-                 device, device, device, device);
+                 device, other, other, other);
+  }
   case error::no_tap:
     return write("this Linux has no TAP devices. Load them: %smodprobe tun", sudo);
   case error::not_a_tap:

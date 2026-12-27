@@ -7,8 +7,12 @@
 //
 // `ip link set tap0 carrier off` pulls the cable out, and `carrier on` puts it back. A device that
 // is taken down or deleted is a cable that is out, too: a receive waits, and a frame that is sent
-// is lost. When there is a device of that name again, and it is up, a receive goes on with it. So
+// is lost. When there is a device of that name again, and it is up, the card goes on with it. So
 // nothing ends the card but its destructor.
+//
+// It hears of the new device while a receive waits, and else finds it at the next look: that of
+// link_changed(), as in io::link_change and net::machine, or of a send. It takes a look, too, to
+// find that the device has got another name, or that what kept it from opening is over.
 //
 // The card never makes a device: one that a program makes goes with the program, and its network
 // with it.
@@ -82,7 +86,8 @@ public:
   // Throws: `invalid_argument` for a frame without a whole Ethernet header, or over the MTU.
   io::outcome<void> try_transmit(lease frame);
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
-  // The MTU is the device's as it was opened, and 1500 at most.
+  // The MTU is that of the first device, but 576 at least and 1500 at most. It stays: Linux takes
+  // frames of that length also from a later device with a smaller one.
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {.mtu = mtu_}; }
 
   // --- the cable, for io::link_change and net::machine ----------------------------------------
@@ -125,6 +130,7 @@ private:
   [[nodiscard]] looked look() const noexcept;
   void refresh() noexcept;
   bool open_device() noexcept;
+  void close_device() noexcept;
   void set_trouble(std::optional<error> now, bool closed_tun = false) noexcept;
 
   uring::ring* ring_;
@@ -137,8 +143,9 @@ private:
   int news_ = -1; // while there is none: where Linux tells of its network devices
   int index_ = 0; // of the device that is open
   bool in_ = false, told_in_ = false;
-  bool renewed_ = false; // another device since link_changed() was last called
-  bool held_ = false;    // room_ has a frame for the next receive
+  bool renewed_ = false;  // another device since link_changed() was last called
+  bool replaced_ = false; // the device's name is another one's: close it when its read has ended
+  bool held_ = false;     // room_ has a frame for the next receive
   std::optional<error> trouble_;
   lease room_; // the card's buffer; empty while Linux has it, and before the first read
   receive_awaiter* waiter_ = nullptr;

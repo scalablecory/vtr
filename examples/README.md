@@ -19,6 +19,8 @@ that library's own `examples/` directory.
   `vtr_app` as a Linux process, a UEFI image and a simulated twin; `/now` fetches by name.
 - [`fridge`](fridge/README.md): a device that reports its temperature to a web server, by
   name: one program on Linux, on Windows, on a PC without an operating system and in a test.
+- [`plant-pot`](plant-pot/README.md): a plant pot in the network, whose program runs on a
+  Linux computer first and then, with one line changed, on a PC with nothing else on it.
 - [`clipboard`](clipboard/README.md): a clipboard for everybody in a network, as a virtual
   machine of Hyper-V with nothing else on it.
 - [`theme-studio`](theme-studio/README.md): a static page that makes a color theme with

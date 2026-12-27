@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program, `mdns_first`, has its card, clock and Ctrl-C from
+  `desk-board`, and shows the network stack that it makes.
 - Changed: `mdns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in the Linux development presets, `cmake/vtr.cmake`): each frame's header is 16 bytes
   larger.

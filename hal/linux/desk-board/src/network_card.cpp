@@ -54,6 +54,11 @@ int open_news() noexcept {
   ::sockaddr_nl here{};
   here.nl_family = AF_NETLINK;
   here.nl_groups = RTMGRP_LINK;
+  // When it is full, what comes is dropped without a word. The card looks at the device after
+  // each message that it reads, so also after the drop. What Linux has no memory to say at all is
+  // found at the next look of the program's.
+  const int on = 1;
+  ::setsockopt(news, SOL_NETLINK, NETLINK_NO_ENOBUFS, &on, sizeof on);
   if (news >= 0 && ::bind(news, reinterpret_cast<::sockaddr*>(&here), sizeof here) != 0) {
     ::close(news);
     return -1;
@@ -125,7 +130,7 @@ task<void> network_card::work() {
       in_vain = !read.status && read_failed(read.status.error());
       held_ = read.status.has_value();
     } else if (listen_for_news(); open_device()) {
-      ring_->close_fd(std::exchange(news_, -1));
+      // to the read
     } else if (news_ < 0) {
       in_vain = true;
     } else {
@@ -166,21 +171,23 @@ bool network_card::has_answer(bool in_vain) noexcept {
   return false;
 }
 
-// Whether the ring had no room for the read. The device is gone after another failure, and when
-// refresh() has ended the read since Linux gave its name to another one.
+// Whether the ring had no room for the read. After another failure the device is gone, but not
+// when the read was only ended: by a receive's token, or by refresh() for another device.
 bool network_card::read_failed(io::error why) noexcept {
   if (why == io::error::no_buffer_space)
     return true;
-  const bool stopped = why == io::error::canceled && (waiter_ == nullptr || waiter_->canceled_);
-  if (!stopped) {
-    ring_->close_fd(std::exchange(fd_, -1));
-    in_ = false;
-  }
+  if (why != io::error::canceled || replaced_)
+    close_device();
   return false;
 }
 
+void network_card::close_device() noexcept {
+  ring_->close_fd(std::exchange(fd_, -1));
+  in_ = replaced_ = false;
+}
+
 // Before a look at the device, so that a change after the look is heard. What the news says is
-// not read: any, and a failure such as news that Linux had to drop, is a reason to look anew.
+// not read: any is a reason to look anew.
 void network_card::listen_for_news() noexcept {
   if (news_ < 0)
     news_ = open_news();
@@ -212,14 +219,21 @@ network_card::looked network_card::look() const noexcept {
 void network_card::refresh() noexcept {
   const looked now = look();
   in_ = fd_ >= 0 && now.in && now.index == index_;
-  if (!now.there)
+  if (!now.there) {
     set_trouble(error::no_device);
-  else if (!now.up)
+  } else if (!now.up) {
     set_trouble(error::down);
-  else if (fd_ >= 0 && now.index == index_)
+  } else if (fd_ >= 0 && now.index == index_) {
+    replaced_ = false; // it has its name back, perhaps
     set_trouble(std::nullopt);
-  else if (waiter_ != nullptr) // one that is up, and not open: work() tries it (again)
+  } else if (parked_) { // one that is up, and not open: here, as nothing is in the ring
+    if (fd_ >= 0)
+      close_device();
+    open_device();
+  } else { // work() has something there, for a receive or an abandoned one: it goes on
+    replaced_ = fd_ >= 0;
     stop_.request_cancel();
+  }
 }
 
 std::optional<bool> network_card::link_changed() noexcept {
@@ -247,7 +261,7 @@ bool network_card::open_device() noexcept {
   ::ifreq request = asked_for(name_.data());
   request.ifr_flags = IFF_TAP | IFF_NO_PI;
   if (::ioctl(device, TUNSETIFF, &request) != 0) {
-    const error why = detail::trouble_of(errno);
+    const error why = detail::trouble_of_device(errno);
     ::close(device);
     set_trouble(why);
     return false;
@@ -258,12 +272,14 @@ bool network_card::open_device() noexcept {
     set_trouble(error::no_device);
     return false;
   }
-  request = asked_for(name_.data());
-  if (::ioctl(ask_, SIOCGIFMTU, &request) == 0)
-    mtu_ = static_cast<std::uint16_t>(std::clamp(request.ifr_mtu, 576, 1500));
+  // A device keeps what an earlier program could do, as a virtual machine that takes frames
+  // without their checksums, or longer than the MTU.
+  ::ioctl(device, TUNSETOFFLOAD, 0);
   fd_ = device;
   index_ = before.index;
   renewed_ = stats_.opened++ != 0;
+  if (news_ >= 0)
+    ring_->close_fd(std::exchange(news_, -1));
   set_trouble(std::nullopt);
   return true;
 }
@@ -281,6 +297,9 @@ network_card::network_card(uring::ring& ring, std::string_view name, const card_
     ::close(ask_);
     vtr::raise<vtr::io_failure>(*trouble_);
   }
+  ::ifreq request = asked_for(name_.data());
+  if (::ioctl(ask_, SIOCGIFMTU, &request) == 0)
+    mtu_ = static_cast<std::uint16_t>(std::clamp(request.ifr_mtu, 576, 1500));
   try {
     work_ = work();
   } catch (...) { // no memory for its frame

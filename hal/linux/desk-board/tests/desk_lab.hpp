@@ -86,6 +86,7 @@ public:
   other_program(const other_program&) = delete;
   other_program& operator=(const other_program&) = delete;
   ~other_program() { ::close(tun_); }
+  int tun() const { return tun_; }
 
 private:
   int tun_;

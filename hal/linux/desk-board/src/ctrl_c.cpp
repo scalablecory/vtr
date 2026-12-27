@@ -37,6 +37,12 @@ void ring_all(int) noexcept {
   const int kept = errno;
   const std::uint64_t once = 1;
   ++ringing;
+  for (const int signal : signals) { // the next of either ends the process
+    struct ::sigaction now{};
+    ::sigaction(signal, nullptr, &now);
+    if (now.sa_handler == &ring_all)
+      std::signal(signal, SIG_DFL);
+  }
   for (const std::atomic<int>& bell : bells)
     if (const int to = bell.load(); to != nobody)
       (void)!::write(to - 1, &once, sizeof once);
@@ -47,7 +53,7 @@ void ring_all(int) noexcept {
 void take_signals() noexcept {
   struct ::sigaction ours{};
   ours.sa_handler = &ring_all;
-  ours.sa_flags = static_cast<int>(SA_RESETHAND | SA_RESTART);
+  ours.sa_flags = SA_RESTART;
   for (std::size_t i = 0; i < signals.size(); ++i) {
     ::sigaction(signals[i], nullptr, &before[i]);
     if (before[i].sa_handler != SIG_IGN)
@@ -99,9 +105,11 @@ ctrl_c::~ctrl_c() {
     for (std::atomic<int>& bell : bells)
       if (bell.load() == bell_ + 1)
         bell.store(nobody);
+    while (ringing.load() != 0) // on another thread, which may have seen this one's just before
+      std::this_thread::yield();
+    if (count == 0) // and may have set SIG_DFL over what was given back
+      give_signals_back();
   }
-  while (ringing.load() != 0) // on another thread, which may have seen this one's just before
-    std::this_thread::yield();
   waits_ = {}; // cancels its read, whose buffer goes with it
   ring_->close_fd(bell_);
 }

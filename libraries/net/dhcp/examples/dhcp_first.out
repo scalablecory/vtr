@@ -7,18 +7,18 @@ $ unshare -rn
 # sleep 1
 # ./dhcp_first &
 asking for an address
-this machine is 10.0.0.64/24 for 3600 s
+this machine is 10.0.0.94/24 for 3600 s
   the way out: 10.0.0.1, names: 10.0.0.1
 # dig +short @10.0.0.1 coffee-machine
-10.0.0.64
-# ping -c 1 10.0.0.64
-PING 10.0.0.64 (10.0.0.64) 56(84) bytes of data.
-64 bytes from 10.0.0.64: icmp_seq=1 ttl=64 time=... ms
+10.0.0.94
+# ping -c 1 10.0.0.94
+PING 10.0.0.94 (10.0.0.94) 56(84) bytes of data.
+64 bytes from 10.0.0.94: icmp_seq=1 ttl=64 time=... ms
 
---- 10.0.0.64 ping statistics ---
+--- 10.0.0.94 ping statistics ---
 1 packets transmitted, 1 received, 0% packet loss, time 0ms
 rtt min/avg/max/mdev = ... ms
 # kill %2
 this machine has no address
 # grep -o DHCPRELEASE.* server.log
-DHCPRELEASE(tap0) 10.0.0.64 02:00:00:00:00:02
+DHCPRELEASE(tap0) 10.0.0.94 02:d0:ac:07:ef:fc

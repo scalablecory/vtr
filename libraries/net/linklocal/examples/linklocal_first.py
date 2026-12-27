@@ -8,7 +8,7 @@ ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/n
 sys.path.insert(0, str(ROOT / 'tools/netns'))
 import example_net as net  # noqa: E402
 
-TAKEN = '169.254.195.236'  # it follows from the card's number
+TAKEN = '169.254.201.169'  # it follows from the card's number
 
 net.enter('ping')
 net.add_device('tap0', 'tap', TAKEN + '/16')

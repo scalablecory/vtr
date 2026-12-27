@@ -76,21 +76,21 @@ TEST_CASE("desk board: Ctrl-C wakes a program that sleeps") {
   CHECK(now() - before < time::seconds(3));
 }
 
-TEST_CASE("desk board: the second Ctrl-C ends a program that does not end by itself") {
-  const testing::child_end end = [] {
-    auto twice = [] {
+TEST_CASE("desk board: a second Ctrl-C or `kill` ends a program that does not end by itself") {
+  for (const int second : {SIGINT, SIGTERM}) {
+    auto twice = [second] {
       const desk::board board(device);
       ::raise(SIGINT);
       std::fputs("still here\n", stderr);
-      ::raise(SIGINT);
+      ::raise(second);
       std::fputs("never here\n", stderr);
     };
-    return testing::run_in_child([](void* call) { (*static_cast<decltype(twice)*>(call))(); },
-                                 &twice, true);
-  }();
-  CHECK(end.how == testing::child_end::kind::crashed); // ended by the signal
-  CHECK(end.text.contains("still here"));
-  CHECK(!end.text.contains("never here"));
+    const testing::child_end end = testing::run_in_child(
+        [](void* call) { (*static_cast<decltype(twice)*>(call))(); }, &twice, true);
+    CHECK(end.how == testing::child_end::kind::crashed); // ended by the signal
+    CHECK(end.text.contains("still here"));
+    CHECK(!end.text.contains("never here"));
+  }
 }
 
 TEST_CASE("desk board: what the process did with the signals is back after the last board") {

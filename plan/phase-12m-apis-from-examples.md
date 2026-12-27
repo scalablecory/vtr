@@ -2066,18 +2066,32 @@ and is not changed, so nothing that is new here is used by an image yet.
       the fridge's `main` without a header of its own for the PC below it.
       - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
         slice 5's other half (the Linux lead's files).
-      - [ ] The PC as a board on a TAP device, `net-config`'s `examples/tap_board.hpp`,
-        and the `tap_machine.hpp` of `dhcp`, `dhcp6`, `linklocal` and `mdns` are five
-        copies of one thing, 564 lines together, and `netstack`'s first program would be
-        the sixth:
-        the ring, the clock, Ctrl-C, the card, and a cable that is watched. Wanted from a
-        library of `hal/linux`: a card on a TAP device that says whether its cable is in,
-        and a board with it. The alternative, one header that the examples share, is
-        refused by the dependency check, and a reader could not copy it.
+      - [x] The PC as a board on a TAP device was five copies in the examples of
+        `net-config`, `dhcp`, `dhcp6`, `linklocal` and `mdns`, 564 lines together. It is
+        `desk-board` now (decision 0271), and each program shows the network stack that it
+        makes: the seven programs with their headers had 909 lines, and have 463;
+        `fridge_first` had 135 with its header, and has 16.
       - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
       - Holds 2: each failure says in words which part is missing.
       - Holds 3: the parts can be taken alone, and a test's office takes the same program.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `desk-board` ([guide](../hal/linux/desk-board/USAGE.md)): a device's program that
+      moves from the desk to its board with one line. Target example:
+      `hal/linux/desk-board/examples/plant_pot_image.cpp`: the pot's image with a board
+      that nobody has to copy.
+      - `static pc_board<vtr::e1000::e1000e_chip> board; // one with an Intel network card`
+        breaks 4: wanted `static platform::pc board;` from a library, as `net-config`'s
+        item above wants it.
+      - Holds 1: `main` is the board and the device, and a trouble is a sentence with its
+        cure.
+      - Holds 2: each refusal at the start is an error of its own, and names what to type.
+      - Holds 3: the card, the switch and the board can be taken alone, and the simulated
+        office takes the same program.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - [ ] A device that is another user's (`not_allowed`) has met no real second user: a
+        namespace here has one.
+      - [ ] The guide's lines with `sudo`, outside a namespace, and a browser there, have
+        not been typed.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
       `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket

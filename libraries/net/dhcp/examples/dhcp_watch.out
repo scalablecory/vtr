@@ -7,7 +7,7 @@ $ unshare -rn
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
 # sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
-... s: the address is 10.0.0.64
+... s: the address is 10.0.0.94
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.50 -G 02:00:00:00:00:09,10.0.0.50 2> server.log &
@@ -15,16 +15,16 @@ $ unshare -rn
 # ./dhcp_watch &
      8 s: no server answers
 # grep -m 1 -o DHCPDISCOVER.* server.log
-DHCPDISCOVER(tap0) 02:00:00:00:00:02 no address available
+DHCPDISCOVER(tap0) 02:d0:ac:07:ef:fc no address available
 $ unshare -rn
 ...
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
 # sleep 1
 # ./dhcp_watch &
-... s: the address is 10.0.0.64
+... s: the address is 10.0.0.94
 # kill %1
 # dnsmasq -d -C /dev/null -hR5 --leasefile-ro -i tap0 -F 10.0.0.100,10.0.0.149 --dhcp-authoritative 2> server.log &
 # sleep 1
 # ip link set tap0 carrier off; sleep 2; ip link set tap0 carrier on
 ... s: the address is gone
-... s: the address is 10.0.0.114
+... s: the address is 10.0.0.144

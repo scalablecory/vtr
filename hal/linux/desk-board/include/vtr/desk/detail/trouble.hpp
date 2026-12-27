@@ -17,8 +17,9 @@ struct holder {
 // milliseconds, some for each hundred processes.
 holder who_has(std::string_view device) noexcept;
 
-// Why Linux refuses a TAP device, by the errno of the refusal.
+// Why Linux refuses to open /dev/net/tun, by the errno of the refusal; and then the device.
 error trouble_of(int refusal) noexcept;
+error trouble_of_device(int refusal) noexcept;
 
 // A sentence, cut at the room that it has.
 struct sentence {

@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`dhcp6_first`), and the second says there what it meets (`dhcp6_watch`): a router that
   comes late, a server without an address left, and a network with other addresses. The
   servers with bad manners are `dhcp6_manners`, under "Testing your program".
+- Both have their card, clock and Ctrl-C from `desk-board`, and show the network stack that
+  they make. A TAP device that is taken down or deleted is waited for.
 
 - Changed: `dhcp6_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in the Linux development presets, `cmake/vtr.cmake`): each frame's header is 16 bytes

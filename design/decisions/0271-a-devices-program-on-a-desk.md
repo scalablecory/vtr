@@ -62,11 +62,12 @@ desk::network_card card(ring, "tap0");
    resumes a receive by symmetric transfer, as its last act, so the program may destroy
    the card in the code that a frame resumed.
 6. **What Linux tells is a reason to look, never a state.** The card listens to Linux's
-   news of its devices (rtnetlink) only while it has no device, and looks anew at any
-   message and at any failure, that messages were dropped among them. `link_changed()`
-   looks too, so a trouble that ends without news (a program that has a descriptor again,
-   a right that was given) ends at the next look, a quarter of a second later in
-   `net::machine`. Each trouble is told once.
+   news of its devices (rtnetlink) only while a receive waits and there is no device, and
+   looks anew after any message. News is dropped only while older news waits to be read,
+   so there is a look after each drop. `link_changed()` and a send look too, so a trouble
+   that ends without news (a program that has a descriptor again, a right that was given)
+   ends at the next look, a quarter of a second later in `net::machine`. Each trouble is
+   told once.
 7. **A change between two looks is not lost** when it was a device deleted and made again:
    `link_changed()` tells that its cable was out first. A cable that was out and in again
    between two looks is not told: Linux keeps no count of it.

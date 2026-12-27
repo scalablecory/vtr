@@ -133,10 +133,14 @@ TEST_CASE("desk card: a network device that is no TAP device is refused") {
 TEST_CASE("desk card: each refusal of Linux has its meaning, and a sentence for root and others") {
   using desk::detail::describe;
   using desk::detail::trouble_of;
-  CHECK(trouble_of(EBUSY) == desk::error::taken);
+  using desk::detail::trouble_of_device;
+  CHECK(trouble_of_device(EBUSY) == desk::error::taken);
+  CHECK(trouble_of_device(EPERM) == desk::error::not_allowed);
+  CHECK(trouble_of_device(EINVAL) == desk::error::not_a_tap);
+  CHECK(trouble_of_device(E2BIG) == desk::error::not_a_tap);
+  CHECK(trouble_of_device(ENOMEM) == desk::error::no_room);
   CHECK(trouble_of(EPERM) == desk::error::not_allowed);
   CHECK(trouble_of(EACCES) == desk::error::not_allowed);
-  CHECK(trouble_of(EINVAL) == desk::error::not_a_tap);
   CHECK(trouble_of(EMFILE) == desk::error::no_room);
   CHECK(trouble_of(ENFILE) == desk::error::no_room);
   CHECK(trouble_of(ENOMEM) == desk::error::no_room);
@@ -155,8 +159,8 @@ TEST_CASE("desk card: each refusal of Linux has its meaning, and a sentence for 
   CHECK_EQ(say(desk::error::taken, {.process = 12, .program = {'d', 'o', 'o', 'r'}}),
            "another program has tap0: door. End it: kill 12");
   CHECK_EQ(say(desk::error::not_allowed),
-           "tap0 is not yours. Make it again: sudo ip link del tap0; sudo ip tuntap add dev tap0 "
-           "mode tap user $USER; sudo ip link set tap0 up");
+           "tap0 is another user's. Take one of your own, desk0: sudo ip tuntap add dev desk0 "
+           "mode tap user $USER; sudo ip link set desk0 up");
   CHECK_EQ(say(desk::error::no_tap), "this Linux has no TAP devices. Load them: sudo modprobe tun");
 }
 
@@ -306,6 +310,56 @@ TEST_CASE("desk card: without a receive, the next one finds that the device is a
   CHECK(!waits.over);
 }
 
+TEST_CASE("desk card: a program that only looks or sends gets the next device, too") {
+  for (const bool by_sending : {false, true}) {
+    desk_card on;
+    CHECK(on.card.link_changed() == true);
+    if (by_sending) { // a receive that was abandoned has left its read in the ring
+      const one_receive abandoned(on.card);
+    }
+    const auto look = [&] {
+      if (by_sending)
+        (void)on.send(1);
+      else
+        (void)on.card.link_changed();
+    };
+    delete_device();
+    look();
+    CHECK(on.card.trouble() == desk::error::no_device);
+    make_device();
+    CHECK(on.until([&] {
+      look();
+      return on.card.link_up();
+    }));
+    CHECK_EQ(on.card.stats().opened, 2u);
+    CHECK(!on.card.trouble());
+    CHECK_EQ(on.said.lines.back(), "desk0 is back");
+    one_receive waits(on.card);
+    const far_end linux_side;
+    linux_side.send(6);
+    CHECK(on.until([&] { return waits.over; }));
+    CHECK_EQ(waits.mark, 6);
+  }
+}
+
+TEST_CASE(
+    "desk card: the next device may have a smaller MTU, and takes frames of the first one's") {
+  desk_card on;
+  delete_device();
+  make_device();
+  shell("ip link set desk0 mtu 1400");
+  CHECK(on.until([&] {
+    (void)on.card.link_changed();
+    return on.card.link_up();
+  }));
+  CHECK_EQ(on.card.capabilities().mtu, 1500);
+  const far_end linux_side;
+  CHECK(on.send(3, 1500).has_value());
+  std::array<std::byte, 2048> got{};
+  CHECK_EQ(linux_side.next(got, on.card.mac()), 1514u);
+  shell("ip link set desk0 mtu 1500");
+}
+
 TEST_CASE("desk card: when its device got another name, it goes on with the next of the old one") {
   desk_card on;
   const one_receive waits(on.card);
@@ -319,6 +373,21 @@ TEST_CASE("desk card: when its device got another name, it goes on with the next
   }));
   CHECK(on.until([&] { return on.card.link_up() || on.card.link_changed() == true; }));
   shell("ip link del desk9");
+}
+
+TEST_CASE("desk card: a device that was called something else for a moment stays open") {
+  desk_card on;
+  CHECK(on.card.link_changed() == true);
+  one_receive waits(on.card);
+  shell("ip link set desk0 down; ip link set desk0 name desk9; ip tuntap add dev desk0 mode tap; "
+        "ip link set desk0 up");
+  (void)on.card.link_changed(); // sees the other one
+  shell("ip link del desk0; ip link set desk9 name desk0; ip link set desk0 up");
+  (void)on.card.link_changed(); // before the ring's next turn
+  CHECK(on.until([&] { return on.card.link_changed() == true || on.card.link_up(); }));
+  waits.stop.request_cancel();
+  CHECK(on.until([&] { return waits.over; }));
+  CHECK_EQ(on.card.stats().opened, 1u);
 }
 
 // --- somebody else takes the device
@@ -397,16 +466,54 @@ TEST_CASE("desk card: when Linux had to drop news, the card looks for itself") {
         "echo $((1400 + i)); i=$((i+1)); done | sed 's/^/link set noise mtu /' | ip -batch -; "
         "ip link del noise");
   make_device();
-  const bool reopened = on.until([&] { return on.card.stats().opened == 2 || waits.over; });
-  CHECK(reopened);
-  if (waits.over) { // it may say that it had no room: whoever receives asks again
-    CHECK(waits.status == std::unexpected(io::error::no_buffer_space));
-    const one_receive again(on.card);
-    CHECK(on.until([&] { return on.card.stats().opened == 2; }));
-  }
+  CHECK(on.until([&] { return on.card.stats().opened == 2; }));
+  CHECK(!waits.over);
 }
 
 // --- frames --------------------------------------------------------------------------------------
+
+TEST_CASE("desk card: frames have their checksums, whatever the device's last program could do") {
+  {
+    const other_program virtual_machine; // which computes them itself when it has to
+    REQUIRE(::ioctl(virtual_machine.tun(), TUNSETOFFLOAD, TUN_F_CSUM | TUN_F_TSO4) == 0);
+  }
+  shell("ip address add 10.9.8.1/24 dev desk0; "
+        "ip neigh replace 10.9.8.2 lladdr 02:00:00:00:00:07 dev desk0");
+  desk_card on;
+  std::vector<std::byte> datagram;
+  const task<void> work = [](desk::network_card& card, buffer_pool& pool,
+                             std::vector<std::byte>& out) -> task<void> {
+    for (;;) {
+      const auto got = co_await card.receive(pool.try_acquire());
+      const std::span<const std::byte> frame = got.buffer.bytes();
+      constexpr std::size_t udp_at = 14 + 20;
+      if (frame.size() > udp_at && frame[12] == std::byte{8} && frame[13] == std::byte{0} &&
+          frame[23] == std::byte{17}) {
+        out.assign(frame.begin() + 14, frame.end());
+        co_return;
+      }
+    }
+  }(on.card, on.pool, datagram);
+  work.handle().resume();
+  const int out = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  ::sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_port = htons(9);
+  to.sin_addr.s_addr = htonl(0x0a090802);
+  REQUIRE(::sendto(out, "warm", 4, 0, reinterpret_cast<::sockaddr*>(&to), sizeof to) == 4);
+  ::close(out);
+  REQUIRE(on.until([&] { return !datagram.empty(); }));
+  REQUIRE(datagram.size() == 20 + 8 + 4);
+  // The sum over the addresses, the protocol, the length and the datagram is all ones.
+  std::uint32_t sum = 17 + 12;
+  for (std::size_t i = 12; i < datagram.size(); i += 2)
+    sum += (std::to_integer<std::uint32_t>(datagram[i]) << 8) |
+           std::to_integer<std::uint32_t>(datagram[i + 1]);
+  while (sum > 0xffff)
+    sum = (sum & 0xffff) + (sum >> 16);
+  CHECK_EQ(sum, 0xffffu);
+  shell("ip address flush dev desk0");
+}
 
 TEST_CASE("desk card: a frame that has no room is told and dropped, and the next one comes") {
   desk_card on;
@@ -493,6 +600,7 @@ TEST_CASE("desk card: a receive ends when it is stopped, with a device, without,
     one_receive after(on.card);
     turn(on.ring, time::milliseconds(20));
     CHECK(!after.over);
+    CHECK_EQ(on.card.stats().opened, 1u); // its device was not let go for that
   }
   make_device();
 }

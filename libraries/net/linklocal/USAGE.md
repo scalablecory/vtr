@@ -22,22 +22,23 @@ built with it (`vtr::net::stack_protocols::ipv6`, off unless you turn it on).
 
 ## A first program
 
-The machine is this program, and what is at the other end of its cable is Linux. The cable
-is a TAP device: a network interface of Linux on one side, and on the other a file through
-which the program sends and gets whole frames, as a network card would. The card, the
-clock and the machine's network stack are in
-[`tap_machine.hpp`](examples/tap_machine.hpp).
+The machine is this program, and what is at the other end of its cable is Linux. Your PC
+is the machine's board, [`desk::board`](../../../hal/linux/desk-board/USAGE.md): its
+network card is a TAP device, a network interface of Linux on one side, and on the other a
+file through which the program sends and gets whole frames.
 
 <!-- example: examples/linklocal_first.cpp -->
 ```cpp
 // A machine that nobody gives an address takes one that is free, and has it until Ctrl-C. The
 // others on its cable are Linux, at the other end of the TAP device tap0.
-#include "tap_machine.hpp"
-
 #include <cstdio>
+#include <vtr/desk/board.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/linklocal/agent.hpp>
 #include <vtr/linklocal/arp.hpp>
+#include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 namespace io = vtr::io;
 namespace linklocal = vtr::linklocal;
@@ -57,31 +58,43 @@ struct telling_host : vtr::net::link_local_host_adapter {
 };
 using agent = linklocal::agent<vtr::exec::executor, telling_host>;
 
-template <class Card>
-vtr::task<int> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
-                            vtr::random::key secret, io::cancel_token stop) {
+vtr::task<void> machine_life(vtr::net::stack& machine, vtr::exec::executor& loop,
+                             vtr::random::key secret, io::cancel_token stop) {
   telling_host host(machine);
   agent own_address(loop, host, {.seed = secret, .mac = machine.mac()});
 
   // When another machine takes the address, choose another one.
   machine.set_address_lost_hook([](void* a) noexcept { static_cast<agent*>(a)->lost(); },
                                 &own_address);
-  // Lets all others hear who has the address, and not only who asked for it.
-  vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);
 
   co_await own_address.run(stop); // and your program beside it, in a vtr::exec::when_all
   machine.set_address_lost_hook(nullptr, nullptr);
-  co_return 0;
 }
 
-int main() {
-  constexpr io::mac_address mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}};
-  tap_machine machine("tap0", mac);
-  tell("this machine asks for", linklocal::first_candidate(mac));
-  io::cancel_source stop;
-  return machine.run(
-      machine_life(machine.net, machine.card, machine.loop, tap_machine::secret(), stop.token()),
-      stop);
+int main() try {
+  // In an image, your board's card, clock and entropy are in the place of these.
+  vtr::desk::board board("tap0");
+  vtr::paged_buffer_pool<> frames{2048};
+  auto card = board.make_card(frames);
+
+  // The machine: a network stack on the card, and a loop that gives it what the card receives.
+  vtr::net::protocol_stack<vtr::net::stack_protocols{.tcp = false}> machine(
+      {.secret = vtr::random::make_key(board.entropy()), .mac = card.mac()},
+      {.connections = 0, .listeners = 0}, board.loop(), frames, {});
+  // Lets all others hear who has the address, and not only who asked for it.
+  vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);
+  io::cancel_source over;
+  board.loop().spawn(vtr::net::receive_loop(machine, card, frames, over.token()));
+
+  tell("this machine asks for", linklocal::first_candidate(card.mac()));
+  vtr::exec::run(board.loop(),
+                 machine_life(machine, board.loop(), vtr::random::make_key(board.entropy()),
+                              board.off()), // which Ctrl-C and `kill` request
+                 board, machine);
+  over.request_cancel();
+  vtr::exec::drain(board.loop(), board, machine);
+} catch (const vtr::io_failure&) {
+  return 1; // there is no such device, or it is not up: the board has said so
 }
 ```
 
@@ -89,10 +102,10 @@ int main() {
 ```text
 $ unshare -rn
 # ip tuntap add dev tap0 mode tap
-# ip address add 169.254.195.236/16 dev tap0
+# ip address add 169.254.201.169/16 dev tap0
 # ip link set tap0 up
 # ./linklocal_first &
-this machine asks for 169.254.195.236
+this machine asks for 169.254.201.169
 this machine is 169.254...
 # ping -c 1 169.254...
 PING 169.254... 56(84) bytes of data.
@@ -122,10 +135,9 @@ your system has `/dev/net/tun` and allows such networks and `io_uring`. In this 
   do little there: set an event, and let a task do the drawing.
 - **The hook** lets the stack tell the agent when another machine has taken the address.
   It keeps a pointer to the agent: take it back, as here, when the stack lives longer.
-- **`attach_device`** connects the card to the stack anew, in place of what
-  `tap_machine.hpp` did, with a small change: the answers to "who has this address?" go to
-  everybody. The standard wants that for these addresses, so that two machines with the
-  same one notice it.
+- **`attach_device`** connects the card to the stack, here with a small change: the
+  answers to "who has this address?" go to everybody. The standard wants that for these
+  addresses, so that two machines with the same one notice it.
 - **`run` works until you cancel its token**, and then takes the address from the stack.
   Let it end before you destroy the agent. You may call it again.
 - **`exec::when_all`** runs tasks side by side until all have ended. If one ends by an
@@ -133,12 +145,12 @@ your system has `/dev/net/tun` and allows such networks and `io_uring`. In this 
 - **The seed** is for the next address when the first is taken. Take it from the
   machine's entropy, so that nobody can tell in advance which one that is.
 
-No person can guess 169.254.195.236. (A program can: it follows from the number of the
+No person can guess 169.254.201.169. (A program can: it follows from the number of the
 network card.) So show the address, or let the machine have a name:
 [`mdns`](../mdns/USAGE.md) works with such an address too.
 
-Link `vtr::linklocal`, `vtr::netstack` and `vtr::executor`, and for the TAP device
-`vtr::uring` and `vtr::random-linux`.
+Link `vtr::linklocal`, `vtr::netstack` and `vtr::executor`, and for the PC
+`vtr::desk-board`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

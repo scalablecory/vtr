@@ -6,16 +6,16 @@ $ unshare -rn
 # sleep 1
 # ./dhcp6_first &
 waiting for a router's word
-this machine is fd00::6d for 86400 s
+this machine is fd00::5d for 86400 s
   names: fd00::1
-# sleep 2; ping -c 1 fd00::6d
-PING fd00::6d (fd00::6d) 56 data bytes
-64 bytes from fd00::6d: icmp_seq=1 ttl=64 time=... ms
+# sleep 2; ping -c 1 fd00::5d
+PING fd00::5d (fd00::5d) 56 data bytes
+64 bytes from fd00::5d: icmp_seq=1 ttl=64 time=... ms
 
---- fd00::6d ping statistics ---
+--- fd00::5d ping statistics ---
 1 packets transmitted, 1 received, 0% packet loss, time 0ms
 rtt min/avg/max/mdev = ... ms
 # kill %2
 this machine has no address
 # grep -o DHCPRELEASE.* server.log
-DHCPRELEASE(tap0) 00:03:00:01:02:00:00:00:00:02
+DHCPRELEASE(tap0) 00:03:00:01:02:d0:ac:07:ef:fc

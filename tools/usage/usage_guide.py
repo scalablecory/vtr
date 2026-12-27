@@ -537,6 +537,11 @@ def example_problems(d, tested, text=''):
     in_tiers = {t['test'] for t in tested if t['expected'] is None}
     out = ['no tier runs the test %s, so nothing checks what the guide shows of it' % name
            for name in images if name not in in_tiers]
+    # An image's program among the examples is held by the CMake file that boots the image.
+    boots = [d / b.path for b in blocks(text) if b.kind == 'expected' and b.region in in_tiers]
+    named = '\n'.join(f.read_text(encoding='utf-8') for f in boots if f.is_file())
+    covered.update(f for f in files if re.search(
+        r'/%s(?![\w.-])' % re.escape('/'.join(f.parts[-3:])), named))
     booted = [b.path.rpartition('/')[0] for b in blocks(text) if b.kind == 'expected']
     out += ['%s: the guide shows nothing that a test of its platform expects (`expected:`)'
             % b.path for b in blocks(text) if b.kind == 'example' and

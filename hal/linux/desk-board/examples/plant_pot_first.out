@@ -1,0 +1,40 @@
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -p 0 -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
+# ./plant_pot_first 2>&1 &
+pot.local waits for a network
+serving on http://10.0.0.94:80/
+serving on http://pot.local/
+# curl -s 10.0.0.94
+I am thirsty
+# curl -s -X PUT 10.0.0.94/water
+# curl -s 10.0.0.94
+I am fine
+# kill %2
+# grep -o DHCPRELEASE.* server.log
+DHCPRELEASE(tap0) 10.0.0.94 02:d0:ac:07:ef:fc
+$ unshare -rn
+# ip tuntap add dev tap0 mode tap
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+# dnsmasq -d -C /dev/null -hR5 --leasefile-ro -p 0 -i tap0 -F 10.0.0.50,10.0.0.99 2> server.log &
+# sleep 1
+# ./plant_pot_first 2>&1 &
+pot.local waits for a network
+serving on http://10.0.0.94:80/
+serving on http://pot.local/
+# ip link del tap0
+there is no tap0. Make it: ip tuntap add dev tap0 mode tap; ip link set tap0 up
+# ip tuntap add dev tap0 mode tap
+tap0 is down. Turn it on: ip link set tap0 up
+# ip address add 10.0.0.1/24 dev tap0
+# ip link set tap0 up
+tap0 is back
+# curl -s 10.0.0.94
+I am thirsty
+$ unshare -rn
+# ./plant_pot_first 2>&1
+there is no tap0. Make it: ip tuntap add dev tap0 mode tap; ip link set tap0 up
