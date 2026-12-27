@@ -267,6 +267,11 @@ struct lone_browser_config {
   random::key seed;
   service_kind type;                   // "_ipp._tcp", or a kind
   std::uint32_t most = mdns::no_limit; // services at once
+
+  // Whether `type` is one, or a few, and `most` is not 0.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return most != 0 && mdns::service_types(type.types).valid();
+  }
 };
 
 // A service_browser with port 5353 for itself, for a stack that has no machine_name.

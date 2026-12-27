@@ -49,8 +49,13 @@ enum class made_up_addresses : std::uint8_t {
 
 // How a neighbor is.
 struct made_up_neighbor_config {
-  std::vector<made_up_service> offers{}; // 8 at most
+  static constexpr std::size_t most_offers = 8;
+  std::vector<made_up_service> offers{};
   made_up_addresses addresses = made_up_addresses::ipv4;
+
+  // Whether there are not too many, each has a type, "_ipp._tcp", and no entry of a text is over
+  // 255 bytes. Names and texts can still be too long for one message together.
+  [[nodiscard]] bool valid() const noexcept;
 };
 
 // The machine, from when it is made until it is destroyed; then it says goodbye.
@@ -80,7 +85,8 @@ public:
   // Its router gives it another address: it tells everybody. For one with IPv4.
   void give_address(io::ipv4_address address) noexcept;
   // From now on it says this about what it offers: "ty=Model 5", "status=no paper". It tells
-  // everybody. Throws: invalid_argument for an entry over 255 bytes, or when it offers less.
+  // everybody. Throws: invalid_argument for an entry over 255 bytes, for a text that no message
+  // holds, or when it offers less.
   void describe_as(std::size_t which, const std::vector<std::string>& text);
   // Switches it off while a program runs: it says goodbye within the second, and stays silent.
   void switch_off() noexcept;

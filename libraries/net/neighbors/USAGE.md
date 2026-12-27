@@ -226,7 +226,7 @@ say that it left somebody out.
 A look or a browser has one task for each network that the computer is in, and allocates
 their coroutine frames, the largest of 3 KiB with GCC and 8 KiB with Clang.
 
-## Which networks it looks in
+### Which networks it looks in
 
 Each cable and each wireless card of the computer, up to sixteen, whichever come and go.
 Bridges of containers, tunnels and VPNs are left out, since a printer behind them is

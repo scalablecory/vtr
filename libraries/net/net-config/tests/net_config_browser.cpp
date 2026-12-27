@@ -200,6 +200,25 @@ TEST_CASE("net-config: a browser with room for one leaves the next out, and coun
   CHECK(o.run_to_the_end());
 }
 
+TEST_CASE("net-config: a browser is refused exactly the config that is not valid") {
+  office o;
+  const auto refused = [&](const net::lone_browser_config& config) {
+    try {
+      const lone_service_browser printers(o.machine, o.loop, config);
+      return false;
+    } catch (const vtr::invalid_argument&) {
+      return true;
+    }
+  };
+  for (const std::uint32_t most : {0u, 1u})
+    for (const char* const type : {"_ipp._tcp", "ipp"}) {
+      const net::lone_browser_config config{.seed = secret, .type = type, .most = most};
+      CHECK_EQ(config.valid(), most == 1 && type[0] == '_');
+      CHECK_EQ(refused(config), !config.valid());
+    }
+  CHECK((net::lone_browser_config{.seed = secret, .type = net::kind::printers}.valid()));
+}
+
 TEST_CASE("net-config: a browser without memory tries once a second, and asks later") {
   office o;
   o.give_addresses();

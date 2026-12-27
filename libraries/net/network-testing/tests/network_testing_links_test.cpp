@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/testing/made_up_neighbor.hpp>
@@ -209,14 +210,39 @@ TEST_CASE("made-up links: a neighbor says something else of what it offers, and 
   made_up_neighbor there(net, made_up_link::cable, "hall", printer());
   net::run(net, [&](auto& on) { return evening(on, there, phone); });
   CHECK_EQ(models(net), 0);
+  using text = std::vector<std::string>;
   int refused = 0;
-  for (const std::size_t which : {0u, 1u})
+  const auto say = [&](std::size_t which, const text& said) {
     try {
-      there.describe_as(which, {which == 0 ? std::string(256, 'x') : "ty=Model 7"});
+      there.describe_as(which, said);
     } catch (const vtr::invalid_argument&) {
       ++refused;
     }
+  };
+  say(0, {std::string(256, 'x')});
+  CHECK_EQ(refused, 1);
+  say(0, text(8, std::string(255, 'x'))); // more than one message
   CHECK_EQ(refused, 2);
+  say(1, {"ty=Model 7"}); // it offers one thing
+  CHECK_EQ(refused, 3);
+  say(0, {std::string(255, 'x')});
+  CHECK_EQ(refused, 3);
+}
+
+TEST_CASE("made-up links: what a neighbor may offer") {
+  using net::testing::made_up_neighbor_config;
+  CHECK(printer().valid());
+  CHECK(made_up_neighbor_config{}.valid());
+  made_up_neighbor_config many = printer();
+  many.offers.resize(made_up_neighbor_config::most_offers, many.offers.front());
+  CHECK(many.valid());
+  many.offers.push_back(many.offers.front());
+  CHECK(!many.valid());
+  made_up_neighbor_config wordy = printer();
+  wordy.offers.front().text = {std::string(255, 'x')};
+  CHECK(wordy.valid());
+  wordy.offers.front().text = {std::string(256, 'x')};
+  CHECK(!wordy.valid());
 }
 
 TEST_CASE("made-up links: a radio loses and doubles as much as the test says") {

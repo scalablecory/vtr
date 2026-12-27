@@ -28,7 +28,19 @@ dns::name read(const char* text) {
     vtr::raise<vtr::invalid_argument>();
   return name;
 }
+
+// Whether TXT data can have the entries, each with its length in a byte (RFC 6763 6.1).
+bool fits(const std::vector<std::string>& entries) noexcept {
+  return std::ranges::all_of(entries, [](const std::string& each) { return each.size() <= 255; });
+}
 } // namespace
+
+bool made_up_neighbor_config::valid() const noexcept {
+  return offers.size() <= most_offers &&
+         std::ranges::all_of(offers, [](const made_up_service& each) {
+           return mdns::valid_service_type(each.type.c_str()) && fits(each.text);
+         });
+}
 
 struct made_up_neighbor::state {
   // An address of a name, or a probe, as it was heard.
@@ -55,23 +67,20 @@ struct made_up_neighbor::state {
     here.hears = [this](const detail::group_datagram& what) { hear(what.bytes); };
   }
 
-  // The entries as TXT data. False for one that is too long.
-  static bool as_data(const std::vector<std::string>& entries, std::string& out) {
+  // The entries, of 255 bytes at most, as TXT data.
+  static std::string as_data(const std::vector<std::string>& entries) {
+    std::string out;
     for (const std::string& entry : entries) {
-      if (entry.size() > 255)
-        return false;
       out += static_cast<char>(entry.size());
       out += entry;
     }
-    return true;
+    return out;
   }
-  // Gives the responder what is offered. False for what none can offer.
+  // Gives the responder what is offered. False for names or texts that are too long together.
   bool offer() {
     texts.reserve(offers.size());
     for (const made_up_service& each : offers) {
-      std::string& text = texts.emplace_back();
-      if (!as_data(each.text, text))
-        return false;
+      const std::string& text = texts.emplace_back(as_data(each.text));
       list.push_back({.instance = each.name.c_str(),
                       .type = each.type.c_str(),
                       .port = each.port,
@@ -134,7 +143,8 @@ struct made_up_neighbor::state {
   detail::station here;
   made_up_group_socket socket;
   fixed_buffer_pool<2048, 16> pool;
-  mdns::responder<made_up_group_socket, exec::executor, mdns::no_observer, alloc::default_pool, 8>
+  mdns::responder<made_up_group_socket, exec::executor, mdns::no_observer, alloc::default_pool,
+                  made_up_neighbor_config::most_offers>
       responder;
   std::vector<heard> records, probes, questions; // in the order they came
   io::cancel_source over;
@@ -143,7 +153,7 @@ struct made_up_neighbor::state {
 
 made_up_neighbor::made_up_neighbor(made_up_network& net, made_up_link where, const char* name,
                                    made_up_neighbor_config how) {
-  if (!mdns::valid_hostname(name))
+  if (!mdns::valid_hostname(name) || !how.valid())
     vtr::raise<vtr::invalid_argument>();
   state_ = new state(net, where, name, std::move(how));
   if (!state_->offer()) {
@@ -181,8 +191,12 @@ void made_up_neighbor::give_address(io::ipv4_address address) noexcept {
   state_->responder.address_changed();
 }
 void made_up_neighbor::describe_as(std::size_t which, const std::vector<std::string>& text) {
-  std::string data;
-  if (which >= state_->list.size() || !state::as_data(text, data))
+  if (which >= state_->list.size() || !fits(text))
+    vtr::raise<vtr::invalid_argument>();
+  std::string data = state::as_data(text);
+  std::vector<mdns::service> then = state_->list;
+  then[which].txt = std::as_bytes(std::span(data));
+  if (state_->responder.message_size(then) > state_->responder.message_room())
     vtr::raise<vtr::invalid_argument>();
   state_->texts[which] = std::move(data);
   state_->list[which].txt = std::as_bytes(std::span(state_->texts[which]));
