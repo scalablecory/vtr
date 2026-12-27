@@ -354,6 +354,12 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, what time is it, by a server's name** (2026-12-27, decision 0261's F):
   `ntp::ask(net, "time.lab.example")` has landed in `libraries/net/ntp-keeper`, which the PC
   keeps for corrections. The clock that is kept right (`time_keeper`) waits for your A2.
+- **PC lead, a network program on Hyper-V in one object** (2026-12-27, 12m's `hyperv`): a
+  board for `net::machine`, in a new component above `hyperv` and `net-config`; `hv::machine`
+  knows its devices without a list. `platforms/` and hello-web stay as they are.
+- **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
+  over any `net::network`, and the guide of `libraries/net/neighbors`. `mdns` is called as it
+  is.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
