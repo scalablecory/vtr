@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New (decision 0272): `disk.hpp`, for a program that wants a partition of its own:
+  `make_table`, `open`, `repair`, `read_table(disk)` and `erase_whole_disk`, on any disk,
+  without memory to lend, and with every failure thrown. `table::find(name)`,
+  `partition_info::on(disk)`, `name_text()` and `type_name()`, and
+  `type_guid::program_data`. Hazards named: "A phone may offer to erase the card",
+  "`make_table` takes a disk that a cut format left", "What was on the disk before can
+  still be read".
+
 - Fixed: `look()` and what is built on it say `error::io`, nothing is known, of a disk that
   has another size at the end than at the beginning, and `is_whole_volume()` judges block 0
   as it was read by `volume_in()` again.

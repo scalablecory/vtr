@@ -1,17 +1,28 @@
 # partition
 
-Status: experimental (0.1.0). Decisions 0051 and 0267.
+Status: experimental (0.1.0). Decisions 0051, 0267 and 0272.
 
 Names: target `vtr::partition`, include `<vtr/partition/...>`, namespace `vtr::partition`.
 
-Partition tables read from any `io::block_device`: GPT (UEFI 2.10 section 5, both
-headers and their entry arrays, CRC-32 checked) and MBR (primary partitions and the
-logical ones of an extended partition's EBR chain). A partition found is a block range;
-`block::slice` turns it into a device a file system mounts. [USAGE.md](USAGE.md) shows it
-in use.
+Partition tables of any `io::block_device`: GPT (UEFI 2.10 section 5, both headers and
+their entry arrays, CRC-32 checked), read, made and repaired, and MBR (primary partitions
+and the logical ones of an extended partition's EBR chain), read. A partition is a block
+range; `block::slice` turns it into a device a file system mounts. [USAGE.md](USAGE.md)
+shows it in use.
+
+For a program that wants a place of its own on a disk:
+
+- `vtr/partition/disk.hpp`: `make_table(disk, parts, chance)` on a new disk;
+  `open(disk, "settings")`, a partition as a disk of its own; `repair(disk)`, a damaged
+  copy of the table from the sound one; `read_table(disk)`; and `erase_whole_disk(disk,
+  parts, chance)`, which takes a disk with something on it. Any disk, no wrapper, no
+  memory to lend, and every failure is thrown.
+
+For a program that lists disks, writes images, or is a file system:
 
 - `vtr/partition/partition.hpp`: the sans-I/O parsers `parse_mbr`, `parse_gpt_header`,
-  `parse_gpt_entry` over byte spans, and
+  `parse_gpt_entry` over byte spans; `table::find(name)`, and of a partition `on(disk)`,
+  `name_text()` and `type_name()`; and
   `read_table<MaxPartitions = 16>(device, scratch)`, a coroutine returning a `table` (kind
   none, mbr or gpt; the partitions; `dropped`; `primary` and `backup`, what is with each
   copy of a GPT: sound, damaged, unreadable or foreign; the disk GUID or MBR signature);
@@ -46,6 +57,15 @@ Header-only.
   contracts.
 - `include/vtr/partition/detail/partition_impl.hpp`: the bodies of the parsers and of
   `read_table` with its readers.
+- `include/vtr/partition/detail/names.hpp`: names between UTF-8 and a table's UTF-16, and
+  the texts of the types.
+- `include/vtr/partition/disk.hpp`: `make_table`, `open`, `repair`, `read_table`,
+  `erase_whole_disk`, `disk_error` with its texts.
+- `include/vtr/partition/detail/disk_access.hpp`: how those read a disk, and the bodies of
+  `open` and `read_table`.
+- `include/vtr/partition/detail/make_table.hpp`: what permits a table to be made, the
+  order of its writes, and their code.
+- `include/vtr/partition/detail/repair_table.hpp`: the same for `repair`.
 - `include/vtr/partition/identify.hpp`: `contents`, its texts, `identify` and
   `volume_in`.
 - `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses, which is `core`'s.
@@ -95,8 +115,62 @@ is in flight abandons the read, and the device releases the lease's buffer, deci
 from the default pool. `identify` is the same with one frame; it reads up to 68 blocks, as
 many at once as the lease and the device take.
 
+The calls of `disk.hpp` take pages from `alloc::pages` for the time of the call, up to 128
+KiB and at least one for each of two buffers, and give them back. The disk only ever has
+those pages, so a task may be destroyed on its way. Frames are larger than elsewhere: a
+table of 32 partitions is 4.3 KB, and `make_table` keeps about 1 KB more for its plan.
+
+### Errors
+
+Every failure of `disk.hpp` is thrown, with a text for a person (`disk_error`):
+
+- `state_conflict`: the disk is not as the call needs it: something is on it, it has
+  another table, no partition or more than one has the name, two copies differ, something
+  lies where a damaged copy was. Nothing was written.
+- `malformed_data`: no copy of the table is sound (`partition::error`), or `open` found
+  the first one damaged, which `repair` mends.
+- `invalid_argument` and `out_of_space`: names or sizes that no table can have, or that do
+  not fit on the disk. Nothing was written. Without a page of memory: `no_buffer_space`.
+- `io_failure`: from the disk, or a copy that could not be read. When a write failed, the
+  same call made again goes on.
+
+`copied_disk` in `detail/disk_access.hpp` is where the disk's exceptions become the codes
+that this library's readers want, and `raise_failure` makes them exceptions again.
+
+### What a power cut leaves
+
+- In `make_table`: the disk as it was, or one that the same call knows as its own and
+  finishes, or the whole table. Before that nobody finds a partition or a volume on it. A
+  `vtr::drive` refuses the disk while its block 0 has the new entry and not yet the
+  55AAh, since that is also how a table looks that lost its mark (`lost_table`). The
+  program that made it goes on with it.
+- In `erase_whole_disk`: the old table, a part of its block 0, or as above.
+- In `repair`: the sound copy as it was, and the other one damaged or mended.
+
+### What other systems show of a partition for a program's data
+
+`type_guid::program_data` is a type of our own, 92EC014F-2CF7-4272-AA7C-B2D9AD91DEB0. This
+is from documents and sources, and **none of it was tried**:
+
+- **Windows** gives drive letters only to partitions of its own data type
+  ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-partition_information_gpt)),
+  so this one gets none.
+- **Linux** makes a device for each partition whose type is not zeros
+  (`block/partitions/efi.c`) and mounts nothing by itself that has no file system.
+- **An Android phone** makes volumes of the types for Windows' and Linux' data only. When
+  it finds none on a card, it calls the card unsupported and offers to set it up. Whoever
+  taps that erases the card.
+
 ## Known hazards
 
+- **A phone may offer to erase the card** that a device keeps its settings on (above). A
+  device whose card people take out says so on its label or in its manual.
+- **`make_table` takes a disk that a cut format left**, also one of another program that
+  uses this library's mark. The mark is only there while somebody's format of the whole
+  disk was under way.
+- **What was on the disk before can still be read** in a new partition, behind its first
+  MiB. A program does not take the bytes that it finds for its own without a look
+  (`vtr::kept` has that look).
 - **No table found does not mean an empty disk.** `kind::none` is also the answer for a
   file system without a table, and for a disk with a whole GPT of which only block 0 was
   erased. Never format a disk because of it. `identify` tells these apart, but its
@@ -121,29 +195,25 @@ many at once as the lease and the device take.
   block 0 and flush before anything of the table goes on the disk (`build.hpp` gives the
   whole order).
 - **A disk whose failed reads throw** (`io::block_device` as it is today) compiles, and
-  the exception then leaves `read_table` before the second copy is tried. Wrap it in
-  `io::legacy_block_device`.
+  the exception then leaves `read_table(device, scratch)` before the second copy is tried.
+  Use `read_table(disk)` of `disk.hpp`, or wrap the disk in `io::legacy_block_device`.
 
 ## Not supported
 
-Writing tables to a device (build.hpp writes into memory), repairing a damaged header
-from the other, BSD disklabels, Apple partition maps, hybrid-MBR partitions, CHS
-addressing (LBA fields only), GPT revisions 2 and later.
+Changing a table that is there (a partition more, another size); making or repairing an
+MBR on a disk (`build_mbr` writes into memory); bringing back a GPT whose block 0 is gone;
+tables with over 32 partitions in `open` and `make_table`; BSD disklabels, Apple partition
+maps, hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 and later.
 
 ## Verification
 
-- `partition_test` (33 cases): GPT at 512- and 4096-byte blocks, the backup taken for a
-  damaged primary, every header field and entry rule refused when wrong, MBR primary and
-  logical partitions, EBR chains outside their partition or looping refused, FAT and exFAT
-  boot sectors read as unpartitioned, a failing device, copies that differ, what the
-  builders refuse and clear, and interop with sgdisk and sfdisk (a skip without the
-  tools). For `identify`: each kind, a bit in and beside every place that it reads, disks
-  of 1 to 2070 blocks, and a failed read.
-- `partition_format_test` (31 cases): each place that `find_data` reads, and the edges of
-  it; `look` with several questions, a short read, a buffer that is too small and a disk
-  that is exchanged for one of another size; whole volumes and those of which a part is
-  gone; each foreign mark at the place that its system's documents give; the first two
-  writes of a format torn at each byte.
+- `partition_test` (33 cases): the parsers, `read_table`, the builders and `identify`, with
+  sgdisk and sfdisk as peers (a skip without the tools).
+- `partition_format_test` (31 cases): `find_data`, `look`, whole volumes, foreign marks,
+  and the first two writes of a format torn at each byte.
+- `partition_disk_test` (25 cases): what `make_table` and `repair` refuse, with nothing
+  written; a cut at each write, and a second one at each write of the next call; each
+  request failed, the task destroyed; what `open` finds and says.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.

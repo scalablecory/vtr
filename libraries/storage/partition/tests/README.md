@@ -34,6 +34,36 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 The EBR forward-only mutation survived until the test gained a loop through an EBR
 holding no partition.
 
+## partition_format_test
+
+`tests/partition_format_test.cpp`: each place that `find_data` reads, and the edges of it;
+`look` with several questions, a short read, a buffer that is too small and a disk that is
+exchanged for one of another size; whole volumes and those of which a part is gone; each
+foreign mark at the place that its system's documents give; the first two writes of a
+format torn at each byte.
+
+## partition_disk_test
+
+`tests/partition_disk_test.cpp`, for `make_table`, `open` and names:
+
+- The table, its places, numbers and block 0, with blocks of 512 and 4096 bytes.
+- Each refusal, with the disk's bytes and its count of writes afterwards: another table,
+  sizes, types; one byte anywhere; a program in an empty old table; a foreign mark after a
+  format was begun; one other byte in a block 0 that was begun.
+- A cut at each write and flush on four kinds of new disks, and a second one at each write
+  of the next call. After both, the third call finishes and `open` finds the partition.
+  Between them the disk has no table, or the whole one.
+- Each step of block 0 torn at bytes chosen by hand, from either side: a cut draws its
+  bytes, and might miss the one place that matters.
+- Each request failed, and the task destroyed at every third one, also on linux-asan.
+- `sfdisk --verify`, `sgdisk -v` and `blkid -p` accepted an image of the made table
+  (2026-12-27, by hand).
+
+`tests/partition_repair_test.cpp`, for `repair`: either copy with a changed bit at each
+kind of place or wholly gone, again bit for bit what it was; 8 strange bytes in a block and
+9; a start program at 8 KiB; copies that differ, cannot be read, or are both damaged;
+tables of 4, 128 and 256 entries; a cut at each write.
+
 ## partition_fuzz
 
 Random disks (up to 128 blocks, sizes biased so headers can point past the data); every

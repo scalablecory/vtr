@@ -2,7 +2,12 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-partition VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME partition KIND portable HEADER_ONLY DEPS core coro async-io)
+vtr_library(NAME partition KIND portable HEADER_ONLY
+  DEPS core allocators buffer coro async-io block random)
+vtr_test(NAME partition_disk_test SOURCES tests/partition_disk_test.cpp
+  tests/partition_repair_test.cpp DEPS partition block)
+vtr_example(NAME partition_target SOURCES examples/partition_target.cpp
+  DEPS partition block executor random OUTPUT examples/partition_target.out)
 vtr_test(NAME partition_test SOURCES tests/partition_test.cpp tests/partition_identify_test.cpp
   DEPS partition block)
 vtr_test(NAME partition_format_test SOURCES tests/partition_format_test.cpp
