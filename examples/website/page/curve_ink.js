@@ -2,19 +2,19 @@
 // the share of each pixel that a line covers, and mixed with what is under it as light is. A browser
 // mixes the numbers of the colors, and with a graphics card has five steps for a pixel's share.
 //
-// The SVG has the same curves, in elements of the class `curved`, with their colors, widths, dashes
-// and opacity from the style sheet, and Ink reads them there. While the canvas has them, the SVG has
-// the class `inked`, by which the sheet hides `curved` on a screen, and not on paper. It has not when
-// something is missing (the module, a canvas), when the person chose the system's colors, and while
-// two fingers enlarge the page: then the browser draws the curves.
+// The SVG has an element for each curve, in one of the class `curved`, with their colors, widths,
+// dashes and opacity from the style sheet, and Ink reads them there. While the canvas has the curves,
+// the SVG has the class `inked`, by which the sheet hides `curved` on a screen, and not on paper. It
+// has not when something is missing (the module, a canvas), when the person chose the system's colors,
+// and while two fingers enlarge the page: then the browser draws the curves. Ink gives the elements
+// their places (`d`) when the browser is to draw them: then, and before printing.
 //
 //   const ink = await Ink.load(svg, redraw);   redraw() calls show; it is called when the size, the
-//                                              screen or the colors changed, and before printing
+//                                              screen or the colors changed
 //   ink.show({ clip, grid, under, middle, over, stays });   all of it, in the units of the SVG; the
 //                                              first `stays` of the middle are drawn anew only when
 //                                              their arrays are others
-//   if (!ink.move({ one, other, line })) ...   the area and the uppermost line alone, once a frame;
-//                                              false: the SVG has the curves
+//   ink.move({ one, other, line });            the area and the uppermost line alone, once a frame
 import { Module } from "./contour/module.js";
 
 // The smooth curve through the places as the data of an SVG path; that of vtr/raster/curve.hpp, `smooth`.
@@ -54,6 +54,8 @@ export class Ink {
   #probe = null; // a pixel in which the browser makes a color's numbers
   #colors = new Map(); // what the style sheet says, and the numbers for the canvas
   #last = null; // of what `move` draws, the styles and the places as they were drawn
+  #picture = null; // what `show` was given, with the places of `move`
+  #written = new WeakMap(); // the lines that an element of the SVG has
   on = false; // whether the canvas has the curves
 
   static async load(svg, redraw) {
@@ -72,6 +74,7 @@ export class Ink {
 
   show(picture) {
     this.#last = null;
+    this.#picture = picture;
     this.#turn(this.#module !== null && !this.#context.isContextLost?.() && !chosen.matches && !(window.visualViewport?.scale > 1.01));
     if (!this.on) return;
     try {
@@ -82,14 +85,15 @@ export class Ink {
   }
 
   move({ one, other, line }) {
-    if (!this.on || !this.#last) return this.on;
+    const { under, over } = this.#picture;
+    this.#picture = { ...this.#picture, under: under && { ...under, one, other }, over: { ...over, line } };
+    if (!this.on) this.#write_moving();
+    if (!this.on || !this.#last) return;
     try {
       this.#moving(one, other, line);
     } catch (error) {
       this.#give_up(error);
-      this.#redraw();
     }
-    return true;
   }
 
   #give_up(error) {
@@ -103,6 +107,24 @@ export class Ink {
     this.on = on;
     this.#svg.classList.toggle("inked", on);
     if (this.#canvas) this.#canvas.style.visibility = on ? "" : "hidden"; // it keeps its size
+    if (!on) this.#write();
+  }
+
+  // The SVG gets the curves as they are now.
+  #write() {
+    if (!this.#picture) return;
+    for (const { of, lines } of this.#picture.middle) {
+      const has = this.#written.get(of);
+      if (has?.length === lines.length && lines.every((line, i) => line === has[i])) continue;
+      of.setAttribute("d", lines.map(path).join(""));
+      this.#written.set(of, lines);
+    }
+    this.#write_moving();
+  }
+  #write_moving() {
+    const { under, over } = this.#picture;
+    if (under) under.of.setAttribute("d", `${path(under.one)}L${path(under.other.toReversed()).slice(1)}Z`);
+    over.of.setAttribute("d", path(over.line));
   }
 
   // The canvas, right under the SVG. It is made anew for a screen of other colors.
@@ -118,7 +140,10 @@ export class Ink {
     this.#probe = document.createElement("canvas").getContext("2d", { colorSpace: this.#space, willReadFrequently: true });
     if (!this.#context || !this.#probe) throw new Error("no canvas");
     this.#canvas.addEventListener("contextlost", () => this.#turn(false));
-    this.#canvas.addEventListener("contextrestored", () => this.#redraw());
+    this.#canvas.addEventListener("contextrestored", () => {
+      this.#size.prepared = null; // the canvas is empty, and the module tells what it changes
+      this.#redraw();
+    });
     this.#svg.before(this.#canvas);
     this.#size = { width: 0, height: 0, made: false };
     this.#sizes = new ResizeObserver(([entry]) => this.#resized(entry.devicePixelContentBoxSize?.[0]));
@@ -161,7 +186,7 @@ export class Ink {
     window.visualViewport?.addEventListener("resize", () => {
       if (this.#module && this.on === visualViewport.scale > 1.01) this.#redraw();
     });
-    addEventListener("beforeprint", () => this.#redraw());
+    addEventListener("beforeprint", () => this.#write());
   }
 
   // Whether the canvas has its size. The canvas is as large as the SVG.
@@ -187,8 +212,9 @@ export class Ink {
       return [Number(across !== undefined), (at - half) * scale, (at + half) * scale, this.#color(stroke)];
     });
     const { fill = 0, strength = 0 } = this.#last.under ?? {};
-    const layers = middle.map(({ of, lines }) => ({ style: this.#style(of), lines })).filter(({ style }) => style.strength > 0);
+    const layers = middle.map(({ of, lines }) => ({ style: this.#style(of), lines }));
     const lay = ({ style, lines }) => {
+      if (style.strength === 0 || lines.length === 0) return;
       for (const line of lines) this.#add(line, style);
       if (!module.call("lay", style.color, style.strength)) throw new Error("the curves are too long");
     };
@@ -254,10 +280,10 @@ export class Ink {
     const module = this.#module;
     if (points.length > module.call("most_places_held")) throw new Error("the curve has too many places");
     const at = module.call("places_at"), { buffer } = module.view(at, 0), places = new Float32Array(buffer, at, 2 * points.length);
-    points.forEach(([x, y], i) => {
-      places[2 * i] = x * this.#scale;
-      places[2 * i + 1] = y * this.#scale;
-    });
+    for (let i = 0; i < points.length; ++i) {
+      places[2 * i] = points[i][0] * this.#scale;
+      places[2 * i + 1] = points[i][1] * this.#scale;
+    }
   }
 
   #style(of) {

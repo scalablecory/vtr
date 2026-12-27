@@ -7,9 +7,10 @@ the simple boost is heard: its line is the thick one: true
 Contour again: true
 a movement: a dashed line: true, Contour's: true
   it moves: each step is seen: true, the SVG is left alone: true
-  drawn anew where it stands: the same but for that: true, the SVG has it now: true
+  drawn anew where it stands: the same but for that: true, the SVG is left alone: true
   away and back: the picture as it was: true
-before printing: the SVG gets the line as it is: true
+before printing: the SVG gets the line as it is: true, the area to it: true, and every other: true
+  without a movement: the SVG has no dashed line: true
   on paper: .ink { display: none; }; the SVG's are hidden for not print
 700 wide: canvas, true
 361.5 wide: canvas, true
@@ -23,7 +24,7 @@ another color of the page: true
 the system's colors: SVG
   and no more: canvas, true
 two fingers enlarge the page: SVG, and back: canvas
-the graphics card is gone: SVG, after another setting: SVG, and back: canvas, true
+the graphics card is gone: SVG, after another setting: SVG, and back: canvas, true, the whole picture: true
 a screen of more colors: display-p3, canvas, one canvas: true, true
 without its module: SVG, it moves: true, canvases: 0
 without a canvas: SVG, it moves: true, canvases: 0
