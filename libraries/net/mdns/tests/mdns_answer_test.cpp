@@ -1,17 +1,16 @@
 // mdns_browse_test: the answer to one question (answer.hpp), and what a browse_table tells a
 // driver whose program takes its news in its own time.
-#include "browse_messages.hpp"
-
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/browse.hpp>
+#include <vtr/mdns/testing/browse_messages.hpp>
 #include <vtr/mdns/trouble.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using namespace browse_test;
+using namespace mdns::testing;
 using time::instant;
 using time::milliseconds;
 using time::seconds;

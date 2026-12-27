@@ -36,6 +36,14 @@ if(TARGET net_linux_links_test AND VTR_URING_RUNS)
     set_tests_properties(net_linux_beside_avahi_${manner} PROPERTIES
       LABELS "netns;build-target:net_linux_coffee" TIMEOUT 120 SKIP_RETURN_CODE 77)
   endforeach()
+  # A program that finds a printer, which avahi is.
+  add_executable(net_linux_printers tests/net_linux_printers.cpp)
+  target_link_libraries(net_linux_printers PRIVATE vtr::net-linux vtr::neighbors)
+  _vtr_link_common(net_linux_printers)
+  add_test(NAME net_linux_printers_avahi COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/net_linux_printers.py $<TARGET_FILE:net_linux_printers>)
+  set_tests_properties(net_linux_printers_avahi PROPERTIES
+    LABELS "netns;build-target:net_linux_printers" TIMEOUT 120 SKIP_RETURN_CODE 77)
 endif()
 vtr_benchmark(NAME net_linux_bench SOURCES benchmarks/net_linux_bench.cpp DEPS net-linux)
 vtr_example(NAME net_linux_first SOURCES examples/net_linux_first.cpp DEPS net-linux uring

@@ -9,7 +9,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   neighbors, with the program's services, whichever links come and go; and `find` for a
   neighbor's address. After a sleep of the computer it asks for the name again before it
   says anything (RFC 6762 8).
+- `net::find_services` and `net::service_browser`: who offers a service in this computer's
+  network, asked once or followed, over IPv4 and IPv6 and on all links as one, with the
+  name, the address and the texts of each. `net-config`'s `service_browser` is this one.
 - `name_state`, `judge_name` and the waits (`run_waits.hpp`) come from `net-config`, whose
   `machine_name` is this class template on the native stack.
-- Known hazards: "Two programs with one name are one computer", "What the system gives names
-  is the system's".
+- Known hazards: "What is found was said by a stranger", "A stranger can announce a million
+  printers", "Two seconds miss who answers late", "Two programs with one name are one
+  computer", "What the system gives names is the system's", "Two machines that say the same
+  are one".

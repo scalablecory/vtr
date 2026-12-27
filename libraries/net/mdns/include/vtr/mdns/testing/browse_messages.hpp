@@ -1,5 +1,6 @@
-// Messages of other hosts for the tests of mdns::browse_table: what a printer says, and what
-// is in a question that the table wrote.
+// Messages of other hosts for the tests of mdns::browse_table and of what is made of it: what a
+// printer says, and what is in a question that the table wrote. For tests alone: a name that is
+// too long, or a message over 9000 bytes, is the test's mistake and is not looked for.
 #pragma once
 
 #include <cstdint>
@@ -11,8 +12,7 @@
 #include <vtr/dns/message.hpp>
 #include <vtr/io/address.hpp>
 
-namespace browse_test {
-using namespace vtr;
+namespace vtr::mdns::testing {
 
 inline dns::name named(const char* dotted) {
   dns::name n;
@@ -36,15 +36,15 @@ inline constexpr std::uint16_t shared = dns::class_in, unique = 0x8000 | dns::cl
 class message {
 public:
   explicit message(std::uint16_t flags = 0x8400) { h_.flags = flags; }
-  message& question(const dns::name& n, std::uint16_t type, std::uint16_t cls = shared) {
+  message& question(const dns::name& about, std::uint16_t type, std::uint16_t cls = shared) {
     dns::writer w(room());
-    w.write_question(n, type, cls);
+    w.write_question(about, type, cls);
     return take(w.size(), h_.qdcount);
   }
-  message& record(const dns::name& n, std::uint16_t type, std::uint16_t cls, std::uint32_t ttl,
+  message& record(const dns::name& about, std::uint16_t type, std::uint16_t cls, std::uint32_t ttl,
                   std::span<const std::byte> data) {
     dns::writer w(room());
-    w.write_record(n, type, cls, ttl, data);
+    w.write_record(about, type, cls, ttl, data);
     return take(w.size(), proposes_ ? h_.nscount : h_.ancount);
   }
   // The records from here on are what a probe proposes (the authority section).
@@ -107,6 +107,7 @@ private:
 struct asked {
   dns::header head{};
   std::vector<dns::reader::question> questions;
+  // What the asker has already, so that nobody says it again.
   struct known_answer {
     dns::name rname;
     std::uint16_t rclass = 0;
@@ -114,17 +115,17 @@ struct asked {
     std::vector<std::byte> rdata;
   };
   std::vector<known_answer> known;
-  [[nodiscard]] int count(const dns::name& n, std::uint16_t type) const {
+  [[nodiscard]] int count(const dns::name& about, std::uint16_t type) const {
     int c = 0;
     for (const auto& q : questions)
-      c += equal(q.qname, n) && q.type == type ? 1 : 0;
+      c += equal(q.qname, about) && q.type == type ? 1 : 0;
     return c;
   }
 };
-// `ok`: the message reads to its end.
-inline asked read(std::span<const std::byte> m, bool& ok) {
+// `out_ok`: the message reads to its end.
+inline asked read(std::span<const std::byte> written, bool& out_ok) {
   asked out;
-  dns::reader r(m);
+  dns::reader r(written);
   if (const auto h = r.read_header())
     out.head = *h;
   for (unsigned i = 0; i < out.head.qdcount; ++i) {
@@ -137,8 +138,8 @@ inline asked read(std::span<const std::byte> m, bool& ok) {
     if (r.read_record(rr))
       out.known.push_back({rr.rname, rr.rclass, rr.ttl, {rr.rdata.begin(), rr.rdata.end()}});
   }
-  ok = r.ok() && r.offset() == m.size();
+  out_ok = r.ok() && r.offset() == written.size();
   return out;
 }
 
-} // namespace browse_test
+} // namespace vtr::mdns::testing

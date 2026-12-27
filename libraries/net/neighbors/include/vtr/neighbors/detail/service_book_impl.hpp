@@ -76,7 +76,8 @@ void service_book<Memory>::forget(entry* e) noexcept {
   while (*at != e)
     at = &(*at)->next;
   *at = e->next;
-  --count_;
+  if (count_-- == most_)
+    dirty_ = true; // one that found no place has one now
   e->~entry();
   memory_.deallocate(e, sizeof(entry), alignof(entry));
 }

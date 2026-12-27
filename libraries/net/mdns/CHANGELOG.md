@@ -12,6 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   tables. Without the two options a table sends what it sent.
 - Added: `text_entries.hpp` reads a service's text by name (RFC 6763 6.4), `addresses_in`
   (`answer.hpp`) reads IPv6 addresses too, and `shown_text.hpp` is public.
+- Added: `testing/browse_messages.hpp`, messages of other hosts for the tests of who uses
+  `browse_table`.
 - Fixed: a service at port 0 is none (RFC 6763 8): a printer without LPR was told of
   twice.
   Usage guide unchanged: it is the responder's, and sends who looks for others to

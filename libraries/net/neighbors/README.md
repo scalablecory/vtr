@@ -4,24 +4,36 @@ Status: experimental (0.1.0). Decision 0261.
 
 Names: target `vtr::neighbors`, include `<vtr/neighbors/...>`, namespace `vtr::net`.
 
-A program on a computer at home is found as `coffee.local`, and finds the printer beside it,
-without a server for names. It works over each `network` that can say on which links the
-computer is, with multicast DNS (`mdns`) on every one of them. It is not a resolver for the
-wide world's names; that is `net.resolver()`.
+A program on a computer at home finds the printer beside it, and is found itself as
+`coffee.local`, without a server for names. It works over each `network` that can say on
+which links the computer is, with multicast DNS (`mdns`) on every one of them. It is not a
+resolver for the wide world's names; that is `net.resolver()`.
 
-- One name on all links, cable and wireless, whichever come and go meanwhile; `coffee-2` on
-  all of them when somebody on one has `coffee`.
-- The program's services with it, for whoever looks for a web page or a printer.
+- What is there, asked once: `find_services` has all who answer within two seconds.
+- What is there, followed: `service_browser` tells what was found, changed or went, at
+  once when it says goodbye, and in time when its plug is pulled.
+- Each service once, with its name for a person, an address to connect to, and what it
+  says of itself: a printer on cable and wireless is one, and has gone when it has gone
+  from both.
+- A name of the program's own on all links, whichever come and go meanwhile, with its
+  services; `coffee-2` on all of them when somebody on one has `coffee`.
 - Beside the system's own responder, or another program's, on the same port.
-- The reason when there is no name, and another try without the program's doing.
-- `find`: a neighbor's address, from whoever answers first on any link.
+- The reason when there is no name or nothing can be asked, and another try without the
+  program's doing.
+- `find`: the address of a neighbor whose name is known, from whoever answers first.
 
-API: `vtr/neighbors/machine_name.hpp` (`machine_name`, `name_options`, `network_name_state`),
+API: `vtr/neighbors/find_services.hpp` (`find_services`, `look_options`, `service_list`),
+`vtr/neighbors/service_browser.hpp` (`service_browser`, `browser_options`),
+`vtr/neighbors/service.hpp` (`service`, `service_kind`, `kind::printers`),
+`vtr/neighbors/machine_name.hpp` (`machine_name`, `name_options`, `network_name_state`),
 `vtr/neighbors/name_state.hpp` (`name_state`), `vtr/neighbors/run_waits.hpp`.
 
 ```cpp
-constexpr mdns::service page{.instance = "Coffee machine", .type = "_http._tcp", .port = 80};
+const auto printers = co_await net::find_services(net, net::kind::printers);
+for (const net::service& printer : printers)
+  std::println("{} at {}", printer.name, io::text(printer.address).c_str());
 
+constexpr mdns::service page{.instance = "Coffee machine", .type = "_http._tcp", .port = 80};
 net::machine_name name(net, {.hostname = "coffee"}, page);
 scope.start(name.run(scope.token()));
 const auto called = co_await name.wait_for_name();          // "coffee", or "coffee-2"
@@ -29,17 +41,26 @@ const auto grinder = co_await name.find("grinder.local");   // its address
 ```
 
 On a machine without an operating system the same lines work with `net-config`'s
-`name_on_machine.hpp`, on a `net::machine`.
+`service_browser.hpp` and `name_on_machine.hpp`, on a `net::machine`.
 
 Example: `examples/coffee_at_home.cpp` (a name, and a neighbor's address, in three
 networks).
 
 Standards: RFC 6762, RFC 6763, by `mdns`.
 
-Untrusted input: none (`mdns` and `dns` parse; this reads their results).
+Untrusted input: messages of any machine in the network, which `mdns` and `dns` parse; what
+is kept of them is fuzzed here (`neighbors_services_fuzz`).
 Footprint gate: `neighbors_footprint`
 
 ## Files
+- `include/vtr/neighbors/find_services.hpp`: `find_services`, its options and its list.
+- `include/vtr/neighbors/service_browser.hpp`: `service_browser`, and what it can be made
+  of.
+- `include/vtr/neighbors/service.hpp`: a service that was found, the kinds of services,
+  and what became of one.
+- `include/vtr/neighbors/neighbor_address.hpp`: an address with the link on which it is
+  good.
+- `include/vtr/neighbors/look_error.hpp`: why `find_services` could not ask.
 - `include/vtr/neighbors/machine_name.hpp`: `machine_name` over a network with links, its
   options and its state.
 - `include/vtr/neighbors/name_state.hpp`: the class template's name, the state that every
@@ -47,39 +68,69 @@ Footprint gate: `neighbors_footprint`
 - `include/vtr/neighbors/run_waits.hpp`: the waits beside an object's `run`.
 - `include/vtr/neighbors/testing/names_contract.hpp`: what every `machine_name` does, as a
   suite: 8 cases, for a system's network and for a bare stack.
+- `include/vtr/neighbors/detail/service_book.hpp`: what a browser knows, without sockets.
+- `include/vtr/neighbors/detail/service_ears.hpp`: its sockets on each link.
 - `include/vtr/neighbors/detail/finder.hpp`: the search behind `find`.
 
 ## Ownership, cancellation, allocation
-The network must outlive a `machine_name`, and so must the texts of its services; the
-services themselves and the host name are copied. While `run` runs, each link has a socket,
-a buffer pool that takes its memory by the page, and a responder, all in one coroutine frame,
-which goes when the link does. `run` ends when its `stop` is requested, after a goodbye on
-every link that is still there. `find` has a socket for each link and needs no `run`.
+The network must outlive a `machine_name` and a `service_browser`, and so must the texts
+of a name's services and of a browser's `service_kind`; a name's services themselves and
+its host name are copied. A `service` and a `service_list` own all that they say, and stay
+as they are when the network changes.
+
+While `run` runs, each link has a socket and a buffer pool that takes its memory by the
+page, all in one coroutine frame, which goes when the link does; a name has a responder
+there too. `run` ends when its `stop` is requested, a name's after a goodbye on every link
+that is still there. `find` and `find_services` have a socket for each link and need no
+`run`.
+
+A browser keeps what it finds in the memory that it is given, the default pool unless
+told: about 1200 bytes for each service, while memory lasts, or up to `most`. One that
+finds no place is counted (`left_out()`), and is there once another has gone.
 
 ### Errors
-The constructor throws `invalid_argument` with an `mdns::text_error` for a name, type or text
-that is not allowed, and `io_failure` when the network has no random numbers; nothing is made
-then. `run` throws nothing of what goes wrong with the network: `now()` tells it
-(`mdns::trouble`), and it is tried again after ten seconds. `find` throws `invalid_argument`
-for what is no name under `.local`, `io_failure` when the system shows the program no links,
-and `out_of_space` without memory for the wait. That nobody answers, or that a name is taken,
-are values: they are the others' doing.
+The constructors throw `invalid_argument` with an `mdns::text_error` for a name, type or
+text that is not allowed, and `io_failure` when the network has no random numbers; nothing
+is made then. `run` throws nothing of what goes wrong with the network: `now()` and
+`trouble()` tell it (`mdns::trouble`), and it is tried again. `find` throws
+`invalid_argument` for what is no name under `.local`, `io_failure` when the system shows
+the program no links, and `out_of_space` without memory for the wait.
+
+`find_services` throws a `look_error` when it could not ask: `connection_failure`
+(`no_network`), `state_conflict` (`port_taken`), `io_failure` (`not_allowed`,
+`not_heard`), `out_of_space` (`no_memory`) and `invalid_argument` (`bad_options`). A list
+that is empty says that it asked and nobody answered. That nobody answers, or that a name
+is taken, are values: they are the others' doing. So is whatever a stranger sends: a
+message that cannot be read is counted (`stats().malformed`) and forgotten.
 
 ## Limits and frames
-Sixteen links, and eight services. A wait without a limit of its own ends after ten seconds,
-and `find` after three. Three programs of one computer may have the same name, which makes
-them one for the others.
+Sixteen links, and eight services of a name's own. No bound on the services that are found
+unless the program sets `most`. A wait without a limit of its own ends after ten seconds,
+`find` after three, and `find_services` after two. Three programs of one computer may have
+the same name, which makes them one for the others.
 
 ## Known hazards
+- **What is found was said by a stranger.** Any machine in the network can say that it is
+  the kitchen printer, and nobody has proved it. `name`, `host` and `text["..."]` steer no
+  terminal, but in a web page they are escaped like any other text.
+- **A stranger can announce a million printers.** They are kept while there is memory. A
+  program for a network that it does not trust sets `most`.
+- **Two seconds miss who answers late**: a printer that sleeps, or one on a radio that
+  lost two questions. `.within` makes `find_services` look longer.
 - **Two programs with one name are one computer.** Both answer for `coffee.local`, and
   nobody can tell them apart by it. Give each a name of its own when they are two things.
 - **What the system gives names is the system's.** A program that takes the computer's own
   name offers its services under it, and leaves the addresses to the system's responder.
+- **Two machines that say the same are one.** Two printers of one name whose hosts have
+  one name too, each in a network of its own, are given as one, with one address.
 
 ## Not supported
-- Neighbors that have IPv6 alone: `find` asks for IPv4 addresses.
-- Links that are tunnels or containers' bridges, unless `name_options::links` names them.
-- A search for services, but on a bare stack (`net-config`'s `service_browser`).
+- A connection to a neighbor that has a link-local IPv6 address alone: it is found, and
+  its address says its link (`service_address::link`), but an `io::ipv6_endpoint` has no
+  place for the link.
+- `find` asks for IPv4 addresses alone, so it does not find a neighbor without one.
+- IPv6 on a machine without an operating system: it asks over IPv4.
+- Links that are tunnels or containers' bridges, unless `link_choice` names them.
 
 ## Verification
 - `neighbors_test` (17 cases), on `network-testing`'s made-up network: the names contract;
@@ -88,10 +139,20 @@ them one for the others.
   wakes; another address; a name taken on one link, and every name taken; two links that
   are one network; a port that another program keeps; the computer's own name; nobody's
   name; an answer from elsewhere; no network at first.
+- `neighbors_services_test` (35 cases): on the made-up network, printers that come, move,
+  say goodbye, lose their power, are two of one name, are on two links, and have IPv6
+  alone, also over a radio that loses and doubles packets; what stands in the way of a
+  look; what a browser knows, with messages made by hand; and the connection and the web
+  page of a service that was found.
+- `neighbors_services_fuzz`: messages of strangers, links that go, and memory that
+  refuses.
 - The names contract also runs on a machine without an operating system, in `net-config`'s
-  `net_machine_test`.
+  `net_machine_test`, and so does a browser.
+- On systems: `net-linux`'s `net_linux_printers_avahi`, where avahi is the printer, and
+  `net-windows`' `net_windows_links_test`, on the computer's own link.
 - Mutations: `tests/mutations.json`, and those of the shared parts in `net-config`'s. One is
   expected to survive: the made-up network ends a socket's wait too fast for it.
+- **Not tested**: a real printer.
 
 ## Benchmarks
 `neighbors_bench`: `now()` of a name on two links, which a page may ask for with each

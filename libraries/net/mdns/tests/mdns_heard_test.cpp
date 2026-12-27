@@ -3,12 +3,11 @@
 // responder does not take does not reach it. The native stack on a simulated segment.
 #include <vtr/net/testing/sim_network.hpp>
 
-#include "browse_messages.hpp"
-
 #include <optional>
 #include <string>
 #include <vtr/mdns/browse.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/mdns/testing/browse_messages.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/testing/testing.hpp>
@@ -16,6 +15,7 @@
 using namespace vtr;
 using namespace vtr::time;
 using net::testing::addr;
+namespace browse_test = mdns::testing;
 
 namespace {
 

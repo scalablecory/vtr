@@ -66,6 +66,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
 - `include/vtr/mdns/text_error.hpp`: the codes for a name or service that is not allowed.
 - `include/vtr/mdns/answer.hpp`: `addresses_in`, and which addresses a host can have.
 - `include/vtr/mdns/trouble.hpp`: `trouble` and its words.
+- `include/vtr/mdns/testing/browse_messages.hpp`: messages of other hosts, for tests.
 
 ## Ownership, cancellation, allocation
 

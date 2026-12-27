@@ -2,16 +2,17 @@
 // a number here, and the network is what the test hands to hear().
 #pragma once
 
-#include "browse_messages.hpp"
-
 #include <algorithm>
 #include <memory>
 #include <new>
 #include <vector>
 #include <vtr/mdns/browse.hpp>
+#include <vtr/mdns/testing/browse_messages.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace browse_test {
+using namespace vtr;
+using namespace mdns::testing;
 
 inline constexpr io::ipv4_address laser = io::ipv4_address::from_octets(10, 0, 0, 11);
 inline constexpr io::ipv4_address other = io::ipv4_address::from_octets(10, 0, 0, 12);

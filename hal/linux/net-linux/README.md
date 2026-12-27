@@ -126,6 +126,8 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
   and sends with a TTL of 255; a name, also without IPv6.
 - `net_linux_beside_avahi_same-first`, `_same-later` and `_other`: a program beside avahi
   on two links, by what a neighbor is told before, meanwhile and after.
+- `net_linux_printers_avahi`: a program finds avahi in the place of a printer on two
+  links, connects to it, keeps it when one link is cut, and finds it by IPv6 alone.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.
