@@ -457,44 +457,22 @@ the owner.
       and 15.2 of 18.5, with "Deeper as it hits" 14.6 and 16.3 of 19.5; a tone of full
       scale at 20 Hz that is held reaches 18.4 of the 18.5. So a learned level gives about
       1 dB at still for a loud record, 4 dB with a movement, and 4 to 8 dB for the two
-      songs where a service turns them down to -14 LUFS. The lead asks for a level that
-      goes down gently when it must and never up while something plays, with no limiter
-      and no pumping. Claude's ideas, and the owner decides by listening:
-      - **A. Begin at the full room, and remember.** The effect measures what each sound
-        would have needed, and comes up only in a pause of some seconds, to that and 1 dB
-        more. The output's store keeps it. The first loud beat is clean, always. One hears
-        the first song as soft as today, and the next one louder. If a later song needs
-        more, B's way down follows.
-      - **B. Begin 3 dB down, and go down from there.** The first loud beat
-        that needs more goes over full scale, and Windows' own limiter takes that off for
-        the moment, as it does today with some music. Then all of the sound sinks by about
-        1 dB a second until it fits, and stays there until a pause. One hears a chorus
-        that gets a little softer than it began, once in a song at most, and the limiter
-        for some seconds.
-      - **C. The bass gives way, not the voices.** As B, but what sinks is the bass knob:
-        the sound's level never moves. The first loud beat is as in B. One hears less
-        added bass in the loudest songs, and the voices as loud as they were. It asks for
-        no turning of the volume, and it gives least where somebody wants most.
-      - Measured with the 37 songs, B and C as on the page are too much: from 3 dB, C
-        leaves 2.2 of the 12.0 dB of bass at `orange` for a record of the middle. As built
-        they begin at two thirds of the full room, and C takes half from the voices: 10.8
-        dB of the bass are left, at worst 9.9, and all of it for streamed music. The
-        voices are then 9.2 dB softer for the record, and 8.0 for the streamed song, in
-        place of 12.0.
-      - The owner heard of the ways and of a tighter room for the movement, has a page to
-        listen to them, and named none as the best yet. Their words: "in vtr this can
-        hopefully be done by composing some libraries together. in a UI it can be
-        configurable probably." (2026-12-26) Claude's reading: no one way is baked into
-        Contour's effect. How much room to leave is a part that any effect in a chain can
-        use, and which way it works is a setting that a UI shows.
-      - [x] The design, as a proposal: decision 0264, `with_room(effect, way)` in `audio`.
-      - [ ] The part with its ways and tests, a shelf as its second user (a batch). `full`
-        is the default and changes no sound, so this does not wait for the owner.
-      - [ ] The ways as a setting of `contour-windows`, with the room of now in
-        `contour status`, and what was learned kept for each output (half a batch and a
-        round in the machine, with the hour of real music).
-      - [ ] Another default than `full`: waits for the owner, who can then try each way on
-        what they play.
+      songs where a service turns them down to -14 LUFS.
+      - The owner's words: "in vtr this can hopefully be done by composing some libraries
+        together. in a UI it can be configurable probably." And after listening to four
+        ways: "Contour should have Z as a mode optionally. this seems like something
+        handled via another library though - Contour flows floating point into that, and
+        that thing applies the -3dB + smooth reduction if more is needed. no need to
+        "remember"." (2026-12-26) Z begins 3 dB down, and sinks by about 1 dB a second
+        when a peak goes over full scale. A design with four ways and a memory was built
+        and taken out (decision 0264, "Alternatives").
+      - [x] The design, as a proposal: decision 0264, `headroom` in `audio`, an effect
+        that goes behind any effect that boosts.
+      - [ ] `headroom` with its tests, a fuzz target, a shelf as its second user and a
+        benchmark.
+      - [ ] The mode in `contour-windows`, `contour level loud`, beside today's, which
+        stays the default. The first loud beats into Windows' own limiter are recorded in
+        the machine.
       - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264
         item 8): waits for the owner. The other places of the knobs are to be measured.
 
