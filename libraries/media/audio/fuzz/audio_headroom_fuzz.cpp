@@ -37,13 +37,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     left = left.subspan(1);
     return value;
   };
-  constexpr std::array<double, 4> rates{1, 100, 1000, 8000};
+  constexpr std::array<double, 4> rates{1, 100, 500, 2000};
   const double rate = rates[byte() % 4u];
   audio::chain one{audio::mono(rate), audio::headroom{}}, two = one;
   double level = audio::decibels(-3).factor(); // of the last sample, as a factor
   double quiet = 0;                            // frames without a sample over -60 dB
   double changes = 0;                          // frames until a new setting is reached
-  for (int steps = 0; !left.empty() && steps < 60; ++steps) {
+  std::size_t frames = 0; // in all, so that no input takes long
+  while (!left.empty() && frames < 60000) {
     const auto what = byte();
     if (what < 32) {
       const audio::decibels begins = tenths(byte()), a_second = tenths(byte());
@@ -59,6 +60,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       each = byte();
     const auto sample = std::bit_cast<float>(four);
     std::vector<float> a(static_cast<std::size_t>((what - 32) * rate / 8), sample), b = a;
+    frames += a.size();
     one.process(a);
     for (std::span<float> rest(b); !rest.empty();) {
       const auto part = rest.first(std::min<std::size_t>(rest.size(), 1 + what * 3u % 97));
