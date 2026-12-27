@@ -92,7 +92,9 @@ design choice in it skips this.
 **The task.**
 - The plan item (phase file and id), the goal, what was ruled out, and the owner's
   current priority. For a tool item, grep the git log and the tool's usage for the
-  command it asks for first: it may already exist.
+  command it asks for first: it may already exist. A tool item names who uses the tool
+  next, and one without a next user waits for that work; one about a wrong number has the
+  number measured again before anything is built.
 - The owner's words that bear on it, and the findings it acts on, by file and section (for
   a review backlog item, the area note's finding and table, and the exact sections the
   worker owns). A brief fixing review findings takes one or two reports per worker, and

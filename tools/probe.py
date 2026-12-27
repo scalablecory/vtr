@@ -4,6 +4,7 @@
     tools/probe.py FILE.cpp [--link tcp,netstack] [--cxx clang] [--flags=-march=x86-64-v3]
                    [--no-run] [-- ARGS...]
     tools/probe.py FILE.cpp -p windows-clang [-- ARGS...]
+    tools/probe.py FILE.cpp --like TARGET [-p PRESET] [-- ARGS...]
     tools/probe.py FILE.cpp --same-code OTHER.cpp [-p PRESET[,PRESET]]
     tools/probe.py HEADER --sizeof TYPE [--sizeof TYPE] [-p PRESET[,PRESET]]
 
@@ -25,6 +26,14 @@ code, function by function (exit 1 when not), and `--sizeof` the size and alignm
 FILE declares; neither runs or links anything, so with -p they do so for any preset, one line
 each, by the flags it compiles a source with. Without -p they use --cxx.
 
+`--like TARGET` makes the program that TARGET is in that preset (linux-gcc), with FILE in place of
+its first source: the same include directories in the same order, options, other sources and
+libraries, which it builds first. Without it a header that both systems have, such as
+vtr/net/system_network.hpp, is found in Linux's component on windows-clang too. On Windows the
+guard against listening beyond this computer is linked as it is in TARGET. A program of an image
+or of another processor is linked and not run. With --same-code and --sizeof, TARGET says only how
+to compile.
+
 This replaces the hand-built `-I` loops of earlier sessions (review 2026-12-09, L5.13).
 """
 import argparse
@@ -37,6 +46,9 @@ import subprocess
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import linked  # noqa: E402  the commands of an existing program
+
 COMPILERS = {'gcc': '/usr/bin/g++-14', 'clang': '/usr/bin/clang++-20'}
 OBJDUMP = '/usr/bin/llvm-objdump-20'  # it reads every preset's objects
 WINDOWS = 'windows-clang'
@@ -76,10 +88,11 @@ def parse_args(argv):
     ap.add_argument('file')
     ap.add_argument('args', nargs='*', help='the program\'s arguments (or after --)')
     ap.add_argument('--link', default='', help='components whose static libraries to link')
-    ap.add_argument('--cxx', choices=sorted(COMPILERS), default='gcc')
+    ap.add_argument('--cxx', choices=sorted(COMPILERS))
     ap.add_argument('--flags', default='', help='extra compiler flags')
     ap.add_argument('-p', '--preset', help='where --link finds libraries (linux-gcc); or '
                     'windows-clang; or what --same-code and --sizeof compile for')
+    ap.add_argument('--like', metavar='TARGET', help='compile and link as this program is')
     ap.add_argument('--no-run', action='store_true')
     ap.add_argument('--same-code', metavar='OTHER')
     ap.add_argument('--sizeof', action='append', metavar='TYPE')
@@ -91,6 +104,11 @@ def parse_args(argv):
     a.args += rest
     if a.preset and ',' in a.preset and not (a.same_code or a.sizeof):
         ap.error('-p: one preset, but for --same-code and --sizeof')
+    if a.like:
+        if a.cxx is not None:
+            ap.error('--like: the preset says which compiler, so no --cxx')
+        a.preset = a.preset or 'linux-gcc'
+    a.cxx = a.cxx or 'gcc'
     return a
 
 
@@ -125,6 +143,10 @@ def commands(a):
     for preset in check.presets_named(a.preset):
         if not check.ensure_configured(preset):
             return None
+        if a.like:
+            program = linked.Program(os.path.join(ROOT, 'build', preset), a.like)
+            out.append((preset, [*program.compile(program.sources[0]), *shlex.split(a.flags)]))
+            continue
         with open(os.path.join(ROOT, 'build', preset, 'compile_commands.json')) as f:
             out.append((preset, command_of(json.load(f), a.flags)))
     return out
@@ -220,11 +242,57 @@ def sizes(a, out_dir):
     return status
 
 
+def runs_here(preset):
+    """Whether this machine runs a program of the preset by itself."""
+    return preset == WINDOWS or preset.startswith('linux-') and preset != 'linux-aarch64'
+
+
+def like(a, src, out_dir):
+    """--like: the exit status of the program, or 1 when it was not made."""
+    import check
+    build = os.path.join(ROOT, 'build', a.preset)
+    if not check.build(a.preset, [a.like]):  # its libraries, other sources and generated headers
+        return 1
+    program = linked.Program(build, a.like)
+    stem = os.path.join(out_dir, '%s-like-%s-%s' % (
+        os.path.splitext(os.path.basename(src))[0], a.like, a.preset))
+    exe = stem + os.path.splitext(program.output)[1]
+    # A scratch source may have the warnings that the tree refuses.
+    for command, where in (
+            ([*program.compile(program.sources[0]), '-Wno-error', *shlex.split(a.flags), '-c', src,
+              '-o', stem + '.o'], program.sources[0]['directory']),
+            (program.link(exe, {program.objects[0]: stem + '.o'}) +
+             libraries([n for n in a.link.split(',') if n], a.preset), build)):
+        p = subprocess.run(command, cwd=where, capture_output=True, text=True)
+        if p.returncode:
+            failed(a.file, p)
+            return 1
+    print('[ok] compiled %s as %s is on %s, in place of %s -> %s' % (
+        a.file, a.like, a.preset, os.path.relpath(os.path.join(
+            program.sources[0]['directory'], program.sources[0]['file']), ROOT),
+        os.path.relpath(exe, ROOT)), flush=True)
+    if a.no_run or not runs_here(a.preset):
+        if not a.no_run:
+            print('[note] not run: this machine does not run a program of %s by itself' % a.preset)
+        return 0
+    return subprocess.run([exe] + a.args).returncode
+
+
 def main(argv=None):
     a = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        return run(a)
+    except linked.Unknown as why:
+        print('[FAIL] --like: %s' % why)
+        return 1
+
+
+def run(a):
     src = os.path.abspath(a.file)
     out_dir = os.path.join(ROOT, 'build', 'probe')
     os.makedirs(out_dir, exist_ok=True)
+    if a.like and not (a.same_code or a.sizeof):
+        return like(a, src, out_dir)
     if a.same_code:
         return same_code(a, out_dir)
     if a.sizeof:

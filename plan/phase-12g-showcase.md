@@ -2641,8 +2641,16 @@ line), each part's absence still proven by a footprint gate.
               `check_boot_screen` on main for it (the Web zone's boot rows lack "platform
               ready" and "NIC up": the Hyper-V composition does not feed `host_log.hpp`'s
               `record_early_boot`), found by the (j8) worker on 2026-12-26.
-        - [ ] `hello_web_hyperv_dns6_late_qemu` fails on main: "the responder was not told
-              of fd00:… within 5 s" (the (j8) worker, 2026-12-26).
+        - [ ] `hello_web_hyperv_dns6_late_qemu` fails now and then: "the responder was not
+              told of fd00:… within 5 s" (the (j8) worker, 2026-12-26; it passed 6 of 6
+              runs alone the same day). The responder was told. Four logs of failed runs
+              from 2026-12-25 have the address "(2 of 3, added)", then "#3 (2.7 s)
+              cancelled", then a new claim of vtr.local and its probes, all within 0.3 s.
+              `check_announced_late` in `examples/hello-web/tests/hello_qemu_test.py`
+              allows only further "advertises" lines between the address and the claim, so
+              it fails whenever the address comes while the claim before is still open.
+              Its pattern should allow that line. `hello_web_hyperv_on_kvm_dns6_late_qemu`
+              fails the same way.
         - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
               start column is cut, so the first screen shows the newest steps without
               their times.

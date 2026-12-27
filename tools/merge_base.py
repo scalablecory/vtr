@@ -21,6 +21,12 @@ def merging(root):
     return git(root, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD').returncode == 0
 
 
+def unmerged(root):
+    """The files that a merge, a rebase or a stash left in conflict, sorted."""
+    found = git(root, 'diff', '--name-only', '--no-relative', '--diff-filter=U', '-z')
+    return sorted({f for f in found.stdout.split('\0') if f})
+
+
 def behind(root):
     """The line that says how far origin/main, as last fetched, is ahead of HEAD: what a branch
     has not merged may make its gate say something else on main. None without an origin/main."""

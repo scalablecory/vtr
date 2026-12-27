@@ -91,8 +91,14 @@ class ApiItems(unittest.TestCase):
 
     def test_a_demo_without_an_item(self):
         got = self.problems(api='')
-        self.assertEqual(got, ['no item of phase 12m links its guide, and it is an informed '
-                               'demo'])
+        self.assertEqual(got[0], 'no item of phase 12m links its guide, and it is an informed '
+                                 'demo')
+        # What the item must have, in the same run: both frictions, three points, the target.
+        self.assertEqual([p.split('its 12m item ')[1].split(' ')[0] for p in got[1:]],
+                         ['lacks'] * 2 + ['does'] * 3 + ['has'])
+        for grade in ('', 'Grade: **fine**.'):  # nor does it wait for the grade
+            guide = GUIDE.replace('Grade: **informed demo**.', grade)
+            self.assertEqual(self.problems('', guide), got)
 
     def test_what_the_item_lacks(self):
         self.assertIn('friction `count(o);`', self.problems(API.replace('(o)', '(9)'))[0])

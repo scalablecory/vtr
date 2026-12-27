@@ -162,6 +162,26 @@ class TakeTest(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertTrue(says.endswith(at + '\n  no picture\n'))
 
+    def test_each_picture_in_both_letters_beside_each_other(self):
+        with mock.patch.object(look, 'sheet', return_value=[]) as sheet:
+            status, says = self.main('a / 1x1 dark', 'b / 1x1 runner', wrong=[[]] * 3, more=[
+                '--both-letters', '--sheet', str(self.dir / 's.png')])
+        self.assertEqual((status, [Path(line).stem for line in says.splitlines()]),
+                         (0, ['a', 'a-runner', 'b', 's']))
+        self.assertEqual([(want['name'], want['runner'], want['looks'])
+                          for want in sheet.call_args.args[1]],
+                         [('a', False, ['dark']), ('a-runner', True, ['dark']),
+                          ('b', True, ['light'])])
+
+    def test_two_pictures_of_one_name_are_refused(self):
+        for more, pictures in (([], ['a / 1x1', 'a / 2x2']),
+                               (['--both-letters'], ['a / 1x1', 'a-runner / 1x1'])):
+            with self.assertRaises(SystemExit), \
+                    mock.patch.object(look.argparse.ArgumentParser, 'error',
+                                      side_effect=SystemExit) as error:
+                self.main(*pictures, wrong=[[]] * 3, more=more)
+            self.assertIn('two pictures of one name', error.call_args.args[0])
+
     def test_what_is_no_sheet_is_refused_before_a_picture_is_made(self):
         for more in (['--before', 'old'], ['--sheet', 'all.jpg'], ['--sheet', 'a b.png'],
                      ['--sheet', 'all.png', '--scale', '0'],

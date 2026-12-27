@@ -172,7 +172,7 @@ class Jobs(unittest.TestCase):
             self.assertEqual(test_jobs.jobs(), 2)
             del os.environ['CMAKE_BUILD_PARALLEL_LEVEL']
             for have, want in ((32, 8), (4, 4)):
-                with patch.object(os, 'cpu_count', return_value=have):
+                with patch.object(os, 'sched_getaffinity', return_value=range(have)):
                     self.assertEqual(test_jobs.jobs(), want)
 
 

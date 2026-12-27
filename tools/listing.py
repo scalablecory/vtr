@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402  its functions, read when `list` runs (it imports this module)
 import cmake_tests  # noqa: E402  test names without a configure
+import component_users  # noqa: E402  the compositions' tests that a component is in
 import gate  # noqa: E402  the presets that a gate tests beside linux-gcc
 
 
@@ -142,6 +143,12 @@ def cmd_list(args):
     exact_match, and the tests the component SUBSTR adds). Never configures."""
     if getattr(args, 'tests', None):
         return cmd_list_tests(args.tests, args.preset)
+    if getattr(args, 'users', None):
+        directory = check.component_dir(args.users)
+        if not directory:
+            print('list: --users: no component %r' % args.users, file=sys.stderr)
+            return 2
+        return component_users.show(args.users, directory, check.ROOT)
     sub = (args.substr or '').lower()
     exact = getattr(args, 'exact', False) and sub
     shown = 0

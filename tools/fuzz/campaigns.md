@@ -24,6 +24,16 @@ the reproducer under `build/fuzz-campaigns/<target>/`, and the next run moves it
 result means little. A finding is fixed in the same commit that adds the reproducer to the
 corpus, and the row says so.
 
+**"too few inputs"** in place of "clean": the run tried under 1,000 inputs beside the
+seeds that it loaded, or ran under 10 a second, seeds included. It says nothing of the
+code, the exit status is 1, and nothing was merged. Of the 71 rows here the slowest ran 16
+a second (1,887 in two minutes) and half over 3,600; `uefi_read_file_fuzz` was "clean"
+after 110 in 60 s, and tried 974,492 once its fixture was repaired. What to do then: under
+10 a second, an input waits for something (a clock, a peer, a deadline) or builds far too
+much, so run one seed in a debugger and repair the target; with a sound speed and under
+1,000, give it the `--seconds` that the tool names. The row that is kept here is that of
+the run after it.
+
 ## Targets
 
 | Target | Input | Library |

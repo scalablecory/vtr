@@ -179,5 +179,8 @@
  {"file": "tools/lint/rewrap.py", "why": "an item is taken for prose when only the one above it tells", "from": "for step in (-1, 1):", "to": "for step in (1,):", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
  {"file": "tools/lint/rewrap.py", "why": "an item is taken for prose when only the one below it tells", "from": "for step in (-1, 1):", "to": "for step in (-1,):", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
  {"file": "tools/lint/rewrap.py", "why": "a number behind a blank line is a neighbour", "from": "rows[k] is not None and rows[k][1].strip():", "to": "rows[k] is not None:", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
- {"file": "tools/lint/rewrap.py", "why": "a number of another indentation is a neighbour", "from": "number = re.compile(r' {%d}(\\d+)[.)] ' % indent)", "to": "number = re.compile(r' *(\\d+)[.)] ')", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"}
+ {"file": "tools/lint/rewrap.py", "why": "a number of another indentation is a neighbour", "from": "number = re.compile(r' {%d}(\\d+)[.)] ' % indent)", "to": "number = re.compile(r' *(\\d+)[.)] ')", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "what plan.py and indexes.py write is rewrapped", "from": "        if n in skipped:\n", "to": "        if n in skipped and False:\n", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "the prose below a generated block is left out with it", "from": "        inside = inside and line != generated_block.END", "to": "        inside = inside and True", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"},
+ {"file": "tools/lint/rewrap.py", "why": "a line that a tool writes is said to be no prose", "from": "if md and t in generated(lines) else", "to": "if False else", "cmd": "python3 -m unittest -q tools/tests/test_rewrap.py"}
 ]
