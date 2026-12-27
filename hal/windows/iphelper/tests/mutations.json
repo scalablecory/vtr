@@ -150,5 +150,12 @@
  {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "test": "iphelper_test",
   "from": "      ::CancelMibChangeNotify2(std::exchange(handle, nullptr));", "to": "      (void)std::exchange(handle, nullptr);",
   "filter": "iphelper: watches start and end without waiting for a change",
-  "why": "Windows calls a watch that is gone: only a real change shows it", "expect": "survives"}
+  "why": "Windows calls a watch that is gone: only a real change shows it", "expect": "survives"},
+ {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "from": "  (void)ask(places_[number]);", "to": "  (void)number;", "test": "iphelper_names_test", "filter": "a watch rings at its start", "why": "only the first change of a server is told"},
+ {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "from": "  if (code == ERROR_FILE_NOT_FOUND)\n    return ERROR_SUCCESS;", "to": "  (void)0;", "test": "iphelper_names_test", "filter": "a key that does not exist", "why": "a machine without a policy for names cannot be watched"},
+ {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "from": "        ::WaitForThreadpoolWaitCallbacks(wait, TRUE);", "to": "        (void)wait;", "test": "iphelper_names_test", "filter": "the end waits for a call under way", "why": "a ring comes after the watch is gone"},
+ {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "from": "      ::RegCloseKey(static_cast<::HKEY>(at.key)); // Windows", "to": "      (void)at.key; // Windows", "test": "iphelper_names_test", "filter": "own registry can be watched", "why": "each watch leaves its keys open"},
+ {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "from": "      static_cast<::HKEY>(at.key), TRUE,", "to": "      static_cast<::HKEY>(at.key), FALSE,", "test": "iphelper_names_test", "filter": "a watch rings at its start", "why": "the servers of one adapter, which are in a key below, are not watched"},
+ {"file": "hal/windows/iphelper/src/network.cpp", "preset": "windows-clang", "from": "  (void)ask(places_[number]);\n  changed_(context_);", "to": "  changed_(context_);\n  (void)ask(places_[number]);", "test": "iphelper_names_test", "filter": "asked for the next change before", "why": "a change between the ring and the next question is lost"},
+ {"file": "hal/windows/iphelper/include/vtr/iphelper/network.hpp", "preset": "windows-clang", "from": "concept bell = !std::is_const_v<Bell> &&", "to": "concept bell =", "test": "iphelper_names_test", "filter": "a doorbell of a port", "why": "a const bell gets as far as a cast that does not compile"}
 ]

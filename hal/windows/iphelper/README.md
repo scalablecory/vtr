@@ -91,7 +91,7 @@ machine's own: the loopback interface, the default interfaces against
 `GetBestInterfaceEx`, the name servers against `GetNetworkParams`. The IPv4 ones are
 skipped without a network. Mutations: `tests/mutations.json`.
 
-`iphelper_names_test` (7 cases): `name_settings_watch` with Windows' two functions
+`iphelper_names_test` (8 cases): `name_settings_watch` with Windows' two functions
 replaced: a ring for each change of each key, the question asked again before the ring, a
 key that is missing, refused or removed, and the end with calls under way. Over the
 machine's own registry: that it can be watched and every handle is closed.

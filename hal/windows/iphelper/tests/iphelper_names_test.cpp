@@ -85,6 +85,21 @@ struct counter {
   void ring() noexcept { ++rings; }
 };
 
+// Counts the rings at which the next change of the first key would have been missed.
+struct early_counter {
+  std::atomic<int> rings = 0, unarmed = 0;
+  void ring() noexcept {
+    if (made_up::armed[0] == nullptr)
+      ++unarmed;
+    ++rings;
+  }
+};
+
+// Can be rung while it is const, and still a watch needs one that is not.
+struct const_bell {
+  void ring() const noexcept {}
+};
+
 // True once `done()` holds, within two seconds.
 bool comes(const std::function<bool()>& done) {
   for (int i = 0; i < 400 && !done(); ++i)
@@ -106,13 +121,19 @@ TEST_CASE("iphelper names: a watch rings at its start and for each change, where
   int expected = 1;
   for (int round = 0; round < 3; ++round)
     for (std::size_t key = 0; key < 3; ++key) {
-      // Windows is asked again before the ring, so the next change is not lost.
-      REQUIRE(comes([&] { return made_up::armed[key] != nullptr; }));
       REQUIRE(made_up::change(key));
       ++expected;
       REQUIRE(comes([&] { return bell.rings == expected; }));
-      CHECK(made_up::armed[key] != nullptr);
     }
+}
+
+TEST_CASE("iphelper names: Windows is asked for the next change before the bell rings") {
+  const made_up windows;
+  early_counter bell;
+  const name_settings_watch watch(bell);
+  REQUIRE(made_up::change(0));
+  REQUIRE(comes([&] { return bell.rings == 2; }));
+  CHECK_EQ(bell.unarmed.load(), 0);
 }
 
 TEST_CASE("iphelper names: a doorbell of a port takes both watches in one word each") {
@@ -120,7 +141,8 @@ TEST_CASE("iphelper names: a doorbell of a port takes both watches in one word e
   iocp::doorbell bell = iocp::doorbell::open(port);
   const iphelper::change_watch network(bell);
   const name_settings_watch names(bell);
-  CHECK(!iphelper::bell<const iocp::doorbell>);
+  CHECK(iphelper::bell<const_bell>);
+  CHECK(!iphelper::bell<const const_bell>);
   CHECK(!iphelper::bell<std::string>);
 }
 
