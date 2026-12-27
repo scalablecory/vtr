@@ -850,10 +850,47 @@ TEST_CASE("mdns6: an observer with waiting is told the probe interval after each
   stop.request_cancel();
   (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
   const std::vector<std::string> want = {
-      "probing", "wait +180 ms", "probe 1/3", "waited", "wait +180 ms", "probe 2/3",
-      "waited",  "wait +180 ms", "probe 3/3", "waited", "announcing"};
+      "probing", "probe 1/3", "wait +180 ms", "waited", "probe 2/3", "wait +180 ms",
+      "waited",  "probe 3/3", "wait +180 ms", "waited", "announcing"};
   CHECK_EQ(log.seen, want);
   // Each wait ends at its deadline: the timer the responder armed for its next step.
+  REQUIRE(log.ended.size() == log.deadlines.size());
+  CHECK_EQ(log.ended, log.deadlines);
+}
+
+TEST_CASE("mdns6: a probe whose send fails waits the probe interval too, and the observer is "
+          "told that wait") {
+  network segment;
+  host_type& h = segment.add_host(1);
+  REQUIRE(h.net.join_group(mdns::group));
+  REQUIRE(h.net.join_group6(mdns::group6));
+  auto sock = net::legacy::udp6_bind(h.net, mdns::port);
+  REQUIRE(sock.has_value());
+  fixed_buffer_pool<2048, 2> pool;
+  // One buffer held: the run takes the other for its receives, so the first probe finds
+  // the pool empty and is not sent.
+  std::vector<vtr::lease> held;
+  held.push_back(pool.try_acquire());
+  wait_log log;
+  log.clock = &segment.ex;
+  mdns::config c{.seed = random::key{0x6d64, 9}};
+  c.hostname = "box";
+  c.probes = 2;
+  c.probe_interval = milliseconds(180);
+  waited6 r(
+      *sock, segment.ex, pool, [](void*) noexcept { return addr(1); }, mdns::ipv6_options{},
+      nullptr, c, wait_observer{&log});
+  io::cancel_source stop;
+  segment.ex.spawn(run_waited(r, stop.token()));
+  REQUIRE(segment.run_until([&] { return r.stats().send_failures != 0; }, seconds(2)));
+  held.clear();
+  (void)segment.run_until([] { return false; }, seconds(10));
+  stop.request_cancel();
+  (void)segment.run_until([&] { return segment.ex.stats().live_tasks == 0; }, seconds(30));
+  const std::vector<std::string> want = {
+      "probing", "wait +180 ms", "waited",       "probe 1/2", "wait +180 ms",
+      "waited",  "probe 2/2",    "wait +180 ms", "waited",    "announcing"};
+  CHECK_EQ(log.seen, want);
   REQUIRE(log.ended.size() == log.deadlines.size());
   CHECK_EQ(log.ended, log.deadlines);
 }

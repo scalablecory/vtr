@@ -112,10 +112,10 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
       if constexpr (observes_waits)
         observer_.waited();
       next = act(now);
-      if constexpr (observes_waits)
-        tell_probe_wait(next);
       if (pending_ != pending::none)
         co_await own_frame(send_pending(std::allocator_arg, frames));
+      if constexpr (observes_waits)
+        tell_probe_wait(next);
       continue;
     }
     if constexpr (shares_computer)

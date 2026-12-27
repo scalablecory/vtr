@@ -183,12 +183,12 @@ struct wait {
 // name is asked for again (8), and a question that came first is not answered. It calls that too
 // when the computer wakes and no message comes.
 //
-// An observer with `void waiting(const wait&) noexcept` and `void waited() noexcept` is told
-// what the responder waits on (decision 0244 amendment A4): as each probe of the hostname goes
-// out, the probe interval's timer until the next probe or the announcement, with the deadline
-// of that step (also when the probe's send fails: the step sends its round again); and
-// `waited` as each step falls due, before it acts (also with no wait told: the observer
-// ignores that). A state change ends a wait too.
+// An observer with `void waiting(const wait&) noexcept` and `void waited() noexcept` is told what
+// the responder waits on (decision 0244 amendment A4): after each probe of the hostname (after its
+// probe_sent), the probe interval's timer until the next probe or the announcement, with the
+// deadline of that step (also when the probe's send fails: the step sends its round again); and
+// `waited` as each step falls due, before it acts (also with no wait told: the observer ignores
+// that). A state change ends a wait too.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -545,10 +545,11 @@ private:
     o.waiting(w);
     o.waited();
   };
-  // For run() with observes_waits: a probe planned now (act) waits for the next step at
-  // `next`, whether its send goes out or fails (then the step sends its round again).
+  // For run() with observes_waits, after a step's send: a step that leaves the responder
+  // probing was a probe (act), which waits for the next at `next`, whether its send went out
+  // (after probe_sent) or failed (then the next step sends its round again).
   void tell_probe_wait(time::instant next) noexcept {
-    if (pending_ == pending::probe && !guest())
+    if (state_ == state::probing && !guest())
       observer_.waiting({.what = wait::on::probe_timer, .until = next});
   }
 
