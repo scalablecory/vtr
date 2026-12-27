@@ -142,10 +142,10 @@ struct netvsc_stats {
 // One network adapter. Not moved: the bus and the interrupts hold its channel's address.
 class netvsc {
 public:
-  // All outlive the object.
+  // All three are destroyed after the object, which gives the bus what the host still has.
   netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept;
-  // No coroutine waits on the device. Without a stop() before, everything the host had is
-  // dropped, never released, but for what the bus can still take back.
+  // No coroutine waits on the device. Without a stop() before, the bus has what the host had, and
+  // releases it once the host has let go; but frames being sent are dropped, never released.
   ~netvsc();
   netvsc(const netvsc&) = delete;
   netvsc& operator=(const netvsc&) = delete;
@@ -167,12 +167,18 @@ public:
   // not started). From the call on, receives and transmits are refused as `closed`, and
   // frames not yet taken are dropped. It can be started again. Takes a few drain_timeouts and
   // reply_timeouts at worst, and rescind_linger after a rescind. A host that has withdrawn the
-  // channel and does not say that it let go of the memory keeps it: those leases are empty,
-  // and frames being sent are dropped, never released.
+  // channel and does not say that it let go of the memory keeps it: those leases are empty, the
+  // bus releases them when it does, and frames being sent are dropped, never released.
   // Throws: `io_failure` (`host_timeout`): the host did not let go of a channel it still
-  // offers. The device cannot be used again, and the memory of what the host still has is lost
-  // to it, frames being sent included.
-  task<netvsc_memory> stop();
+  // offers. The device cannot be used again until it has, and another stop() then returns the
+  // rest: once no memory is withheld (vmbus::withheld_pages), as after vmbus::disconnect.
+  // `out_of_space` without memory for its frames: then nothing has begun.
+  // The same state, and no throw, when `token` ends it.
+  task<netvsc_memory> stop(io::cancel_token token = {});
+  // Whether it is new or was stopped, so that it can be started.
+  [[nodiscard]] bool idle() const noexcept { return stage_ == stage::idle; }
+  // Whether stop() ended without the memory, as the host had not let go of it.
+  [[nodiscard]] bool lost() const noexcept { return stage_ == stage::lost; }
 
   // --- io::packet_device ---------------------------------------------------------------
   // A tagged frame (802.1Q) is given and taken with its tag in place.
@@ -183,6 +189,12 @@ public:
   // `state_conflict` (closed) if stopped. Values: canceled; message_too_long, the frame
   // dropped.
   [[nodiscard]] receive_awaiter receive(lease buffer, io::cancel_token token = {}) noexcept;
+
+  // The next frame that has come, without a wait: as receive(), and nothing when there is none.
+  // What ended the device is not said here (check()). Not while a receive() waits.
+  [[nodiscard]] std::optional<io::completion<std::size_t>> try_receive(lease& buffer) noexcept {
+    return stage_ == stage::running ? take(buffer) : std::nullopt;
+  }
 
   // no_buffer_space, a value, when every slot is in use or the ring is full.
   // Throws: `invalid_argument` for an empty frame or one over the MTU; `io_failure` with what

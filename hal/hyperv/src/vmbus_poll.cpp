@@ -55,6 +55,8 @@ bool vmbus::accept(const host_message& heard) noexcept {
   // Posted and not answered yet.
   const bool asked = request_ == request::none && !answered_;
   if (heard.type == channel_message_type::version_response) {
+    if (contact_owed_ && (phase_ == phase::lost || phase_ == phase::unloading))
+      return accept_late_version(heard);
     if (phase_ != phase::contacting || !asked)
       return false;
     reply_ = heard;
@@ -87,6 +89,21 @@ bool vmbus::accept(const host_message& heard) noexcept {
   default:
     return false;
   }
+}
+
+// The answer to a contact that nobody waits for any more.
+bool vmbus::accept_late_version(const host_message& heard) noexcept {
+  contact_owed_ = false;
+  if (!heard.supported || heard.contact_state != 0) { // there is no connection to be left
+    phase_ = phase::idle;
+    request_ = request::none;
+    return answered_ = true;
+  }
+  connection_ = heard.connection.value_or(connection_);
+  // Until now the host was connecting, and one that is may take no UNLOAD.
+  if (phase_ == phase::unloading)
+    ask(request::unload);
+  return true;
 }
 
 offer_slot* vmbus::find_relid(std::uint32_t relid) noexcept {

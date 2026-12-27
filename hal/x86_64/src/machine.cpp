@@ -461,6 +461,9 @@ void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
   b->sink = sink;
   b->pending_word = sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
 }
+exec::interrupt_source* interrupt_sink() noexcept {
+  return static_cast<exec::interrupt_source*>(detail::this_core_block()->sink);
+}
 
 msi_message msi_for_line(unsigned line) noexcept {
   VTR_ASSERT(line < exec::interrupt_source::max_lines);

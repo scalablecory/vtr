@@ -1,30 +1,19 @@
 // A lamp that is switched by Ethernet frames of its own kind, with no addresses and no sockets.
-// Here the card is the simulated one from the driver's own tests.
-#include "../tests/sim_device.hpp"
-
+// Here the machine and its card are simulated.
 #include <array>
 #include <cstdio>
 #include <cstring>
 #include <vtr/core/endian.hpp>
-#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
-#include <vtr/virtio/net.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/virtio/card.hpp>
+#include <vtr/virtio/testing/sim_pc.hpp>
 
 namespace virtio = vtr::virtio;
 
 namespace {
-
-using hardware = virtio::testing::sim_net_device;
-using driver = virtio::net_device<hardware, virtio::testing::host_dma>;
-
-// Time on the bench: a wait is over at once, and it is later.
-struct bench {
-  vtr::time::instant time{};
-  vtr::time::instant now() const noexcept { return time; }
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant until) noexcept { time = until; }
-};
 
 // guide: lamp
 // A frame is 6 bytes of the receiver's address, 6 of the sender's, 2 of its kind, and then the
@@ -60,7 +49,7 @@ vtr::task<void> evening(vtr::exec::executor& loop) {
   (void)co_await loop.sleep_for(vtr::time::seconds(1));
 }
 
-vtr::task<void> machine_life(driver& card, vtr::buffer_pool& buffers, vtr::exec::executor& loop) {
+vtr::task<void> machine_life(auto& card, vtr::buffer_pool& buffers, vtr::exec::executor& loop) {
   vtr::io::cancel_source stop;
   co_await vtr::exec::when_any(stop, evening(loop), lamp(card, buffers, loop, stop.token()));
 }
@@ -78,23 +67,22 @@ std::array<std::byte, 60> frame(std::uint16_t kind, int message) {
 } // namespace
 
 int main() {
-  hardware device;
-  virtio::testing::host_dma dma;
-  alignas(64) static std::array<std::byte, driver::memory_needed(256)> rings{};
-  static vtr::paged_buffer_pool<> buffers{2048};
-  static driver card;
-  if (!card.init(device, dma, rings, buffers, {}))
-    return 1;
+  vtr::sim::world world;
+  vtr::sim::virtual_clock clock{world};
+  vtr::exec::executor loop{vtr::time::clock_ref(clock)};
+  virtio::testing::sim_pc pc(world);
+  const std::size_t slot = pc.add_card();
 
-  bool arrived = device.deliver(frame(0x88b5, 1));
-  arrived = device.deliver(frame(0x0806, 1)) && arrived; // of another kind
-  arrived = device.deliver(frame(0x88b5, 0)) && arrived;
+  vtr::paged_buffer_pool<> buffers{2048};
+  virtio::card card(pc, loop, buffers); // 32 KB: in a machine it is static
+  card.start(pc.first(virtio::is_card), {.interrupt = pc.line(0)});
 
-  bench time;
-  vtr::exec::executor loop{vtr::time::clock_ref(time)};
-  vtr::exec::run(loop, machine_life(card, buffers, loop), time, card);
-  std::printf("%zu answers, the first to ...:%02x\n", device.sent.size(),
-              std::to_integer<unsigned>(device.sent.front()[5]));
-  card.shutdown();
-  return arrived ? 0 : 1;
+  pc.deliver(slot, frame(0x88b5, 1));
+  pc.deliver(slot, frame(0x0806, 1)); // of another kind
+  pc.deliver(slot, frame(0x88b5, 0));
+  vtr::exec::run(loop, machine_life(card, buffers, loop), world, pc, card);
+
+  const auto& sent = pc.card(slot).sent;
+  std::printf("%zu answers, the first to ...:%02x\n", sent.size(),
+              std::to_integer<unsigned>(sent.front()[5]));
 }

@@ -37,6 +37,16 @@ Since a596484f9:
     `respond_awaited` as well 7,912; `mixed` in `http/server.hpp` taking handlers that are
     not awaited 7,712. The program's text shrinks too, by 6 KB with Clang and 49 KB with
     GCC. Every server with one streaming route may gain. Will you, or shall we?
+- **Drivers that start in one call have landed** (2026-12-26, decision 0265). Nothing of
+  yours has to change; these could use them:
+  - The web host and `examples/storage-demo/uefi.cpp`: `virtio::disk`, `virtio::card`,
+    `is_disk` and `is_card` in place of their own search and start.
+  - The web host's adapter for Hyper-V: `hv::kept_adapter` in place of its own recovery.
+  - The platforms' own `memcpy` and its kind: the new library `c-functions`.
+  - Forced changes in yours: `platforms/x86_64-uefi/CMakeLists.txt` (`guides_uefi_demo`
+    only), the getter `interrupt_sink()` in `hal/x86_64`, `io::must` in `async-io`. The web
+    app's twin expects 423 withheld pages, not 384: 39 message pages were lost uncounted,
+    and `/stats` on a real host shows the same difference.
 - **The library `raster` is on its way** (2026-12-26, decision 0268): how much of each pixel
   a smooth curve or an area covers. It uses nothing of your `canvas`.
 - **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command

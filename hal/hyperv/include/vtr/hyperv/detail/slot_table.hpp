@@ -82,12 +82,19 @@ public:
     if (page == nullptr)
       return nullptr;
     chunks_ = ::new (page) chunk{chunks_};
-    for (std::size_t i = 0; i < per_page; ++i)
-      ::new (static_cast<void*>(slots_of(chunks_) + i)) Slot{};
-    return slots_of(chunks_);
+    Slot* const first = slots_of(chunks_);
+    make(first, first + per_page);
+    return first;
   }
 
 private:
+  // Out of line, where Clang does not know the count: it writes out each of a page's slots
+  // otherwise, in some 2 KB of code that runs once.
+  [[gnu::noinline]] static void make(Slot* at, const Slot* end) noexcept {
+    for (; at != end; ++at)
+      ::new (static_cast<void*>(at)) Slot{};
+  }
+
   static Slot* slots_of(chunk* which) noexcept {
     return reinterpret_cast<Slot*>(reinterpret_cast<std::byte*>(which) + first_offset);
   }

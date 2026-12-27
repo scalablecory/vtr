@@ -206,7 +206,8 @@ record needs only its file; the record holds the full status.
 | [0262](0262-one-drive-for-any-card.md) | One drive for any card, and what a program does with it | auto-accepted |
 | [0263](0263-contours-bass-knob-moves-by-itself.md) | Contour's bass knob moves by itself with each blow | auto-accepted |
 | [0264](0264-headroom-is-a-stage-of-its-own.md) | Headroom is a stage of its own, behind any effect that boosts | auto-accepted |
+| [0265](0265-drivers-for-firmware-and-hypervisors-in-one-call.md) | Drivers for firmware and hypervisors in one call | proposed |
 | [0266](0266-a-web-server-for-a-device-at-home.md) | A web server for a device at home | proposed |
 
-Proposed, waiting on the owner (7): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0266](0266-a-web-server-for-a-device-at-home.md).
+Proposed, waiting on the owner (8): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0265](0265-drivers-for-firmware-and-hypervisors-in-one-call.md), [0266](0266-a-web-server-for-a-device-at-home.md).
 <!-- end generated -->

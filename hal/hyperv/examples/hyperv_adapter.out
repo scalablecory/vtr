@@ -1,5 +1,6 @@
-adapter ...:02:03, link up
+the network is there, as ...:02:03
 a frame of 60 bytes
-the adapter ended: VMBus: the channel is closed
-adapter ...:02:04, link up
+no network: the network adapter was taken away
+the network is there, as ...:02:04
 a frame of 1514 bytes
+starting again

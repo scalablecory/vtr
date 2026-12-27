@@ -1,31 +1,20 @@
 // The time synchronization service: its messages, and one reading taken from it.
-#include <algorithm>
 #include <array>
 #include <limits>
 #include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/hyperv/detail/service_message.hpp>
 #include <vtr/hyperv/time_sync.hpp>
 
 namespace vtr::hyperv {
 
 namespace {
 
-// A message: the pipe's header (flags, and the length of the rest), then the service's
-// (framework version, type, message version, length of the body, status, transaction, flags and
-// two reserved bytes), then the body.
-constexpr std::size_t length_at = 4, service_at = 8, type_at = service_at + 4,
-                      body_length_at = service_at + 10, status_at = service_at + 12,
-                      flags_at = service_at + 17, body_at = service_at + 20;
-constexpr std::uint16_t negotiation = 0, time_message = 4;
-constexpr std::byte transaction_flag{1}, response_flag{4};
-
-// A negotiation's body: how many framework and how many message versions follow, a reserved
-// word, and the versions, each a major and a minor number. The answer has one of each, or says
-// that there are none.
-constexpr std::size_t framework_count_at = body_at, message_count_at = body_at + 2,
-                      versions_at = body_at + 8, version_bytes = 4;
-constexpr std::uint16_t framework_major = 3;
+using detail::body_at;
+constexpr std::uint16_t time_message = 4;
+constexpr std::array known{detail::service_version(4, 0), // the newest first
+                           detail::service_version(3, 0)};
 
 // A reading's body: the time in 100 ns units since 1601. Version 4 follows it with the
 // reference time in the same units and the flags; version 3 with two times that nobody uses,
@@ -45,42 +34,12 @@ std::optional<std::int64_t> ticks_ns(std::uint64_t count) noexcept {
   return static_cast<std::int64_t>(count) * ns_per_tick;
 }
 
-// Whether `major`.0 is among the `count` versions at `from`.
-bool lists(std::span<const std::byte> from, std::size_t count, std::uint16_t major) noexcept {
-  for (std::size_t i = 0; i < count; ++i)
-    if (load_le16(from.data() + i * version_bytes) == major &&
-        load_le16(from.data() + i * version_bytes + 2) == 0)
-      return true;
-  return false;
-}
-
 time_sync_heard agree(std::span<std::byte> message, time_sync_version& version) noexcept {
-  if (message.size() < versions_at)
+  const auto agreed = detail::agree(message, known);
+  if (!agreed)
     return time_sync_heard::malformed;
-  const std::size_t frameworks = load_le16(message.data() + framework_count_at);
-  const std::size_t kinds = load_le16(message.data() + message_count_at);
-  const auto offered = message.subspan(versions_at);
-  // An answer has room for two.
-  if (offered.size() / version_bytes < std::max<std::size_t>(frameworks + kinds, 2))
-    return time_sync_heard::malformed;
-
-  version = time_sync_version::none;
-  if (lists(offered, frameworks, framework_major))
-    for (const time_sync_version known : {time_sync_version::v4, time_sync_version::v3})
-      if (version == time_sync_version::none &&
-          lists(offered.subspan(frameworks * version_bytes), kinds, std::to_underlying(known)))
-        version = known;
-
-  const bool agreed = version != time_sync_version::none;
-  store_le16(message.data() + framework_count_at, agreed ? 1 : 0);
-  store_le16(message.data() + message_count_at, agreed ? 1 : 0);
-  store_le16(offered.data(), agreed ? framework_major : 0);
-  store_le16(offered.data() + 2, 0);
-  store_le16(offered.data() + version_bytes, std::to_underlying(version));
-  store_le16(offered.data() + version_bytes + 2, 0);
-  store_le16(message.data() + body_length_at,
-             static_cast<std::uint16_t>(versions_at - body_at + 2 * version_bytes));
-  return agreed ? time_sync_heard::versions : time_sync_heard::refused;
+  version = static_cast<time_sync_version>(*agreed); // whose minor number is 0
+  return *agreed != 0 ? time_sync_heard::versions : time_sync_heard::refused;
 }
 
 time_sync_heard read_time(std::span<const std::byte> message, time::instant now,
@@ -109,17 +68,13 @@ std::int64_t host_time::unix_ns_at(time::instant now) const noexcept {
 
 time_sync_heard answer_time_sync(std::span<std::byte> message, time::instant now,
                                  time_sync_version& version, host_time& out_time) noexcept {
-  if (message.size() < body_at)
+  message = detail::service_message(message);
+  if (message.empty())
     return time_sync_heard::malformed;
-  // The payload of a packet is padded; the pipe's header has the length.
-  const std::size_t length = load_le32(message.data() + length_at);
-  if (length > message.size() - service_at || length < body_at - service_at)
-    return time_sync_heard::malformed;
-  message = message.first(service_at + length);
 
   time_sync_heard heard = time_sync_heard::other;
-  switch (load_le16(message.data() + type_at)) {
-  case negotiation:
+  switch (load_le16(message.data() + detail::type_at)) {
+  case detail::negotiation:
     heard = agree(message, version);
     break;
   case time_message:
@@ -128,10 +83,8 @@ time_sync_heard answer_time_sync(std::span<std::byte> message, time::instant now
   default:
     heard = time_sync_heard::malformed;
   }
-  if (heard != time_sync_heard::malformed) {
-    store_le32(message.data() + status_at, 0);
-    message[flags_at] = transaction_flag | response_flag;
-  }
+  if (heard != time_sync_heard::malformed)
+    detail::answer(message, 0);
   return heard;
 }
 

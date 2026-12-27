@@ -340,10 +340,9 @@ Claude's reading, the protocol both leads follow:
   `libraries/core/random`: has landed; what stays is the open items and later corrections.
   `libraries/core/log`, `iocp`, `uring` and `async-io` are called as they are.
 - **PC lead, 12m: firmware and hypervisor drivers** (2026-12-26): `hal/virtio`, `hal/hyperv`
-  and `hal/uefi`, for the calls that their guides ask for: a disk, a card or a machine that
-  starts in one call, a file read from the boot stick, `hv::shutdown_requested`. New calls
-  beside the ones that your platforms use, which stay as they are; hello-web grows by
-  nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
+  and `hal/uefi`, and the new `libraries/core/c-functions`: decision 0265 has landed. The
+  calls that your platforms use stay as they are; what they could use now is in the notes to
+  you. What stays: what the real Hyper-V answers, the open items in 12m, corrections.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.

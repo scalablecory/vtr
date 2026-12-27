@@ -1,5 +1,29 @@
 [
  {
+  "file": "libraries/io/async-io/include/vtr/io/must.hpp",
+  "from": "  completion<T> good = raise_failures(std::move(done), &no_code_is_a_value);",
+  "to": "  completion<T> good = raise_failures(std::move(done));",
+  "test": "async_io_test",
+  "filter": "must throws the codes that a plain await returns",
+  "why": "must throws canceled and no_buffer_space of a request with a buffer"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/must.hpp",
+  "from": "  outcome<T> good = raise_failures(std::move(done), &no_code_is_a_value);",
+  "to": "  outcome<T> good = raise_failures(std::move(done));",
+  "test": "async_io_test",
+  "filter": "must throws the codes that a plain await returns",
+  "why": "must throws canceled of a flush"
+ },
+ {
+  "file": "libraries/io/async-io/include/vtr/io/must.hpp",
+  "from": "  bool await_ready() noexcept(noexcept(inner.await_ready())) { return inner.await_ready(); }",
+  "to": "  bool await_ready() noexcept(noexcept(inner.await_ready())) { return true; }",
+  "test": "async_io_test",
+  "filter": "must waits as the request does",
+  "why": "must does not take a request that is not done for a finished one"
+ },
+ {
   "file": "libraries/io/async-io/include/vtr/io/timer.hpp",
   "from": "{t.sleep_until(at, tok)};",
   "to": "{t.sleep_until(at, cancel_token{})};",

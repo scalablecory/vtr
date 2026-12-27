@@ -1,7 +1,8 @@
 good:           written, after 0 s
-another's disk: the disk is somebody else's, left alone, after 0 s
+another's disk: the disk is somebody else's, after 0 s
 no bus:         VMBus: the host has none, after 0 s
-no time:        VMBus: the host did not answer in time, after 10 s
+no time:        the host's clock did not answer in time, after 10 s
 no disk:        StorVSC: no disk at this address, after 0 s
 worn disk:      I/O failure, after 0 s
-stuck:          VMBus: the host did not answer in time, after 10 s
+stuck:          the disk controller did not answer in time, after 10 s
+dead:           the disk controller did not answer in time, after 11 s

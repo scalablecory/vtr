@@ -47,11 +47,11 @@ netvsc::~netvsc() {
     return;
   if (receive_gpadl_)
     bus_->release(*receive_gpadl_);
-  // Nothing says when the host is done with these.
+  // Somebody else's memory, whose owner may go before the bus: nobody gets it back.
   for (netvsc_send& each : slots_.sends)
     if (each.busy)
       (void)each.frame.detach();
-  (void)work_.detach();
+  bus_->hold(channel_, std::move(work_));
 }
 
 // Makes the records in records_, which holds them (start() checked). They end with its use:
@@ -275,45 +275,66 @@ std::uint32_t netvsc::reply_number() const {
 
 // --- stopping ---------------------------------------------------------------------------
 
-task<netvsc_memory> netvsc::stop() {
-  if (stage_ == stage::idle || stage_ == stage::lost)
+task<netvsc_memory> netvsc::stop(io::cancel_token token) {
+  // One that was lost has its memory back once the host says so after all, or forgets the guest.
+  const bool again = stage_ == stage::lost;
+  if (stage_ == stage::idle || (again && bus_->withheld_pages() != 0))
     co_return netvsc_memory{};
-  stage_ = stage::stopping;
-  unwatch_host();
-  if (failed_ && failed_->farewell)
-    failed_.reset(); // the stage alone refuses calls from here on
-  drop_received();
-  for (goodbye next = goodbye::drain; next != goodbye::done && !failed_ && !channel_.ended();
-       next = static_cast<goodbye>(std::to_underlying(next) + 1)) {
-    if (begin(next))
-      // A host that does not answer is told the rest all the same, and the close ends it.
-      (void)co_await waits_.until(*ex_,
-                                  [this]() noexcept { return quiet() || failed_.has_value(); },
-                                  ex_->now() + config_.drain_timeout, {});
+  // Their frames first: without memory for one, nothing has begun.
+  task<lease> closing = bus_->close(channel_, token);
+  task<lease> unsharing;
+  if (receive_gpadl_)
+    unsharing = bus_->unshare(*receive_gpadl_, token);
+  if (!again) {
+    stage_ = stage::stopping;
+    unwatch_host();
+    if (failed_ && failed_->farewell)
+      failed_.reset(); // the stage alone refuses calls from here on
+    drop_received();
+    // Cut short, it says no more: a host that is told to let go of the receive buffer while it
+    // waits for a part of it back has been told two things.
+    for (goodbye next = goodbye::drain;
+         next != goodbye::done && !failed_ && !channel_.ended() && !token.requested();
+         next = static_cast<goodbye>(std::to_underlying(next) + 1)) {
+      if (begin(next))
+        // A host that does not answer is told the rest all the same, and the close ends it.
+        (void)co_await waits_.until(
+            *ex_, [this]() noexcept { return quiet() || failed_.has_value(); },
+            ex_->now() + config_.drain_timeout, token);
+    }
+    interrupts_->detach(channel_);
   }
-  interrupts_->detach(channel_);
 
   netvsc_memory memory;
-  bool returned = true;
+  bool returned = again;
   try {
-    memory.rings = co_await bus_->close(channel_);
-  } catch (const failure&) {
-    returned = false;
+    memory.rings = co_await std::move(closing);
+    returned = returned || !memory.rings.empty(); // or it was canceled
+  } catch (const io_failure&) {
   }
   if (const auto shared = std::exchange(receive_gpadl_, std::nullopt)) {
-    try {
-      memory.receive_buffer = co_await bus_->unshare(*shared);
-    } catch (const failure&) {
-      returned = false;
+    // A host that kept the rings is not waited for again. But a channel that it has withdrawn it
+    // can offer anew only after both.
+    if (!returned && bus_->offered(offer_)) {
+      bus_->release(*shared);
+    } else {
+      try {
+        memory.receive_buffer = co_await std::move(unsharing);
+      } catch (const io_failure&) {
+      }
+      returned = returned && !memory.receive_buffer.empty();
     }
   }
-  if (!returned && bus_->offered(offer_)) {
+  const bool canceled = !returned && token.requested();
+  if (canceled || (!returned && bus_->offered(offer_))) {
     stage_ = stage::lost;
+    if (canceled)
+      co_return memory;
     raise<io_failure>(error::host_timeout);
   }
   // With its rings back the host is done with the channel, and so with every packet in it. Of
   // one that is gone it may say nothing: then what it had stays its own.
-  const bool done = !memory.rings.empty();
+  const bool done = again || !memory.rings.empty();
   for (netvsc_send& each : slots_.sends)
     if (each.busy) {
       if (!done)
@@ -322,7 +343,7 @@ task<netvsc_memory> netvsc::stop() {
       ++stats_.send_failed;
     }
   if (!done)
-    (void)work_.detach();
+    bus_->hold(channel_, std::move(work_));
   memory.work = std::move(work_);
   slots_ = {};
   memory.records = std::move(records_);

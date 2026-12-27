@@ -1,24 +1,29 @@
 // A simulated virtio-blk device: the modern virtio-pci register state machine (as
-// sim_device.hpp's net device), one request queue processed against a RAM disk, and the
+// sim_net_model.hpp's net device), one request queue processed against a RAM disk, and the
 // device-side rules of VIRTIO 1.2 5.2 checked on every request (header readable and 16
 // bytes, status writable and last, data direction matching the type, no data on a flush).
 // Device addresses are host pointers (host_dma). Faults: a status to answer with, a short
 // used length, used entries for ids never posted, completions held back or answered in
 // reverse order, DEVICE_NEEDS_RESET, a reset that never completes, an unsettled
-// configuration generation.
+// configuration generation. Not for images.
 #pragma once
 
 #include <cstring>
 #include <deque>
 #include <vector>
+#include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/virtio/blk.hpp>
 #include <vtr/virtio/transport.hpp>
 #include <vtr/virtio/virtqueue.hpp>
 
 namespace vtr::virtio::testing {
 
+using machine::testing::host_dma;
+
+// The device (above). It does not move while a driver runs.
 class sim_blk_device {
 public:
+  // What the device offers, and the faults that it has from the start.
   struct options {
     std::uint64_t features = feature::version_1 | feature::ring_event_idx | blk_feature::size_max |
                              blk_feature::seg_max | blk_feature::blk_size | blk_feature::flush;
@@ -33,7 +38,7 @@ public:
     bool config_never_settles = false;
   };
   sim_blk_device() : sim_blk_device(options{}) {}
-  explicit sim_blk_device(options o) : disk(o.capacity_sectors * 512), o_(o) {}
+  explicit sim_blk_device(options chosen) : disk(chosen.capacity_sectors * 512), o_(chosen) {}
 
   // --- transport -------------------------------------------------------------------------
   bool gone = false; // left the bus: every read is all ones, so a reset never completes
@@ -47,32 +52,32 @@ public:
     return true;
   }
   std::uint8_t status() noexcept { return gone ? status::absent : status_; }
-  void set_status(std::uint8_t s) noexcept {
-    if (status_ & ~s)
+  void set_status(std::uint8_t to) noexcept {
+    if (status_ & ~to)
       violation("a device status bit was cleared (2.1.2)");
-    const std::uint8_t added = s & ~status_;
-    if (((added & status::driver) && !(s & status::acknowledge)) ||
-        ((added & status::features_ok) && !(s & status::driver)) ||
-        ((added & status::driver_ok) && !(s & status::features_ok)))
+    const std::uint8_t added = to & ~status_;
+    if (((added & status::driver) && !(to & status::acknowledge)) ||
+        ((added & status::features_ok) && !(to & status::driver)) ||
+        ((added & status::driver_ok) && !(to & status::features_ok)))
       violation("device status bits set out of order (3.1.1)");
-    if ((s & status::features_ok) && !(status_ & status::features_ok) &&
+    if ((to & status::features_ok) && !(status_ & status::features_ok) &&
         (o_.reject_features || (driver_features & ~o_.features) ||
          !(driver_features & feature::version_1)))
-      s = static_cast<std::uint8_t>(s & ~status::features_ok);
-    status_ = s;
+      to = static_cast<std::uint8_t>(to & ~status::features_ok);
+    status_ = to;
   }
   std::uint64_t device_features() noexcept { return o_.features; }
-  void set_driver_features(std::uint64_t f) noexcept {
+  void set_driver_features(std::uint64_t accepted) noexcept {
     if (status_ & status::features_ok)
       violation("features written after FEATURES_OK (3.1.1)");
-    if (f & ~o_.features)
+    if (accepted & ~o_.features)
       violation("a feature the device did not offer was accepted (2.2.1)");
-    driver_features = f;
+    driver_features = accepted;
   }
-  std::uint16_t queue_max(std::uint16_t q) noexcept { return q == 0 ? o_.queue_max : 0; }
-  bool setup_queue(std::uint16_t q, std::uint16_t size, dma_addr da, dma_addr aa, dma_addr ua,
+  std::uint16_t queue_max(std::uint16_t index) noexcept { return index == 0 ? o_.queue_max : 0; }
+  bool setup_queue(std::uint16_t index, std::uint16_t size, dma_addr da, dma_addr aa, dma_addr ua,
                    std::uint16_t vector) noexcept {
-    if (q != 0) {
+    if (index != 0) {
       violation("a queue the device does not have was set up (4.1.4.3)");
       return false;
     }
@@ -86,12 +91,14 @@ public:
     return vector == no_vector || vector < o_.msix_vectors;
   }
   void enable_queue(std::uint16_t) noexcept { q_.enabled = true; }
-  bool set_config_vector(std::uint16_t v) noexcept { return v == no_vector || v < o_.msix_vectors; }
-  void notify(std::uint16_t q) noexcept {
+  bool set_config_vector(std::uint16_t vector) noexcept {
+    return vector == no_vector || vector < o_.msix_vectors;
+  }
+  void notify(std::uint16_t index) noexcept {
     ++notifications;
     if (!(status_ & status::driver_ok))
       violation("a notification before DRIVER_OK (3.1.1)");
-    if (q != 0)
+    if (index != 0)
       violation("a notification for a queue the device does not have");
 #if defined(VTR_BARRIER_TRACE)
     if (!ordering_.ordered()) // decision 0095
@@ -137,6 +144,11 @@ public:
     hold = false;
     answer_held();
   }
+  // Answers one of those that are held.
+  void release_one() {
+    if (!held.empty())
+      answer_one();
+  }
   // Those that are held are never answered; the ones after them are.
   void forget_held() noexcept { held.clear(); }
   // Publishes a used entry with any id and length.
@@ -145,7 +157,7 @@ public:
 
   std::vector<std::byte> disk;
   std::uint64_t driver_features = 0;
-  unsigned resets = 0, notifications = 0, reads = 0, writes = 0, flushes = 0;
+  unsigned resets = 0, notifications = 0, interrupts = 0, reads = 0, writes = 0, flushes = 0;
   std::size_t flushed_writes = 0; // writes covered by the last flush
   std::vector<const char*> violations;
 #if defined(VTR_BARRIER_TRACE)
@@ -192,14 +204,16 @@ private:
       q_.used[2 + 4 * q_.size] = q_.next_avail;
   }
   void answer_held() {
-    while (!held.empty()) {
-      request r = reverse ? held.back() : held.front();
-      if (reverse)
-        held.pop_back();
-      else
-        held.pop_front();
-      push_used(r.head, short_used && r.len > 0 ? r.len - 1 : r.len);
-    }
+    while (!held.empty())
+      answer_one();
+  }
+  void answer_one() {
+    const request r = reverse ? held.back() : held.front();
+    if (reverse)
+      held.pop_back();
+    else
+      held.pop_front();
+    push_used(r.head, short_used && r.len > 0 ? r.len - 1 : r.len);
   }
   void push_used(std::uint16_t id, std::uint32_t len) noexcept {
     if (!q_.size)
@@ -208,8 +222,14 @@ private:
     const std::uint16_t i = q_.used_idx & (q_.size - 1);
     ring[2 * i] = id;
     ring[2 * i + 1] = len;
-    ++q_.used_idx;
+    const std::uint16_t old = q_.used_idx++;
     *reinterpret_cast<volatile std::uint16_t*>(q_.used + 1) = q_.used_idx;
+    // The interrupt that a real device would raise (2.7.7, 2.7.10).
+    if (event_idx() ? split_queue::need_event(
+                          *reinterpret_cast<volatile std::uint16_t*>(q_.avail + 2 + q_.size),
+                          q_.used_idx, old)
+                    : !(*reinterpret_cast<volatile std::uint16_t*>(q_.avail) & avail_no_interrupt))
+      ++interrupts;
   }
   // Does the request at `head`; returns the used length (bytes written to the driver).
   std::uint32_t execute(std::uint16_t head) {

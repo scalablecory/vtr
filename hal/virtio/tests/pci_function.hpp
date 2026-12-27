@@ -19,7 +19,7 @@ struct one_function {
   // Past the 256 bytes: all ones, and writes are ignored, as port_config_access does it.
   std::uint32_t read32(pci::address, std::uint16_t off) { return off < 256 ? cfg[off / 4] : ~0u; }
   void write32(pci::address, std::uint16_t off, std::uint32_t v) {
-    if (off >= 256)
+    if (off >= 256 || (off >= 0x14 && off < 0x28)) // nor has it another BAR
       return;
     if (off == 0x04) // the status half is read-only here (no error bits to clear)
       v = (v & 0xffffu) | (cfg[1] & 0xffff0000u);
