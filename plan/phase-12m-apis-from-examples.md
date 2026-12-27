@@ -2325,7 +2325,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
               704,054 bytes) and `kernel_guides_card_log_demo` 32.1 KB (390,127 to 358,055),
               both on qemu-aarch64-kernel. `storage_demo_uefi`, which calls only
               `fat::format()`, is as it was (431,391). The new rows of `drive`'s README and
-              `drive_size_table` hold it.
+              `drive_size_table` hold it. That is without `VTR_ASYNC_FRAMES`; with it
+              `footprint.py diff` says 46.2 KB, 35.0 KB and nothing.
           - [x] A boot region's name is judged in the block that was read, without a copy:
                 5.2 KB less on qemu-aarch64-kernel. On x86-64 the copy was 48 bytes of
                 code.
