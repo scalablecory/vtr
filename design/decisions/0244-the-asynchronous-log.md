@@ -6,7 +6,9 @@
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/media/canvas/`,
   `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/ntp/`,
   `libraries/net/web/`, `libraries/net/netstack/`, `libraries/net/tcp/`,
-  `libraries/net/http/`, `libraries/net/http3/`, `platforms/web-host/`,
+  `libraries/net/http/`, `libraries/net/http2/`, `libraries/net/http3/`,
+  `libraries/net/dns/`, `libraries/security/tls/`, `libraries/security/tls-stream/`,
+  `platforms/web-host/`,
   `examples/hello-web/`, `showcases/hello-web.md`, `tools/test-runner/`,
   `tests/freestanding/log_probe.cpp`
 
@@ -283,6 +285,52 @@ callback in TLS's shape, with quic and http3 kept free of the log.
   microseconds); an observer type parameter on `http3::server` (every user names it, and
   the class's type changes); events from the http3 session (it exists only after the
   handshake completes, so a failed handshake has none).
+
+## Amendment A4: what a live operation waits on (2026-12-27)
+
+Proposed, the lead's (12g (j5): "what a live operation waits on ("timer, 180 ms left")",
+proposed after the owner's "can it be even better?"; nothing records the owner taking this
+extra in particular). The shape every library uses, written before the first one changes;
+the names are proposals until the first build fixes them.
+
+- **The library's side: a watch.** A library that waits defines, in its own namespace and
+  without `log`, its waits as a reader names them (an enum: `peer_window`, `syn_ack`,
+  `answer`, `stream_credit`, `connection_credit`, `record_rest`, `peer_flight`,
+  `retransmit_timer`, `probe_timer`) and one struct of plain values: what is waited on, a
+  deadline on the library's own clock (the timer actually armed: the RTO, the retry, the
+  probe interval; unset when nothing is armed) or an amount (bytes waiting, bytes that
+  would end it: "12 KB queued, window 0"; a record's N of M), and the peer when there is
+  one. Its concept, `wait_watch<W>`: `w.waiting(const wait&) noexcept` when the wait
+  starts and `w.waited() noexcept` when the operation resumes. The library calls them
+  under `if constexpr (wait_watch<W>)`, so a program without a watch compiles to what it
+  is today: no field, no branch, +0 bytes.
+- **Where the watch comes from**, one of two, chosen by what the library already holds: a
+  template parameter of the waiting call, passed by reference and kept only in that
+  call's frame (A3's `serve(ep, stop, watch)` is the precedent: the DNS lookup, the TCP
+  connect); or a member function of a handler or host the library already calls, checked
+  by the same concept (`dhcp::state_host` and http2's `response_written(stream)` are the
+  precedents: HTTP/2's and HTTP/3's credit, DHCP's retransmission, mDNS's probe). Never a
+  stored callback, a pointer field, a flag or a `std::optional` in the protocol's object.
+- **One record per wait.** `waiting` is called once when the operation starts waiting on a
+  thing, and again only when what it waits on changes (another server asked, a new RTO
+  after a retransmission); a stall that repeats while the same wait is pending calls
+  nothing. `waited` is called once, at the resume.
+- **The log's side.** The host's watch turns them into records of the operation it already
+  holds: `op.wait<"DNS answer from {server}">(until, server)` (a deadline) or
+  `op.wait<"window 0, {queued} queued">(queued)` (an amount), and `op.waited()`. A wait is
+  a progress record whose site is marked `wait` (in the site's padding, beside `quiet` and
+  `aside`); a deadline goes as the time left at the record's instant, a `duration` field,
+  so the deadline is the record's instant plus it and no field type is added. Filtered as
+  every record of the operation: compiled out, nothing; off at run time, the token is
+  closed.
+- **Outputs.** The display shows the wait after the line's state ("probe 2 of 3 · timer,
+  180 ms left"), counting down from the deadline at each paint it already makes (the
+  once-a-second status refresh, the row's damage), and drops it at `waited` or the
+  operation's end; past the deadline and not yet resumed, it shows the wait without a
+  time, never "0 ms" or a negative one. `/log`'s feed carries the wait as a line of its
+  own marker, which the dashboard's zones show with the same countdown and the page's
+  text log leaves out; the console and text_grid's log sinks leave it out, so a busy link
+  writes no console line per wait.
 
 ## Evidence
 
