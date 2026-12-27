@@ -187,6 +187,7 @@ class Experiment:
         for tone, (hertz, db) in TONES.items():
             sound.tone(folder / f'tones/{tone}.wav', hertz, db, 3)
         sound.tone(folder / 'tones/beat.wav', BEAT, -6.0, 3, struck=True)
+        sound.evening(folder / 'tones/evening.wav', TONES['soft'], (BEAT, -3.0))
         for tool in KIT:
             shutil.copyfile(self.files.kit / tool, folder / 'kit' / tool)
         for file in (self.files.contour, *map(self.files.contour.with_name, ALSO)):

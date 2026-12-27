@@ -21,6 +21,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   at first; before, it was put at the stop. `save` still puts a number at the nearest
   stop.
   Usage guide unchanged: it does not speak of values that somebody else stored.
+- The effect no longer reads its settings anew when its own mark, that a sound began, was
+  stored: Windows says in which store a change was, and the mark's holds no setting.
 - Fixed, found in the virtual machine: `installation::remove` left what a listener had set
   in the registry, and the next installation took it up. Now it is forgotten.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked
