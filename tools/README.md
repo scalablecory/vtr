@@ -210,7 +210,10 @@ Components:
   change of zero bytes (only a count differs: size-0 `GCC_except_tableN` labels renamed)
   is counted in a closing line, not listed, unless `--all`; `--same` exits 1 when any
   name's size or count differs, those included, the check of a header split
-  (`.claude/rules/headers.md`).
+  (`.claude/rules/headers.md`). `--part NAME=REGEX`, as often as wanted, adds a line for
+  each part and the rest: what one image costs over another. `footprint.py repeats BINARY`
+  lists the names that occur more than once without their template arguments, those that
+  one shared body could save most first.
   `footprint.py diff --symbols [--base REV] TARGET[,TARGET...] [-p PRESET[,PRESET...]] [--workdir DIR]`
   compares each TARGET of each PRESET (default linux-clang) built here with the same built
   at the merge base with main (`tools/merge_base.py`: the later of `main`'s and
