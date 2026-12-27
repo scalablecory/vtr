@@ -18,6 +18,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/http/handler.hpp>
 #include <vtr/http/parser.hpp>
+#include <vtr/http/server_config.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/random/entropy.hpp>
@@ -65,6 +66,24 @@ private:
   Below below_{};
   http::response* rs_ = nullptr;
 };
+
+// The longest head that leads a browser on: what http writes of itself (its detail/
+// server_response.hpp, format_head), and the fields of turn_away. A longer one than
+// response::header_room would be a 500, and the browser without its cookie.
+inline constexpr std::size_t longest_lead = [] {
+  std::size_t all = most_own_path + most_cookie;
+  for (const std::string_view part :
+       {std::string_view("HTTP/1.1 303 \r\n"), http::reason_phrase(303),
+        std::string_view("Content-Type: text/plain; charset=utf-8\r\n"),
+        std::string_view("Server: \r\n"), http::server_config{}.server_name,
+        std::string_view("Date: Sun, 06 Nov 1994 08:49:37 GMT\r\n"),
+        std::string_view("Transfer-Encoding: chunked\r\n"),
+        std::string_view("Cache-Control: no-store\r\n"), std::string_view("Location: \r\n"),
+        std::string_view("Set-Cookie: \r\n"), std::string_view("Connection: close\r\n\r\n")})
+    all += part.size();
+  return all;
+}();
+static_assert(longest_lead <= http::response::header_room);
 
 // While it lives the server's end drops the connection, and does not wait for what is on its way.
 class cut_by_end : io::cancel_registration {
@@ -183,6 +202,7 @@ private:
       if (sign_in::is_form(head)) {
         wiped<std::array<char, sign_in::most_form>> form;
         std::size_t size = 0;
+        bool fits = true; // else it is not the page's: thrown away, and not looked at
         {
           const cut_by_end while_it_comes(*of_);
           while (true) {
@@ -191,12 +211,10 @@ private:
               co_return; // the server answers a body that ends too early
             if (piece->empty())
               break;
-            if (piece->size() > form.value.size() - size) {
-              size = 0; // too long for the page's: not looked at
-              break;
-            }
-            std::memcpy(form.value.data() + size, piece->data(), piece->size());
-            size += piece->size();
+            fits = fits && piece->size() <= form.value.size() - size;
+            if (fits)
+              std::memcpy(form.value.data() + size, piece->data(), piece->size());
+            size = fits ? size + piece->size() : 0;
           }
         }
         const std::string_view text(form.value.data(), size);

@@ -31,24 +31,36 @@ struct sign_in_answer {
   std::string_view cookie;   // for whose password was right; else empty
   // The content, one part after the other; the one at `quoted` comes from the request, and is
   // written so that it is text in a page.
-  std::array<std::string_view, 7> body;
-  static constexpr std::size_t quoted = 5;
+  std::array<std::string_view, 8> body;
+  static constexpr std::size_t quoted = 6;
 
   // The next piece of the content, which is taken out of `body`; empty at its end.
   std::string_view next() noexcept;
 };
 
-// The longest address of this server that the page leads back to.
-inline constexpr std::size_t most_own_path = 512;
+// The longest address of this server that the page leads back to. http's stream writes a head of
+// response::header_room at the most, in which the cookie takes its part (guarded.hpp counts it).
+inline constexpr std::size_t most_own_path = 150;
+
+// The parts of the cookie beside the port and the value.
+inline constexpr std::string_view cookie_prefix = "vtr-";
+inline constexpr std::string_view secret_cookie_prefix = "__Host-vtr-";
+inline constexpr std::string_view cookie_rules =
+    "; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax";
+inline constexpr std::string_view secret_cookie_rule = "; Secure";
+inline constexpr std::size_t most_cookie = secret_cookie_prefix.size() +
+                                           std::string_view("65535=").size() + 64 +
+                                           cookie_rules.size() + secret_cookie_rule.size();
 
 // The password, and the cookie of who knows it. It does not move: answers point into it.
 class sign_in {
 public:
-  // Where the page sends its form, wherever it was shown. A POST to it is the server's own, and
-  // never the program's; no program has such a query by accident.
+  // Where the page sends its form, wherever it was shown. A POST to exactly this is the server's
+  // own, and never the program's; no program has such a query by accident. Written in another way
+  // it is an address like any other, which the program sees from who has signed in.
   static constexpr std::string_view form_target = "/?vtr-password-form-8d2f41c6";
   // The page's form, whose longest address may have each character escaped, is never longer.
-  static constexpr std::size_t most_form = 2048;
+  static constexpr std::size_t most_form = 1024;
 
   sign_in() = default;
   sign_in(const sign_in&) = delete;
@@ -89,7 +101,7 @@ private:
 
   // "__Host-vtr-8080=0123...; Path=/; ...", of which the first two parts are the name and the
   // value.
-  std::array<char, 192> cookie_{};
+  std::array<char, most_cookie> cookie_{};
   std::size_t name_size_ = 0, value_size_ = 0, cookie_size_ = 0;
 };
 

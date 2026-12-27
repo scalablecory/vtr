@@ -14,7 +14,7 @@
 //
 // Everybody needs it, on this machine too, for every address of the server. A browser gets a
 // small page that asks for it, at whatever address it opened, and then goes on to that address,
-// or to the first page where the address is longer than 512 characters. It has a cookie then,
+// or to the first page where the address is longer than 150 characters. It has a cookie then,
 // for 400 days. With `kept` and the same web::port it stays good when the server starts anew. A
 // program sends the password with each request, with any name: curl -u :k7qm-x3fd-9tzp. Its owner
 // may type it in capitals, and leave out the hyphens. Who sends none, or a wrong one, gets a 403,

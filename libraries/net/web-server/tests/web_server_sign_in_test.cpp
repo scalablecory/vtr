@@ -338,7 +338,7 @@ TEST_CASE("web server sign in: the right password leads to the address that was 
     CHECK_EQ(by_request(here, "HEAD"), here);
     CHECK_EQ(by_form(here), here);
   }
-  const std::string longest = "/" + std::string(511, 'a');
+  const std::string longest = "/" + std::string(web::detail::most_own_path - 1, 'a');
   CHECK_EQ(by_request(longest), longest);
   CHECK_EQ(by_form(longest), longest);
   // What a browser reads as the address of another website, and what is no path.
@@ -414,6 +414,12 @@ TEST_CASE("web server sign in: a browser gets a page, and a program a text") {
     CHECK(has(text, "-u :PASSWORD"));
     CHECK(has(asked(program, given::wrong), "|That is not the password.\n"));
   }
+  // The page says so when it leads elsewhere, and not again with its answer to a form.
+  const std::string_view away = "After it comes the first page, and not the address that you";
+  CHECK(!has(first, away));
+  CHECK(has(asked(browser, given::nothing, given::nothing, "/"), away));
+  const request sent(browser, form_line);
+  CHECK(!has(page(at.who.answer(sent.head, given::nothing, given::wrong, "/porch")), away));
   CHECK(!has(first, "k7qm"));
   // Where the password is to be found: a program that keeps none in a file has another one, or
   // shows the same, at each start.

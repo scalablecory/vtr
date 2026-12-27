@@ -44,7 +44,9 @@ constexpr std::string_view the_form = "/?vtr-password-form-8d2f41c6";
 // A form as a browser sends it: the page's own, of somebody who wants /porch, or another one.
 std::string form(std::string_view body, std::string_view more = "Accept: text/html\r\n",
                  std::string_view target = the_form) {
-  const std::string all = (target == the_form ? "to=%2Fporch&" : "") + std::string(body);
+  const std::string_view to =
+      target == the_form && !body.starts_with("to=") ? "to=%2Fporch&" : std::string_view();
+  const std::string all = std::string(to) + std::string(body);
   return "POST " + std::string(target) + " HTTP/1.1\r\nHost: localhost:8080\r\n" +
          std::string(more) + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
          std::to_string(all.size()) + "\r\n\r\n" + all;
@@ -251,6 +253,55 @@ TEST_CASE("web server password: the server's end waits for no form that is still
   CHECK_EQ(at.got[2], "");
 }
 
+TEST_CASE("web server password: nor for one that is longer than the page's") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        const std::string whole = form("password=" + std::string(5'000, 'x'));
+        caller one(on.net);
+        (void)co_await one.connect();
+        (void)co_await one.say(whole.substr(0, whole.size() - 1));
+        on.got.push_back(co_await one.hear(100_ms));
+        on.stop();
+        on.got.push_back(co_await one.hear(1_min));
+        CHECK(one.closed);
+      },
+      web::password{});
+  CHECK(at.ended - at.stopped < 100_ms);
+  REQUIRE(at.got.size() == 2u);
+  CHECK_EQ(at.got[0], "");
+  CHECK_EQ(at.got[1], "");
+}
+
+TEST_CASE("web server password: signing in leads to the longest address, or to the first page") {
+  scene at;
+  static const std::string longest = "/" + std::string(web::detail::most_own_path - 1, 'a');
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (const std::string& target : {longest, longest + "a"}) {
+          on.got.push_back(co_await answer_to(
+              on.net, with("Accept: text/html\r\n", "GET " + target + " HTTP/1.1")));
+          on.got.push_back(co_await answer_to(
+              on.net, form("to=%2F" + target.substr(1) + "&password=" + password_of(on.net))));
+        }
+        on.stop();
+      },
+      web::password{});
+  REQUIRE(at.got.size() == 4u);
+  CHECK(has(at.got[0], "name=to value='" + longest + "'>"));
+  CHECK(!has(at.got[0], "After it comes the first page"));
+  CHECK(at.got[1].starts_with("HTTP/1.1 303 "));
+  CHECK_EQ(field_of(at.got[1], "Location"), longest);
+  CHECK(cookie_of(at.got[1]).starts_with("vtr-8080="));
+  CHECK(has(at.got[2], "name=to value='/'>"));
+  CHECK(has(at.got[2], "After it comes the first page"));
+  CHECK(at.got[3].starts_with("HTTP/1.1 303 "));
+  CHECK_EQ(field_of(at.got[3], "Location"), "/");
+  CHECK(cookie_of(at.got[3]).starts_with("vtr-8080="));
+}
+
 namespace {
 struct notes {
   int posts = 0;
@@ -383,8 +434,8 @@ TEST_CASE("web server password: a stranger's body is thrown away, and the connec
         const auto padded = [&](std::size_t size) {
           return text.substr(12) + std::string(size - text.size(), 'x');
         };
-        on.got.push_back(co_await answer_to(on.net, form(padded(2049))));
-        on.got.push_back(co_await answer_to(on.net, form(padded(2048))));
+        on.got.push_back(co_await answer_to(on.net, form(padded(1025))));
+        on.got.push_back(co_await answer_to(on.net, form(padded(1024))));
         // One that comes in pieces, a chunk each.
         std::string chunked = with("Accept: text/html\r\nTransfer-Encoding: chunked\r\n"
                                    "Content-Type: application/x-www-form-urlencoded\r\n",

@@ -289,7 +289,10 @@ void look_at_request(std::string_view text, bool over_https) {
   require(wrong == (in_head == given::wrong || in_form == given::wrong ? 1 : 0));
   // Of what the stranger sent only the host and the address are shown, and they make no element.
   if (out.content_type.starts_with("text/html")) {
+    // One that leads elsewhere says so.
     http::request_head tame;
+    tame.method = method;
+    tame.target = is_form ? target : sign_in::wanted_by(head) == target ? "/" : "*";
     tame.fields = fields;
     tame.field_count = 1;
     auto page = who.answer(tame, in_head, in_form, "/");

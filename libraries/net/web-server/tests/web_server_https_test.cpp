@@ -128,6 +128,40 @@ TEST_CASE(
   CHECK(at.net.told()[2].starts_with("the password is "));
 }
 
+TEST_CASE("web server https: signing in leads to the longest address, or to the first page") {
+  scene at;
+  static const std::string longest = "/" + std::string(web::detail::most_own_path - 1, 'a');
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (const std::string& target : {longest, longest + "a"}) {
+          secure_caller browser(on.net);
+          co_await browser.connect();
+          const auto& file = on.net.files()["house.password"].bytes;
+          const std::string body = "to=" + target + "&password=" +
+                                   std::string(reinterpret_cast<const char*>(file.data()), 14);
+          co_await browser.say("POST /?vtr-password-form-8d2f41c6 HTTP/1.1\r\n"
+                               "Host: localhost:8080\r\nConnection: close\r\n"
+                               "Content-Type: application/x-www-form-urlencoded\r\n"
+                               "Content-Length: " +
+                               std::to_string(body.size()) + "\r\n\r\n" + body);
+          on.got.push_back(co_await browser.hear());
+        }
+        on.stop();
+      },
+      kept, web::password{.kept = web::kept_in("house.password")});
+  REQUIRE(at.got.size() == 2u);
+  for (const std::string& answer : at.got) {
+    CHECK(answer.starts_with("HTTP/1.1 303 "));
+    CHECK(has(answer, "\r\nSet-Cookie: __Host-vtr-8080="));
+    CHECK(has(answer, "\r\nConnection: close\r\n"));
+  }
+  CHECK(has(at.got[0], "\r\nLocation: " + longest + "\r\n"));
+  CHECK(has(at.got[1], "\r\nLocation: /\r\n"));
+  // A port of five digits is one more. What the server counts on is no less than what is sent.
+  CHECK(at.got[0].find("\r\n\r\n") + 4 + 1 <= web::detail::longest_lead);
+}
+
 TEST_CASE("web server https: without a place to keep it, each start has another certificate") {
   scene at;
   const auto client = [](scene& on) -> task<void> {

@@ -133,6 +133,8 @@ constexpr std::string_view page_says_shown =
 constexpr std::string_view page_says_wrong =
     "<p class=wrong role=alert>That is not the password. Capitals or small letters are the same, "
     "and the hyphens may be left out.</p>";
+constexpr std::string_view page_leads_away =
+    "<p>After it comes the first page, and not the address that you opened.</p>";
 // Its action is sign_in::form_target.
 constexpr std::string_view page_form =
     "<form method=post action='/?vtr-password-form-8d2f41c6'><input type=hidden name=to value='";
@@ -164,13 +166,13 @@ void sign_in::make_cookie(std::uint16_t port, bool over_https) noexcept {
   };
   // A browser sends the cookies of a host to all its ports (RFC 6265 8.5), so the name has the
   // port. With the prefix it takes one from this host alone, and over https.
-  add(over_https ? "__Host-vtr-" : "vtr-");
+  add(over_https ? secret_cookie_prefix : cookie_prefix);
   char digits[charconv::max_integer_chars<std::uint64_t>];
   add({digits, charconv::format_integer(std::uint64_t{port}, digits)});
   name_size_ = at;
   add("=");
-  // The same after a restart. Who has it can try passwords on it, without the server, but 60
-  // random bits are too many for that. What was seen over http opens nothing over https.
+  // The same after a restart. Who has it can try passwords on it, without the server: of 60
+  // random bits, for years. What was seen over http opens nothing over https.
   const std::string_view purpose =
       over_https ? "vtr web password cookie 1 https" : "vtr web password cookie 1 http";
   wiped<crypto::hmac<crypto::sha256>::tag> tag;
@@ -184,9 +186,9 @@ void sign_in::make_cookie(std::uint16_t port, bool over_https) noexcept {
   value_size_ = at - name_size_ - 1;
   // 400 days, the longest that browsers keep one. Lax: a link on another website leads here
   // signed in, and nothing else that such a page sends does.
-  add("; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax");
+  add(cookie_rules);
   if (over_https)
-    add("; Secure");
+    add(secret_cookie_rule);
   cookie_size_ = at;
 }
 
@@ -282,12 +284,14 @@ sign_in_answer sign_in::answer(const http::request_head& head, given from_head, 
             .body = {wrong ? text_says_wrong : where, text_says_how}};
   }
   const std::string_view where = is_in_file ? page_says_in_file : page_says_shown;
+  // One that is too long, or that only takes a POST.
+  const bool away = !is_form(head) && head.target != wanted;
   return {.status = 403,
           .type = "text/html; charset=utf-8",
           .location = {},
           .cookie = {},
           .body = {page_begins, shown_host(head.host), page_asks, wrong ? page_says_wrong : where,
-                   page_form, wanted, page_ends}};
+                   away ? page_leads_away : std::string_view(), page_form, wanted, page_ends}};
 }
 
 std::string_view sign_in_answer::next() noexcept {

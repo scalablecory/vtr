@@ -114,10 +114,17 @@ that was accepted is its own affair: Chromium says one week, others were not loo
 | after a restart of the browser | asks again | does not ask |
 | other programs | `curl -u` | the same: see below |
 
-- **No path of the program's is taken.** The page stands at whatever address was opened,
-  its form posts there, and the right password leads back there.
+- **The program never sees the page's form.** The page stands at whatever address was
+  opened, and the right password leads back there. Its form goes to an address of the
+  server's own, `/?vtr-password-form-8d2f41c6`, with the opened one in a field `to`. If it
+  went to the opened address, a second tab's form, which the browser sends with the cookie
+  of the first, would reach the program with the password in it. A POST to that address is
+  the server's by its method and target alone, with a cookie or without. No program has
+  such a query by accident; one that chooses it gets the server's page there. Who has
+  signed in already is led on, whatever the form says.
 - **The server keeps no sessions.** The cookie holds HMAC-SHA-256 with the password as the
-  key over a fixed text. It is the same for every browser and after a restart. That
+  key over a fixed text and the scheme, so that what was recorded over http is not good
+  over https. It is the same for every browser and after a restart. That
   matters: Edge neither fills in nor offers a saved password on a page whose certificate
   it does not trust, so a cookie that ends with the server would have people type the
   twelve characters again each time. The price is that one browser cannot be signed out
@@ -153,7 +160,9 @@ choose themselves (item 3). The console says once a minute at most that somebody
 `a wrong password came from 192.168.1.23`, with `(and 40 more before)` where it kept
 quiet. A request without a password is no try, nor is an old cookie: a browser sends that
 by itself after the password was changed. Whoever guesses cookies guesses passwords, with
-the same chance and without a line.
+the same chance and without a line. Whoever has a cookie is in already, and can also try
+passwords on it without the server: at ten billion a second, which item 11 allows one
+card, all 2^60 take 3.7 years. What no line has told is told at the server's end.
 
 **9. Over plain http** everybody on the way can read the password, and the cookie, and use
 them from then on. Whether that matters for a lamp only its programmer knows, so they say
@@ -164,9 +173,9 @@ compile:
 > web::https{}, or say web::password_over_http{} if that is good enough here
 
 `web::password_over_http` is the same option otherwise, and its line at each start says
-"over http, where others on the network can read it". It keeps out who only tries the
-address, which is better than nothing. On a server for this machine alone both compile. A
-board has no other programs, so there it counts as for everybody.
+"it goes over http, where others on the network can read it". It keeps out who only tries
+the address, which is better than nothing. On a server for this machine alone both
+compile. A board has no other programs, so there it counts as for everybody.
 
 **10. What is on the wire.** The check stands before the table, so a stranger learns no
 path: every method and every path gives the same answer. Only what the server refuses
@@ -177,18 +186,33 @@ limit), and what `http` refuses by itself.
 |---|---|---|
 | no password, `Accept` with `text/html` | 403 and the page | RFC 9110 15.5.4 |
 | no password, else | 403 and a text that says how to send it | 15.5.4 |
-| `Authorization` with another scheme, broken base64, no colon, two of them, a wrong password | the same 403, and the text says that it is wrong | 15.5.4 ("the server considers them insufficient") |
+| `Authorization` with another scheme, which may be the program's own | as without a password | 15.5.4 |
+| `Authorization: Basic` with broken base64, no colon or a wrong password; two such fields | the same 403, and the text says that it is wrong | 15.5.4 ("the server considers them insufficient") |
 | the right password after any name, or none | the handler's answer | RFC 7617 2 |
 | a right cookie | the handler's answer | RFC 6265 |
-| a form with a wrong `password` | 403 and the page with "That is not the password." | 15.5.4 |
-| a form with the right one | 303 to the address that was opened, and the cookie | RFC 9110 15.4.4 |
+| the page's form with a wrong `password` | 403 and the page with "That is not the password." | 15.5.4 |
+| the page's form with the right one | 303 to the address that was opened, and the cookie | RFC 9110 15.4.4 |
+| the page's form from who has signed in | 303 to that address | 15.4.4 |
 | HEAD | the same status and fields without a body | 9.3.2 |
 
-A form is a POST of `application/x-www-form-urlencoded` whose body has a field
-`password`; of a body only 512 bytes are looked at. Where a POST without one meets the
-page, as a form of the program's does once the cookie is gone, the form posts to `/`: the
-address behind it may not be one that can be opened. The 303 names the address only if it
-is a path on this server, for `//evil.example` would be another one, and else `/`.
+The page's form is the POST to its own address and nothing else: a program's form may have
+a field `password`, which is no try. A form longer than 1024 bytes is not the page's, and
+is thrown away. Where a POST meets the page, as a form of the program's does once the
+cookie is gone, the right password leads to `/`: the address behind it may not be one that
+can be opened. The 303 names the opened address only if it is a path on this server of at
+most 150 characters, for `//evil.example` would be another one, and else `/`; the page
+then says that the first page comes, and not the address that was opened. The 150 are what
+is left beside the cookie in the 512 bytes that `http` has for the head of an answer from
+a stream: a longer head is a 500, without the cookie. The page writes the address as text,
+so that no address adds anything to the page.
+
+**A stranger takes no place** of `web::limits{.requests = ...}`: as many half forms as
+there are places would shut the owner out. The server's end waits for no form that is
+still on its way.
+
+**Behind a password** a page of the program without a `Cache-Control` gets `private,
+no-cache`, so that no cache on the way keeps it for others, and a browser asks again after
+the password was changed. A page that has one keeps it.
 
 The scheme's name is compared without case (9110 11.1). The first colon ends the name, and
 later ones belong to the password (7617 2). RFC 7617 2.1 asks a recipient to support all
@@ -250,7 +274,7 @@ That closes a hazard of today's README.
   answers it with 302 and `Location: /porch`: the first `web::get` of the table that has
   no parameter, no condition and no stream. The lines at the start print that address too,
   unless it has over 40 characters. A table without such a route keeps the 404. With a
-  password a stranger gets the 401 first.
+  password a stranger gets the 403 first.
   A list of all pages was the alternative: it is one more page to design, and it would
   show strangers every address of a server without a password. This shows one.
 - **16. A taken port is named, and each half says for whom it is.** A line, then the text
@@ -276,15 +300,26 @@ That closes a hazard of today's README.
   Clang both together are 1.3 KB: 960 bytes of `.text`, 320 of `.rodata` and 24 of
   `.data`, of which the way to the first page is about 610. Over https without a name it
   is 1,008, 336 and 24.
-- **19. With them**, expected: the password is one small block from the default pool,
-  taken before it serves. The check is a plain function, without an allocation for a
-  request. The page takes a coroutine frame for the request that gets it (see "Before the
-  body"). Before all this `serve`'s frame has 3,664 bytes with GCC and 3,824 with Clang,
-  and a connection's 224 and 6,168 over http, 368 and 7,520 over https (GCC takes the rest
-  in further frames). None should grow by over 64 bytes.
-- **20. Errors** are thrown before it serves, as for the key: `malformed_data` or
-  `state_conflict` for the file, `io_failure` for no entropy or an unreadable file. Later
-  a wrong password is an answer, and never an exception.
+- **19. With them:** the check is a plain function, without an allocation for a request.
+  The page takes a coroutine frame for the request that gets it (see "Before the body"):
+  1,664 bytes with GCC, 5,344 with Clang. The frames of `porch_lamp_home`, which has a
+  name too, beside those of `porch_lamp_https`:
+
+  | Frame | GCC, https | GCC, home | Clang, https | Clang, home |
+  |---|---|---|---|---|
+  | `serve` | 3,432 | 6,848 | 3,984 | 7,712 |
+  | a connection's largest | 536 | 1,176 | 7,520 | 13,448 |
+
+  This was expected to grow by 64 bytes at the most, and with Clang a connection grows by
+  5.8 KiB: `http` awaits the handler and the stream there, where a table of plain
+  functions alone awaits nothing, and Clang puts such frames into the connection's.
+  What pages a waiting connection then has was not measured. The program's code and
+  constants are 821,454 bytes with GCC and 647,485 with Clang (`size`), of which some 48
+  KiB with Clang are the password's: that much more than https and the name add to
+  `porch_lamp`, each alone.
+- **20. Errors** are thrown before it serves, as for the key: `malformed_data` for a file
+  that holds no password of the server's, `io_failure` for no entropy or an unreadable
+  file. Later a wrong password is an answer, and never an exception.
 
 ### Threats
 
@@ -300,9 +335,15 @@ a listener on the network, with https, once the fingerprint was compared.
 - Handshakes and requests are not limited in time: a stranger can keep the processor busy.
 - There is one password for all, and one cookie. Whoever has either can do everything, and
   a guest keeps it until the password is changed.
+- Whoever has an address after the server. A browser that opened the server by its address
+  sends the cookie to the next machine there, for up to 400 days. Over https a warning
+  comes first. The guide says to open it by its name.
 - Another program on the same computer that serves a website too: a browser that opens it
-  under the same name sends it the cookie, whatever the port. It would have to be a
-  program that somebody let in.
+  under the same name sends it the cookie, whatever the port. Over http that is above all
+  `localhost`, where any program may listen, and a link on any website can send the
+  browser there. Over https such a program needs a certificate that the visitor trusts.
+- What was recorded before a change to https. The cookie is another one then, but the
+  password is the same: the guide says to remove its file once.
 - Other people on this computer who can read the files, the console or its log.
 - Whoever takes the name `lamp.local`. Over https the browser warns; over http it does
   not.
@@ -329,18 +370,16 @@ password over http has to be said by name. What would make us revisit: a trial a
 on a phone, in which people fail at the page or at the certificate; or a program that
 needs more than one person's rights, or a page in its own colors or language.
 
-**To build**, in this order: `kept_in` in a header of its own, so that a password links no
-TLS; the password with a fuzz target for what a stranger sends and for the file; its
-lines. The test's caller signs in by itself, and `caller.stranger()` does not.
+`kept_in` has a header of its own, so that a password links no TLS. The test's caller
+signs in by itself, and `caller.stranger()` does not.
 
 **Before the body.** A body is read whole before a handler of the table sees the request,
 so a check there would let a stranger without the password make the server hold 64 KiB on
-any number of connections, with no limit configured. The refusal can come before that,
+any number of connections, with no limit configured. So the refusal comes before that,
 with `http` as it is: its handlers that pick their kind for each request
-(`http::mixed_handler`) are asked with the head alone, and the server's own handler can
-claim every request without the right password and answer it on the streaming path. A
-probe did so on the made-up network, for a table of plain functions and for one with a
-coroutine and a stream:
+(`http::mixed_handler`) are asked with the head alone, and the server's own handler claims
+every request without the right password and answers it on the streaming path, for a table
+of plain functions and for one with a coroutine and a stream:
 
 - The refusal comes after the head, before any of the body.
 - `http` then reads the body in its receive buffer of 16 KiB and throws it away. The
@@ -351,8 +390,9 @@ coroutine and a stream:
   the limit is a 413 before anybody is asked for a password, which tells a stranger
   nothing but that.
 - For that path every request goes through a handler that is awaited, also in a table of
-  plain functions; it is ready at once, without a frame. What that adds to a program with
-  a password is not measured. One without a password keeps the path that it has.
+  plain functions; it is ready at once, without a frame of its own. Item 19 has the
+  memory; the time was not measured. A program without a password keeps the path that it
+  has.
 
 ## Evidence
 
@@ -362,14 +402,17 @@ coroutine and a stream:
   loaded, which does not change these.
 - Frames: `tools/frames/frames.py list` of the same programs. Certificates: 583 bytes with
   one name of 56 characters, 1071 with eight more.
-- The program above compiles with GCC and Clang against a stand-in that has the option's
-  shape alone; a test program with `caller` and `stranger` lacks only `stranger`. Both are
-  target examples on the branch of this record, and not in the tree.
-- Items 12, 15, 16 and 17 are built: `web_server_front_page_test`, `web_server_test`,
-  `web_server_https_test` and `web_server_name_test`. The bytes of item 18 are
-  `footprint.py diff` against `db8ed3b77`. The rest is not built.
-- Before the body: a scratch copy of the server's own handler on the made-up network, with
-  GCC alone, and no program of others as the client.
+- The program above is `examples/porch_lamp_home.cpp`, which `porch_lamp_home_runs` asks
+  with curl.
+- Items 1 to 10 and "Before the body": `web_server_password_test` and
+  `web_server_sign_in_test`, on the made-up network, with the fuzz target
+  `web_server_sign_in_fuzz`; over https a case of `web_server_https_test`. Items 11, 12
+  and 15 to 17: `web_server_front_page_test`, `web_server_test`, `web_server_https_test`
+  and `web_server_name_test`. The bytes of item 18 are `footprint.py diff` against
+  `db8ed3b77`.
+- A fresh reader of the first version (`1d5673116`) found no way past the password. They
+  found that half forms took the owner's places, and that a second tab's form reached the
+  program; and the three threats of an address, of `localhost` and of what was recorded.
 - **The trial of the password** (2026-12-26): a throwaway copy of the server that had both
   the browser's window and a page, as a Windows program in a machine of QEMU (Windows 11
   24H2, build 26100, and its Edge), on a network without another member. What item 7's

@@ -368,10 +368,16 @@ stack) go together.
       - [x] `/` leads to the first page of a table that has nothing there, the server's
         lines have that page's address, and a taken port is told by its number (decision
         0266, items 15 to 17; `web_server_front_page_test`, `web_server_test`).
-      - [ ] A password and a shorter fingerprint (decision 0266, items 1 to 11) are
-        designed, tried with a browser in a virtual machine, and under way. With it comes
-        an example that has a name and https together, with its bytes and its frame, which
-        nobody has measured.
+      - [x] `web::password` lets in only who has the password that the server made, asked
+        for by a page of the server's own, and a line has the beginning and the end of the
+        certificate's fingerprint (decision 0266, items 1 to 11;
+        `web_server_password_test`, `web_server_sign_in_test`, `web_server_sign_in_fuzz`).
+        `porch_lamp_home` has a name, https and a password; its bytes and frames are in
+        the record's item 19.
+        - [ ] A phone, and a browser other than Edge, have not opened the page that asks.
+        - [ ] Copies of the password and of the cookie stay in `http`'s receive buffer,
+          its arena and its response, and in the system's console buffer: nobody wipes
+          them (`http`, the Linux lead's).
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.
