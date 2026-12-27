@@ -32,6 +32,19 @@ found_as::found_as(std::string_view name, net::link_choice where)
 
 namespace detail {
 
+local_names::local_names(std::string_view whole) noexcept {
+  all[0] = whole;
+  const std::size_t own = whole.size() - local.size();
+  for (std::size_t i = 0; i < count - 1; ++i) {
+    char* const text = texts_[i];
+    std::ranges::copy(whole.substr(0, own), text);
+    text[own] = '-';
+    text[own + 1] = static_cast<char>('2' + i);
+    std::ranges::copy(local, text + own + 2);
+    all[i + 1] = {text, whole.size() + 2};
+  }
+}
+
 line name_line(const place_served& at, std::string_view whole, std::string_view name) noexcept {
   const std::string_view asked = whole.substr(0, whole.size() - local.size());
   const bool secret = at.scheme == "https";

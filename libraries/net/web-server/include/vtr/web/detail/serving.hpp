@@ -193,7 +193,8 @@ private:
 };
 
 // A name under .local that another machine has gets a number, from 2: the server is lamp-2.local.
-// Its certificate is for the numbers to this one, a single digit (vtr/web/detail/own_identity.hpp).
+// Its certificate is for the numbers to this one, a single digit (local_names,
+// vtr/web/found_as.hpp).
 inline constexpr unsigned last_certified_number = 9;
 
 // Where a server is, but for the host: what its lines say of the address that a person opens.

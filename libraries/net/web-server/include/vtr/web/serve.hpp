@@ -267,7 +267,19 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
     it.all().names = names;
     it.all().is_among = is_among;
   }
-  co_await it.run(option_of<io::cancel_token>(options));
+  // The certificate is for the names under .local too, as the last of them (detail/server.hpp).
+  if constexpr (!std::same_as<name_type, without_name> &&
+                !std::same_as<security_type, in_the_clear>) {
+    using local_type = typename name_type::certified;
+    const local_type local(name.whole());
+    std::array<std::string_view, names.size() + local_type::count> with_local;
+    std::ranges::copy(names, with_local.begin());
+    std::ranges::copy(local.all, with_local.begin() + names.size());
+    it.all().names = with_local;
+    co_await it.run(option_of<io::cancel_token>(options));
+  } else {
+    co_await it.run(option_of<io::cancel_token>(options));
+  }
 }
 
 } // namespace detail

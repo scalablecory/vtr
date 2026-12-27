@@ -13,15 +13,23 @@ a device in their own home and is no security expert. With `web::from_everywhere
 open to everybody who reaches the port.
 
 At the first trial in a home (2026-12-26) another device opened the lamp by its name and
-saw it switched on. Two things went wrong before that: port 8080 was in use by an ordinary
-program, and the message did not say which port; and `/` answered 404, since the lamp is
-at `/porch`.
+saw it switched on. Before that the program did not start: port 8080 was in use by an
+ordinary program, and the message did not say which port. That `/` answers 404, since the
+lamp is at `/porch`, was seen by the worker who wrote the text of the trial, not by the
+person who made it.
 
 The owner's words: "find opportunities for us to add a compositional layer that takes
 fine-grained protocol work and exposes it with a refined mondern easy to consume API";
-"it's important for each library to understand its user"; of async code, "Where is it
-allocating? How large is its coroutine object? Is error handling simple?" (2026-12-26).
-All the choices below are Claude's. Nothing of it is built.
+"it's important for each library to understand its user" (both 2026-12-26); of async code,
+"Where is it allocating? How large is its coroutine object? Is error handling simple?"; of
+limits, "If nobody configures a limit, the expectation is the app will crash from OOMing"
+(both 2026-12-22, `plan/adhoc/anti-monkeys-paw.md`).
+
+**Nobody has asked for a password by name.** It comes from an agent's list in phase 12m of
+what the author of such a program would miss first. The owner has been told of it and has
+not answered. So items 1 to 11 are not built before a person has tried them at home.
+
+All the choices below are Claude's. Built are items 12, 15, 16 and 17.
 
 ## Decision
 
@@ -75,7 +83,7 @@ others were not looked at.
   as 0, i and l as 1: this loses nothing, since no password has them.
 - **3. No password of one's own, for now.** People choose words, and use them elsewhere
   too. A word needs a slow hash (Argon2id), which `crypto` does not have, and a limit on
-  guesses over all addresses, with which any stranger can lock the owner out (item 8).
+  guesses, with which any stranger can lock the owner out (item 8).
 - **4. Where it stays** is told as for the key: `kept_in("lamp.password")`, a line of text
   in a file for the program's user alone; or `kept_in(place)`, a `kept::value` in flash.
   Without `.kept` each start makes a new one, as `web::https{}` does with its key. It uses
@@ -107,23 +115,19 @@ Digest (RFC 7616) keeps the password off the wire, but whoever can change plain 
 take the page itself. Basic is the smaller thing that is right. The page is the better
 look, and can come later as another option over the same password.
 
-**8. A limit on guesses, for each address:** ten wrong passwords, then one more every ten
-seconds. Over it the answer is 429, and the password in the request is not looked at.
+**8. There is no limit on guesses, on purpose.** The strength of the password is the
+protection: at 100,000 guesses a second, for a year, the chance to hit one of 2^60 is 1 in
+365,000. A limit would add nothing to that, and would cost the rightful user something:
 
-- A request without a password is no guess, nor is a text that cannot be one. The same
-  wrong password again counts once, so that a page that loads with an old password in six
-  requests, or a script that asks each second, does not lock its own computer out.
-- Counts for 32 addresses are kept, and the oldest gives way.
-- *The rightful user* at another address notices nothing of a stranger's guesses. At the
-  same address they are locked out for as long as the stranger goes on: behind one proxy
-  or tunnel, or when both use one computer.
-- *A stranger with many addresses* gets around the limit. A limit over all addresses would
-  stop that, and would be a switch with which anybody at the network turns the owner's
-  access off. It is not needed: at 100,000 guesses a second, for a year, the chance to hit
-  one of 2^60 passwords is 1 in 365,000. The strength is the protection, and the limit
-  keeps the noise down.
-- The console says it once a minute at most: `somebody at 192.168.1.23 tries passwords: 10
-  were wrong`.
+- *One for each address* locks out whoever shares it with the stranger, behind one proxy
+  or tunnel or at one computer, and a stranger with many addresses gets around it. It
+  needs a table, and an answer 429 that programs must understand.
+- *One over all addresses* is a switch with which anybody at the network turns the owner's
+  access off.
+
+Whoever wants to add one needs a reason that is not here: above all passwords that people
+choose themselves (item 3). The console says once a minute at most that somebody tries:
+`somebody at 192.168.1.23 tries passwords`. A request without a password is no try.
 
 **9. Over plain http** everybody on the way can read the password and use it from then on.
 RFC 7617 section 4 says that Basic "SHOULD NOT be used (without enhancements such as
@@ -147,14 +151,13 @@ path, and every method and every path gives the same answer.
 | no `Authorization` | 401, `WWW-Authenticate: Basic realm="any name will do", charset="UTF-8"`, and a text that says where the password is found | RFC 9110 11.6.1 and 15.5.2 (MUST have a challenge), 7617 2 (`realm` REQUIRED), 2.1 |
 | another scheme, broken base64, no colon, two `Authorization` fields, a wrong password | the same 401 | RFC 9110 11.4 (SHOULD be 401 with a challenge) |
 | the right password after any name, or none | the handler's answer | RFC 7617 2 |
-| a password that is counted, over the limit, right or wrong | 429, `Retry-After` in seconds, a text | RFC 6585 4, RFC 9110 10.2.3 |
 | HEAD | the same status and fields without a body | RFC 9110 9.3.2 |
 
 The scheme's name is compared without case (9110 11.1). The realm is a quoted string, as a
 sender MUST write it (11.5). The first colon ends the name, and later ones belong to the
 password (7617 2). The console prints no address with the password in it: RFC 9110 4.2.4
-deprecates `user:password@`. A 401 is not cached by default, and a 429 MUST NOT be stored:
-neither needs a field for that. RFC 7617 2.1 asks a recipient to support all characters of
+deprecates `user:password@`. A 401 is not cached by default, so it needs no field for
+that. RFC 7617 2.1 asks a recipient to support all characters of
 `OpaqueString`: every one is read, and none but ours is the password.
 
 A website that knows the name `lamp.local` may still send a GET with the browser's stored
@@ -174,44 +177,40 @@ not give it the password. That closes a hazard of today's README.
   Then a rename needs no new certificate, and the browser's warning has one reason and not
   two. A name in it takes nothing from another machine, as nobody has signed it: browsers
   trust this one certificate, not its names. With names of the greatest length it grows
-  from 583 to 1071 bytes, of 1536; where `web::called` leaves less room, there are fewer
-  of them. A certificate kept before this is made anew once. Not solved: two lamps that
+  from 583 to 1071 bytes, of 1536. Where `web::called` leaves less room the server does
+  not start, with the text for names that are too long together: a certificate that lacks
+  some of the names would be a surprise on a later day. From `lamp-10.local` on browsers
+  warn, and the line says so. A certificate kept before this is made anew once, with its
+  key. Not solved: two lamps that
   start together can swap names, and then each visitor is warned, rightly. RFC 6762
   section 9 recommends to keep the new name over a restart; `net::machine_name` does not.
   Two devices should be given two names.
 
-### A limit on connections
+### Connections
 
-- **13. `web::from_everywhere` brings 128 connections, 16 of them for one address.**
-  `web::limits` says otherwise: `.connections`, and a new `.per_visitor`, each a number or
-  `web::no_limit`. Without `from_everywhere`, or on a board that does not say it, nothing
-  changes. Over the limit the answer is today's: a 503 over http, a close over https.
-  - 16: a browser opens some six connections to a server over HTTP/1.1, so this is two
-    browsers on one computer and a script. Eight computers may do that at once.
-  - An IPv6 visitor is a whole address, not its /64: at home everybody has the same /64.
-  - A loopback address is not counted by visitor: a proxy there stands for many.
+- **13. No limit comes by itself.** The owner's words above decide it: a limit is what the
+  program configures, `web::limits{.connections = ...}`, and `web::from_everywhere` brings
+  none and no line about it. The guide says beside that option what a connection costs, so
+  that a number can be chosen. Resident pages on Linux, with Clang:
 
-  | 128 connections, memory measured with Clang | each | together |
+  | One connection | http | https |
   |---|---|---|
-  | http, waiting | 11.7 KiB | 1.5 MiB |
-  | https, waiting after a request | 29.6 KiB | 3.7 MiB |
-  | http, a body of 64 KiB without its last byte | 96.0 KiB | 12.0 MiB |
-  | https, the same | 121.7 KiB | 15.2 MiB |
+  | waiting | 11.7 KiB | 29.5 KiB after a request |
+  | a body of 64 KiB without its last byte | 96.0 KiB | 121.7 KiB |
 
-  These are resident pages on Linux. A board has no pages that are not there yet, and needs
-  about 24 MiB in the worst case (estimated from the sizes of the buffers, not measured).
-- **14. This disagrees with a sentence of `INTENT.md`:** "If nobody configures a limit,
-  there is none." The lead's task asks for the default. Claude's reading: letting
-  strangers in is the act that configures it, and the number stands at that option and in
-  the guide. If the owner reads it otherwise, `from_everywhere` stays without, and the
-  start line says "with no limit on connections: web::limits sets one".
+  A board has no pages that are not there yet, and needs up to 190 KiB for each (estimated
+  from the sizes of the buffers, not measured). A limit for each visitor is not planned:
+  it is a wish until a program needs it. The better later step is that the longest silent
+  connection gives way to a newcomer.
+- **14.** Withdrawn: it weighed a limit by default against `INTENT.md`.
 
 ### The first page and the port
 
-- **15. `/` leads to the first page.** When no route takes `GET /`, the server answers it
-  with 302 and `Location: /porch`: the first `web::get` of the table that has no
-  parameter, no condition and no stream. The lines at the start print that address too. A
-  table without such a route keeps the 404. With a password a stranger gets the 401 first.
+- **15. `/` leads to the first page.** When no route takes GET or HEAD for `/`, the server
+  answers it with 302 and `Location: /porch`: the first `web::get` of the table that has
+  no parameter, no condition and no stream. The lines at the start print that address too,
+  unless it has over 40 characters. A table without such a route keeps the 404. With a
+  password a stranger gets the 401 first.
   A list of all pages was the alternative: it is one more page to design, and it would
   show strangers every address of a server without a password. This shows one.
 - **16. A taken port is named, and each half says for whom it is.** A line, then the text
@@ -232,15 +231,17 @@ not give it the password. That closes a hazard of today's README.
 ### What it costs
 
 - **18. Without these options nothing** is linked or stored, which a footprint test holds
-  as for https and names. Two exceptions, by choice: item 16's line, and item 15, some 200
-  bytes (estimated) in a program that has no `/`; one that has it pays nothing.
-- **19. With them**, expected: the password is one block of 1.5 KiB from the default pool,
-  taken before it serves, for the password and the 32 addresses. The check is a plain
-  function: no coroutine and no allocation for a request. A connection has 32 bytes more
-  with `from_everywhere`, for its address and a list. Today `serve`'s frame has 3,664
-  bytes with GCC and 3,824 with Clang, and a connection's 224 and 6,168 over http, 368 and
-  7,520 over https (GCC takes the rest in further frames). None should grow by over 64
-  bytes.
+  as for https and names. Two exceptions, by choice: item 16's line, and item 15 in a
+  program that has no `/`; one that has it pays nothing for that. In `porch_lamp` with
+  Clang both together are 1.3 KB: 960 bytes of `.text`, 320 of `.rodata` and 24 of
+  `.data`, of which the way to the first page is about 610. Over https without a name it
+  is 1,008, 336 and 24.
+- **19. With them**, expected: the password is one small block from the default pool,
+  taken before it serves. The check is a plain function, without an allocation for a
+  request. The 401 takes a coroutine frame for the request that gets it (see "Before the
+  body"). Before all this `serve`'s frame has 3,664 bytes with GCC and 3,824 with Clang,
+  and a connection's 224 and 6,168 over http, 368 and 7,520 over https (GCC takes the rest
+  in further frames). None should grow by over 64 bytes.
 - **20. Errors** are thrown before it serves, as for the key: `malformed_data` or
   `state_conflict` for the file, `io_failure` for no entropy or an unreadable file. Later
   a wrong password is an answer, and never an exception.
@@ -248,16 +249,14 @@ not give it the password. That closes a hazard of today's README.
 ### Threats
 
 Held off: somebody who tries the address or guesses; a website that points its name here;
-one client that takes all places; a listener on the network, with https, once the
-fingerprint was compared.
+a listener on the network, with https, once the fingerprint was compared.
 
 **Not held off:**
 
 - Whoever goes on without comparing the fingerprint gives the password to whoever answers.
 - With `password_over_http` a listener has the password.
-- A stranger who uses eight addresses or more takes all 128 places. A silent connection
-  keeps its place for 30 s, and then they come again. To let the longest silent one give
-  way to a newcomer is a later step.
+- One client can take all places, or all memory where no limit is configured. A silent
+  connection keeps its place for 30 s, and then they come again.
 - Handshakes and requests are not limited in time: a stranger can keep the processor busy.
 - There is one password for all. Whoever has it can do everything, and a guest keeps it
   until it is changed.
@@ -277,8 +276,8 @@ fingerprint was compared.
   random password at the first start, keeps it as text in its settings, and allows two
   logins a minute and twelve more an hour. Jupyter makes a token at each start and logs an
   address with it, then sets a cookie. Home Assistant can ban an address after a number of
-  failed logins; the ban does not end by itself. Ours is nearest to the first, with a
-  limit for each address that ends by itself.
+  failed logins; the ban does not end by itself. Ours is nearest to the first, without its
+  limit (item 8).
 
 ## Consequences
 
@@ -287,15 +286,31 @@ password over http has to be said by name. Every browser asks in its own plain w
 What would make us revisit: a trial at home in which people fail at that window or at the
 certificate, or a program that needs more than one person's rights.
 
-**To build**, in this order: `kept_in` in a header of its own, so that a password links no
-TLS; the password with a fuzz target for `Authorization` and for the file; limits; the
-lines, the names in the certificate, the first page. The test's caller signs in by itself,
-and `caller.stranger()` does not.
+**To build**, once a person has tried it at home, in this order: `kept_in` in a header of
+its own, so that a password links no TLS; the password with a fuzz target for
+`Authorization` and for the file; its lines. The test's caller signs in by itself, and
+`caller.stranger()` does not.
 
-**Open:** a request's body is read whole before `web::serve` sees the request, so a
-stranger without the password can make it hold 64 KiB for each connection, within item
-13's limit. `http` already asks a handler with streams before it reads the body; whether a
-401 can go that way is the first thing to try. Otherwise it is a wish to `http`.
+**Before the body.** A body is read whole before a handler of the table sees the request,
+so a check there would let a stranger without the password make the server hold 64 KiB on
+any number of connections, with no limit configured. The 401 can come before that, with
+`http` as it is: its handlers that pick their kind for each request
+(`http::mixed_handler`) are asked with the head alone, and the server's own handler can
+claim every request without the right password and answer it on the streaming path. A
+probe did so on the made-up network, for a table of plain functions and for one with a
+coroutine and a stream:
+
+- The 401 comes after the head, before any of the body.
+- `http` then reads the body in its receive buffer of 16 KiB and throws it away. The
+  connection stays, and the next request with a password is answered.
+- A body that never comes ends the connection after `web::times::body`, 30 s, as today,
+  with 16 KiB held and not 80.
+- With `Expect: 100-continue` the 401 comes, and the connection closes. A body over the
+  limit is a 413 before anybody is asked for a password, which tells a stranger nothing
+  but that.
+- For that path every request goes through a handler that is awaited, also in a table of
+  plain functions; it is ready at once, without a frame. What that adds to a program with
+  a password is not measured. One without a password keeps the path that it has.
 
 ## Evidence
 
@@ -308,6 +323,11 @@ stranger without the password can make it hold 64 KiB for each connection, withi
 - The program above compiles with GCC and Clang against a stand-in that has the option's
   shape alone; a test program with `caller` and `stranger` lacks only `stranger`. Both are
   target examples on the branch of this record, and not in the tree.
+- Items 12, 15, 16 and 17 are built: `web_server_front_page_test`, `web_server_test`,
+  `web_server_https_test` and `web_server_name_test`. The bytes of item 18 are
+  `footprint.py diff` against `db8ed3b77`. The rest is not built.
+- Before the body: a scratch copy of the server's own handler on the made-up network, with
+  GCC alone, and no program of others as the client.
 - The RFC sentences were read in the texts of rfc-editor.org. The answers of a browser
   were not tried, nor was any phone. That a browser opens some six connections is general
   knowledge, not a measurement.

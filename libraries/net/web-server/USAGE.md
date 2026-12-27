@@ -238,11 +238,17 @@ $ fg
   another order, the key stays, but the certificate is made anew, and browsers ask once
   more.
 - **Say how many you let in** with `web::limits{.connections = 200}`. Without it a crowd
-  can take all memory, at 64 KiB and more for each connection over https, or all
-  descriptors, of which a Linux program often has 1024. One machine is crowd enough: a
-  client that connects and says nothing keeps its place for 30 seconds
-  (`web::times::silence`). Who comes when the places are taken is told so over http; over
-  https the connection is closed.
+  can take all memory, or all descriptors, of which a Linux program often has 1024. One
+  machine is crowd enough: a client that connects and says nothing keeps its place for 30
+  seconds (`web::times::silence`). Who comes when the places are taken is told so over
+  http; over https the connection is closed. To choose a number, this is about
+  what one connection takes (Linux, Clang):
+
+  | One connection | http | https |
+  |---|---|---|
+  | waits | 12 KiB | 30 KiB |
+  | keeps back the end of a body of 64 KiB | 96 KiB | 122 KiB |
+
 - **A program that asks this server** trusts it, and nobody else, by the fingerprint that
   the server printed: `web::client web(net, {.exactly = "SHA-256 AB:CD:..."})`, with all
   of it ([web-client](../web-client/USAGE.md)). After a new certificate it is another one.
@@ -331,7 +337,8 @@ server waits for whom, and `web::port{80}` where it serves.
 **What it costs.** A program that does not name `web::https` links nothing of TLS. A
 connection that waits takes 6.4 KiB of memory with GCC and 12.0 KiB with Clang, and half a
 KiB more after its first request. It reads into a buffer of 16 KiB of which only the used
-pages count. Over https each connection has 64 KiB more. While a request is answered it
+pages count. Over https each connection has a block of 64 KiB more, and uses less than a
+third of it while it waits. While a request is answered it
 also holds 4 KiB for the answer, and what its handler takes from the request's arena: a
 long answer is there whole until the client has read it. A body is there whole too before
 the handler sees it, on every route. A client that keeps back the last byte of a body of

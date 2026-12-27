@@ -68,6 +68,22 @@ struct found_as {
 
 namespace detail {
 
+// The names that the certificate of a server with web::https is for: "lamp.local", which was
+// asked for, and those that it may get when others are called lamp, "lamp-2.local" to
+// "lamp-9.local". They lie in this object.
+struct local_names {
+  static constexpr std::size_t count = last_certified_number;
+
+  explicit local_names(std::string_view whole) noexcept; // of a found_as, which outlives this
+  local_names(const local_names&) = delete;
+  local_names& operator=(const local_names&) = delete;
+
+  std::array<std::string_view, count> all;
+
+private:
+  char texts_[count - 1][mdns::max_hostname + 1 + 8]; // "-2.local" is 8
+};
+
 // "serving on http://lamp.local:8080/porch", without the port that the scheme has anyway, and with
 // "(another machine is called lamp)" when `name` is not the one that was asked for. With https it
 // says there, too, when the certificate is not for `name`.
@@ -120,8 +136,7 @@ public:
     (void)make();
   }
 
-  // "lamp.local", the one that was asked for.
-  [[nodiscard]] std::string_view whole() const noexcept { return option_->whole(); }
+  using certified = local_names;
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>
@@ -140,7 +155,7 @@ public:
         why = "there is no memory for it";
       }
       if (why != nullptr && !std::exchange(told, true))
-        tell(no_name_line(at_, whole(), why, address()).view());
+        tell(no_name_line(at_, option_->whole(), why, address()).view());
       (void)co_await net_->loop().sleep_for(time::seconds(10), stop);
     }
   }
@@ -174,9 +189,9 @@ public:
       }
       told = state;
       if (state.name[0] != '\0')
-        tell(name_line(at_, whole(), state.name).view());
+        tell(name_line(at_, option_->whole(), state.name).view());
       else
-        tell(no_name_line(at_, whole(), state.trouble, address()).view());
+        tell(no_name_line(at_, option_->whole(), state.trouble, address()).view());
       (void)co_await net_->loop().sleep_for(between_lines, stop);
     }
   }

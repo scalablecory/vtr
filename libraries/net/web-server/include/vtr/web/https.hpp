@@ -242,7 +242,7 @@ public:
   // Finds out who the server is, or makes it. `tell` takes a line for the program's user.
   // Throws: https_error; what the place throws.
   template <class Network, class Tell>
-  task<void> begin(Network& net, certified_names names, Tell tell) {
+  task<void> begin(Network& net, std::span<const std::string_view> names, Tell tell) {
     auto made = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(net.entropy())});
     if (!made)
       raise<io_failure>(https_error::no_random_numbers);
@@ -281,8 +281,8 @@ private:
   // replaces it at a time, under the file's lock. The wait for that lock has an end, after which
   // the file is written without it: a holder that hangs keeps no server from its start.
   template <class Network, class Tell>
-  task<void> from_file(Network& net, certified_names names, std::optional<std::int64_t> now,
-                       Tell tell) {
+  task<void> from_file(Network& net, std::span<const std::string_view> names,
+                       std::optional<std::int64_t> now, Tell tell) {
     bool warned = false;
     const auto warn = [&](const auto& found) {
       if (!warned && (found.others_can_read || found.others_can_write)) {
@@ -299,8 +299,8 @@ private:
   enum class file_is : std::uint8_t { missing, out_of_date, taken };
   // Whether there is a file, and whether it says who the server is, who is that one then.
   template <class Network, class Warn>
-  file_is look(Network& net, const certified_names& names, std::optional<std::int64_t> now,
-               Warn& warn) {
+  file_is look(Network& net, std::span<const std::string_view> names,
+               std::optional<std::int64_t> now, Warn& warn) {
     wiped<std::array<std::byte, most_identity_file + 1>> file; // one more shows a longer one
     const auto found = net.read_secret(kept_.path.view(), file.value);
     if (!found)
@@ -313,8 +313,8 @@ private:
   // Takes what the file says, or makes it anew and writes it. False when somebody else has the
   // file's lock; `without_lock` it goes on then.
   template <class Network, class Warn>
-  bool settle(Network& net, const certified_names& names, std::optional<std::int64_t> now,
-              Warn& warn, bool without_lock) {
+  bool settle(Network& net, std::span<const std::string_view> names,
+              std::optional<std::int64_t> now, Warn& warn, bool without_lock) {
     if (look(net, names, now, warn) == file_is::taken)
       return true;
     const std::string_view path = kept_.path.view();
@@ -337,7 +337,7 @@ private:
       who_.make(names, random::entropy_ref(net.entropy())); // theirs has other names
     return true;
   }
-  task<void> from_place(certified_names names, std::optional<std::int64_t> now,
+  task<void> from_place(std::span<const std::string_view> names, std::optional<std::int64_t> now,
                         random::entropy_ref chance) {
     wiped<kept_identity> keep;
     {

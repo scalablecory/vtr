@@ -138,7 +138,6 @@ struct not_named;
 struct without_name {
   template <class Network>
   without_name(Network&, const not_named&, const place_served&) noexcept {}
-  static constexpr std::string_view whole() noexcept { return {}; }
 };
 struct not_named {
   template <class Network>
@@ -177,12 +176,14 @@ public:
   // connection. Throws: out_of_space when there is not even memory to begin; what the key and
   // its certificate can throw (vtr/web/https.hpp).
   vtr::task<void> run(io::cancel_token stop) {
-    // The port is taken already: who comes now waits for a moment. The certificate is for the name
-    // under .local too, and nothing else here is: another machine may have that name, whose pages
-    // may change nothing here.
+    // The port is taken already: who comes now waits for a moment.
     if constexpr (in_secret)
-      co_await secured_.begin(*net_, {.called = all_.names, .local = name_.whole()},
+      co_await secured_.begin(*net_, all_.names,
                               [this](std::string_view text) noexcept { tell(text); });
+    // The last ones are the names under .local. The certificate is all that they are for: another
+    // machine may have such a name, whose pages may change nothing here.
+    if constexpr (in_secret && has_name)
+      all_.names = all_.names.first(all_.names.size() - Name::certified::count);
     if constexpr (has_loopback<Network>())
       tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
     co_await exec::with_scope(

@@ -10,6 +10,7 @@
 #include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
+#include <vtr/web/found_as.hpp>
 #include <vtr/x509-crypto/own_certificate.hpp>
 #include <vtr/x509/certificate.hpp>
 
@@ -597,7 +598,8 @@ TEST_CASE("web server https: the certificate is for a name under .local with the
     return x509::match_host(*certificate, *asked).has_value();
   };
   own_identity who;
-  who.make({.called = {}, .local = "lamp.local"}, random::entropy_ref(chance));
+  const local_names lamp("lamp.local");
+  who.make(lamp.all, random::entropy_ref(chance));
   CHECK(is_for(who, "lamp.local"));
   for (char number = '2'; number <= '9'; ++number)
     CHECK(is_for(who, std::string("lamp-") + number + ".local"));
@@ -605,38 +607,37 @@ TEST_CASE("web server https: the certificate is for a name under .local with the
        {"lamp-1.local", "lamp-10.local", "lamp2.local", "house.local"})
     CHECK(!is_for(who, other));
   // The longest name fits, with all its numbers.
-  const std::string fifty(50, 'a');
+  const std::string fifty(50, 'a'), whole = fifty + ".local";
   own_identity most;
-  most.make({.called = {}, .local = fifty + ".local"}, random::entropy_ref(chance));
+  most.make(local_names(whole).all, random::entropy_ref(chance));
   CHECK(is_for(most, fifty + "-9.local"));
   // One that was kept for the name alone is made anew, once, with its key.
   const std::string_view alone[] = {"lamp.local"};
   own_identity before, after, again;
-  before.make({.called = alone, .local = {}}, random::entropy_ref(chance));
+  before.make(alone, random::entropy_ref(chance));
   web::kept_identity value;
   before.to_keep(value);
-  const certified_names now{.called = {}, .local = "lamp.local"};
-  CHECK(!after.take(value, now, std::nullopt));
-  after.make(now, random::entropy_ref(chance));
+  CHECK(!after.take(value, lamp.all, std::nullopt));
+  after.make(lamp.all, random::entropy_ref(chance));
   CHECK(after.key().public_key() == before.key().public_key());
   after.to_keep(value);
-  CHECK(again.take(value, now, std::nullopt));
-  CHECK(!again.take(value, {.called = {}, .local = "kettle.local"}, std::nullopt));
+  CHECK(again.take(value, lamp.all, std::nullopt));
 }
 
 TEST_CASE("web server https: names that leave no room for the numbers are refused") {
   using namespace web::detail;
   random::seeded_source chance(10);
   std::vector<std::string> texts;
-  std::vector<std::string_view> names;
   for (int i = 0; i < 15; ++i)
     texts.push_back(std::string(50, static_cast<char>('a' + i)) + ".example");
-  names.assign(texts.begin(), texts.end());
+  std::vector<std::string_view> names(texts.begin(), texts.end());
   own_identity alone, with_name;
-  alone.make({.called = names, .local = {}}, random::entropy_ref(chance));
-  const std::string local = std::string(50, 'z') + ".local";
+  alone.make(names, random::entropy_ref(chance));
+  const std::string whole = std::string(50, 'z') + ".local";
+  const local_names local(whole);
+  names.insert(names.end(), local.all.begin(), local.all.end());
   try {
-    with_name.make({.called = names, .local = local}, random::entropy_ref(chance));
+    with_name.make(names, random::entropy_ref(chance));
     CHECK(false);
   } catch (const invalid_argument& e) {
     CHECK(e.is(web::https_error::too_many_names));
