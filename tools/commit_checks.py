@@ -14,11 +14,14 @@ and nothing else, or without one what is staged. The checks still read the whole
 commits can come from one state of it, and a part that needs the rest is not noticed.
 
 The change is what differs from HEAD (staged, unstaged and untracked files, a deleted or
-renamed file under its old name too). Each check has one line:
+renamed file under its old name too). Each check has a line as soon as it ends:
 
-    [ok] or [FAIL]   it ran; a failed one's whole output follows the lines, as a block, and
-                     the [note] lines of one that passed follow its own
-    [skip]           the change holds no file that the check reads
+    [ok] or [FAIL]   it ran; a failed one's whole output follows, as a block, and so do the
+                     [note] lines of one that passed
+    [skip]           those that read none of the changed files, in one line
+
+Ten seconds after the first failure the checks that still run are ended, and named: the tool
+tests take a minute, and are of no use before the repair. -k waits for all.
 
   plan         tools/plan.py check
   docs         tools/check-deps/docs_check.py    always: a removed file breaks any link
@@ -56,9 +59,11 @@ what is staged then may be a mutant, and the checks would read one.
 Exit: 0 all passed (and committed), 1 one failed or git did not commit, 2 a usage error (an
 unknown REV, nothing to commit), a message that is no good or that refusal."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import contextlib
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -66,6 +71,8 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from mutate import held  # noqa: E402
+
+GRACE = 10  # seconds
 
 
 def under(*prefixes):
@@ -156,12 +163,66 @@ def not_staged(root):
                  (git(root, 'ls-files', '--others', '--exclude-standard', '-z') or ''))
 
 
-def run(cmd, root):
-    """(exit status, output, seconds)"""
+def run(cmd, root, running=None):
+    """(exit status, output, seconds). The process is in `running`, a set, meanwhile."""
     start = time.monotonic()
-    p = subprocess.run([sys.executable, *cmd], cwd=root, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, text=True, errors='replace')
-    return p.returncode, p.stdout, time.monotonic() - start
+    with subprocess.Popen([sys.executable, *cmd], cwd=root, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors='replace',
+                          start_new_session=running is not None) as p:
+        if running is not None:
+            running.add(p)
+        out = p.communicate()[0]
+        if running is not None:
+            running.discard(p)
+    return p.returncode, out, time.monotonic() - start
+
+
+def end(running, wait=5):
+    """Ends the processes of `running` with all that they started: as ^C does, so that they take
+    their temporary files away, and for good after `wait` seconds."""
+    for sign in (signal.SIGINT, signal.SIGKILL):
+        for p in list(running):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, sign)
+        until = time.monotonic() + wait
+        while running and time.monotonic() < until:
+            time.sleep(0.05)
+
+
+def run_all(todo, root, whole):
+    """Runs the checks `todo`, {name: command}, side by side and prints each as it ends, a failed
+    one with its output. GRACE seconds after the first failure the others are ended, but with
+    `whole`. Returns the names of those that failed."""
+    failed, running, until = [], set(), None
+    with ThreadPoolExecutor(len(todo) or 1) as pool:
+        left = {pool.submit(run, cmd, root, running): name for name, cmd in todo.items()}
+        try:
+            while left:
+                ended = wait(left, until and max(0, until - time.monotonic()),
+                             FIRST_COMPLETED).done
+                if not ended:
+                    print('[note] ended %g s after the first failure, so not known: %s (-k waits '
+                          'for all)' % (GRACE, ', '.join(left.values())))
+                    break
+                for job in sorted(ended, key=lambda j: list(left).index(j)):
+                    name = left.pop(job)
+                    tell(name, todo[name], *job.result())
+                    if job.result()[0]:
+                        failed.append(name)
+                        until = until or (None if whole else time.monotonic() + GRACE)
+        finally:
+            end(running)
+    return failed
+
+
+def tell(name, cmd, status, out, seconds):
+    print('%s %s  %.1f s' % ('[FAIL]' if status else '[ok]', name, seconds))
+    if status:
+        print('==> %s: %s\n%s\n==> end of %s' % (name, ' '.join(cmd), out.rstrip(), name))
+    else:
+        print(''.join('    %s\n' % line for line in out.splitlines()
+                      if line.startswith('[note]')), end='')
+    sys.stdout.flush()
 
 
 def bad_message(path):
@@ -213,6 +274,7 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     ap.add_argument('--all', action='store_true')
     ap.add_argument('--message', metavar='FILE')
     ap.add_argument('--commit', metavar='FILE')
+    ap.add_argument('-k', '--keep-going', action='store_true')
     ap.add_argument('paths', nargs='*', metavar='PATH')
     a = ap.parse_args(argv)
     if a.paths and a.commit is None:
@@ -246,22 +308,12 @@ def main(argv=None, root=ROOT, checks=CHECKS):
         if name in todo and todo[name][-1] in ('{files}', '{of}'):
             of = ['--of'] if todo[name][-1] == '{of}' else []
             todo[name][-1:] = [] if whole else [*of, *sorted(filter(reads, files))]
-    with ThreadPoolExecutor(len(checks)) as pool:
-        jobs = {name: pool.submit(run, cmd, root) for name, cmd in todo.items()}
-    failed = []
-    for name, _, _ in checks:
-        if name not in jobs:
-            print('[skip] %s: no file that it reads changed' % name)
-            continue
-        status, out, seconds = jobs[name].result()
-        print('%s %s  %.1f s' % ('[FAIL]' if status else '[ok]', name, seconds))
-        if status:
-            failed.append((name, todo[name], out))
-        else:
-            print(''.join('    %s\n' % line for line in out.splitlines()
-                          if line.startswith('[note]')), end='')
-    for name, cmd, out in failed:
-        print('==> %s: %s\n%s\n==> end of %s' % (name, ' '.join(cmd), out.rstrip(), name))
+    skipped = [name for name, _, _ in checks if name not in todo]
+    if skipped:
+        print('[skip] no file that they read changed: %s' % ', '.join(skipped), flush=True)
+    failed = run_all(todo, root, a.keep_going)
+    if failed:
+        print('failed: ' + ', '.join(failed))
     if a.commit is not None:
         if failed:
             print('[note] nothing was committed')

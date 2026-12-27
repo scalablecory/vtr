@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -72,8 +73,9 @@ class CommitChecks(unittest.TestCase):
         """The checks that ran, all of which passed."""
         status, out = self.run_it(*args)
         self.assertEqual(status, 0, out)
-        got = re.findall(r'^\[ok\] (\S+)', out, re.M)
-        self.assertEqual(sorted(got + re.findall(r'^\[skip\] (\S+):', out, re.M)),
+        got = sorted(re.findall(r'^\[ok\] (\S+)', out, re.M), key=EVERY.index)
+        skipped = re.findall(r'^\[skip\] no file that they read changed: (.*)', out, re.M)
+        self.assertEqual(sorted(got + ', '.join(skipped).split(', ') * bool(skipped)),
                          sorted(EVERY), out)
         return got
 
@@ -155,6 +157,95 @@ class CommitChecks(unittest.TestCase):
                 self.assertTrue(re.search(r'^==> %s: .*\n(.*\n)*the reason\n(.*\n)*'
                                           r'==> end of %s$' % (name, name), out, re.M), out)
                 self.assertEqual(out.count('ran '), 1)  # a check that passed prints a line
+
+    def slow(self, ready='', trap=''):
+        """py_lint, the plan's and the tool tests' checks: the first fails when the file `started`
+        is there, the second passes after it, and the last, which makes that file, has a child
+        and does not end."""
+        self.write('.gitignore', 'fail\nnote\nstarted*\ncleaned\n')
+        started = str(self.root / 'started')
+        until = 'import os, sys, time\nwhile not os.path.exists(%r): time.sleep(.01)\n' % started
+        self.write('tools/lint/py_lint.py', until + 'sys.exit("too long")\n')
+        self.write('tools/plan.py', until + ready)
+        self.write('tools/ci/unit_tests.py', '''import signal, subprocess, sys, time
+%s
+child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+open(%r + '.new', 'w').write(str(child.pid))
+import os
+os.rename(%r + '.new', %r)
+try:
+    time.sleep(30)
+finally:
+    open(%r, 'w').close()
+''' % (trap, started, started, started, str(self.root / 'cleaned')))
+        self.commit()
+
+    def gone(self):
+        """Whether the child of the check that did not end has ended."""
+        pid = (self.root / 'started').read_text()
+        for _ in range(200):
+            stat = Path('/proc', pid, 'stat')
+            if not stat.exists() or stat.read_text().rsplit(')', 1)[1].split()[0] == 'Z':
+                return True
+            time.sleep(0.05)
+        return False
+
+    def test_the_first_failure_ends_the_long_checks_after_a_while(self):
+        self.slow()
+        start = time.monotonic()
+        with mock.patch.object(commit_checks, 'GRACE', 5):
+            status, out = self.run_it()
+        self.assertEqual(status, 1)
+        self.assertLess(time.monotonic() - start, 28)  # its child would hold the output for 30
+        self.assertRegex(out, r'(?m)^\[note\] ended 5 s after the first failure, so not known: '
+                              r'tool-tests \(-k waits for all\)\nfailed: py_lint$')
+        self.assertIn('\ntoo long\n==> end of py_lint\n', out)
+        # What was not long is told all the same.
+        self.assertEqual(len(re.findall(r'^\[ok\]', out, re.M)), len(EVERY) - 2)
+        self.assertTrue((self.root / 'cleaned').exists())  # ended as ^C does
+        self.assertTrue(self.gone())
+
+    def test_the_time_counts_from_the_first_failure(self):
+        self.write('late.py', 'import sys, time\ntime.sleep(float(sys.argv[1]))\nsys.exit(1)\n')
+        todo = {'at %g' % (n / 2): ['late.py', str(n / 2)] for n in range(13)}
+        with mock.patch.object(commit_checks, 'GRACE', 1.5), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            failed = commit_checks.run_all(todo, str(self.root), False)
+        self.assertEqual(failed[0], 'at 0')
+        self.assertNotIn('at 6', failed)
+        self.assertRegex(out.getvalue(), r'so not known: .*at 6 \(')
+
+    def test_a_check_that_does_not_end_so_is_killed(self):
+        self.slow(trap='signal.signal(signal.SIGINT, signal.SIG_IGN)')
+        with mock.patch.object(commit_checks, 'GRACE', 0), \
+                mock.patch.object(commit_checks.end, '__defaults__', (0.3,)):
+            self.assertEqual(self.run_it()[0], 1)
+        self.assertTrue(self.gone())
+        self.assertFalse((self.root / 'cleaned').exists())
+
+    def test_keep_going_waits_for_all(self):
+        self.write('tools/lint/py_lint.py', 'import sys\nsys.exit("too long")\n')
+        self.write('tools/ci/unit_tests.py', 'import time\ntime.sleep(1)\nprint("[note] late")\n')
+        self.commit()
+        with mock.patch.object(commit_checks, 'GRACE', 0):
+            status, out = self.run_it('-k')
+        self.assertEqual(status, 1)
+        self.assertIn('    [note] late\n', out)
+        self.assertNotIn('not known', out)
+
+    def test_a_failure_is_told_when_it_is_known(self):
+        self.slow(ready='print("[note] after")\n')
+        lines = []
+
+        class Out(io.StringIO):
+            def flush(out):
+                lines.append(out.getvalue())
+        with mock.patch.object(commit_checks, 'GRACE', 1.5), \
+                contextlib.redirect_stdout(Out()):
+            commit_checks.main([], str(self.root))
+        first = next(n for n in lines if 'py_lint' in n)
+        self.assertIn('==> end of py_lint', first)
+        self.assertNotIn('tool-tests', first)
 
     def test_a_bad_message_file_stops_it_before_any_check(self):
         good = 'subject\n\nbody\n\nCo-Authored-By: A Name <a@b>\n'

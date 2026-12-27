@@ -314,7 +314,7 @@ def checks_of(root):
 def check_step(root, args):
     before = content(root)
     save(root, 'checked', before, False)  # until it has ended
-    failed = commit_checks.main(['--since', MAIN], root, checks_of(root))
+    failed = commit_checks.main(['--since', MAIN, '-k'], root, checks_of(root))
     if content(root) != before:
         print('[FAIL] files changed while the checks ran: run them again')
         return 1

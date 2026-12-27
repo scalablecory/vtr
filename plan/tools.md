@@ -3031,16 +3031,25 @@ Done:
   - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
         examples, most of them the network's, which want a peer. A cage with a peer in it
         is a larger work.
-  - [ ] It prints the seconds of each part when a run is more than 10 s over its limit (one
-        run limited to 9 s took 61 s, unexplained; look first at `Pool.terminate()`, which
-        waits for its workers without a bound), and takes results as they come, so that a
-        slow example hides no bad line behind it. (12m careless-gate, 2026-12-26.)
+  - [x] It prints the seconds of each part when a run is more than 10 s over its limit,
+        and takes results as they come, so that a slow example hides no bad line behind
+        it: the same 9 s over `fat,exfat,dns,web-client` now show 6 and 8 of 24 examples,
+        and showed
+        3. The limit kills its processes, where `Pool.terminate()` waits for them without
+           a
+        bound. (12m careless-gate, 2026-12-26; tools batch 18.)
+  - [ ] Why one run limited to 9 s took 61 s is still not known: the same command took 13
+        s in four runs of the old tool, and 13 and 15 s in two of the new one.
 - [ ] **N117.** What a removed worktree's gates and mutations took stays known:
   `build/gate/times.json` and mutate's times go with the worktree, so no checkout here has
   a time of a gate of `netstack` or `quic`, the longest ones, and `tools/gate_price.py`
   prices them from other components. (Tools batch 16, 2026-12-26.)
-- [ ] **N118.** `commit_checks.py` says a failure when it has one: a line of 120
+- [x] **N118.** `commit_checks.py` says a failure when it has one: a line of 120
   characters, found in 0.9 s, was told after the 65 s of the tool tests. (Tools batch 16.)
+  Each check is told as it ends, and ten seconds after the first failure those that still
+  run are ended and named, since who waits for the command sees nothing before its end;
+  `-k` waits for all, as `merge.py check` does. The same line is now told in 0.3 s, and
+  the command ends after 10.6 s. (Tools batch 18.)
 - [ ] **N119.** `ci.sh deps` took 2 min 35 s of the 3 min 28 s of a warm gate of `arena`,
   and 3 min 40 s of a cold one, since `tools/` had changed: the stages that a change of a
   tool needs run side by side, or fewer. (`tools/ci/`; tools batch 16, 2026-12-26.)
@@ -3061,7 +3070,8 @@ Done:
   coroutine lifetimes, 2026-12-26; tools batch 16.)
   - [ ] A cold gate that is priced under 20 minutes can take longer and is not stopped, as
         that of `fat`: one other checkout had timed its steps (linux-asan 230 s, here 600
-        s). The price does not know the load, the jobs or what ccache holds.
+        s). The price goes by the load and the jobs since N122, but does not know what
+        ccache holds.
   - [ ] The build of `--dependents` is priced as if ccache held nothing: 4 minutes for
         `fat`'s users, which took 22 s with their tests.
 - [x] **N108.** Small ones of the gate: `check.py test` looks a list of names up with one
