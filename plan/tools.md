@@ -2836,6 +2836,14 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
+  - [ ] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
+    minutes, not 30 s (about ten harmless notes in `drive`'s gate).
+  - [ ] A gate that runs `ci.sh deps` again although a pass is on record says why
+    ("linux-asan was configured since").
+  - [ ] `commit_checks.py --commit FILE [PATH...]`: checks the whole tree and commits the
+    part.
+  - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
   (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first: it failed the
   lint step of a tree in which the DLL was never built. (The drives' follow-up,

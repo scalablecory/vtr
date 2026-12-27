@@ -41,8 +41,12 @@ the lead's messages are lost with it. This file stays.
   `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
   its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
   fault until its end. A fuzz target whose program is built may run beside the mutations.
-  Commit everything before `ci.sh deps`: a later commit voids its pass and the gate runs it
-  again (four minutes).
+  Commit everything, and run `check.py warm NAME`, before `ci.sh deps`: a later commit or
+  a build tree configured again voids its pass, and the gate runs it again (four minutes).
+- **Commit each item as it is written,** in a pause without runs too, with "not run" in its
+  message: nine items in the same two files could not be told apart later.
+- **An item that says a tool or a library does something wrong is reproduced first;** when
+  it does not happen, the plan gets what was measured instead of a repair.
 - **Price the closing mutation pass at the start:** `mutate.py --estimate --since
   origin/main` before the first item. When it selects more than the tier holds, the
   per-item runs prove only each item's new entries, and the close takes the entries near
