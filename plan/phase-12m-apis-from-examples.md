@@ -3924,13 +3924,25 @@ does not follow. Not `color`, `theme` and `text-grid`.
                   - [ ] Not tried there: "Shut Down" (the runner has no polite stop),
                         `clip.local` looked up from Windows, two clients at once.
             - [ ] `int clipboard_machine(hv::board::print_line print, void (*restart)()) try {`
-                  breaks 1: every image writes the same lines around its program. Wanted
-                  `hv::run_machine("clip", program)`.
+                  breaks 1: every image prints its failure and restarts by lines of its
+                  own. Wanted: a platform that prints what `app_main` throws, and restarts
+                  when it asks for it (`platforms/`, the Linux lead's).
+                  - [x] `hv::run_machine("clip", program)` was wanted here, and is not
+                        built (2026-12-27; decision 0269, "Left out"). On paper, three
+                        images: the clipboard loses five lines of eleven; one without a
+                        network has nothing to give it a name for; one that writes to its
+                        disk after the network's goodbye needs the place between the
+                        lines that the call would hide. `examples/fridge/image.cpp`
+                        writes the same `catch` on another board, and `uefi_first.cpp`
+                        and `virtio`'s images share nothing but that, so the lines are
+                        no matter of Hyper-V. The alternative, a call for the clipboard
+                        alone, would hide the restart and the error.
             - [ ] `web::result<web::no_content_t, ...>` does not compile, so the
                   clipboard's handler returns a bare `web::status`.
-            - [ ] A visitor for tests, who asks a server by its name from another computer
-                  of the simulated office, is in `hal/hyperv-board/examples/visitor.hpp`.
-                  Wanted in `net-config-testing`.
+            - [x] A visitor for tests, who asks a server by its name from another computer
+                  of the simulated office: `neighbor::ask` in `net-config-testing`
+                  (2026-12-27, decision 0269 item 11; `net_config_testing_test`,
+                  `clipboard_day_runs`). The example's own class is gone.
             - [x] `hyperv_board_bench` on a quiet machine: 67.2 ns a turn on 2026-12-27.
                   Before, 41.6 without the simulated office's turn: the second loop is 164
                   of the 340 instructions between them.
@@ -3945,6 +3957,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
             stay. The file is the Linux lead's.
       - [ ] The other integration services: the heartbeat, by which Hyper-V shows that the
             machine is well, key-value pairs and backup.
+      - Holds 2: the board's constructor throws with the reason as a text, and an adapter
+        that goes later is a cable that is out.
+      - Holds 4: the adapter, the shutdown request and the restart are there for a program.
       - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
         the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a
