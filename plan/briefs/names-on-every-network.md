@@ -284,8 +284,16 @@ exclusive one, and the error is "access denied", which there means `port_taken`.
 cannot be bound to a group's address, so ours may get unicast that was meant for Windows'
 own service: *we may take something there, and cannot prevent it.* `IP_MULTICAST_LOOP` is
 the receiver's option and must stay on. On this PC Windows' service, Edge and Steam share
-the port. To try on loopback with other port numbers: joining, echo, sharing. Not to be
-tried there: whether a socket that joined on one interface hears another.
+the port.
+
+*Tried on this PC, on loopback alone:* one dual-stack socket joins the groups of both
+families; it hears what it sends itself; several share the port; membership is each
+socket's own, so one that shares the port and did not join hears nothing of the group; an
+exclusive holder gives 10013 at the bind, which `iocp` reports as `address_in_use`; a send
+in a family that the link has no address of gives 10049. A program is `coffee.local` there
+from its first question to its end. *Not tried,* because it needs the home network: sockets
+bound to every address on a real link, Windows' own responder answering beside us, whether a
+socket that joined on one interface hears another.
 
 **Not taken:** to give the name to the system's responder (avahi and resolved by D-Bus,
 `DnsServiceRegister`), as 15.4 recommends. Many Linux systems have none, neither has an

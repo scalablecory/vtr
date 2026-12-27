@@ -396,7 +396,7 @@ private:
     time::instant next = time::instant::max();
     const time::instant now = this->loop().now();
     for (const link_info& link : there) {
-      place* at = std::ranges::find(places_, link.number, &place::number);
+      auto at = std::ranges::find(places_, link.number, &place::number);
       if (at == places_.end()) {
         at = std::ranges::find_if(
             places_, [](const place& each) { return each.number == 0 && each.work == nullptr; });

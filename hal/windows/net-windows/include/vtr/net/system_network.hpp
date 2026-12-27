@@ -32,6 +32,7 @@
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/secret_file.hpp>
+#include <vtr/net/system_neighborhood.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/x509/system_anchors.hpp>
@@ -93,6 +94,11 @@ public:
   [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }
   // Throws: as dns::system_resolver's constructor (settings or a file that cannot be read).
   [[nodiscard]] resolver_type resolver() { return resolver_type(port_, loop_, chance_); }
+  // The links on which neighbors are, for net::machine_name (vtr/net/system_neighborhood.hpp).
+  // Windows' firewall may ask the person at the screen when one of its sockets is made.
+  [[nodiscard]] system_neighborhood neighborhood(const link_choice& which = {}) {
+    return {port_, which};
+  }
 
   // The authorities that this system trusts, read anew by each call, which blocks for some
   // milliseconds. Throws: as x509::system_anchors (no list).
