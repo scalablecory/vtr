@@ -59,6 +59,8 @@ TEST_CASE("pi computer: it tells the heat and the power supply, with an interrup
     CHECK(heat.known());
     CHECK_EQ(std::string(heat.why()), "");
     CHECK_EQ(heat.degrees(), 48);
+    CHECK_EQ(std::string(heat.text().view()), "48 \xc2\xb0"
+                                              "C");
     const auto good = co_await on.computer.power_supply();
     CHECK(good.known());
     CHECK(!good.weak());
@@ -183,6 +185,12 @@ TEST_CASE("pi computer: a wrong answer says why it is none") {
       CHECK((co_await on.computer.temperature()).known());
     }(one, r));
   }
+}
+
+TEST_CASE("pi computer: the largest heat that an answer can hold has room in its text") {
+  const pi::heat most{std::array<std::uint32_t, 2>{0, 0xffff'ffff}};
+  CHECK_EQ(most.degrees(), 4'294'967);
+  CHECK_EQ(most.text().size(), 11u);
 }
 
 TEST_CASE("pi computer: a heat that is not known has no number") {

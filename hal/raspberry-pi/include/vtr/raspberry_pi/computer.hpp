@@ -31,16 +31,20 @@
 // bytes that they need are in the object.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vtr/bcm2835/firmware.hpp>
 #include <vtr/bcm2835/question.hpp>
+#include <vtr/charconv/integer.hpp>
+#include <vtr/charconv/text.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
@@ -128,6 +132,18 @@ public:
   // In degrees Celsius, to the nearest one. Only when it is known: it panics otherwise.
   [[nodiscard]] int degrees() const noexcept {
     return static_cast<int>((std::uint64_t{word(1)} + 500) / 1000);
+  }
+  // That for a person: "47 °C". Panics as degrees() does: what to show instead is the program's.
+  [[nodiscard]] auto text() const noexcept {
+    constexpr std::string_view unit = " \xc2\xb0"
+                                      "C";
+    constexpr std::size_t most_digits = 7; // of 2^32 thousandths
+    return charconv::text<most_digits + unit.size()>(
+        [&](std::span<char, most_digits + unit.size()> out) {
+          const auto number = charconv::digits(degrees());
+          const auto end = std::ranges::copy(number.view(), out.begin()).out;
+          return static_cast<std::size_t>(std::ranges::copy(unit, end).out - out.begin());
+        });
   }
 
   static constexpr std::uint32_t sensor = 0; // there is one
