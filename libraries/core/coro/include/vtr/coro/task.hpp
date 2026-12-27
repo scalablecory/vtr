@@ -242,7 +242,7 @@ public:
 #if VTR_ASYNC_FRAMES
       // A recorded site says the caller has a header, and left: it enters again.
       if (h.promise().site != 0)
-        detail::async_enter(
+        detail::async_enter_left(
             std::coroutine_handle<async_frame>::from_address(h.promise().continuation.address())
                 .promise());
 #endif

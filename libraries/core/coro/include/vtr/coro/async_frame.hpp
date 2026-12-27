@@ -162,6 +162,13 @@ inline void async_enter(async_frame& frame) noexcept {
     current = &frame;
   }
 }
+// The same for a frame that is known not to be current: one that starts (async_start), or a
+// task's awaiter, which left when it awaited. No test of the current frame.
+inline void async_enter_left(async_frame& frame) noexcept {
+  async_frame*& current = current_frame();
+  frame.outer = current;
+  current = &frame;
+}
 // Gives the core back to the frame `frame` took it from: `frame` is about to suspend.
 inline void async_leave(async_frame& frame) noexcept { current_frame() = frame.outer; }
 
@@ -215,7 +222,7 @@ struct async_start {
   async_frame& frame; // the promise's header
   bool await_ready() noexcept { return false; }
   void await_suspend(std::coroutine_handle<>) noexcept {}
-  void await_resume() noexcept { detail::async_enter(frame); }
+  void await_resume() noexcept { detail::async_enter_left(frame); } // it has never run
 };
 
 // A promise's final suspend with the full tier, for one that suspends at its end and resumes

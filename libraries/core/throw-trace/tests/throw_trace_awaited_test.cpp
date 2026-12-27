@@ -177,6 +177,11 @@ vtr::task<void> wakes(seen* s, trace::record* out_after) {
 // Awaits a task that parks: when that one, resumed from outside every task, ends, this one
 // goes on and throws.
 vtr::task<void> parks() { co_await park{}; }
+// Parks, then, resumed by `wakes` inside its run, awaits a task that parks again.
+vtr::task<void> woken_awaits() {
+  co_await park{};
+  co_await parks();
+}
 vtr::task<void> goes_on(seen* s) {
   co_await std::suspend_never{}; // an await that does not suspend
   co_await own_frame{&s->level[0]};
@@ -332,6 +337,22 @@ TEST_CASE("throw-trace: a task resumed inside another's run records its own chai
   CHECK_EQ(after.awaited, 2u);
   CHECK_EQ(after.awaiters[0], s.level[0]);
   CHECK(s.level[0] != s.level[1]);
+  CHECK(vtr::detail::current_frame() == nullptr);
+}
+
+TEST_CASE("throw-trace: a task resumed inside another's run that starts one which parks gives the "
+          "core back to the other") {
+  seen s;
+  trace::record after{};
+  vtr::start_detached(woken_awaits());
+  REQUIRE(parked);
+  vtr::start_detached(wakes(&s, &after)); // resumes it: it starts parks(), which parks
+  REQUIRE(parked);
+  // The task that woke it threw as the current one: its own chain.
+  CHECK_EQ(after.awaited, 2u);
+  CHECK_EQ(after.awaiters[0], s.level[0]);
+  CHECK(vtr::detail::current_frame() == nullptr);
+  std::exchange(parked, nullptr).resume(); // ends parks(), then woken_awaits
   CHECK(vtr::detail::current_frame() == nullptr);
 }
 
