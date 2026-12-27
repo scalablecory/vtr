@@ -222,7 +222,7 @@ void zoned_sink::lay_out() noexcept {
 
 std::int32_t zoned_sink::code_modules() const noexcept {
   const std::int32_t base = qr::size_of(scan_base_version);
-  return corner_ != nullptr ? std::max(base, corner_->shown().size()) : base;
+  return corner_ != nullptr ? std::max<std::int32_t>(base, corner_->shown().size()) : base;
 }
 
 void zoned_sink::lay_out_code() noexcept {
