@@ -2517,7 +2517,11 @@ Done:
   waterfall's height and the code's corner from `detail::place_zones`'s numbers, so a brief
   that moves something on the display is checked against each screen size in seconds. The
   QR code's fit on 800x600 was found by hand. And `run_page.py`'s diff prints a changed
-  line whole: its 200-character cut hid the expected text. (12g j8, 2026-12-26.)
+  line whole: its 200-character cut hid the expected text. (12g j8, 2026-12-26.) Also
+  `display_layout.py widths`: each preset's screen width and every row width band
+  (narrow, short start, full) it falls in, so a layout change sees its side effects
+  (1024-wide hosts' stacked rows changed unseen); and `screen_text`'s `zones_text`
+  printing each row's start, which took a boot to see. (12g hosts, 2026-12-27.)
 
 - [ ] **K14.** `tools/screenshots/frames.py GIF [--max live|bars]`: each frame's live
   lines, each lane's bars per sub-row and its "+N", or the best frame, through

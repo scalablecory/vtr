@@ -292,6 +292,10 @@ must preserve the production operation and completion rules it claims to model.
 - A brief that moves or resizes something on a display names the screen sizes it must
   hold at (1280x800 on x86-64, 800x600 on qemu-aarch64's ramfb, the 640x400 minimum) and
   lists every test that reads the pictures, the wasm `website_hello_test` among them.
+  It asks the worker to list each preset's screen width and the layout band it falls in
+  before the change, so a side effect on a size not named is seen.
+- A brief that retimes a lab test (a bound, a start point) gives the whole test a time
+  budget, not only its bound, and names the defaults the worker may change for it.
 - For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
   the wire must not change for the observer; any per-write state behind a static knob
   (pay-for-use); and which libraries outside the batch's list it may change for it. A

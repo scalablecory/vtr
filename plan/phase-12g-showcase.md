@@ -1125,6 +1125,11 @@ line), each part's absence still proven by a footprint gate.
                 DhcpWatchTest and StartBeforeDiscoverTest; a dhcp mutant sending the
                 REQUEST from the bound address, with `hello_web_qemu_no_rtc` as its
                 oracle.
+            - [ ] The test takes 44 to 50 s against its 60 s limit. Claude's reading (the
+                  worker's self-review): a shorter `link_local::after` in this image's
+                  lab build would bind before the third DISCOVER and bring it to about
+                  30 s with the race kept; it changes web-host's defaults, which the
+                  batch could not touch.
           - [x] netstack: `udp_socket::send_from` is folded into `src/stack_udp.cpp`
                 (`src/stack_udp_from.cpp` is gone, its 4 mutation entries moved); the
                 linker drops an uncalled `send_from` all the same.

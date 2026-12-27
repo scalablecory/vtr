@@ -260,7 +260,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   whose line numbers they show): a retake taken earlier is taken again. The pictures'
   readers are the showcase, the showcases' index and the website (`examples/website`'s
   `make_site.py`, its `lines.toml` rows and caption checks): a retake updates and tests
-  each. Before the first trial, a GIF's byte budget is worked out from the last GIF's
+  each. A change to the showcase's numbers (`readme_image.py measure`) runs
+  `make_site_test` and `website_hello_test` too: `make_site.py` reads them. A change to
+  code the 32-bit presets build (canvas, qr, web-host) builds their freestanding probe
+  at the first build, not first at `warm`. Before the first trial, a GIF's byte budget is worked out from the last GIF's
   bytes per frame and the frames the run needs. After changing a guide's example,
   `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the
   `usage-guide` skill is the procedure.
@@ -588,6 +591,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   progress stays visible. Capture aggregate duration with a stopwatch at launch;
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
+- Never `git commit --no-verify`, a merge commit included: a merge is where main's new
+  checks first meet the branch.
 - Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
   commits what is staged, or the changes of the paths alone, when all its checks pass.
   (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)
