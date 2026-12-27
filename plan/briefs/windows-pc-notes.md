@@ -20,6 +20,19 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What `web-server` met in your `web` and `http`** (2026-12-26, decision 0266). Nothing
+  there is changed; each is yours to take or to leave:
+  - `web::binds_state` does not look at the function of a `web::events` route: a program
+    whose object only a stream uses does not compile with `web::serve` ("no handler takes
+    this object").
+  - `http::reason_phrase` has no words for 302, 303, 401 and 403: the status line reads
+    "302 Status".
+  - `web` has no public way to walk a table's routes or to ask for its first page.
+    `detail/front_page.hpp` in `web-server` walks `route`, `group` and `routes` itself.
+  - A buffered request's body is read whole before its handler can refuse it, so a stranger
+    without the password holds up to 64 KiB a connection. A mixed handler answers 401 after
+    the head alone, and that works with `http` as it is.
+  - TSM-1 is as before: it ends an https server that has no memory left.
 - **Logs, secrets and files in one line** (2026-12-26, 12m): `log::console_logger lg;` in
   `<vtr/log/system.hpp>` is the same text on Linux and Windows, in CMake `vtr::log-system`.
   `random::generator::from(source)` gives a generator with its secret or throws. **For

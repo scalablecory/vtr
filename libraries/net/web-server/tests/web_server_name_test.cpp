@@ -36,7 +36,7 @@ task<void> is_opened(at_home& on) {
   co_await on.sleep(3_s);
   const io::ipv4_address found = co_await on.somebody.finds("lamp.local");
   CHECK(found == on.address());
-  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/");
+  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/porch");
   const std::string page = co_await answer_to(on.net, get("/porch", "lamp.local:8080"));
   CHECK(has(page, "200 OK"));
   on.stop();
@@ -87,7 +87,7 @@ task<void> is_listed(at_home& on) {
 
 task<void> another_is_lamp(at_home& on) {
   co_await on.sleep(5_s);
-  CHECK_EQ(on.last(), "serving on http://lamp-2.local:8080/ (another machine is called lamp)");
+  CHECK_EQ(on.last(), "serving on http://lamp-2.local:8080/porch (another machine is called lamp)");
   const io::ipv4_address found = co_await on.somebody.finds("lamp-2.local");
   CHECK(found == on.address());
   const std::string page = co_await answer_to(on.net, get("/porch", "lamp-2.local:8080"));
@@ -100,14 +100,14 @@ task<void> port_is_kept(at_home& on) {
   CHECK_EQ(on.lines(), 2u);
   CHECK_EQ(on.last(), "no name lamp.local: another program on this machine keeps UDP port 5353 for "
                       "itself. Open http://" +
-                          std::string(io::text(on.address())) + ":8080/");
+                          std::string(io::text(on.address())) + ":8080/porch");
   const std::string page = co_await answer_to(on.net, get("/porch"));
   CHECK(has(page, "200 OK"));
   co_await on.sleep(1_min);
   CHECK_EQ(on.lines(), 2u); // once
   on.net.keep_mdns_port(false);
   co_await on.sleep(20_s);
-  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/");
+  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/porch");
   on.stop();
 }
 
@@ -116,7 +116,7 @@ task<void> waits_for_a_network(at_home& on) {
   CHECK_EQ(on.last(), "lamp.local waits for a network");
   on.net.join(made_up_link::cable);
   co_await on.sleep(10_s);
-  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/");
+  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/porch");
   const std::size_t before = on.lines();
   on.net.leave(made_up_link::cable); // for a moment, of which nobody needs to hear
   co_await on.sleep(500_ms);
@@ -158,7 +158,7 @@ task<void> at_once(at_home& on) {
 // The certificate has the name; pages of a machine with that name have no say here.
 task<void> shows_its_certificate(at_home& on) {
   co_await on.sleep(4_s);
-  CHECK_EQ(on.last(), "serving on https://lamp.local:8080/");
+  CHECK_EQ(on.last(), "serving on https://lamp.local:8080/porch");
   const std::vector<std::byte> bytes = certificate_in(file_of(on.net));
   const auto certificate = x509::parse(bytes);
   REQUIRE(certificate.has_value());
@@ -177,10 +177,16 @@ task<void> shows_its_certificate(at_home& on) {
   on.stop();
 }
 
-task<void> says_whose_certificate(at_home& on) {
+// The certificate is for the second name too, from the first start on.
+task<void> is_certified_as_the_second(at_home& on) {
   co_await on.sleep(5_s);
-  CHECK_EQ(on.last(), "serving on https://lamp-2.local:8080/ (another machine is called lamp, and "
-                      "the certificate is for that name: browsers warn)");
+  CHECK_EQ(on.last(),
+           "serving on https://lamp-2.local:8080/porch (another machine is called lamp)");
+  const std::vector<std::byte> bytes = certificate_in(file_of(on.net));
+  const auto certificate = x509::parse(bytes);
+  REQUIRE(certificate.has_value());
+  const auto second = *x509::reference_identity::from_host("lamp-2.local");
+  CHECK(x509::match_host(*certificate, second).has_value());
   on.stop();
 }
 
@@ -189,7 +195,7 @@ task<void> is_on_the_wireless(at_home& on) {
   CHECK_EQ(on.last(), "lamp.local waits for a network"); // it is on the cable alone
   on.net.join(made_up_link::wireless);
   co_await on.sleep(5_s);
-  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/");
+  CHECK_EQ(on.last(), "serving on http://lamp.local:8080/porch");
   CHECK(on.somebody.knows("lamp.local") == nowhere);
   on.stop();
 }
@@ -272,9 +278,9 @@ TEST_CASE("web server name: a certificate is for it, and pages from there have n
   play(at, shows_its_certificate, everybody, lamp, kept, web::called{"house.example"});
 }
 
-TEST_CASE("web server name: after a rename it is said that the certificate has the first name") {
+TEST_CASE("web server name: after a rename the certificate is for the name that it has then") {
   at_home at("lamp");
-  play(at, says_whose_certificate, everybody, lamp, kept);
+  play(at, is_certified_as_the_second, everybody, lamp, kept);
 }
 
 TEST_CASE("web server name: only the link that was named has it") {
@@ -294,9 +300,9 @@ TEST_CASE("web server name: without a name an address is told that a browser can
   CHECK(web::detail::address_of(machine, {}) == six("2001:db8::7"));
   machine.all[1].ipv4 = io::ipv4_address::from_octets(192, 0, 2, 7);
   CHECK(web::detail::address_of(machine, {}) == six("::ffff:192.0.2.7"));
-  const auto line = web::detail::no_name_line("http", "lamp.local", mdns::trouble::port_taken,
-                                              io::ipv6_endpoint(six("2001:db8::7"), 80));
-  CHECK(has(line.view(), ". Open http://[2001:db8::7]:80/"));
+  const auto line = web::detail::no_name_line({"http", "/porch", 80}, "lamp.local",
+                                              mdns::trouble::port_taken, six("2001:db8::7"));
+  CHECK(line.view().ends_with(". Open http://[2001:db8::7]:80/porch"));
 }
 
 TEST_CASE("web server name: what is no name is refused before it serves") {
@@ -309,15 +315,34 @@ TEST_CASE("web server name: the lines for people") {
   using web::detail::name_line;
   CHECK_EQ(web::found_as("lamp").whole(), "lamp.local");
   CHECK_EQ(web::found_as("Lamp.LOCAL").whole(), "Lamp.local");
-  CHECK_EQ(name_line("http", "lamp.local", "lamp", 80).view(), "serving on http://lamp.local/");
-  CHECK_EQ(name_line("https", "lamp.local", "lamp", 443).view(), "serving on https://lamp.local/");
-  CHECK_EQ(name_line("https", "lamp.local", "lamp", 80).view(),
-           "serving on https://lamp.local:80/");
-  CHECK_EQ(web::detail::no_name_line("http", "lamp.local", mdns::trouble::not_sent, {}).view(),
+  CHECK_EQ(name_line({"http", "/", 80}, "lamp.local", "lamp").view(),
+           "serving on http://lamp.local/");
+  CHECK_EQ(name_line({"https", "/", 443}, "lamp.local", "lamp").view(),
+           "serving on https://lamp.local/");
+  CHECK_EQ(name_line({"https", "/porch", 80}, "lamp.local", "lamp").view(),
+           "serving on https://lamp.local:80/porch");
+  // The certificate is for the numbers to 9.
+  const auto renamed = [](std::string_view scheme, std::string_view name) {
+    return std::string(name_line({scheme, "/", 8080}, "lamp.local", name).view());
+  };
+  CHECK(renamed("https", "lamp-9").ends_with(":8080/ (another machine is called lamp)"));
+  CHECK(
+      renamed("https", "lamp-10")
+          .ends_with(":8080/ (another machine is called lamp; browsers warn of its certificate)"));
+  CHECK(renamed("http", "lamp-10").ends_with(":8080/ (another machine is called lamp)"));
+  const web::detail::place_served at{"http", "/", 8080};
+  CHECK_EQ(web::detail::no_name_line(at, "lamp.local", mdns::trouble::not_sent, {}).view(),
            "no name lamp.local: this machine's network stack fails to send");
-  CHECK_EQ(web::detail::no_name_line("http", "lamp.local", "there is no memory for it", {}).view(),
+  CHECK_EQ(web::detail::no_name_line(at, "lamp.local", "there is no memory for it", {}).view(),
            "no name lamp.local: there is no memory for it");
-  // The longest is whole.
+  // The longest are whole.
   const std::string fifty(50, 'a');
-  CHECK(name_line("https", fifty + ".local", fifty + "-2", 65535).view().ends_with("warn)"));
+  const std::string page = "/" + std::string(web::detail::most_of_a_page - 1, 'p');
+  const web::detail::place_served far{"https", page, 65535};
+  CHECK(name_line(far, fifty + ".local", fifty + "-1000").view().ends_with("certificate)"));
+  const auto long_address = *io::parse_ipv6("2001:db8:1111:2222:3333:4444:5555:6666");
+  CHECK(web::detail::no_name_line(far, fifty + ".local", mdns::trouble::port_taken, long_address)
+            .view()
+            .ends_with(page));
+  CHECK(web::detail::serving_line(far, long_address, true, long_address).view().ends_with(page));
 }

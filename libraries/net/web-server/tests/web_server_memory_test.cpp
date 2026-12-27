@@ -227,7 +227,7 @@ task<void> gets_a_name(short_scene<refused_block>& on) {
   const std::string page = co_await answer_to(on.net, get("/porch"));
   CHECK(has(page, "\r\n\r\noff"));
   co_await on.sleep(30_s);
-  CHECK_EQ(on.net.told().back(), "serving on http://lamp.local:8080/");
+  CHECK_EQ(on.net.told().back(), "serving on http://lamp.local:8080/porch");
   on.stop();
 }
 

@@ -40,6 +40,9 @@ its marker and hanging indent.
   choice they made between options put to them, and then names the options. A general
   "sounds right" to a long proposal is quoted as that; it does not make each detail of the
   proposal theirs.
+- A plan line that an agent proposes says so, and a decision record's Context names the
+  origin of each default and each "wanted": the owner's words with their date, or an
+  agent's list. Check a default against `INTENT.md` before it is written down.
 - A direction that outlives its task also goes into `INTENT.md`, by the rules in
   `.claude/skills/anti-monkeys-paw/intent-file.md`.
 
