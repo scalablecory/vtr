@@ -5,6 +5,9 @@
     {"part": 2, "over": 0, "text": "the same with `fat::ascii_letters`"},
     {"part": 3, "over": 1, "text": "and calls `list()`"},
     {"part": 4, "over": 1, "text": "or calls `keep()`"},
-    {"part": 5, "over": 0, "text": "calls `load()` alone, and so has no code that writes"}
+    {"part": 5, "over": 0, "text": "calls `load()` alone, and so has no code that writes"},
+    {"part": 6, "over": 1, "text": "the first line's, and calls `erase_and_format()`"},
+    {"part": 7, "over": 1, "text": "or calls `erase_whole_disk()`"},
+    {"part": 8, "over": 1, "text": "or calls `partition_to_erase()` and `erase_partition()`"}
   ]
 }

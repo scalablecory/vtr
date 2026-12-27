@@ -6,6 +6,8 @@
 #include <vtr/coro/detached.hpp>
 #include <vtr/partition/build.hpp>
 #include <vtr/partition/find_data.hpp>
+#include <vtr/partition/foreign_marks.hpp>
+#include <vtr/partition/look.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -35,6 +37,24 @@ bool blank(sparse_disk& d) {
 }
 
 constexpr std::uint64_t mib = 2048; // blocks of 512 bytes
+
+using looked = std::expected<void, pt::error>;
+task<void> keep(task<looked> work, looked& out) { out = co_await std::move(work); }
+
+template <class Disk>
+looked ask(Disk& d, lease& scratch, pt::search& what) {
+  looked out = std::unexpected(pt::error::loop);
+  start_detached(keep(pt::look(d, scratch, what), out));
+  return out;
+}
+
+// Says that its reads went well, and gives a block less than it was asked for.
+struct short_disk : sparse_disk {
+  transfer read_blocks(std::uint64_t lba, std::uint32_t count, lease buffer,
+                       io::cancel_token stop = {}) {
+    return sparse_disk::read_blocks(lba, count - 1, std::move(buffer), stop);
+  }
+};
 
 } // namespace
 
@@ -143,6 +163,9 @@ TEST_CASE("partition: a disk that cannot be read, or a search that was stopped, 
     CHECK(look(d) == std::unexpected(pt::error::io));
   }
   d.bad.reset();
+  sparse_disk none{.blocks = 0}, takes_none{.most_at_once = 0};
+  CHECK(look(none) == std::unexpected(pt::error::io));
+  CHECK(look(takes_none) == std::unexpected(pt::error::too_short));
   io::cancel_source early;
   early.request_cancel();
   CHECK(look(d, 0, early.token())->what == pt::data_search::stopped);
@@ -154,6 +177,54 @@ TEST_CASE("partition: a disk that cannot be read, or a search that was stopped, 
     CHECK(look(d, 0, stop.token())->what == pt::data_search::stopped);
     CHECK_EQ(d.reads.size(), number); // no more after it
   }
+}
+
+TEST_CASE("partition: look() asks several questions of one disk with one buffer") {
+  sparse_disk d{.blocks = 1000 * mib};
+  d.at(40)[7] = std::byte{1};
+  std::ranges::copy(std::as_bytes(std::span("LABELONE", 8)), d.at(1).begin()); // LVM's
+  block_bytes bytes(4096);
+  lease scratch = lease::borrow(bytes);
+  pt::search_for_mark marks(d.geometry());
+  REQUIRE(ask(d, scratch, marks));
+  REQUIRE(marks.found());
+  CHECK_EQ(marks.found()->at, 512u);
+  pt::search_for_data data(d.geometry(), scratch.capacity(), 2);
+  d.reads.clear();
+  std::ranges::fill(bytes, std::byte{1});
+  scratch.commit(512); // what it held before is not taken for a block of the disk
+  REQUIRE(ask(d, scratch, data));
+  CHECK(data.found().what == pt::data_search::data);
+  CHECK_EQ(data.found().block, 40u);
+  REQUIRE(d.reads.size() == 5); // 8 blocks at a time, from block 2
+  CHECK(d.reads.back() == std::pair(std::uint64_t{34}, std::uint64_t{42}));
+  CHECK_EQ(scratch.capacity(), 4096u);
+  CHECK_EQ(scratch.size(), 0u);
+}
+
+TEST_CASE("partition: a search whose look() failed has found nothing") {
+  short_disk d{{.blocks = 1000 * mib}};
+  block_bytes bytes(4096), none(511);
+  lease scratch = lease::borrow(bytes), small = lease::borrow(none);
+  pt::search_for_data data(d.geometry(), scratch.capacity());
+  CHECK(data.found().what == pt::data_search::stopped);
+  CHECK(ask(d, small, data) == std::unexpected(pt::error::too_short));
+  CHECK_EQ(d.reads.size(), 0u);
+  CHECK(ask(d, scratch, data) == std::unexpected(pt::error::io));
+  CHECK_EQ(d.reads.size(), 1u);
+  CHECK(data.found().what == pt::data_search::stopped);
+  CHECK_EQ(scratch.capacity(), 4096u); // it is back, and empty
+  CHECK_EQ(scratch.size(), 0u);
+}
+
+TEST_CASE("partition: a disk that names no size for its transfers is read block by block") {
+  sparse_disk d{.blocks = 100, .most_at_once = 0};
+  block_bytes bytes(4096);
+  lease scratch = lease::borrow(bytes);
+  pt::search_for_data data(d.geometry(), scratch.capacity());
+  REQUIRE(ask(d, scratch, data));
+  CHECK(data.found().what == pt::data_search::blank);
+  CHECK_EQ(d.reads.size(), 100u);
 }
 
 TEST_CASE("partition: a GPT without partitions is no data, and one with a partition is") {

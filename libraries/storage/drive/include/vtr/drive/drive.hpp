@@ -484,17 +484,22 @@ private:
 
   // erase_impl.hpp
   enum class takes : std::uint8_t { volume, partition, disk };
-  // One call that erases: what it was told, and what its steps found.
+  // One call that erases: what it was told, and what its steps found. The public call names the
+  // steps that are its own, so that a program links those of the calls that it makes and no others.
   struct erasure {
     takes what = takes::volume;
+    task<cause> (basic_drive::*choose)(erasure&) = nullptr; // every call has one
+    task<cause> (basic_drive::*is_free)(erasure&, std::span<std::byte>) = nullptr; // takes::volume
     look_options look{};
     const partition_there* shown = nullptr; // for takes::partition
-    bool has_empty_gpt = false;             // choose() took a disk that has a GPT and no partition
-    bool stopped = false;                   // look.stop was requested in time
+    bool has_empty_gpt = false; // choose_volume() took a disk that has a GPT and no partition
+    bool stopped = false;       // look.stop was requested in time
   };
   [[gnu::noinline]] task<bool> erase(typename System::format_options how, erasure now);
   [[gnu::noinline]] task<cause> make_volume(typename System::format_options how, erasure& now);
-  [[gnu::noinline]] task<cause> choose(erasure& now);
+  [[gnu::noinline]] task<cause> choose_volume(erasure& now);
+  [[gnu::noinline]] task<cause> choose_shown(erasure& now);
+  [[gnu::noinline]] task<cause> choose_disk(erasure& now);
   [[gnu::noinline]] task<cause> find_room(erasure& now);
   [[gnu::noinline]] task<cause> find_partition(partition_there& there);
   [[gnu::noinline]] task<cause> fits_block_size(const partition::partition_info& part);
@@ -502,8 +507,8 @@ private:
   [[gnu::noinline]] task<cause> make_format(typename System::format_options how, erasure& now,
                                             std::span<std::byte> memory);
   [[gnu::noinline]] task<cause> is_free(erasure& now, std::span<std::byte> memory);
-  [[gnu::noinline]] task<cause> is_really_there(partition::contents what, const look_options& look);
-  [[gnu::noinline]] task<cause> look_for_data(erasure& now, std::span<std::byte> memory);
+  [[gnu::noinline]] task<cause> look_through(partition::contents first, erasure& now,
+                                             std::span<std::byte> memory);
   static cause met_data(const look_options& look, std::uint64_t bytes) noexcept {
     if (look.out_found != nullptr)
       look.out_found->emplace(bytes);

@@ -2320,30 +2320,46 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         - [ ] A program that never erases grew by 864 bytes of code, 0.5 % (`drive_size_1`
               against main at 6fa764adf): most of it tells a first copy of a table that
               cannot be read from a damaged one, and notes the type of the partition.
-        - [ ] An image that erases with a drive grew by 38.9 KB of symbols
-              (`kernel_guides_note_demo`, 1,345.4 to 1,384.3 KB), one that calls only
-              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The foreign
-              marks are a table already, of 1.3 KB (`mark_kinds`). 27.0 KB are the bodies
-              and the clean-up of coroutines. The next step, in this order, about 15 KB of
-              the 38.9 together (estimated from the image's symbols, nothing tried):
-          - [ ] `names_exfat_volume()` is 5.4 KB, as it copies 512 bytes with 523 loads of
-                a byte, to put 55AAh at their end. It needs the jump and the name, 11
-                bytes: about 5 KB less.
-          - [ ] `is_whole_volume()`, `fat_by_region()`, `find_foreign_mark()`,
-                `find_data()` and the reads of `begin_format()` are five loops that read a
-                place and judge it. One coroutine that reads, and plain functions that
-                name the next place and judge the bytes: 6 to 7 KB less.
-          - [ ] The drive's own steps of an erase are a coroutine each, with 0.8 KB or so
-                for its start and clean-up whatever it does. Four of them have one caller
-                and can go into it: 3 to 4 KB less. `tests/frames.json` says what the
-                frames pay.
+        - [x] The 38.9 KB of symbols by which an image that erases with a drive had grown are
+              gone: `kernel_guides_note_demo` has 42.0 KB less (sized symbols, 746,070 to
+              704,054 bytes) and `kernel_guides_card_log_demo` 32.1 KB (390,127 to 358,055),
+              both on qemu-aarch64-kernel. `storage_demo_uefi`, which calls only
+              `fat::format()`, is as it was (431,391). The new rows of `drive`'s README and
+              `drive_size_table` hold it. That is without `VTR_ASYNC_FRAMES`; with it
+              `footprint.py diff` says 46.2 KB, 35.0 KB and nothing.
+          - [x] A boot region's name is judged in the block that was read, without a copy:
+                5.2 KB less on qemu-aarch64-kernel. On x86-64 the copy was 48 bytes of
+                code.
+          - [x] One coroutine reads for `is_whole_volume()`, `find_foreign_mark()` and
+                `find_data()`, and plain code judges (`look.hpp`): 2.6 KB less, not the 6
+                to 7 that were estimated. `begin_format()` reads for itself: its reads
+                stand between writes.
+          - [x] An erasing call links only the steps that it takes: 34.2 KB less in
+                `kernel_guides_note_demo`, whose `erase_whole_disk()` never judged a disk
+                and had all the code that does. `make_format()` in its caller was tried and
+                dropped: 0.4 KB less, for 1.3 KB of frame held during the whole call.
+          - [ ] A program with an `any_drive` still links all three ways of erasing, since
+                `erase_with()` chooses at run time. No image has one.
+          - [ ] `is_whole_volume()` asks for the size of the disk once, where it asked again
+                for each boot region of exFAT. Called on a device itself, during an exchange
+                for a card of another size, it can answer otherwise than before, wrongly in
+                both. A drive keeps one size for the whole look and is not affected.
+          - [ ] `fat_proof()` judges block 0 as it was read a second time, and takes 0
+                reserved sectors or 0 FATs, which `is_volume_boot_record()` refuses. On a
+                device that does not tell of an exchange, another card's block could count
+                as a whole FAT volume. Judge that block by the same function again.
+          - [ ] `drive_exfat_fuzz` tried 4,553 inputs in 60 s, too few for its "clean" to
+                mean much (`drive_fuzz` 18,989, `partition_fuzz` 483,333).
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
             and just that goes (`examples/drive_erase.cpp`).
       - [x] A format that is cut at any byte of any write is known as begun, or the medium is
             as it was (decision 0267 items 7 and 8; `partition_format_test`,
             `drive_erase_test`).
         - [ ] An exFAT volume with a damaged second boot region, cut within the first write
-              of its format, asks a person again.
+              of its format, asks a person again. No reading can tell it: the first region is
+              torn, the second was damaged before, and the sum over either is wrong. Only
+              one more write, a sound second region before the mark, would, and it changes
+              what a cut can leave. Asking is the safe answer meanwhile.
       - [ ] `open()`, `append()` and `keep()` mount an old FAT volume that holds together,
             also when another system uses the disk now: a file goes into clusters that the
             FAT calls free. Every system does so (the lead, 2026-12-26: it stays); the README

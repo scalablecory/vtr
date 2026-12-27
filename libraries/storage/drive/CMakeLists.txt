@@ -111,7 +111,7 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
     LABELS "footprint;build-target:drive_reads_probe" TIMEOUT 60)
 endif()
 # The README's table of sizes (tests/sizes.json): tools/footprint/size_table.py drive.
-vtr_size_programs(NAME drive_size SOURCE tests/drive_size_programs.cpp PARTS 0 1 2 3 4 5
+vtr_size_programs(NAME drive_size SOURCE tests/drive_size_programs.cpp PARTS 0 1 2 3 4 5 6 7 8
   DEPS drive block fat)
 vtr_example(NAME drive_first SOURCES examples/drive_first.cpp DEPS drive block fat exfat executor
   OUTPUT examples/drive_first.out)
