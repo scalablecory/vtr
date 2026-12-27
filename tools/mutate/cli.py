@@ -76,6 +76,9 @@ def parse_args(doc, argv=None):
                     help='run no oracle: name the entries that the branch\'s change since REV '
                     '(default: where it left main) left without their line, and those whose '
                     'mutant does not compile now, also of files that include a changed header')
+    ap.add_argument('--unproven', action='store_true',
+                    help='run nothing: name the entries, of --spec or of every tracked spec, '
+                    'that no recorded run proves at the code as it is')
     ap.add_argument('--list', action='store_true',
                     help='print the selected entries per spec, and run nothing')
     ap.add_argument('--estimate', '--dry-run', dest='estimate', action='store_true',
@@ -359,6 +362,16 @@ def run_main(doc, argv, root, held):
                      'preset, and runs no oracle: only REV, --yes and -j go with it')
         from . import touched  # it imports tools/mutants_build.py, which imports this package
         return touched.main(root, a.touched or None, a.yes, max(1, a.jobs))
+    if a.unproven:
+        if (a.file or a.since or a.only or a.match or a.by_test or a.append_to or a.at or a.check
+                or a.check_spec is not None or a.restore or a.union or a.preset or a.skip_proven
+                or a.rerun_failed is not None or a.list or a.estimate or a.indices):
+            ap.error('--unproven lists entries and runs none: only --spec goes with it')
+        missing = [s for s in spec_list if not os.path.isfile(s)]
+        if missing:
+            ap.error('no spec %s' % missing[0])
+        from . import standing
+        return standing.main(root, [os.path.relpath(os.path.abspath(s), root) for s in spec_list])
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))

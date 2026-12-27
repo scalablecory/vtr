@@ -4,10 +4,10 @@ code as it is, over all tracked specs or the named ones. Runs and builds nothing
 What ran is read from the record of runs that this checkout shares with its worktrees
 (tools/ci/history/store.py), and whether that was at this code from its fingerprints, which need no
 build. An entry's key is its own text: one whose "file", "from" or test was edited, as by a move,
-has not run until it runs again. In this order:
+has no run until it runs again. In this order:
 
   no pass      the last verdict was a survivor, a mutant that did not build or a hang
-  never ran    no run on this machine is in the record, or its oracle always skipped
+  no run       none is recorded on this machine, or its oracle always skipped
   other code   it passed, at another state of the code, or it cannot be told at which (the
                build folder of its preset is not configured here)"""
 import collections
@@ -18,7 +18,7 @@ import sys
 
 from . import spec as specs
 
-NO_PASS, NEVER, OTHER, PROVEN = 'no pass', 'never ran', 'other code', 'proven'
+NO_PASS, NO_RUN, OTHER, PROVEN = 'no pass', 'no run', 'passed at other code', 'proven'
 SHOWN = 20  # specs named without --spec, those with the most entries first
 
 
@@ -27,7 +27,7 @@ def state(facts):
     if facts.failed_last:
         return NO_PASS
     if not facts.passes:
-        return NEVER
+        return NO_RUN
     return PROVEN if facts.at_current else OTHER
 
 
@@ -44,41 +44,35 @@ def judged(root, spec_list, db):
         h.resolve()
         h.current(items)
         h.facts(items)
-        out += [(it.spec, it.index, state(it.facts),
-                 it.facts.last and it.facts.last['outcome']) for it in items]
-    return sorted(out)
+        out += [(it.spec, it.index, state(it.facts), it.facts.last and it.facts.last['outcome'])
+                for it in items]
+    return sorted(out, key=lambda e: e[:2])
 
 
 def told(entries, since, whole, out):
-    """Prints `entries` (judged's); `whole`: every spec was asked for, so only the entries that
-    did not pass have their indices, and the SHOWN specs with the most others their counts."""
-    by, count = collections.defaultdict(list), collections.Counter()
+    """Prints `entries` (judged's): each spec's indices, or with `whole` (every spec was asked
+    for) those of no pass alone and counts of the SHOWN specs with the most others."""
+    by, of = collections.defaultdict(list), collections.defaultdict(collections.Counter)
     for spec, index, what, verdict in entries:
-        count[what] += 1
-        if what != PROVEN:
-            by[what, spec, verdict if what == NO_PASS else None].append(index)
-    for (what, spec, verdict), indices in sorted(
-            by.items(), key=lambda kv: ((NO_PASS, NEVER, OTHER).index(kv[0][0]), kv[0][1])):
-        if what == NO_PASS or not whole:
-            out.write('%s: %s: %s\n' % (spec, specs.ranges(indices), verdict or what))
-    if whole:
-        left = collections.defaultdict(collections.Counter)
-        for spec, _, what, _ in entries:
-            left[spec]['all'] += 1
-            left[spec][what] += 1
-        most = sorted((s for s in left if left[s][NEVER] + left[s][OTHER]),
-                      key=lambda s: (-left[s][NEVER] - left[s][OTHER], s))
-        for s in most[:SHOWN]:
-            out.write('%s: of %d entries %d never ran, %d at other code\n' % (
-                s, left[s]['all'], left[s][NEVER], left[s][OTHER]))
-        if most[SHOWN:]:
-            out.write('(%d more specs; --spec F --unproven names the entries of one)\n' % len(
-                most[SHOWN:]))
-    bad = len(entries) - count[PROVEN]
-    out.write('mutate: %d of %d entries have no verdict that proves them at this code: the last '
-              'was no pass %d, never ran %d, passed at other code %d (by the runs of this '
-              'machine%s)\n' % (bad, len(entries), count[NO_PASS], count[NEVER], count[OTHER],
-                                since))
+        of[spec][what] += 1
+        if what == NO_PASS or (what != PROVEN and not whole):
+            by[(NO_PASS, NO_RUN, OTHER).index(what), spec,
+               'last verdict ' + verdict if what == NO_PASS else what].append(index)
+    for (_, spec, what), indices in sorted(by.items()):
+        out.write('%s: %s: %s\n' % (spec, specs.ranges(indices), what))
+    left = {spec: n[NO_RUN] + n[OTHER] for spec, n in of.items() if n[NO_RUN] + n[OTHER]}
+    most = sorted(left, key=lambda s: (-left[s], s)) if whole else []
+    for s in most[:SHOWN]:
+        out.write('%s: of %d entries %d without a run, %d passed at other code\n' % (
+            s, sum(of[s].values()), of[s][NO_RUN], of[s][OTHER]))
+    if most[SHOWN:]:
+        out.write('(%d more specs; --spec F --unproven names the entries of one)\n' % len(
+            most[SHOWN:]))
+    count = sum(of.values(), collections.Counter())
+    out.write('mutate: %d of %d entries have no verdict that proves them at this code: %d whose '
+              'last was no pass, %d without a run, %d that passed at other code (the runs recorded '
+              'on this machine%s)\n' % (len(entries) - count[PROVEN], len(entries), count[NO_PASS],
+                                        count[NO_RUN], count[OTHER], since))
 
 
 def main(root, spec_list, out=None):

@@ -732,10 +732,14 @@ Done:
   229 s tidying 135 units for 13 changed, and deps ran four times as commits touched its
   inputs. (12g defects, 2026-12-25.)
 
-- [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
-  current code, without running them. Two entries of `rp2350` proved nothing, one a
-  survivor and one that hung, and no selection showed that they had not run since they
-  were moved. (From the bus-defects self-review, 2026-12-24.)
+- [x] **A62.** `mutate.py --unproven` lists the entries, over all specs (17 s) or
+  `--spec`'s, that have no verdict at the current code, without running them: those whose
+  last verdict was no pass first, then those without a run, then those that passed at
+  other code, from the record of runs (E30) (2026-12-27: 18,199 of 18,294, since the
+  record on the PC is a day old; none of them a survivor). Another machine's runs do not
+  count. Two entries of `rp2350` proved nothing, one a survivor and one that hung, and no
+  selection showed that they had not run since they were moved. (From the bus-defects
+  self-review, 2026-12-24.)
 - [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
   reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line, and
   its field lines (`Untrusted input:`, `Footprint gate:`) apart. (From the 12m coro-gheap
