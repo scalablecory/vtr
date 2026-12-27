@@ -2825,7 +2825,9 @@ Done:
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
 - [ ] **N121.** `tools/repeat.py TEST_FILE`: one test file eight at a time for N rounds, with
   the first failures printed: how a test that fails 4 times of 200 is found and proven
-  repaired. (Self-review of tools batch 16, 2026-12-26.)
+  repaired. (Self-review of tools batch 16, 2026-12-26.) `tools/repeat.py N -- COMMAND`
+  too, with the spread of the times and the log of the slowest run and of each failure.
+  (12m careless-gate, 2026-12-26.)
 - [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
   price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
   of tools batch 16; the open sub-items of N109.)
@@ -2893,6 +2895,10 @@ Done:
   - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
         examples, most of them the network's, which want a peer. A cage with a peer in it
         is a larger work.
+  - [ ] It prints the seconds of each part when a run is more than 10 s over its limit (one
+        run limited to 9 s took 61 s, unexplained; look first at `Pool.terminate()`, which
+        waits for its workers without a bound), and takes results as they come, so that a
+        slow example hides no bad line behind it. (12m careless-gate, 2026-12-26.)
 - [ ] **N117.** What a removed worktree's gates and mutations took stays known:
   `build/gate/times.json` and mutate's times go with the worktree, so no checkout here has
   a time of a gate of `netstack` or `quic`, the longest ones, and `tools/gate_price.py`
