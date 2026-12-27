@@ -307,6 +307,12 @@ template <bool Source>
     p.raw("+");
     p.number(offset, 16);
   }
+#if VTR_ASYNC_FRAMES
+  // The plain text marks an awaited frame on its first line, which tools/symbolize reads,
+  // before the source line that a waiting one has.
+  if (awaited && level == 0 && !p.markup)
+    p.raw(" (awaited)");
+#endif
   if constexpr (Source) {
     const std::string_view line =
         mine && (!awaited || waits) ? names.line(pc, level) : std::string_view();
@@ -334,8 +340,12 @@ template <bool Source>
     for (std::uint32_t level = 0; write_name(p, frames.at[i], frames.awaited, level, names);
          ++level)
       p.raw("\n       inlined into ");
+#if VTR_ASYNC_FRAMES
+    p.raw("\n"); // write_name marked an awaited frame
+#else
     // The word that tools/symbolize/symbolize.py knows a destroy function by.
     p.raw(frames.awaited ? " (awaited)\n" : "\n");
+#endif
   }
 }
 

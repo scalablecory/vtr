@@ -31,7 +31,8 @@ pool.ntp.org, which /etc/resolv.conf (bind-mounted) points at:
    pinning the key, and follows Alt-Svc from TCP to HTTP/3 itself;
 5. GET /fail and /fail/plain are 500: with --error-page (hello.cpp passes web::error_page)
    the page (the exception and the trace of its throw, each frame named and classed by the
-   executable's appended name table), else a bare 500;
+   executable's appended name table), else a bare 500; with --async-frames (a build with
+   VTR_ASYNC_FRAMES) /fail's coroutine is shown waiting at its await of ship, with that line;
    then GET / is still served;
 6. SIGTERM: the process exits 0; with --https, after a curl load over HTTP/2 (eight
    multiplexed GETs on one connection, then three POSTs with a body on another; curl
@@ -86,6 +87,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 SANITIZED = '--sanitized' in sys.argv  # no page heap gauge (the docstring)
+ASYNC_FRAMES = '--async-frames' in sys.argv  # where /fail waits (the docstring)
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import listener_options  # noqa: E402
@@ -202,7 +204,7 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
 
 # What hello_web's error page holds for each failing route: the exception, and its trace
 # named and classed by the name table appended to the executable (vtr_app's TRACES; decision
-# 0107 item 10), as hello_qemu_test.py's PAGE_NAMED checks the image's (change both). /fail
+# 0107 item 10), as hello_qemu_test.py's page_named checks the image's (change both). /fail
 # is a coroutine that awaits ship, a coroutine whose call to take() raises a vtr::failure,
 # which fail wraps in its own order_failed (std::throw_with_nested, decision 0107 item 8).
 # The page's layout shades the application's calls, each with its place and source line. Its
@@ -211,12 +213,22 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
 # raise, the root cause: vtr::raise's frame first (the platform's), the application's take()
 # and ship() starred; after the machine frames, the coroutine it left first, ship's, then
 # one line for those the trace above holds too. /fail/plain throws the application's own
-# exception from a plain function, fail_plain(), the first frame and the application's.
+# exception from a plain function, fail_plain(), the first frame and the application's. With
+# --async-frames fail's coroutine, awaiting ship, waits at that await, whose line it shows
+# (FAIL_WAITS), in the layout and after ship's in the text.
 SHADED = (r'<div class="app"><b>%s\(\.\.\.\)</b> at <b>hello\.cpp:\d+</b>'
           r'<code>%s</code></div>\n')
 CALLED = r'^  #%s \* 0x[0-9a-f]+ %s at hello\.cpp:\d+\n       %s$'
 AWAITED = r'^  #\d+ \* 0x[0-9a-f]+ %s\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n'
 RAISED = r'vtr::raise&lt;vtr::state_conflict&gt;\(vtr::errc::out_of_range\);'
+if ASYNC_FRAMES:
+    FAIL_WAITS = (r'<div class="app"><b>fail\(\.\.\.\)</b>, waiting at <b>hello\.cpp:\d+</b>'
+                  r'<code>co_await ship\(db\);</code></div>\n')
+    FAIL_WAITS_TEXT = (r'  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\), waiting at hello\.cpp:\d+ '
+                       r'\(awaited\)\n       co_await ship\(db\);\n')
+else:
+    FAIL_WAITS = r'<div class="app"><b>fail\(\.\.\.\)</b>, which begins at '
+    FAIL_WAITS_TEXT = ''
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>',
                '<h1>the order could not ship</h1>\n<p><b>order_failed</b> <i>thrown from</i> '
@@ -225,8 +237,7 @@ FAIL_PAGES = [
                'thrown while handling this, the root cause:\nexception: vtr::state_conflict\n'
                'what: out of range\ncode: out of range\nthrown from: take(...) at hello.cpp:',
                re.compile(SHADED % ('take', RAISED) + SHADED % ('ship', r'take\(db, 9\);') +
-                          r'<p class="by">awaited by</p>\n'
-                          r'<div class="app"><b>fail\(\.\.\.\)</b>, which begins at '),
+                          r'<p class="by">awaited by</p>\n' + FAIL_WAITS),
                re.compile(r'^  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
                           r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
                re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
@@ -237,7 +248,7 @@ FAIL_PAGES = [
                           r'(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
                           r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
                           r'\nthrown while handling this, the root cause:\n', re.M),
-               re.compile(AWAITED % 'ship' +
+               re.compile(AWAITED % 'ship' + FAIL_WAITS_TEXT +
                           r'  \(from here the same [1-9]\d* coroutines as above\)$', re.M))),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
                      "calls, the latest first (*: the application's own code):\n  #0 * 0x",

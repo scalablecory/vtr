@@ -1306,8 +1306,9 @@ TEST_CASE("web errors: an application's frame shows its file, line and source li
   REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &awaited)));
 #if VTR_ASYNC_FRAMES
   // With the full tier a waiting coroutine's place is where it waits, with that line's text.
-  CHECK(has(awaited, " awaits_route(sleeper&), waiting at a<b>.cpp:12\n       raise<io>(\"&\"); "
-                     "(awaited)\n"));
+  // Marked awaited on its first line, the one tools/symbolize reads, before the source line.
+  CHECK(has(awaited, " awaits_route(sleeper&), waiting at a<b>.cpp:12 (awaited)\n"
+                     "       raise<io>(\"&\");\n"));
   CHECK(!has(awaited, "which begins at"));
 #else
   // An awaited coroutine's place is where it begins: that line is not where it waits, so its
@@ -1330,8 +1331,8 @@ TEST_CASE("web errors: the running coroutine's place is where it begins, without
   CHECK(has(reply.substr(coroutines),
             " one_deep(sleeper&), which begins at a<b>.cpp:12 (awaited)\n"));
 #if VTR_ASYNC_FRAMES
-  CHECK(has(reply, " awaits_route(sleeper&), waiting at a<b>.cpp:12\n       raise<io>(\"&\"); "
-                   "(awaited)\n"));
+  CHECK(has(reply, " awaits_route(sleeper&), waiting at a<b>.cpp:12 (awaited)\n"
+                   "       raise<io>(\"&\");\n"));
 #endif
 }
 

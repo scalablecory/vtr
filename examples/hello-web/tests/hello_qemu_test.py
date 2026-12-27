@@ -80,7 +80,8 @@ name, the old name refused) and that the console has one ready line per name ser
 run. Without it, an --mdns run ends by checking that the console has one ready line, by NAME.
 
 With --error-page (hello_web_qemu: hello.cpp passes web::error_page), /fail and
-/fail/plain are the error page; without it a bare 500.
+/fail/plain are the error page; without it a bare 500. With --async-frames (an image built with
+VTR_ASYNC_FRAMES) /fail's coroutine is shown waiting at its await of ship, with that line.
 
 With --display DEVICE (hello_web_qemu: hello.cpp passes web::event_log), QEMU has that display
 device (q35's `VGA,xres=W,yres=H`, AArch64's `ramfb`), and at the end, with the console quiet: the
@@ -455,25 +456,42 @@ SHADED = (r'<div class="app"><b>%s\(\.\.\.\)</b> at <b>hello\.cpp:\d+</b>'
 CALLED = r'^  #%s \* 0x[0-9a-f]+ %s at hello\.cpp:\d+\n       %s$'
 AWAITED = r'^  #\d+ \* 0x[0-9a-f]+ %s\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n'
 RAISED = r'vtr::raise&lt;vtr::state_conflict&gt;\(vtr::errc::out_of_range\);'
-PAGE_NAMED = {
-    '/fail': (re.compile(SHADED % ('take', RAISED) + SHADED % ('ship', r'take\(db, 9\);') +
-                         r'<p class="by">awaited by</p>\n'
-                         r'<div class="app"><b>fail\(\.\.\.\)</b>, which begins at '
-                         r'<b>hello\.cpp:\d+</b></div>\n<details><summary>[1-9]\d* platform '),
-              re.compile(r'^  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
-                         r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
-              re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
-              re.compile(CALLED % ('2', r'ship\(\.\.\.\)', r'take\(db, 9\);'), re.M),
-              re.compile(AWAITED % 'fail' +
-                         r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;'
-                         r'::pull_body&lt;\.\.\.&gt;\(\.\.\.\) \(awaited\)\n'
-                         r'(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
-                         r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
-                         r'\nthrown while handling this, the root cause:\n', re.M),
-              re.compile(AWAITED % 'ship' +
-                         r'  \(from here the same [1-9]\d* coroutines as above\)$', re.M)),
-    '/fail/plain': (re.compile(CALLED % ('0', r'fail_plain\(\)', r'throw oops\{\};'), re.M),),
-}
+
+
+def page_named(async_frames):
+    """The lines that name each failing route's functions, for an image built with VTR_ASYNC_FRAMES
+    or not (`async_frames`, --async-frames). With it, fail's coroutine waits at its await of ship,
+    whose line it shows in the layout and after ship's in the text; without it, the place fail
+    begins at."""
+    if async_frames:
+        waits = (r'<div class="app"><b>fail\(\.\.\.\)</b>, waiting at <b>hello\.cpp:\d+</b>'
+                 r'<code>co_await ship\(db\);</code></div>\n')
+        waits_text = (r'  #\d+ \* 0x[0-9a-f]+ fail\(\.\.\.\), waiting at hello\.cpp:\d+ '
+                      r'\(awaited\)\n       co_await ship\(db\);\n')
+    else:
+        waits = (r'<div class="app"><b>fail\(\.\.\.\)</b>, which begins at '
+                 r'<b>hello\.cpp:\d+</b></div>\n')
+        waits_text = ''
+    return {
+        '/fail': (re.compile(SHADED % ('take', RAISED) + SHADED % ('ship', r'take\(db, 9\);') +
+                             r'<p class="by">awaited by</p>\n' + waits +
+                             r'<details><summary>[1-9]\d* platform '),
+                  re.compile(r'^  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
+                             r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
+                  re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
+                  re.compile(CALLED % ('2', r'ship\(\.\.\.\)', r'take\(db, 9\);'), re.M),
+                  re.compile(AWAITED % 'fail' +
+                             r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;'
+                             r'::pull_body&lt;\.\.\.&gt;\(\.\.\.\) \(awaited\)\n'
+                             r'(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
+                             r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) '
+                             r'\(awaited\)\n'
+                             r'\nthrown while handling this, the root cause:\n', re.M),
+                  re.compile(AWAITED % 'ship' + waits_text +
+                             r'  \(from here the same [1-9]\d* coroutines as above\)$', re.M)),
+        '/fail/plain': (re.compile(CALLED % ('0', r'fail_plain\(\)', r'throw oops\{\};'),
+                                   re.M),),
+    }
 
 # The page the image embeds (decision 0116 item 1).
 DASHBOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'dashboard.html')
@@ -652,11 +670,12 @@ def check_acked(addr, tls, out):
         c.close()
 
 
-def check_fail(addr, error_page):
+def check_fail(addr, error_page, async_frames=False):
     """For /fail and /fail/plain: GET it then GET /items/0 on one connection, then GET / on
     a new one: why it is wrong, or None. With `error_page` (hello.cpp passes
     web::error_page) each is the page (PAGE_PARTS), its image line and the route's
-    function named in its trace (PAGE_IMAGE, PAGE_NAMED); without it a bare 500."""
+    function named in its trace (PAGE_IMAGE, page_named(async_frames)); without it a bare
+    500."""
     for path, parts in PAGE_PARTS.items():
         c = http.client.HTTPConnection(addr, 80, timeout=20)
         try:
@@ -684,7 +703,7 @@ def check_fail(addr, error_page):
             for part in parts:
                 if part not in body:
                     return 'GET %s: the page lacks %r:\n%s' % (path, part, body)
-            for want in (PAGE_IMAGE, *PAGE_NAMED[path]):
+            for want in (PAGE_IMAGE, *page_named(async_frames)[path]):
                 if not want.search(body):
                     return 'GET %s: the page lacks a line matching %r:\n%s' % (
                         path, want.pattern, body)
@@ -1555,6 +1574,7 @@ def parse_args(argv=None):
     ap.add_argument('--mdns', metavar='NAME')
     ap.add_argument('--ipv6', action='store_true')
     ap.add_argument('--error-page', action='store_true')
+    ap.add_argument('--async-frames', action='store_true')
     ap.add_argument('--display', metavar='DEVICE')
     ap.add_argument('--save-screen', metavar='PNG')
     ap.add_argument('--memory', action='store_true')
@@ -1847,7 +1867,7 @@ def scenario_whole(run):
     # queue (the display and the feed do not: check_ring_kept below); /fail's lines, which
     # LOG_LINES needs on it, go out once it has caught up.
     wait_settled(run.out, SETTLED_S, SETTLE_WAIT_S)
-    must(check_fail(run.addr, args.error_page))
+    must(check_fail(run.addr, args.error_page, args.async_frames))
     synced = time.monotonic()
     for scheme in run.schemes:
         must(check_time(run.addr, scheme, run.source, run.has_rtc()) or
