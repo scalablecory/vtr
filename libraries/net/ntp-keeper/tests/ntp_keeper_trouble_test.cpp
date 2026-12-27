@@ -164,6 +164,11 @@ TEST_CASE("ntp-keeper trouble: an address that the system throws for does not en
       CHECK_EQ(took.ns, (10_s).ns);
       CHECK_EQ(std::ranges::count(at.asked, other), 10); // each second, as if it were alone
     }
+    machine mute{.throws = throws}; // the next try may go
+    const auto [code, took] = why(mute, "lab.example");
+    CHECK(code == ask_error::no_way);
+    CHECK_EQ(took.ns, (10_s).ns);
+    CHECK_EQ(mute.sends, 10u);
     machine deaf{.throws = throws, .receiving = true};
     CHECK(why(deaf, "lab.example").first == ask_error::no_way);
     CHECK(deaf.receives > 900 && deaf.receives < 1002);
