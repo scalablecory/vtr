@@ -274,6 +274,13 @@ TEST_CASE("ioring create: what cannot be made leaves no file, and an existing on
   });
   CHECK(full.kind == thrown::out_of_space);
   CHECK(fs::exists(there) && fs::file_size(there) == 4096u);
+  // An empty one was not made here either.
+  const fs::path empty = here.file(L"empty", 0);
+  CHECK(refused(not_found, [&] {
+          block_file::create(here.files, empty,
+                             {.blocks = too_many, .block_size = 4096, .or_open = true});
+        }).kind == thrown::out_of_space);
+  CHECK(fs::exists(empty));
 }
 
 TEST_CASE("ioring create: a missing folder and a folder in the file's place are told") {

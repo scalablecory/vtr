@@ -7,6 +7,8 @@
 #include <fcntl.h>
 #include <string>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 using namespace vtr;
@@ -150,6 +152,60 @@ TEST_CASE("log-linux: a SIGPIPE that the thread holds back and had waiting stays
   CHECK(blocked());
   ::pthread_sigmask(SIG_UNBLOCK, &set, nullptr);
   CHECK_EQ(broken_pipes + 0, 1);
+}
+
+TEST_CASE("log-linux: a SIGPIPE that waits for the whole process stays, and none is added") {
+  const counts_broken_pipes counted;
+  pipe_pair pipes;
+  lx::fd_out out(pipes.write_fd);
+  pipes.lose_reader();
+  const ::sigset_t set = only_broken_pipe();
+  ::pthread_sigmask(SIG_BLOCK, &set, nullptr);
+  ::kill(::getpid(), SIGPIPE);
+  out.write("lost\n");
+  CHECK(waiting());
+  ::pthread_sigmask(SIG_UNBLOCK, &set, nullptr);
+  CHECK_EQ(broken_pipes + 0, 1);
+}
+
+TEST_CASE("log-linux: a reader that goes in the middle of a long write raises no signal") {
+  const counts_broken_pipes counted;
+  pipe_pair pipes;
+  REQUIRE(::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096) == 4096);
+  lx::fd_out out(pipes.write_fd);
+  std::thread reader([&] {
+    char page[4096];
+    (void)!::read(pipes.read_fd, page, sizeof page); // comes back once the write has begun
+    pipes.lose_reader();
+  });
+  out.write(std::string(6 * 4096, 'x') + "\n");
+  reader.join();
+  CHECK_EQ(out.dropped_lines(), 1u);
+  CHECK_EQ(broken_pipes + 0, 0);
+  CHECK(!blocked());
+}
+
+TEST_CASE("log-linux: a pipe that cannot be opened again, as another user's, is not waited for") {
+  pipe_pair pipes;
+  REQUIRE(::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096) == 4096);
+  REQUIRE(::fchmod(pipes.write_fd, 0) == 0);
+  lx::fd_out out = lx::fd_out::never_blocking(pipes.write_fd);
+  if (!out.blocks())
+    SKIP("this user may open any file");
+  CHECK_EQ(out.fd(), pipes.write_fd);
+  ::alarm(10); // ends the test, should it wait
+  const std::string line = std::string(99, 'x') + "\n";
+  for (int i = 0; i < 100; ++i)
+    out.write(line);
+  CHECK(out.dropped_lines() >= 59u);
+  CHECK(out.dropped_lines() < 100u);
+  (void)pipes.read_lines();
+  out.write(line); // the notice of what was dropped comes with it
+  (void)pipes.read_lines();
+  const std::uint64_t before = out.dropped_lines();
+  out.write(std::string(3 * 4096, 'x') + "\n"); // longer than the pipe: what fits, and its end
+  ::alarm(0);
+  CHECK_EQ(out.dropped_lines(), before + 1);
 }
 
 TEST_CASE("log-linux: a console_logger writes to standard error, to standard output when asked, "

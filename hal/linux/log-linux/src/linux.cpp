@@ -2,12 +2,15 @@
 // contracts in vtr/log/linux.hpp.
 #include <vtr/log/linux.hpp>
 
+#include <algorithm>
 #include <cerrno>
 #include <charconv>
+#include <climits>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -15,28 +18,59 @@
 namespace vtr::log::linux_stderr {
 
 namespace {
-// write(2) to a pipe, without the signal that Linux sends the writing thread when nobody
-// reads any more. errno is write's.
-ssize_t write_to_pipe(int fd, std::string_view piece) noexcept {
-  ::sigset_t broken_pipe, before, waiting;
-  ::sigemptyset(&broken_pipe);
-  ::sigaddset(&broken_pipe, SIGPIPE);
-  ::pthread_sigmask(SIG_BLOCK, &broken_pipe, &before);
-  // One that waits already can only be there when the thread had it blocked.
-  const bool was_blocked = ::sigismember(&before, SIGPIPE) == 1;
-  const bool was_waiting =
-      was_blocked && ::sigpending(&waiting) == 0 && ::sigismember(&waiting, SIGPIPE) == 1;
-  const ssize_t n = ::write(fd, piece.data(), piece.size());
-  const int error = errno;
-  if (n < 0 && error == EPIPE && !was_waiting) {
-    constexpr ::timespec at_once{};
-    while (::sigtimedwait(&broken_pipe, nullptr, &at_once) < 0 && errno == EINTR) {
-    }
+// While it lives, writes to a pipe raise no signal that anybody sees. Linux sends SIGPIPE to
+// the writing thread when nobody reads any more: with EPIPE, and also when a write ended
+// short because the reader went. The write after a short one then says EPIPE, so the one
+// signal that has gathered by then is taken away at the end.
+class no_broken_pipe {
+public:
+  explicit no_broken_pipe(bool wanted) noexcept : wanted_(wanted) {
+    if (!wanted_)
+      return;
+    ::sigset_t before;
+    ::sigemptyset(&signal_);
+    ::sigaddset(&signal_, SIGPIPE);
+    ::pthread_sigmask(SIG_BLOCK, &signal_, &before);
+    was_blocked_ = ::sigismember(&before, SIGPIPE) == 1;
+    was_waiting_ = was_blocked_ && waits(); // only a thread that has it blocked has one
   }
-  if (!was_blocked)
-    ::pthread_sigmask(SIG_UNBLOCK, &broken_pipe, nullptr);
-  errno = error;
-  return n;
+  no_broken_pipe(const no_broken_pipe&) = delete;
+  no_broken_pipe& operator=(const no_broken_pipe&) = delete;
+  // A write failed with EPIPE.
+  void raised() noexcept { raised_ = wanted_; }
+  ~no_broken_pipe() {
+    if (!wanted_)
+      return;
+    if (raised_) {
+      constexpr ::timespec at_once{};
+      while (::sigtimedwait(&signal_, nullptr, &at_once) < 0 && errno == EINTR) {
+      }
+      // The thread's own signals are taken before the process'. So one that waited for the
+      // process is still there; one that waited for the thread had become one with ours.
+      if (was_waiting_ && !waits())
+        ::raise(SIGPIPE);
+    }
+    if (!was_blocked_)
+      ::pthread_sigmask(SIG_UNBLOCK, &signal_, nullptr);
+  }
+
+private:
+  static bool waits() noexcept {
+    ::sigset_t waiting;
+    return ::sigpending(&waiting) == 0 && ::sigismember(&waiting, SIGPIPE) == 1;
+  }
+  ::sigset_t signal_{};
+  bool wanted_;
+  bool was_blocked_ = false;
+  bool was_waiting_ = false;
+  bool raised_ = false;
+};
+
+// Whether a write of up to PIPE_BUF bytes finds room in a pipe, or some in a terminal. True
+// also when nobody reads any more, which the write then says.
+bool has_room(int fd) noexcept {
+  ::pollfd asked{.fd = fd, .events = POLLOUT, .revents = 0};
+  return ::poll(&asked, 1, 0) != 0;
 }
 } // namespace
 
@@ -65,16 +99,19 @@ fd_out fd_out::never_blocking(int fd) noexcept {
   char path[32];
   std::snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
   const int own = ::open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
-  if (own < 0)
-    return fd_out(fd);
+  if (own < 0) {
+    fd_out shared(fd); // another user's, or there is no /proc
+    shared.asks_ = true;
+    return shared;
+  }
   return fd_out(own, true, way_to(own), false);
 }
 
 fd_out::fd_out(fd_out&& other) noexcept
     : fd_(other.fd_), owned_(other.owned_), how_(other.how_), blocks_(other.blocks_),
-      terminal_(other.terminal_), dropping_(other.dropping_), started_(other.started_),
-      in_line_(other.in_line_), failures_(other.failures_), dropped_(other.dropped_),
-      unreported_(other.unreported_) {
+      asks_(other.asks_), terminal_(other.terminal_), dropping_(other.dropping_),
+      started_(other.started_), in_line_(other.in_line_), failures_(other.failures_),
+      dropped_(other.dropped_), unreported_(other.unreported_) {
   other.owned_ = false;
 }
 
@@ -85,6 +122,7 @@ fd_out& fd_out::operator=(fd_out&& other) noexcept {
     owned_ = other.owned_;
     how_ = other.how_;
     blocks_ = other.blocks_;
+    asks_ = other.asks_;
     terminal_ = other.terminal_;
     dropping_ = other.dropping_;
     started_ = other.started_;
@@ -106,14 +144,18 @@ void fd_out::release() noexcept {
 }
 
 bool fd_out::put(std::string_view piece) noexcept {
+  no_broken_pipe quiet(how_ == via::pipe);
   while (!piece.empty()) {
     ssize_t n = 0;
     switch (how_) {
     case via::write:
-      n = ::write(fd_, piece.data(), piece.size());
-      break;
     case via::pipe:
-      n = write_to_pipe(fd_, piece);
+      if (asks_ && !has_room(fd_)) {
+        ++failures_;
+        return false;
+      }
+      n = ::write(fd_, piece.data(),
+                  asks_ ? std::min(piece.size(), std::size_t{PIPE_BUF}) : piece.size());
       break;
     case via::send:
       n = ::send(fd_, piece.data(), piece.size(), MSG_NOSIGNAL);
@@ -129,6 +171,8 @@ bool fd_out::put(std::string_view piece) noexcept {
     }
     if (n < 0 && errno == EINTR)
       continue;
+    if (n < 0 && errno == EPIPE)
+      quiet.raised();
     ++failures_; // an error, or a write of nothing: drop the rest rather than spin
     return false;
   }

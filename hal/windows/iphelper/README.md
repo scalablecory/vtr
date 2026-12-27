@@ -46,7 +46,8 @@ destroying the watch waits for calls under way.
 
 `name_settings_watch` is the same in all of this. It has a handle to three keys of the
 registry with the right to be notified and no other, an event for each, and a wait of
-Windows' thread pool. A key that does not exist is left out.
+Windows' thread pool. A key that does not exist is left out, and `lost()` says when one is
+watched no more.
 
 ### Errors
 

@@ -24,8 +24,11 @@
 // description of its own with O_NONBLOCK (opened from /proc/self/fd, so the description
 // the process shares with its parent keeps its flags), on a socket through send(2) with
 // MSG_DONTWAIT; a full one drops the line. A regular file or block device is written as
-// it is (its writes wait on the disk, never on a reader). When that reopen fails (no
-// /proc), the descriptor is written as it is and `blocks()` says so.
+// it is (its writes wait on the disk, never on a reader). When that reopen fails
+// (another user's pipe or terminal, or no /proc), each write to the shared descriptor asks
+// first whether there is room, and drops the line when there is none. It can then wait only
+// when somebody else takes the room in between, or a terminal has less than the piece needs;
+// `blocks()` is true for that.
 //
 // No write raises SIGPIPE, whatever the program does about it: the reader that has gone is
 // EPIPE, a failure like the others. On a socket MSG_NOSIGNAL sees to that. On a pipe or
@@ -87,6 +90,7 @@ private:
   bool owned_;            // fd_ is never_blocking's own description: closed with this
   via how_;               // by what fd_ is
   bool blocks_;           // see blocks()
+  bool asks_ = false;     // look for room before each write, as fd_ may block
   bool terminal_;         // isatty(fd_) at construction: a cut line ends with SGR 0
   bool dropping_ = false; // a write of this line failed: drop its pieces to its end
   bool started_ = false;  // some of this line went out

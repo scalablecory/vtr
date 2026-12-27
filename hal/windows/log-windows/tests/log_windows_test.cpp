@@ -329,6 +329,18 @@ TEST_CASE("log-windows: a console_logger writes to standard error, and to standa
            std::string("I http GET /news 200\n")); // written by the logger's end
 }
 
+TEST_CASE("log-windows: a console_logger for a standard output that is not there writes nothing "
+          "to standard error") {
+  const HANDLE before = ::GetStdHandle(STD_OUTPUT_HANDLE);
+  ::SetStdHandle(STD_OUTPUT_HANDLE, nullptr);
+  const std::string error = written_to(STD_ERROR_HANDLE, [] {
+    log::console_logger lg(log::stream::standard_output);
+    lg.info<log::cat::http, "GET {path} {status}">("/", 200u);
+  });
+  ::SetStdHandle(STD_OUTPUT_HANDLE, before);
+  CHECK_EQ(error, std::string());
+}
+
 namespace {
 struct short_ring : log::config {
   static constexpr std::size_t ring_records = 4;

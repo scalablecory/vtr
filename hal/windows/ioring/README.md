@@ -102,6 +102,9 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
   may hold it longer.
 - **Writing a part of a file that was never written holds the thread**: Windows writes the
   zeros before it first. `create` and `grow` leave their blocks so: fill them in order.
+- **Two programs that make one file longer at the same moment** (`grow`, or `create` with
+  `or_open` and another size) can cut off what the other added: Windows sets a size, and
+  has no call that only lengthens.
 - **A refused registration holds the thread** until the transfers under way in registered
   memory have ended. A process held there cannot be ended either, not by Task Manager: a
   probe whose transfer never ended stayed until the machine restarts. The files here end

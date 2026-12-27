@@ -66,8 +66,10 @@ runs on from it; that write is counted too when it fails.
 - An end without the logger's destructor (`std::exit`, a crash) loses the lines that were
   not flushed.
 - A line to a pipe makes two system calls more than one to a file, to hold SIGPIPE back.
-- `never_blocking` without `/proc` (or on a descriptor `/proc/self/fd` cannot reopen)
-  writes the descriptor as it is: `blocks()` is then true. A regular file or block device
+- `never_blocking` without `/proc`, or on another user's pipe or terminal, cannot open a
+  description of its own. It asks before each write whether there is room, and can wait
+  when somebody else takes it in between, or a terminal has less than the piece needs:
+  `blocks()` is then true. A regular file or block device
   is always written as it is: its writes wait on the disk, not on a reader.
 
 ## Not supported
@@ -75,10 +77,11 @@ runs on from it; that write is counted too when it fails.
 - Writing a file the sink opens itself.
 
 ## Verification
-`tests/log_linux_logger_test.cpp` (5 cases): a reader that has gone raises no SIGPIPE on a
-pipe or a socket, waiting or not; a signal that waited already stays, and the thread's
-mask with it; `console_logger` on both standard streams, with a configuration of its own,
-its flush and its end.
+`tests/log_linux_logger_test.cpp` (8 cases): a reader that has gone raises no SIGPIPE on a
+pipe or a socket, waiting or not, or in the middle of a write; a signal that waited
+already, for the thread or the process, stays alone, and the thread's mask with it; a pipe
+that cannot be opened again is not waited for; `console_logger` on both standard streams,
+with a configuration of its own, its flush and its end.
 
 `tests/log_linux_test.cpp`: a whole line, a write larger than the pipe across partial
 writes, a write interrupted by a signal and retried, a closed reader (counted twice, no

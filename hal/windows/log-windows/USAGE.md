@@ -18,8 +18,8 @@ the whole set-up.
   `lg.console().out().dropped_lines()` has the count.
 - **Text is UTF-8,** and warnings and errors have colours, on a console and unless
   `NO_COLOR` is set.
-- **A panic of vtr's** waits for the lines before it, and ends the program even when the
-  console is stuck.
+- **A panic of vtr's** waits for the lines that were flushed before it, and ends the
+  program even when the console is stuck.
 
 **Lines are written when you say so:** at `lg.flush()`, and when the logger is destroyed.
 Until then up to 64 lines wait in memory; the log says how many more there were. In a

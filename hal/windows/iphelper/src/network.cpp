@@ -227,8 +227,9 @@ void name_settings_watch::written(std::size_t number) noexcept {
   if (closing_.load())
     return;
   // Asked before the call, so that a change during it is not lost. A key that was removed
-  // cannot be watched any more, and its end was the last change.
-  (void)ask(places_[number]);
+  // cannot be watched any more.
+  if (ask(places_[number]) != ERROR_SUCCESS)
+    lost_.store(true);
   changed_(context_);
 }
 

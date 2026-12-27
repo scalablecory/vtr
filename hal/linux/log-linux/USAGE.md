@@ -29,7 +29,12 @@ writes them.
 **A file is written as it is:** the write waits for the disk, if it has to.
 
 **To lose nothing, wait:** `lg(log::linux_stderr::fd_out(fd))` waits for the reader, for
-ever if it never wakes up.
+ever if it never wakes up. Flush before 64 lines have gathered.
+
+**Another user's pipe or terminal** (after `sudo -u`) cannot be opened again, which is how
+the logger gets a pipe that never waits. It then looks for room before each piece of a
+line. That can still wait when somebody else fills the pipe in between, or a terminal is
+almost full; `lg.console().out().blocks()` tells you.
 
 **A program for Windows too** links `vtr::log-system`, and its text is the same on both.
 

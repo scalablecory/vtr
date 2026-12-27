@@ -230,7 +230,8 @@ HANDLE open_as(const std::wstring& name, const block_options& options, DWORD how
     raise_refusal(name, ::GetLastError(), !options.read_only);
   return file;
 }
-// Makes the file at least `bytes` long. Another program may have made it longer meanwhile.
+// Makes the file at least `bytes` long. Another program may have made it longer before; what
+// one adds between the two calls here is cut, for Windows has no call that only lengthens.
 void lengthen(HANDLE file, std::int64_t bytes) {
   LARGE_INTEGER now{};
   if (::GetFileSizeEx(file, &now) == 0)
@@ -242,17 +243,31 @@ void lengthen(HANDLE file, std::int64_t bytes) {
   if (::SetFileInformationByHandle(file, FileEndOfFileInfo, &end, sizeof end) == 0)
     io::raise_failure(iocp::from_win32(::GetLastError()));
 }
-// Removes a file that create() made, unless it is kept.
-struct made_file {
-  const std::wstring& name;
-  bool remove;
-  made_file(const std::wstring& of, bool made) noexcept : name(of), remove(made) {}
+// Removes a file that create() made, unless it is kept, or another program has given it a
+// size meanwhile. By a handle of its own and not by name: another file may have the name now.
+class made_file {
+public:
+  explicit made_file(HANDLE file, bool made) noexcept
+      : file_(made ? ::ReOpenFile(file, DELETE | FILE_READ_ATTRIBUTES,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0)
+                   : INVALID_HANDLE_VALUE) {}
   made_file(const made_file&) = delete;
   made_file& operator=(const made_file&) = delete;
+  void keep() noexcept { kept_ = true; }
   ~made_file() {
-    if (remove)
-      ::DeleteFileW(name.c_str()); // goes when its last handle is closed
+    if (file_ == INVALID_HANDLE_VALUE)
+      return;
+    LARGE_INTEGER size{};
+    if (!kept_ && ::GetFileSizeEx(file_, &size) != 0 && size.QuadPart == 0) {
+      FILE_DISPOSITION_INFO gone{.DeleteFile = TRUE}; // when its last handle is closed
+      ::SetFileInformationByHandle(file_, FileDispositionInfo, &gone, sizeof gone);
+    }
+    ::CloseHandle(file_);
   }
+
+private:
+  HANDLE file_;
+  bool kept_ = false;
 };
 } // namespace
 
@@ -272,10 +287,10 @@ block_file block_file::create(ring& on, file_name path, const create_options& op
   const std::wstring name = windows_name(path);
   const HANDLE file = open_as(name, as, options.or_open ? OPEN_ALWAYS : CREATE_NEW);
   const bool existed = options.or_open && ::GetLastError() == ERROR_ALREADY_EXISTS;
-  made_file made(name, !existed && ::GetFileType(file) == FILE_TYPE_DISK);
+  made_file made(file, !existed && ::GetFileType(file) == FILE_TYPE_DISK);
   block_file f;
   f.take(on, file, as, options.blocks);
-  made.remove = false;
+  made.keep();
   return f;
 }
 
@@ -293,8 +308,10 @@ void block_file::grow(std::uint64_t blocks) {
 void block_file::take(ring& on, void* file, const block_options& options, std::uint64_t blocks) {
   file_ = file_handle(on, file);
   LARGE_INTEGER bytes{};
-  if (::GetFileType(file) != FILE_TYPE_DISK || ::GetFileSizeEx(file, &bytes) == 0)
+  if (::GetFileType(file) != FILE_TYPE_DISK)
     vtr::raise<vtr::invalid_argument>(io::error::unsupported);
+  if (::GetFileSizeEx(file, &bytes) == 0)
+    io::raise_failure(iocp::from_win32(::GetLastError()));
   io::block_geometry& g = geometry_;
   g.block_size = options.block_size;
   g.block_count = std::max(static_cast<std::uint64_t>(bytes.QuadPart) / g.block_size, blocks);

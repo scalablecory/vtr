@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `change_watch watch(bell)` for a doorbell, or any type with a `ring()` that is
   `noexcept`.
-- `name_settings_watch`: word of a change of the name servers or suffixes alone.
+- `name_settings_watch`: word of a change of the name servers or suffixes alone, and
+  `lost()` when a part of them is watched no more.
 - Experimental: name servers, the default route's interface, an interface's addresses and a
   watch for changes, from Windows' IP Helper API.
 - A usage guide (`USAGE.md`) with two examples whose output is checked, and a benchmark of

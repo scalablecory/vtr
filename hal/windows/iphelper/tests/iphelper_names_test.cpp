@@ -170,19 +170,24 @@ TEST_CASE("iphelper names: a key that may not be watched is a failure, and nothi
   CHECK_EQ(bell.rings.load(), 0);
 }
 
-TEST_CASE("iphelper names: a key that is removed rings a last time") {
+TEST_CASE(
+    "iphelper names: a key that is removed rings a last time, and the watch says it is lost") {
   const made_up windows;
   counter bell;
   {
     const name_settings_watch watch(bell);
-    made_up::fail_asking_from = 3;
-    REQUIRE(made_up::change(2));
+    REQUIRE(made_up::change(1));
     CHECK(comes([&] { return bell.rings == 2; }));
+    CHECK(!watch.lost());
+    made_up::fail_asking_from = 4;
+    REQUIRE(made_up::change(2));
+    CHECK(comes([&] { return bell.rings == 3; }));
+    CHECK(watch.lost());
     CHECK(made_up::armed[2] == nullptr);
     REQUIRE(made_up::change(0));
-    CHECK(comes([&] { return bell.rings == 3; }));
+    CHECK(comes([&] { return bell.rings == 4; }));
   }
-  CHECK_EQ(bell.rings.load(), 3);
+  CHECK_EQ(bell.rings.load(), 4);
 }
 
 TEST_CASE("iphelper names: the end waits for a call under way, and none comes after") {

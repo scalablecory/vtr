@@ -214,15 +214,18 @@ public:
   static block_file open(ring& on, file_name path, const block_options& options = {});
   // Makes a file of options.blocks blocks at `path`, whose bytes read as 0, and opens it.
   // A file that it made and cannot open with these options, or that finds no room, is
-  // removed again.
+  // removed again. With options.or_open a file that is there keeps its bytes and is made
+  // longer as by grow().
   // Throws: `state_conflict` with error::exists for a file that is there, unless
   // options.or_open; `out_of_space` (no_space) for a disk without that much room;
   // `invalid_argument` (invalid_argument) for a size of 0 blocks or beyond 2^63 bytes; and
   // as open(). error::not_found is a folder that does not exist.
   static block_file create(ring& on, file_name path, const create_options& options);
 
-  // Makes the file `blocks` long, for the operations after this call. The new blocks read as
-  // 0. It never cuts the file. A size that the file has does nothing.
+  // Makes the file `blocks` long, for the operations after this call. What it adds reads as 0;
+  // a last block that the file filled only in part keeps those bytes. A file that is longer
+  // already stays so. Only one program at a time makes a file longer: what another adds
+  // during this call can be cut off again.
   // Throws: `invalid_argument` (invalid_argument) for fewer blocks than there are or beyond
   // 2^63 bytes, `out_of_space` (no_space), `state_conflict` (read_only; closed), and
   // `io_failure`. The file is as before then.

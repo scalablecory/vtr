@@ -106,7 +106,7 @@ refuses the event or the thread, and `std::bad_alloc`. Nothing else throws. A wr
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutations:
 `tests/mutations.json`.
 
-- `log_windows_test` (16 cases): `console_logger` on both standard streams, with a
+- `log_windows_test` (17 cases): `console_logger` on both standard streams, with a
   configuration of its own, its flush and its end; order across the ring's end, a pipe
   nobody reads, the notice's place, failed and partial writes, UTF-8, the end with a stuck
   output and with a thread that cannot be ended, and a second output refused.

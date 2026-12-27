@@ -35,7 +35,8 @@ namespace vtr::log::windows_console {
 // on the writer thread.
 using write_function = std::size_t (*)(void* handle, const char* bytes, std::size_t size) noexcept;
 
-// This process's standard output, for output_options::handle. Null when it has none.
+// This process's standard output, for output_options::handle. When it has none, a handle that
+// takes nothing: each line is then dropped and counted, and none goes to standard error.
 [[nodiscard]] void* standard_output() noexcept;
 
 // How a console_out writes.

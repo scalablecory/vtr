@@ -112,7 +112,8 @@ this library.
 ## Notice when the network changes
 
 `change_watch` rings when an address, a connection or a route may have changed, and
-`name_settings_watch` when a name server or a suffix may have. Take the ones you need.
+`name_settings_watch` when a name server or a suffix may have. For the address the first
+is enough. For the name servers take both, since they change with the connection, too.
 They ring anything that has a `ring()`, here an event of Windows':
 
 <!-- example: examples/iphelper_event.cpp#event -->
@@ -220,6 +221,9 @@ a call from Windows, and nothing that concerns us
 - **The first rings come at once,** on your thread, before the constructor returns. The
   first look and the later ones are then the same code.
 - **The constructor throws** a `vtr::failure` when Windows refuses to watch.
+- **A company's policy for names** is watched if the machine had one at the start. When it
+  is taken away, the bell rings and `names.lost()` is true. Only a new watch sees the next
+  policy.
 - **The watch ends when it is destroyed,** and waits for a ring that is under way. The
   event, or the doorbell, must live longer than the watch. Never destroy the watch from
   inside `ring`: that waits for itself, for good.

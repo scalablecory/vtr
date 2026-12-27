@@ -154,7 +154,8 @@ so it is not made again, and nothing in it is lost
   `std::filesystem::path`, or text in UTF-8. `create` leaves a file that is there alone
   and throws; with `.or_open = true` it opens that one, with what is in it. If the disk
   has no room, there is no file afterwards.
-- **`file.grow(512)` makes a file longer.** What nobody wrote reads as zeros.
+- **`file.grow(512)` makes a file 512 blocks long.** What nobody wrote reads as zeros. Let
+  one program at a time do it: what another adds in the same moment can be cut off.
 - **The `ring` belongs to a `port`,** and `loop` waits on that port, for files and sockets
   alike. If `port`, `loop`, `spawn` and `drain` are new to you,
   [`iocp`'s guide](../iocp/USAGE.md) introduces them.

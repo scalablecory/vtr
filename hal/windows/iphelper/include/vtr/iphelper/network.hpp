@@ -121,12 +121,13 @@ private:
   std::array<void*, 3> handles_{}; // addresses, interfaces, routes; null: not watched
 };
 
-// The same for what read_name_settings gives: calls `changed(context)`, or rings a bell, when a
-// name server or a suffix may have changed. Windows has no call for that, so this watches the
-// parts of the registry where it keeps them, and changes nothing there. The calls come on
-// threads of Windows' pool and may overlap, and one is made on the constructing thread before
-// the constructor returns. Windows writes other things to the same place, the times of a lease
-// for one, so most calls find nothing new.
+// The same for the settings that read_name_settings reads: calls `changed(context)`, or rings a
+// bell, when a name server or a suffix may have been set. Which adapters are up, and so whose
+// servers count, is change_watch's to tell: who follows the servers has both. Windows has no call
+// for that, so this watches the parts of the registry where it keeps them, and changes nothing
+// there. The calls come on threads of Windows' pool and may overlap, and one is made on the
+// constructing thread before the constructor returns. Windows writes other things to the same
+// place, the times of a lease for one, so most calls find nothing new.
 //
 // A list of suffixes that a policy sets is seen when it changes, or goes, but not when it comes
 // to a machine that had no policy for names before.
@@ -145,6 +146,11 @@ public:
   // Waits for calls under way, and none comes after. Never from inside `changed`, which
   // would wait for itself.
   ~name_settings_watch() { close(); }
+
+  // True once Windows has stopped telling of a part of the settings, because a policy was
+  // removed or for want of resources; `changed` is called for that, too. Whoever wants to hear
+  // of that part again makes a new watch.
+  [[nodiscard]] bool lost() const noexcept { return lost_.load(); }
 
   // For the callbacks of the source file only: `place` was written to.
   void written(std::size_t place) noexcept;
@@ -167,6 +173,7 @@ private:
   callback changed_;
   void* context_;
   std::atomic<bool> closing_ = false; // set once, by close(): no call asks again
+  std::atomic<bool> lost_ = false;    // see lost(); set by written()
   std::array<place, 3> places_{};     // IPv4's settings, IPv6's, and the policy's
 };
 
