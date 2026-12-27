@@ -445,14 +445,17 @@ TEST_CASE("live: the room that the whole song needs is all it takes, for each kn
 }
 
 TEST_CASE("live: a treble turned up and down again leaves the song as loud as it was") {
-  // As the page tells it: the room of the new treble in the same moment as the knobs.
+  // As the page tells it: the room of the new treble in the same moment as the knobs. The room is
+  // what these knobs need and no more: the page's has some to spare for the movement, which would
+  // hide what the old treble still needs.
   auto sound = song(48000, 1, 3000, 0.8);
   const auto cymbals = tone(48000, 3000, 12000, 0.4);
   std::ranges::transform(sound[0], cymbals[0], sound[0].begin(), std::plus{});
-  chosen file(sound[0], 48000, vtr::audio_sample::format::float32);
   const auto room_of = [&](double treble) {
-    REQUIRE(file->measure_loudest(treble));
-    return file->turned_db();
+    auto player = player_of(48000, 1, set_to(1, treble));
+    REQUIRE(player);
+    (void)play(*player, sound);
+    return player->room_db();
   };
   const double low = room_of(0), high = room_of(1);
   REQUIRE(high < low - 0.5);
@@ -804,6 +807,28 @@ TEST_CASE("loud: a flip of the switch leaves the level as it is") {
   (void)play(*turns, quiet);
   (void)play(*stays, quiet);
   CHECK(play(*turns, quiet) == play(*stays, quiet));
+}
+
+TEST_CASE("loud: there is room for the simple boost before anybody hears it") {
+  // It is as strong at 60 Hz, and its filter leaves these two tones in step, where Contour's does
+  // not: so it needs 0.9 dB more room. They come slowly, or their begin would need more than both.
+  channels sound(1, std::vector<float>(4500 * block));
+  for (std::size_t i = 0; i < sound[0].size(); ++i) {
+    const double t = static_cast<double>(i) / 48000, turn = 6.283185307179586;
+    sound[0][i] =
+        static_cast<float>(std::min(1.0, t) * (0.5 * std::sin(turn * 60 * t) +
+                                               0.15 * std::sin(turn * (180 * t + 11.0 / 12))));
+  }
+  const auto quiet = tone(48000, 375, 1000, 0.02);
+  auto player = loud_player(voice::contour);
+  (void)play(*player, sound);
+  const double before = levels(play(*player, quiet)).back();
+  player->hear(voice::boost);
+  (void)play(*player, sound);
+  const double after = levels(play(*player, quiet)).back();
+  std::printf("loud: %.2f dB before the boost was heard, %.2f after\n", before, after);
+  CHECK(before < -4);
+  CHECK(std::fabs(after - before) < 0.02);
 }
 
 TEST_CASE("loud: it is never softer than the steady level where that is known") {
