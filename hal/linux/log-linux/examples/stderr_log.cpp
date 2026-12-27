@@ -1,22 +1,12 @@
-// A server logs to a pipe, and the program that reads it stands still for a while. The server
-// does not: it loses lines, and says how many.
-#include <chrono>
+// A server logs to a pipe. The program that reads it stands still for a while, and then it is
+// gone. The server goes on both times: it loses lines, and says how many.
 #include <cstdio>
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
-#include <vtr/log/linux.hpp>
-#include <vtr/log/logger.hpp>
+#include <vtr/log/system.hpp>
 
 using namespace vtr;
-
-// The time since Linux started, for the log.
-struct steady {
-  time::instant now() noexcept {
-    return time::instant{
-        std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count()};
-  }
-};
 
 // Shows the last `lines` lines of what has come through the pipe.
 void read_log(int pipe, int lines) {
@@ -36,28 +26,25 @@ int main() {
     return 1;
   ::fcntl(ends[1], F_SETPIPE_SZ, 4096); // a small one, which is soon full
 
-  // guide: log
-  using log::linux_stderr::fd_out;
-  using console = log::console_sink<fd_out>;
-  steady clock;
-  const int to = ends[1]; // STDERR_FILENO in your server
-  log::logger<log::config, log::sinks<console>> lg(
-      time::clock_ref(clock),
-      log::sinks<console>(
-          console(fd_out::never_blocking(to), log::linux_stderr::options_for(to, clock.now()))));
-  // guide: end
+  // In your server: log::console_logger lg;
+  log::console_logger lg(log::linux_stderr::fd_out::never_blocking(ends[1]));
 
   for (unsigned page = 1; page <= 200; ++page) {
     lg.info<log::cat::http, "GET {path} {status}">("/news", 200u);
-    lg.drain_some(8);
+    lg.flush();
   }
   std::puts("200 pages served; the reader wakes up, and reads to:");
   read_log(ends[0], 2);
 
   lg.warning<log::cat::http, "GET {path} {status}">("/old", 404u);
-  lg.drain_some(8);
+  lg.flush();
   std::puts("then:");
   read_log(ends[0], 2);
-  ::close(ends[0]);
+
+  ::close(ends[0]); // the reader ends
+  lg.info<log::cat::http, "GET {path} {status}">("/news", 200u);
+  lg.flush();
+  std::printf("nobody reads any more, and the server lives: %llu lines lost in all\n",
+              static_cast<unsigned long long>(lg.console().out().dropped_lines()));
   ::close(ends[1]);
 }

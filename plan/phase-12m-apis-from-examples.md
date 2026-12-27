@@ -3311,17 +3311,25 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `iphelper` ([guide](../hal/windows/iphelper/USAGE.md)): a watch that takes a
       doorbell, and a test in which the network changes.
-      Target example: examples/iphelper_target.cpp (new): a responder that follows the
-      machine from one network to the next, name servers included.
+      Target example: `hal/windows/iphelper/examples/iphelper_watch.cpp`: a responder that
+      follows the machine from one network to the next, name servers included.
       - [x] `read_name_settings`: the servers of all adapters, IPv6 ones too, and the suffixes
         in Windows' order (2026-12-24, for `dns-windows`; `iphelper_test`).
-      - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
-        breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
-        `ring()`, so that `iphelper` does not depend on `iocp`.
-      - `char text[32] = {};` breaks 1: wanted `io::text(address).c_str()`. In `async-io`.
-      - "Word of a change of the name servers alone" breaks 4: wanted a call for that, too.
-      - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
-        virtual machine whose network it may change.
+      - [x] `iphelper::change_watch watch(bell);` over what has a `ring()`, so that
+        `iphelper` does not depend on `iocp` (`iphelper_names_test`).
+      - [x] Its examples print an address with `io::text(address).c_str()`.
+      - [x] `name_settings_watch names(bell);` rings for a change of the name servers or
+        suffixes alone (`iphelper_names_test`, with the change made up). `dns-windows` has
+        it, so a new server is asked within a second and not after ten. Where Windows
+        refuses the watch or ends it, names are found as before and `watching()` is false
+        (`dns_windows_test`).
+      - [ ] "a real change, since the tests alter no setting" breaks 5: wanted a test in a
+        virtual machine whose network it may change, for both watches. Until then nobody
+        has seen Windows report a new name server to `name_settings_watch`.
+      - [ ] `name_settings_watch` rings for any value written under its keys; wanted: only
+        when the servers or suffixes are really others.
+      - Holds 1: a watch takes the doorbell and nothing else.
+      - Holds 4: addresses, connections, routes, name servers and suffixes.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
       - Holds 3: the default connection, a VPN's included, takes no option, and one that
         the user names is another call that gives the same number.
@@ -3352,14 +3360,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
         provider for Windows take the same calls.
       - Holds 4: any alignment, large pages, and memory given back inside a region.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): a logger to standard error in
-      one line, which outlives its reader.
-      Target example: examples/stderr_log_target.cpp (new): the server whose reader stands
-      still, with a set-up of one line, and whose reader then goes.
-      - `log::sinks<console>(console(fd_out::never_blocking(to),` breaks 1: wanted
-        `log::logger lg(clock, log::linux_stderr::sink());`, as for `log-windows`.
-      - "With SIGPIPE at its default, a write to a pipe whose reader has gone kills the
-        process" breaks 5: wanted an output that never raises the signal.
+- [x] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): graded shippable
+      (2026-12-26): a logger to standard error in one line, which outlives its reader.
+      Target example: `hal/linux/log-linux/examples/stderr_log.cpp`: the server whose
+      reader stands still, and then goes.
+      - [x] `log::console_logger lg;`, the same class as in `log-windows`
+        (`log_linux_logger_test`).
+      - [x] No write raises SIGPIPE, whatever the program does about it
+        (`log_linux_logger_test`).
+      - [ ] What a line through a pipe costs is not measured: `log_linux_bench` has it,
+        and wants a quiet machine.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: waiting or not is one word, and any descriptor will do.
       - Holds 4: pipes, terminals, sockets and files, with colours where they belong.
@@ -3376,14 +3386,14 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 1: the program changes in nothing, and one variable starts it.
       - Holds 3: preloaded or linked, it is the same heap.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): a generator that cannot
-      be used before it has its secret.
-      Target example: examples/getrandom_target.cpp (new): the passwords, with no key of
+- [x] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): graded shippable
+      (2026-12-26): a generator is there with its secret or not at all. Target example:
+      `hal/linux/random-linux/examples/getrandom_example.cpp`: the passwords, with no key of
       zeros and no `if`.
-      - `vtr::random::generator luck(vtr::random::key{0, 0}); // the same for everybody, until seeded`
-        breaks 2: wanted `auto luck = vtr::random::generator::from(linux_source);`, as for
-        `random-windows`.
-      - Held by the release check: `tests/getrandom_test.cpp`.
+      - [x] `generator::from(source)`, in `random`, throws when the source refuses
+        (`random_test`). The web app's root generator on Linux uses it. The images' global
+        ones keep `seed_from`: they are there before the processor's generator can be asked,
+        and an image that gets no secret stops.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
@@ -3474,28 +3484,34 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
-      Target example: examples/ioring_target.cpp (new): the page checker, on a file that
-      the ring made.
-      - `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
-        breaks 1: wanted `ioring::block_file::open(ring, path, {.block_size = page_size});`,
-        with a `std::filesystem::path` or its `wchar_t` text.
-      - `} catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings`
-        breaks 2: a missing file, one that another program holds, a directory and a refused
-        permission are all `io_failure`, since `iocp::from_win32` knows none of the four.
-        Wanted `io::error::not_found` for the first and a code for each of the others.
-      - "Creating, growing and naming files" breaks 4: wanted
-        `ioring::block_file::create(ring, path, {.blocks = 256});`.
-      - "It is a block device over an existing file" breaks 3: a log or a text has no
-        blocks. Wanted `co_await file.read_at(offset, std::move(buffer));`. Asio's
-        `random_access_file` has it.
+      Target example: `hal/windows/ioring/examples/ioring_first.cpp`: the page checker, on
+      a file that the ring made.
+      - [x] `ioring::block_file::open(ring, path, {.block_size = page_size});` with a
+        `std::filesystem::path`, wide text or UTF-8 (`ioring_open_test`).
+      - [x] A missing file, one that another program holds, a folder and a refused
+        permission have a code of `ioring::error` and a sentence each
+        (`ioring_open_test`). `iocp` is as it was: the codes of files are `ioring`'s own.
+      - [x] `ioring::block_file::create(ring, path, {.blocks = 256});` and `grow`
+        (`ioring_open_test`).
+      - [x] Who has no blocks is told where to go (2026-12-26): a text is read with
+        `std::ifstream`, and a log goes to `log-windows` with the file's handle, whose
+        thread writes it.
+      - [ ] "Files that are not made of blocks" breaks 3: a server on one thread cannot
+        send a file of 1234 bytes from the disk. Wanted
+        `co_await file.read_at(offset, std::move(buffer));`, as Asio's
+        `random_access_file` has it. That is a second kind of file on the ring, and its
+        contract would have to hold for `uring` too: to be decided before it is built.
+      - [ ] `uring::block_file` on Linux still takes a `const char*` and makes no file:
+        the same shape there is wanted.
+      - Holds 1: a path opens a file, and a path with a size makes one.
+      - Holds 2: a refusal says what is wrong with the file.
+      - Holds 4: making, growing, durable writes, and going past the cache.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): a generator that
-      cannot be used before it has its secret.
-      Target example: examples/bcrypt_target.cpp (new): the vouchers, with no key of zeros
-      and no `if`.
-      - `vtr::random::generator codes(vtr::random::key{0, 0}); // the same codes for all, until seeded`
-        breaks 2: wanted `auto codes = vtr::random::generator::from(windows);`, which throws
-        when Windows refuses. In `random`, so for every source.
+- [x] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): graded shippable
+      (2026-12-26): a generator is there with its secret or not at all. Target example:
+      `hal/windows/random-windows/examples/bcrypt_example.cpp`: the vouchers, with no key of
+      zeros and no `if`.
+      - [x] `generator::from(source)`, in `random`, as for `random-linux`.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
@@ -3586,14 +3602,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: a refusal is a value that says why.
       - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the console
-      in one line, and the last lines after a crash.
-      Target example: examples/stderr_log_target.cpp (new): the four lines, with a set-up of
-      one.
-      - `time::clock_ref(clock), log::sinks<console>(console(std::move(out), options)));`
-        breaks 1: wanted `log::logger lg(clock, log::windows_console::sink());`.
-      - "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a handler
-        for crashes that writes them.
+- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the
+      console in one line, and the last lines after a crash. Target example:
+      `hal/windows/log-windows/examples/log_windows_first.cpp`: the four lines, with a
+      set-up of one.
+      - [x] `log::console_logger lg;`, the same class as in `log-linux`
+        (`log_windows_test`).
+      - [ ] "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a
+        handler for crashes that writes them.
+      - Holds 1: one line sets it up, and it links and includes one thing.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: the handle, the buffer's size and the way to write are options, and a
         program without them takes none.

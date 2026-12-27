@@ -18,13 +18,13 @@ takes as long, once ([README](README.md#benchmarks)).
 from `<vtr/random/system.hpp>`. On Linux, that is this one.
 
 **Take a key for encryption from here directly,** or one that is kept for long, and not
-from a generator that was seeded here: `linux_source.fill(key)` fills a `std::array` or a
+from a generator that was seeded here: `fill(key)` of the source fills a `std::array` or a
 `std::span` of `std::byte`. The generator is for the many small numbers, such as the
 letters below.
 
-**Look at the answer.** `seed_from`, `make_key` and `fill` are `false` when Linux refuses,
-and throw nothing. A program that goes on regardless has numbers that everybody can guess.
-Linux refuses where a sandbox forbids the call `getrandom`, for one.
+**Linux may refuse,** where a sandbox forbids the call `getrandom`, for one.
+`generator::from` throws `vtr::io_failure` then, and there is no generator. `fill` answers
+`false`: look at it, for the buffer then holds nothing that is secret.
 
 **A program that starts while the machine boots may wait here** until Linux has collected
 enough chance. After that it never waits.
@@ -43,20 +43,18 @@ this library.
 #include <vtr/random/generator.hpp>
 #include <vtr/random/getrandom.hpp>
 
-int main() {
-  vtr::random::getrandom_source linux_source;
-  vtr::random::generator luck(vtr::random::key{0, 0}); // the same for everybody, until seeded
-  if (!vtr::random::seed_from(linux_source, luck)) {
-    std::puts("Linux gives no random numbers, so there is no Wi-Fi today");
-    return 1;
-  }
+int main() try {
+  auto luck = vtr::random::generator::from(vtr::random::getrandom_source{});
   constexpr std::string_view letters = "abcdefghjkmnpqrstuvwxyz23456789"; // no l, i, o, 0, 1
   for (const char* day : {"Friday", "Saturday", "Sunday"}) {
     std::printf("%-9s ", day);
     for (int i = 0; i < 12; ++i)
-      std::putchar(letters[luck.below(static_cast<std::uint32_t>(letters.size()))]);
+      std::putchar(letters[luck.below(letters.size())]);
     std::puts("");
   }
+} catch (const vtr::io_failure&) {
+  std::puts("Linux gives no random numbers, so there is no Wi-Fi today");
+  return 1;
 }
 ```
 
@@ -77,14 +75,6 @@ would make the same passwords.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It does its one task. What is missing is that a failure cannot be overlooked.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `vtr::random::generator luck(vtr::random::key{0, 0}); // the same for everybody, until seeded`
-  breaks 2: a generator can be used before it has a secret, and nothing says so. Wanted:
-  `auto luck = vtr::random::generator::from(linux_source);`, which throws when Linux
-  refuses.
-- Held by the release check: `tests/getrandom_test.cpp`.
+It does its one task, in one line, and vtr's servers on Linux take their secrets from it.

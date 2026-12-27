@@ -154,7 +154,7 @@ The order is the close-out's ("Limitations and recommended order of further work
         (decision 0263); 0 is Contour bit for bit, and a program without it pays nothing.
   - [ ] Find a visitor's level as fast as before: a 60 s file takes 0.43 s, against 0.22 s
         without the movement. Not tried: the song cut into pieces for more workers.
-  - [ ] Measure `moving` in `contour_bench` in a quiet window, for the README's Benchmarks.
+  - [x] `moving` is measured (`contour_bench`; the README's Benchmarks, 2026-12-26).
   - [ ] The owner hears the library's own version on the website's page.
   - [x] In `contour-windows`: `contour movement hits`, `rings`, `still` or a number, with
         the room that the setting needs, and no turn of a knob brings a tone over full

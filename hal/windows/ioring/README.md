@@ -6,16 +6,18 @@ Names: target `vtr::ioring`, include `<vtr/ioring/...>`, namespace `vtr::ioring`
 
 Files on a Windows I/O ring, as the async-io block device (decision 0212). The ring is
 attached to an `iocp::port`, so one thread waits for its files and its sockets together.
-It is a block device over an existing file: it creates no file, does not grow one and has
-no directory operations.
+A file is a block device: it is opened, or made with a size, and it can grow. There are no
+directory operations.
 
 - `ring`: the queues, their submission in one call per pass of the port, and cancellation.
 - `block_file` (`io::block_device`): reads, writes, flush and durable writes, through the
-  system cache or past it.
+  system cache or past it. `create` never overwrites a file, and leaves none behind when
+  it fails. A name is a path, wide text or UTF-8.
+- `error`: why a file could not be opened or made, a code and a sentence each.
 - Registered memory: a pool's memory named once to the ring, which transfers then use.
 
 API: `vtr/ioring/ring.hpp` (`ring`, `ring_options`), `vtr/ioring/block.hpp` (`block_file`,
-`block_options`). [USAGE.md](USAGE.md) shows it in use.
+`block_options`, `create_options`, `error`). [USAGE.md](USAGE.md) shows it in use.
 
 It needs a Windows whose I/O rings write files: interface version 3, which the SDK's
 headers tie to Windows 11 22H2. That limit was read there and not run: the test machine is
@@ -29,12 +31,13 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 
 - `include/vtr/ioring/ring.hpp`: `ring`, its options and counters, `op_payload` (what an
   operation keeps).
-- `include/vtr/ioring/block.hpp`: `block_file`, `file_handle` (a file and its operations
-  under way), and the operations' policies.
+- `include/vtr/ioring/block.hpp`: `block_file`, its options and `error`, `file_name` (an
+  argument), `file_handle` (a file and its operations under way), and the operations'
+  policies.
 - `src/system.hpp`: Windows' ring functions, found when the first ring is made.
 - `src/ring.cpp`: the queues, registered memory, the completions, the flushes and the
   ring's end.
-- `src/block.cpp`: opening, the operations, and a file's close.
+- `src/block.cpp`: opening, making and growing, the operations, and a file's close.
 
 ## Ownership, cancellation, allocation
 
@@ -70,10 +73,16 @@ region; every other buffer works as before. The list of regions comes from the h
   of range, `unsupported` for a Windows without rings that write) and `io_failure`.
 - `ring::register_memory` throws `std::bad_alloc`, with nothing registered. A refusal by
   Windows is no error: the memory is used unregistered.
-- `block_file::open` throws `invalid_argument` (`invalid_argument` for options it refuses
-  or a file smaller than a block, `unsupported` for what is not a file on a disk, and for
-  `direct` on a network share), `state_conflict` (`read_only`: a write-protected volume,
-  unless the file is opened `read_only`) and `io_failure`, the file closed first.
+- `block_file::open` and `create` throw, with the codes of `ioring::error`,
+  `state_conflict` (`not_found`, `in_use`, `exists`), `invalid_argument` (`directory`,
+  `too_small`) and `io_failure` (`not_allowed`). Besides, `invalid_argument`
+  (`invalid_argument` for options and names that they refuse, `unsupported` for what is
+  not a file on a disk, and for `direct` on a network share), `state_conflict`
+  (`read_only`: a file marked read-only or on a write-protected volume, unless it is
+  opened `read_only`), `out_of_space` (`no_space`), `io_failure` and `std::bad_alloc`. The
+  file is closed first, and one that `create` made is removed.
+- `block_file::grow` throws `invalid_argument`, `out_of_space`, `state_conflict`
+  (`read_only`, `closed`) and `io_failure`, with the file as it was.
 - Reads, writes and flushes throw `invalid_argument` (a request outside the geometry),
   `state_conflict` (`read_only`; `closed`: a file closed before or during the operation),
   `out_of_space` (`no_space`) and `io_failure`, a short transfer included. Values: the
@@ -92,7 +101,10 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
 - **Cached transfers copy on the port's thread**, and a cached read that misses the cache
   may hold it longer.
 - **Writing a part of a file that was never written holds the thread**: Windows writes the
-  zeros before it first. Fill the file before.
+  zeros before it first. `create` and `grow` leave their blocks so: fill them in order.
+- **Two programs that make one file longer at the same moment** (`grow`, or `create` with
+  `or_open` and another size) can cut off what the other added: Windows sets a size, and
+  has no call that only lengthens.
 - **A refused registration holds the thread** until the transfers under way in registered
   memory have ended. A process held there cannot be ended either, not by Task Manager: a
   probe whose transfer never ended stayed until the machine restarts. The files here end
@@ -101,7 +113,10 @@ its blocks hold the old bytes, the new ones or some of each. The file stays usab
 
 ## Not supported
 
-- Creating, growing and naming files.
+- Files that are not made of blocks: reads and writes at any byte.
+- Making a file shorter, removing one, and folders: `std::filesystem` does these.
+- A path of 260 characters or more, unless the program's manifest declares it long path
+  aware.
 - Taking memory back before the ring's end, and registered files (decision 0212).
 - A pool that registers memory as it grows, as rio's does.
 - A pass that submits part of what is queued.
@@ -117,6 +132,8 @@ port's side are in iocp's.
   disk, a write-protected volume, a network file's cancel, and flushes beside the loop.
   The network and write-protected files are WSL's, so those three cases are skipped where
   the program does not start from WSL's file system.
+- `ioring_open_test` (10 cases): names in each form, each refusal with its sentence,
+  making a file, growing one, and what a failure leaves behind.
 - `ioring_ring_test` (19 cases): the promises of decision 0212, full queues, and a wait
   shared with sockets. They read a pipe, whose reads stay under way for as long as the
   test wants.

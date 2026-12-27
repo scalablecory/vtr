@@ -105,4 +105,6 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Benchmarks
 
-None yet.
+`tls_connect_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-26, linux-clang,
+`tools/bench/collect.py --runs 3`, under the measurement lock, 1-minute load 0.66): a
+connection and its goodbye, both ends in one thread, take 1.80 ms.

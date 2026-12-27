@@ -47,7 +47,8 @@ Footprint gate: `random_footprint`.
   with fast key erasure every 2^16 outputs; `below()` and `between()` are unbiased,
   the latter for every range of `int64_t` and in the type of its ends; `fill()`, `fork()`,
   `copy()`; a uniform random bit generator for the standard's algorithms and
-  distributions; `seed_from(entropy, generator)`.
+  distributions; `generator::from(entropy)`, which throws rather than make one without a
+  secret, and `seed_from(entropy, generator)` for one that is there already.
 - `include/vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check
   policy for a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
 - `include/vtr/random/predictable.hpp`: `predictable_source` (one that says so, as
@@ -61,11 +62,11 @@ Value types; nothing is shared or allocated. A generator is not thread-safe (sin
 
 ### Errors
 
-`make_key(source)` throws `io_failure` (`io_failure`) when the source has nothing to give.
-A source's `fill`, `make_key(source, out)` and `seed_from` return `false` then, and the
-key or the generator is unchanged. A source of your own does not throw: the last two are
-`noexcept`, and so is `entropy_ref`. Nothing else throws, and a program that calls only
-these links no throw.
+`make_key(source)` and `generator::from(source)` throw `io_failure` (`io_failure`) when
+the source has nothing to give: there is then no key and no generator. A source's `fill`,
+`make_key(source, out)` and `seed_from` return `false` then, and the key or the generator
+is unchanged. A source of your own does not throw: the last two are `noexcept`, and so is
+`entropy_ref`. Nothing else throws, and a program that calls only these links no throw.
 
 ## Limits and frames
 Hardware entropy, per 64-bit word: up to 128 RDSEED attempts, then up to 10 RDRAND
@@ -98,9 +99,9 @@ generator from the source during operation (compositions key once at start-up).
 ## Verification
 `tests/random_test.cpp`: SipHash-2-4 and SipHash-1-3 reference vectors, generator
 uniformity and rekeying, `between` over ranges up to all of `int64_t` and in other types,
-copies that only `copy()` makes, a shuffle, `make_key`'s throw, hardware-source
-fallback, retries and health failures (scripted fake), the contract on the seeded source
-and rejection of a stuck source. The contract also runs against getrandom
+copies that only `copy()` makes, a shuffle, `make_key`'s throw and `from`'s,
+hardware-source fallback, retries and health failures (scripted fake), the contract on the
+seeded source and rejection of a stuck source. The contract also runs against getrandom
 (`random_linux_test`), Windows (`random_windows_test`), the simulator
 (`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`). The
 examples' output is compared line for line. `random_dropped_*`: a dropped `fill` draws a

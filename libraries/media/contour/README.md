@@ -201,5 +201,12 @@ mutation spec is `tests/mutations.json`; `tests/README.md` has the rest.
 | 1 ms of stereo at 48 kHz | 0.73 µs |
 | the same, both knobs turned before each block | 1.26 µs |
 
-So a block of 1 ms with both knobs turned before it takes 0.13% of its time. `moving` is
-not measured yet.
+So a block of 1 ms with both knobs turned before it takes 0.13% of its time.
+
+`moving`, on the same machine the same day (`--runs 3`, 1-minute load 0.68 to 0.83):
+
+| 1 ms of a drum in stereo at 48 kHz | time |
+|---|---|
+| without `moving` | 0.73 µs |
+| `moving`, with a movement of 0 | 0.82 µs |
+| `moving`, with a movement of 1 | 2.19 µs |

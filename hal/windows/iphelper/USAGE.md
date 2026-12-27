@@ -41,9 +41,7 @@ namespace iphelper = vtr::iphelper;
 namespace {
 
 void print(const char* what, const io::ipv4_address& address) {
-  char text[32] = {};
-  io::format(address, text);
-  std::printf("%-12s %s\n", what, text);
+  std::printf("%-12s %s\n", what, io::text(address).c_str());
 }
 
 int show(const char* name) {
@@ -114,29 +112,37 @@ this library.
 
 ## Notice when the network changes
 
-`change_watch` has Windows call you when an address, a connection or a route may have
-changed. **It does not call for a new name server alone**, so a program that wants to know
-looks from time to time as well. With an event of Windows':
+`change_watch` rings when an address, a connection or a route may have changed, and
+`name_settings_watch` when a name server or a suffix may have. For the address the first
+is enough. For the name servers take both, since they change with the connection, too.
+They ring anything that has a `ring()`, here an event of Windows':
 
 <!-- example: examples/iphelper_event.cpp#event -->
 ```cpp
-// Shows the network at the start and after each change, for `looks` looks.
-void follow(int looks) {
-  // Made before the watch, so that it is closed after the watch has ended.
-  const std::unique_ptr<void, decltype(&::CloseHandle)> changed(
-      ::CreateEventW(nullptr, FALSE, FALSE, nullptr), &::CloseHandle);
-  const iphelper::change_watch watch([](void* event) noexcept { ::SetEvent(event); },
-                                     changed.get());
+// An event of Windows', which the watches ring.
+struct event {
+  HANDLE handle = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  event() = default;
+  event(const event&) = delete;
+  event& operator=(const event&) = delete;
+  ~event() { ::CloseHandle(handle); }
+  void ring() noexcept { ::SetEvent(handle); }
+};
+
+// Shows the network at the start and after each change, until none came for `patience`
+// milliseconds. With INFINITE it goes on for good.
+void follow(DWORD patience) {
+  event changed; // before the watches, so that it lives longer
+  const iphelper::change_watch connections(changed);
+  const iphelper::name_settings_watch names(changed);
   std::optional<network> last;
-  for (int i = 0; i < looks; ++i) {
-    // A new name server sets no event, so look after half a second anyway.
-    ::WaitForSingleObject(changed.get(), 500);
+  while (::WaitForSingleObject(changed.handle, patience) == WAIT_OBJECT_0) {
     try {
       const network now = look();
       if (now != last)
         show(now);
       last = now;
-    } catch (const std::exception& e) { // the next look is another chance
+    } catch (const std::exception& e) { // the next change is another chance
       std::printf("the network: %s\n", e.what());
     }
   }
@@ -160,15 +166,16 @@ struct follower {
   vtr::exec::executor& loop;
   iocp::doorbell bell;
   iphelper::interface_state home{};
+  iphelper::name_settings names{};
   int looked = 0;
 
-  // Announces this machine's address, now and each time it has changed, until `stop`.
+  // Announces this machine's address and takes its name servers, now and each time they have
+  // changed, until `stop`.
   vtr::task<void> follow(io::cancel_token stop) {
     try {
-      // Windows calls this from threads of its own.
-      const iphelper::change_watch watch(
-          [](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);
-      while (co_await bell.wait(stop)) { // the watch rings at the start, too
+      const iphelper::change_watch connections(bell);
+      const iphelper::name_settings_watch name_servers(bell);
+      while (co_await bell.wait(stop)) { // they ring at the start, too
         look();
         // One change of network is many calls. Let most of them come before the next look.
         (void)co_await loop.sleep_for(vtr::time::milliseconds(200), stop);
@@ -178,7 +185,7 @@ struct follower {
     }
   }
 
-  void look() { // holds the loop, and all that it serves, for about 1.5 ms
+  void look() { // holds the loop, and all that it serves, for about 4 ms
     ++looked;
     try {
       const std::uint32_t index = iphelper::default_interface();
@@ -187,6 +194,10 @@ struct follower {
       if (looked == 1 || now.index != home.index || now.address != home.address)
         announce(now.address);
       home = now;
+      iphelper::name_settings asked = iphelper::read_name_settings();
+      if (looked == 1 || asked != names)
+        ask_names_of(asked.servers);
+      names = std::move(asked);
     } catch (const std::exception& e) { // the next change is another chance
       std::printf("the network: %s\n", e.what());
     }
@@ -197,27 +208,31 @@ struct follower {
 <!-- output: examples/iphelper_watch.out -->
 ```text
 we are at ...
+names are asked of the network's servers
 a call from Windows, and nothing that concerns us
 ```
 
-- **Your function is called on threads of Windows',** and by two at once if it comes to
-  that. So it does one thing only: it wakes your own thread.
-- **A call says "look again", and not what is new.** Most are about another adapter, and
+- **`ring` is called on threads of Windows',** and by two at once if it comes to that. So
+  it does one thing only: it wakes your own thread. It must be `noexcept`.
+- **A ring says "look again", and not what is new.** Most are about another adapter, and
   one change of network brings many. That is why `look` compares, and why `follow` waits a
   moment. The 200 ms are our guess.
 - **It compares the connection too, not the address alone.** Two networks may give you the
   same `192.168.1.5`, and the new neighbours have not heard of you.
-- **The first calls come at once,** on your thread, before the constructor returns. The
+- **The first rings come at once,** on your thread, before the constructor returns. The
   first look and the later ones are then the same code.
 - **The constructor throws** a `vtr::failure` when Windows refuses to watch.
-- **The watch ends when it is destroyed,** and waits for a call that is under way. The
+- **A company's policy for names** is watched if the machine had one at the start. When it
+  is taken away, the bell rings and `names.lost()` is true. Only a new watch sees the next
+  policy.
+- **The watch ends when it is destroyed,** and waits for a ring that is under way. The
   event, or the doorbell, must live longer than the watch. Never destroy the watch from
-  inside the function: that waits for itself, for good.
+  inside `ring`: that waits for itself, for good.
 
 Link `vtr::iocp` and `vtr::executor` for the second one, too.
 
-**We have not seen it report a real change.** Our tests may change no setting, and see only
-the calls that Windows makes at the start.
+**We have not seen either report a real change.** Our tests may change no setting. They
+see the rings at the start, and make up a new name server.
 
 ## When it goes wrong
 
@@ -252,17 +267,10 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It is ready to try. What a finished one would have first is a test in which the network
 really changes.
 
-"Breaks 1" means the first of the five points, and what is in quotation marks is from the
+"Breaks 5" means the last of the five points, and what is in quotation marks is from the
 README.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
-  breaks 1: a cast of a `void*`, where the program wants to say which doorbell. Wanted:
-  `iphelper::change_watch watch(bell);`.
-- `char text[32] = {};` breaks 1: to print an address, one guesses the size of its text.
-  Wanted: `std::printf("%s\n", io::text(address).c_str());`.
-- "Word of a change of the name servers alone" breaks 4: a resolver finds out by a timeout.
-  Wanted: a call for that, too.
-- "a real change, since the tests alter no setting" breaks 5: nobody has seen the watch
+- "a real change, since the tests alter no setting" breaks 5: nobody has seen a watch
   report one. Wanted: a test in a virtual machine whose network it may change.

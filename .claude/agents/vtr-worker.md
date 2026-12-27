@@ -61,7 +61,8 @@ the lead's messages are lost with it. This file stays.
   for them.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
   mutant. A hook and `commit_checks.py` refuse it. So commit finished work first and
-  mutate it then; the message says which entries have not run.
+  mutate it then; the message says which entries have not run. No scratch program on the
+  tree's headers is compiled in that time either: it would be built from a mutant.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
   harness allows shell edits, and `cp` over a source is one. So is a Python script that
   writes them, which no hook sees: several small edits go in one call as several Edits.
@@ -299,10 +300,15 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
   what reads a stranger's bytes, a client too) ask the lead for a fresh reader when the
-  first tests are green, before mutants, documents and gates; the fixes of findings about
-  lifetimes get a second look by the same reader. A finding that loses a user's data or
-  hides a failure is repaired in the batch, however low the reader ranked it. For a fast path that may answer before the full one, give the
+  first tests are green, before mutants, documents and gates, and wait for the answer
+  before the mutation run: a mutant shows that a line is tested, never that a case is
+  missing. The fixes of findings about lifetimes get a second look by the same reader. A
+  finding that loses a user's data or hides a failure is repaired in the batch, however
+  low the reader ranked it. For a fast path that may answer before the full one, give the
   reader the list of what may come first, with the test of each.
+- A sentence with "never", "none" or "always" in a README or a header is tried in every
+  fallback branch, with the ways it can fail listed first. A hazard named in the README is
+  no test of it.
 - What a design says no stranger can do, and the state that a user's computer is most often
   in (sound plays, a call is on), are tried in the first round that runs at all, with a
   control that shows the attack works.
