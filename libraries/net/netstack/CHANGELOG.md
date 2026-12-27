@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: an ICMP or ICMPv6 error quoting an echo request reaches the pings through the
+  waiting awaiter's hooks (`detail::echo_hooks`, filled by `echo_code` in
+  `src/stack_echo.cpp`), so `on_icmp_error` and `on_icmp6_error` of a composition that
+  never pings link none of the ping's branches. `netstack_unpinged_test` shows its UDP
+  sockets and TCP connections still hear their errors.
+  Usage guide unchanged: no call or output a guide shows changed.
+
 - Changed: `udp_socket::send_from` lives in `src/stack_udp.cpp` beside `send_to` and
   `send_as`; `src/stack_udp_from.cpp` is gone. A program that does not call it still
   links none of it.

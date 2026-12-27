@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <unistd.h>
@@ -39,18 +40,22 @@ std::vector<std::byte> one_function_table() {
   std::vector<std::byte> out;
   for (const char c : std::string_view("VTRN"))
     out.push_back(static_cast<std::byte>(c));
-  out.push_back(std::byte{2}); // version 2, little-endian
+  out.push_back(std::byte{3}); // version 3, little-endian
   out.push_back(std::byte{0});
   out.push_back(std::byte{16}); // names per restart point
   out.push_back(std::byte{1});  // classed
-  put32(out, static_cast<std::uint32_t>(24 + 12 + 4 + 1 + name.size()));
-  put32(out, 1); // functions
-  put32(out, 0); // types
-  put32(out, 1); // names
-  put32(out, 0x100);
-  put32(out, 0x80);
-  put32(out, 0x80000000U); // name 0, the application's
-  put32(out, 0);           // the one restart point
+  // The function rows' part: the one block's start, then its row in seven-bit groups.
+  const std::byte rows[] = {std::byte{4},    std::byte{0},    std::byte{0},
+                            std::byte{0},    std::byte{0x80}, std::byte{0x02}, // start 0x100
+                            std::byte{0x80}, std::byte{0x01},                  // size 0x80
+                            std::byte{1}}; // name 0, doubled, plus 1: the application's
+  put32(out, static_cast<std::uint32_t>(28 + sizeof rows + 4 + 1 + name.size()));
+  put32(out, 1);           // functions
+  put32(out, 0);           // types
+  put32(out, 1);           // names
+  put32(out, sizeof rows); // the function rows' part
+  out.insert(out.end(), std::begin(rows), std::end(rows));
+  put32(out, 0); // the one restart point
   out.push_back(static_cast<std::byte>(name.size()));
   for (const char c : name)
     out.push_back(static_cast<std::byte>(c));

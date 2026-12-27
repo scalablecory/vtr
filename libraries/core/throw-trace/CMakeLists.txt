@@ -27,7 +27,7 @@ if(VTR_ASYNC_FRAMES AND NOT WIN32)
   list(APPEND throw_trace_abi src/current.cpp)
 endif()
 vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
-  SOURCES src/names.cpp src/lines.cpp src/print.cpp src/uncaught.cpp src/awaited.cpp
+  SOURCES src/names.cpp src/lines.cpp src/numbers.cpp src/print.cpp src/uncaught.cpp src/awaited.cpp
     ${throw_trace_abi})
 if(WIN32)
   add_library(vtr_throw_trace_capture INTERFACE)
@@ -126,8 +126,16 @@ if(TARGET throw_trace_names_test)
   add_custom_target(throw_trace_names_fixture DEPENDS ${names_fixture} ${lines_fixture})
   add_dependencies(throw_trace_names_test throw_trace_names_fixture)
   add_dependencies(throw_trace_lines_test throw_trace_names_fixture)
+  # The bench's table too: 2,618 functions of random sizes, each looked up.
+  set(names_random ${CMAKE_CURRENT_BINARY_DIR}/trace_names_random.bin)
+  add_custom_command(OUTPUT ${names_random}
+    COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/trace_names.py
+            --fixture-bench ${names_random}
+    DEPENDS ${VTR_ROOT}/tools/image-builder/trace_names.py VERBATIM)
+  add_custom_target(throw_trace_names_random DEPENDS ${names_random})
+  add_dependencies(throw_trace_names_test throw_trace_names_random)
   target_compile_definitions(throw_trace_names_test PRIVATE
-    VTR_TRACE_NAMES_FIXTURE="${names_fixture}")
+    VTR_TRACE_NAMES_FIXTURE="${names_fixture}" VTR_TRACE_NAMES_RANDOM="${names_random}")
   target_compile_definitions(throw_trace_lines_test PRIVATE
     VTR_TRACE_LINES_FIXTURE="${lines_fixture}")
 endif()
@@ -137,6 +145,18 @@ vtr_fuzz(NAME throw_trace_lines_fuzz SOURCES fuzz/lines_fuzz.cpp DEPS throw-trac
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/lines_corpus)
 vtr_benchmark(NAME throw_trace_bench SOURCES benchmarks/throw_trace_bench.cpp
   DEPS throw-trace core)
+# Its name lookups read a table of hello_web's size that trace_names.py writes.
+if(TARGET throw_trace_bench)
+  set(bench_fixture ${CMAKE_CURRENT_BINARY_DIR}/trace_names_bench.bin)
+  add_custom_command(OUTPUT ${bench_fixture}
+    COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/trace_names.py
+            --fixture-bench ${bench_fixture}
+    DEPENDS ${VTR_ROOT}/tools/image-builder/trace_names.py VERBATIM)
+  add_custom_target(throw_trace_bench_fixture DEPENDS ${bench_fixture})
+  add_dependencies(throw_trace_bench throw_trace_bench_fixture)
+  target_compile_definitions(throw_trace_bench PRIVATE
+    VTR_TRACE_NAMES_BENCH="${bench_fixture}")
+endif()
 # The examples name their own functions, from the table vtr_trace_names appends. That a
 # program without the capture links none of it is web's gate (web_footprint_unused) and
 # hello-web's. The bakery's CMakeLists.txt is among the sources so that the guide's check

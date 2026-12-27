@@ -190,8 +190,8 @@ inline constexpr std::size_t visitor_tag_bytes = 16;
 inline constexpr std::size_t code_caption_bytes = 48;
 
 // The scan code's corner (zoned_config::scan_code): the code and the caption it shows, which
-// the host keeps and gives the sink (zoned_sink::scan_code), so that a sink without the
-// corner holds none of it. One core: the host's calls and the sink's paint run on the
+// the host keeps and gives each paint (zoned_sink::paint, canvas::paint), so that a sink
+// holds none of it. One core: the host's calls and the sink's paint run on the
 // sink's.
 class scan_corner {
 public:
@@ -272,9 +272,6 @@ public:
   // 100, a larger value taken as 100), drawn beside the operations in flight; a sink never
   // given one draws none (a host that cannot measure it shows nothing, never 0).
   void busy(std::uint8_t percent) noexcept;
-  // With zoned_config::scan_code: draws `corner`'s code and caption in the corner (null: none),
-  // as they change; `corner` must outlive the sink. Without, it does nothing.
-  void scan_code(scan_corner* corner) noexcept;
   // From `since` on, start times show UTC, as log_sink::set_utc_offset.
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     clock_.set(utc_minus_monotonic, false, since);
@@ -287,17 +284,19 @@ public:
   // From `since` on, back to uptime.
   void clear_utc_offset(time::instant since) noexcept { clock_.set(std::nullopt, false, since); }
 
-  // Whether paint(now) would draw anything: something changed (the scan code's corner too),
-  // or something moves.
-  [[nodiscard]] bool dirty() const noexcept {
-    return changed_ || moving() || (corner_ != nullptr && corner_->dirty());
+  // Whether paint(now, corner) would draw anything: something changed (`corner` too, with
+  // zoned_config::scan_code), or something moves.
+  [[nodiscard]] bool dirty(const scan_corner* corner = nullptr) const noexcept {
+    return changed_ || moving() || (config_.scan_code && corner != nullptr && corner->dirty());
   }
   // Whether something on the screen moves with time: a live line, or a bar in the window
   // of the last frame drawn.
   [[nodiscard]] bool moving() const noexcept { return live_ != 0 || bars_shown_; }
   // Draws what changed since the last paint as the screen is at `now` and presents it;
-  // whether it drew anything.
-  bool paint(time::instant now) noexcept;
+  // whether it drew anything. With zoned_config::scan_code, `corner`'s code and caption in
+  // the corner as they change (null: the corner blank); without, `corner` is not read. The
+  // host gives the same corner to every paint.
+  bool paint(time::instant now, scan_corner* corner = nullptr) noexcept;
   // Records a frame's duration as the paint task timed it.
   void timed(time::duration took) noexcept;
 
@@ -404,14 +403,14 @@ private:
   void lay_out_zone(std::size_t zone, const rect& area) noexcept;
   // The side of the code the corner is to hold: scan_base_version's, or the shown code's when
   // larger; and the corner laid out again (and the frame drawn again) when that changed.
-  [[nodiscard]] std::int32_t code_modules() const noexcept;
-  void lay_out_code() noexcept;
+  [[nodiscard]] static std::int32_t code_modules(const scan_corner* corner) noexcept;
+  void lay_out_code(const scan_corner& corner) noexcept;
   void select_rows(std::size_t zone, std::array<std::int16_t, zone_lines>& slots,
                    std::array<bool, zone_lines>& pinned) const noexcept;
-  void draw_frame() noexcept;
+  void draw_frame(scan_corner* corner) noexcept;
   void draw_status() noexcept;
   // The scan code's corner, when what it shows changed since it was last drawn.
-  void draw_code() noexcept;
+  void draw_code(scan_corner* corner) noexcept;
   bool draw_waterfall(time::instant now) noexcept;
   // Moves each lane's shown height a step toward the one its bars in the window ask for
   // (zoned_draw.cpp: lane_slots' rule); true while one still moves.
@@ -462,11 +461,10 @@ private:
   char visitor_[visitor_tag_bytes];  // with visitor_key: the visitor's tag (take_visitor)
   std::uint8_t visitor_used_ = 0;    // its bytes; 0: no visitor
   std::uint64_t served_ = 0;
-  std::uint64_t status_sig_ = 0;  // the status bar as last drawn
-  scan_corner* corner_ = nullptr; // with scan_code, the host's corner (scan_code)
-  bool changed_ = true;           // something to draw: set by the model, cleared by paint
-  bool painted_ = false;          // the frame (backgrounds, labels) is drawn
-  bool bars_shown_ = false;       // the last frame showed a bar in the window
+  std::uint64_t status_sig_ = 0; // the status bar as last drawn
+  bool changed_ = true;          // something to draw: set by the model, cleared by paint
+  bool painted_ = false;         // the frame (backgrounds, labels) is drawn
+  bool bars_shown_ = false;      // the last frame showed a bar in the window
   zoned_stats stats_{};
   io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
 };
@@ -502,13 +500,15 @@ private:
 // The paint task (the header comment): until `stop`, paints `sink` when it is dirty, at
 // most once per frame_interval, times each frame (zoned_sink::timed), and refreshes the
 // status from `status` every zoned_status_period (the first time at once). With nothing
-// moving and nothing changed it sleeps until a write, a status or the next refresh. Run it
-// as a detached task on the sink's core. Frames: one.
+// moving and nothing changed it sleeps until a write, a status or the next refresh. With
+// zoned_config::scan_code it draws `corner` (zoned_sink::paint), which must outlive the task.
+// Run it as a detached task on the sink's core. Frames: one.
 template <frame_scheduler Timers, zoned_status_source Status>
-vtr::task<void> paint(zoned_sink& sink, Timers& timers, Status& status, io::cancel_token stop) {
+vtr::task<void> paint(zoned_sink& sink, Timers& timers, Status& status, io::cancel_token stop,
+                      scan_corner* corner = nullptr) {
   time::instant status_due = timers.now();
   while (!stop.requested()) {
-    if (!sink.dirty() && timers.now() < status_due) {
+    if (!sink.dirty(corner) && timers.now() < status_due) {
       io::linked_cancel_source wake(stop);
       const detail::frame_waker guard(sink, wake.source());
       co_await io::pause_until(timers, status_due, wake.token());
@@ -519,7 +519,7 @@ vtr::task<void> paint(zoned_sink& sink, Timers& timers, Status& status, io::canc
       status.refresh(sink, now);
       status_due = now + zoned_status_period;
     }
-    if (sink.paint(now))
+    if (sink.paint(now, corner))
       sink.timed(timers.now() - now);
     co_await io::pause_until(timers, now + frame_interval, stop);
   }

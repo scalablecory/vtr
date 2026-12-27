@@ -20,7 +20,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::span<const std::byte, name_table::footer_bytes> footer(
         bytes.get() + size - name_table::footer_bytes, name_table::footer_bytes);
     if (const auto at = name_table::appended_at(footer, size)) {
-      if (*at > size - name_table::footer_bytes - 24)
+      if (*at > size - name_table::footer_bytes - name_table::header_bytes)
         __builtin_trap();
       const auto appended =
           name_table::open({bytes.get() + *at, size - name_table::footer_bytes - *at});

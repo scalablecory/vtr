@@ -33,11 +33,14 @@ A coroutine's clones are classed together (`with_clones`).
 
 The layout, read by libraries/core/throw-trace/include/vtr/throw_trace/names.hpp (change
 both), little-endian:
-  header, 24 bytes: magic b'VTRN', u16 version (2), u8 block (names per restart point),
+  header, 28 bytes: magic b'VTRN', u16 version (3), u8 block (names per restart point),
     u8 flags (bit 0: the functions are classed; bit 1: a line table follows this one), u32
-    total bytes, u32 functions, u32 types, u32 names
-  functions × (u32 start, u32 size, u32 name), by start; the name's bit 31 (APPLICATION)
-    set for an application's function
+    total bytes, u32 functions, u32 types, u32 names, u32 size of the functions' part
+  functions, by start, 16 a block, as a part of the line table below (`part_of`: one u32
+    per block, where it starts in the part, then the rows, numbers in seven-bit groups): a
+    block's first is (start, size, name), each other (its start's difference from the end
+    of the one before, folded as `difference`; size; name), the name's number doubled, plus
+    1 (APPLICATION) for an application's function
   types × (u32 at, u32 name), by at
   restarts: one u32 per block of names, the block's offset in the name bytes
   name bytes: the names sorted, front-coded: a block's first is (u8 length, bytes), each
@@ -84,6 +87,8 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes-per-function B]
          (appends the table to PROGRAM, replacing one appended before; with --lines, the
          line table too)
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
+       trace_names.py --fixture-bench OUT.bin  (the table throw_trace_bench reads)
+       trace_names.py --fixture-appended OUT  (the fuzz target's seed of an appended table)
 """
 import argparse
 import bisect
@@ -96,11 +101,13 @@ import subprocess
 import sys
 
 MAGIC = b'VTRN'
-VERSION = 2
+VERSION = 3
+HEADER = 28  # bytes
 BLOCK = 16
+ROWS_PER_BLOCK = 16  # function rows
 CLASSED = 1
 LINES_FOLLOW = 2
-APPLICATION = 0x80000000
+APPLICATION = 1  # in a function row's name number
 MAX_NAME = 255
 # After a table appended to a hosted program's file: the table's size, then MAGIC.
 FOOTER = struct.Struct('<I4s')
@@ -378,14 +385,24 @@ def encode(functions, types, application=None):
     index = {n: i for i, n in enumerate(names)}
     restarts, blob = front_coded(names)
     mine = application or set()
-    body = b''.join(struct.pack('<III', o, s, index[n] | (APPLICATION if o in mine else 0))
-                    for o, s, n in sorted(functions))
+
+    def function(previous_end, start, size, name):
+        named = number(2 * index[name] + (APPLICATION if start in mine else 0))
+        return lambda first: ((number(start) if first else difference(start - previous_end))
+                              + number(size) + named)
+
+    rows, end = [], 0
+    for start, size, name in sorted(functions):
+        rows.append(function(end, start, size, name))
+        end = start + size
+    body = part_of(rows, ROWS_PER_BLOCK)
+    rows_bytes = len(body)
     body += b''.join(struct.pack('<II', o, index[n]) for o, n in sorted(types))
     body += b''.join(struct.pack('<I', r) for r in restarts)
-    total = 24 + len(body) + len(blob)
+    total = HEADER + len(body) + len(blob)
     flags = 0 if application is None else CLASSED
-    header = MAGIC + struct.pack('<HBBIIII', VERSION, BLOCK, flags, total, len(functions),
-                                 len(types), len(names))
+    header = MAGIC + struct.pack('<HBBIIIII', VERSION, BLOCK, flags, total, len(functions),
+                                 len(types), len(names), rows_bytes)
     return header + body + blob
 
 
@@ -826,12 +843,36 @@ def fixture():
     """The table throw_trace_names_test reads (libraries/core/throw-trace/tests/
     throw_trace_names_test.cpp checks these rows: change both): 40 functions at 0x100 * (i + 1),
     each 0x80 bytes, named `ns::f00()` to `ns::f39()` (three restart blocks, every name sharing a
-    prefix with the one before); a gap at 0x2a00; a function whose name is 255 bytes (`n` repeated)
-    at 0x3000; two types. Classed: `ns::f01()` and `ns::f38()` are the application's."""
+    prefix with the one before); `ns::alias()`, 0x40 bytes at `ns::f39()`'s start, whose row
+    comes first (so `ns::f39()`'s starts before the end of the one before); a gap at 0x2a00; a
+    function whose name is 255 bytes (`n` repeated) at 0x3000; two types. Classed: `ns::f01()`
+    and `ns::f38()` are the application's."""
     functions = [(0x100 * (i + 1), 0x80, b'ns::f%02d()' % i) for i in range(40)]
+    functions.append((0x2800, 0x40, b'ns::alias()'))
     functions.append((0x3000, 0x10, b'n' * MAX_NAME))
     types = [(0x5000, b'vtr::state_conflict'), (0x5010, b'oops')]
     return encode(functions, types, {0x200, 0x2700})
+
+
+def bench_fixture(count=2618):
+    """The table throw_trace_bench looks names up in: `count` functions (hello_web's on
+    kvm-x86_64), each 16 to 2,063 bytes long after a gap of 0 to 15 (a fixed generator),
+    named in 40 namespaces as `vtr::nsNN::function_NNNN(...)`, unclassed."""
+    functions, at, state = [], 0x1000, 1
+    for i in range(count):
+        state = (state * 1103515245 + 12345) % 2**31
+        size = 16 + (state >> 8) % 2048
+        functions.append((at, size, b'vtr::ns%02d::function_%04d(...)' % (i % 40, i)))
+        at += size + (state >> 4) % 16
+    return encode(functions, [])
+
+
+def appended_fixture():
+    """`fixture()` appended to a file, as `--append` leaves a program: a 64-byte stand-in
+    for an ELF's header (its magic, then zeros), the table, its footer. The fuzz target's seed
+    (libraries/core/throw-trace/fuzz/corpus/appended; `fixture()` is corpus/fixture)."""
+    table = fixture()
+    return b'\x7fELF' + bytes(60) + table + FOOTER.pack(len(table), MAGIC)
 
 
 def lines_fixture():
@@ -879,9 +920,11 @@ def append_to(argv):
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] in ('--fixture', '--fixture-lines'):
+    fixtures = {'--fixture': fixture, '--fixture-lines': lines_fixture,
+                '--fixture-bench': bench_fixture, '--fixture-appended': appended_fixture}
+    if len(argv) == 3 and argv[1] in fixtures:
         with open(argv[2], 'wb') as f:
-            f.write(fixture() if argv[1] == '--fixture' else lines_fixture())
+            f.write(fixtures[argv[1]]())
         return 0
     if len(argv) >= 3 and argv[1] == '--append':
         return append_to(argv[2:])
