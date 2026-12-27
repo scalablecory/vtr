@@ -190,26 +190,27 @@ private:
 // The connection to one server: none, a plain one, or with `WithTls` a secure one. What it was
 // moved from is none.
 template <io::converted_stream Plain, bool WithTls>
-class line {
-  struct never {}; // stands for the secure stream of a client that has none
+class server_line { // web-server has its own `line` in this namespace
+  struct never {};  // stands for the secure stream of a client that has none
   using secure_type = std::conditional_t<WithTls, std::optional<tls::secure_stream<Plain>>, never>;
 
 public:
-  line() noexcept = default;
-  explicit line(Plain made) noexcept : plain(std::move(made)) {}
-  explicit line(tls::secure_stream<Plain> made) noexcept
+  server_line() noexcept = default;
+  explicit server_line(Plain made) noexcept : plain(std::move(made)) {}
+  explicit server_line(tls::secure_stream<Plain> made) noexcept
     requires WithTls
       : secure(std::move(made)) {}
-  line(line&& other) noexcept : plain(std::move(other.plain)), secure(std::move(other.secure)) {
+  server_line(server_line&& other) noexcept
+      : plain(std::move(other.plain)), secure(std::move(other.secure)) {
     other.close();
   }
-  line& operator=(line&& other) noexcept {
+  server_line& operator=(server_line&& other) noexcept {
     plain = std::move(other.plain);
     secure = std::move(other.secure);
     other.close();
     return *this;
   }
-  ~line() = default;
+  ~server_line() = default;
 
   [[nodiscard]] bool is_open() const noexcept { return plain.has_value() || is_secure(); }
   [[nodiscard]] bool is_secure() const noexcept {
@@ -254,7 +255,7 @@ public:
 template <io::converted_stream Plain, bool WithTls>
 class wire {
 public:
-  using line_type = line<Plain, WithTls>;
+  using line_type = server_line<Plain, WithTls>;
   void open(line_type made) noexcept {
     marks = {};
     early_ = {};

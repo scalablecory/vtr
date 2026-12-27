@@ -61,7 +61,7 @@ struct resting {
 template <net::network Network, bool WithTls>
 class kept_connections {
 public:
-  using line_type = line<typename Network::stream_type, WithTls>;
+  using line_type = server_line<typename Network::stream_type, WithTls>;
   using resting_type = resting<line_type>;
 
   // However busy it is: who answers for a name changes, and so does what a certificate says.
