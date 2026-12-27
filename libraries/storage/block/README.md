@@ -127,7 +127,8 @@ task that is destroyed on its way leaves the disk nothing that has gone.
   requests end with the value `no_buffer_space` when memory is gone.
 - `at_every_cut`: what the program throws while the power is there, what the look throws,
   `invalid_argument` for no tries. A cut's own failures stay inside. It panics when one of
-  them waits for anything else than the disk.
+  them waits for anything else than the disk. A program that returns its failures in place
+  of throwing them does not compile.
 
 ## Limits and frames
 
@@ -140,7 +141,8 @@ task that is destroyed on its way leaves the disk nothing that has gone.
 - `MaxPending` unflushed writes recorded, and the log's size in blocks: when either is
   full the device writes every unflushed write back first, as a cache may at any time.
   A write larger than the whole log (any write, with no log) stays unflushed with the
-  cache holding its data; a later write over it writes the unflushed writes back first.
+  cache holding its data; a later write over it writes it back first, with the older ones
+  that share a block with it.
 - No allocation; no coroutine frames of its own, but one for each `transfer`
   (`sector_run.hpp`), which the caller's frame may hold.
 
@@ -154,9 +156,9 @@ the test injects).
 
 - `block_test`: the block contract suite (`vtr/io/testing/block_contract.hpp`) and every
   fault of the device. The same contract runs on the file, virtio, NVMe and SD drivers.
-- `block_simple_test` (12 cases): the calls in one line, `slice_of`, `simulated_disk`.
-- `block_cuts_test` (7 cases): `at_every_cut` passes a right program and finds each flush
-  that is missing, a write in place and a torn block.
+- `block_simple_test` (13 cases): the calls in one line, `slice_of`, `simulated_disk`.
+- `block_cuts_test` (11 cases): `at_every_cut` passes a right program and finds each flush
+  that is missing, a write in place and a torn block, and says when it tried nothing.
 - `block_refused_test` (1 case): the calls in one line with one page of memory, and none.
 - `block_power_test` (5 cases): what the contract does not promise is not kept.
 - `block_cache_test` and `block_run_test`: the parts for a file system's cache.

@@ -261,6 +261,33 @@ TEST_CASE("block::simulated_disk: it never flushes by itself, so a forgotten flu
   CHECK(holds(disk, 0, std::vector<std::byte>(4 * sector)));
 }
 
+TEST_CASE("block::simulated_disk: two writes at once to one block make no other write safe") {
+  const auto bytes = [](std::uint8_t what, std::size_t blocks) {
+    return std::vector<std::byte>(blocks * sector, std::byte{what});
+  };
+  const auto a = bytes(0xa, 2), b = bytes(0xb, 2), c = bytes(0xc, 1), other = bytes(0xd, 1);
+  for (const bool flushed : {false, true}) {
+    simulated_disk disk({.blocks = 8});
+    REQUIRE(run(disk, block::write(disk, 6, other)).good());
+    REQUIRE(run(disk, block::write(disk, 0, a)).good());
+    // On their way together: b over the end of a, and c over the end of b.
+    ending of_b, of_c;
+    start_detached(watched(block::write(disk, 1, b), of_b));
+    start_detached(watched(block::write(disk, 2, c), of_c));
+    while (disk.poll()) {
+    }
+    REQUIRE(of_b.good() && of_c.good());
+    if (flushed)
+      REQUIRE(run(disk, block::flush(disk)).good());
+    disk.power_cut(block::lose_every_unflushed_write);
+    disk.power_on();
+    CHECK(holds(disk, 0, bytes(0xa, 1))); // a went before b, which waited for nothing else
+    CHECK(holds(disk, 1, bytes(0xb, 1)));
+    CHECK(holds(disk, 2, bytes(flushed ? 0xc : 0xb, 1)));
+    CHECK(holds(disk, 6, bytes(flushed ? 0xd : 0, 1)));
+  }
+}
+
 TEST_CASE("block::simulated_disk: made of contents, or of a number of blocks, or refused") {
   const std::vector<std::byte> image = pattern(4 * 4096);
   const simulated_disk disk(image, {.block_size = 4096});

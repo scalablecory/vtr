@@ -13,8 +13,8 @@
 //          every unflushed write back to the media first, as a cache may at any time. A
 //          write larger than the whole log (any write, when the log is empty) is still
 //          unflushed: its record points at the cache, which holds its data until a later
-//          write overlaps it (that later write first writes every unflushed write back; so
-//          does one that overlaps a write in flight).
+//          write overlaps it (that later write first writes it back, as one does that
+//          overlaps a write in flight, with the older ones that share a block with that).
 //
 // Durability model (the contract's, decision 0051): a flush writes back every write that had
 // completed when it was submitted, and none in flight; a FUA write does that when it
@@ -145,6 +145,7 @@ struct pending_write {
   std::uint32_t count;
   place where;
   bool completed, through;
+  bool lands = false; // for land_before() alone
   std::size_t log_offset;
   const std::byte* lent;
   io::op_id id;
@@ -458,9 +459,8 @@ private:
     if (fua)
       ++stats_.fua_writes;
     // A record whose data is the cache's must not see its blocks change, and of two writes in
-    // flight to one block the later one stays: write back first, as a cache may at any time.
-    if (must_land_before(p.lba, *count))
-      destage_all();
+    // flight to one block the later one stays: write these back first, as a cache may at any time.
+    land_before(p.lba, *count);
     if (opts_.volatile_cache)
       std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
     if (!health_.empty())
@@ -498,14 +498,23 @@ private:
     return false;
   }
 
-  // Whether a write to these blocks waits for the records there (submit_write()).
-  [[nodiscard]] bool must_land_before(std::uint64_t lba, std::uint32_t count) const noexcept {
-    for (std::size_t i = 0; i < record_count_; ++i) {
-      const record& r = records_[i];
-      if ((r.where == place::cache || !r.completed) && r.lba < lba + count && lba < r.lba + r.count)
-        return true;
+  // Writes back the records that a write to these blocks waits for (submit_write()), with every
+  // older one that shares a block with one of them, which would else land over it later. No other:
+  // that would make safe what nobody flushed.
+  void land_before(std::uint64_t lba, std::uint32_t count) noexcept {
+    const auto meet = [](std::uint64_t a, std::uint64_t a_count, const record& r) {
+      return r.lba < a + a_count && a < r.lba + r.count;
+    };
+    bool any = false;
+    for (std::size_t i = record_count_; i-- > 0;) {
+      record& r = records_[i];
+      r.lands = (r.where == place::cache || !r.completed) && meet(lba, count, r);
+      for (std::size_t later = i + 1; any && !r.lands && later < record_count_; ++later)
+        r.lands = records_[later].lands && meet(records_[later].lba, records_[later].count, r);
+      any |= r.lands;
     }
-    return false;
+    if (any)
+      settle([](const record& r) { return r.lands; }, [](const record&) { return true; });
   }
   const std::byte* data_of(const record& r) const noexcept {
     switch (r.where) {

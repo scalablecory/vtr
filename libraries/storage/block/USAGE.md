@@ -129,6 +129,9 @@ more right after the program's end, a hundred times each with other damage: 400 
 `was_done` is true for the last hundred. There, all that your program promises has to be
 on the disk.
 
+Your program throws when it fails, and does the same each time that it runs: one that
+remembers its last run and then writes less gets a `no` from `ok()`.
+
 Without the flushes the disk still said "written" each time, and that is all it had
 promised.
 
@@ -323,9 +326,10 @@ them for a test of your own:
   `disk.visible()`.
 - **Let a request fail** without a cut: `fail_next`, `fail_writes` and `fail_reads`, as
   above.
-- **Lose what a cut tore.** Many real disks cannot read such a sector until it is written
-  again. `disk.torn_blocks_fail(states)` does that, with a `std::vector` of
-  `block::block_health` that has an entry for each block.
+
+Many real disks cannot read a sector that a cut tore until it is written again. The last
+argument `{.unreadable_sector = 1}` makes this one do the same: then `look` has to catch
+the `vtr::io_failure`, as your program has to at its next start.
 
 This disk takes any number of requests at once, and never flushes by itself, which would
 hide a flush that you forgot. For a target without `std::vector`, `block::memory_device`

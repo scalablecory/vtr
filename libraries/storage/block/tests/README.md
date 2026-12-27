@@ -55,6 +55,9 @@ smaller, and without any nothing is written.
 `tests/block_cuts_test.cpp`: `at_every_cut` passes a right program and finds each flush
 that is missing, a write in place and a torn block; it loses writes that were not flushed
 in all eight combinations of three; and it passes on what the program throws by itself.
+It says no when a program wrote less in a later run, ends one that goes on asking a dead
+disk, makes a torn sector unreadable when asked, and takes no program that returns its
+failures.
 
 ## block_cache_test
 

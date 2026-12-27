@@ -40,12 +40,12 @@
  },
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "      if ((r.where == place::cache || !r.completed) &&",
-  "to": "      if (!r.completed &&",
+  "from": "      r.lands = (r.where == place::cache || !r.completed) &&",
+  "to": "      r.lands = !r.completed &&",
   "test": "block_test",
   "why": "a later write over a write held in the cache writes it back first"
  },
- {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "      if ((r.where == place::cache || !r.completed) &&", "to": "      if (r.where == place::cache &&", "test": "block_power_test", "filter": "a write over one still in flight", "why": "of two writes in flight to one block the later one stays, whichever completes first"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "      r.lands = (r.where == place::cache || !r.completed) &&", "to": "      r.lands = r.where == place::cache &&", "test": "block_power_test", "filter": "a write over one still in flight", "why": "of two writes in flight to one block the later one stays, whichever completes first"},
  {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    settle([](const record& r) { return r.completed; }, [](const record&) { return true; });", "to": "    destage_all();", "test": "block_power_test", "filter": "a flush does not cover a write", "why": "a flush covers completed writes only"},
  {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "        r.log_offset = used;", "to": "        (void)used;", "test": "block_power_test", "filter": "a flush does not cover a write", "why": "a record that stays finds its data where it moved to"},
  {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "return rng_.below(2) == 0; }", "to": "return rng_.below(2) < 2; }", "test": "block_power_test", "filter": "what a failed flush covered", "why": "a failed flush may lose what it covered"},
@@ -110,7 +110,14 @@
  {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "        if (disk.stats().power_cuts == 0)\n          work.handle().promise().rethrow_failure();", "to": "        (void)0;", "test": "block_cuts_test", "filter": "throws by itself", "why": "a program that fails without a cut is not taken for tried"},
  {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "  if (attempt == 0)\n    return lose_every_unflushed_write;", "to": "  return lose_every_unflushed_write;", "test": "block_cuts_test", "filter": "every combination", "why": "a later write can be kept where an earlier one is lost"},
  {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "  return {.seed = numbers.next()};", "to": "  return {.seed = numbers.next(), .tear = false};", "test": "block_cuts_test", "filter": "is torn", "why": "a write on its way is torn, between blocks and within one"},
- {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "{ return wrong == 0 && writes != 0; }", "to": "{ return wrong == 0; }", "test": "block_cuts_test", "filter": "writes nothing", "why": "a trial that never reached the program is no success"},
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "missed == 0 && writes != 0; }", "to": "missed == 0; }", "test": "block_cuts_test", "filter": "writes nothing", "why": "a trial that never reached the program is no success"},
  {"file": "libraries/storage/block/include/vtr/block/read_write.hpp", "from": "std::min({wanted, std::uint64_t{largest_piece},", "to": "std::min({wanted + largest_piece, std::uint64_t{largest_piece},", "test": "block_simple_test", "filter": "takes a buffer of a block", "why": "a block does not cost the largest piece"},
- {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "cut <= seen.writes; ++cut)", "to": "cut <= seen.writes * 0; ++cut)", "test": "block_cuts_test", "filter": "each flush that is missing", "why": "the power is cut within each write, not only after the end"}
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "cut <= seen.writes; ++cut)", "to": "cut <= seen.writes * 0; ++cut)", "test": "block_cuts_test", "filter": "each flush that is missing", "why": "the power is cut within each write, not only after the end"},
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "return wrong == 0 && missed == 0 &&", "to": "return wrong == 0 &&", "test": "block_cuts_test", "filter": "writes less in a later run", "why": "cuts that never came are no success"},
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "        seen.missed += cut != 0;", "to": "        seen.missed += 0;", "test": "block_cuts_test", "filter": "writes less in a later run", "why": "a cut that the program did not come to is counted"},
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "disk.stats().failed_off < most_after_cut))", "to": "disk.stats().failed_off < most_after_cut * 20))", "test": "block_cuts_test", "filter": "goes on asking a dead disk", "why": "a program that tries for ever is ended by the lost power"},
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "  { write(disk) } -> std::same_as<task<void>>;", "to": "  write(disk);", "test": "block_cuts_test", "filter": "returns its failure", "why": "a failure that is returned would be seen by nobody"},
+ {"file": "libraries/storage/block/include/vtr/block/at_every_cut.hpp", "from": "        disk.torn_blocks_fail(how.unreadable_sector);", "to": "        (void)0;", "test": "block_cuts_test", "filter": "can be unreadable", "why": "a torn sector fails its reads when that is asked for"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "settle([](const record& r) { return r.lands; }, [](const record&) { return true; });", "to": "destage_all();", "test": "block_simple_test", "filter": "make no other write safe", "why": "two writes to one block at once would hide a flush that is missing for another"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "any && !r.lands && later < record_count_;", "to": "any && !r.lands && later < 0 * record_count_;", "test": "block_simple_test", "filter": "make no other write safe", "why": "an older write would land over a newer one that went first"}
 ]

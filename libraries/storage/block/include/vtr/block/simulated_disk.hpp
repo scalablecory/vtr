@@ -77,6 +77,7 @@ struct device_tables<0, 0> {
 // The blocks and the cache, which are there before the device and after it.
 struct disk_memory {
   std::vector<std::byte> media, cache;
+  std::vector<block_health> health; // empty until torn_blocks_fail()
 };
 
 } // namespace detail
@@ -99,11 +100,19 @@ public:
   explicit simulated_disk(std::span<const std::byte> contents, const memory_options& how = {})
       : simulated_disk(std::vector<std::byte>(contents.begin(), contents.end()), how) {}
   explicit simulated_disk(std::vector<std::byte> contents, const memory_options& how = {})
-      : disk_memory{checked(std::move(contents), how), {}},
+      : disk_memory{checked(std::move(contents), how), {}, {}},
         memory_device<0, 0>(how, disk_memory::media, cache_for(how), {}) {}
 
   // The device's, and not the vector that it lies in.
   using memory_device<0, 0>::media;
+
+  // memory_device::torn_blocks_fail(), with memory of its own. Called once, before the first cut.
+  // Throws: std::bad_alloc.
+  void torn_blocks_fail(std::uint32_t sector_blocks = 1) {
+    disk_memory::health.assign(static_cast<std::size_t>(geometry().block_count),
+                               block_health::sound);
+    memory_device<0, 0>::torn_blocks_fail(disk_memory::health, sector_blocks);
+  }
 
 private:
   static std::size_t bytes_of(const simulated_options& options) {

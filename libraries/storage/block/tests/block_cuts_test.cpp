@@ -197,6 +197,95 @@ TEST_CASE("at_every_cut: what the program or the look throws by itself is thrown
   CHECK(threw);
 }
 
+namespace {
+// Two blocks, the first of which says that the second is there, with no flush between them.
+task<void> hasty(simulated_disk& disk) {
+  co_await block::write(disk, 0, std::span(new_image).first(sector));
+  co_await block::write(disk, 1, std::span(new_image).first(sector));
+  co_await block::flush(disk);
+}
+task<void> only_once(simulated_disk& disk, bool& did) {
+  if (!did)
+    co_await hasty(disk);
+  did = true;
+}
+// Tries again for as long as it fails.
+task<void> stubborn(simulated_disk& disk, unsigned& times) {
+  for (bool done = false; !done;) {
+    ++times;
+    try {
+      co_await one_block(disk);
+      done = true;
+    } catch (const failure&) {
+      done = false;
+    }
+  }
+}
+// Whether each block can be read, or what can be is whole.
+task<bool> readable(simulated_disk& disk, unsigned& unreadable) {
+  std::vector<std::byte> now(sector);
+  for (std::uint64_t at = 0; at < blocks; ++at) {
+    try {
+      co_await block::read(disk, at, now);
+    } catch (const io_failure&) {
+      ++unreadable;
+      continue;
+    }
+    if (!std::ranges::equal(now, std::span(old_image).first(sector)) &&
+        !std::ranges::equal(now, std::span(new_image).first(sector)))
+      co_return false;
+  }
+  co_return true;
+}
+task<io::outcome<void>> returns_its_failure(simulated_disk&) { co_return io::outcome<void>{}; }
+template <class F>
+constexpr bool taken(F) {
+  return block::detail::cut_program<F>;
+}
+} // namespace
+
+TEST_CASE("at_every_cut: a program that writes less in a later run was not tried") {
+  bool did = false;
+  const auto seen = at_every_cut(
+      old_image, [&](simulated_disk& disk) { return only_once(disk, did); }, yes, {.tries = 5});
+  CHECK_EQ(seen.writes, 2u);
+  CHECK_EQ(seen.wrong, 0u);
+  CHECK_EQ(seen.missed, 10u); // both of the cuts within a write
+  CHECK(!seen.ok());
+  CHECK_EQ(try_with({}).missed, 0u);
+}
+
+TEST_CASE("at_every_cut: a program that goes on asking a dead disk is ended") {
+  unsigned times = 0;
+  const auto seen = at_every_cut(
+      old_image, [&](simulated_disk& disk) { return stubborn(disk, times); }, yes, {.tries = 3});
+  CHECK(seen.ok());
+  CHECK(times > 100 && times < 10000);
+  CHECK_EQ(seen.cuts, 6u);
+}
+
+TEST_CASE("at_every_cut: what a cut tears can be unreadable, with the rest of its sector") {
+  const auto count = [](std::uint32_t sector_blocks) {
+    unsigned unreadable = 0;
+    const auto seen = at_every_cut(old_image, one_block,
+                                   [&](simulated_disk& disk) { return readable(disk, unreadable); },
+                                   {.unreadable_sector = sector_blocks});
+    if (sector_blocks != 0)
+      CHECK(seen.ok()); // nothing torn can be read
+    return unreadable;
+  };
+  CHECK_EQ(count(0), 0u);
+  const unsigned alone = count(1);
+  CHECK(alone != 0);
+  CHECK_EQ(count(4), 4 * alone);
+}
+
+TEST_CASE("at_every_cut: a program that returns its failure is refused, since nobody would look") {
+  CHECK(taken(one_block));
+  CHECK(!taken(returns_its_failure));
+  CHECK(!taken(yes));
+}
+
 TEST_CASE("at_every_cut: a program that writes nothing was not tried, and tries are at least one") {
   const auto idle = at_every_cut(old_image, nothing, yes);
   CHECK(!idle.ok());
