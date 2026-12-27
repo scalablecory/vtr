@@ -1,8 +1,6 @@
 // Fatal-error path for broken invariants (decision 0096 item 4). Never returns.
 #pragma once
 
-#include <source_location>
-
 // Clang can compile coroutines wrongly on Windows, with no warning, in two ways:
 //  - before 22.1.7, a handler called from a coroutine can read garbage
 //    (llvm/llvm-project#186728);
@@ -46,20 +44,21 @@ namespace detail {
 } // namespace detail
 #endif
 
-[[noreturn]] inline void
-panic(const char* message, std::source_location loc = std::source_location::current()) noexcept {
+// `file` and `line` are the caller's. No std::source_location, whose function name nobody prints:
+// the name of a member of a template is hundreds of bytes in an image, for each place that asserts.
+[[noreturn]] inline void panic(const char* message, const char* file = __builtin_FILE(),
+                               unsigned line = __builtin_LINE()) noexcept {
 #ifdef _WIN32
   if (const auto hook = __atomic_load_n(&panic_hook, __ATOMIC_ACQUIRE);
-      hook != nullptr && !hook(message, loc.file_name(), static_cast<unsigned>(loc.line())))
+      hook != nullptr && !hook(message, file, line))
     detail::abort_unprinted(message);
 #endif
 #if __STDC_HOSTED__
-  std::fprintf(stderr, "vtr panic: %s (%s:%u)\n", message, loc.file_name(),
-               static_cast<unsigned>(loc.line()));
+  std::fprintf(stderr, "vtr panic: %s (%s:%u)\n", message, file, line);
   std::fflush(stderr);
   std::abort();
 #else
-  vtr_panic_handler(message, loc.file_name(), static_cast<unsigned>(loc.line()));
+  vtr_panic_handler(message, file, line);
 #endif
 }
 

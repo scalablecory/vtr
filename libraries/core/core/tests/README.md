@@ -11,8 +11,11 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   bytes that a store writes; the address types do not convert into one another
   (compile-time checks), a range end that would reach 2^64 is refused, a window translates
   only ranges wholly inside it, including at its edges and at the top of the address
-  space; `memory_overlaps` for empty, adjacent and top-address ranges; on Windows, a panic
-  with and without its hook.
+  space; `memory_overlaps` for empty, adjacent and top-address ranges; what a panic prints,
+  to the byte, for an assertion, a call, one in a template, in an inline function and in a
+  default argument; that the program holds no function's name for an assertion (Linux); on
+  Windows, a panic with and without its hook. `core_panic_refused.cpp` is compiled only: a
+  panic in constant evaluation is refused.
 - `core_failure_test.cpp`: every kind's shape (compile-time), a raise caught by its kind,
   by the root and as `std::exception`, the code, domain, detail (all 16 bits) and `what()`
   with and without a domain, `is()` telling two libraries' equal values apart, every
