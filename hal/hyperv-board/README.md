@@ -71,7 +71,9 @@ the board's, `loop()`, which turns the other with each of its polls. The end of 
 and that of the board turn the machine's alone, so nothing that sleeps on `loop()` goes on
 when its network is gone. A coroutine that the program started by itself and left is
 waited for and told of, as on every machine; one that waits for the host goes on when that
-answers, also at these ends, so `spawn` it.
+answers, also at these ends. A program that also waits for `shutdown_requested` therefore
+ends that wait itself, with `exec::when_any` or the token of `exec::with_scope`:
+`spawn`ed, `net::run` waits for a wish that may never come.
 
 A device of the program's own, such as a `disk_controller`, is made with `board.vm()` and
 destroyed before the board. `hyperv`'s README says what a device owes to its machine.
@@ -86,7 +88,8 @@ joins, and the adapter's pages, as `hyperv` says. Sending and receiving allocate
   `io_failure`). The machine has left the bus then.
 - `make_card`, which `net::machine`'s constructor calls, throws the latter when the
   machine has to join again. Otherwise it does not throw.
-- A second `net::machine` while the first lives panics.
+- A second `net::machine` while the first lives panics, and so does the end of a board
+  that a coroutine still waits on, as a detached one for `shutdown_requested`.
 - The destructor throws nothing. What went wrong at the end is `vm().trouble()`, and it is
   printed.
 - Without an adapter nothing fails: `link_up()` is false, and `net::machine` says so.
@@ -124,11 +127,11 @@ board; an adapter that is taken away and replaced, with another hardware address
 the same; none at first; a shutdown; two networks one after the other with a disk
 controller beside them; a host that is silent from the start, and one that later keeps the
 adapter's memory; frames that the host keeps, until the leave and beyond it; and a program
-inside a program. `hyperv_board_silence_test` (6 cases): what one network leaves to the
+inside a program. `hyperv_board_silence_test` (7 cases): what one network leaves to the
 next when the host does not answer, coroutines that nobody waits for, two machines before
-one DHCPv6 server, and a second network beside the first. `hyperv_board_random_test`: 200
-random machines from fixed seeds. `clipboard_day_runs`: the clipboard by its name, across
-a change of the adapter.
+one DHCPv6 server, a second network beside the first, and a wait that outlives the board.
+`hyperv_board_random_test`: 200 random machines from fixed seeds. `clipboard_day_runs`:
+the clipboard by its name, across a change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,
@@ -137,9 +140,11 @@ strangers can put on the clipboard, at the server and in a browser. In QEMU,
 
 ## Benchmarks
 
-A turn of the machine with its adapter started and no news, on the simulated host: 42 ns.
-An image has one after each interrupt and before each sleep. AMD Ryzen 9 5950X, not
-pinned, Clang 20.1.2 (linux-clang), 2026-12-27, the fastest of 3 runs beside other work (a
-1-minute load average of 7.2 to 7.5). Again with `tools/bench/collect.py --preset
-linux-clang --runs 5 hyperv_board_bench`. What a frame costs is in `hyperv`'s README: the
-board's card hands it on.
+A turn of the machine with its adapter started and no news, on the simulated host: 67 ns.
+An image has one after each interrupt and before each sleep. The turn is that of two
+loops: the program's, and the board's own, on which the drivers run and which goes on when
+the program's has ended. With one loop for both it was 42 ns. AMD Ryzen 9 5950X, not
+pinned, Clang 20.1.2 (linux-clang), 2026-12-27, the fastest of 5 runs on a quiet machine.
+Again with
+`tools/bench/collect.py --preset linux-clang --runs 5 hyperv_board_bench`. What a frame
+costs is in `hyperv`'s README: the board's card hands it on.

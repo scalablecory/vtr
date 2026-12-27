@@ -418,10 +418,6 @@ stack) go together.
           nothing for a table of plain functions.
       - [x] With `web::found_as` a server for everybody refuses the names of websites that
         only point to it, 421 (decision 0261; `web_server_name_test`).
-      - [ ] "serving on" is told before `web::serve` hears of Ctrl-C: a signal in between
-        ends the program without its last lines. `porch_lamp_home_runs` failed so once on
-        linux-asan beside other builds (2026-12-27: "it ended with status -2"), and passed
-        12 times after it. Wanted: the line comes after `watch_ctrl_c` has begun.
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.

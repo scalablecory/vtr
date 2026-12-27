@@ -13,9 +13,17 @@
 //
 // A network that ends while the host does not answer has the machine leave the bus, and the next
 // net::machine has it join again. In between `vm().running()` is false, and the host's devices and
-// functions are not there. A coroutine that waits for one of them in place of sleeping goes on
-// whenever the host answers, also while the network or the board ends: spawn it on `loop()`, so
-// that net::run waits for it.
+// functions are not there.
+//
+// The host's wish to switch off may never come, so a program that can also end by itself ends that
+// wait too:
+//
+//   auto ended = co_await exec::when_any(
+//       [&](auto stop) { return hv::shutdown_requested(board.vm(), stop); },
+//       [&](auto stop) { return serve(on, stop); });
+//
+// exec::with_scope and its token do as well. `spawn`ed on `loop()`, the wait would keep net::run
+// from returning; a detached one is still there when the board ends, which panics.
 //
 // For an image. On a desk and in tests: hv::testing::board (testing/board.hpp).
 #pragma once
@@ -51,11 +59,12 @@ public:
   board(const board&) = delete;
   board& operator=(const board&) = delete;
   // Stops the devices and leaves the bus, as guest::run does and within its bounds, and tells what
-  // went wrong then.
+  // went wrong then. Panics when a coroutine still waits for the machine (above).
   ~board() {
     time_.leave(vm_);
     if (const char* trouble = vm_.trouble())
       tell(trouble);
+    time_.nobody_waits();
   }
 
   // The machine. Its run() panics, as it is on the bus already. Its loop is the drivers' alone.

@@ -493,7 +493,9 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
   addresses, to names that only a network at home can have (one label, `.local`, `.lan`,
   `.home.arpa`, `.internal`) and to those in `web::called`, and refuses the others
   with 421. The alternative, its own name alone, would refuse what a router or Windows
-  calls it, and protects no better: no website can have such a name. A change is taken
+  calls it, and protects no better: no website can have such a name. Who gets that 421 is
+  often a person who typed a router's name, so its page links to the server's own name,
+  and a line tells the program's user which `web::called` allows it. A change is taken
   from a page whose origin has the request's own Host, port included, or a name in
   `web::called` at any port, and refused from every other. The scheme is not compared:
   behind a server that ends TLS the page is `https` and the request is not.

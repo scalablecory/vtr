@@ -33,19 +33,28 @@ inline constexpr unsigned most_refusing = 16;
 // somebody else, is a space in it: a line repeats what clients sent.
 class line {
 public:
+  static constexpr std::size_t most = 240; // characters
   line& operator<<(std::string_view text) noexcept;
   line& operator<<(std::uint64_t number) noexcept;
   [[nodiscard]] std::string_view view() const noexcept { return {text_, size_}; }
 
 private:
-  char text_[240];
+  char text_[most];
   std::size_t size_ = 0;
 };
 
 // Why a request is not given to its handler; null when it is.
 struct refusal {
   std::uint16_t status;
-  std::string_view text;
+  std::string_view text; // at most line::most; may change when the caller suspends
+  std::string_view type = "text/plain; charset=utf-8";
+};
+
+// What web::found_as adds to a server for everybody: it looks at the hosts that are neither an
+// address nor named in web::called. Its own part is behind it (foreign_names).
+struct host_check {
+  // Null for a host that is a name of this network.
+  const refusal* (*refuses)(host_check& self, std::string_view host) noexcept;
 };
 
 // One server. It outlives its connections.
@@ -66,9 +75,8 @@ struct serving {
   std::span<const std::string_view> names;
   bool (*is_among)(std::span<const std::string_view> names,
                    std::string_view host) noexcept = nullptr;
-  bool for_everybody = false; // no name is refused, but by `refuses_name`
-  // With web::found_as, detail::refuses_foreign: null for a host that is a name of this network.
-  const refusal* (*refuses_name)(std::string_view host) noexcept = nullptr;
+  bool for_everybody = false;  // no name is refused, but by `hosts`
+  host_check* hosts = nullptr; // null without web::found_as
 
   unsigned connections = 0; // open now
   unsigned running = 0;     // requests that are with a handler, or whose answer is on its way

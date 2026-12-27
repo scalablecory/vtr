@@ -20,6 +20,20 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`web::found_as` answers only to names that a network at home can have** (2026-12-27,
+  decision 0261, `web-server`). A website can point its name at a machine at home, and a
+  visitor's browser then reads and uses the server as that website's. So a server with a
+  name answers to addresses, `localhost`, one label (`lamp`), `.local`, `.lan`,
+  `.home.arpa`, `.internal` and what `web::called` lists. Any other Host is a 421, whose
+  page leads to the server's own name, and a line on the console says which `web::called`
+  would allow it. hello-web may have the same hole: I found no check of the Host in its
+  sources or in `platforms/web-host`, and have not tried it. When it takes `found_as`,
+  `http://vtr.fritz.box` needs a `web::called`.
+- **A program on Hyper-V with a network of its own** (2026-12-27, decision 0269):
+  `hv::board board(print); net::machine net(board);` in the new `hal/hyperv-board`. In
+  your files nothing has to change. For your adapter: `netvsc::stop` gives the frames of
+  an adapter that was taken away, and that the host never answered about, to the bus; they
+  come back when the bus is left, and were lost before.
 - **A drive erases only what is blank or its own** (2026-12-27, decision 0267): `drive`,
   `any-drive` and `partition`. Changed for who calls them: `erase_and_format()` refuses what
   bears another system's mark and says where; `table::primary_ok` and `backup_ok` became

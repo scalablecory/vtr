@@ -9,6 +9,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   not answer, and are released when the machine leaves; before, they were lost.
   `kept_adapter::stands()` tells whether an adapter and the host owe each other anything.
   Usage guide unchanged: a program sees neither.
+- `vmbus::waited_for()`, whether a coroutine waits for the bus or has a channel of it.
 - `guest::on_bus(program)`: `run` as a task, for who has the loop already, as
   `hyperv-board` has. A second program on a machine that runs one panics.
 - A machine knows its devices (decision 0269): `vm.run(program)` takes no list, as each

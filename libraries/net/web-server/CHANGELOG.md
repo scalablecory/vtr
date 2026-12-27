@@ -51,5 +51,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 Usage guide unchanged: it is about programs on Linux and Windows.
 - With `web::found_as` a request for a website's name is refused with 421, also on a
   server for everybody: such a name can only be pointed here to read and use the server.
+  Its page has a link to the server's own name, and a line, at most one a minute, says how
+  to allow the name.
+- Fixed: "serving on" was told before the server listened for Ctrl-C, which then ended the
+  program without its last lines when it came at once.
 - Known hazard (README): With `web::found_as` a name of the DNS needs `web::called`.
 - Known hazard (README): A handler that computes holds up everybody.

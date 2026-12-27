@@ -188,12 +188,14 @@ private:
   template <class Body, class Out>
   [[gnu::noinline]] vtr::task<void> turn_away(const http::request_head& head, Body& body,
                                               Out& out) {
-    std::array<char, most_own_path> room;
+    std::array<char, std::max(most_own_path, line::most)> room;
     sign_in_answer say{};
     if (const refusal* const no = of_->refuses(head)) {
       say.status = no->status;
-      say.type = "text/plain; charset=utf-8";
-      say.body[0] = no->text;
+      say.type = no->type;
+      const std::size_t size = std::min(no->text.size(), room.size());
+      std::copy_n(no->text.data(), size, room.data());
+      say.body[0] = {room.data(), size};
       if (no->status == 503)
         (void)out.add_field("Retry-After", "1");
     } else {
@@ -219,7 +221,7 @@ private:
         }
         const std::string_view text(form.value.data(), size);
         in_form = who_->in_form(text);
-        wanted = sign_in::wanted_in(text, room);
+        wanted = sign_in::wanted_in(text, std::span(room).template first<most_own_path>());
       }
       const given in_head = who_->in_head(head);
       say = who_->answer(head, in_head, in_form, wanted);

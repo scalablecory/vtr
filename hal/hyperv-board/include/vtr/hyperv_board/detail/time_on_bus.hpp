@@ -69,6 +69,16 @@ public:
     exec::event_loop(vm_->loop(), [this] { return !under_way_; }, events);
   }
 
+  // After the board's last leave(). Panics when a coroutine still waits for the machine, whose
+  // objects are about to go: one that the program left behind when it ended.
+  void nobody_waits() const noexcept {
+    const exec::executor& loop = vm_->loop();
+    if (loop.armed_timers() != 0 || loop.has_ready() || vm_->bus().waited_for())
+      panic("hv::board: it ends while a coroutine still waits for the machine, for "
+            "shutdown_requested or a disk: end that wait with the program, by exec::when_any or "
+            "the token of exec::with_scope");
+  }
+
   // Before a network has the card. A machine whose adapter owes nothing to the host, nor the host
   // to it, stays on the bus; what the host left unanswered only a leave ends. Throws: as join().
   // Panics when the last network is still there.

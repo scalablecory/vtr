@@ -7,5 +7,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - Experimental: `hv::board`, a virtual machine on Hyper-V as `net::machine` takes it, and
   `hv::testing::board`, the same on a simulated host in a simulated office (decision
   0269). The usage guide has a clipboard for a network, which `examples/clipboard` boots.
+- A board that ends while a coroutine still waits for the machine panics with a sentence
+  that names the way out, `exec::when_any`, in place of a bare assertion.
 - Known hazards (README): A `static` board never leaves the bus. A host that falls silent
   is no failure of the program's. Between two networks the machine may be off the bus.

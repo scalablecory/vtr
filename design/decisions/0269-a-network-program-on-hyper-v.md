@@ -137,8 +137,12 @@ while (const auto frame = co_await card.receive(stop)) // valid until the next r
     What the board waits for when a network or the board itself ends turns the machine's
     loop alone, so no coroutine of the program goes on when its network is gone. A
     coroutine that waits for the bus itself (a disk, `shutdown_requested`) and was
-    detached can still go on then: it has to be spawned, and the header says so. The
-    price: an executor in the board, 176 bytes with what goes with it, and its turn.
+    detached can still go on then. The program ends such a wait itself, by
+    `exec::when_any` or a scope's token, and a board that ends while one is left panics
+    with that sentence. The alternative, that the board's end is an answer to the wait
+    ("not asked"), was not taken: a program that spawned the wait would still never
+    return, since `net::run` waits for it and the board ends only after that. The price:
+    an executor in the board, 176 bytes with what goes with it, and its turn.
 
 ### The three questions
 

@@ -7,6 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fixed: a `machine` made before its card had an address asked DHCPv6 servers as the
   client of address zero, as every other such machine did. `any_address6::new_mac` tells
   it the first.
+Usage guide unchanged: a program calls nothing for it.
 - `changing_card`: a card that says `mac_may_change` may have another hardware address
   when its adapter was replaced. `machine` takes it and sends nothing from the old one,
   ends what is open, and asks for addresses as another client; a `machine_name` goes on

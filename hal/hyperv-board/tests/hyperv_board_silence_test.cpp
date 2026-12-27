@@ -161,6 +161,30 @@ TEST_CASE("board: a coroutine that nobody waits for is waited for as on every ma
   CHECK(late); // in the next run
 }
 
+namespace {
+// The program ends by itself, and leaves a coroutine that waits for the host's wish.
+task<void> hears_the_wish(hv::guest& vm) { (void)co_await hv::shutdown_requested(vm); }
+void leaves_a_listener(bool has_service) {
+  net::testing::office office;
+  hv::testing::board board(office);
+  if (!has_service)
+    board.host.rescind(board.power.device);
+  net::machine net(board, {.hostname = "pc"});
+  net::run(net, [&](machine_type& on) {
+    (void)start_detached(hears_the_wish(board.vm()), nullptr, "hears_the_wish");
+    return sleep(on, 10_s);
+  });
+}
+} // namespace
+
+TEST_CASE("board: one that ends while a coroutine waits for the host's wish says so") {
+  for (const bool has_service : {true, false}) {
+    const auto [ended, said] = testing::panics_with([&] { leaves_a_listener(has_service); });
+    CHECK(ended);
+    CHECK(said.contains("exec::when_any"));
+  }
+}
+
 TEST_CASE("board: two machines are two clients to a DHCPv6 server") {
   net::testing::office office;
   office.router6 = net::testing::office::router::managed;

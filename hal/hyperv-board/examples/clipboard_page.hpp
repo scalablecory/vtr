@@ -38,12 +38,14 @@ let text = null, away = false;
 
 // An address without what the sentence around it put at its end.
 function address(found) {
-  for (;;) {
-    const last = found.at(-1);
-    const opened = last === ")" && found.split("(").length >= found.split(")").length;
-    if (opened || !/(?![/_#%&@*-])\p{P}$/u.test(found)) return found;
-    found = found.slice(0, -1);
+  let end = found.length, spare = 0; // ")" without a "("
+  for (const each of found) spare += (each === ")") - (each === "(");
+  for (; end > 0; end--) {
+    const last = found[end - 1];
+    if (last === ")" ? spare <= 0 : !/(?![/_#%&@*-])\p{P}/u.test(last)) break;
+    spare -= (last === ")") - (last === "(");
   }
+  return found.slice(0, end);
 }
 // A link shows where it goes: one with letters that look like others or turn the line around, or
 // with a name before an @, stays text.

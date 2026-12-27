@@ -9,6 +9,7 @@
 #include <vtr/net/testing/made_up_neighbor.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/found_as.hpp>
+#include <vtr/web/password.hpp>
 #include <vtr/x509/certificate.hpp>
 
 using namespace lamp_house;
@@ -85,6 +86,57 @@ task<void> is_listed(at_home& on) {
   on.stop();
 }
 
+constexpr std::string_view allow_it =
+    "refused lamp.fritz.box: a website could point its name here. If it is this server's, the "
+    "program allows it with web::called{\"lamp.fritz.box\"}";
+
+// The router calls the machine lamp.fritz.box, and somebody types that, more than once.
+task<void> comes_by_the_routers_name(at_home& on) {
+  co_await on.sleep(3_s);
+  const std::size_t before = on.lines();
+  for (int i = 0; i < 3; ++i)
+    (void)co_await answer_to(on.net, get("/porch", "lamp.fritz.box:8080"));
+  CHECK_EQ(on.lines(), before + 1);
+  CHECK_EQ(on.last(), allow_it);
+  co_await on.sleep(61_s);
+  (void)co_await answer_to(on.net, get("/porch", "lamp.fritz.box"));
+  CHECK_EQ(on.lines(), before + 2);
+  // Far more than a name has: the line stays whole, and offers nothing to copy.
+  co_await on.sleep(61_s);
+  (void)co_await answer_to(on.net, get("/porch", std::string(200, 'x') + ".example"));
+  CHECK(on.last().ends_with("xxx: a website could point its name here. If it is this server's, the "
+                            "program allows it with web::called"));
+  on.stop();
+}
+
+// Before the name is the server's own, the page leads to the address.
+task<void> comes_before_the_name(at_home& on) {
+  const std::string read = co_await answer_to(on.net, get("/porch", "lamp.fritz.box"));
+  const std::string address =
+      std::string("http://") + io::text(io::ipv4_endpoint{on.address(), 8080}).c_str() + "/";
+  CHECK(read.ends_with("Open <a href=\"" + address + "\">" + address + "</a></p>"));
+  on.stop();
+}
+
+// The longest name there can be: its page is not cut.
+task<void> comes_to_a_long_name(at_home& on) {
+  co_await on.sleep(3_s);
+  const std::string read = co_await answer_to(on.net, get("/porch", "lamp.fritz.box"));
+  CHECK(has(read, std::string(50, 'a') + ".local:8080/\">"));
+  CHECK(read.ends_with(".local:8080/</a></p>"));
+  on.stop();
+}
+
+// With a password the page is the same, and not that which asks for the password.
+task<void> comes_to_a_guarded_one(at_home& on) {
+  co_await on.sleep(3_s);
+  const std::string read = co_await answer_to(on.net, get("/porch", "lamp.fritz.box"));
+  CHECK(read.starts_with("HTTP/1.1 421") && has(read, "text/html"));
+  CHECK(has(read, "<a href=\"http://lamp.local:8080/\">"));
+  CHECK_EQ(on.last(), allow_it);
+  on.stop();
+}
+
 // A website that points its name here reads nothing and changes nothing; every name that only this
 // network can have is answered.
 task<void> tells_foreign_names(at_home& on) {
@@ -95,7 +147,9 @@ task<void> tells_foreign_names(at_home& on) {
     const std::string name(host);
     const std::string read = co_await answer_to(on.net, get("/porch", name));
     CHECK(read.starts_with("HTTP/1.1 421"));
-    CHECK(has(read, "under .local") && has(read, "web::called"));
+    CHECK(has(read, "text/html"));
+    CHECK(read.ends_with("<p>This name is not known here. Open <a href=\"http://lamp.local:8080/\">"
+                         "http://lamp.local:8080/</a></p>"));
     const std::string changed =
         co_await answer_to(on.net, "PUT /porch/on HTTP/1.1\r\nHost: " + name +
                                        "\r\nOrigin: http://" + name + "\r\n\r\n");
@@ -274,6 +328,27 @@ TEST_CASE("web server name: it is in the list of the web servers around") {
 TEST_CASE("web server name: with one it tells a website's name that points here from its own") {
   at_home at;
   play(at, tells_foreign_names, everybody, lamp, web::called{"house.example"});
+}
+
+TEST_CASE("web server name: a line says how to allow a name that people come by") {
+  at_home at;
+  play(at, comes_by_the_routers_name, everybody, lamp);
+}
+
+TEST_CASE("web server name: until it has the name, who comes by another is led to the address") {
+  at_home at;
+  play(at, comes_before_the_name, everybody, lamp);
+}
+
+TEST_CASE("web server name: the page for another name holds the longest one twice") {
+  at_home at;
+  const web::found_as longest(std::string(50, 'a'));
+  play(at, comes_to_a_long_name, everybody, longest);
+}
+
+TEST_CASE("web server name: with a password, too, another name leads to its own") {
+  at_home at;
+  play(at, comes_to_a_guarded_one, everybody, lamp, web::password_over_http{});
 }
 
 TEST_CASE("web server name: a name that another machine has becomes the next one, and is told") {

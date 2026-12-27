@@ -73,6 +73,21 @@ await part("a link is the address alone, without the sentence around it", async 
   }
 });
 
+// Each piece is as long as the longest text that the server takes.
+await part("no text makes the page stand still", async () => {
+  const address = frame.contentWindow.address, a = "https://a.example/";
+  for (const end of [")", ".", "(", "()", ")("]) {
+    const began = performance.now();
+    const found = address(a + "x" + end.repeat(32768 / end.length));
+    const took = performance.now() - began;
+    check(took < 300, `an address with ${end} at its end took ${took} ms`);
+    check(found.startsWith(a + "x"), `${end}: what is left is ${found.slice(0, 40)}`);
+  }
+  check(address(a + "x()()") === a + "x()()", "pairs of brackets are the address's");
+  check(address(a + "x()(") === a + "x()", "a bracket that opens nothing is not");
+  check(address(a + "x)(") === a + "x", "nor one that was closed before");
+});
+
 await part("an address that looks like another one is no link", async () => {
   server.text = [
     "https://evil.example/\u202egnp.elpmaxe.knab//:sptth",

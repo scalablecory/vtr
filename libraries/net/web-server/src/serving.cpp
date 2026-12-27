@@ -100,7 +100,8 @@ const refusal* visit::refuses(const http::request_head& head) const noexcept {
   if (!is_address(host) && !same_name(host, "localhost") && !is_called(host, *all)) {
     if (!all->for_everybody)
       return &for_another_name;
-    const refusal* const no = all->refuses_name != nullptr ? all->refuses_name(host) : nullptr;
+    const refusal* const no =
+        all->hosts != nullptr ? all->hosts->refuses(*all->hosts, host) : nullptr;
     if (no != nullptr)
       return no;
   }
