@@ -248,6 +248,17 @@ task<void> reads(world& in, hv::disk_controller& controller, exec::executor& loo
     (void)co_await loop.sleep_for(in.up_to(3000), stop);
   }
 }
+task<void> life_in_scope(world& in, machine_type& on, hv::disk_controller* disk,
+                         time::duration span, bool fails, exec::open_scope& scope) {
+  if (in.below(2) != 0)
+    scope.start(hears_the_wish(in, scope.token()));
+  if (in.below(3) == 0)
+    scope.start(asks_the_time(in, on.loop(), 1 + in.below(4), scope.token()));
+  if (disk != nullptr && in.below(3) != 0)
+    scope.start(reads(in, *disk, on.loop(), 1 + in.below(40), scope.token()));
+  co_await life(in, on, span, fails);
+  scope.cancel();
+}
 // life() with company: in a scope, spawned with an end of its own, or left to itself.
 task<void> life_in_company(world& in, machine_type& on, hv::disk_controller* disk,
                            time::duration span, bool fails) {
@@ -259,16 +270,8 @@ task<void> life_in_company(world& in, machine_type& on, hv::disk_controller* dis
                          "asks_the_time");
   if (in.below(4) == 0 && !fails)
     on.loop().spawn(asks_the_time(in, on.loop(), 1, {}));
-  co_await exec::with_scope([&](exec::open_scope& scope) -> task<void> {
-    if (in.below(2) != 0)
-      scope.start(hears_the_wish(in, scope.token()));
-    if (in.below(3) == 0)
-      scope.start(asks_the_time(in, on.loop(), 1 + in.below(4), scope.token()));
-    if (disk != nullptr && in.below(3) != 0)
-      scope.start(reads(in, *disk, on.loop(), 1 + in.below(40), scope.token()));
-    co_await life(in, on, span, fails);
-    scope.cancel();
-  });
+  co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return life_in_scope(in, on, disk, span, fails, scope); });
 }
 
 task<bool> has_address(machine_type& on) {
