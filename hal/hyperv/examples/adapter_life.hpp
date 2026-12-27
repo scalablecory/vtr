@@ -1,6 +1,6 @@
-// A virtual machine that listens to its network until somebody chooses "Shut Down" or "Restart" in
-// Hyper-V. The program itself: it runs on the simulated host of hyperv_adapter.cpp, and in the
-// image of hyperv_life.cpp.
+// A virtual machine that listens to its network until somebody chooses "Shut Down" in Hyper-V. The
+// program itself: it runs on the simulated host of hyperv_adapter.cpp, and in the image of
+// hyperv_life.cpp.
 #pragma once
 
 #include <array>
@@ -56,7 +56,7 @@ inline vtr::task<hv::power_wish> live_until_told(hv::guest& vm, hv::kept_adapter
   co_return wish;
 }
 
-// Until somebody chooses "Shut Down" or "Restart" in Hyper-V, and nothing else ends it. Whoever
+// Until the host asks the machine to go off or to start again, and nothing else ends it. Whoever
 // calls this has promised to do it then: the host has our yes.
 inline vtr::task<hv::power_wish> live(hv::guest& vm, hv::kept_adapter& card, print_line print) {
   co_return co_await vtr::exec::with_scope(

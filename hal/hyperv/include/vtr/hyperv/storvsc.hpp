@@ -98,7 +98,8 @@ class storvsc {
 public:
   // All outlive the object.
   storvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept;
-  explicit storvsc(guest& vm) noexcept; // the same three of a machine's
+  // The same three of a machine's: make the machine first, so that it is destroyed last.
+  explicit storvsc(guest& vm) noexcept;
   // No coroutine waits on the controller or its disks. Without a stop() before, the leases of
   // requests the host has not completed are dropped, never released.
   ~storvsc();

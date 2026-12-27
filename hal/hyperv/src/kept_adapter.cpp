@@ -22,6 +22,12 @@ kept_adapter::kept_adapter(guest& vm, adapter_options options) noexcept
     : vm_(&vm), options_(options), nic_(vm.loop(), vm.bus(), vm.interrupts()),
       why_(describe(guest_error::no_adapter)) {
   VTR_ASSERT(options.valid());
+  vm.device_made();
+}
+
+kept_adapter::~kept_adapter() {
+  VTR_ASSERT(waiter_ == nullptr);
+  vm_->device_gone();
 }
 
 netvsc_slots kept_adapter::slots() const noexcept {
@@ -29,8 +35,15 @@ netvsc_slots kept_adapter::slots() const noexcept {
                             options_.receive_pages * shared_page_bytes);
 }
 
+// What an adapter shares with the host.
+std::size_t kept_adapter::shared_pages() const noexcept {
+  return 2 * options_.ring_pages + options_.receive_pages + pages_for(slots().work_bytes());
+}
+
 std::size_t kept_adapter::withheld_pages() const noexcept {
-  return vm_->bus().withheld_pages() != 0 ? pages_gone_ : 0;
+  if (vm_->bus().withheld_pages() == 0)
+    return 0;
+  return pages_gone_ + (nic_.lost() ? shared_pages() : 0);
 }
 
 bool kept_adapter::host_silent() const noexcept {
@@ -39,11 +52,9 @@ bool kept_adapter::host_silent() const noexcept {
 
 // Counts what an adapter that is no more had, and `back` does not have.
 void kept_adapter::count_gone(const netvsc_memory& back) noexcept {
-  const std::size_t had =
-      2 * options_.ring_pages + options_.receive_pages + pages_for(slots().work_bytes());
-  pages_gone_ +=
-      had - (back.rings.capacity() + back.receive_buffer.capacity() + back.work.capacity()) /
-                shared_page_bytes;
+  pages_gone_ += shared_pages() -
+                 (back.rings.capacity() + back.receive_buffer.capacity() + back.work.capacity()) /
+                     shared_page_bytes;
 }
 
 const char* kept_adapter::why_gone() const noexcept {
@@ -144,10 +155,11 @@ task<void> kept_adapter::keep(io::cancel_token stop) {
 
 task<void> kept_adapter::stop() { return finish_stop(nic_.stop()); }
 task<void> kept_adapter::finish_stop(task<netvsc_memory> stopping) {
-  const bool there = !nic_.idle();
+  const bool there = !nic_.idle(), was_lost = nic_.lost();
   const netvsc_memory back = co_await std::move(stopping);
   if (there && nic_.idle()) {
-    count_gone(back);
+    if (!was_lost) // which has everything back
+      count_gone(back);
     lost_ = false;
   }
 }

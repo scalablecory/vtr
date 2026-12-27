@@ -1,4 +1,6 @@
-// "Shut Down" and "Restart", chosen for this machine in Hyper-V (decision 0265).
+// The host's wish that this machine goes off, or starts again (decision 0265): "Shut Down" in
+// Hyper-V Manager, `Stop-VM`, or a management program's InitiateShutdown and InitiateReboot. "Turn
+// Off", "Reset" and `Restart-VM` ask nobody: they cut the power.
 //
 //   const auto wish = co_await hv::shutdown_requested(vm);
 //   ... // end the work, leave the bus, and then

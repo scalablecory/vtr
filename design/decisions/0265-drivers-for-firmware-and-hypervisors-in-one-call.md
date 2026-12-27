@@ -190,7 +190,7 @@ vtr::task<hv::power_wish> live_until_told(hv::guest& vm, hv::kept_adapter& card,
   co_return wish;
 }
 
-// Until somebody chooses "Shut Down" or "Restart" in Hyper-V, and nothing else ends it.
+// Until the host asks the machine to go off or to start again, and nothing else ends it.
 vtr::task<hv::power_wish> live(hv::guest& vm, hv::kept_adapter& card) {
   co_return co_await vtr::exec::with_scope(
       [&](vtr::exec::open_scope& beside) { return live_until_told(vm, card, beside); });
@@ -356,7 +356,7 @@ Hyper-V image, at +0 bytes each.
   item 17.
   - **`run` throws only when the program did**, or never began. A program that ended well
     gives its result, whatever the host does as we leave. What went wrong then is there to
-    be asked: `trouble()` is a text, or null. A machine that has said yes to "Restart" and
+    be asked: `trouble()` is a text, or null. A machine that has said yes to a restart and
     gets a failure in place of the wish would switch itself off.
   - **There is one end, and it is prepared before the program begins.** The frames of the
     leave are taken first, so a machine without memory cannot be left on the bus. The

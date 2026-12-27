@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/io/within.hpp>
@@ -25,6 +26,11 @@ constexpr time::duration whole_leave = time::seconds(200);
 constexpr time::duration silence_lasts = time::seconds(5);
 
 } // namespace
+
+guest::~guest() {
+  if (devices_ != 0)
+    panic("hyperv: a machine is destroyed before its device: make the machine first");
+}
 
 lease guest::pages(std::size_t count) {
   lease memory = take_pages(count);

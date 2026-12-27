@@ -52,7 +52,8 @@ struct device_place {
   std::optional<channel_offer> offer;
 };
 
-// The machine. All of it runs on one core.
+// The machine. All of it runs on one core. Make it before the devices that take it, so that it is
+// destroyed after them: a device calls its machine as it ends.
 class guest {
 public:
   guest(const guest&) = delete;
@@ -104,6 +105,10 @@ public:
   // The wish that the host has our yes to, for shutdown_requested to fill and to read: it is
   // never forgotten, as the host does not say it again.
   [[nodiscard]] std::optional<power_wish>& granted_wish() noexcept { return granted_; }
+  // A device whose destructor calls the machine says when it is made and when it is gone, and a
+  // machine that is destroyed in between panics.
+  void device_made() noexcept { ++devices_; }
+  void device_gone() noexcept { --devices_; }
 
 protected:
   // What the host told of the time, kept for as long as the partition's clock runs. All
@@ -111,7 +116,7 @@ protected:
   guest(exec::executor& loop, vmbus& bus, vmbus_interrupts& interrupts,
         std::optional<host_time>& told) noexcept
       : loop_(&loop), bus_(&bus), interrupts_(&interrupts), told_(&told) {}
-  ~guest() = default;
+  ~guest();
   void set_vp(std::uint32_t vp) noexcept { vp_ = vp; }
 
   // The machine's events, as io::blocking_event_source has them.
@@ -149,6 +154,7 @@ private:
   std::optional<time::instant> silent_at_; // when a wait for the host was in vain, if the last was
   const char* trouble_ = nullptr;
   std::uint32_t vp_ = 0;
+  std::uint32_t devices_ = 0; // that are made and not gone
   std::optional<power_wish> granted_;
   bool behind_ = false;  // the host has not said yes to the last leave
   bool unheard_ = false; // though it had time enough, or did not answer anything else either

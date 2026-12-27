@@ -142,7 +142,7 @@ struct netvsc_stats {
 // One network adapter. Not moved: the bus and the interrupts hold its channel's address.
 class netvsc {
 public:
-  // All outlive the object.
+  // All three are destroyed after the object, which gives the bus what the host still has.
   netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept;
   // No coroutine waits on the device. Without a stop() before, the bus has what the host had, and
   // releases it once the host has let go; but frames being sent are dropped, never released.
@@ -177,6 +177,8 @@ public:
   task<netvsc_memory> stop(io::cancel_token token = {});
   // Whether it is new or was stopped, so that it can be started.
   [[nodiscard]] bool idle() const noexcept { return stage_ == stage::idle; }
+  // Whether stop() ended without the memory, as the host had not let go of it.
+  [[nodiscard]] bool lost() const noexcept { return stage_ == stage::lost; }
 
   // --- io::packet_device ---------------------------------------------------------------
   // A tagged frame (802.1Q) is given and taken with its tag in place.

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -229,6 +230,8 @@ TEST_CASE("kept_adapter: a host that keeps the memory of an adapter it offers en
       out = failed.what();
     }
     CHECK(!at.card.ready());
+    // Its rings, its receive buffer and its work pages.
+    CHECK_EQ(at.card.withheld_pages(), std::size_t{128 + 256 + 39});
     // What ended it stays the reason.
     CHECK_EQ(std::string(at.card.why_gone()), said(hv::guest_error::adapter_silent));
     bool thrown = false;
@@ -251,6 +254,48 @@ TEST_CASE("kept_adapter: a host that keeps the memory of an adapter it offers en
   on.vm.run(watch(on, seen, seconds(2)), on.card);
   REQUIRE(!seen.empty());
   CHECK_EQ(seen[0].what, std::string("3"));
+}
+
+TEST_CASE("kept_adapter: an adapter whose memory the host keeps counts whole, run after run") {
+  net on;
+  on.host.add(on.first.device);
+  // It answers nothing about the adapter's end, and lets the machine go too late for two runs.
+  on.at(1, [&] {
+    on.host.mute = {channel_message_type::gpadl_teardown};
+    on.host.late[channel_message_type::unload] = seconds(30);
+  });
+  on.vm.run(wait(on, seconds(2)), on.card);
+  CHECK(on.vm.trouble() != nullptr);
+  CHECK_EQ(on.card.withheld_pages(), std::size_t{423});
+  std::string text;
+  try {
+    on.vm.run(wait(on, seconds(2)), on.card);
+  } catch (const vtr::io_failure& failed) {
+    text = failed.what();
+  }
+  CHECK_EQ(text, said(hv::guest_error::memory_kept));
+  CHECK_EQ(on.card.withheld_pages(), std::size_t{423});
+  on.host.mute.clear();
+  on.host.late.clear();
+  on.clock.follow(on.clock.now() + seconds(60));
+  on.vm.run(wait(on, seconds(2)), on.card);
+  CHECK_EQ(on.card.withheld_pages(), std::size_t{0});
+  CHECK_EQ(on.vm.pages_out(), 0);
+}
+
+TEST_CASE("kept_adapter: a machine that is destroyed before its card says so") {
+  const auto destroy = [](bool machine_first) {
+    sim::hypervisor hypervisor;
+    sim::virtual_loop clock;
+    sim::vmbus_host host(hypervisor, clock);
+    std::optional<sim::machine> vm(std::in_place, host);
+    std::optional<hv::kept_adapter> card(std::in_place, *vm);
+    if (!machine_first)
+      card.reset();
+    vm.reset();
+  };
+  CHECK(vtr::testing::panics([&] { destroy(true); }));
+  destroy(false);
 }
 
 TEST_CASE("kept_adapter: each adapter gets memory, also when the host keeps that of all before") {

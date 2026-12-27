@@ -60,10 +60,12 @@ class kept_adapter {
 public:
   class receive_awaiter;
 
-  // `vm` outlives it. It does nothing before the machine's run().
+  // Make the machine first, so that it is destroyed last: a card gives it, as it ends, what the
+  // host still has. A machine destroyed before its card panics. The card does nothing before the
+  // machine's run().
   explicit kept_adapter(guest& vm, adapter_options options = {}) noexcept;
   // No receive waits, and run() has ended.
-  ~kept_adapter() { VTR_ASSERT(waiter_ == nullptr); }
+  ~kept_adapter();
   kept_adapter(const kept_adapter&) = delete;
   kept_adapter& operator=(const kept_adapter&) = delete;
 
@@ -108,8 +110,9 @@ public:
   [[nodiscard]] std::uint64_t frames_lost() const noexcept {
     return frames_lost_ + nic_.stats().send_failed;
   }
-  // The pages that the adapters which ended in the last run() left with the host; zero when it has
-  // given everything back, as it has when the machine has left the bus.
+  // The pages that the adapters which ended in the last run() left with the host, all of one's
+  // where receive() throws; zero when it has given everything back, as it has when the machine has
+  // left the bus.
   [[nodiscard]] std::size_t withheld_pages() const noexcept;
   // The driver, for its version and its counts.
   [[nodiscard]] const netvsc& driver() const noexcept { return nic_; }
@@ -128,6 +131,7 @@ private:
   task<void> serve(channel_offer offer, io::cancel_token stop);
   task<void> finish_stop(task<netvsc_memory> stopping);
   void ended(const vtr::failure& why) noexcept;
+  [[nodiscard]] std::size_t shared_pages() const noexcept;
   void count_gone(const netvsc_memory& back) noexcept;
   void check_kept() const noexcept;
   [[nodiscard]] netvsc_slots slots() const noexcept;

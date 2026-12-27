@@ -3629,27 +3629,50 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: a build that cannot have it is refused, with the reason.
       - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
-      take their own memory, and an adapter that comes back by itself.
-      Target example: examples/hyperv_target.cpp (new): the diary with a machine made in one
-      line, and no size chosen by hand.
-      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: wanted
-        `controller.start(*offer, pages)`, with a page source as `vmbus` takes one, and
-        `read_host_time` the same.
-      - `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
-        breaks 1: wanted `hv::machine m(line);` and `m.run(program, controller);`. The web
-        host's `hyperv_boot.hpp` and the demos write the same set-up.
-      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the bus's
-        processor and two equal rings unless the caller says otherwise.
-      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the item
-        of `virtio`.
-      - `mute.time.silent = true;` breaks 2: `host_timeout` says "VMBus: the host did not
-        answer in time" for the bus, the time service, a disk controller and an adapter
-        alike; wanted a text that names the device.
-      - `vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,`
-        breaks 4: wanted `hv::kept_adapter`, from the web host's `hyperv_adapter.hpp`.
-      - "Of the integration services: all but the time (shutdown" breaks 4: wanted
-        `co_await hv::shutdown_requested(...)`.
+- [x] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
+      take their own memory, and an adapter that comes back by itself (decision 0265,
+      items 5 to 10). Target example: `hal/hyperv/examples/boot_diary.hpp`: the diary with
+      a machine made in one line, and no size chosen by hand.
+      - [x] `hv::machine vm;` and `vm.run(program, controller);`, on the simulated host
+            `hv::testing::machine` (`hyperv_guest_test`, `guides_hyperv_qemu`).
+      - [x] `controller.start(vm.first(hv::scsi_class))`: memory from the machine, two
+            equal rings and the bus's processor unless an option says otherwise.
+      - [x] `io::must`, as in the item of `virtio`.
+      - [x] Each text names its device: "the disk controller did not answer in time".
+      - [x] `hv::kept_adapter`, a network card that outlives its adapters
+            (`hyperv_kept_adapter_test`).
+      - [x] `co_await hv::shutdown_requested(vm)` (`hyperv_shutdown_test`,
+            `hyperv_shutdown_fuzz`).
+      - [ ] A real Hyper-V has run none of `machine`, `kept_adapter` and
+            `shutdown_requested`. What to look at there: the time from the unload to its
+            answer after unflushed writes; whether an adapter that was removed lets go of
+            its memory within 1 s under traffic, both ways; whether the wish comes again
+            on a channel that was opened anew; and what Hyper-V shows when a yes is not
+            kept.
+      - [ ] `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: a
+            controller that `run` was not given blames the host after ten seconds, and
+            loses its rings. Wanted: `vm.run(write_diary(vm, controller, where, say))`, or
+            a panic that says what is missing, as `kept_adapter` has it.
+      - [ ] `static std::array<std::byte, 2048> buffer;` breaks 1: wanted
+            `co_await card.receive(stop)`, with a buffer of the machine's.
+      - [ ] "Addresses, names and sockets in one object" breaks 4: wanted a board for this
+            machine, so that it is `net::machine net(board);`. To start from: the concepts
+            `machine_card` and `board` in `net_config/machine.hpp`. `kept_adapter` has
+            what the first asks for (`link_up`, and `link_changed` for `io::link_change`).
+            The board has the events of `hv::machine`, `loop()`, the processor's random
+            numbers as entropy, and `make_card(frames)`, which returns the card. That is
+            made where it lies and not moved, and it asks its machine for memory while the
+            machine is on the bus: so either `net::machine`'s program runs inside
+            `hv::guest::run`, or the board joins and leaves the bus. It needs a component
+            above `hyperv` and `net-config`; `examples/fridge/pc_board.hpp` is a board for
+            a PC, and `net-config-testing`'s `office_board.hpp` one for tests.
+      - [ ] hello-web's adapter has a recovery of its own beside `kept_adapter`
+            (`platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp`, 274
+            lines, with the pause, the memory and the restart that `kept_adapter` has
+            too). What it has besides, its lines on the console and its counters, would
+            stay. The file is the Linux lead's.
+      - [ ] The other integration services: the heartbeat, by which Hyper-V shows that the
+            machine is well, key-value pairs and backup.
       - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
         the simulated host and in an image.
       - Holds 5: the simulated host is a public header, and no example works around a

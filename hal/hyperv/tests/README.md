@@ -33,12 +33,16 @@ VMBus:
   rings, late answers once the channel id and the slots are used again, and a disconnect
   meanwhile. The host checks the guest as it goes: no message out of turn, and no shared
   page released, or lent again, before the host let go of it and said so.
+- `hyperv_vmbus_loss_test`: a contact, a leave or an unload that got no answer, or a late
+  one, and the bus used again after it; memory that a channel's packets name, which comes
+  back with the channel's rings, however late.
 - `hyperv_vmbus_host_test`: that the simulated host notices memory lent twice, that of a
   withdrawn channel it never answered about included, and is content once it gave the
   memory back or refused it.
 - `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
   pages of the bus's own; no slots of the caller's at all; and no memory for more.
-- `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
+- `hyperv_vmbus_channel_test`: 5000 packets there and back; signals, and those that are
+  refused, for a packet and for space; several waits for
   space at once; completions that answer nothing; ids checked by an `io::op_table`; the
   end of a channel seen from its own core and another; corrupt rings; the Dynamic Memory
   handshake with the answers of QEMU and of Hyper-V.
@@ -125,11 +129,33 @@ checks that each answer is one:
   host that is honest, silent, gives no time, a probe first or nonsense, withdraws the
   service, or is not waited for. A second reading within 5 s waits for the host.
 - `hyperv_diary_test`: the usage guide's program started twice in one boot, which asks for
-  the time once. `guides_hyperv_demo` does the same on a real Hyper-V: ten boots of 0.6 to
-  0.7 s on 2026-12-24 (Windows build 26300), each with its diary written.
+  the time once. `guides_hyperv_demo`, with that program written on the drivers alone, did
+  the same on a real Hyper-V: ten boots of 0.6 to 0.7 s on 2026-12-24 (Windows build
+  26300), each with its diary written.
 - `hyperv_time_sync_fuzz`: any message after any agreement, and whole readings with
   messages changed or cut. On 2026-12-22, one minute: 1.2 million runs, no finding.
 
+A program's machine, on the same host, whose memory is watched for a page that comes back
+while the host has it:
+
+- `hyperv_guest_test`: a run's result, and the program's own failure before any other; the
+  devices stopped and the bus left after each end; no memory to share; a host that is
+  silent about the bus, the clock, a device or the leave, how long that is waited for, and
+  the run after it; a text for each code.
+- `hyperv_guest_memory_test`: each coroutine frame of a run refused in its turn, alone and
+  with all that follow: the run ends by a name, and the machine leaves the bus.
+- `hyperv_kept_adapter_test`: adapters that are taken away, unplugged, silent, not to be
+  started or kept by the host, each by its reason and with the pause after it; a receive
+  across them; the frames and the pages that are lost, counted; a card that `run` was not
+  given, and a machine that is destroyed before its card.
+- `hyperv_shutdown_test`: each message, from copies of its exact size; a wish early, late,
+  in the instant of a cancellation, or beside a failure of the program; a service that is
+  switched off and on, that reads no answers, that cannot be signaled or that writes
+  without end.
+- `hyperv_shutdown_fuzz`: any message after any agreement.
+- `hyperv_adapter_runs`, `hyperv_faults_runs` and `hyperv_first_runs`: the guide's
+  programs.
+
 What only the simulated host shows: versions 5.0 and later, rescinds, refusals, late,
 double and missing answers, a host short of buffers, a host that waits for space, and all
-of NetVSC, StorVSC and the time service.
+of NetVSC, StorVSC, the time and shutdown services and `kept_adapter`.

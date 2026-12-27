@@ -38,7 +38,7 @@ int main() {
   at(2, [&] { host.rescind(first.device); }); // somebody removes the adapter
   at(9, [&] { host.add(second.device); });    // and adds another
   at(10, [&] { second.arrive(sim::frame_bytes(1514)); });
-  at(20, [&] { power.ask(sim::shutdown_service::restart); }); // "Restart"
+  at(20, [&] { power.ask(sim::shutdown_service::restart); });
 
   sim::machine vm(host);
   hv::kept_adapter card(vm);

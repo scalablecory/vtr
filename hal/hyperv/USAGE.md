@@ -4,8 +4,9 @@ Your program boots by itself in a virtual machine of Hyper-V, the hypervisor in 
 No operating system is under it, so nobody has drivers for the disk and the network. Those
 of a PC would not help: Hyper-V has a bus of its own, the VMBus, and a clock and
 interrupts of its own. This library speaks to all of them. It gives you a disk whose
-blocks you read and write with `co_await`, a network adapter that a network stack can
-stand on, the time of day from the host, and a clock and a sleep for your loop.
+blocks you read and write with `co_await`, a network card that is still there when
+somebody has changed the adapter, the time of day from the host, and the host's word when
+the machine is to go off.
 
 - **In a program on Windows or Linux you do not need it.** Those have these drivers, and a
   file or a socket is three lines.
@@ -23,7 +24,7 @@ driver has to be here, and this library is young.
 
 | Your virtual machine | Does it work? |
 | --- | --- |
-| Hyper-V, generation 2 | yes: tried on one PC, with one version of Windows |
+| Hyper-V, generation 2 | the disk, the network adapter and the time: tried on one PC, with one version of Windows |
 | Hyper-V, generation 1 | not tried; our images need UEFI, which it has not |
 | Hyper-V on a Windows Server | not tried |
 | Azure | not tried |
@@ -31,14 +32,15 @@ driver has to be here, and this library is young.
 | QEMU with KVM, which can pretend to be Hyper-V | the clock, the sleep and the bus; it has no disk, network or time there |
 | VirtualBox, VMware | no: they have other devices |
 
-A host that is late, silent or wrong, and every other version of Hyper-V, have been seen
-only on the simulated host that comes with this library.
+These have been seen only on the simulated host that comes with this library: a host that
+is late, silent or wrong, every other version of Hyper-V, `kept_adapter` and
+`shutdown_requested`.
 
 ## A first program
 
 A machine that writes on its disk when it was switched on. The time comes from the host,
-because a virtual machine has slept through everything since the last time. Here is a run
-on your PC, on a simulated host that comes with this library.
+because a virtual machine has slept through everything since the last time. Here it is
+switched on twice on your PC, on a simulated host that comes with this library.
 
 <!-- example: examples/hyperv_first.cpp -->
 ```cpp
@@ -50,6 +52,7 @@ on your PC, on a simulated host that comes with this library.
 #include <chrono>
 #include <cstdio>
 #include <format>
+#include <string>
 
 namespace {
 
@@ -64,23 +67,20 @@ void say(std::int64_t now, std::int64_t before) {
   std::puts("");
 }
 
-vtr::task<void> program(vm_devices& vm) {
-  try {
-    const char* problem = co_await write_diary(vm, {.lun = 1}, &say);
-    if (problem != nullptr)
-      std::printf("no diary: %s\n", problem);
-  } catch (const vtr::failure& failed) {
-    std::printf("no diary: %s\n", failed.what());
-  }
+void switch_on(simulated_pc& pc) {
+  hv::testing::machine vm(pc.host);
+  hv::storvsc controller(vm);
+  if (!vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller))
+    std::puts("the disk is somebody else's, left alone");
 }
 
 } // namespace
 
 int main() {
   simulated_pc pc("switched"); // the word that makes the disk ours
-  pc.run(program);
+  switch_on(pc);
   pc.clock.follow(pc.clock.now() + vtr::time::seconds(9 * 3600)); // nine hours later
-  pc.run(program);
+  switch_on(pc);
 }
 ```
 
@@ -92,211 +92,109 @@ switched on at 2026-12-11 14:40:01 UTC
 switched on at 2026-12-11 23:40:01 UTC, and before that at 2026-12-11 14:40:01
 ```
 
-The work is in `write_diary`. It greets the bus, asks for the time, starts the disk
-controller, uses a disk, and gives everything back:
+The work is in `write_diary`, which asks for the time, starts the disk controller and uses
+a disk:
 
 <!-- example: examples/boot_diary.hpp#diary -->
 ```cpp
 namespace hv = vtr::hyperv;
 
-// What the program works with. The start-up code has made these, and its loop polls them.
-struct vm_devices {
-  vtr::exec::executor& loop;
-  hv::vmbus& bus;                     // the way to the host's devices
-  hv::vmbus_interrupts& channels;     // tells their drivers that something has come
-  hv::storvsc& controller;            // the disk controller
-  std::uint32_t vp;                   // the number of this processor
-  std::optional<hv::host_time>& told; // the time, once the host has told it; lasts until power off
-};
-
-// Memory that the host works in. It is static, because a host that stops answering keeps it.
-template <std::size_t Pages>
-vtr::lease lend(hv::page (&memory)[Pages]) {
-  return vtr::lease::borrow(std::as_writable_bytes(std::span(memory)));
-}
-inline hv::page time_memory[4], disk_memory[32], block_memory[1];
-
-// Seconds since 1970, as the host believes them. Nothing when it offers no time. It is asked once,
-// because it stays silent for 5 s after it has told the time. The loop's clock counts from there.
-inline vtr::task<std::optional<std::int64_t>> ask_time(vm_devices& vm) {
-  if (!vm.told) {
-    const auto service = vm.bus.find_offer(hv::time_sync_class);
-    if (!service)
-      co_return std::nullopt;
-    const auto latest = vm.loop.now() + vtr::time::seconds(10);
-    vm.told = co_await hv::read_host_time(vm.loop, vm.bus, vm.channels, *service, lend(time_memory),
-                                          vm.vp, latest);
-    if (!vm.told)
-      co_return std::nullopt;
-  }
-  co_return vm.told->unix_ns_at(vm.loop.now()) / 1'000'000'000;
-}
-
 // Writes `now` into the disk's block 0, after the word "switched", and returns what was there.
 // Nothing, and nothing written, for a disk without that word: it is somebody else's.
-inline vtr::task<std::optional<std::int64_t>> note(hv::storvsc_disk& disk, std::int64_t now) {
-  auto read = co_await disk.read_blocks(0, 1, lend(block_memory));
-  if (!read.status)
-    vtr::io::raise_failure(read.status.error());
+inline vtr::task<std::optional<std::int64_t>> note(hv::storvsc_disk& disk, std::int64_t now,
+                                                   vtr::lease page) {
+  auto read = co_await vtr::io::must(disk.read_blocks(0, 1, std::move(page)));
   std::byte* block = read.buffer.bytes().data();
   if (std::memcmp(block, "switched", 8) != 0)
     co_return std::nullopt;
 
   const auto before = static_cast<std::int64_t>(vtr::load_le64(block + 8));
   vtr::store_le64(block + 8, static_cast<std::uint64_t>(now));
-  const auto written = co_await disk.write_blocks(0, std::move(read.buffer));
-  if (!written.status)
-    vtr::io::raise_failure(written.status.error());
-  if (const auto safe = co_await disk.flush(); !safe) // now a power cut cannot undo it
-    vtr::io::raise_failure(safe.error());
+  co_await vtr::io::must(disk.write_blocks(0, std::move(read.buffer)));
+  co_await vtr::io::must(disk.flush()); // now a power cut cannot undo it
   co_return before;
 }
 
 using say_times = void (*)(std::int64_t now, std::int64_t before); // before: 0 for never
 
-inline vtr::task<const char*> use_devices(vm_devices& vm, hv::scsi_address where, say_times say) {
-  const auto now = co_await ask_time(vm);
-  if (!now)
-    co_return "the host offers no time";
-  const auto offer = vm.bus.find_offer(hv::scsi_class);
-  if (!offer)
-    co_return "the host offers no disks";
+// Tells `say` when the machine was switched on, and when the time before: seconds since 1970, as
+// the host believes them. Returns false for a disk that is somebody else's.
+inline vtr::task<bool> write_diary(hv::guest& vm, hv::storvsc& controller, hv::scsi_address where,
+                                   say_times say) {
+  const hv::host_time time = co_await hv::read_host_time(vm);
+  const std::int64_t now = time.unix_ns_at(vm.loop().now()) / 1'000'000'000;
 
-  // Half of the memory carries what we say to the controller, and half what it answers.
-  (void)co_await vm.controller.start(*offer, lend(disk_memory),
-                                     {.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2});
-  hv::storvsc_disk disk(vm.controller, where);
-  (void)co_await disk.open(lend(block_memory));
-  const auto before = co_await note(disk, *now);
-  if (!before)
-    co_return "the disk is somebody else's, left alone";
-  say(*now, *before);
-  co_return nullptr;
-}
-
-// Tells `say` when the machine was switched on, and when the time before. Returns what kept it
-// from that, or a null pointer. Throws a vtr::failure when the host does not let go of our memory.
-inline vtr::task<const char*> write_diary(vm_devices& vm, hv::scsi_address where, say_times say) {
-  const char* problem = nullptr;
-  try {
-    (void)co_await vm.bus.connect({.vp = vm.vp}); // now the bus knows what the host offers
-    problem = co_await use_devices(vm, where, say);
-  } catch (const vtr::failure& failed) {
-    problem = failed.what();
-  }
-  try {
-    (void)co_await vm.controller.stop();
-  } catch (const vtr::failure&) {
-    // The host still has the controller's memory. Leaving the bus asks for all of it.
-  }
-  (void)co_await vm.bus.disconnect();
-  co_return problem;
+  co_await controller.start(vm.first(hv::scsi_class));
+  hv::storvsc_disk disk(controller, where);
+  co_await disk.open(vm);
+  const auto before = co_await note(disk, now, vm.pages(1));
+  if (before)
+    say(now, *before);
+  co_return before.has_value();
 }
 ```
 
-What begins with `hv::` or `vtr::` is the library's or its neighbors'. `vm_devices`,
-`lend`, `ask_time` and `note` are this program's own, for you to copy.
+What begins with `hv::` or `vtr::` is the library's or its neighbors'. `note` and
+`write_diary` are this program's own, for you to copy.
 
-- **The bus lists what the host offers.** `find_offer` looks for a kind of device there,
-  and finds nothing when your virtual machine has none. A device needs its offer to start.
-- **The memory is lent.** Every device talks through memory that it shares with the host,
-  in whole pages of 4 KiB. You choose how much. Here 128 KiB carry the disk's requests and
-  answers, half and half.
+- **`vm` is the machine.** It has the loop that your coroutines run on, the devices that
+  the host offers, and memory to share with them. A program takes it as `hv::guest&`, and
+  so runs on the simulated host and on the real one.
+- **`vm.run(program, controller)` does what belongs around a program.** It greets the
+  host, runs yours, stops the devices and says goodbye, also when the program throws. Then
+  you get what the program returned.
+- **Make the machine before its devices,** as here, so that it is destroyed after them.
+- **Name each device in `run`.** One that you leave out never hears its answers: after a
+  while you read "the disk controller did not answer in time".
+- **`vm.first(hv::scsi_class)` is the first disk controller.** When the machine has none,
+  `start` throws and says so.
+- **`io::must` gives what was read, or throws.** Without it you get a status to look at.
+  For a single request there is nothing else to do with it.
 - **A buffer knows how full it is.** A
-  [`vtr::lease`](../../libraries/core/buffer/USAGE.md) starts empty, and a read fills it.
-  Above, the write sends back what the read has filled. To write a block of your own, take
-  the bytes to fill from `buffer.append(disk.geometry().block_size)`. An empty buffer is
-  an invalid argument.
+  [`vtr::lease`](../../libraries/core/buffer/USAGE.md) such as `vm.pages(1)` starts empty,
+  and a read fills it. Above, the write sends back what the read has filled. To write a
+  block of your own, take the bytes to fill from
+  `buffer.append(disk.geometry().block_size)`. An empty buffer is an invalid argument.
 - **`disk.geometry()` tells the size:** `block_count`, and `block_size`, mostly 512 bytes
   and sometimes 4096.
-- **The `bool` that `(void)` drops** is false only when a cancel token ended the call. We
-  gave none.
 - **A disk that is not ours stays as it is.** The program looks for its own word before it
   writes. A virtual machine often starts from a disk of the same controller.
 - **`flush` makes it last.** Without it, a written block may be in the host's memory only.
 
-To do something else meanwhile, start a second task with `spawn`, as
-[`executor`'s guide](../../libraries/io/executor/USAGE.md#leave-something-running-and-stop-it-in-the-end)
-shows.
+To do something else meanwhile, start a second task beside the first, as `live_until_told`
+[below](#get-on-the-network) does.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
 
 ## Run it on Hyper-V
 
-The program stays as it is. In the place of the simulated PC comes the real hypervisor,
-and your start-up code makes this:
+The program stays as it is. In the place of the simulated machine comes the real one:
 
 <!-- example: examples/hyperv_machine.cpp#machine -->
 ```cpp
-// Pages that the hypervisor reads and writes for as long as the machine runs.
-hv::page call_page, clock_page, message_page, event_page;
-// What the host told of the time. Its clock runs on from one hyperv_machine to the next.
-std::optional<hv::host_time> told;
-
-// One processor's side of Hyper-V, from the bottom up. Throws a vtr::failure that names what is
-// missing, on another hypervisor for example.
-struct hyperv_machine {
-  hv::features offered = hv::require_hyperv();
-  hv::hypercall_page calls{offered, call_page};
-  hv::reference_clock clock{offered, clock_page};
-  std::uint32_t vp = hv::vp_index(offered);
-  hv::synic interrupts{offered, message_page, event_page};
-  hv::idle_source idle{offered, clock, interrupts}; // sleeps until an interrupt or a deadline
-  vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-  hv::vmbus_interrupts channels{interrupts};
-  std::array<hv::offer_slot, 32> offers; // room for what the host offers,
-  std::array<hv::gpadl_slot, 8> shares;  // and for the pieces of memory that we lend it
-  hv::vmbus bus{loop, calls, interrupts, offers, shares};
-  hv::storvsc controller{loop, bus, channels};
-  vtr::exec::interrupt_source arrivals{loop}; // knows of an interrupt that came before the sleep
-
-  // The bus interrupts on `line`, one of the 64 that hal/x86_64 has for devices.
-  explicit hyperv_machine(unsigned line) {
-    vtr::x86_64::set_interrupt_sink(&arrivals);
-    interrupts.enable_source(hv::vmbus_source,
-                             static_cast<std::uint8_t>(vtr::x86_64::msi_vector_base + line));
-  }
-  ~hyperv_machine() { vtr::x86_64::set_interrupt_sink(nullptr); }
-
-  // All that the loop asks for news: the bus, then the channels, then each driver.
-  void run(vtr::task<void> program) {
-    vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);
-  }
-};
-
-vtr::task<void> diary_program(vm_devices& vm, hv::scsi_address where, say_times say,
-                              const char*& problem) {
-  problem = co_await write_diary(vm, where, say);
-}
-
 // Keeps the diary on the disk at `where`. Returns what went wrong, or a null pointer.
 const char* keep_diary(hv::scsi_address where, say_times say) {
   try {
-    hyperv_machine m(0);
-    vm_devices vm{m.loop, m.bus, m.channels, m.controller, m.vp, told};
-    const char* problem = nullptr;
-    m.run(diary_program(vm, where, say, problem));
-    return problem;
+    hv::machine vm; // throws on another hypervisor, and says what is missing
+    hv::storvsc controller(vm);
+    if (vm.run(write_diary(vm, controller, where, say), controller))
+      return nullptr;
+    return "the disk is somebody else's, left alone";
   } catch (const vtr::failure& failed) {
-    return failed.what();
+    return failed.what(); // "the disk controller did not answer in time"
   }
 }
 ```
 
 Your start-up code is one that boots from UEFI, such as
 [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md). `keep_diary({.lun = 1}, say)` is
-then the whole program. The members of `hyperv_machine` are in the order in which they
-need each other, so keep it.
+then the whole program.
 
-Three things are easy to miss:
-
-- **`told` outlives the machine.** The host tells the time once in 5 seconds, whoever asks.
-  A second `hyperv_machine` in the same boot would have to wait for it.
-- **The clock and the sleep belong together.** A loop on another clock would set its alarm
-  for the wrong time.
-- **Everything that you use has its place in `run`.** A device that is not there never
-  hears its answers, and after a while you read "VMBus: the host did not answer in time".
+`hv::machine` sets the processor up for Hyper-V: its clock, its interrupts and its sleep.
+The bus interrupts on line 0, unless you say `hv::machine vm(3)`. Make one at a time, on
+one processor. With several processors, or another clock, make the parts yourself:
+[`machine.hpp`](include/vtr/hyperv/machine.hpp) lists them in their order.
 
 In Hyper-V, make a virtual machine of generation 2, switch Secure Boot off, and give it
 the image as its first disk.
@@ -315,20 +213,32 @@ Hyper-V but has neither the time nor the disks. The program says what it misses:
 no diary: the host offers no time
 ```
 
-A real Hyper-V has run it too. The diary was then on the disk that the machine starts
-from, and after a reset it told the time before. The network has run there in other
-programs: [its support page](../../platforms/support/hyperv-x86_64.md) has the logs.
+A real Hyper-V has run an earlier form of it, on the same drivers. The diary was then on
+the disk that the machine starts from, and after a reset it told the time before. The
+network has run there in other programs:
+[its support page](../../platforms/support/hyperv-x86_64.md) has the logs.
 
 ### What it allocates
 
 - **To read, write, flush, receive or send, nothing.** `co_await disk.read_blocks(...)`
   waits in the frame of the coroutine that calls it, and has none of its own.
-- **To start or stop something, coroutine frames.** `connect`, `start`, `stop`, `open` and
-  the like are coroutines of the library. In the image above, made with Clang 20, each
-  takes 230 to 1,310 bytes, and gives them back when it is done. `read_host_time` has the
-  largest. `find_disks`, which lists a controller's disks, has 2,384 with GCC 14.
-- **The rest is yours.** Rings, buffers and the bus's tables are the arrays that you pass
-  in.
+- **A device takes its memory from the machine,** in pages of 4 KiB from the page heap,
+  and gives it back when it stops:
+
+  | | pages | the object |
+  | --- | --- | --- |
+  | `hv::machine` | 4, and one at a time for what the host offers | 1.9 KB |
+  | `hv::storvsc` | 32, or twice `ring_pages` in its options | 9.8 KB |
+  | `hv::kept_adapter` | 464 while there is an adapter, fewer by its options | 1.0 KB |
+  | `hv::shutdown_requested` | 5 while it waits | |
+
+- **To start or stop something, coroutine frames.** `run`, `start`, `open` and the like
+  are coroutines of the library. In the image above, made with Clang 20, each takes 56 to
+  1,328 bytes, and gives them back when it is done. `read_host_time` has the largest. With
+  GCC 14 `find_disks`, which lists a controller's disks, has 2,384.
+- **No memory is said at once,** as `vtr::out_of_space`. The frames for the end of a run
+  are taken before your program begins, so a machine that runs out of memory still stops
+  its devices.
 
 The frames come from the heap. You can keep those of your own coroutines elsewhere, as
 [`coro`'s guide](../../libraries/core/coro/USAGE.md#keep-the-frames-in-memory-of-your-own)
@@ -336,154 +246,228 @@ shows, but not yet those of this library.
 
 ## Get on the network
 
-The network adapter starts as the disk controller does, with more memory: the frames that
-arrive wait there for you. And it can go away. Somebody unplugs it in the settings of the
-virtual machine while your program runs, and perhaps adds another. So start it in a loop:
+A network adapter can go away. Somebody unplugs it in the settings of the virtual machine
+while your program runs, and perhaps adds another. `hv::kept_adapter` is a network card
+that stays: without an adapter its cable is out, and it starts the next one by itself.
+This machine tells what comes over the network, until the host wants it to go:
 
-<!-- example: examples/hyperv_adapter.cpp#adapter -->
+<!-- example: examples/adapter_life.hpp#adapter -->
 ```cpp
 namespace hv = vtr::hyperv;
 
-constexpr std::size_t pages(std::size_t bytes) { return (bytes + 4095) / 4096; }
+using print_line = void (*)(const char* format, ...);
 
-// The memory of an adapter. Make it static, because a host that stops answering keeps it.
-struct adapter_memory {
-  static constexpr std::size_t ring_bytes = 32 * 4096; // one to the host, and one from it
-  static constexpr std::size_t receive_bytes = 128 * 4096;
-  static constexpr auto slots = hv::netvsc_slots::most(ring_bytes, receive_bytes);
-
-  std::array<hv::page, pages(2 * ring_bytes)> rings;
-  std::array<hv::page, pages(receive_bytes)> receive;
-  std::array<hv::page, pages(slots.work_bytes())> work;
-  std::array<hv::page, pages(slots.record_bytes())> records;
-
-  hv::netvsc_memory lend() {
-    const auto all = [](auto& part) {
-      return vtr::lease::borrow(std::as_writable_bytes(std::span(part)));
-    };
-    return {all(rings), all(receive), all(work), all(records)};
-  }
-};
-
-// Your program goes here. This one tells of each frame, until `stop` or the adapter's end, which
-// throws.
-vtr::task<void> use(hv::netvsc& card, vtr::io::cancel_token stop) {
-  const auto& mac = card.mac().bytes;
-  std::printf("adapter ...:%02x:%02x, link %s\n", static_cast<unsigned>(mac[4]),
-              static_cast<unsigned>(mac[5]), card.link_up() ? "up" : "down");
+// Tells of each frame until `stop`. The adapter may be taken away meanwhile, and another added.
+inline vtr::task<void> tell_frames(hv::kept_adapter& card, print_line print,
+                                   vtr::io::cancel_token stop) {
   static std::array<std::byte, 2048> buffer;
-  while (!stop.requested()) {
-    const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-    if (got.status) // or it was longer than the buffer, or we are to stop
-      std::printf("a frame of %d bytes\n", static_cast<int>(got.buffer.size()));
+  try {
+    while (!stop.requested()) {
+      const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
+      if (got.status) // or it was longer than the buffer, or we are to stop
+        print("a frame of %u bytes\n", static_cast<unsigned>(got.buffer.size()));
+    }
+  } catch (const vtr::io_failure& lost) {
+    print("no network until the next start: %s\n", lost.what()); // the machine goes on without
   }
 }
 
-// Uses the host's network adapter for as long as there is one, and then waits for the next, until
-// `stop`. Ends, or throws a vtr::failure, when the host keeps the memory of an adapter that is
-// gone. Nobody may use that memory then, until bus.disconnect() has got it back.
-vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,
-                     vtr::exec::executor& loop, vtr::io::cancel_token stop) {
-  while (!stop.requested()) {
-    const auto offer =
-        co_await bus.wait_offer(hv::network_class, 0, vtr::time::instant::max(), stop);
-    if (!offer)
-      co_return; // stopped
-    try {
-      const hv::netvsc_config settings{
-          .vp = vp, .out_ring_bytes = memory.ring_bytes, .slots = memory.slots};
-      if (co_await card.start(*offer, memory.lend(), settings, stop))
-        co_await use(card, stop);
-    } catch (const vtr::failure& failed) {
-      std::printf("the adapter ended: %s\n", failed.what());
+inline vtr::task<void> tell_cable(hv::kept_adapter& card, vtr::exec::executor& loop,
+                                  print_line print, vtr::io::cancel_token stop) {
+  try {
+    while (const auto in = co_await vtr::io::link_change(card, loop, stop)) {
+      const auto& mac = card.mac().bytes;
+      if (*in)
+        print("the network is there, as ...:%02x:%02x\n", static_cast<unsigned>(mac[4]),
+              static_cast<unsigned>(mac[5]));
+      else
+        print("no network: %s\n", card.why_gone());
     }
-    (void)co_await card.stop();
-    (void)co_await loop.sleep_for(vtr::time::seconds(1), stop); // one that fails at once, too
-    if (bus.withheld_pages() != 0)
-      co_return; // the host has not said that it is done with them
+  } catch (const vtr::io_failure&) {
+    // There is none until the next start, as tell_frames says.
   }
+}
+
+inline vtr::task<hv::power_wish> live_until_told(hv::guest& vm, hv::kept_adapter& card,
+                                                 print_line print, vtr::exec::open_scope& beside) {
+  beside.start(tell_frames(card, print, beside.token()));
+  beside.start(tell_cable(card, vm.loop(), print, beside.token()));
+  const hv::power_wish wish = co_await hv::shutdown_requested(vm);
+  beside.cancel();
+  co_return wish;
+}
+
+// Until the host asks the machine to go off or to start again, and nothing else ends it. Whoever
+// calls this has promised to do it then: the host has our yes.
+inline vtr::task<hv::power_wish> live(hv::guest& vm, hv::kept_adapter& card, print_line print) {
+  co_return co_await vtr::exec::with_scope(
+      [&](vtr::exec::open_scope& beside) { return live_until_told(vm, card, print, beside); });
 }
 ```
 
-In this run one frame comes, the adapter is taken away, and seven seconds later there is a
-new one:
+In an image this is the machine's whole life:
+
+<!-- example: examples/hyperv_life.cpp#life -->
+```cpp
+// The machine's whole life. `restart` and `switch_off` are the board's and do not return: on
+// platforms/x86_64-uefi, vtr::platform::reset() and vtr::platform::finish(0).
+void machine_life(print_line print, void (*restart)(), void (*switch_off)()) {
+  auto wish = hv::power_wish::off;
+  try {
+    hv::machine vm; // throws on another hypervisor, and says what is missing
+    hv::kept_adapter card(vm);
+    wish = vm.run(live(vm, card, print), card);
+    if (const char* trouble = vm.trouble()) // as we left the host's bus
+      print("%s\n", trouble);
+  } catch (const vtr::failure& failed) {
+    print("%s\n", failed.what()); // no machine, no bus or no memory: there is nothing to wait for
+  }
+  if (wish == hv::power_wish::restart)
+    restart();
+  switch_off();
+}
+```
+
+And on your PC, with somebody who clicks in the settings meanwhile:
+
+<!-- example: examples/hyperv_adapter.cpp#desk -->
+```cpp
+sim::hypervisor hypervisor;
+sim::virtual_loop clock;
+sim::vmbus_host host(hypervisor, clock);
+sim::netvsp first(host), second(host);
+second.mac[5] = 4;
+sim::shutdown_service power(host);
+host.add(first.device);
+host.add(power.device);
+
+const auto at = [&](int seconds, auto what) { clock.after(vtr::time::seconds(seconds), what); };
+at(1, [&] { first.arrive(sim::frame_bytes(60)); });
+at(2, [&] { host.rescind(first.device); }); // somebody removes the adapter
+at(9, [&] { host.add(second.device); });    // and adds another
+at(10, [&] { second.arrive(sim::frame_bytes(1514)); });
+at(20, [&] { power.ask(sim::shutdown_service::restart); });
+
+sim::machine vm(host);
+hv::kept_adapter card(vm);
+const hv::power_wish wish = vm.run(live(vm, card, &print), card);
+std::puts(wish == hv::power_wish::restart ? "starting again" : "switching off");
+```
+
+It prints:
 
 <!-- output: examples/hyperv_adapter.out -->
 ```text
-adapter ...:02:03, link up
+the network is there, as ...:02:03
 a frame of 60 bytes
-the adapter ended: VMBus: the channel is closed
-adapter ...:02:04, link up
+no network: the network adapter was taken away
+the network is there, as ...:02:04
 a frame of 1514 bytes
+starting again
 ```
 
 - **`receive` swaps buffers.** You give it an empty one and get it back with one Ethernet
-  frame in it. Those that come meanwhile wait, some 250 of them with this much memory.
-  After that they are lost.
+  frame in it. It goes on waiting while there is no adapter. Frames that come while nobody
+  receives wait too, some 670 of them. After that they are lost.
 - **`try_transmit(frame)` does not wait.** It takes the buffer, and gives it back to its
-  pool once the host has sent it. When there is no room it says `no_buffer_space`.
-- **The next adapter may have another address.** Ask `mac()` again after each start.
+  pool once the host has sent it. When there is no room it says `no_buffer_space`. Without
+  an adapter the frame is lost, as with a cable that is out, and `frames_lost()` counts
+  it.
+- **The next adapter may have another address.** Ask `mac()` again when the cable is in.
+- **An adapter that fails is started again** after a second, then after 2, 4 and so on, up
+  to a minute. `why_gone()` says what happened to the last one.
+- **`receive` throws only when there is no hope left:** the host still offers the adapter,
+  and does not give its memory back. The machine above says so and goes on without a
+  network. The next `run` tries again.
 
 For addresses and sockets, put a `vtr::net::stack` on it, as
 [`virtio`'s guide](../virtio/USAGE.md#get-on-the-network) does with its card. The stack
 has to learn of a new address too.
-[`hyperv_adapter.hpp`](../../platforms/web-host/hyperv/include/vtr/web_host/hyperv_adapter.hpp)
-does all that for this repository's web servers. It also goes on, with other memory, when
-the host has kept some.
+
+### When the machine is to go off
+
+`shutdown_requested` returns when somebody chooses "Shut Down" in Hyper-V Manager, or runs
+`Stop-VM`. It gives `restart` when a management program asks for that.
+
+- **By then the host has our yes, and you keep that promise.** End your work, and then
+  switch the machine off or start it again. The host does not do it for you.
+- **Return the wish from your program**, as `live` does. Then `run` returns it even when
+  the last work throws, and `vm.trouble()` says what failed.
+- **"Turn Off", "Reset" and `Restart-VM` ask nobody.** They cut the power. What has to
+  last through that is written and flushed before.
 
 ## When it goes wrong
 
-A failed request throws a `vtr::failure`, whose `what()` says what happened. These are
-seven hosts, and what the diary makes of them:
+What fails throws a `vtr::failure`, whose `what()` says what happened and names the
+device. One `catch` around the machine is enough:
+
+<!-- example: examples/hyperv_faults.cpp#catch -->
+```cpp
+try {
+  hv::testing::machine vm(pc.host);
+  hv::storvsc controller(vm);
+  const bool ours = vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller);
+  std::fputs(ours ? "written" : "the disk is somebody else's", stdout);
+} catch (const vtr::failure& failed) {
+  std::fputs(failed.what(), stdout);
+}
+```
+
+These are eight hosts, and what the diary makes of them:
 
 <!-- example: examples/hyperv_faults.cpp#hosts -->
 ```cpp
 simulated_pc good("switched"), other("somebody"), bare("switched"), mute("switched"),
-    empty("switched"), worn("switched"), stuck("switched");
+    empty("switched"), worn("switched"), stuck("switched"), dead("switched");
 bare.host.absent = true;        // a hypervisor without the bus
 mute.time.silent = true;        // a time service that says nothing
 empty.controller.detach(1);     // no disk at unit 1
 worn.disk.refuses_flush = true; // a disk that cannot keep what it is told
 stuck.controller.mute = {7};    // a controller that does not answer our first question
+dead.controller.mute = {7};     // the same, and a host that does not let the machine go either
+dead.host.mute = {hv::channel_message_type::unload};
 ```
 
 <!-- output: examples/hyperv_faults.out -->
 ```text
 good:           written, after 0 s
-another's disk: the disk is somebody else's, left alone, after 0 s
+another's disk: the disk is somebody else's, after 0 s
 no bus:         VMBus: the host has none, after 0 s
-no time:        VMBus: the host did not answer in time, after 10 s
+no time:        the host's clock did not answer in time, after 10 s
 no disk:        StorVSC: no disk at this address, after 0 s
 worn disk:      I/O failure, after 0 s
-stuck:          VMBus: the host did not answer in time, after 10 s
+stuck:          the disk controller did not answer in time, after 10 s
+dead:           the disk controller did not answer in time, after 11 s
 ```
 
-What else `read_blocks`, `write_blocks` and `flush` can answer is in `.status`: no room
-for one more request just now, or that you canceled. `raise_failure` throws those as well.
-
 - **Every question has a time limit.** Mostly it is 10 seconds. Whatever a disk is asked
-  has 180, and up to 45 more, because a busy host can take that long; `stop` then gives it
-  30 more. `disconnect` waits 100. The settings of `connect` and `start` change these:
-  `.request_timeout = vtr::time::seconds(20)`.
-- **"The channel is closed", or "not connected" from a disk:** the device is gone. Each
-  request fails from then on. Call `stop`, wait for an offer with `wait_offer`, `start`
-  again, and `open` the disks again.
+  has 180, and up to 45 more, because a busy host can take that long. A change for a disk
+  controller: `controller.start(place, {.request_timeout = vtr::time::seconds(20)})`.
+- **Saying goodbye can take 100 seconds,** because a host may write its disks out first.
+  When your program failed, or the host has just been silent, it gets one second, so that
+  you read the reason soon. That is the eighth host above.
+- **`run` throws only what your program threw,** or what kept it from beginning. What went
+  wrong after a program that ended well is in `vm.trouble()`, a text or null.
+- **"Not connected" from a disk:** its controller is gone. Each request fails from then
+  on. `co_await controller.stop()`, start it again with `vm.first(hv::scsi_class)`, and
+  open the disks again.
 - **After a failed write or flush, write again** everything since the last flush that
   succeeded. Reading proves nothing: the new block may come from a memory that a power cut
   empties. A block may also be new in part.
 - **One request that runs out of time ends the controller with all its disks.** The host
-  could still carry out the late write, on top of a newer one. `stop` it, `start` it, and
-  open the disks again.
-- **The host can keep your memory.** Then `stop` throws, or, when the device was taken
-  away, returns without it. The host may still write there, so do not lend it again, and
-  do not free it: that is why it is static above. `bus.withheld_pages()` counts it, and
-  `bus.disconnect()` gets it back. If that throws too, restart the machine.
+  could still carry out the late write, on top of a newer one. Stop it, start it, and open
+  the disks again.
+- **The host can keep your memory,** and may still write there. The machine then lends it
+  to nobody else, and gets it back when the host says goodbye, now or in a later `run`.
+  Until then you have that much less. If `trouble()` still speaks of it after that, only a
+  restart of the machine helps. So keep `vm` for the next try; one that is destroyed
+  before loses the memory.
 
-On another hypervisor `require_hyperv` throws first, and the same program says:
+On another hypervisor `hv::machine` throws first, and the same program says:
 
 <!-- expected: ../../platforms/x86_64-uefi/hyperv.cmake#guides_hyperv_absent_qemu -->
 ```text
-not running on Hyper-V
+no diary: not running on Hyper-V
 ```
 
 A program that has another way instead asks `hv::discover()`, which gives an empty
@@ -497,12 +481,12 @@ first program:
 <!-- example: examples/simulated_pc.hpp#pc -->
 ```cpp
 struct simulated_pc {
-  hv::testing::hypervisor hypervisor;
-  hv::testing::virtual_loop clock; // stands still, until a program waits
-  hv::testing::vmbus_host host{hypervisor, clock};
-  hv::testing::time_service time{host, clock};
-  hv::testing::storvsp controller{host};
-  hv::testing::scsi_disk disk; // 256 blocks of 512 bytes, all zeros
+  vtr::hyperv::testing::hypervisor hypervisor;
+  vtr::hyperv::testing::virtual_loop clock; // stands still, until a program waits
+  vtr::hyperv::testing::vmbus_host host{hypervisor, clock};
+  vtr::hyperv::testing::time_service time{host, clock};
+  vtr::hyperv::testing::storvsp controller{host};
+  vtr::hyperv::testing::scsi_disk disk; // 256 blocks of 512 bytes, all zeros
 
   // The virtual machine has its disk at unit 1, and block 0 starts with `mark`.
   explicit simulated_pc(std::string_view mark) {
@@ -511,38 +495,23 @@ struct simulated_pc {
     controller.attach(disk, 1);
     std::ranges::copy(std::as_bytes(std::span(mark)), disk.stable.begin());
   }
-
-  // Switches the virtual machine on, and off again when `program` has ended. What the start-up
-  // code of an image makes is made here.
-  template <class Program>
-  void run(Program program) {
-    static hv::page messages, events;
-    const hv::features everything{.privileges = ~0ull, .direct_timers = true};
-    hv::basic_synic<hv::testing::access> interrupts(everything, messages, events, {&hypervisor});
-    interrupts.enable_source(hv::vmbus_source, 0x40);
-    vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-    hv::vmbus_interrupts channels(interrupts);
-    std::array<hv::offer_slot, 8> offers;
-    std::array<hv::gpadl_slot, 4> shares;
-    hv::vmbus bus(loop, host, interrupts, offers, shares);
-    hv::storvsc disks(loop, bus, channels);
-    std::optional<hv::host_time> told;
-    vm_devices vm{loop, bus, channels, disks, 0, told};
-    vtr::exec::run(loop, program(vm), clock, bus, channels, disks);
-  }
 };
 ```
+
+`hv::testing::machine vm(pc.host)` is then a machine on it, and takes the same program.
 
 - **Time is simulated too.** Its clock jumps to the next event, so the test with the 10
   seconds above takes no time. `clock.after(vtr::time::seconds(20), [&] { ... })` makes
   something happen while the program runs.
 - **It breaks on request.** Hold an answer back (`controller.hold`), take a device away
   and give it back (`host.rescind(controller.device)`, `host.add(controller.device)`),
-  refuse a flush, cut the power (`disk.lose_power()`).
-- **It watches you.** What a guest must not do, such as changing a frame that is still
-  being sent, is a line in `host.violations`. Check that it is empty at the end.
-- **There is a network too:** `netvsp`, in the
-  [adapter's example](examples/hyperv_adapter.cpp).
+  refuse a flush, cut the power (`disk.lose_power()`), or leave the machine without memory
+  (`vm.no_memory`).
+- **It watches you.** What a guest must not do, such as giving memory back that the host
+  still has, is a line in `host.violations`. Check that it is empty at the end, and that
+  `vm.pages_out()` is 0.
+- **There is a network and a shutdown service too:** `netvsp` and `shutdown_service`, in
+  the [adapter's example](examples/hyperv_adapter.cpp).
 
 ## Where it stands
 
@@ -550,22 +519,14 @@ Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rub
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: you choose
-  sizes that you cannot know. Wanted: `controller.start(*offer, pages)`, which takes what
-  it needs.
-- `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
-  breaks 1: seven things that every program makes in the same way. Wanted:
-  `hv::machine m(line);` and `m.run(program, controller);`.
-- `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: the bus knows the
-  processor already, and half and half is what everybody takes. Wanted: no options.
-- `vtr::io::raise_failure(read.status.error());` breaks 1: a line for the one case that a
-  small program never has. Wanted: `co_await io::must(...)`.
-- `mute.time.silent = true;` breaks 2: this failure and the last one of the list have the
-  same text, "VMBus: the host did not answer in time". Wanted: the name of the device.
-- `vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,`
-  breaks 4: every program with a network writes this loop. Wanted: `hv::kept_adapter`,
-  made from the one of the web servers.
-- "Of the integration services: all but the time (shutdown" breaks 4, and is from the
-  [README](README.md#not-supported): the program does not hear that somebody wants to shut
-  the machine down, and the host can only cut the power. Wanted:
-  `co_await hv::shutdown_requested(...)`.
+- `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: the
+  controller is named twice, and when you forget the second time, the program waits for
+  ten seconds and blames the host. Wanted:
+  `vm.run(write_diary(vm, controller, where, say))`, or a text that says what is missing,
+  as `kept_adapter` has it.
+- `static std::array<std::byte, 2048> buffer;` breaks 1: you choose a size that you cannot
+  know. Wanted: `co_await card.receive(stop)`, with a buffer of the machine's.
+- "Addresses, names and sockets in one object" breaks 4, and is from the
+  [README](README.md#not-supported): the card moves frames, and a program that wants a
+  connection puts the network together by hand. Wanted: a board for this machine, so that
+  it is `net::machine net(board);`.

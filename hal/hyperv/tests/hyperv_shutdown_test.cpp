@@ -1,5 +1,5 @@
-// "Shut Down" and "Restart" from the host (shutdown.hpp): the messages alone, and the wait on the
-// simulated service.
+// The host's wish that the machine goes off or starts again (shutdown.hpp): the messages alone, and
+// the wait on the simulated service.
 #include <cstdint>
 #include <cstring>
 #include <memory>
