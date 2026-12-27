@@ -262,7 +262,9 @@ def nothing_to_commit(root, paths):
 def commit(root, message, paths):
     """Commits `paths`, or what is staged; whether git did."""
     message = os.path.abspath(message)
-    for cmd in ([['add', '-A', '--', *paths]] if paths else []) + \
+    # `git add` refuses a path of which nothing is left, not even in the index: `git rm` was there.
+    there = [p for p in paths if git(root, 'ls-files', '-co', '--exclude-standard', '--', p)]
+    for cmd in ([['add', '-A', '--', *there]] if there else []) + \
             [['commit', '-F', message, *(['--', *paths] if paths else [])]]:
         p = subprocess.run(['git', *cmd], cwd=root, capture_output=True, text=True)
         if p.returncode:

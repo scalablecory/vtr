@@ -362,6 +362,12 @@ finally:
         self.assertIn('[ok] usage', out)  # README.md, which is not in the commit, was checked
         self.assertEqual(self.git('diff', '--cached', '--name-only'), 'README.md')
 
+    def test_a_path_that_git_rm_took_away_is_committed_as_a_deletion(self):
+        message = self.to_commit()
+        self.git('rm', '-q', 'research/a.md')
+        status, out = self.run_it('--commit', message, 'research/a.md')
+        self.assertEqual((status, self.last()), (0, ('the subject', ['research/a.md'])), out)
+
     def test_commit_without_a_path_takes_what_is_staged(self):
         message = self.to_commit()
         status, out = self.run_it('--commit', message)
