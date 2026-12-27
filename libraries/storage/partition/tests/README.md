@@ -60,9 +60,18 @@ format torn at each byte.
   (2026-12-27, by hand).
 
 `tests/partition_repair_test.cpp`, for `repair`: either copy with a changed bit at each
-kind of place or wholly gone, again bit for bit what it was; 8 strange bytes in a block and
-9; a start program at 8 KiB; copies that differ, cannot be read, or are both damaged;
-tables of 4, 128 and 256 entries; a cut at each write.
+kind of place or wholly gone, again bit for bit what it was; 8 strange bytes in a block
+and 9; a start program at 8 KiB; copies that differ or are both damaged; tables of 4, 128
+and 256 entries; a cut at each write. A block that cannot be read, each of seven, is
+written anew; a disk that reads nothing from any request on is not written to; a sound
+copy whose array lies where the other one belongs stays.
+
+`tests/partition_prepare_test.cpp`: two cuts on one disk, the first at each write and the
+second at each write of the next call, where a torn sector of one block or of eight cannot
+be read until it is written: after the third call the partition is there with what the
+program wrote into it. The same on a finished table whose first sector has gone bad: the
+disk is again what it was, byte for byte, with what was saved since. What a first sector
+that cannot be read does not permit, with no write.
 
 ## partition_fuzz
 

@@ -25,8 +25,13 @@ template vtr::task<void> vtr::block::flush(disk&);
 template vtr::block::slice<disk> vtr::block::slice_of(disk&, std::uint64_t, std::uint64_t);
 
 namespace vtr::partition {
-template task<void> make_table(disk&, std::span<const new_partition>, random::seeded_source&);
-template task<void> erase_whole_disk(disk&, std::span<const new_partition>, random::seeded_source&);
+using preparer = task<void> (*)(block::slice<disk>&, std::string_view);
+template task<void> make_table(disk&, std::span<const new_partition>, random::seeded_source&,
+                               leave_empty);
+template task<void> make_table(disk&, std::span<const new_partition>, random::seeded_source&,
+                               preparer);
+template task<void> erase_whole_disk(disk&, std::span<const new_partition>, random::seeded_source&,
+                                     leave_empty);
 template task<block::slice<disk>> open(disk&, std::string_view);
 template task<repaired> repair(disk&);
 } // namespace vtr::partition

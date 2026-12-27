@@ -1,5 +1,8 @@
-                     bytes of   reads
-                     frames
-an MBR                 8720        1
-a GPT                  9744       67
-a table: 2224 bytes
+                     bytes of   reads  writes
+                       frames
+make_table, blank       20176     186      41
+make_table, there       20240      68       0
+repair, not needed      28432      67       0
+open                    28512      67       0
+read_table              28352      67       0
+read_table<4>            6336      67       0

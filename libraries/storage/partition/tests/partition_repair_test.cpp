@@ -91,7 +91,42 @@ TEST_CASE("repair: what lies in the place of a damaged copy and is not its own s
   CHECK(refuses(mixed, disk_error::place_in_use));
 }
 
-TEST_CASE("repair: two copies that differ, and one that cannot be read, are for a person") {
+TEST_CASE("repair: a block that cannot be read is written anew, with the copy that it is in") {
+  const image sound = made();
+  const std::uint64_t blocks = sound.size() / 512;
+  for (const std::uint64_t bad : {std::uint64_t{1}, std::uint64_t{2}, std::uint64_t{20},
+                                  std::uint64_t{33}, blocks - 33, blocks - 2, blocks - 1}) {
+    image hurt = sound; // what the disk has there is not what it had
+    std::ranges::fill(std::span(hurt).subspan(static_cast<std::size_t>(bad) * 512, 512),
+                      std::byte{0x5a});
+    simulated_disk disk(hurt);
+    disk.fail_reads(bad, 1);
+    const auto ended = run(disk, partition::repair(disk));
+    REQUIRE(ended.good());
+    CHECK(*ended.value == (bad < 40 ? repaired::first_copy : repaired::second_copy));
+    CHECK(bytes_of(disk) == sound);
+  }
+}
+
+TEST_CASE("repair: a disk that is gone, or fails within the copy, is not taken for a bad block") {
+  // Each request from the n-th on fails: a copy that cannot be read as a whole is left alone.
+  for (std::uint32_t good = 0; good < 40; ++good) {
+    image hurt = made();
+    hurt[512 + 60] ^= std::byte{1};
+    simulated_disk disk(hurt);
+    ending<repaired> out;
+    start_detached(watched(partition::repair(disk), out));
+    for (std::uint32_t done = 0; done < good; ++done)
+      REQUIRE(disk.poll());
+    disk.fail_reads(0, ~std::uint64_t{0});
+    while (disk.poll()) {
+    }
+    CHECK(!out.good());
+    CHECK_EQ(disk.stats().writes, 0u);
+  }
+}
+
+TEST_CASE("repair: two copies that differ are for a person, also when a part cannot be read") {
   const image one = made();
   const places at{one.size(), 512};
   simulated_disk again(blank());
@@ -100,13 +135,11 @@ TEST_CASE("repair: two copies that differ, and one that cannot be read, are for 
   std::ranges::copy(again.visible().last(array_bytes + 512),
                     differ.end() - static_cast<std::ptrdiff_t>(array_bytes + 512));
   CHECK(refuses(differ, disk_error::copies_differ));
-
-  for (const std::uint64_t bad : {std::uint64_t{1}, std::uint64_t{20}, one.size() / 512 - 1}) {
-    simulated_disk disk(one);
-    disk.fail_reads(bad, 1);
-    CHECK(run(disk, partition::repair(disk)).threw(disk_error::copy_unreadable));
-    CHECK_EQ(disk.stats().writes, 0u);
-  }
+  // Its array cannot be read; its header can, and is another table's.
+  simulated_disk half(differ);
+  half.fail_reads(at.array(false) / 512, 32);
+  CHECK(run(half, partition::repair(half)).threw(disk_error::copies_differ));
+  CHECK_EQ(half.stats().writes, 0u);
 
   CHECK(refuses(blank(), disk_error::no_table));
   image none = one;
@@ -148,6 +181,66 @@ TEST_CASE("repair: a header whose place would lie over its partitions is not wri
 }
 
 namespace {
+// Gives the header at block `at` other bytes in one field, with a sum that is right again.
+void change_header(image& on, std::uint64_t at, std::size_t field, std::uint64_t value) {
+  std::byte* const header = on.data() + at * 512;
+  store_le64(header + field, value);
+  store_le32(header + 16, 0);
+  store_le32(header + 16, partition::crc32(std::span<const std::byte>(header, 92)));
+}
+} // namespace
+
+TEST_CASE("repair: a sound copy whose array lies in the other one's place is not written over") {
+  constexpr std::size_t entries = 72, last_usable = 48;
+  for (const bool first : {true, false}) {
+    // The sound copy's array, one block off from where the other copy's belongs.
+    image on = made();
+    const places at{on.size(), 512};
+    const std::uint64_t blocks = on.size() / 512;
+    const std::uint64_t header = first ? 1 : blocks - 1;
+    const std::uint64_t array = first ? blocks - 34 : 3;
+    std::copy_n(on.begin() + static_cast<std::ptrdiff_t>(at.array(first)), array_bytes,
+                on.begin() + static_cast<std::ptrdiff_t>(array * 512));
+    if (first)
+      change_header(on, header, last_usable, blocks - 40);
+    else
+      change_header(on, header, 40, 40); // the first usable block
+    change_header(on, header, entries, array);
+    std::ranges::fill(std::span(on).subspan(at.header(!first), 512), std::byte{0});
+    const image before = on;
+    simulated_disk disk(on);
+    const auto found = run(disk, partition::read_table(disk));
+    REQUIRE(found.good() && found.value->count == 2);
+    CHECK(refuses(before, disk_error::place_in_use));
+  }
+}
+
+TEST_CASE("repair: what open() calls unsound is not called sound") {
+  // Two partitions behind the first lie over each other, in both copies.
+  image on = made();
+  const places at{on.size(), 512};
+  constexpr partition::new_partition three[] = {
+      {.name = "a", .bytes = mib}, {.name = "b", .bytes = mib}, {.name = "c", .bytes = mib}};
+  simulated_disk whole(blank());
+  REQUIRE(make(whole, three).good());
+  on = bytes_of(whole);
+  for (const bool first : {true, false}) {
+    store_le64(on.data() + at.array(first) + 256 + 32, 2 * mib / 512 + 1);
+    const std::uint32_t sum =
+        partition::crc32(std::span<const std::byte>(on.data() + at.array(first), array_bytes));
+    std::byte* const header = on.data() + at.header(first);
+    store_le32(header + 88, sum);
+    store_le32(header + 16, 0);
+    store_le32(header + 16, partition::crc32(std::span<const std::byte>(header, 92)));
+  }
+  simulated_disk disk(on);
+  const auto mended = run(disk, partition::repair(disk));
+  const auto opened = run(disk, partition::open(disk, "a"));
+  CHECK(mended.table == partition::error::bad_entry);
+  CHECK(opened.table == partition::error::bad_entry);
+}
+
+namespace {
 // The copy that was sound (the first one?) is as it was, and the next call makes the disk `sound`.
 task<bool> can_mend_again(simulated_disk& disk, bool was_done, const image& sound,
                           bool first_was_sound) {
@@ -180,8 +273,14 @@ TEST_CASE("repair: a power cut at any write leaves the sound copy, and the next 
     const auto tried = block::at_every_cut(
         hurt, [](simulated_disk& disk) -> task<void> { (void)co_await partition::repair(disk); },
         [&](auto& disk, bool was_done) { return can_mend_again(disk, was_done, sound, !first); },
-        {.tries = 20});
+        {.tries = 60});
     CHECK(tried.ok());
-    CHECK(tried.writes >= 33);
+    CHECK_EQ(tried.writes, 2u); // the array, and the header
+    // The same on a drive that cannot read what was torn.
+    const auto unread = block::at_every_cut(
+        hurt, [](simulated_disk& disk) -> task<void> { (void)co_await partition::repair(disk); },
+        [&](auto& disk, bool was_done) { return can_mend_again(disk, was_done, sound, !first); },
+        {.tries = 60, .unreadable_sector = 1});
+    CHECK(unread.ok());
   }
 }

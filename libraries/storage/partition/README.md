@@ -12,10 +12,12 @@ shows it in use.
 
 For a program that wants a place of its own on a disk:
 
-- `vtr/partition/disk.hpp`: `make_table(disk, parts, chance)` on a new disk;
+- `vtr/partition/disk.hpp`: `make_table(disk, parts, chance)` on a new disk, with a
+  function as the last argument that writes what each partition has to hold at first;
   `open(disk, "settings")`, a partition as a disk of its own; `repair(disk)`, a damaged
-  copy of the table from the sound one; `read_table(disk)`; and `erase_whole_disk(disk,
-  parts, chance)`, which takes a disk with something on it. Any disk, no wrapper, no
+  copy of the table from the sound one; `read_table(disk)` and `identify(disk)`, what is
+  there; and `erase_whole_disk(disk, parts, chance)`, which takes a disk with something on
+  it. Any disk, no wrapper, no
   memory to lend, and every failure is thrown.
 
 For a program that lists disks, writes images, or is a file system:
@@ -115,8 +117,8 @@ is in flight abandons the read, and the device releases the lease's buffer, deci
 from the default pool. `identify` is the same with one frame; it reads up to 68 blocks, as
 many at once as the lease and the device take.
 
-The calls of `disk.hpp` take pages from `alloc::pages` for the time of the call, up to 128
-KiB and at least one for each of two buffers, and give them back. The disk only ever has
+The calls of `disk.hpp` take pages from `alloc::pages` for the time of the call, up to 132
+KiB and at least one for each of three buffers, and give them back. The disk only ever has
 those pages, so a task may be destroyed on its way. Frames are larger than elsewhere: a
 table of 32 partitions is 4.3 KB, and `make_table` keeps about 1 KB more for its plan.
 
@@ -131,8 +133,10 @@ Every failure of `disk.hpp` is thrown, with a text for a person (`disk_error`):
   the first one damaged, which `repair` mends.
 - `invalid_argument` and `out_of_space`: names or sizes that no table can have, or that do
   not fit on the disk. Nothing was written. Without a page of memory: `no_buffer_space`.
-- `io_failure`: from the disk, or a copy that could not be read. When a write failed, the
-  same call made again goes on.
+- `io_failure`: from the disk; from `open` for a first copy that could not be read, which
+  `repair` writes anew; from `make_table` for a disk whose beginning cannot be read and
+  that is not blank. When a write failed, the same call made again goes on.
+- What the program's own `prepare` throws in `make_table`. The next call does it again.
 
 `copied_disk` in `detail/disk_access.hpp` is where the disk's exceptions become the codes
 that this library's readers want, and `raise_failure` makes them exceptions again.
@@ -143,9 +147,15 @@ that this library's readers want, and `raise_failure` makes them exceptions agai
   finishes, or the whole table. Before that nobody finds a partition or a volume on it. A
   `vtr::drive` refuses the disk while its block 0 has the new entry and not yet the
   55AAh, since that is also how a table looks that lost its mark (`lost_table`). The
-  program that made it goes on with it.
-- In `erase_whole_disk`: the old table, a part of its block 0, or as above.
+  program that made it goes on with it. What `prepare` wrote is there with the table.
+- In `erase_whole_disk`: the old table, a part of its block 0, or as above. The person has
+  to say it again; `make_table` goes on with it only where the disk says that it may.
 - In `repair`: the sound copy as it was, and the other one damaged or mended.
+
+Many a drive cannot read a sector that was being written when the power went, until it is
+written again. All of this holds there too. When that sector is the first one, `open` and
+`repair` throw what the drive throws; `make_table` with the same partitions writes it
+anew, and the first copy, from the second one, and touches no partition.
 
 ### What other systems show of a partition for a program's data
 
@@ -165,9 +175,13 @@ is from documents and sources, and **none of it was tried**:
 
 - **A phone may offer to erase the card** that a device keeps its settings on (above). A
   device whose card people take out says so on its label or in its manual.
+- **Most cards that are sold are not blank.** They have a FAT or exFAT volume, and
+  `make_table` refuses them. A device needs a way for a person to say that it may go
+  (`erase_whole_disk`), once for each card.
 - **`make_table` takes a disk that a cut format left**, also one of another program that
   uses this library's mark. The mark is only there while somebody's format of the whole
-  disk was under way.
+  disk was under way. What a tool has written since behind block 0, and that is in no list
+  of `foreign_marks.hpp`, is lost: a start program at 8 KiB, for one.
 - **What was on the disk before can still be read** in a new partition, behind its first
   MiB. A program does not take the bytes that it finds for its own without a look
   (`vtr::kept` has that look).
@@ -201,9 +215,11 @@ is from documents and sources, and **none of it was tried**:
 ## Not supported
 
 Changing a table that is there (a partition more, another size); making or repairing an
-MBR on a disk (`build_mbr` writes into memory); bringing back a GPT whose block 0 is gone;
-tables with over 32 partitions in `open` and `make_table`; BSD disklabels, Apple partition
-maps, hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 and later.
+MBR on a disk (`build_mbr` writes into memory); bringing back a GPT whose block 0 is gone,
+but for the program's own table, by `make_table`; a `repair` that puts right a copy in
+which more than 8 bytes of a block are wrong (`read_table` finds the partitions); tables
+with over 32 partitions in `open` and `make_table`; BSD disklabels, Apple partition maps,
+hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 and later.
 
 ## Verification
 
@@ -211,9 +227,9 @@ maps, hybrid-MBR partitions, CHS addressing (LBA fields only), GPT revisions 2 a
   sgdisk and sfdisk as peers (a skip without the tools).
 - `partition_format_test` (31 cases): `find_data`, `look`, whole volumes, foreign marks,
   and the first two writes of a format torn at each byte.
-- `partition_disk_test` (25 cases): what `make_table` and `repair` refuse, with nothing
-  written; a cut at each write, and a second one at each write of the next call; each
-  request failed, the task destroyed; what `open` finds and says.
+- `partition_disk_test` (38 cases): what `make_table` and `repair` refuse, with nothing
+  written; a cut at each write, and a second one at each write of the next call, also
+  where a torn sector cannot be read; what `open` finds and says.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.

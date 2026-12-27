@@ -180,7 +180,7 @@ No guide yet: network, network-testing.
 - [fat](storage/fat/USAGE.md): files on a memory card that any PC can open. **informed demo**
 - [flash](storage/flash/USAGE.md): what your flash chip holds after the power went. **informed demo**
 - [kept](storage/kept/USAGE.md): one value that a power cut cannot take away. **informed demo**
-- [partition](storage/partition/USAGE.md): what is on this disk, and where. **informed demo**
+- [partition](storage/partition/USAGE.md): a place of its own on a card, and what is on a disk. **informed demo**
 - [sd](storage/sd/USAGE.md): the memory card in your board's slot. **informed demo**
 - [sdio](storage/sdio/USAGE.md): talk to a chip that sits where a memory card would. **informed demo**
 - [spi-nor](storage/spi-nor/USAGE.md): keep data in the flash chip with eight legs. **informed demo**

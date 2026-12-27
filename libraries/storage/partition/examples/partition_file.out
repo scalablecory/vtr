@@ -1,8 +1,8 @@
 $ partition_file card.img
-type          first      blocks  name
-FAT32          2048        2048  -
-Linux          4096        6144  -
-Linux         12288        4096  -
+type                         first      blocks  name
+FAT                           2048        2048  -
+Linux data                    4096        6144  -
+Linux data                   12288        4096  -
 $ partition_file blank.img
 nothing known is on this disk
 $ partition_file letter.txt

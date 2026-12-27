@@ -2472,29 +2472,31 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             without a write cache (`block_power_test`).
       - Holds 3: the disk under the code can be a file, a card or a drive.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
-      name and open it in one line each, and make a card's table on the card.
-      Target example: examples/partition_target.cpp (new): the device's settings partition,
-      found, opened and made, with no buffer or wrapper.
+- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by
+      its name and open it in one line each, and make a card's table on the card. Target
+      example: `examples/partition_first.cpp` with `door.hpp`: the device's settings
+      partition, found, opened and made, with no buffer or wrapper. Decision 0272.
       - [x] `partition::describe(error)` has a text for each error, by the shared item on
             errors; the guide's list uses it in place of a function of its own.
       - [x] `partition::identify(disk, buffer)` has another answer for a blank disk, a file
             system without a table, a GPT without its mark and an MBR without partitions
             (decision 0245 item 11). It took the guide's list from one answer to these.
-      - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: wanted
-        `co_await partition::read_table(disk)`.
-      - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
-        `partition::read_table(file)`. Without the wrapper the program compiles, and a
-        failed read of the first copy leaves by an exception before the second is tried; it
-        goes with 13j's E9.
-      - `bool is_called(const partition::partition_info& part, std::u16string_view name) {`
-        breaks 4: wanted `table.find(u8"settings")`.
-      - `found.emplace(disk, part.first, part.count);` breaks 4: wanted `part.on(disk)`.
-      - `inline const char* type_of(const partition::partition_info& part) {` breaks 4: wanted
-        `part.type_name()`.
-      - "Writing tables to a device" breaks 4: wanted
-        `co_await partition::write_gpt(disk, parts)`.
-      - "repairing a damaged header" breaks 4: wanted `co_await partition::repair(disk)`.
+      - [x] `partition::read_table(disk)` and `identify(disk)` take any disk, with no
+            buffer and no wrapper; a disk that throws is read by its second copy too. The
+            forms with a buffer stay for `drive` and the images, which answer with codes
+            until 13j's E9.
+      - [x] `table.find("settings")`, `part.on(disk)`, `part.name_text()` and
+            `part.type_name()`; `partition::open(disk, "settings")` is the first two with
+            the refusals that a program needs that writes there.
+      - [x] `partition::make_table(disk, parts, chance, prepare)` in place of a
+            `write_gpt`: it writes on a blank disk only, does nothing where just this
+            table is, and the same call finishes after a power cut. `erase_whole_disk` is
+            a person's word.
+      - [x] `partition::repair(disk)` writes a damaged copy anew from the sound one.
+      - `.unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D01"),` breaks 1: wanted
+        `build_gpt(image, 512, chance, parts)`.
+      - "Changing a table that is there" breaks 4: wanted
+        `partition::add(card, {.name = "photos"})`, where there is room.
       - [x] Two sound copies of a GPT with other partitions are reported:
             `table::copies_differ`.
       - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the

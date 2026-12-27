@@ -89,6 +89,29 @@ inline image made(std::uint32_t block_size = 512, std::uint64_t mebibytes = 8) {
   return bytes_of(disk);
 }
 
+inline bool is_whole(simulated_disk& disk) {
+  const auto found = run(disk, partition::read_table(disk));
+  return found.good() && found.value->k == partition::kind::gpt &&
+         found.value->primary == partition::copy_state::sound &&
+         found.value->backup == partition::copy_state::sound && !found.value->copies_differ;
+}
+
+// One small partition on a disk that is hardly larger: each cut has a disk of its own, and the
+// zeros are two writes.
+constexpr std::uint64_t settings_bytes = 128 << 10;
+constexpr partition::new_partition only_settings[] = {
+    {.name = "settings", .bytes = settings_bytes}};
+constexpr std::size_t small_disk = 2304 * 1024;
+
+// The disks that make_table() takes for new ones.
+inline std::vector<image> new_disks() {
+  const image zeros(small_disk);
+  std::vector<image> out = {zeros, image(small_disk, std::byte{0xff}), zeros, zeros};
+  (void)partition::build_mbr(std::span(out[2]).first(512), {}, 0x12345678);
+  partition::put_format_mark(std::span(out[3]).first(512));
+  return out;
+}
+
 inline void put(image& on, std::size_t at, std::string_view text) {
   std::memcpy(on.data() + at, text.data(), text.size());
 }

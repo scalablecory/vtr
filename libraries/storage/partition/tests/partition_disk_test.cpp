@@ -13,13 +13,6 @@ using partition::kind;
 
 namespace {
 
-bool is_whole(simulated_disk& disk) {
-  const auto found = run(disk, partition::read_table(disk));
-  return found.good() && found.value->k == kind::gpt &&
-         found.value->primary == partition::copy_state::sound &&
-         found.value->backup == partition::copy_state::sound && !found.value->copies_differ;
-}
-
 // make_table() refuses `on` for that reason and writes nothing.
 bool refuses(const image& on, disk_error why,
              std::span<const partition::new_partition> parts = door,
@@ -94,6 +87,32 @@ TEST_CASE("make_table: a disk with another table is refused, and the text says h
   const partition::mbr_entry entry{.type = 0x0c, .first = 2048, .count = 1000};
   REQUIRE(partition::build_mbr(std::span(old_kind).first(512), {&entry, 1}, 7));
   CHECK(refuses(old_kind, disk_error::other_table));
+  image no_partition = blank(); // as a tool makes it that was asked for a table alone
+  REQUIRE(partition::build_gpt(no_partition, 512, partition::type_guid::efi_system, {}));
+  CHECK(refuses(no_partition, disk_error::other_table));
+}
+
+TEST_CASE("make_table: a card that was copied to a larger one keeps its last partition's size") {
+  image larger = made();
+  const std::size_t small = larger.size();
+  larger.resize(small + 8 * mib);
+  simulated_disk disk(larger); // its second copy lies where the smaller card ended
+  CHECK(make(disk).good());
+  CHECK_EQ(disk.stats().writes, 0u);
+  CHECK(run(disk, partition::open(disk, "log")).good());
+  // Where the last one was given a size, that is what it has to be.
+  constexpr partition::new_partition fixed[] = {{.name = "settings", .bytes = mib},
+                                                {.name = "log", .bytes = 2 * mib}};
+  CHECK(refuses(larger, disk_error::other_sizes, fixed));
+}
+
+TEST_CASE("make_table: a new partition begins with zeros, whatever the disk had there") {
+  image flash = blank(8, std::byte{0xff});
+  simulated_disk disk(flash);
+  REQUIRE(make(disk).good());
+  for (const std::uint64_t at : {mib, 2 * mib})
+    CHECK(std::ranges::all_of(disk.visible().subspan(static_cast<std::size_t>(at), mib),
+                              [](std::byte b) { return b == std::byte{0}; }));
 }
 
 TEST_CASE("make_table: a disk on which anything is, is refused and not written to") {
@@ -185,10 +204,6 @@ TEST_CASE("make_table: a disk that is locked, and a source without a number, are
 
 namespace {
 
-// One partition on a disk that is hardly larger: each cut has a disk of its own.
-constexpr partition::new_partition only_settings[] = {{.name = "settings", .bytes = mib}};
-constexpr std::size_t small_disk = 2304 * 1024;
-
 task<void> make_on(simulated_disk& disk, random::entropy_ref chance) {
   return partition::make_table(disk, only_settings, chance);
 }
@@ -206,7 +221,7 @@ task<bool> finishes(simulated_disk& disk, bool was_done, random::entropy_ref cha
   const auto settings = co_await partition::open(disk, "settings");
   const io::block_geometry shape = settings.geometry();
   const std::uint64_t bytes = shape.block_count * shape.block_size;
-  co_return bytes == mib;
+  co_return bytes == settings_bytes;
 }
 
 // How often each cut is tried with other bytes. Under a sanitizer all of the cuts are there and
@@ -219,15 +234,6 @@ constexpr std::uint32_t outer_draws = __has_feature(address_sanitizer) ? 1 : 3;
 #else
 constexpr std::uint32_t draws = 12, outer_draws = 3;
 #endif
-
-// The disks that make_table() takes for new ones.
-std::vector<image> new_disks() {
-  const image zeros(small_disk);
-  std::vector<image> out = {zeros, image(small_disk, std::byte{0xff}), zeros, zeros};
-  (void)partition::build_mbr(std::span(out[2]).first(512), {}, 0x12345678);
-  partition::put_format_mark(std::span(out[3]).first(512));
-  return out;
-}
 
 } // namespace
 
@@ -511,6 +517,57 @@ TEST_CASE("open and make_table: a card that was not looked for yet is, once") {
   none.is_there = false;
   const auto opened = run(none, partition::open(none, "settings"));
   CHECK(opened.kind == thrown::io_failure && opened.code == errc::not_connected);
+}
+
+namespace {
+// A card whose size is known and that did not start: it answers `why` until it is looked for.
+struct half_started_card : simulated_disk {
+  using simulated_disk::simulated_disk;
+  errc why = errc::closed;
+  bool awake = false;
+  int looked = 0;
+  auto read_blocks(std::uint64_t first, std::uint32_t count, lease buffer,
+                   io::cancel_token stop = {}) {
+    if (!awake)
+      raise<io_failure>(why);
+    return simulated_disk::read_blocks(first, count, std::move(buffer), stop);
+  }
+  task<io::result<void>> find_medium(io::cancel_token) {
+    ++looked;
+    awake = true;
+    co_return io::result<void>{};
+  }
+};
+} // namespace
+
+TEST_CASE("open: a card that knows its size and did not start is looked for again") {
+  half_started_card card(made());
+  CHECK(run(card, partition::open(card, "settings")).good());
+  CHECK_EQ(card.looked, 1);
+  half_started_card broken(made());
+  broken.why = errc::io_failure; // a bad block is no reason to start a card anew
+  CHECK(run(broken, partition::open(broken, "settings")).kind == thrown::io_failure);
+  CHECK_EQ(broken.looked, 0);
+}
+
+TEST_CASE("identify: what a disk without a table holds, in one line, and a failed read is thrown") {
+  image volume = blank(1);
+  put(volume, 0,
+      "\xeb\x76\x90"
+      "EXFAT   ");
+  volume[510] = std::byte{0x55};
+  volume[511] = std::byte{0xaa};
+  for (const auto& [on, wanted] : {std::pair{blank(1), partition::contents::nothing_known},
+                                   std::pair{volume, partition::contents::exfat}}) {
+    simulated_disk disk(on);
+    const auto what = run(disk, partition::identify(disk));
+    REQUIRE(what.good());
+    CHECK(*what.value == wanted);
+    CHECK_EQ(disk.stats().writes, 0u);
+  }
+  simulated_disk broken(blank(1));
+  broken.fail_reads(0, 1);
+  CHECK(run(broken, partition::identify(broken)).kind == thrown::io_failure);
 }
 
 TEST_CASE("a partition's name and type as text, whatever a stranger wrote there") {

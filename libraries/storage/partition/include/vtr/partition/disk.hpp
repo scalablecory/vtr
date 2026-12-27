@@ -3,13 +3,13 @@
 //
 //   constexpr partition::new_partition parts[] = {{.name = "settings", .bytes = 1 << 20},
 //                                                 {.name = "log"}};
-//   co_await partition::make_table(card, parts, chance);           // only on a new card
+//   co_await partition::make_table(card, parts, chance);           // writes only on a blank card
 //   auto settings = co_await partition::open(card, "settings");    // a disk of its own
 //   co_await block::write(settings, 0, bytes);                     // block/read_write.hpp
 //
-// `card` is any io::block_device. When it says that it has no blocks and has a find_medium(), as an
-// SD card before its first use, that is called first. `chance` is a random::entropy_source: a table
-// and its partitions have numbers that no other disk has.
+// `card` is any io::block_device. When it has no medium and has a find_medium(), as an SD card
+// before its first use, that is called first. `chance` is a random::entropy_source: a table and its
+// partitions have numbers that no other disk has.
 //
 // **What may be written over.** make_table() makes a table on a disk on which nothing is, and goes
 // on with one that it had begun. It finds that out by itself, and every doubt is a no. Only
@@ -18,19 +18,22 @@
 // condition is, and who else leaves a disk in which it is true, is in detail/make_table.hpp and
 // detail/repair_table.hpp, beside the code.
 //
-// **When the power goes** in one of them, call it again. Until a new table is whole, block 0 says
-// that it is not: no program takes the disk for one with partitions, or for one with a volume. Then
-// all of it is there at once. Before the first write, the old one is.
+// **When the power goes** in one of them, call it again, also when the disk cannot read the sector
+// that was being written. Until a new table is whole, block 0 says that it is not: no program takes
+// the disk for one with partitions, or for one with a volume. Then all of it is there at once.
+// Before the first write, the old one is.
 //
 // The disk never gets the program's memory, so a task may be destroyed on its way. Each call takes
-// up to 128 KiB of pages and gives them back, and goes on with one page for each buffer when there
-// are no more. The names in `parts` have to stay until the call returns. No two of these at the
-// same time on one disk, and nobody else may write to it.
+// up to 132 KiB of pages in three pieces and gives them back, and goes on with one page for each
+// piece when there are no more. What it was given (`parts`, the names in it, `chance`) has to stay
+// until the call returns. No two of these at the same time on one disk, and nobody else may write
+// to it.
 //
 // Every failure is thrown: what the disk throws, `out_of_space` (no_buffer_space) without a page,
 // and this header's disk_error, whose texts are for a person.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -39,6 +42,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/partition/identify.hpp>
 #include <vtr/partition/partition.hpp>
 #include <vtr/random/entropy.hpp>
 
@@ -58,7 +62,7 @@ enum class disk_error : std::uint8_t {
   other_sizes,
   other_types,
   copies_differ,
-  copy_unreadable,
+  start_unreadable,
   place_in_use,
   bad_name,
   bad_size,
@@ -76,14 +80,17 @@ constexpr auto errors_of(disk_error) noexcept {
        {disk_error::too_many, "this disk has more partitions than this program can look through"},
        {disk_error::first_copy_damaged,
         "the first copy of the partition table is damaged and the second one is sound: repair() "
-        "writes the first anew, and what is in the partitions is still there"},
+        "writes the first anew. What is in the partitions is still there, and read_table() finds "
+        "them"},
        {disk_error::first_copy_unreadable,
-        "the first copy of the partition table cannot be read, and the second one is sound: try "
-        "again, and copy what is in the partitions to another disk"},
+        "the first copy of the partition table cannot be read, and the second one is sound: "
+        "repair() writes the first anew. What is in the partitions is still there, and "
+        "read_table() finds them"},
        {disk_error::has_data,
         "this disk is not blank: something is on it, or was, and a table is made only on a new "
         "one"},
-       {disk_error::other_table, "this disk has a partition table already, with other partitions"},
+       {disk_error::other_table,
+        "this disk has a partition table already, with other partitions or none"},
        {disk_error::other_sizes,
         "this disk has a table with partitions of these names, in other sizes or places: another "
         "version of the program may have made it"},
@@ -92,14 +99,16 @@ constexpr auto errors_of(disk_error) noexcept {
        {disk_error::copies_differ,
         "the two copies of the partition table are sound and do not say the same: only a person "
         "can say which one is right"},
-       {disk_error::copy_unreadable,
-        "a copy of the partition table cannot be read, and may be sound: nothing was written, try "
-        "again"},
+       {disk_error::start_unreadable,
+        "the beginning of this disk cannot be read, and there is something behind it: nothing was "
+        "written, try again"},
        {disk_error::place_in_use,
         "something else lies where the damaged copy of the partition table was, perhaps a boot "
-        "loader: nothing was written, and the other copy is sound"},
+        "loader: nothing was written. The other copy is sound, and read_table() finds the "
+        "partitions"},
        {disk_error::bad_name,
-        "a partition's name is empty, twice there, over 36 characters or no UTF-8"},
+        "a partition's name is empty, twice there, no UTF-8, has a control character, or is longer "
+        "than 36 units of UTF-16 (a letter is one, an emoji two)"},
        {disk_error::bad_size,
         "a table has 1 to 32 partitions, each with a type, and only the last may be without a "
         "size"},
@@ -122,7 +131,7 @@ constexpr errc to_errc(disk_error why) noexcept {
   case disk_error::first_copy_damaged:
     return errc::malformed;
   case disk_error::first_copy_unreadable:
-  case disk_error::copy_unreadable:
+  case disk_error::start_unreadable:
     return errc::io_failure;
   case disk_error::too_many:
     return errc::unsupported;
@@ -145,26 +154,49 @@ struct new_partition {
   guid type = type_guid::program_data;
 };
 
+// New partitions as they are without a word from the program: the first MiB of each is zeros.
+struct leave_empty {};
+
+// What make_table() takes as its last argument.
+template <class P, class D>
+concept partition_preparer =
+    std::same_as<P, leave_empty> || requires(P& prepare, block::slice<D>& part) {
+      { prepare(part, std::string_view()) } -> std::same_as<task<void>>;
+    };
+
 // Makes a table with these partitions on a disk on which nothing is. When the disk has a table with
 // just these (names, order, sizes and types), it changes nothing: so a device calls it each time
 // that it starts. That one of that table's copies is damaged does not matter here; see repair().
+// Of a last partition without a size any size will do: the card may be a copy of a smaller one.
+//
+// `prepare(part, name)` writes what a new partition has to hold before anybody finds it, a file
+// system or a vtr::kept value. It is called for each of them, on a disk that ends where the
+// partition does and begins with a MiB of zeros, and before the table is there. When the power
+// goes, or it throws, the next call does all of it again: so there is never a table without it.
+// It is not called for a table that is there already.
 //
 // "Nothing" is what find_data.hpp finds of it: a disk that was used may have its last bytes at
-// places that are not looked at.
+// places that are not looked at. **Most cards that are sold are not blank:** they have a FAT or
+// exFAT volume, and are refused (has_data, other_table) until a person says that it may go.
 // Throws: `state_conflict` for a disk that is not blank (has_data) or has another table
 // (other_table, other_sizes, other_types), with nothing written; `malformed_data` with
 // partition::error for a table that is damaged beyond both copies; `invalid_argument` (bad_name,
-// bad_size), `out_of_space` (too_small); `io_failure` when `chance` has none; and as said above.
-template <io::block_device D, random::entropy_source E>
-[[nodiscard]] task<void> make_table(D& disk, std::span<const new_partition> parts, E&& chance);
+// bad_size), `out_of_space` (too_small); `io_failure` (start_unreadable), or when `chance` has
+// none; what `prepare` throws; and as said above.
+template <io::block_device D, random::entropy_source E, class Prepare = leave_empty>
+[[nodiscard]] task<void> make_table(D& disk, std::span<const new_partition> parts, E&& chance,
+                                    Prepare prepare = {})
+  requires partition_preparer<Prepare, D>;
 
 // The same on any disk: **all that is on it is lost.** For a person who was told what is there, and
 // has said that it may go. What lay in the middle of the disk is not written over, and is no
-// partition's; only the first MiB of each new one is empty.
-// Throws: as make_table(), without the state_conflicts.
-template <io::block_device D, random::entropy_source E>
-[[nodiscard]] task<void> erase_whole_disk(D& disk, std::span<const new_partition> parts,
-                                          E&& chance);
+// partition's; only the first MiB of each new one is empty. When it was cut off, the person has to
+// say it again: make_table() goes on with it where it can.
+// Throws: as make_table(), without the state_conflicts and start_unreadable.
+template <io::block_device D, random::entropy_source E, class Prepare = leave_empty>
+[[nodiscard]] task<void> erase_whole_disk(D& disk, std::span<const new_partition> parts, E&& chance,
+                                          Prepare prepare = {})
+  requires partition_preparer<Prepare, D>;
 
 // The partition with that name, as a disk of its own; `disk` outlives it. It is there also when the
 // table's second copy is damaged. When the first one is, this throws: a table with one copy left is
@@ -181,6 +213,12 @@ template <io::block_device D>
 // above.
 template <std::size_t MaxPartitions = most_partitions, io::block_device D>
 [[nodiscard]] task<table<MaxPartitions>> read_table(D& disk);
+
+// What a disk without a table seems to hold, for a text to a person (identify.hpp). It reads at
+// most 68 blocks, and is no permission to write there.
+// Throws: as said above.
+template <io::block_device D>
+[[nodiscard]] task<contents> identify(D& disk);
 
 // What repair() has done.
 enum class repaired : std::uint8_t { nothing, first_copy, second_copy };
@@ -200,13 +238,15 @@ enum class repaired : std::uint8_t { nothing, first_copy, second_copy };
 // to. The table then says what the sound copy says; no partition is touched. A device may call it
 // each time that it starts, and goes on when it throws: open() says whether it can.
 //
-// It refuses where a person has to look: when both copies are sound and differ, when one cannot be
-// read, and when what lies in the damaged one's place is not a damaged copy but something else,
-// which is so when a block has more than 8 bytes that are neither blank nor the copy's. A table
-// whose block 0 is gone is not found here: that is no_table.
-// Throws: `state_conflict` (no_table, copies_differ, place_in_use), `io_failure` (copy_unreadable),
-// `malformed_data` with partition::error when neither copy is sound, all with nothing written; and
-// as said above.
+// It refuses where a person has to look: when both copies are sound and differ, and when what lies
+// in the damaged one's place is not a damaged copy but something else, which is so when a block has
+// more than 8 bytes that are neither blank nor the copy's. A block that cannot be read, twice, is a
+// damaged one: many a drive can read it again once it is written. A table whose block 0 is gone is
+// not found here (no_table, or what the disk throws): make_table() writes that anew when it finds
+// the second copy of just its own table.
+// Throws: `state_conflict` (no_table, copies_differ, place_in_use; too_many for a table of over
+// 64 KiB), `malformed_data` with partition::error when neither copy is sound, all with nothing
+// written; and as said above.
 template <io::block_device D>
 [[nodiscard]] task<repaired> repair(D& disk);
 

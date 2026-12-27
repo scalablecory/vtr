@@ -1,23 +1,32 @@
 -- a bit changed in the first copy
-type          first      blocks  name
-Linux            64         960  data
+type                         first      blocks  name
+Linux data                      64         960  data
 the first copy of the table is damaged
+open: the first copy of the partition table is damaged and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them
 -- and one in the second
-the partition table is damaged: its checksum does not match
+no list: the partition table is damaged: its checksum does not match
+open: the partition table is damaged: its checksum does not match
 -- copied to a larger disk
-type          first      blocks  name
-Linux            64         960  data
+type                         first      blocks  name
+Linux data                      64         960  data
+open: yes
 -- and then the first copy damaged
-the partition table is damaged: its checksum does not match
+no list: the partition table is damaged: its checksum does not match
+open: the partition table is damaged: its checksum does not match
 -- copied to a smaller disk
-the partition table does not fit this disk: it may be a copy of a larger one
+no list: the partition table does not fit this disk: it may be a copy of a larger one
+open: the partition table does not fit this disk: it may be a copy of a larger one
 -- block 0 erased
 this disk was divided into partitions, and a part of the list of them is gone: a tool that repairs partition tables may bring it back
+open: this disk has no partition table
 -- a blank disk
 nothing known is on this disk
+open: this disk has no partition table
 -- block 0 cannot be read
-the disk could not be read: check it and its connection
+no list: I/O failure
+open: I/O failure
 -- the first copy cannot be read
-type          first      blocks  name
-Linux            64         960  data
+type                         first      blocks  name
+Linux data                      64         960  data
 the first copy of the table could not be read, and may be sound
+open: the first copy of the partition table cannot be read, and the second one is sound: repair() writes the first anew. What is in the partitions is still there, and read_table() finds them

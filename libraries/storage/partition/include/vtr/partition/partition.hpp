@@ -285,6 +285,7 @@ class small_text {
 public:
   [[nodiscard]] constexpr const char* c_str() const noexcept { return bytes_.data(); }
   constexpr operator std::string_view() const noexcept { return {bytes_.data(), size_}; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
   // Adds a character below 110000h, and nothing when it does not fit.
   constexpr void append(char32_t one) noexcept {
     const std::size_t more = one < 0x80 ? 1 : one < 0x800 ? 2 : one < 0x10000 ? 3 : 4;
