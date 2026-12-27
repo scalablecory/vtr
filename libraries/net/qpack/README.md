@@ -121,15 +121,13 @@ the caller must do:
 
 ## Verification
 
-- `qpack_test` (19 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
-  byte; every prefix, index and literal error, evicted entries, a lowered capacity's
-  evictions, a post-base name reference, each literal form's never-indexed bit reported;
-  the table's lowercasing;
-  encoder- and decoder-stream errors; partial
-  instructions; blocked sections; lines past the output; the encoder's policy (never
-  indexed, the insert share, the blocked-stream limit, pinned and unacknowledged entries,
-  full records); the
-  fuzz oracle.
+- `qpack_test` (20 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for byte;
+  every prefix, index and literal error, evicted entries, a lowered capacity's evictions,
+  a post-base name reference, each literal form's never-indexed bit reported; the table's
+  lowercasing; encoder- and decoder-stream errors; partial instructions; blocked sections;
+  lines past the output; the encoder's policy (never indexed, the insert share, the
+  blocked-stream limit, pinned entries, acknowledged or not, unacknowledged entries, full
+  records); the fuzz oracle.
 - `qpack_qifs_test` (3 cases): the qifs offline-interop corpus (decision 0125 item 12;
   vendored NetBSD encodings in `tests/qifs`, MIT; the whole corpus when installed by
   `tools/interop/fetch-qifs.sh`): every encoder's files decoded and compared, every QIF

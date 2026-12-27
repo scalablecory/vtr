@@ -406,6 +406,36 @@ TEST_CASE("qpack encoder: an entry an unacknowledged section references is never
   (void)e.end();
 }
 
+// RFC 9204 2.1.1: an acknowledged insertion does not free an entry that a section still
+// unacknowledged references; the Known Received Count alone would allow the eviction.
+TEST_CASE("qpack encoder: an acknowledged entry an unacknowledged section references is never "
+          "evicted") {
+  encoding e(100, 4);
+  std::byte cap[16];
+  e.enc.configure(cap, 100, 100);
+  e.enc.set_max_insert(100);
+  const std::string value(27, 'v'); // 1 + 27 + 32 = 60: two do not fit in 100
+  e.enc.begin_section(0);
+  e.add("a", value);
+  (void)e.end();
+  CHECK(!e.take_stream().empty());
+  REQUIRE(e.enc.on_decoder_stream(unhex("01")).has_value()); // the insertion acknowledged
+  REQUIRE(e.enc.known_received_count() == 1u);
+  REQUIRE(e.enc.unacknowledged() == 1u); // section 0 is not
+  e.enc.begin_section(4);
+  e.add("b", value); // would evict "a", which section 0 pins
+  CHECK(e.take_stream().empty());
+  CHECK_EQ(e.table.count(), 1u);
+  CHECK_EQ(e.table.first(), 0u);
+  (void)e.end();
+  REQUIRE(e.enc.on_decoder_stream(unhex("80")).has_value()); // section 0 acknowledged
+  e.enc.begin_section(8);
+  e.add("b", value);
+  CHECK(!e.take_stream().empty());
+  CHECK_EQ(e.table.first(), 1u); // "a" evicted now
+  (void)e.end();
+}
+
 // RFC 9204 2.1.1: an entry is evictable only once its insertion is acknowledged, whether a
 // section references it or not.
 TEST_CASE("qpack encoder: an entry whose insertion is not acknowledged is never evicted") {
