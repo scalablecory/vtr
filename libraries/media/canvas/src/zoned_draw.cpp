@@ -3,6 +3,7 @@
 // (its signature: a hash of everything it draws) and presented by its rectangle alone.
 #include <algorithm>
 #include <cstring>
+#include <vtr/canvas/detail/zoned_places.hpp>
 #include <vtr/canvas/present.hpp>
 #include <vtr/canvas/shapes.hpp>
 #include <vtr/canvas/text.hpp>
@@ -89,11 +90,109 @@ constexpr std::int32_t lane_step = 3;
 constexpr unsigned ended_bar_alpha = 56;
 } // namespace
 
+namespace detail {
+
+namespace {
+// The scan code's square with its quiet zone, and the corner's height for it and its
+// caption, at `scale`.
+constexpr std::int32_t code_square(std::int32_t scale) noexcept {
+  return (scan_symbol::max_size + 2 * code_quiet) * code_module * scale;
+}
+constexpr std::int32_t code_height(std::int32_t scale) noexcept {
+  return code_square(scale) + (code_caption_gap + caption_height) * scale;
+}
+// A zone's body (its rows' column) in its area: below the header, inset at the sides and the
+// foot (zoned_sink::lay_out_zone).
+constexpr rect body_of(const rect& area, std::int32_t scale) noexcept {
+  const std::int32_t top = area.top + (zone_header_top + zone_header_height) * scale;
+  return {area.left + zone_inset * scale, top, area.width - 2 * zone_inset * scale,
+          std::max<std::int32_t>(0, area.bottom() - zone_inset * scale - top)};
+}
+// The corner `width` wide at the bottom right of `room`: the code and its caption when they
+// fit in its height, else the caption alone.
+void corner_in(zoned_places& out, const rect& room, std::int32_t scale) noexcept {
+  const std::int32_t width = code_width * scale;
+  out.code_whole = room.height >= code_height(scale);
+  const std::int32_t height = out.code_whole ? code_height(scale) : caption_height * scale;
+  out.code = {room.right() - width, room.bottom() - height, width, height};
+}
+} // namespace
+
+zoned_places place_zones(const zoned_config& config, std::int32_t wide,
+                         std::int32_t high) noexcept {
+  zoned_places out;
+  const std::int32_t scale =
+      std::max<std::int32_t>(1, std::min(wide / scale_width, high / scale_height));
+  out.scale = scale;
+  const auto lanes = static_cast<std::int32_t>(config.lanes.size());
+  out.waterfall_end = (status_height + caption_top + caption_height + caption_gap +
+                       lanes * lane_pitch + waterfall_foot) *
+                      scale;
+  // The zones' rows share what is left by the weights of the zones that start them; the last
+  // row takes the remainder. A row's zones split its width evenly, the last the remainder; on
+  // a screen narrower than beside_min_width they split its height instead, each at full
+  // width.
+  const std::int32_t top = out.waterfall_end + zones_top * scale,
+                     bottom = high - zones_bottom * scale, gap = zone_gap * scale;
+  const auto count = static_cast<std::int32_t>(config.zones.size());
+  std::int32_t weights = 0, rows_of_zones = 0;
+  for (const zone_spec& z : config.zones)
+    if (!z.beside) {
+      weights += z.weight;
+      ++rows_of_zones;
+    }
+  const std::int32_t space = std::max<std::int32_t>(0, bottom - top - (rows_of_zones - 1) * gap);
+  const bool stacked = wide < beside_min_width * scale; // half a row: too few glyphs a label
+  std::int32_t row_top = top, row_index = 0;
+  for (std::int32_t first = 0; first < count;) {
+    std::int32_t last = first + 1; // past the row's last zone
+    while (last < count && config.zones[static_cast<std::size_t>(last)].beside)
+      ++last;
+    ++row_index;
+    const bool last_row = row_index == rows_of_zones;
+    const std::int32_t height =
+        last_row ? bottom - row_top
+                 : space * config.zones[static_cast<std::size_t>(first)].weight / weights;
+    const std::int32_t across = last - first;
+    std::int32_t row_width = wide - 2 * margin * scale;
+    // The code's column, when the last row's zones are stacked: they stop short of it.
+    const bool column = config.scan_code && last_row && stacked && across > 1;
+    if (column) {
+      corner_in(out, {margin * scale, row_top, row_width, height}, scale);
+      row_width -= code_width * scale;
+    }
+    for (std::int32_t i = first; i < last; ++i) {
+      rect& area = out.zones[static_cast<std::size_t>(i)];
+      if (stacked) {
+        const std::int32_t each = (height - (across - 1) * gap) / across;
+        const std::int32_t zone_top = row_top + (i - first) * (each + gap);
+        area = {margin * scale, zone_top, row_width,
+                i + 1 == last ? row_top + height - zone_top : each};
+      } else {
+        const std::int32_t each = (row_width - (across - 1) * gap) / across;
+        const std::int32_t left = margin * scale + (i - first) * (each + gap);
+        area = {left, row_top, i + 1 == last ? margin * scale + row_width - left : each, height};
+      }
+    }
+    if (config.scan_code && last_row && !column) { // in the last zone's body, at its corner
+      const auto zone = static_cast<std::size_t>(last - 1);
+      corner_in(out, body_of(out.zones[zone], scale), scale);
+      out.code_on_panel = true;
+      out.body_cut[zone] = code_width * scale;
+    }
+    row_top += height + gap;
+    first = last;
+  }
+  return out;
+}
+
+} // namespace detail
+
 void zoned_sink::lay_out() noexcept {
   const auto wide = static_cast<std::int32_t>(canvas_.width());
   const auto high = static_cast<std::int32_t>(canvas_.height());
-  const std::int32_t scale =
-      std::max<std::int32_t>(1, std::min(wide / scale_width, high / scale_height));
+  const detail::zoned_places places = detail::place_zones(config_, wide, high);
+  const std::int32_t scale = places.scale;
   layout_t& at = layout_;
   at.scale = scale;
   at.status = {0, 0, wide, status_height * scale};
@@ -101,65 +200,20 @@ void zoned_sink::lay_out() noexcept {
   at.lane_top =
       at.status.bottom() + caption_top * scale + caption_height * scale + caption_gap * scale;
   at.lane_pitch = lane_pitch * scale; // the usual: each lane's share of the waterfall's height
-  const std::int32_t waterfall_end = at.lane_top + lanes * at.lane_pitch + waterfall_foot * scale;
-  at.waterfall = {0, at.status.bottom(), wide, waterfall_end - at.status.bottom()};
-  // With scan_code, the code's corner at the right end: its lanes, live counts and caption
-  // end before it. Mirrored in tools/test-runner/screen_text.py's read_waterfall, which takes
-  // the corner's width from the console's display line: change both.
-  at.waterfall_right = config_.scan_code ? wide - code_width * scale : wide;
-  at.code = config_.scan_code ? rect{at.waterfall_right, at.status.bottom(), code_width * scale,
-                                     at.waterfall.height - scale}
-                              : rect{};
+  at.waterfall = {0, at.status.bottom(), wide, places.waterfall_end - at.status.bottom()};
+  at.code = places.code;
+  at.code_whole = places.code_whole;
+  at.code_on_panel = places.code_on_panel;
   const std::int32_t track_left = margin * scale + lane_names * scale;
-  at.tracks = {track_left, at.lane_top,
-               at.waterfall_right - margin * scale - lane_counts * scale - track_left,
+  at.tracks = {track_left, at.lane_top, wide - margin * scale - lane_counts * scale - track_left,
                lanes * at.lane_pitch};
   at.row_height = row_height * scale;
   lane_shown_.fill(lane_pitch_for(0) * scale); // every lane idle until a bar comes
   status_columns_ = static_cast<std::uint32_t>(std::max<std::int32_t>(
       0, (wide - 2 * margin * scale - status_counts * scale) / (glyph_width * scale)));
-  // The zones' rows share what is left by the weights of the zones that start them; the last
-  // row takes the remainder. A row's zones split its width evenly, the last the remainder; on
-  // a screen narrower than beside_min_width they split its height instead, each at full
-  // width. Mirrored in tools/test-runner/screen_text.py's zoned_layout: change both.
-  const std::int32_t top = waterfall_end + zones_top * scale, bottom = high - zones_bottom * scale,
-                     gap = zone_gap * scale;
-  const auto count = static_cast<std::int32_t>(config_.zones.size());
-  std::int32_t weights = 0, rows_of_zones = 0;
-  for (const zone_spec& z : config_.zones)
-    if (!z.beside) {
-      weights += z.weight;
-      ++rows_of_zones;
-    }
-  const std::int32_t space = std::max<std::int32_t>(0, bottom - top - (rows_of_zones - 1) * gap);
-  std::int32_t y = top, row_index = 0;
-  for (std::int32_t first = 0; first < count;) {
-    std::int32_t last = first + 1; // past the row's last zone
-    while (last < count && config_.zones[static_cast<std::size_t>(last)].beside)
-      ++last;
-    ++row_index;
-    const std::int32_t height =
-        row_index == rows_of_zones
-            ? bottom - y
-            : space * config_.zones[static_cast<std::size_t>(first)].weight / weights;
-    const std::int32_t across = last - first, row_width = wide - 2 * margin * scale;
-    if (wide < beside_min_width * scale) { // too narrow for a label in half a row: stacked
-      const std::int32_t each = (height - (across - 1) * gap) / across;
-      for (std::int32_t i = first; i < last; ++i) {
-        const std::int32_t zone_top = y + (i - first) * (each + gap);
-        lay_out_zone(static_cast<std::size_t>(i), {margin * scale, zone_top, row_width,
-                                                   i + 1 == last ? y + height - zone_top : each});
-      }
-    } else {
-      const std::int32_t each = (row_width - (across - 1) * gap) / across;
-      for (std::int32_t i = first; i < last; ++i) {
-        const std::int32_t left = margin * scale + (i - first) * (each + gap);
-        lay_out_zone(static_cast<std::size_t>(i),
-                     {left, y, i + 1 == last ? margin * scale + row_width - left : each, height});
-      }
-    }
-    y += height + gap;
-    first = last;
+  for (std::size_t z = 0; z < config_.zones.size(); ++z) {
+    lay_out_zone(z, places.zones[z]);
+    zones_[z].body.width = std::max<std::int32_t>(0, zones_[z].body.width - places.body_cut[z]);
   }
 }
 
@@ -169,9 +223,7 @@ void zoned_sink::lay_out_zone(std::size_t zone, const rect& area) noexcept {
   z.area = area;
   z.header = {z.area.left + zone_header_left * scale, z.area.top + zone_header_top * scale,
               z.area.width - 2 * zone_header_left * scale, zone_header_height * scale};
-  z.body = {z.area.left + zone_inset * scale, z.header.bottom(),
-            z.area.width - 2 * zone_inset * scale,
-            std::max<std::int32_t>(0, z.area.bottom() - zone_inset * scale - z.header.bottom())};
+  z.body = detail::body_of(area, scale);
   z.rows = static_cast<std::uint32_t>(std::min<std::int32_t>(static_cast<std::int32_t>(zone_lines),
                                                              z.body.height / layout_.row_height));
   z.slot.fill(-1);
@@ -262,10 +314,10 @@ void zoned_sink::draw_frame() noexcept {
   draw_text(canvas_, margin * scale, caption_y, text.text(), colors.text_faint, scale);
   constexpr std::string_view note = "each bar runs from start to finish";
   draw_text(canvas_,
-            layout_.waterfall_right - margin * scale -
+            layout_.waterfall.width - margin * scale -
                 static_cast<std::int32_t>(text_width(note, scale)),
             caption_y, note, colors.text_faint, scale);
-  code_dirty_ = true; // the corner drawn again over the frame's ground
+  code_dirty_ = true; // the corner drawn again over the frame's ground or its zone's band
   // The zones' bands: an outline, then the band inside it. (The lanes' names move with their
   // lanes: draw_lane draws them.)
   for (std::size_t z = 0; z < config_.zones.size(); ++z) {
@@ -320,15 +372,17 @@ void zoned_sink::draw_code() noexcept {
   code_dirty_ = false;
   const zoned_palette& colors = config_.palette;
   const std::int32_t scale = layout_.scale;
-  fill(canvas_, corner, colors.ground);
-  // The code's square with its quiet zone, light (the palette's text), at the corner's right
-  // above the screen's margin; its dark modules in the ground's colour; the caption under
-  // it, centred, cut to the corner's width.
+  fill(canvas_, corner, layout_.code_on_panel ? colors.panel : colors.ground);
+  // The code's square with its quiet zone, light (the palette's text), at the corner's top
+  // right; its dark modules in the ground's colour; the caption under it, centred, cut to the
+  // corner's width. A corner too short for the square holds the caption alone, where the
+  // square's centre would be (the status bar shows the address).
   const std::int32_t module = code_module * scale;
   const std::int32_t whole = (scan_symbol::max_size + 2 * code_quiet) * module;
-  const std::int32_t left = corner.right() - margin * scale - whole;
-  const std::int32_t top = corner.top + caption_top * scale;
-  if (has_code_) {
+  const std::int32_t left = corner.right() - whole;
+  const std::int32_t top = corner.top;
+  const std::int32_t caption_y = layout_.code_whole ? top + whole + code_caption_gap * scale : top;
+  if (has_code_ && layout_.code_whole) {
     const std::int32_t inset = (code_quiet + (scan_symbol::max_size - code_.size()) / 2) * module;
     fill(canvas_, {left, top, whole, whole}, colors.text);
     for (int y = 0; y < code_.size(); ++y)
@@ -338,11 +392,11 @@ void zoned_sink::draw_code() noexcept {
                colors.ground);
   }
   const std::string_view caption(code_caption_, code_caption_used_);
-  const auto width = static_cast<std::int32_t>(
-      std::min<std::int64_t>(text_width(caption, scale), corner.width - margin * scale));
-  draw_text(canvas_, std::max(corner.left, left + (whole - width) / 2),
-            top + whole + code_caption_gap * scale, caption, colors.text_soft, scale,
-            corner.width - margin * scale);
+  const auto width =
+      static_cast<std::int32_t>(std::min<std::int64_t>(text_width(caption, scale), corner.width));
+  // Centred under the square, kept inside the corner.
+  const std::int32_t caption_x = std::min(corner.right() - width, left + (whole - width) / 2);
+  draw_text(canvas_, caption_x, caption_y, caption, colors.text_soft, scale, corner.width);
   present(corner);
 }
 
@@ -400,7 +454,7 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
   const std::int32_t scale = layout_.scale;
   const bool moving = step_lanes(now);
   // The lanes' area, names included, drawn whole: a lane's height change moves the ones below.
-  const rect area{20 * scale, layout_.lane_top, layout_.waterfall_right - 40 * scale,
+  const rect area{20 * scale, layout_.lane_top, layout_.waterfall.width - 40 * scale,
                   static_cast<std::int32_t>(config_.lanes.size()) * layout_.lane_pitch};
   fill(canvas_, area, config_.palette.ground);
   bool shown = false;
@@ -427,8 +481,9 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
   const std::int32_t pitch = lane_shown_[lane];
   const std::int32_t lane_row = pitch - 4 * scale;
   const std::int32_t text_top = top + (lane_row - glyph_height * scale) / 2;
-  const color ink = config_.lanes[lane].ink;
-  draw_text(canvas_, 20 * scale, text_top, config_.lanes[lane].name, ink, scale, 48 * scale);
+  // The lane's name in its own colour; each bar and tick in its category's (kind).
+  draw_text(canvas_, 20 * scale, text_top, config_.lanes[lane].name, config_.lanes[lane].ink, scale,
+            48 * scale);
   const rect track{tracks.left, top + 3 * scale, tracks.width, pitch - 10 * scale};
   fill_rounded(canvas_, track, std::min(4 * scale, track.height / 2), colors.track);
   canvas_.set_clip(track);
@@ -472,6 +527,7 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
     if (end < from)
       continue;
     shown = true;
+    const color ink = kind(lane, b.member).ink;
     if (b.tick) { // a one-shot event: a tick across the track at its time
       fill(canvas_, {x_of(b.started) - scale, track.top, 2 * scale, track.height}, ink);
       continue;
@@ -536,7 +592,7 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
     log::write_unsigned(text, live);
     text.write(" live");
     const std::int32_t width = static_cast<std::int32_t>(text_width(text.text(), scale));
-    draw_text(canvas_, layout_.waterfall_right - 20 * scale - width, text_top, text.text(),
+    draw_text(canvas_, layout_.waterfall.width - 20 * scale - width, text_top, text.text(),
               colors.text_soft, scale);
   }
   return shown;
@@ -581,7 +637,7 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     present(area);
     return;
   }
-  const lane_spec& lane = config_.lanes[shown->lane];
+  const lane_category lane = kind(shown->lane, shown->member);
   const line_state state = shown->state;
   if (state == line_state::live)
     fill_rounded(canvas_, area, 4 * scale, colors.live_row);

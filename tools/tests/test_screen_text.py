@@ -374,6 +374,33 @@ class ZonedLayoutTest(unittest.TestCase):
         self.assertEqual(zones[1][0], zones[2][0])
         self.assertGreater(zones[2][1], zones[1][1])
 
+    def test_side_by_side_the_code_is_in_the_last_zones_corner(self):
+        # 1280x800, four lanes: Time's area at x 645, 615 wide, from 494, 292 high; its body
+        # from 653 to 1252 across and 524 to 778 down, less the corner's 160 at its right.
+        bodies, scale, corner = st.zoned_places(1280, 800, 4, [9, 9, 0], code=160)
+        self.assertEqual(corner, (1092, 778 - 152, 160, 152, True, True))
+        self.assertEqual(bodies[2], (653, 524, 599 - 160, 254))
+        self.assertEqual(bodies[1][2], 615 - 16)  # Network keeps its width
+        # Without the code, Time's rows run to its body's right end.
+        self.assertEqual(st.zoned_places(1280, 800, 4, [9, 9, 0])[0][2][2], 599)
+        self.assertIsNone(st.zoned_places(1280, 800, 4, [9, 9, 0])[2])
+        # The rows read where they are drawn: as many, at the narrower width.
+        rows = st.zoned_layout(1280, 800, 4, [9, 9, 0], code=160)[0]
+        self.assertEqual([r[3] for r in rows], [12, 12, 12])
+        self.assertEqual(rows[2][2], 439)
+
+    def test_stacked_the_code_is_a_column_beside_the_last_rows_zones(self):
+        # 800x600: the second row 192 high from 394, from x 20 to 780; its zones stop short.
+        bodies, _, corner = st.zoned_places(800, 600, 4, [9, 9, 0], code=160)
+        self.assertEqual(corner, (620, 586 - 152, 160, 152, True, False))
+        self.assertEqual([b[2] for b in bodies], [760 - 16, 600 - 16, 600 - 16])
+        # 640x400: a second row of 92, too short: the caption alone at its foot.
+        _, _, corner = st.zoned_places(640, 400, 4, [9, 9, 0], code=160)
+        self.assertEqual(corner, (460, 386 - 16, 160, 16, False, False))
+        # 800x520 holds the code (a row of 152), 800x519 does not.
+        self.assertTrue(st.zoned_places(800, 520, 4, [9, 9, 0], code=160)[2][4])
+        self.assertFalse(st.zoned_places(800, 519, 4, [9, 9, 0], code=160)[2][4])
+
     def test_the_scale_is_the_smaller_ratio(self):
         self.assertEqual(st.zoned_layout(2560, 1440, 7, [1])[1], 2)
         self.assertEqual(st.zoned_layout(2560, 800, 7, [1])[1], 1)
@@ -495,45 +522,59 @@ def scan_modules(rows=SCAN_SYMBOL):
 
 
 class ScanCodeReadTest(unittest.TestCase):
-    """read_code on a 1280x720 screen (scale 1) or twice that, the corner drawn as draw_code
-    draws it: the square of 33 modules of 4 pixels (the quiet zone's 4 around 25), light, a
-    margin of 20 from the right and 14 under the 40 of the status bar, the dark modules in
-    the ground's colour; the caption 4 under it, centred."""
+    """read_code on a 1280x720 screen (scale 1) or twice that, four lanes and the zones
+    9, 9 and one beside, the corner drawn as draw_code draws it: at the bottom right of the
+    Time zone's body (from 1092 to 1252 across, 546 to 698 down at scale 1), the square of
+    33 modules of 4 pixels (the quiet zone's 4 around 25), light, at its top right, the dark
+    modules in the ground's colour; the caption 4 under it, centred on it within the
+    corner."""
 
     def screen(self, modules, caption, scale=1):
         width, height = 1280 * scale, 720 * scale
         rgb = canvas(width, height)
         module, whole = 4 * scale, 33 * 4 * scale
-        left, top = width - 20 * scale - whole, 54 * scale
+        right, top = 1252 * scale, 546 * scale
+        left = right - whole
         if modules is not None:
             for y in range(top, top + whole):
                 for x in range(left, left + whole):
                     my, mx = (y - top) // module - 4, (x - left) // module - 4
                     dark = 0 <= mx < 25 and 0 <= my < 25 and modules[my][mx]
                     put(rgb, width, x, y, PAPER if dark else INK)
-        caption_x = max(width - 160 * scale, left + (whole - len(caption) * 8 * scale) // 2)
+        span = len(caption) * 8 * scale
+        caption_x = min(right - span, left + (whole - span) // 2)
         draw_text(rgb, width, caption_x, top + whole + 4 * scale, caption, scale)
         return rgb, width, height
+
+    def read(self, rgb, w, h):
+        return st.read_code(rgb, w, h, 160, 4, [9, 9, 0])
 
     def test_a_code_reads_back_as_its_text_and_its_caption(self):
         for scale in (1, 2):
             rgb, w, h = self.screen(scan_modules(), 'vtr.local', scale)
-            self.assertEqual(st.read_code(rgb, w, h, 160), ('http://10.0.2.15', 'vtr.local'))
+            self.assertEqual(self.read(rgb, w, h), ('http://10.0.2.15', 'vtr.local'))
 
     def test_a_caption_of_another_length_reads_whole(self):
-        for caption in ('vtr-2.local', 'v', 'a-much-longer.lo'):
+        for caption in ('vtr-2.local', 'v', 'a-much-longer.lo', 'a-caption-of-20-cell'):
             rgb, w, h = self.screen(scan_modules(), caption)
-            self.assertEqual(st.read_code(rgb, w, h, 160)[1], caption)
+            self.assertEqual(self.read(rgb, w, h)[1], caption)
 
     def test_a_corner_without_a_square_holds_no_code(self):
         rgb, w, h = self.screen(None, 'vtr.local')
-        self.assertEqual(st.read_code(rgb, w, h, 160), (None, 'vtr.local'))
+        self.assertEqual(self.read(rgb, w, h), (None, 'vtr.local'))
+
+    def test_a_corner_too_short_for_the_code_reads_its_caption_alone(self):
+        # 640x400: the corner from 460 to 620, its caption's row from 370.
+        rgb = canvas(640, 400)
+        span = len('vtr.local') * 8
+        draw_text(rgb, 640, min(620 - span, 488 + (132 - span) // 2), 370, 'vtr.local', 1)
+        self.assertEqual(st.read_code(rgb, 640, 400, 160, 4, [9, 9, 0]), (None, 'vtr.local'))
 
     def test_a_flipped_data_module_reads_as_other_text_or_none(self):
         modules = scan_modules()
         modules[12][20] = not modules[12][20]  # a data module of the first codewords
         rgb, w, h = self.screen(modules, 'vtr.local')
-        self.assertNotEqual(st.read_code(rgb, w, h, 160)[0], 'http://10.0.2.15')
+        self.assertNotEqual(self.read(rgb, w, h)[0], 'http://10.0.2.15')
 
     def test_a_format_copy_that_differs_is_unreadable(self):
         modules = scan_modules()
@@ -572,17 +613,17 @@ class ScanCodeReadTest(unittest.TestCase):
         self.assertEqual(st.zoned_code('display: 1280x720, zoned, scale 1, 7 lanes, '
                                        'zones 9:9|3\n'), 0)
 
-    def test_the_tracks_end_before_the_corner(self):
-        rgb, width, right = canvas(1280, 800), 1280, 1196 - 160
-        for y in range(81, 95):
-            for x in range(74, right):
-                put(rgb, width, x, y, (126, 133, 131) if x >= right - 2 else (24, 30, 40))
-        for y in range(83, 93):
-            for x in range(300, 320):
-                put(rgb, width, x, y, INK)
-        self.assertEqual(st.read_waterfall(rgb, width, 800, 1, code=160),
-                         [{'bars': [1], 'more': 0, 'height': 14}])
-        self.assertEqual(st.read_waterfall(rgb, width, 800, 1), [])
+    def test_the_tracks_run_to_the_margin_less_the_live_counts(self):
+        # The code is in the zones: a track to 1196 reads, one that ends 160 short does not.
+        for right, found in ((1196, [{'bars': [1], 'more': 0, 'height': 14}]), (1036, [])):
+            rgb, width = canvas(1280, 800), 1280
+            for y in range(81, 95):
+                for x in range(74, right):
+                    put(rgb, width, x, y, (126, 133, 131) if x >= right - 2 else (24, 30, 40))
+            for y in range(83, 93):
+                for x in range(300, 320):
+                    put(rgb, width, x, y, INK)
+            self.assertEqual(st.read_waterfall(rgb, width, 800, 1), found)
 
 
 class ZonedReadTest(unittest.TestCase):

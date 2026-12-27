@@ -25,13 +25,17 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
   writing the framebuffer once and never reading it.
 - `zoned_sink`: a status bar (the host's text, the operations in flight, the core's busy
   share when the host gives one, the operations served), a waterfall of the last seconds
-  with a lane per category that grows with its overlapping operations, and zones (full
+  with a lane per category, or per several (`lane_spec::categories`: each bar in its own
+  category's colour, each line in its own zone), that grows with its overlapping
+  operations, and zones (full
   width or side by side) of evolving lines (an activity ring, then a check or a cross); a
   live line pinned at its zone's foot until it ends; open lines marked unknown after a
   ring's drops; only what changed repainted, nothing for a still screen.
-- With `zoned_config::scan_code`, a QR code in the waterfall's right corner (the host's
-  address for a phone to open, from `qr`), with a caption under it; drawn again only when
-  the host gives another code or caption.
+- With `zoned_config::scan_code`, a QR code at the bottom right of the last row of zones
+  (the host's address for a phone to open, from `qr`), with a caption under it: in the
+  last zone's corner, its rows stopping short of it, or, where that row's zones are
+  stacked, in a column beside them; drawn again only when the host gives another code or
+  caption.
 - With `zoned_config::chain`, the newest request's chain marked: a strip of its lane's
   colour at the left of the rows of that request (the newest start in a `served` lane not
   under another request), the operations it runs under and those under it, by the
@@ -45,11 +49,12 @@ API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cov
 `cross`), `vtr/canvas/light.hpp` (`linear_of`, `srgb_of`, `srgb_code`, `mix_light`),
 `vtr/canvas/text.hpp` (`draw_text`, `draw_glyph`, `text_width`, `glyph_count`,
 `glyph_width`, `glyph_height`, `max_scale`), `vtr/canvas/present.hpp` (`present`),
-`vtr/canvas/zoned_sink.hpp` (`zoned_sink`, `zoned_config`, `lane_spec`, `zone_spec`,
-`zoned_palette`, `line_state`, `zoned_stats`, `paint`, `zoned_status_source`,
-`frame_interval`, `zoned_status_period`, `scan_symbol`, `chain_depth`,
-`visitor_tag_bytes`). The drawing needs `core`, `fmath` and text-grid's font; the zoned
-sink also uses `log` and its timers, and `qr`'s symbol type for the scan code.
+`vtr/canvas/zoned_sink.hpp` (`zoned_sink`, `zoned_config`, `lane_spec`, `lane_category`,
+`zone_spec`, `zoned_palette`, `line_state`, `zoned_stats`, `paint`, `zoned_status_source`,
+`frame_interval`, `zoned_status_period`, `scan_symbol`, `max_lane_categories`,
+`chain_depth`, `visitor_tag_bytes`). The drawing needs `core`, `fmath` and text-grid's
+font; the zoned sink also uses `log` and its timers, and `qr`'s symbol type for the scan
+code.
 
 Example: `examples/zoned_display.cpp` (a web server's operations on a 1280 by 800 screen
 in memory, two of its zones side by side, what each zone shows, and the screen saved as an
@@ -76,10 +81,14 @@ Footprint gate: `canvas_footprint`.
   and its paint task.
 - `include/vtr/canvas/zoned_layout.hpp`: the zoned display's layout constants, which
   `tools/test-runner/screen_text.py` reads from this file to find the same places.
+- `include/vtr/canvas/detail/zoned_places.hpp`: the zones' places and the code's corner,
+  shared by the layout and `zoned_config::valid()`.
 - `src/present.cpp`: the copy, one loop per pixel size.
 - `src/zoned_sink.cpp`: the zoned display's model: records into lines and bars.
 - `src/zoned_draw.cpp`: the zoned display's layout and drawing.
 - `tests/canvas_scan_test.cpp`: the scan code's corner, read back from the framebuffer.
+- `tests/canvas_lanes_test.cpp`: a lane of several categories, and the room fewer lanes
+  leave to the zones.
 - `tests/canvas_chain_test.cpp`: the newest request's chain, by row and by pixel.
 - `tests/canvas_visitor_test.cpp`: the visitor's rows, by row and by pixel.
 - `tests/canvas_frame.hpp`: a surface framed by guard pixels, for the clipping checks.
@@ -122,8 +131,19 @@ pixels a frame. A bar with no sub-row drawn is counted in the lane's "+N" badge,
 one-shot event is a tick that takes none. Zones side by side (`zone_spec::beside`) split
 their row's width, or its height on a screen under 1200 pixels wide at scale 1; a row
 under 900 pixels has no start-time column and a state of 24 glyphs instead of 28. A zone
-shows at most `zone_lines` rows.
-The sink's object holds all of it (about 29 KiB on 64-bit); the back buffer is the
+shows at most `zone_lines` rows. A lane holds at most `max_lane_categories` (8)
+categories.
+
+The scan code's corner is 160 pixels wide at scale 1 (`layout::code_width`); the square is
+132 (33 modules of 4) and its caption 16 under a gap of 4, 152 in all. A last row of zones
+shorter than that draws the caption alone, the address being the status bar's too: with
+four lanes and three zones, the last two beside each other (hello-web's), that is a screen
+under 596 pixels high when the zones sit side by side (1200 pixels wide or more at scale
+1), and under 520 when they are stacked (640 by 480 and 1280 by 576 draw no code; 1280 by
+800, 1024 by 576 and 800 by 600 do). `valid()` refuses `scan_code` when a 1280 by 720
+screen's last row cannot hold the code.
+
+The sink's object holds all of it (36,856 bytes on x86-64); the back buffer is the
 caller's (3 MiB at 1024 by 768). The paint task draws a frame at most every
 `frame_interval` (50 ms) while something moves and asks for the status every
 `zoned_status_period` (1 s); a still screen wakes once a second for the status alone.
@@ -163,9 +183,16 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   with 1, 2, 3 and 8 bars and with every lane busy, its step a frame within the height, an
   event's tick, zones side by side, pinning, slots run out, counts, the marks' pixels,
   repaint only of what changed, and the paint task's timing.
-- `canvas_scan_test` (5 cases): the scan code read back module by module with its quiet
-  zone and caption, against another address's code too; drawn again only for a new code
-  or caption; a blank corner without one; none without `scan_code`; the lanes it needs.
+- `canvas_scan_test` (7 cases): the scan code read back module by module with its quiet
+  zone and caption, in Time's corner side by side at 1280 by 800 and in a column beside
+  the stacked zones at 800 by 600, no zone text under it and the tracks to the margin; a
+  screen too short drawing the caption alone, the status bar's address still drawn; drawn
+  again only for a new code or caption; a blank corner without one; none without
+  `scan_code`, the rows running under its place; `valid()` at the last row's least height.
+- `canvas_lanes_test` (4 cases): a lane of several categories drawing each bar in its
+  own colour and each line in its own zone, its live count and "+N" counting all of them,
+  the refusals of a category's zone and of too many, and four lanes against eight: the
+  waterfall four lanes tall and each zone's rows grown.
 - `canvas_chain_test` (5 cases): the newest request, two parents up, two below and one
   beside its fetch marked, a sibling on its connection not; a newer request taking the
   chain, one with no parent too, and a fetch a request starts not; the strip's pixels in

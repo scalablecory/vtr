@@ -30,7 +30,7 @@ itself is the replay. `--status REGEX` reads the status line back from the scree
 
 `--zones LANES:W1:W2...` is for canvas::zoned_sink's screen (decision 0244), which draws
 shapes no replay predicts pixel for pixel: it reads the screendump back instead. The
-layout is computed as zoned_sink's (`zoned_layout`, mirrored from
+layout is computed as zoned_sink's (`zoned_places` and `zoned_layout`, mirrored from
 libraries/media/canvas/src/zoned_draw.cpp: change both); each row's text is matched cell
 by cell against the font's glyphs (`read_text`), each mark (ring, check, cross, dash,
 "?", dot) by its pixels (`read_mark`), a live row by its tinted background, and each
@@ -40,8 +40,9 @@ whole with a file.
 An image prints `display: WxH, zoned, scale S, N lanes, zones W1:W2...` on its serial
 console (`zoned_shape` reads it), so the QEMU tests need no layout of their own; with a
 scan code (zoned_config::scan_code), `, code W` ends it (`zoned_code`), and `--code W`
-reads the QR code in that corner (`read_code`, decoding it as ISO/IEC 18004 places it)
-and its caption.
+reads the QR code in that corner at the bottom right of the last row of zones (`read_code`,
+decoding it as ISO/IEC 18004 places it) and its caption, the last row's text read short
+of it.
 """
 import argparse
 import collections
@@ -393,26 +394,49 @@ def zoned_code(serial):
     return int(m.group(6)) if m and m.group(6) else 0
 
 
-def zoned_layout(width, height, lanes, weights):
-    """[(left, top, width, rows)] of each zone's body (its rows' column: row r's top is
-    top + r * row height), the scale and the row height, as lay_out computes them. A weight
-    of 0 is a zone beside the one before it (parse_weights), stacked under it on a screen
-    narrower than BESIDE_MIN_WIDTH."""
+def zoned_places(width, height, lanes, weights, code=0):
+    """The zones' bodies and the scan code's corner as canvas's detail/zoned_places.hpp
+    places them: ([(left, top, width, height)] of each zone's body, the scale, and the
+    corner as (left, top, width, height, whole, on_panel), or None without CODE (its width
+    at scale 1: zoned_code). The corner is at the bottom right of the last row of zones: in
+    the last zone's body when that zone spans its row's height (on_panel; the body then
+    narrower by it), else a column at the row's right that its stacked zones stop short of;
+    `whole` when it holds the code and its caption, not the caption alone."""
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
     lane_top, margin, inset = LANE_TOP * s, L['margin'] * s, L['zone_inset'] * s
     waterfall_end = lane_top + lanes * L['lane_pitch'] * s + L['waterfall_foot'] * s
     top, bottom = waterfall_end + L['zones_top'] * s, height - L['zones_bottom'] * s
     gap = L['zone_gap'] * s
+    square = (SCAN_SIZE + 2 * L['code_quiet']) * L['code_module'] * s
+    code_h = square + (L['code_caption_gap'] + L['caption_height']) * s
+    code_w = code * s
+
+    def corner_in(left, top, w, h, on_panel):
+        whole = h >= code_h
+        high = code_h if whole else L['caption_height'] * s
+        return (left + w - code_w, top + h - high, code_w, high, whole, on_panel)
+
+    def body_of(left, zone_top, w, h):
+        header_bottom = zone_top + (L['zone_header_top'] + L['zone_header_height']) * s
+        return [left + inset, header_bottom, w - 2 * inset,
+                max(0, zone_top + h - inset - header_bottom)]
+
     starts = [i for i, weight in enumerate(weights) if weight]
     space = max(0, bottom - top - (len(starts) - 1) * gap)
     total = sum(weights)
-    row_h, y, zones = L['row_height'] * s, top, []
+    stacked = width < BESIDE_MIN_WIDTH * s
+    y, bodies, corner = top, [], None
     for n, first in enumerate(starts):
         last = starts[n + 1] if n + 1 < len(starts) else len(weights)
-        h = bottom - y if n + 1 == len(starts) else space * weights[first] // total
+        last_row = n + 1 == len(starts)
+        h = bottom - y if last_row else space * weights[first] // total
         across, row_width = last - first, width - 2 * margin
+        column = code and last_row and stacked and across > 1
+        if column:
+            corner = corner_in(margin, y, row_width, h, False)
+            row_width -= code_w
         for i in range(first, last):
-            if width < BESIDE_MIN_WIDTH * s:  # stacked: the row's height split, full width
+            if stacked:  # the row's height split, each zone its whole width
                 each = (h - (across - 1) * gap) // across
                 left, zone_w = margin, row_width
                 zone_top = y + (i - first) * (each + gap)
@@ -422,12 +446,24 @@ def zoned_layout(width, height, lanes, weights):
                 left = margin + (i - first) * (each + gap)
                 zone_w = margin + row_width - left if i + 1 == last else each
                 zone_top, zone_h = y, h
-            header_bottom = zone_top + (L['zone_header_top'] + L['zone_header_height']) * s
-            body_h = max(0, zone_top + zone_h - inset - header_bottom)
-            rows = min(ZONE_LINES, body_h // row_h)
-            zones.append((left + inset, header_bottom + body_h - rows * row_h,
-                          zone_w - 2 * inset, rows))
+            bodies.append(body_of(left, zone_top, zone_w, zone_h))
+        if code and last_row and not column:  # in the last zone's body, at its corner
+            corner = corner_in(*bodies[-1], True)
+            bodies[-1][2] -= code_w
         y += h + gap
+    return [tuple(body) for body in bodies], s, corner
+
+
+def zoned_layout(width, height, lanes, weights, code=0):
+    """[(left, top, width, rows)] of each zone's body (its rows' column: row r's top is
+    top + r * row height), the scale and the row height, as lay_out computes them. A weight
+    of 0 is a zone beside the one before it (parse_weights), stacked under it on a screen
+    narrower than BESIDE_MIN_WIDTH; CODE, the scan code's corner's width (zoned_places)."""
+    bodies, s, _ = zoned_places(width, height, lanes, weights, code)
+    row_h, zones = L['row_height'] * s, []
+    for left, top, w, h in bodies:
+        rows = min(ZONE_LINES, h // row_h)
+        zones.append((left, top + h - rows * row_h, w, rows))
     return zones, s, row_h
 
 
@@ -478,13 +514,15 @@ def read_mark(rgb, width, left, top, box, paper):
     return 'unknown'
 
 
-def read_zones(rgb, width, height, lanes, weights, font=None):
+def read_zones(rgb, width, height, lanes, weights, font=None, code=0):
     """What each zone of a zoned display shows: per zone, its shown rows top to bottom as
     dicts (state, start, category, label, words: the state's text, took: the duration,
-    chain: in the newest request's chain, you: the visitor's own), an empty row as None."""
+    chain: in the newest request's chain, you: the visitor's own), an empty row as None.
+    CODE is the scan code's corner's width (zoned_code), which the last row's text stops
+    short of."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
-    zones, s, row_h = zoned_layout(width, height, lanes, weights)
+    zones, s, row_h = zoned_layout(width, height, lanes, weights, code)
     box, out = L['mark_box'] * s, []
     for left, top, w, rows in zones:
         shown = []
@@ -542,19 +580,18 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
     return out
 
 
-def read_waterfall(rgb, width, height, lanes, font=None, code=0):
+def read_waterfall(rgb, width, height, lanes, font=None):
     """What each lane of a zoned display's waterfall shows, as zoned_draw.cpp's
     draw_lane draws it: per lane a dict, `bars` the bars of each sub-row in use top to
     bottom (a sub-row is a band of the track's rows with ink, a bar a run of ink across it),
     `more` the "+N" badge's count (0 without one) and `height` its track's height in pixels
     (a lane's height follows its sub-rows, so the tracks are found from the pixels: each is
-    a run of rows at the tracks' left end that are not the ground). CODE is the scan code's
-    corner's width at scale 1 (zoned_code), which the tracks end before."""
+    a run of rows at the tracks' left end that are not the ground)."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
     lane_top, track_left = LANE_TOP * s, TRACK_LEFT * s
-    right = width - (code + L['margin'] + L['lane_counts']) * s  # the tracks' right end
+    right = width - (L['margin'] + L['lane_counts']) * s  # the tracks' right end
     out = []
     if right <= track_left:
         return out
@@ -570,7 +607,7 @@ def read_waterfall(rgb, width, height, lanes, font=None, code=0):
         elif not inside and start is not None:
             tracks.append((start, y - start))
             start = None
-    if not tracks:  # no now mark where it should be: another corner's width, or none drawn
+    if not tracks:  # no now mark where it should be: none drawn
         return out
     # The tracks' colour, one for every lane: the commonest along all their middle rows (a
     # lane a long bar fills is outvoted by the others).
@@ -642,9 +679,9 @@ def read_counts(rgb, width, height, font=None):
 
 # The scan code's corner, as zoned_draw.cpp's draw_code draws it (mirrored there: change
 # both): a version 2 symbol (canvas::scan_symbol) with code_quiet light modules around it,
-# a module code_module pixels at scale 1, its square a margin from the screen's right and
-# caption_top under the status bar; the caption code_caption_gap under the square, centred,
-# cut to the corner's width less a margin.
+# a module code_module pixels at scale 1, its square at the corner's top right (the corner
+# where zoned_places puts it); the caption code_caption_gap under the square, centred on it
+# within the corner, or at the corner's top when the corner holds the caption alone.
 SCAN_SIZE = 25
 # ISO/IEC 18004:2015's format information (7.9): its XOR mask, the BCH (15, 5) generator,
 # the error correction level of its two top bits (Table 12), and where each copy's bit k
@@ -743,21 +780,25 @@ def decode_qr(modules):
     return body, level
 
 
-def read_code(rgb, width, height, code, font=None):
-    """The scan code in the corner CODE wide (scale 1; zoned_code) of a zoned display: (text,
-    caption), the text None when the corner holds no code, or a string saying why the symbol
-    did not read when it holds one that does not."""
+def read_code(rgb, width, height, code, lanes, weights, font=None):
+    """The scan code in the corner CODE wide (scale 1; zoned_code) of a zoned display of
+    LANES lanes and the zones' WEIGHTS (parse_weights), where zoned_places puts it: (text,
+    caption), the text None when the corner holds no code (or, too short for one, its
+    caption alone), or a string saying why the symbol did not read when it holds one that
+    does not."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
-    s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
+    _, s, corner = zoned_places(width, height, lanes, weights, code)
+    if corner is None:
+        return None, ''
+    corner_left, top, corner_w, _, holds_code, _ = corner
     module, quiet = L['code_module'] * s, L['code_quiet']
     whole = (SCAN_SIZE + 2 * quiet) * module
-    left, top = width - L['margin'] * s - whole, (L['status_height'] + L['caption_top']) * s
-    corner_left = width - code * s
-    ground = _pixel(rgb, width, corner_left + s, top)
+    left = corner_left + corner_w - whole
+    ground = _pixel(rgb, width, corner_left + s, top + s)
     light = _pixel(rgb, width, left + module // 2, top + module // 2)
     text = None
-    if _differs(light, ground):
+    if holds_code and _differs(light, ground):
         modules = [[_differs(_pixel(rgb, width, left + (quiet + x) * module + module // 2,
                                     top + (quiet + y) * module + module // 2), light)
                     for x in range(SCAN_SIZE)] for y in range(SCAN_SIZE)]
@@ -766,11 +807,12 @@ def read_code(rgb, width, height, code, font=None):
     # The caption: centred under the square, so each length it may have is tried, longest
     # first; the one that reads whole, every cell a glyph, is it (a length a cell too long
     # reads a space at its end, which read_text drops).
-    caption_top = top + whole + L['code_caption_gap'] * s
-    cells = (code - L['margin']) * s // (GLYPH_W * s)
+    caption_top = top + whole + L['code_caption_gap'] * s if holds_code else top
+    cells = corner_w // (GLYPH_W * s)
     caption = ''
     for n in range(cells, 0, -1):
-        x = max(corner_left, left + (whole - n * GLYPH_W * s) // 2)
+        span = n * GLYPH_W * s
+        x = min(corner_left + corner_w - span, left + (whole - span) // 2)
         shown = read_text(rgb, width, x, caption_top, n, s, shapes, ground)
         if len(shown) == n and chr(REPLACEMENT) not in shown:
             caption = shown
@@ -823,9 +865,10 @@ def main(argv=None):
         w, h, rgb = read_ppm(args.ppm)
         parts = ['status: %s' % read_status(rgb, w, h),
                  'counts: %s' % read_counts(rgb, w, h),
-                 'code: %s, %s' % read_code(rgb, w, h, args.code) if args.code else '',
-                 waterfall_text(read_waterfall(rgb, w, h, lanes, code=args.code)),
-                 zones_text(read_zones(rgb, w, h, lanes, weights))]
+                 'code: %s, %s' % read_code(rgb, w, h, args.code, lanes, weights)
+                 if args.code else '',
+                 waterfall_text(read_waterfall(rgb, w, h, lanes)),
+                 zones_text(read_zones(rgb, w, h, lanes, weights, code=args.code))]
         shown = '\n'.join(part for part in parts if part) + '\n'
         print(shown, end='')
         if args.expect and Path(args.expect).read_text(encoding='utf-8') != shown:

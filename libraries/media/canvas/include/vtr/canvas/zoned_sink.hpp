@@ -5,16 +5,17 @@
 //
 // The screen, top to bottom: a status bar (the host's text at the left, the operations in flight
 // and served at the right); a waterfall of the last `window` (4 s), a lane per subsystem (a lane is
-// a log category), each operation a bar from its start to its end that grows while it is open,
-// and with zoned_config::scan_code a QR code at its right end, the host's caption under it; then
-// zones, bands (full-width, or side by side in a row) each holding some lanes' operations as lines
-// that evolve: an activity ring while live, a check when done, a cross when failed, a dash when
-// cancelled, a "?" when its end was lost, a dot for a one-shot event; its start time, category,
-// label (the start's message), current state (the last progress's message, then the end's, less the
-// label when the message starts with it, and a progress after the end added past a comma: a sent
-// response's acknowledgment), and its duration, ticking while live. The newest lines fill a zone
-// from its foot; a live line older than those is pinned at the foot until it ends, so nothing in
-// flight scrolls away. Statuses differ in shape and lightness, never only in hue.
+// a log category, or several: lane_spec::categories), each operation a bar from its start to its
+// end that grows while it is open; then zones, bands (full-width, or side by side in a row) each
+// holding some categories' operations as lines that evolve: an activity ring while live, a check
+// when done, a cross when failed, a dash when cancelled, a "?" when its end was lost, a dot for a
+// one-shot event; its start time, category, label (the start's message), current state (the last
+// progress's message, then the end's, less the label when the message starts with it, and a
+// progress after the end added past a comma: a sent response's acknowledgment), and its duration,
+// ticking while live. The newest lines fill a zone from its foot; a live line older than those is
+// pinned at the foot until it ends, so nothing in flight scrolls away. With
+// zoned_config::scan_code, a QR code at the bottom right of the last row of zones, the host's
+// caption under it. Statuses differ in shape and lightness, never only in hue.
 //
 // A drop warning (log::kind::drops, decision 0244 item 9: a core's ring lost records)
 // makes every open line and bar "unknown": its end may be among the lost records. An end
@@ -95,16 +96,34 @@ struct zoned_palette {
   color warning = 0xf5b26b;     // an unknown line's mark, state and bar
 };
 
-// A lane: the log category whose operations it shows, its name (at most 6 characters
-// fit), its colour, and the zone its lines go to. `served`: its done operations count as
-// served in the status bar.
-struct lane_spec {
+// One of the categories of a lane that shows several (lane_spec::categories): the log
+// category, its name in the zones' rows (at most 5 characters fit), the colour of its bars,
+// marks and rows, the zone its lines go to, and `served` as lane_spec's.
+struct lane_category {
   std::uint16_t category = 0;
   std::string_view name;
   color ink = 0;
   std::uint8_t zone = 0;
   bool served = false;
 };
+
+// A lane: the log category whose operations it shows, its name (at most 6 characters
+// fit), its colour, and the zone its lines go to. `served`: its done operations count as
+// served in the status bar. With `categories` (1 to max_lane_categories of them) the lane
+// shows those instead, each its bars and lines in its own colour and zone and its rows
+// under its own name; the lane's own category, zone and served are then not read, and its
+// name and colour are only its name's in the waterfall. Its "+N" and live count count the
+// bars of all of them. A category in two lanes goes to the first.
+struct lane_spec {
+  std::uint16_t category = 0;
+  std::string_view name;
+  color ink = 0;
+  std::uint8_t zone = 0;
+  bool served = false;
+  std::span<const lane_category> categories{};
+};
+// The most categories one lane shows (lane_spec::categories).
+inline constexpr std::size_t max_lane_categories = 8;
 
 // A zone: its name and its share of the height the zones take (its weight over the sum of
 // the weights of the zones that start a row). With `beside` it sits right of the zone
@@ -124,8 +143,12 @@ struct zoned_config {
   zoned_palette palette{};
   time::duration window = time::seconds(4); // the waterfall's span
   time::instant uptime_origin{};            // printed as +0.000 before a UTC offset
-  // A corner at the waterfall's right end for a QR code that a phone scans and its caption
-  // (zoned_sink::scan_code), which the tracks stop short of (layout::code_width).
+  // A corner for a QR code that a phone scans and its caption (zoned_sink::scan_code),
+  // layout::code_width wide, at the bottom right of the last row of zones: in the last zone's
+  // band when it spans its row's height (zones side by side, or alone in their row), whose
+  // rows stop short of it; else (zones stacked, on a screen narrower than
+  // layout::beside_min_width) a column at the row's right, which its zones stop short of. A
+  // row too short for the code holds its caption alone (Limits in the README).
   bool scan_code = false;
   // The newest request's chain marked: a strip in its lane's colour at the left of each row
   // whose operation is that request (the newest start in a `served` lane whose parent is
@@ -142,8 +165,10 @@ struct zoned_config {
   std::string_view visitor_key{}, visitor_stream{};
 
   // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first
-  // not `beside`), each lane's zone one of them, a window above zero; with scan_code, at
-  // least scan_code_lanes lanes, whose height the code and its caption take.
+  // not `beside`), each lane's zone, or each of its categories' zones, one of them, at most
+  // max_lane_categories categories a lane, a window above zero; with scan_code, a last row
+  // of zones that holds the code and its caption on a screen of layout::scale_width by
+  // layout::scale_height (code_fits).
   [[nodiscard]] bool valid() const noexcept;
 };
 
@@ -151,8 +176,6 @@ struct zoned_config {
 // `http://` and any IPv4 address at level M. Drawn a layout::code_module square a module,
 // dark on the palette's text colour, with its quiet zone.
 using scan_symbol = qr::symbol<2>;
-// The fewest lanes whose waterfall is as tall as the code and its caption.
-inline constexpr std::size_t scan_code_lanes = 6;
 // How many parents the chain (zoned_config::chain) follows from a line, so a cycle of ids
 // (one reused while its old line is still shown) ends: more than a connection, its request
 // and what the request starts take.
@@ -274,6 +297,7 @@ private:
     time::instant started{}, ended{};
     line_state state = line_state::live;
     std::uint8_t lane = 0;
+    std::uint8_t member = 0; // its category in its lane's categories (0 in a lane of one)
     std::uint8_t label_used = 0, text_used = 0, start_used = 0;
     char label[label_bytes];
     char text[state_bytes]; // the current state: a progress's or the end's message
@@ -285,6 +309,13 @@ private:
     line_state state = line_state::live;
     std::uint8_t sub_row = 0; // its sub-row in the lane (begin's free_sub_row); lane_slots: none
     bool tick = false;        // a one-shot event's: a tick, in no sub-row
+    std::uint8_t member = 0;  // its category in its lane's categories, whose colour it takes
+  };
+  // Where a category's records go: its lane (-1: none) and its place among the lane's
+  // categories.
+  struct lane_place {
+    int lane = -1;
+    std::uint8_t member = 0;
   };
   struct zone_rows_t {
     std::array<line, zone_lines> lines{};
@@ -300,13 +331,16 @@ private:
   struct layout_t {
     std::int32_t scale = 1;
     rect status{}, waterfall{}, tracks{};
-    rect code{};                      // the scan code's corner (empty without scan_code)
-    std::int32_t waterfall_right = 0; // where the waterfall's lanes and caption end
+    rect code{};                // the scan code's corner (empty without scan_code)
+    bool code_whole = false;    // the corner holds the code, not its caption alone
+    bool code_on_panel = false; // the corner is in a zone's band, not on the ground
     std::int32_t lane_top = 0, lane_pitch = 0;
     std::int32_t row_height = 0;
   };
 
-  [[nodiscard]] int lane_of(std::uint16_t category) const noexcept;
+  [[nodiscard]] lane_place lane_of(std::uint16_t category) const noexcept;
+  // The category `member` of lane `lane`: one of its categories, or the lane's own fields.
+  [[nodiscard]] lane_category kind(std::size_t lane, std::uint8_t member) const noexcept;
   line* find(std::uint32_t id) noexcept;
   [[nodiscard]] const line* find(std::uint32_t id) const noexcept;
   // Whether `entry` is in the newest request's chain (zoned_config::chain): it, a parent of
@@ -320,7 +354,7 @@ private:
   [[nodiscard]] std::uint8_t free_sub_row(std::size_t lane, time::instant at,
                                           const bar& self) const noexcept;
   line* take(std::size_t zone) noexcept;
-  void begin(const log::record& rec, std::size_t lane, line_state state) noexcept;
+  void begin(const log::record& rec, lane_place where, line_state state) noexcept;
   void end(const log::record& rec, line_state state) noexcept;
   void lose_open(time::instant at) noexcept;
   void wake() noexcept;
