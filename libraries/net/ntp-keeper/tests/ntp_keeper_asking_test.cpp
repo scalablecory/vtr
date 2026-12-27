@@ -597,16 +597,21 @@ TEST_CASE("ntp-keeper asking: a clock that is being adjusted makes the error lar
 TEST_CASE("ntp-keeper asking: a clock that was set forward between two stamps is in the error") {
   // The way there and back is 20 ms. The clock is right after the step, or it was before.
   for (const double step : {0.021, 0.03, 0.1, 0.5, 0.9}) {
-    talk t;
-    t.exchange(
-        [&](packet& p) { p.transmit.fraction += static_cast<std::uint32_t>(step * 0x1p32); });
-    REQUIRE(t.plan.result().has_value());
-    const answer& told = *t.plan.result();
-    const double error = static_cast<double>(told.error.ns) / 1e9;
-    CHECK(size(wrong_by(told, july)) < error);
-    CHECK(size(wrong_by(told, july) - step) < error);
-    CHECK(error < step / 2 + 0.012); // and is no larger than that takes
-    CHECK_EQ(told.round_trip.ns, 20'000'000);
+    for (const time::duration there : {1_ms, 10_ms, 19_ms}) {
+      talk t;
+      const auto question = t.next_question();
+      t.now = t.now + 20_ms;
+      packet says = t.honest(*question, there);
+      says.transmit.fraction += static_cast<std::uint32_t>(step * 0x1p32);
+      t.hear(says, question->to);
+      REQUIRE(t.plan.result().has_value());
+      const answer& told = *t.plan.result();
+      const double error = static_cast<double>(told.error.ns) / 1e9;
+      CHECK(size(wrong_by(told, july)) < error);
+      CHECK(size(wrong_by(told, july) - step) < error);
+      CHECK(error < step / 2 + 0.012); // and is no larger than that takes
+      CHECK_EQ(told.round_trip.ns, 20'000'000);
+    }
   }
 }
 
