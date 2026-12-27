@@ -12,10 +12,12 @@
 //     array outside it, entry size 128 * 2^n, entry array CRC32); the backup header (at the
 //     primary's AlternateLBA, or the last LBA when the primary is unusable) is checked the
 //     same way, its MyLBA being that LBA and its AlternateLBA 1. The primary is used when
-//     valid, else the backup; table::primary_ok and backup_ok say which were.
+//     valid, else the backup; table::primary and table::backup say what is with each.
 //   - Entries: unused ones (zero type GUID) skipped; a used one must lie within the usable
 //     range with first <= last and overlap no other, or the table is refused (corrupt).
-//     The first MaxPartitions are kept; the rest are counted in `dropped`.
+//     The first MaxPartitions are kept; the rest are counted in `dropped`. Each of those is
+//     compared with the kept ones, and not with one another, which would take memory for all:
+//     so what is given overlaps nothing in the table, and two dropped ones may overlap.
 //   - MBR: four primary entries (status 0x00 or 0x80, start and length within the disk,
 //     no overlaps); an extended partition (0x05, 0x0F, 0x85) is followed through its EBR
 //     chain, each EBR and logical partition inside the extended partition, at most
@@ -243,14 +245,42 @@ constexpr gpt_entry parse_gpt_entry(std::span<const std::byte> s) noexcept;
 // --- the table -------------------------------------------------------------------------------
 enum class kind : std::uint8_t { none, mbr, gpt };
 
+// What is with one of a GPT's two copies, a header and its entries.
+enum class copy_state : std::uint8_t {
+  absent,     // the disk has no GPT
+  sound,      // read, and all of it holds
+  damaged,    // read, and it does not hold: a tool that repairs partition tables can write it anew
+  unreadable, // the disk failed a read, which says nothing about the copy: read it again
+  foreign,    // the second one holds, but is not the first one's: of another disk or another size
+};
+// The same for a person, as the end of "the second copy of the table ...".
+[[nodiscard]] constexpr const char* describe(copy_state state) noexcept {
+  switch (state) {
+  case copy_state::absent:
+    return "does not exist";
+  case copy_state::sound:
+    return "is sound";
+  case copy_state::damaged:
+    return "is damaged";
+  case copy_state::unreadable:
+    return "could not be read, and may be sound";
+  case copy_state::foreign:
+    return "belongs to another disk";
+  }
+  return "is in an unknown state";
+}
+
 struct partition_info {
   std::uint64_t first = 0, count = 0; // LBA and length in blocks
   std::uint8_t mbr_type = 0;          // MBR: the type byte; GPT: 0
   bool bootable = false;              // MBR: status 0x80
   bool logical = false;               // MBR: inside the extended partition
-  guid type{}, unique{};              // GPT
-  std::uint64_t attributes = 0;       // GPT
-  std::array<char16_t, 36> name{};    // GPT
+  // Its place in the table, as Linux and most tools count: the GPT's entries from 1 on; an MBR's
+  // four from 1 to 4, and those inside an extended partition from 5 on.
+  std::uint16_t number = 0;
+  guid type{}, unique{};           // GPT
+  std::uint64_t attributes = 0;    // GPT
+  std::array<char16_t, 36> name{}; // GPT
 };
 
 template <std::size_t MaxPartitions = 16>
@@ -259,10 +289,8 @@ struct table {
   std::array<partition_info, MaxPartitions> parts{};
   std::size_t count = 0;
   std::size_t dropped = 0; // valid partitions past MaxPartitions
-  // GPT: which headers (with their entry arrays) were valid; the primary is used when it
-  // is, else the backup. backup_ok asks also that the backup belongs to a valid primary: the
-  // same disk and usable range.
-  bool primary_ok = false, backup_ok = false;
+  // GPT: each copy. The partitions are the primary's when that is sound, else the backup's.
+  copy_state primary = copy_state::absent, backup = copy_state::absent;
   // GPT: both copies are sound and do not say the same, so one of them is old: a tool wrote
   // one and was stopped before the other, or wrote only one. The partitions are the
   // primary's; only a person can say which copy is the wanted one.
@@ -294,12 +322,14 @@ template <std::size_t N, io::block_device D>
 read_gpt(D& d, vtr::lease& scratch, std::uint64_t lba, table<N>& t, bool keep);
 
 template <std::size_t N, io::block_device D>
-[[gnu::noinline]] task<std::expected<void, error>> read_logical(D& d, vtr::lease& scratch,
-                                                                const mbr_entry& ext, table<N>& t);
+[[gnu::noinline]] task<std::expected<void, error>>
+read_logical(D& d, vtr::lease& scratch, const mbr_entry& ext, table<N>& t, std::uint16_t& number);
 } // namespace detail
 
 // Reads the partition table of `d` (see the top of this file). `scratch`: a lease whose
-// capacity holds at least one block (it comes back through the reference, emptied).
+// capacity holds at least one block (it comes back through the reference, emptied). The answer is
+// error::io when no copy of a GPT is sound and the disk failed to read one: then nobody knows that
+// the table is damaged.
 template <std::size_t MaxPartitions = 16, io::block_device D>
 task<std::expected<table<MaxPartitions>, error>> read_table(D& d, vtr::lease& scratch);
 

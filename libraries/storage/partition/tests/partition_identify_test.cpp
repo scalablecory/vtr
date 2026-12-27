@@ -93,7 +93,7 @@ TEST_CASE("partition: identify() finds a table, sound or damaged") {
 
   disk mbr(4096);
   const pt::mbr_entry data{.status = 0, .type = 0x0c, .first = 2048, .count = 2048};
-  pt::build_mbr(mbr.block(0), std::span(&data, 1), 1);
+  REQUIRE(pt::build_mbr(mbr.block(0), std::span(&data, 1), 1));
   CHECK(identify(mbr) == contents::table);
   store_le32(mbr.block(0).data() + pt::mbr_entry_offset + 12, 2049); // ends outside the disk
   CHECK(identify(mbr) == contents::table);
@@ -109,7 +109,7 @@ TEST_CASE("partition: an entry before a GPT without a length is a table, as read
 
 TEST_CASE("partition: identify() finds an MBR without partitions, and no boot program for one") {
   disk d(4096);
-  pt::build_mbr(d.block(0), {}, 0x12345678);
+  REQUIRE(pt::build_mbr(d.block(0), {}, 0x12345678));
   CHECK(identify(d) == contents::empty_table);
   for (const std::size_t at : {0u, 439u}) { // a program that starts from a disk without a table
     d.block(0)[at] = std::byte{0xfa};
@@ -117,7 +117,7 @@ TEST_CASE("partition: identify() finds an MBR without partitions, and no boot pr
     d.block(0)[at] = std::byte{0};
   }
   disk old = with_gpt();
-  pt::build_mbr(old.block(0), {}, 1);
+  REQUIRE(pt::build_mbr(old.block(0), {}, 1));
   CHECK(identify(old) == contents::lost_table);
 }
 
@@ -127,15 +127,15 @@ TEST_CASE("partition: first_block_says() tells what a block was that has lost it
   for (const std::uint32_t bs : {512u, 4096u}) {
     const pt::mbr_entry data{.type = 0x83, .first = 2048, .count = 2048};
     disk sound(2, bs);
-    pt::build_mbr(sound.block(0), std::span(&data, 1), 1);
+    REQUIRE(pt::build_mbr(sound.block(0), std::span(&data, 1), 1));
     CHECK(says(sound) == contents::table);
     lose_mark(sound);
     CHECK(says(sound) == contents::lost_table);
     disk half(2, bs); // of the mark
-    pt::build_mbr(half.block(0), std::span(&data, 1), 1);
+    REQUIRE(pt::build_mbr(half.block(0), std::span(&data, 1), 1));
     half.block(0)[510] = std::byte{0};
     CHECK(says(half) == contents::lost_table);
-    pt::build_mbr(half.block(0), std::span(&data, 1), 1);
+    REQUIRE(pt::build_mbr(half.block(0), std::span(&data, 1), 1));
     half.block(0)[511] = std::byte{0};
     CHECK(says(half) == contents::lost_table);
 
@@ -147,13 +147,13 @@ TEST_CASE("partition: first_block_says() tells what a block was that has lost it
     // An entry that ends outside the disk: with the mark a damaged table, without it anything.
     disk outside(2, bs);
     const pt::mbr_entry far{.type = 0x83, .first = 2048, .count = 2049};
-    pt::build_mbr(outside.block(0), std::span(&far, 1), 1);
+    REQUIRE(pt::build_mbr(outside.block(0), std::span(&far, 1), 1));
     CHECK(says(outside) == contents::table);
     lose_mark(outside);
     CHECK(says(outside) == contents::something_else);
 
     disk program(2, bs);
-    pt::build_mbr(program.block(0), {}, 1);
+    REQUIRE(pt::build_mbr(program.block(0), {}, 1));
     CHECK(says(program) == contents::empty_table);
     program.block(0)[0] = std::byte{0xfa};
     CHECK(says(program) == contents::empty_table);
@@ -300,7 +300,7 @@ TEST_CASE("partition: identify() says when the disk fails a read or has no block
 }
 
 TEST_CASE("partition: what identify() found has a text each") {
-  constexpr unsigned kinds = static_cast<unsigned>(contents::something_else) + 1;
+  constexpr unsigned kinds = static_cast<unsigned>(contents::not_read) + 1;
   for (unsigned i = 0; i < kinds; ++i) {
     const std::string text = pt::describe(static_cast<contents>(i));
     CHECK(text != "unknown contents");

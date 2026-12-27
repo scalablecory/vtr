@@ -389,7 +389,7 @@ in this repository's debug build:
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     240       0      0       0
-format a card of 8 MiB     3264       2     12       3
+format a card of 8 MiB     3680      56     13       4
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
 make a directory           4256       2      7       3

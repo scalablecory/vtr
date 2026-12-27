@@ -1,12 +1,12 @@
-// Making a FAT file system on a block device (spec sections 3 to 5): the boot sector, for
-// FAT32 FSInfo and the backup boot sector, zeroed FATs with their reserved entries, and an
-// empty root directory (with a volume label entry when one is given). A power cut at any time
-// leaves the old volume as it was, no volume (mount() fails with not_fat), or the new one: the
-// old boot sector's signature goes first and the new one's comes last, each in a write that
-// changes only it, and the device is flushed around them. Between the two the first sector is a
-// FAT boot sector without its signature, by which a format that was cut short can be told from
-// another disk's first sector. An old exFAT volume's backup boot sector loses its signature too,
-// so that nothing mounts that volume over the new one.
+// Making a FAT file system on a block device (spec sections 3 to 5): the boot sector, for FAT32
+// FSInfo and the backup boot sector, zeroed FATs with their reserved entries, and an empty root
+// directory (with a volume label entry when one is given). A power cut at any time leaves the old
+// volume as it was, no volume (mount() fails with not_fat), or the new one: the old boot sector's
+// signature goes first and the new one's comes last, and the device is flushed around them. Between
+// the two the first sector is a FAT boot sector without its signature, and has the mark by which a
+// format that was cut short can be told from another disk's (vtr/partition/begin_format.hpp). An
+// old exFAT volume's backup boot sector loses its signature too, so that nothing mounts that volume
+// over the new one.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
 // FAT32 above. The cluster size, unless asked for, is the one that the specification's tables
@@ -18,6 +18,7 @@
 #include <span>
 #include <string_view>
 #include <vtr/fat/fat.hpp>
+#include <vtr/partition/begin_format.hpp>
 
 namespace vtr::fat {
 
@@ -202,44 +203,16 @@ task<result<void>> write_flushed(D& dev, std::uint64_t lba, std::span<std::byte>
   co_return result<void>{};
 }
 
-// Makes what is on the device no volume before anything of it is erased: its boot sector loses
-// its signature, and nothing else, so a torn write leaves the old volume or none. An exFAT
-// volume has a second boot sector in sector 12, which alone makes it a volume. A FAT volume has
-// tables or data there: so that one goes second, when no FAT volume is left to be damaged.
-// A first sector without a volume's jump, a partition table for one, stays: without its
-// signature nobody would know it, and format() writes over it next.
-// Mirrored in libraries/storage/exfat/include/vtr/exfat/format.hpp: change both.
-template <io::block_device D>
-task<result<void>> retire(D& dev, std::span<std::byte> block) {
-  for (const std::uint64_t boot : {std::uint64_t{0}, std::uint64_t{12}}) {
-    auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(block));
-    // One that cannot be read, or is past the device's end, is no boot sector either.
-    if (!old.status || (block[510] == std::byte{0} && block[511] == std::byte{0}))
-      continue;
-    if (boot == 0 && block[0] != std::byte{0xeb} && block[0] != std::byte{0xe9})
-      continue;
-    block[510] = block[511] = std::byte{0};
-    if (auto done = co_await write_flushed(dev, boot, block); !done)
-      co_return done;
-  }
-  co_return result<void>{};
-}
-
-// What format() writes first: no volume, by retire(), and then a first sector that says that a
-// FAT volume begins here and is not finished. It has no signature, and no size, so that also torn
-// over an old sector it is no volume. `made` and `options` live until it returns. A coroutine of
-// its own, since format()'s frame holds room for each of its awaits.
-template <io::block_device D>
-[[gnu::noinline]] task<result<void>> begin(D& dev, std::span<std::byte> block, const layout& made,
-                                           const format_options& options) {
-  if (auto done = co_await retire(dev, block); !done)
-    co_return done;
-  std::byte* s = block.data();
+// The first sector while format() runs: a FAT volume begins here and is not finished. It has no
+// size, so that also torn over an old sector it is no volume. `s`: memory of one sector.
+inline partition::format_head unfinished_head(std::byte* s, const layout& made,
+                                              const format_options& options) noexcept {
   boot_sector(s, made, options);
   store_le16(s + 19, 0);
   store_le32(s + 32, 0);
-  s[510] = s[511] = std::byte{0};
-  co_return co_await write_flushed(dev, 0, block);
+  partition::format_head head;
+  std::memcpy(head.data(), s, head.size());
+  return head;
 }
 } // namespace detail
 
@@ -268,8 +241,10 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   if (l.type != fat_type::fat32 && l.root_entries == 0) // FAT12/16 need a root directory
     co_return std::unexpected(error::invalid_argument);
   std::byte* s = scratch.data();
-  if (auto done = co_await detail::begin(dev, scratch.first(bps), l, o); !done)
-    co_return std::unexpected(done.error());
+  auto beginning =
+      partition::begin_format(dev, scratch.first(bps), detail::unfinished_head(s, l, o));
+  if (const auto begun = co_await std::move(beginning); !begun)
+    co_return std::unexpected(error::io);
   // Zero the rest of the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
@@ -347,13 +322,14 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
     if (!r.status)
       co_return std::unexpected(error::io);
   }
-  // The boot sector last, and its signature after everything else is durable: a torn write of
-  // it changes only those two bytes, so a format cut short leaves no volume that looks valid.
-  s[510] = s[511] = std::byte{0};
+  // The boot sector last, when everything else is durable: first its fields, with the mark of a
+  // format behind them, and then the signature in the mark's place. So a torn write of either
+  // leaves the mark whole, or a volume that lacks nothing but the signature.
+  detail::boot_sector(s, l, o);
+  partition::put_format_mark(scratch.first(bps));
   if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
     co_return std::unexpected(done.error());
-  s[510] = std::byte{0x55};
-  s[511] = std::byte{0xaa};
+  detail::boot_sector(s, l, o);
   if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
     co_return std::unexpected(done.error());
   co_return l;

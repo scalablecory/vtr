@@ -16,15 +16,22 @@ vtr_test(NAME drive_tree_test SOURCES tests/drive_tree_test.cpp DEPS drive block
 vtr_test(NAME drive_tree_exfat_test SOURCES tests/drive_tree_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_guests_test SOURCES tests/drive_guests_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_guests_exfat_test SOURCES tests/drive_guests_test.cpp DEPS drive block exfat)
+vtr_test(NAME drive_erase_test SOURCES tests/drive_erase_test.cpp DEPS drive block fat SHARDS 4)
+vtr_test(NAME drive_erase_exfat_test SOURCES tests/drive_erase_test.cpp DEPS drive block exfat
+  SHARDS 4)
+vtr_test(NAME drive_theirs_test SOURCES tests/drive_theirs_test.cpp DEPS drive block fat)
+vtr_test(NAME drive_theirs_exfat_test SOURCES tests/drive_theirs_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_sweep_test SOURCES tests/drive_sweep_test.cpp DEPS drive block fat)
 vtr_test(NAME drive_sweep_exfat_test SOURCES tests/drive_sweep_test.cpp DEPS drive block exfat)
 vtr_test(NAME drive_changed_test SOURCES tests/drive_changed_test.cpp
   DEPS drive block fat executor simulation)
 vtr_test(NAME drive_changed_exfat_test SOURCES tests/drive_changed_test.cpp
   DEPS drive block exfat executor simulation)
-vtr_test(NAME drive_step_test SOURCES tests/drive_step_test.cpp DEPS drive block fat REFUSES_NTH)
+# The order of its cases makes the four parts of like length.
+vtr_test(NAME drive_step_test SOURCES tests/drive_step_test.cpp DEPS drive block fat REFUSES_NTH
+  SHARDS 4)
 vtr_test(NAME drive_step_exfat_test SOURCES tests/drive_step_test.cpp DEPS drive block exfat
-  REFUSES_NTH)
+  REFUSES_NTH SHARDS 4)
 vtr_test(NAME drive_refused_test SOURCES tests/drive_refused_test.cpp
   DEPS drive block fat allocators)
 vtr_test(NAME drive_refused_exfat_test SOURCES tests/drive_refused_test.cpp
@@ -37,12 +44,33 @@ foreach(test drive_refused_test drive_refused_exfat_test)
   endif()
 endforeach()
 foreach(test drive_open_exfat_test drive_files_exfat_test drive_tree_exfat_test
-        drive_guests_exfat_test drive_sweep_exfat_test
-        drive_changed_exfat_test drive_step_exfat_test drive_refused_exfat_test)
+        drive_guests_exfat_test drive_erase_exfat_test drive_theirs_exfat_test
+        drive_sweep_exfat_test drive_changed_exfat_test drive_step_exfat_test
+        drive_refused_exfat_test)
   if(TARGET ${test})
     target_compile_definitions(${test} PRIVATE DRIVE_TESTS_EXFAT)
   endif()
 endforeach()
+# Devices that a drive does not take: tests/drive_unusable.cpp. `changed()` is refused in its body,
+# which only a compiler that makes code gets to: no -fsyntax-only.
+if(VTR_COMPILE_TESTS AND TARGET drive_changed_test)
+  set(drive_unusable_flags ${CMAKE_CURRENT_BINARY_DIR}/drive_unusable.flags)
+  file(GENERATE OUTPUT ${drive_unusable_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:drive_changed_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  set(drive_unusable_1 "a drive has to know how this device finds a card that was put in")
+  set(drive_unusable_2 "this device cannot tell that a card was put in")
+  foreach(n RANGE 3)
+    add_test(NAME drive_unusable_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -S -o /dev/null
+      -DVTR_CASE=${n} @${drive_unusable_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/drive_unusable.cpp)
+    set_tests_properties(drive_unusable_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/drive_unusable.cpp")
+    if(DEFINED drive_unusable_${n})
+      set_tests_properties(drive_unusable_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "${drive_unusable_${n}}")
+    endif()
+  endforeach()
+endif()
 # The coroutine frames in drive_step_test and drive_step_exfat_test, as linux-gcc and
 # linux-clang build them, against tests/frames.json. Mirrored in
 # libraries/storage/fat/CMakeLists.txt: change both.
@@ -91,6 +119,8 @@ vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat
   OUTPUT examples/drive_days.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
+vtr_example(NAME drive_erase SOURCES examples/drive_erase.cpp DEPS drive block fat partition executor
+  OUTPUT examples/drive_erase.out)
 vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor
   COUNTS benchmarks/counts.json)
 vtr_fuzz(NAME drive_fuzz SOURCES fuzz/drive_fuzz.cpp DEPS drive block fat executor

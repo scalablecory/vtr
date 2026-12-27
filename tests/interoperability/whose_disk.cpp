@@ -95,7 +95,8 @@ task<bool> write_table(device& dev, kind what) {
     co_return false;
   if (what == kind::mbr) {
     const pt::mbr_entry one[] = {{.type = 0x0c, .first = 64, .count = blocks - 64}};
-    pt::build_mbr(std::span(whole).first(sector), one, 0x12345678);
+    if (!pt::build_mbr(std::span(whole).first(sector), one, 0x12345678, blocks))
+      co_return false;
     co_return co_await put(dev, whole, 0, 1);
   }
   const auto usable = pt::layout_for(blocks, sector);

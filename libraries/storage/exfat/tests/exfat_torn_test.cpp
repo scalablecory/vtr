@@ -337,8 +337,14 @@ TEST_CASE("exfat: a format cut short leaves nothing that mounts and is not clean
 }
 
 // A FAT16 volume has its FAT in sector 12, where exFAT has a boot sector: a cut leaves its
-// boot sector without a signature, or every byte of the volume as it was.
+// boot sector without a signature, or every byte of the volume as it was. Only its start program
+// can have lost some, for a part of the format's mark lies there (partition/begin_format.hpp).
 TEST_CASE("exfat: a format cut short leaves an old FAT volume whole or without a boot sector") {
+  const auto has_all = [](const std::vector<std::byte>& now, const std::vector<std::byte>& old) {
+    constexpr std::ptrdiff_t program = 120, signature = 510;
+    return std::equal(now.begin(), now.begin() + program, old.begin()) &&
+           std::equal(now.begin() + signature, now.end(), old.begin() + signature, old.end());
+  };
   std::vector<std::byte> fat = pattern(77, small * 512); // every sector says something
   std::memcpy(fat.data(), "\xeb\x3c\x90vtr     ", 11);
   fat[510] = std::byte{0x55};
@@ -350,7 +356,7 @@ TEST_CASE("exfat: a format cut short leaves an old FAT volume whole or without a
         [&](disk& d) {
           if (d.media[0] == std::byte{0xeb} && d.media[1] == std::byte{0x3c} &&
               d.media[510] == std::byte{0x55} && d.media[511] == std::byte{0xaa})
-            ++(d.media == fat ? whole : damaged);
+            ++(has_all(d.media, fat) ? whole : damaged);
           fs f(d);
           if (!f.mount({.read_only = true}))
             return;

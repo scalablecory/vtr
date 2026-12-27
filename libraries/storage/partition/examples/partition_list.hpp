@@ -60,8 +60,12 @@ vtr::task<void> show(Disk& disk) {
   }
   if (table->dropped != 0)
     std::printf("and %zu more\n", table->dropped);
-  if (table->k == partition::kind::gpt && !(table->primary_ok && table->backup_ok))
-    std::printf("the %s copy of the table is not good\n", table->primary_ok ? "second" : "first");
+  const auto tell = [](const char* which, partition::copy_state copy) {
+    if (copy != partition::copy_state::sound && copy != partition::copy_state::absent)
+      std::printf("the %s copy of the table %s\n", which, partition::describe(copy));
+  };
+  tell("first", table->primary);
+  tell("second", table->backup);
 }
 
 } // namespace listing

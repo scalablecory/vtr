@@ -124,6 +124,13 @@ constexpr gpt_entry parse_gpt_entry(std::span<const std::byte> s) noexcept {
 
 namespace vtr::partition::detail {
 
+// What one of a GPT's copies is by itself.
+constexpr copy_state state_of(const std::expected<gpt_header, error>& read) noexcept {
+  if (read)
+    return copy_state::sound;
+  return read.error() == error::io ? copy_state::unreadable : copy_state::damaged;
+}
+
 template <io::block_device D>
 task<io::result<std::span<const std::byte>>> read_block(D& d, vtr::lease& scratch,
                                                         std::uint64_t lba) {
@@ -157,8 +164,9 @@ task<std::expected<gpt_header, error>> read_gpt(D& d, vtr::lease& scratch, std::
   std::uint64_t left = h->entry_bytes();
   std::size_t kept = 0, dropped = 0;
   std::array<std::uint64_t, 2> spans[N]{}; // [first, last] of kept entries, for overlaps
+  std::uint16_t number = 0;                // of the entry: max_entry_bytes has 8192 of them
   // Overlap checks beyond the kept entries would need unbounded memory: entries past N
-  // are checked against the kept ones only (README: known limit).
+  // are checked against the kept ones only (README, "Known hazards").
   for (std::uint64_t k = 0; k < array_blocks; ++k) {
     auto blk = co_await read_block(d, scratch, h->entries_lba + k);
     if (!blk)
@@ -168,6 +176,7 @@ task<std::expected<gpt_header, error>> read_gpt(D& d, vtr::lease& scratch, std::
     left -= take;
     for (std::size_t off = 0; off + h->entry_size <= take; off += h->entry_size) {
       const gpt_entry e = parse_gpt_entry(blk->subspan(off, 128));
+      ++number;
       if (!e.used())
         continue;
       if (e.first > e.last || e.first < h->first_usable || e.last > h->last_usable)
@@ -185,6 +194,7 @@ task<std::expected<gpt_header, error>> read_gpt(D& d, vtr::lease& scratch, std::
         p = {};
         p.first = e.first;
         p.count = e.last - e.first + 1;
+        p.number = number;
         p.type = e.type;
         p.unique = e.unique;
         p.attributes = e.attributes;
@@ -209,7 +219,7 @@ task<std::expected<gpt_header, error>> read_gpt(D& d, vtr::lease& scratch, std::
 
 template <std::size_t N, io::block_device D>
 task<std::expected<void, error>> read_logical(D& d, vtr::lease& scratch, const mbr_entry& ext,
-                                              table<N>& t) {
+                                              table<N>& t, std::uint16_t& number) {
   std::uint64_t ebr = ext.first;
   const std::uint64_t end = std::uint64_t{ext.first} + ext.count;
   for (unsigned links = 0;; ++links) {
@@ -239,9 +249,11 @@ task<std::expected<void, error>> read_logical(D& d, vtr::lease& scratch, const m
         p.mbr_type = part.type;
         p.bootable = part.status == 0x80;
         p.logical = true;
+        p.number = number;
       } else {
         ++t.dropped;
       }
+      ++number;
     }
     if (!next.used())
       co_return std::expected<void, error>{};
@@ -282,11 +294,13 @@ task<std::expected<table<MaxPartitions>, error>> read_table(D& d, vtr::lease& sc
     if (m->empty())
       co_return t;
     t.k = kind::mbr;
-    for (const mbr_entry& e : m->entries) {
+    for (std::uint16_t number = 1; const mbr_entry& e : m->entries) {
+      const std::uint16_t its_own = number++;
       if (!e.used() || e.extended())
         continue;
       if (t.count < MaxPartitions) {
         partition_info& p = t.parts[t.count++];
+        p.number = its_own;
         p.first = e.first;
         p.count = e.count;
         p.mbr_type = e.type;
@@ -295,28 +309,31 @@ task<std::expected<table<MaxPartitions>, error>> read_table(D& d, vtr::lease& sc
         ++t.dropped;
       }
     }
+    std::uint16_t number = 5; // of the next one inside an extended partition
     for (const mbr_entry& e : m->entries)
       if (e.used() && e.extended())
-        if (auto r = co_await detail::read_logical(d, scratch, e, t); !r)
+        if (auto r = co_await detail::read_logical(d, scratch, e, t, number); !r)
           co_return std::unexpected(r.error());
     co_return t;
   }
   t.k = kind::gpt;
   auto primary = co_await detail::read_gpt(d, scratch, 1, t, true);
-  t.primary_ok = primary.has_value();
+  t.primary = detail::state_of(primary);
   // The backup: where the primary says, or the last block.
   const std::uint64_t backup_lba = primary ? primary->alternate_lba : g.block_count - 1;
   auto backup = co_await detail::read_gpt(d, scratch, backup_lba, t, !primary);
-  t.backup_ok = backup.has_value() && backup->alternate_lba == 1 &&
-                (!primary || (backup->disk_guid == primary->disk_guid &&
-                              backup->first_usable == primary->first_usable &&
-                              backup->last_usable == primary->last_usable));
+  t.backup = detail::state_of(backup);
+  if (backup &&
+      (backup->alternate_lba != 1 || (primary && (backup->disk_guid != primary->disk_guid ||
+                                                  backup->first_usable != primary->first_usable ||
+                                                  backup->last_usable != primary->last_usable))))
+    t.backup = copy_state::foreign;
   t.copies_differ =
       primary && backup &&
-      !(t.backup_ok && backup->entries_crc == primary->entries_crc &&
+      !(t.backup == copy_state::sound && backup->entries_crc == primary->entries_crc &&
         backup->entry_count == primary->entry_count && backup->entry_size == primary->entry_size);
-  if (!t.primary_ok && !t.backup_ok)
-    co_return std::unexpected(primary.error());
+  if (!primary && t.backup != copy_state::sound)
+    co_return std::unexpected(t.backup == copy_state::unreadable ? error::io : primary.error());
   t.disk_guid = primary ? primary->disk_guid : backup->disk_guid;
   co_return t;
 }

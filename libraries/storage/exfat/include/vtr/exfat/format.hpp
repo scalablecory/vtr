@@ -6,9 +6,9 @@
 //
 // A format cut short leaves the old volume whole, no volume, or the new one: first both old
 // boot sectors lose their signature, and the new regions follow when everything they
-// describe is durable. Between the two the first sector has the name of an exFAT volume and no
-// signature, by which such a format can be told from another disk's first sector. The device is
-// flushed three times, and once for each old boot sector.
+// describe is durable, the backup before the main one. Between the two the first sector has the
+// name of an exFAT volume, no signature, and the mark by which such a format can be told from
+// another disk's (vtr/partition/begin_format.hpp).
 //
 // The cluster size, unless asked for, follows the specification's guidance (4 KiB up to
 // 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
@@ -24,6 +24,7 @@
 #include <utility>
 #include <vtr/core/upcase.hpp>
 #include <vtr/exfat/exfat.hpp>
+#include <vtr/partition/begin_format.hpp>
 
 namespace vtr::exfat {
 
@@ -139,44 +140,13 @@ task<result<void>> flush(D& dev) {
   co_return result<void>{};
 }
 
-// Makes what is on the device no volume: the main boot sector and the backup's (sector 12) lose
-// their signature, and nothing else, so a torn write leaves the old volume or none. `one`: a
-// sector. A FAT volume has tables or data in sector 12: so that one goes second, when no FAT
-// volume is left to be damaged.
-// A first sector without a volume's jump, a partition table for one, stays: without its
-// signature nobody would know it, and format() writes over it next.
-// Mirrored in libraries/storage/fat/include/vtr/fat/format.hpp: change both.
-template <class D>
-task<result<void>> retire(D& dev, std::span<std::byte> one) {
-  for (const std::uint64_t boot : {std::uint64_t{0}, std::uint64_t{12}}) {
-    auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(one));
-    // One that cannot be read is no boot sector either, and is written later.
-    if (!old.status || (one[510] == std::byte{0} && one[511] == std::byte{0}))
-      continue;
-    if (boot == 0 && one[0] != std::byte{0xeb} && one[0] != std::byte{0xe9})
-      continue;
-    one[510] = one[511] = std::byte{0};
-    if (auto r = co_await put(dev, boot, one); !r)
-      co_return r;
-    if (auto r = co_await flush(dev); !r)
-      co_return r;
-  }
-  co_return result<void>{};
-}
-
-// What format() writes first: no volume, by retire(), and then a first sector that says that an
-// exFAT volume begins here and is not finished. It has the name, and else zeros, with which a torn
-// write of the new one, which has the signature, may mix; with another file system's bytes it
-// must not. `one`: a sector. A coroutine of its own for format()'s frame.
-template <class D>
-[[gnu::noinline]] task<result<void>> begin(D& dev, std::span<std::byte> one) {
-  if (auto r = co_await retire(dev, one); !r)
-    co_return r;
-  std::memset(one.data(), 0, one.size());
-  std::memcpy(one.data(), boot_name, sizeof boot_name);
-  if (auto r = co_await put(dev, 0, one); !r)
-    co_return r;
-  co_return co_await flush(dev);
+// The first sector while format() runs: an exFAT volume begins here and is not finished. It has the
+// name, and else zeros, with which a torn write of the new one, which has the signature, may mix;
+// with another file system's bytes it must not.
+inline partition::format_head unfinished_head() noexcept {
+  partition::format_head head{};
+  std::memcpy(head.data(), boot_name, sizeof boot_name);
+  return head;
 }
 
 // Writes `count` zero sectors from `lba`, as many a request as the scratch and the
@@ -228,8 +198,9 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const std::uint32_t root = up_first + up_clusters;
   if (root + 1 > l.cluster_count + 1)
     co_return std::unexpected(error::invalid_argument);
-  if (auto r = co_await detail::begin(dev, one); !r)
-    co_return std::unexpected(r.error());
+  auto beginning = partition::begin_format(dev, one, detail::unfinished_head());
+  if (const auto begun = co_await std::move(beginning); !begun)
+    co_return std::unexpected(error::io);
   // The FAT: zeroed, then its first sectors with the media entries and the three chains.
   if (auto r = co_await detail::zero(dev, scratch, l.fat_offset, l.fat_length, bps); !r)
     co_return std::unexpected(r.error());
@@ -337,9 +308,10 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
       if (auto r = co_await detail::put(dev, base + i, one); !r)
         co_return std::unexpected(r.error());
     }
+    // The backup is safe before the first sector loses the mark: a cut then leaves one of them.
+    if (auto r = co_await detail::flush(dev); !r)
+      co_return std::unexpected(r.error());
   }
-  if (auto r = co_await detail::flush(dev); !r)
-    co_return std::unexpected(r.error());
   layout out = l;
   out.root_cluster = root;
   out.percent_in_use = 0xff;

@@ -203,7 +203,7 @@ Claude's reading, the protocol both leads follow:
   corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
   (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides:
-  decisions 0241, 0245 and 0262 (a drive for any card, `any-drive`) have landed whole; what
+  decisions 0241, 0245, 0262 (a drive for any card, `any-drive`) and 0267 have landed; what
   stays is the open items of the batch and later corrections.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
@@ -312,8 +312,8 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0269 (0265: the drivers below; 0266:
-  the web server at home; 0267: drives; 0268: the smooth curves).
+  the README. The PC's next free decision number is 0271 (0269: the network
+  program on Hyper-V below; 0270: who is in the network).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not

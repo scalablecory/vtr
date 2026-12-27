@@ -63,6 +63,7 @@ public:
   unsigned reads = 0, writes = 0, flushes = 0;
   unsigned fail_at = 0; // the request from now on that fails; 0: none
   bool slow = false;    // a read takes a millisecond; else each request ends at once
+  std::uint64_t lost = ~std::uint64_t{0}; // no read of this block succeeds until it is written
 
   [[nodiscard]] std::optional<std::uint32_t> medium_sign() const noexcept {
     return in_ != nullptr ? sign_ : 0;
@@ -103,9 +104,15 @@ private:
   }
   task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count,
                                          vtr::lease buffer) {
+    // GCC without optimization goes one deeper into the stack with each await that ends at once,
+    // and a call that erases a disk reads and writes thousands of times.
     if (slow)
       (void)co_await timers_->sleep_for(time::milliseconds(1));
+    else if (reads % 64 == 0)
+      co_await timers_->yield();
     answer(lba, count);
+    if (lost >= lba && lost - lba < count)
+      io::raise_block_failure(io::error::io_failure);
     const std::span<std::byte> into = buffer.append(count * disk::block_size);
     for (std::uint32_t i = 0; i < count; ++i) {
       const auto found = in_->written.find(lba + i);
@@ -118,12 +125,12 @@ private:
     co_return io::completion<std::size_t>{into.size(), std::move(buffer)};
   }
   task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data) {
-    // GCC without optimization goes one deeper into the stack with each await that ends at once,
-    // and a format writes thousands of times.
-    if (writes % 64 == 0)
+    if (writes % 64 == 0) // as read()
       co_await timers_->yield();
     const std::span<const std::byte> from = data.bytes();
     answer(lba, from.size() / disk::block_size);
+    if (lost >= lba && lost - lba < from.size() / disk::block_size)
+      lost = ~std::uint64_t{0};
     for (std::size_t i = 0; i < from.size() / disk::block_size; ++i)
       std::memcpy(in_->written[lba + i].data(), from.data() + i * disk::block_size,
                   disk::block_size);
@@ -263,7 +270,7 @@ disk divided(const std::array<part, Count>& parts, std::uint64_t blocks = 32768)
     if (parts[i].volume != nullptr)
       whole.put(*parts[i].volume, first);
   }
-  partition::build_mbr(std::span(whole.written[0]), entries, 0x6a7e);
+  REQUIRE(partition::build_mbr(std::span(whole.written[0]), entries, 0x6a7e));
   return whole;
 }
 
