@@ -70,7 +70,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "compiles"
     "text-soft #9a9a9a on ground #f6f5fa: contrast 2[.]59, needs 4[.]5. #707070 has it"
     "a complement is one color, so there is no third to find: [.]third.0x[.][.][.]. gives one"
-    "no role .*third-text.*[.]third.. gives")
+    "no role .*third-text.*[.]third.. gives"
+    "compiles")
   # A tenth less than clang allows in one constant expression, so that a theme does not end
   # just below the limit.
   set(theme_refused_steps)
@@ -85,7 +86,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "write them with write_wide_css_properties, and these with srgb_alone"
     "rec2020_on_hdr is for a theme with colors beyond P3, and this one has none"
     "wide_pixel is for a theme with colors beyond sRGB, and this one has none"
-    "compiles" "compiles")
+    "compiles" "compiles" "compiles" "compiles" "compiles" "compiles" "compiles")
   # Never built, and not to be removed: it puts the two files in the compile database, where
   # clang-tidy reads their flags, and a gate refuses a changed source that is not in it.
   add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp

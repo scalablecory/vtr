@@ -127,23 +127,29 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
 - The compiler's text and the program's; the calls for a page with a switch of its own;
   that a theme of sRGB colors has the plain sheet, byte for byte.
 
-## theme_wide_refused_0 to theme_wide_refused_11
+## theme_wide_refused_0 to theme_wide_refused_16
 
-`theme_wide_refused.cpp`. 0 to 2, 10 and 11 compile, with clang held to 950,000 steps:
-whole sheets with both options, the most demanding themes found for P3 and for Rec. 2020,
-the one whose `info` takes the longest to move where a screen cuts it, and one for Rec.
-2020 with a third color and a set that keeps clear of it. 3 to 9 are a text
+`theme_wide_refused.cpp`. 0 to 2 and 10 to 16 compile, with clang held to 950,000 steps.
+0 is whole sheets with both options, and 14 the sheet of a theme for Rec. 2020 with two
+sets. The others are the light and the dark mode of a theme: 1 and 15 of the most
+demanding one found for P3, with the sets, 2 and 12 of that for Rec. 2020, 10 and 16 of
+the one whose `info` takes the longest to move where a screen cuts it, 11 and 13 of one
+with a third color that steps aside. The compiler works out up to three themes for a mode,
+and with a set the other mode's too: a case with all of it took 187 billion instructions
+and 60 s on a busy machine. Now none takes over 130, nor a single mode over 102 (Clang 20,
+`-fsyntax-only`, 2026-12-26). 3 to 9 are a text
 that is hard to read only on P3 screens, a color that no screen has, seeds that changed,
 two calls that would have written sRGB alone in silence, and two options for a theme that
 has no use for them.
 
-## theme_refused_0 to theme_refused_17
+## theme_refused_0 to theme_refused_18
 
-`theme_refused.cpp` compiled with `VTR_CASE` 0 to 17. 16 asks for the third color of a
+`theme_refused.cpp` compiled with `VTR_CASE` 0 to 18. 16 asks for the third color of a
 complement, and 17 names a role of a third color that was not asked for. 14 is 12 with
 `unrounded`, and compiles; 15 is 1 with `unrounded`, refused for the same reason. 13 is a
-set of 80 colors, refused. 0 compiles, with a fingerprint, with and without an override,
-and with `no_remarks` where there is no remark. 1 to 11 are an unreadable override, an
+set of 80 colors, refused. 0 compiles, with a fingerprint, and with `no_remarks` where
+there is no remark; so does 18, with the fingerprint of a theme with overrides and of one
+with a third color. 1 to 11 are an unreadable override, an
 override against a rule of the program's own, a role the theme lacks, a member past the
 end of a set, seeds that changed, a color of seven digits, a fault in the mode that the
 program does not read, a style sheet of an unknown role, one mode read without an object,
