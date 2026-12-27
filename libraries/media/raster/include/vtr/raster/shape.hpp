@@ -47,9 +47,8 @@ enum class ends : std::uint8_t { flat, round };
 
 namespace detail {
 inline constexpr std::int32_t no_edge = -1;
-inline constexpr float upright = 1e9f; // the slope of an edge with `from` and `to` the same
 struct edge {
-  float from, to;    // in x, from <= to
+  float from, to;    // in x, from < to
   float high, slope; // y at `from`, and what it gains for each x
   std::int32_t turn; // 1 for an edge to the right, -1 for one to the left
   std::int32_t next; // of a list that a sweep makes
@@ -200,6 +199,37 @@ private:
     }
   }
 
+  // Steps of 1.5 pixels along a piece whose directions at both ends are `one` and `other` long; but
+  // fewer when the curve is then nowhere farther than `astray` from the straight line between two
+  // of them. What it is off by is at most an eighth of the square of a step's part times the second
+  // derivative, which has its largest value at one of the ends.
+  static int steps_of(const smooth::piece& piece, float one, float other) noexcept {
+    constexpr float astray = 1.0f / 500;
+    const float straight =
+        length({piece.to.across - piece.from.across, piece.to.down - piece.from.down});
+    // It goes far between places that are nearer to each other than to their neighbours.
+    const float wide = (one + other) / 3, far = wide > straight ? 2 * wide : straight;
+    const int enough = 1 + static_cast<int>(std::min(far / 1.5f, 127.0f));
+    const auto squared = [](place v) { return v.across * v.across + v.down * v.down; };
+    const auto second = [&piece](float leaves, float arrives) {
+      const auto of = [=](float p, float q, float s, float t) {
+        return 6 * (q - p) - leaves * s - arrives * t;
+      };
+      return place{
+          of(piece.from.across, piece.to.across, piece.leaves.across, piece.arrives.across),
+          of(piece.from.down, piece.to.down, piece.leaves.down, piece.arrives.down)};
+    };
+    const float most = std::max(squared(second(4, 2)), squared(second(2, 4)));
+    const auto near_enough = [most](float parts) {
+      return most <= 64 * astray * astray * (parts * parts) * (parts * parts);
+    };
+    // Of a straight one too no step is long, so that `dash` can leave out those beside the window.
+    int steps = 1 + static_cast<int>(std::min(straight / 512, 127.0f));
+    while (steps < enough && !near_enough(static_cast<float>(steps)))
+      ++steps;
+    return steps;
+  }
+
   // Calls `to(place, direction)` along the curve, in short steps from the second place on.
   template <class To>
   static void walk(std::span<const place> through, To&& to) noexcept {
@@ -213,19 +243,14 @@ private:
         continue;
       const place way = then == place{} ? piece.leaves : then;
       then = piece.at(1).way;
-      const float straight =
-          length({piece.to.across - piece.from.across, piece.to.down - piece.from.down});
       const float one = length(way), other = length(then), size = one * other;
-      // It goes far astray between places that are nearer to each other than to their neighbours.
-      const float astray = (one + other) / 3;
-      const float far = astray > straight ? 2 * astray : straight;
       const float sine = size > 0 ? (way.across * then.down - way.down * then.across) / size : 0;
       const float bend = sine < 0 ? -sine : sine;
       const bool back = way.across * then.across + way.down * then.down < 0;
       // More where it turns: at a tenth of a radian a step, an edge 10 pixels from the middle of
       // its bend is off by 1/80.
-      const int steps = 1 + static_cast<int>(std::min(far / 2, 127.0f)) +
-                        static_cast<int>(10 * (back ? 2 - bend : bend));
+      const int steps =
+          steps_of(piece, one, other) + static_cast<int>(10 * (back ? 2 - bend : bend));
       for (int k = 1; k <= steps; ++k) {
         const auto next = piece.at(static_cast<float>(k) / static_cast<float>(steps));
         to(next.at, next.way);
@@ -330,26 +355,24 @@ private:
     return last;
   }
 
-  // No slice's middle lies on an upright edge, so there is none. A line's own side, `fine`, is
-  // there as a steep one that gives its column fine slices; an end within a column is off by up to
-  // 1/8.
-  void add(place a, place b, int turn = 1, bool fine = false) noexcept {
-    const bool stands = a.across == b.across;
-    if (stands && (!fine || a == b))
-      return;
+  // An upright edge has nothing below it, so there is none.
+  void add(place a, place b, int turn = 1) noexcept {
     if (a.across > b.across) {
       std::swap(a, b);
       turn = -turn;
     }
     if (b.across <= begins_ || a.across >= ends_)
       return; // beside the window
-    const float slope = stands ? detail::upright : (b.down - a.down) / (b.across - a.across);
+    const float wide = b.across - a.across;
+    if (wide < 1e-30f)
+      return; // the slope of a narrower one can be infinite
+    const float slope = (b.down - a.down) / wide;
     if (wanted_++ < edges_.size())
       edges_[wanted_ - 1] = {a.across, b.across, a.down, slope, turn, detail::no_edge};
   }
   void sides(const pen& a, const pen& b) noexcept {
-    add(off(a, 1), off(b, 1), 1, true);
-    add(off(b, -1), off(a, -1), 1, true);
+    add(off(a, 1), off(b, 1));
+    add(off(b, -1), off(a, -1));
   }
   void begin(const pen& p, float half, ends end) noexcept { cap(p, half, end, -1); }
   void finish(const pen& p, float half, ends end) noexcept { cap(p, half, end, 1); }

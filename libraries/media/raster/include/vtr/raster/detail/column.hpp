@@ -1,0 +1,377 @@
+// One column of a sweep (sweep.hpp): from the edges that go through it to the share of each pixel.
+//
+// The area below an edge is put into a sum for each row, with the sign of its side, so that the sum
+// from the top down to a row is the share of its pixel. For that no other edge may cross between
+// the shape's two sides. In most columns there are two, from the left to the right (`two_sides`).
+// Any other is cut into slices in which that is so (`slices`).
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <utility>
+
+#include <vtr/raster/shape.hpp>
+
+namespace vtr::raster {
+
+// The rows of a column that a shape touches: from `first` to before `end`. Those from `whole` to
+// before `whole_end`, if there are any, it covers wholly.
+struct touched {
+  int first = 0, end = 0, whole = 0, whole_end = 0;
+};
+
+namespace detail {
+
+// Works on one column after the other, in the shape's memory. The edges of the column are a list.
+class column {
+public:
+  // `sums` has two more than the picture has rows, all 0.
+  column(std::span<float> sums, std::span<edge> edges, const window& inside, int height) noexcept
+      : sums_(sums), edges_(edges), inside_(inside), height_(height) {}
+
+  // Works out the shares of the column `x`, whose edges are the list `first`, `count` of them. The
+  // list can have another order then.
+  void take(int x, std::int32_t& first, int count) noexcept {
+    wipe();
+    if (count == 0)
+      return;
+    if (count > most_of_two || !two_sides(x, first)) {
+      start();
+      slices(x, first, count > many ? evenly / 2 : evenly);
+      if (!filled_ || whole_ >= whole_end_)
+        whole_ = whole_end_ = high_ + 1;
+      sign_ = 1;
+    }
+    if (low_ <= high_)
+      add_up();
+    else
+      low_ = whole_ = whole_end_ = 0; // for `wipe`
+  }
+  // Leaves the sums as they were.
+  void wipe() noexcept {
+    clear(low_, whole_);
+    clear(whole_end_, high_ + 1);
+    low_ = whole_ = whole_end_ = 0;
+    high_ = -1;
+    rows_ = {};
+  }
+  [[nodiscard]] const touched& rows() const noexcept { return rows_; }
+  // Of a row that is touched and not wholly covered.
+  [[nodiscard]] float share(int row) const noexcept { return sums_[static_cast<std::size_t>(row)]; }
+
+private:
+  static constexpr int most_of_two = 12; // edges in a column that can be two sides
+  static constexpr int most_beside = 32; // edges in a slice that are put in order beside the list
+  // The cuts of a column where edges begin or end, and those more where they cross; and the slices
+  // of one width when there would be more of the first.
+  static constexpr int most_cuts = 31, most_crossings = 16, evenly = 32;
+  // With more edges than this in a column nobody can tell its lines apart, and half as many do.
+  static constexpr int many = 64;
+  static constexpr float hair = 1.0f / 1024; // nobody sees what is nowhere higher than this
+
+  [[nodiscard]] edge& at(std::int32_t i) const noexcept {
+    return edges_[static_cast<std::size_t>(i)];
+  }
+  static float height_at(const edge& each, float across) noexcept {
+    return each.high + (across - each.from) * each.slope;
+  }
+  void clear(int first, int end) noexcept {
+    for (int y = first; y < end; ++y)
+      sums_[static_cast<std::size_t>(y)] = 0;
+  }
+  // Nothing is in the column yet.
+  void start() noexcept {
+    low_ = whole_end_ = static_cast<int>(sums_.size());
+    high_ = -1;
+    whole_ = 0;
+  }
+
+  // Makes shares of the sums, but for the rows that are covered wholly.
+  void add_up() noexcept {
+    float sum = 0;
+    const auto over = [&](int first, int end) {
+      for (int y = first; y < end; ++y) {
+        sum += sign_ * sums_[static_cast<std::size_t>(y)];
+        // What rounding leaves is nothing, or all.
+        sums_[static_cast<std::size_t>(y)] = sum < 0.001f ? 0 : sum > 0.999f ? 1 : sum;
+      }
+    };
+    over(low_, whole_);
+    over(whole_end_, high_ + 1);
+    rows_ = {low_, std::min(high_ + 1, height_), std::min(whole_, height_),
+             std::min(whole_end_, height_)};
+  }
+
+  // One of two sides: how far it goes to the right, and between which places.
+  struct side {
+    float reached, top, bottom;
+  };
+  // The sums when the shape has two sides in this column, each of one edge or of some that go on
+  // from each other, that do not cross. False, with nothing done, when it is not so.
+  bool two_sides(int x, std::int32_t first) noexcept {
+    const auto left = static_cast<float>(x), right = left + 1;
+    if (left < inside_.left || right > inside_.right)
+      return false;
+    constexpr float far = 1e30f;
+    side one{left, far, -far}, other = one; // by the turn of their edges
+    bool good = true;
+    for (std::int32_t i = first; i != no_edge && good; i = at(i).next) {
+      const edge& each = at(i);
+      const float from = std::max(each.from, left), to = std::min(each.to, right);
+      side& its = each.turn > 0 ? one : other;
+      good = its.reached == from;
+      if (!good)
+        break;
+      const float begins = height_at(each, from), ends = height_at(each, to);
+      its = {to, std::min({its.top, begins, ends}), std::max({its.bottom, begins, ends})};
+      put(begins, ends, each.turn > 0 ? to - from : from - to);
+    }
+    good = good && one.reached == right && other.reached == right;
+    const bool above = one.top < other.top;
+    const side &upper = above ? one : other, &lower = above ? other : one;
+    if (good && upper.bottom <= lower.top) {
+      sign_ = above ? 1.0f : -1.0f;
+      start();
+      reach(upper.top, upper.bottom, 1);
+      reach(lower.top, lower.bottom, -1);
+      if (whole_ >= whole_end_)
+        whole_ = whole_end_ = high_ + 1;
+      return true;
+    }
+    const float top = std::min(one.top, other.top), bottom = std::max(one.bottom, other.bottom);
+    if (top <= bottom)
+      clear(row_of(top), row_of(bottom) + 2);
+    start();
+    return good && bottom - top < hair; // one lies on the other, and nothing is between them
+  }
+
+  // Cuts the column into slices, `even` of one width if there would be too many, and adds the areas
+  // of each.
+  void slices(int x, std::int32_t& first, int even) noexcept {
+    const float left = std::max(static_cast<float>(x), inside_.left);
+    const float right = std::min(static_cast<float>(x) + 1, inside_.right);
+    filled_ = right - left == 1;
+    if (!(left < right))
+      return;
+    float cuts[1 + most_cuts + most_crossings]; // those to come, the next one last
+    int count = 1;
+    int crossings = most_crossings;
+    if (!where_edges_end(first, left, right, cuts, count)) {
+      for (count = 0; count < even; ++count)
+        cuts[count] = right - (right - left) * static_cast<float>(count) / static_cast<float>(even);
+      crossings = 0;
+    }
+    for (float from = left; count > 0;) {
+      const float to = cuts[count - 1];
+      const float cross = slice(first, from, to, crossings > 0);
+      if (cross > from && cross < to) {
+        cuts[count++] = cross;
+        --crossings;
+      } else {
+        from = to;
+        --count;
+      }
+    }
+  }
+  // The places from `right` down to `left` at which slices end: where an edge begins or ends. False
+  // when these are too many: then the slices are of one width.
+  bool where_edges_end(std::int32_t first, float left, float right, float* cuts,
+                       int& out_count) const noexcept {
+    int count = 1;
+    cuts[0] = right;
+    for (std::int32_t i = first; i != no_edge; i = at(i).next)
+      for (const float each : {at(i).from, at(i).to}) {
+        if (each <= left || each >= right)
+          continue;
+        int place = count;
+        while (cuts[place - 1] < each)
+          --place;
+        if (cuts[place - 1] == each)
+          continue;
+        if (count == most_cuts + 1)
+          return false;
+        std::copy_backward(cuts + place, cuts + count, cuts + count + 1);
+        cuts[place] = each;
+        ++count;
+      }
+    out_count = count;
+    return true;
+  }
+
+  struct crossing { // of an edge with a slice: y in its middle, and at both ends
+    float down, begins, ends;
+    std::int32_t turn;
+  };
+  // An edge that ends within the slice, as it can where there are too many, goes on level.
+  static crossing cross(const edge& each, float from, float to) noexcept {
+    return {height_at(each, (from + to) / 2), height_at(each, std::max(from, each.from)),
+            height_at(each, std::min(to, each.to)), each.turn};
+  }
+  // Goes down a slice: inside is where the edges above turn more one way.
+  struct descent {
+    crossing from{};
+    std::int32_t turns = 0;
+    bool any = false; // whether something was inside
+  };
+  void pass(descent& down, const crossing& one, float wide) noexcept {
+    if (down.turns == 0)
+      down.from = one;
+    down.turns += one.turn;
+    if (down.turns != 0 || !(down.from.down < one.down))
+      return;
+    const auto edge = [&](const crossing& each, float inside) {
+      reach(std::min(each.begins, each.ends), std::max(each.begins, each.ends), inside);
+      put(each.begins, each.ends, inside * wide);
+    };
+    edge(down.from, 1);
+    edge(one, -1);
+    down.any = true;
+  }
+
+  // Adds the parts of a slice that are inside. When two edges cross there and `may_cut`, does
+  // nothing and says where; else that is `from`.
+  float slice(std::int32_t& first, float from, float to, bool may_cut) noexcept {
+    const float middle = (from + to) / 2;
+    crossing found[most_beside];
+    int count = 0;
+    for (std::int32_t i = first; i != no_edge; i = at(i).next) {
+      const auto& each = at(i);
+      if (middle < each.from || middle >= each.to)
+        continue;
+      if (count == most_beside) {
+        crowded_slice(first, from, to);
+        return from;
+      }
+      const auto one = cross(each, from, to);
+      int place = count++;
+      for (; place > 0 && found[place - 1].down > one.down; --place)
+        found[place] = found[place - 1];
+      found[place] = one;
+    }
+    for (int i = 0; i + 1 < count && may_cut; ++i)
+      if (const float part = crossed(found[i], found[i + 1]); part > 0)
+        return from + (to - from) * part;
+    descent down;
+    for (int i = 0; i < count; ++i)
+      pass(down, found[i], to - from);
+    filled_ = filled_ && down.any;
+    return from;
+  }
+  // Which part of the slice is before the place where an edge crosses the one below it; else 0.
+  static constexpr float crossed(const crossing& one, const crossing& below) noexcept {
+    const float begins = below.begins - one.begins, ends = below.ends - one.ends;
+    return begins < -hair || ends < -hair ? begins / (begins - ends) : 0;
+  }
+  // A slice with any number of edges: the list itself is put in order.
+  void crowded_slice(std::int32_t& first, float from, float to) noexcept {
+    const float middle = (from + to) / 2;
+    sort(first, middle);
+    descent down;
+    for (std::int32_t i = first; i != no_edge; i = at(i).next)
+      if (const auto& each = at(i); middle >= each.from && middle < each.to)
+        pass(down, cross(each, from, to), to - from);
+    filled_ = filled_ && down.any;
+  }
+  // Sorts the list by the heights at `middle`, merging runs of 1, 2, 4 and so on.
+  void sort(std::int32_t& first, float middle) noexcept {
+    for (std::size_t size = 1;; size *= 2) {
+      std::int32_t rest = first;
+      std::int32_t* link = &first;
+      int merges = 0;
+      while (rest != no_edge) {
+        ++merges;
+        std::int32_t one = rest, other = cut(one, size);
+        rest = cut(other, size);
+        while (one != no_edge && other != no_edge) {
+          std::int32_t& lower =
+              height_at(at(other), middle) < height_at(at(one), middle) ? other : one;
+          *link = lower;
+          link = &at(lower).next;
+          lower = *link;
+        }
+        *link = one != no_edge ? one : other;
+        while (*link != no_edge)
+          link = &at(*link).next;
+      }
+      if (merges <= 1)
+        return;
+    }
+  }
+  // Ends a list after `size` edges, and gives the rest of it.
+  std::int32_t cut(std::int32_t list, std::size_t size) noexcept {
+    for (; list != no_edge; list = at(list).next)
+      if (--size == 0)
+        return std::exchange(at(list).next, no_edge);
+    return no_edge;
+  }
+
+  [[nodiscard]] float within(float y) const noexcept {
+    return std::clamp(y, inside_.top, inside_.bottom);
+  }
+  [[nodiscard]] int row_of(float y) const noexcept { return static_cast<int>(within(y)); }
+  // The shape begins (`inside` 1), or ends (-1), between these places.
+  void reach(float top, float bottom, float inside) noexcept {
+    const int first = row_of(top), last = row_of(bottom) + 1;
+    low_ = std::min(low_, first);
+    high_ = std::max(high_, last);
+    if (inside > 0)
+      whole_ = std::max(whole_, last + 1);
+    else
+      whole_end_ = std::min(whole_end_, first);
+  }
+  // Puts a piece of an edge into the sums: what is below it has `more` inside. What is beyond the
+  // window lies on its side.
+  void put(float begins, float ends, float more) noexcept {
+    float top = std::min(begins, ends), bottom = std::max(begins, ends);
+    if (top < inside_.top || bottom > inside_.bottom) {
+      if (within(top) == within(bottom)) {
+        put_level(row_of(top), within(top), more);
+        return;
+      }
+      const float all = bottom - top;
+      if (top < inside_.top)
+        put_level(row_of(top), inside_.top, more * ((inside_.top - top) / all));
+      if (bottom > inside_.bottom)
+        put_level(row_of(bottom), inside_.bottom, more * ((bottom - inside_.bottom) / all));
+      top = within(top);
+      bottom = within(bottom);
+      more *= (bottom - top) / all;
+    }
+    int row = static_cast<int>(top);
+    const int last = static_cast<int>(bottom);
+    if (row == last) {
+      put_level(row, (top + bottom) / 2, more);
+      return;
+    }
+    const float a_row = more / (bottom - top); // for one that it goes through from top to bottom
+    const float above = static_cast<float>(row) + 1 - top;
+    put_level(row, top + above / 2, a_row * above);
+    while (++row < last)
+      put_level(row, static_cast<float>(row) + 0.5f, a_row);
+    const float rest = bottom - static_cast<float>(last);
+    put_level(last, static_cast<float>(last) + rest / 2, a_row * rest);
+  }
+  void put_level(int row, float y, float more) noexcept {
+    const float part = y - static_cast<float>(row);
+    sums_[static_cast<std::size_t>(row)] += more * (1 - part);
+    sums_[static_cast<std::size_t>(row) + 1] += more * part;
+  }
+
+  std::span<float> sums_; // all 0 but in this column
+  std::span<edge> edges_;
+  window inside_;
+  int height_;
+  touched rows_;
+  // The first and the last row that something was put into; and those that lie wholly inside when
+  // each slice has something inside, which `filled_` says. With a gap between two parts of a slice
+  // there are none: `whole_end_` is then not above `whole_`.
+  int low_ = 0, high_ = -1;
+  int whole_ = 0, whole_end_ = 0;
+  bool filled_ = false;
+  float sign_ = 1; // of the sums
+};
+
+} // namespace detail
+} // namespace vtr::raster

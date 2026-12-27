@@ -1,11 +1,9 @@
 // A chart's shapes at the size of the website's page of Contour, on a screen of one pixel for each
 // of the page's and of two: a thick line, ten thin ones in one shape, a dashed line, and the area
-// between two curves. Each in four parts, of which one holds the one before it, so that the
-// difference is a phase's time:
+// between two curves. Each in three parts:
 //
 //   edges      the shape made: the curve's steps and their edges
-//   slices     a sweep to its end that only cuts the columns and adds up what each slice covers
-//   shares     the same, and the sums made into shares: the whole sweep
+//   shares     a sweep to its end: how much of each pixel is covered
 //   mixed      the same, and the color mixed into the picture by each share
 //
 // The program and the module for a browser are of this source.
@@ -18,22 +16,6 @@
 #include <vtr/canvas/light.hpp>
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/raster/sweep.hpp>
-
-namespace vtr::raster {
-// Goes over a shape's columns without making shares.
-struct sweep_parts {
-  static int cut(shape& of) {
-    int rows = 0;
-    for (sweep each(of); each.x_ + 1 < each.width_;) {
-      each.wipe();
-      ++each.x_;
-      if (each.slices())
-        rows += each.high_ - each.low_;
-    }
-    return rows;
-  }
-};
-} // namespace vtr::raster
 
 namespace {
 namespace raster = vtr::raster;
@@ -88,7 +70,7 @@ void area(raster::shape& of) {
   of.between(chart_of<Scale>.top, chart_of<Scale>.bottom);
 }
 
-enum class part { edges, slices, shares, mixed };
+enum class part { edges, shares, mixed };
 
 template <int Scale, part Of>
 void measure(void (*draw)(raster::shape&), std::uint64_t n) {
@@ -104,8 +86,6 @@ void measure(void (*draw)(raster::shape&), std::uint64_t n) {
       shape.clear();
       draw(shape);
       vtr::bench::do_not_optimize(shape.bytes());
-    } else if constexpr (Of == part::slices) {
-      vtr::bench::do_not_optimize(raster::sweep_parts::cut(shape));
     } else if constexpr (Of == part::shares) {
       int rows = 0;
       for (raster::sweep column(shape); column.next();)
@@ -127,35 +107,27 @@ void measure(void (*draw)(raster::shape&), std::uint64_t n) {
 #define PART(shape, words, scale, size, of)                                                        \
   BENCHMARK("raster: " words ", " size ": " #of, n) { measure<scale, part::of>(shape<scale>, n); }
 PART(thick_line, "thick line", 1, "1163 x 432", edges)
-PART(thick_line, "thick line", 1, "1163 x 432", slices)
 PART(thick_line, "thick line", 1, "1163 x 432", shares)
 PART(thick_line, "thick line", 1, "1163 x 432", mixed)
 PART(ten_thin_lines, "ten thin lines", 1, "1163 x 432", edges)
-PART(ten_thin_lines, "ten thin lines", 1, "1163 x 432", slices)
 PART(ten_thin_lines, "ten thin lines", 1, "1163 x 432", shares)
 PART(ten_thin_lines, "ten thin lines", 1, "1163 x 432", mixed)
 PART(dashed_line, "dashed line", 1, "1163 x 432", edges)
-PART(dashed_line, "dashed line", 1, "1163 x 432", slices)
 PART(dashed_line, "dashed line", 1, "1163 x 432", shares)
 PART(dashed_line, "dashed line", 1, "1163 x 432", mixed)
 PART(area, "area", 1, "1163 x 432", edges)
-PART(area, "area", 1, "1163 x 432", slices)
 PART(area, "area", 1, "1163 x 432", shares)
 PART(area, "area", 1, "1163 x 432", mixed)
 PART(thick_line, "thick line", 2, "2326 x 864", edges)
-PART(thick_line, "thick line", 2, "2326 x 864", slices)
 PART(thick_line, "thick line", 2, "2326 x 864", shares)
 PART(thick_line, "thick line", 2, "2326 x 864", mixed)
 PART(ten_thin_lines, "ten thin lines", 2, "2326 x 864", edges)
-PART(ten_thin_lines, "ten thin lines", 2, "2326 x 864", slices)
 PART(ten_thin_lines, "ten thin lines", 2, "2326 x 864", shares)
 PART(ten_thin_lines, "ten thin lines", 2, "2326 x 864", mixed)
 PART(dashed_line, "dashed line", 2, "2326 x 864", edges)
-PART(dashed_line, "dashed line", 2, "2326 x 864", slices)
 PART(dashed_line, "dashed line", 2, "2326 x 864", shares)
 PART(dashed_line, "dashed line", 2, "2326 x 864", mixed)
 PART(area, "area", 2, "2326 x 864", edges)
-PART(area, "area", 2, "2326 x 864", slices)
 PART(area, "area", 2, "2326 x 864", shares)
 PART(area, "area", 2, "2326 x 864", mixed)
 // clang-format on
