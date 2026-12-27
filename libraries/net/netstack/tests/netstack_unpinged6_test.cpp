@@ -23,9 +23,9 @@ TEST_CASE("netstack-unpinged: an ICMPv6 port unreachable reaches the UDP socket 
   advance(t.n, milliseconds(1));
   const auto out = packets(t.peer, v6::next::udp);
   REQUIRE(out.size() == 1u);
-  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
-                          error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::port, 0,
-                                    out[0])));
+  t.peer.send(
+      icmp6_frame(t.mac(), peer_ll, t.ll(),
+                  error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::port, 0, out[0])));
   advance(t.n, milliseconds(1));
   const auto e = sock.take_error();
   REQUIRE(e.has_value());
@@ -70,9 +70,9 @@ TEST_CASE("netstack-unpinged: an ICMPv6 error quoting an echo request is ignored
   std::memcpy(quoted.data() + 24, peer_ll.bytes.data(), 16);
   quoted[v6::header_size] = std::byte{icmp6::type::echo_request};
   const std::uint64_t before = t.h.net.ipv6_stats()->errors_ignored;
-  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(),
-                          error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::address, 0,
-                                    quoted)));
+  t.peer.send(icmp6_frame(
+      t.mac(), peer_ll, t.ll(),
+      error_msg(icmp6::type::dest_unreachable, icmp6::unreachable::address, 0, quoted)));
   advance(t.n, milliseconds(1));
   CHECK_EQ(t.h.net.ipv6_stats()->errors_ignored, before + 1);
 }
