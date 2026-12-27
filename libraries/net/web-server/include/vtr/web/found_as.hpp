@@ -11,8 +11,8 @@
 // never ends a server. What it cannot see is a guest network that keeps its devices apart, and a
 // firewall.
 //
-// With web::https the certificate is for this name too, but not for lamp-2.local, and the line says
-// so.
+// With web::https the certificate is for this name too, and for lamp-2.local to lamp-9.local. After
+// that it has no such name, and the line says that browsers warn.
 //
 // It takes what vtr/neighbors/machine_name.hpp describes, and any network that has that: Linux,
 // Windows, the made-up one of a test, and a net::machine with vtr/net_config/name_on_machine.hpp.
@@ -68,17 +68,32 @@ struct found_as {
 
 namespace detail {
 
-// "serving on http://lamp.local:8080/", without the port that the scheme has anyway, and with
+// The names that the certificate of a server with web::https is for: "lamp.local", which was
+// asked for, and those that it may get when others are called lamp, "lamp-2.local" to
+// "lamp-9.local". They lie in this object.
+struct local_names {
+  static constexpr std::size_t count = last_certified_number;
+
+  explicit local_names(std::string_view whole) noexcept; // of a found_as, which outlives this
+  local_names(const local_names&) = delete;
+  local_names& operator=(const local_names&) = delete;
+
+  std::array<std::string_view, count> all;
+
+private:
+  char texts_[count - 1][mdns::max_hostname + 1 + 8]; // "-2.local" is 8
+};
+
+// "serving on http://lamp.local:8080/porch", without the port that the scheme has anyway, and with
 // "(another machine is called lamp)" when `name` is not the one that was asked for. With https it
-// says there, too, that the certificate has the first name alone.
-line name_line(std::string_view scheme, std::string_view whole, std::string_view name,
-               std::uint16_t port) noexcept;
-// "no name lamp.local: another program ... Open http://192.0.2.7:8080/", or "lamp.local waits for
-// a network".
-line no_name_line(std::string_view scheme, std::string_view whole, mdns::trouble why,
-                  const std::optional<io::ipv6_endpoint>& at) noexcept;
-line no_name_line(std::string_view scheme, std::string_view whole, const char* why,
-                  const std::optional<io::ipv6_endpoint>& at) noexcept;
+// says there, too, when the certificate is not for `name`.
+line name_line(const place_served& at, std::string_view whole, std::string_view name) noexcept;
+// "no name lamp.local: another program ... Open http://192.0.2.7:8080/porch", or "lamp.local waits
+// for a network".
+line no_name_line(const place_served& at, std::string_view whole, mdns::trouble why,
+                  const std::optional<io::ipv6_address>& host) noexcept;
+line no_name_line(const place_served& at, std::string_view whole, const char* why,
+                  const std::optional<io::ipv6_address>& host) noexcept;
 
 // Where this machine is reached by an address: that of its first link, IPv4 if some link has one.
 template <class Network>
@@ -116,10 +131,12 @@ public:
 
   // The option outlives it. Throws: as net::machine_name's constructor, but not for a port that is
   // taken.
-  server_name(Network& net, const found_as& option, std::string_view scheme, std::uint16_t port)
-      : net_(&net), option_(&option), scheme_(scheme), port_(port), hostname_(option.whole()) {
+  server_name(Network& net, const found_as& option, const place_served& at)
+      : net_(&net), option_(&option), at_(at), hostname_(option.whole()) {
     (void)make();
   }
+
+  using certified = local_names;
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>
@@ -138,7 +155,7 @@ public:
         why = "there is no memory for it";
       }
       if (why != nullptr && !std::exchange(told, true))
-        tell(no_name_line(scheme_, option_->whole(), why, address()).view());
+        tell(no_name_line(at_, option_->whole(), why, address()).view());
       (void)co_await net_->loop().sleep_for(time::seconds(10), stop);
     }
   }
@@ -172,9 +189,9 @@ public:
       }
       told = state;
       if (state.name[0] != '\0')
-        tell(name_line(scheme_, option_->whole(), state.name, port_).view());
+        tell(name_line(at_, option_->whole(), state.name).view());
       else
-        tell(no_name_line(scheme_, option_->whole(), state.trouble, address()).view());
+        tell(no_name_line(at_, option_->whole(), state.trouble, address()).view());
       (void)co_await net_->loop().sleep_for(between_lines, stop);
     }
   }
@@ -196,8 +213,8 @@ private:
     try {
       name_.emplace(*net_, net::name_options{.hostname = hostname_.text, .links = option_->links},
                     mdns::service{.instance = hostname_.text,
-                                  .type = scheme_ == "https" ? "_https._tcp" : "_http._tcp",
-                                  .port = port_});
+                                  .type = at_.scheme == "https" ? "_https._tcp" : "_http._tcp",
+                                  .port = at_.port});
       return true;
     } catch (const vtr::state_conflict& e) {
       if (!e.is(vtr::errc::address_in_use))
@@ -217,10 +234,9 @@ private:
     return state.name[0] != '\0' || (state.trouble != none && state.trouble != not_running &&
                                      state.trouble != checking && state.trouble != taken);
   }
-  [[nodiscard]] std::optional<io::ipv6_endpoint> address() noexcept {
+  [[nodiscard]] std::optional<io::ipv6_address> address() noexcept {
     try {
-      if (const auto own = address_of(*net_, option_->links))
-        return io::ipv6_endpoint(*own, port_);
+      return address_of(*net_, option_->links);
     } catch (const vtr::failure&) { // the system shows no links
     } catch (const std::bad_alloc&) {
     }
@@ -229,8 +245,7 @@ private:
 
   Network* net_;
   const found_as* option_;
-  std::string_view scheme_;
-  std::uint16_t port_;
+  place_served at_;
   own_hostname hostname_;
   std::optional<name_type> name_; // empty until make() had the port
 };

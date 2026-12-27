@@ -1,5 +1,5 @@
 $ ./porch_lamp &
-serving on http://127.0.0.1:8080/
+serving on http://127.0.0.1:8080/porch
 $ curl localhost:8080/porch
 off
 $ curl -X PUT localhost:8080/porch/on
@@ -8,7 +8,8 @@ on
 $ curl localhost:8080/cellar
 Not Found
 $ ./porch_lamp
-another program serves on this port already: end that one, or take another port with web::port
+port 8080 is in use: by another program, or this one runs already
+the port is taken: end the program that has it. To change this program instead, give it another port in its source: web::port{8081}
 $ fg
 ./porch_lamp
 ^C

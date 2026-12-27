@@ -68,15 +68,6 @@ std::uint32_t looked_at(const web::limits& most, const web::times& waits) {
   return std::max(most.receive_bytes, most.header_bytes);
 }
 
-// "http://127.0.0.1:8080/"
-void add_address(line& out, std::string_view scheme, const io::ipv6_endpoint& at) noexcept {
-  out << scheme << "://";
-  if (at.is_v4())
-    out << io::text(at.v4()).c_str() << "/";
-  else
-    out << io::text(at).c_str() << "/";
-}
-
 } // namespace
 
 serving::serving(const web::limits& most, const web::times& waits, alloc::arena_memory* given)
@@ -171,16 +162,25 @@ line& line::operator<<(std::uint64_t number) noexcept {
   return *this << std::string_view(digits, charconv::format_integer(number, digits));
 }
 
-line serving_line(std::string_view scheme, const io::ipv6_endpoint& at, bool for_others_too,
+void add_address(line& out, const place_served& at, const io::ipv6_address& host) noexcept {
+  const io::ipv6_endpoint whole(host, at.port);
+  out << at.scheme << "://";
+  if (whole.is_v4())
+    out << io::text(whole.v4()).c_str();
+  else
+    out << io::text(whole).c_str();
+  out << at.page;
+}
+line serving_line(const place_served& at, const io::ipv6_address& host, bool for_others_too,
                   std::optional<io::ipv6_address> own) noexcept {
   line out;
   out << "serving on ";
-  add_address(out, scheme, at);
+  add_address(out, at, host);
   if (for_others_too)
     out << " and for other machines";
   if (for_others_too && own) {
     out << " at ";
-    add_address(out, scheme, {*own, at.port()});
+    add_address(out, at, *own);
   }
   return out;
 }
@@ -221,13 +221,21 @@ line waiting_line(unsigned running) noexcept {
   return out;
 }
 
-void raise_no_listener(const failure& below, std::uint16_t port) {
+std::optional<serve_error> why_no_listener(const failure& below, std::uint16_t port) noexcept {
   if (below.code() == errc::address_in_use)
-    raise<state_conflict>(serve_error::port_taken);
+    return serve_error::port_taken;
   // The systems' word for "not allowed" has no code of its own.
   if (below.code() == errc::io_failure && port != 0 && port < 1024)
-    raise<state_conflict>(serve_error::port_refused);
-  throw; // NOLINT(misc-throw-by-value-catch-by-reference): the caller's handler is around this
+    return serve_error::port_refused;
+  return {};
+}
+line no_port_line(serve_error why, std::uint16_t port) noexcept {
+  line out;
+  out << "port " << std::uint64_t{port}
+      << (why == serve_error::port_taken
+              ? " is in use: by another program, or this one runs already"
+              : " is not for this program");
+  return out;
 }
 
 } // namespace vtr::web::detail

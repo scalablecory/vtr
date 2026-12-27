@@ -44,7 +44,7 @@ unsigned count(const machine_with_lamp& on, std::string_view line) {
   return times;
 }
 
-constexpr std::string_view named = "serving on http://lamp.local/";
+constexpr std::string_view named = "serving on http://lamp.local/porch";
 
 task<void> program(machine_with_lamp& on) {
   on.net.loop().spawn(serve(on));
@@ -60,7 +60,7 @@ task<void> program_that_keeps_the_port(machine_with_lamp& on) {
   co_await on.net.loop().sleep_for(1_min);
   REQUIRE(on.told.size() == 2); // once why there is no name, and where it serves
   CHECK_EQ(on.told[0], "no name lamp.local: this program has UDP port 5353 open itself");
-  CHECK_EQ(on.told[1], "serving on http://10.0.0.50:80/");
+  CHECK_EQ(on.told[1], "serving on http://10.0.0.50:80/porch");
   auto caller = co_await on.net.connect({io::ipv6_address::loopback(), 80});
   CHECK(caller.has_value());
   kept.close();
