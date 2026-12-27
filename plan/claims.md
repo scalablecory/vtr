@@ -66,6 +66,10 @@ Claude's reading, the protocol both leads follow:
     `plan/tools.md` are about `mutate.py --list` and its warning: take them if they fit. The
     directory above lost its backticks, since docs-check refuses a path that is not there
     yet.
+  - The PC (2026-12-27), for the same place in `tools/ci/run.py`: the stage
+    `linux-gcc-dependents` writes over the log of `linux-gcc-changed`
+    (`ci-logs/ci-linux-gcc.log`), so a test that failed once at load has lost its message
+    when somebody looks. A log for each stage, or the failed tests' output kept, would do.
 
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
