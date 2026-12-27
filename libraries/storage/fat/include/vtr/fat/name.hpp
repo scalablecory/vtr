@@ -126,9 +126,13 @@ constexpr bool same_name(std::u16string_view on_disk, std::string_view name,
   utf16_reader from(name);
   char16_t unit = 0;
   for (const char16_t has : on_disk) {
-    if (!detail::next_unit(from, unit) || Letters::capital(has) != Letters::capital(unit))
+    if (!detail::next_unit(from, unit))
       return false;
-    out_exact = out_exact && has == unit;
+    if (has == unit) // most of them: no look at the table of capitals
+      continue;
+    if (Letters::capital(has) != Letters::capital(unit))
+      return false;
+    out_exact = false;
   }
   return !detail::next_unit(from, unit) && !from.bad();
 }

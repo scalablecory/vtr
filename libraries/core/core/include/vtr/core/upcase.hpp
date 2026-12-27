@@ -54,6 +54,8 @@ inline constexpr letter_run letter_runs[] = {
 
 // The capital of `letter`, or `letter` itself.
 constexpr char16_t upcase(char16_t letter) noexcept {
+  if (letter < 0x80) // most letters of most names: no search for them
+    return letter >= u'a' && letter <= u'z' ? static_cast<char16_t>(letter - 32) : letter;
   const auto* const after = std::ranges::upper_bound(detail::letter_runs, std::uint16_t{letter}, {},
                                                      &detail::letter_run::first);
   if (after == std::begin(detail::letter_runs))
