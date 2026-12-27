@@ -146,9 +146,9 @@ vtr_example(NAME throw_trace_example
   SOURCES examples/throw_trace_example.cpp examples/bakery/CMakeLists.txt
   DEPS throw-trace OUTPUT examples/throw_trace_example.out DRIVER examples/on_terminal.py
   FOOTPRINT throw-trace)
-# With the full tier (on wherever this runs) each waiting task has its await's line. Clang makes
-# the two awaits of price_of in bill one call, whose line is none, so its output has no line
-# there.
+# With the full tier (on wherever this runs) each waiting task has its await's line. An optimizing
+# Clang makes the two awaits of price_of in bill one call, whose line is none; linux-asan's
+# optimizes less and keeps it, so Clang's output leaves bill's line open.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   set(awaited_output examples/throw_trace_awaited.clang.out)
 else()
