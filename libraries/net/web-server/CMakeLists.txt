@@ -4,10 +4,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
-    web crypto tls tls-stream x509 x509-crypto mdns neighbors
-  SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/own_identity.cpp src/found_as.cpp)
+    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors
+  SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
+    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
 foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
-    web_server_caller_test)
+    web_server_caller_test web_server_password_test web_server_sign_in_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
@@ -28,8 +29,9 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
   set(refused_texts "compiles" "no handler takes this object" "no handler takes this object"
     "an option is there twice" "an option is there twice" "an option is there twice"
     "an option is there twice" "a name for a server that refuses them"
+    "an option is there twice" "over http others on the network can read the password"
     "an option is there twice")
-  foreach(n RANGE 8)
+  foreach(n RANGE 10)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -58,6 +60,8 @@ vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
   DEPS web-server web-client net-system ASKS_NAMES)
 vtr_fuzz(NAME web_server_kept_file_fuzz SOURCES fuzz/kept_file_fuzz.cpp
   DEPS web-server crypto random x509 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME web_server_sign_in_fuzz SOURCES fuzz/sign_in_fuzz.cpp
+  DEPS web-server CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/sign_in_corpus)
 vtr_benchmark(NAME web_server_bench SOURCES benchmarks/web_server_bench.cpp
   DEPS web-server net-linux uring)
 # The drivers share session.py.
@@ -70,10 +74,15 @@ vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples
 if(WIN32) # built and not run: it lets others in, which no test may do there
   vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
     DEPS web-server net-system)
+  vtr_example(NAME porch_lamp_home SOURCES examples/porch_lamp_home.cpp examples/porch.hpp
+    DEPS web-server net-system)
 else()
   vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
     DEPS web-server net-linux uring
     OUTPUT examples/porch_lamp_name.out DRIVER examples/porch_lamp_name.py)
+  vtr_example(NAME porch_lamp_home SOURCES examples/porch_lamp_home.cpp examples/porch.hpp
+    DEPS web-server net-linux uring
+    OUTPUT examples/porch_lamp_home.out DRIVER examples/porch_lamp_home.py)
 endif()
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
@@ -105,4 +114,23 @@ if(TARGET porch_lamp AND VTR_BUILD_TESTS)
     LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
   set_tests_properties(web_server_name_footprint PROPERTIES
     LABELS "footprint;build-target:porch_lamp_name" TIMEOUT 60)
+  # The same of web::password, over https too; and with it alone nothing of TLS.
+  set(of_password "sign_in" "own_password" "password_guard")
+  list(TRANSFORM of_password PREPEND "--forbid;" OUTPUT_VARIABLE without)
+  list(TRANSFORM of_password PREPEND "--require;" OUTPUT_VARIABLE with)
+  add_test(NAME web_server_open_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https> ${without})
+  add_test(NAME web_server_home_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_home> ${with})
+  # The made-up network's clock counts days with x509's constexpr function, which an unoptimized
+  # build links.
+  add_test(NAME web_server_password_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:web_server_password_test>
+    --forbid vtr::tls:: --forbid "vtr::x509::(?!der::days_from_civil)" --forbid own_identity ${with})
+  set_tests_properties(web_server_open_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
+  set_tests_properties(web_server_home_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_home" TIMEOUT 60)
+  set_tests_properties(web_server_password_footprint PROPERTIES
+    LABELS "footprint;build-target:web_server_password_test" TIMEOUT 60)
 endif()

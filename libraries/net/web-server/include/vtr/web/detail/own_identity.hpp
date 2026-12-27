@@ -8,24 +8,14 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/random/entropy.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/web/detail/serving.hpp>
+#include <vtr/web/detail/wiped.hpp>
 #include <vtr/web/kept_identity.hpp>
 
 namespace vtr::web::detail {
-
-// A value with a secret in it, which is wiped when it goes.
-template <class T>
-struct wiped {
-  T value{};
-  wiped() = default;
-  wiped(const wiped&) = delete;
-  wiped& operator=(const wiped&) = delete;
-  ~wiped() { crypto::wipe_object(value); }
-};
 
 // It does not move: the certificate that TLS sends lies in it.
 class own_identity {
@@ -72,9 +62,9 @@ private:
 
 // "its certificate is its own, so browsers ask before they trust it: SHA-256 AB:CD:..."
 line certificate_line(std::span<const std::byte> der) noexcept;
-// "house.key holds the server's key, and others on this machine can read it: chmod 600 helps, or
-// another owner or disk if that changes nothing". One of the two is true.
-line open_file_line(std::string_view path, bool can_read, bool can_write) noexcept;
+// "in a browser's details of the certificate it begins with 8a0c2c36 and ends with 29d6a0c6":
+// what a person can compare, in small letters and without colons, as Edge shows it.
+line compare_line(std::span<const std::byte> der) noexcept;
 // The answer to a client that speaks plain HTTP to a port for https; empty without a buffer.
 vtr::lease https_reply(buffer_pool& from) noexcept;
 

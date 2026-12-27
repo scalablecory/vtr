@@ -1,0 +1,8 @@
+3POST
+/wifi
+localhost
+text/html
+
+Basic b3duZXI6azdxbS14M2ZkLTl0enA=
+8
+ssid=home&password=wlan-secret

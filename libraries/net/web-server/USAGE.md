@@ -152,8 +152,8 @@ router is set up. Programs that list the web servers around show "lamp" too.
   UDP port 5353 for itself. Open http://192.168.1.5:8080/porch`.
 - **The computer keeps its own name.** This one is the server's, and goes with it.
 - **Some networks keep their devices apart,** as those for guests often do, and a firewall
-  may ask or refuse. The name is told there too, and nobody gets through. Windows asks when
-  the program is first started: allow it on private networks.
+  may ask or refuse. The name is told there too, and nobody gets through. Windows asks
+  when the program is first started: choose "Allow".
 - **On a computer with a VPN or containers** the name is on the cable and the wireless
   alone. `web::found_as{"lamp", {.only = "eth0"}}` names one link, whatever it is.
 
@@ -197,6 +197,7 @@ int main(int argc, char** argv) try {
 ```text
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
 serving on https://127.0.0.1:8080/porch and for other machines
 $ curl http://10.0.0.7:8080/porch
 This server speaks https: write https:// before the address.
@@ -210,6 +211,7 @@ $ fg
 ^C
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
 serving on https://127.0.0.1:8080/porch and for other machines
 $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off
@@ -253,10 +255,10 @@ $ fg
   the server printed: `web::client web(net, {.exactly = "SHA-256 AB:CD:..."})`, with all
   of it ([web-client](../web-client/USAGE.md)). After a new certificate it is another one.
 
-**With `web::from_everywhere` it is everybody.** There is no password: whoever reaches the
-port may switch the lamp. In a home behind a router that is your family and your guests;
-on a machine with a public address it is the world. Without it, it is still every program
-on this machine, those of its other users too.
+**With `web::from_everywhere` it is everybody.** Without a password, which the next
+section adds, whoever reaches the port may switch the lamp. In a home behind a router that
+is your family and your guests; on a machine with a public address it is the world.
+Without it, it is still every program on this machine, those of its other users too.
 
 **Pages of other websites** are open in the same browser as yours. What they may do here:
 
@@ -274,6 +276,105 @@ on this machine, those of its other users too.
 
 A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
 place of [`kept`](../../storage/kept/USAGE.md).
+
+## Let in only who has the password
+
+The lamp as those who live there use it: by its name, over https, with a password. This is
+[`porch_lamp_home.cpp`](examples/porch_lamp_home.cpp):
+
+<!-- example: examples/porch_lamp_home.cpp -->
+```cpp
+// The lamp on the porch for those who live here: https://lamp.local:8080/porch, with a password.
+#include "porch.hpp"
+
+#include <print>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/found_as.hpp>
+#include <vtr/web/https.hpp>
+#include <vtr/web/password.hpp>
+#include <vtr/web/serve.hpp>
+
+int main() try {
+  house home;
+  net::run([&](auto& net) {
+    return web::serve<lamp_api>(net, home, web::from_everywhere{}, web::found_as{"lamp"},
+                                web::https{.credentials = web::kept_in("porch.key")},
+                                web::password{.kept = web::kept_in("porch.password")});
+  });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/porch_lamp_home.out -->
+```text
+$ ./porch_lamp_home &
+its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
+the password is ... It stays in porch.password
+serving on https://127.0.0.1:8080/porch and for other machines
+serving on https://lamp.local:8080/porch
+$ openssl s_client -connect localhost:8080 </dev/null 2>/dev/null | openssl x509 >porch.pem
+$ curl --cacert porch.pem https://lamp.local:8080/porch
+This server asks for its password, which the program showed at its first start, and keeps
+in a file.
+A program sends it with each request, as curl does with: -u :PASSWORD
+$ curl --cacert porch.pem -u :$(cat porch.password) https://lamp.local:8080/porch
+off
+$ fg
+./porch_lamp_home
+^C
+$ ./porch_lamp_home &
+its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
+the password is in porch.password
+serving on https://127.0.0.1:8080/porch and for other machines
+$ fg
+./porch_lamp_home
+^C
+```
+
+The server makes the password and shows it at its first start. A browser gets a small page
+that asks for it, and then opens what was wanted, or the first page when that address has
+more than 150 characters. It is not asked again for 400 days, also
+when the lamp starts anew. Your handlers never see a request without the password.
+Capitals and small letters are the same, and the hyphens may be left out.
+
+- **The password lies in the file `porch.password`,** a line of text that you can read
+  again. If you missed the line on the console, look there. To change it, remove the file
+  and start again: then every browser is asked anew. Without `.kept` each start makes a
+  new one.
+- **Write no password of your own into the file.** Anybody may try as many as they like,
+  which is safe only because nobody guesses twelve random characters. The console says
+  when somebody tries, once a minute at most.
+- **Tell people the name, not the address.** Browsers send what they keep of a password to
+  whatever machine has the address, and next month that may be another one. This matters
+  most without https, where nothing tells the two apart.
+- **On the computer that runs the server, use its name too,** and not `localhost`, when
+  you go without https: a browser sends what it keeps for `localhost` to every program
+  there that serves a page, and a link on any website can make it do so.
+- **When you add https later, remove the password's file once.** Whoever listened before
+  has the old one.
+- **It is one password for all.** To shut one guest out, change it for everybody.
+- **A 431 with the right password** means that the browser keeps over 8 KB of cookies for
+  this name, most of them of other programs on the same machine. Remove them there.
+- **On a device with little memory set `web::limits{.connections = ...}`.** Those without
+  the password do not count in `.requests`, so that they take no place from who has it.
+- **No cache keeps your pages,** since the server adds `Cache-Control: private, no-cache`.
+  A handler that sets the field itself, for a picture that may be kept, has its way.
+
+**A program** sends the password with each request, as `curl` does above. `wget` needs
+`--auth-no-challenge` as well.
+
+**Without https** others on the network can read the password on its way, so the server
+does not compile with `web::from_everywhere` and `web::password` alone. If that is good
+enough for you, say `web::password_over_http` in place of `web::password`.
+
+**On Windows** the firewall asks at the first start whether others may reach the program.
+"Allow" is the right answer. After "Cancel" the server runs, this computer opens it, and
+nobody else does; Windows does not ask again. To undo that, open "Allow an app through
+Windows Firewall" in the settings, press "Change settings", and tick the program.
 
 ## Go on with your own work meanwhile
 
@@ -358,7 +459,8 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
 - `vtr::malformed_data`: the kept key is damaged (`key_damaged`). Put a copy back, or
   remove the file. The server never writes over a file that it does not understand.
 - `vtr::io_failure`: the key's file cannot be read or written, or there are no random
-  numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring.
+  numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring. The
+  password's file fails in the same ways: `web::password_error` has the reasons.
 - `vtr::out_of_space`: there is not even memory to begin.
 
 Once it serves, a client that is slow, silent or sends nonsense loses its own connection,
@@ -412,7 +514,8 @@ on true, says so true, off true, no cellar true
 ```
 
 It takes the options too, `caller<lamp_api>(net, home, web::limits{...})`, but not
-`web::https`. `told()` has the lines about handlers that failed. Link
+`web::https`. With `web::password` it signs in by itself, and `lamp.stranger()` makes the
+same calls without the password. `told()` has the lines about handlers that failed. Link
 `vtr::network-testing` in the test.
 
 ## Where it stands
@@ -420,7 +523,7 @@ It takes the options too, `caller<lamp_api>(net, home, web::limits{...})`, but n
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only,
-and nothing in it asks who you are.
+and one password for everybody is the only lock it has.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

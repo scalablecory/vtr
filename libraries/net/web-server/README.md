@@ -21,25 +21,30 @@ Windows, on a network that a test makes up, and compiles for boards.
 - Another website cannot use a server that is for this machine alone (DNS rebinding).
 - https with one option, `web::https`: a certificate that the server makes for itself,
   kept in a file or in flash, so that a browser is asked to trust it once.
+- A password with one option, `web::password`: the server makes it, and its own page asks
+  each browser for it once. No handler sees a request without it.
 - A name at home with one option, `web::found_as{"lamp"}`: others open
   `http://lamp.local:8080` and find the server in lists of web servers.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
-`vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/https.hpp` (`https`, `kept_in`),
-`vtr/web/kept_identity.hpp` (`kept_identity`), `vtr/web/https_error.hpp` (`https_error`);
-`vtr/web/found_as.hpp` (`found_as`);
+`vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/kept_in.hpp` (`kept_in`);
+`vtr/web/https.hpp` (`https`), `vtr/web/kept_identity.hpp` (`kept_identity`),
+`vtr/web/https_error.hpp` (`https_error`); `vtr/web/password.hpp` (`password`,
+`password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
+`vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`);
 for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
 [`network-testing`](../network-testing/README.md)'s network.
 
 Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/porch_lamp_name.cpp` (the same as `lamp.local`),
 `examples/porch_lamp_https.cpp` (for other machines, over https),
+`examples/porch_lamp_home.cpp` (with a name, https and a password),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
-Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
-Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_server_nameless_footprint`
+Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz`; the form, the cookie and the field with a password, and its file, fuzzed by `web_server_sign_in_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
+Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_server_nameless_footprint`, `web_server_open_footprint`, `web_server_home_footprint`, `web_server_password_footprint`
 
 ## Files
 
@@ -52,6 +57,19 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
   and the format of the file.
 - `include/vtr/web/detail/own_identity.hpp`, `src/own_identity.cpp`: makes the key and the
   certificate, and looks at a kept one.
+- `include/vtr/web/kept_in.hpp`: where an option keeps its secret.
+- `include/vtr/web/password.hpp`: the options for a password.
+- `include/vtr/web/password_error.hpp`: why there is no password.
+- `include/vtr/web/kept_password.hpp`: the password as a place of `kept::value` has it.
+- `include/vtr/web/detail/own_password.hpp`, `src/own_password.cpp`: makes the password,
+  reads a kept one, and compares it with what somebody types.
+- `include/vtr/web/detail/sign_in.hpp`, `src/sign_in.cpp`: who knows the password, the
+  cookie, and the page that asks for it.
+- `include/vtr/web/detail/guarded.hpp`, `src/guarded.cpp`: the handler that stands before
+  the program's, and what caches are told of its pages.
+- `include/vtr/web/detail/kept_file.hpp`, `src/kept_file.cpp`: a file with a secret, which
+  servers that start at once agree on.
+- `include/vtr/web/detail/wiped.hpp`: a value that is wiped when it goes.
 - `include/vtr/web/found_as.hpp`, `src/found_as.cpp`: the option for a name under
   `.local`, that name while the server runs, and its lines.
 - `include/vtr/web/testing/caller.hpp`: calls an API in a test.
@@ -91,7 +109,15 @@ sender the program ends, or that connection never does: `partial`, a defect of
 `tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
 
 The server's own key is wiped when `serve` ends, and so are the copies that it makes. What
-a place of `kept::value` copies in its own frames is not.
+a place of `kept::value` copies in its own frames is not. With `web::password` the
+password and the cookie lie in `serve`'s frame, and are wiped at its end as well. Copies
+that nobody wipes stay in what other parts hold: a connection's receive buffer and the
+head in its arena, the answer with `Set-Cookie`, the console's buffer with the line that
+shows it.
+
+A stranger to a server with `web::password` takes no place of `limits::requests`, and no
+memory for a body: it is read in the receive buffer and thrown away. The answer takes a
+frame of its own from the default pool for as long as it is being given.
 
 ### Errors
 
@@ -99,8 +125,10 @@ a place of `kept::value` copies in its own frames is not.
 whose number a line for the user has said before, `invalid_argument` for `limits` or
 `times` that make no sense, and what the network's `listen` throws. With `web::https` also
 `https_error`: a kept key that is damaged, a file that is something else, a name that no
-certificate can have; and what reading or writing the file throws. Nothing that was kept
-is written over then. Afterwards nothing that a client does is a failure. What a handler
+certificate can have; and what reading or writing the file throws. With `web::password`
+also `password_error`: `malformed_data` for a kept one that the server did not make,
+`io_failure` without random numbers; and the same of its file. Nothing that was kept is
+written over then. Afterwards nothing that a client does is a failure. What a handler
 throws is a 500 to its client, without the text, and a line for the user: one a second,
 the last failure of a second with the number of those before it.
 
@@ -120,8 +148,19 @@ the ones after that are closed.
 
 ## Known hazards
 
-- **`web::from_everywhere` is everybody.** There is no password, and no encryption without
-  `web::https`: who reaches the machine reads and uses the server.
+- **`web::from_everywhere` is everybody.** Without `web::password` and `web::https` there
+  is no password and no encryption: who reaches the machine reads and uses the server.
+- **Who has the password or the cookie can do everything.** It is one for all, and a
+  browser keeps the cookie for 400 days. To shut one of them out, remove the password's
+  file and start again, which asks everybody anew. There is no limit on guesses: 60 random
+  bits are the protection, so a password that a person writes into the file has none.
+- **A browser sends the cookie to whoever has the address.** Opened by an address, it goes
+  to the machine that has that address next month; opened as `localhost` over http, to
+  every program there that serves a page, and a link on any website can cause that. Open
+  the server by its name.
+- **Over http others read the password** on its way, which is why
+  `web::password_over_http` has to be said. The cookie of http is not good over https, but
+  the password is: with `web::https` later, remove its file once.
 - **Without it, it is every program on this machine**, those of its other users too: the
   system does not keep them from a loopback address.
 - **A GET that changes something can be sent by any website.** A page that somebody opens
@@ -131,7 +170,7 @@ the ones after that are closed.
   point to the server's address (DNS rebinding), and a visitor's browser then takes the
   server for the website. The server cannot tell such a name from one that its owner gave
   it, so it answers, and takes changes from it too. With `web::https` the browser stops at
-  the certificate; else what only some may see needs a password of the program's.
+  the certificate, and with `web::password` it does not give that name the cookie.
 - **A page behind another name is another website's.** Where a server in front changes the
   Host or its port, or a page is opened by one name and asks another, its PUT, POST and
   DELETE are refused until `web::called` has the name of the page.
@@ -154,6 +193,7 @@ the ones after that are closed.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, and the server warns when others can read or change it, or own it. On Windows it
   is made for the user, the system and administrators, and the server does not look again.
+  Both are so for the password's file too.
 - **Where files have no locks, a certificate can be lost.** Servers that start at the same
   moment with one key file agree on what is in it, since one at a time makes it. On a file
   system without locks, such as NFS, or when another program holds the lock for over 2
@@ -179,28 +219,33 @@ the ones after that are closed.
   front page, a page, groups, parameters, streams.
 - `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, and by both ways at once.
-- `web_server_https_test` (24 cases): who believes the certificate; a kept one after a
+- `web_server_password_test` (25 cases): who gets in and what a stranger gets, learns and
+  costs, the page's form, a program's own form, caches, what stays in the file, the lines.
+- `web_server_sign_in_test` (17 cases): each way to say the password, the cookie, the
+  page, where it leads, what stays on the stack (16 cases where that cannot be looked at).
+- `web_server_https_test` (26 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
-  others, made by two at once; what stays of the key on the stack (23 cases where that
+  others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
 - `web_server_name_test` (14 cases): a neighbor who opens the server by its name and finds
   it in the list, a name that is taken, once or again and again, a port or a network that
   is not to be had, one link alone, the certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_refused_1` to `web_server_refused_8`: an object that no handler takes, an
-  option that is there twice, and a name for a server that others cannot reach do not
-  compile. Mutations: `tests/mutations.json`.
-- `web_server_memory_test` (6 cases): each block that a plain request of each kind takes,
-  refused in turn, then all from there on, and so for a name; no page for a buffer or for a
-  secure connection; no memory to begin.
+- `web_server_refused_1` to `web_server_refused_10`: an object that no handler takes, an
+  option that is there twice, a name for a server that others cannot reach, and a password
+  that goes over http unsaid do not compile. Mutations: `tests/mutations.json`.
+- `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
+  refused in turn, then all from there on, and so for a stranger, for the page's form and
+  for a name; no page for a buffer or for a secure connection; no memory to begin.
 - `web_server_system_test` (3 cases): the system's sockets and files, with `web-client`,
   over http and https; four servers in threads that start at once with one file.
-- `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`, `kettle_runs`, asked
-  by curl; `porch_lamp_test_runs`.
-- `web_server_plain_footprint` and `web_server_nameless_footprint`: without `web::https`
-  nothing of TLS or certificates is linked, and without `web::found_as` nothing of
-  multicast DNS.
+- `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
+  `porch_lamp_home_runs` and `kettle_runs`, asked by curl; `porch_lamp_test_runs`.
+- `web_server_plain_footprint`, `web_server_nameless_footprint` and
+  `web_server_open_footprint`: without `web::https` nothing of TLS or certificates is
+  linked, without `web::found_as` nothing of multicast DNS, and without `web::password`
+  nothing of that. `web_server_password_footprint`: a password alone brings no TLS.
 - `serve_probe.cpp` and `machine_probe.cpp` in `tests/freestanding/`: all of it compiles
   for 32-bit boards.
 - **Not tested**: a name on a real network at home, with phones that ask.
