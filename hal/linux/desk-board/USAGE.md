@@ -194,10 +194,9 @@ int main() try {
     return 1; // this Linux gives no io_uring to this program
   vtr::desk::ctrl_c off(ring);
   vtr::desk::network_card card(ring, "tap0", {.tell = &print});
-  bool over = false;
-  const vtr::task<void> work = tell_frames(card, off.token(), over);
+  const vtr::task<void> work = tell_frames(card, off.token());
   work.handle().resume();
-  while (!over)
+  while (!work.handle().done())
     ring.wait(vtr::uring::monotonic_clock{}.now() + vtr::time::seconds(60));
   return 0;
 } catch (const vtr::failure&) {

@@ -83,7 +83,9 @@ private:
 };
 lab* on = nullptr; // main's
 
-task<void> receive_all(std::uint64_t n, std::uint64_t& seen) {
+std::uint64_t seen = 0; // the frames that receive_all has had
+
+task<void> receive_all(std::uint64_t n) {
   while (seen < n) {
     const auto got = co_await on->card.receive(on->pool.try_acquire());
     if (got.status && got.buffer.size() == frame_bytes) // what Linux says by itself is shorter
@@ -118,8 +120,8 @@ BENCHMARK("desk-board: 1514 bytes from Linux, a plain read", n) {
   }
 }
 BENCHMARK("desk-board: 1514 bytes from Linux, receive", n) {
-  std::uint64_t seen = 0;
-  const task<void> work = receive_all(n, seen);
+  seen = 0;
+  const task<void> work = receive_all(n);
   work.handle().resume();
   for (std::uint64_t i = 0; i < n; ++i) {
     on->send_to(carded);

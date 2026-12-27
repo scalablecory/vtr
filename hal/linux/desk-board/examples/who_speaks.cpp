@@ -11,7 +11,7 @@ unsigned at(std::span<const std::byte> bytes, std::size_t i) {
   return std::to_integer<unsigned>(bytes[i]);
 }
 
-vtr::task<void> tell_frames(vtr::desk::network_card& card, vtr::io::cancel_token stop, bool& over) {
+vtr::task<void> tell_frames(vtr::desk::network_card& card, vtr::io::cancel_token stop) {
   vtr::fixed_buffer_pool<2048, 1> pool;
   while (!stop.requested()) {
     const auto got = co_await card.receive(pool.try_acquire(), stop);
@@ -23,7 +23,6 @@ vtr::task<void> tell_frames(vtr::desk::network_card& card, vtr::io::cancel_token
                 at(frame, 3), at(frame, 4), at(frame, 5));
     std::fflush(stdout);
   }
-  over = true;
 }
 
 void print(void* /*nobody*/, std::string_view line) noexcept {
@@ -39,10 +38,9 @@ int main() try {
     return 1; // this Linux gives no io_uring to this program
   vtr::desk::ctrl_c off(ring);
   vtr::desk::network_card card(ring, "tap0", {.tell = &print});
-  bool over = false;
-  const vtr::task<void> work = tell_frames(card, off.token(), over);
+  const vtr::task<void> work = tell_frames(card, off.token());
   work.handle().resume();
-  while (!over)
+  while (!work.handle().done())
     ring.wait(vtr::uring::monotonic_clock{}.now() + vtr::time::seconds(60));
   return 0;
 } catch (const vtr::failure&) {
