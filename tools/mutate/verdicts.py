@@ -49,6 +49,7 @@ class Book:
         self.path = os.path.join(directory(tree), '%s.%06d.jsonl' % (
             time.strftime('%Y%m%d-%H%M%S', time.gmtime(now // 10**9)), now // 1000 % 10**6))
         self.places = places
+        self.history = None  # the record of runs, when the caller gives one
         self.file = open(self.path, 'w', encoding='utf-8')
         self.line({'run': list(argv), 'preset': preset, 'timeout': timeout,
                    'entries': len(entries),
@@ -66,6 +67,8 @@ class Book:
         self.line(dict(self.place(m), verdict=verdict, why=why,
                        seconds=seconds if seconds is None else round(seconds, 2),
                        output=output[-OUTPUT:] if verdict in FAILED else ''))
+        if self.history is not None:  # tools/ci/history/record.py's Mutations
+            self.history.add(m, self.place(m)['spec'], verdict, seconds)
 
     def end(self, status):
         self.line({'end': status})

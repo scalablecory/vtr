@@ -12,7 +12,11 @@ from . import verdicts
 
 
 def oracle_env():
-    return dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    # VTR_HISTORY: what the oracle runs is a mutant's, no result of the test
+    # (tools/ci/history/record.py); this run records the verdicts.
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    env['VTR_HISTORY'] = '0'
+    return env
 
 
 def run_oracle(m, preset, path, timeout, root):
