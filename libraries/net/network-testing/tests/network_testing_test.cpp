@@ -242,6 +242,12 @@ TEST_CASE("network-testing: the date is the test's, and goes on with the time") 
   CHECK_EQ(net.wall_clock().unix_ns(), 1'782'907'290'000'007'000u);
   net.set_date(2036, 2, 29);
   CHECK_EQ(net.wall_clock().unix_ms(), 2'087'899'200'000u);
+  net.has_slept(1_h); // the time of day went on, and the program's own did not
+  const auto before = net.loop().now();
+  CHECK_EQ(net.wall_clock().unix_ms(), 2'087'902'800'000u);
+  net.set_date(2036, 2, 29);
+  CHECK_EQ(net.wall_clock().unix_ms(), 2'087'899'200'000u);
+  CHECK(net.loop().now() == before);
 }
 
 TEST_CASE("network-testing: expect_failure names both failures, the time and the seed") {

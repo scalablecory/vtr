@@ -27,4 +27,6 @@ Usage guide unchanged: it is `net-linux`'s, and gets them with the first program
   Its guide is `ntp-keeper`'s.
 - `made_up_time::unix_ns`: the network's time of day in nanoseconds, beside `unix_ms`.
 Usage guide unchanged: `ntp::ask` reads it, and a program calls neither.
+- Fixed: after `has_slept` the time of day has gone on, as on a machine that slept.
+Usage guide unchanged: it shows no machine that sleeps.
 - Hazard named: "A program that is stuck ends the whole test program".
