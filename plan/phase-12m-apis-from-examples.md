@@ -2089,8 +2089,8 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `static pc_board<vtr::e1000::e1000e_chip> board; // one with an Intel network card`
         breaks 4: wanted `static platform::pc board;` from a library, as `net-config`'s
         item above wants it.
-      - Holds 1: `main` is the board and the device, and a trouble is a sentence with its
-        cure.
+      - Holds 1: a `main` is the board and the device, and a trouble is a sentence with
+        its cure.
       - Holds 2: each refusal at the start is an error of its own, and names what to type.
       - Holds 3: the card, the switch and the board can be taken alone, and the simulated
         office takes the same program.
