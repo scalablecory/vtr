@@ -422,7 +422,7 @@ The Linux host shares one table across threads; it grows as needed, and a trace 
 no memory is counted as dropped. In an image the trace lies in memory beside its exception,
 and goes when the exception does.
 
-<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: the order could not ship, order_failed thrown from fail at its line of hello.cpp, while handling the root cause, out of range, thrown from take; then the calls that led to each, hello.cpp's shaded with their source lines, the platform's folded" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, thrown from fail_plain at its line of hello.cpp, and the calls that led to it" width="374">
+<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: the order could not ship, order_failed thrown from fail at its line of hello.cpp, while handling the root cause, out of range, thrown from take; then the calls that led to each, hello.cpp's shaded with their source lines, fail waiting at its co_await ship(db) line, the platform's folded" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, thrown from fail_plain at its line of hello.cpp, and the calls that led to it" width="374">
 
 *`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: what was
 thrown and from which line, for `/fail` also what it was thrown while handling, then the
