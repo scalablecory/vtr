@@ -318,13 +318,14 @@ then reads the counter register. Times are 100 ns ticks, so a deadline is met at
 whole tick. `now()` holds for 292 years of partition time.
 
 A machine's `run` waits up to 100 s for the host to let the machine go; 1 s when the
-program failed or the host was silent in the last 5 s. A `kept_adapter` has 464 pages
-while there is an adapter: 128 for its rings, 256 to receive in, 39 for headers and 41 for
-its records. It tries again after 1 s, then 2, 4 and so on up to 60. `shutdown_requested`
-takes four pages for its rings and one for a message. An owed signal is repeated every 100
-ms. Measured in `guides_hyperv_demo` (Clang 20), these layers' frames have 56 to 1,328
-bytes; `run` holds some 1 KB while the program runs, and a `kept_adapter` some 2 KB. The
-objects: `machine` 1,936 bytes, `kept_adapter` 1,112, `disk_controller` 9,824.
+program failed or the host was silent in the last 5 s, unless somebody called
+`needs_memory_back()`. A `kept_adapter` has 464 pages while there is an adapter: 128 for
+its rings, 256 to receive in, 39 for headers and 41 for its records. It tries again after
+1 s, then 2, 4 and so on up to 60. `shutdown_requested` takes four pages for its rings and
+one for a message. An owed signal is repeated every 100 ms. Measured in
+`guides_hyperv_demo` (Clang 20), these layers' frames have 56 to 1,328 bytes; `run` holds
+some 1 KB while the program runs, and a `kept_adapter` some 2 KB. The objects: `machine`
+1,936 bytes, `kept_adapter` 1,112, `disk_controller` 9,824.
 
 VMBus: 8190 pages to a piece of shared memory, so just under 32 MiB for a channel's two
 rings; channel ids up to 2047; a packet up to 512 KiB, or the ring's data less 16 bytes.
