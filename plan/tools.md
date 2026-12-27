@@ -2835,6 +2835,15 @@ Done:
   desktop libraries, 2026-12-26.)
   - [x] `careless.py`: "nothing was tried", and why, in place of "0 bad".
   - [ ] `check.py test`.
+- [ ] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
+  component whose README has bench numbers keeps a counts.json beside its benches (case,
+  iterations, instructions on linux-clang), and a test of its own compares it by
+  `insn.py`. Over 5 % more fails, and the commit that wants it raises the count with its
+  reason; over 5 % fewer asks for the lower count. It takes about 1.4 s a case, with no
+  base to build, and runs where the component is gated. To find out first: whether another
+  processor counts the same, since `memset` and `memcpy` are chosen by it. `drive`'s calls
+  became 10 to 29 % dearer through a gate, a reader and a round of checks. (Self-review of
+  `any-drive`'s follow-ups, 2026-12-26.)
 - [ ] **N130.** `winvm.py run`: `--again PART` also for a part that has no result yet; a line
   with the minutes when each start of the machine ends; `--short`, the 20 minutes that a
   batch needs (installed and removed, the card taken out, one place of the movement). And
