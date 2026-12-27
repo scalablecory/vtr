@@ -69,6 +69,9 @@ to 4). This file is how tests are written here.
   recovers by itself is checked at every step, not only at the end.
 - A test of a sum gives each term a value that changes the answer. A bit-for-bit test of an
   audio chain uses a sound that keeps every limiter and compressor at rest, or says why not.
+  A test of what a sound needs lets it come slowly, or says that its first jolt is what
+  counts. What a listener can choose while something plays is chosen in the middle of it
+  too, not only before it begins.
 - A deadline is tested by asking for it, not only by what wakes up. A test that something
   ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
@@ -93,7 +96,8 @@ to 4). This file is how tests are written here.
   whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
   changes, though its own lines did not.
 - A mutant that survives may mean that the code is not needed: look for an input that needs
-  it before writing a test for it.
+  it before writing a test for it. `"expect": "survives"` goes into an entry after a run
+  that showed it, never by guess.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.

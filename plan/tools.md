@@ -1162,6 +1162,12 @@ Done:
 
 ## E. ci.sh, tiers and the deps stage
 
+- [ ] **E30.** Tests chosen by their history (the owner, 2026-12-26; their words in
+  `plan/rules.md`, "Tests chosen by their history"): a record of every ctest and mutation
+  run, statistics over it, and `ci.sh sample 5m`, a budgeted run of what the history says
+  is most worth running, mutation entries included. Linux lead, building it in
+  `tools/ci/` and `tools/mutate/`.
+
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
   for a ninja target named `crypto:`, but the library's target is `vtr_crypto:`, so it took
@@ -2870,6 +2876,20 @@ Done:
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
     while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
     and keep the pass when the merge base is the same. (The same.)
+  - [ ] `tools/browser/look.py` takes each picture in both letters, Windows' and those of
+    GitHub's runner: words cut off in the wider ones were found only after the mutations.
+    (Self-review of the theme studio's rough spots, 2026-12-26.)
+  - [ ] The gate's estimate counts the processors that it may use (`taskset`,
+    `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s. Near the limit it names the
+    component that weighs most and can go first. (The same.)
+  - [ ] `frames.py try TARGET --copy HEADER`: a program's frames with a changed copy of a
+    header, beside those of the tree. (Self-review of the password, 2026-12-26.)
+  - [ ] `tools/winvm`: a command that links an example for the test machine alone, where it
+    may listen beyond loopback, and writes only into its own folder. (The same.)
+  - [ ] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
+    chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
+  - [ ] `rewrap.py --fix` leaves out what `plan.py write` and `indexes.py write` make, and
+    `usage.py status` names all that is missing in one run. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).

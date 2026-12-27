@@ -282,6 +282,18 @@ public:
   {
     return q_[0].rx_checksum_ok();
   }
+  // Whether a receive waits, and whether the next poll() ends it though no frame has come: it was
+  // canceled, or the device stopped.
+  [[nodiscard]] bool receiving() const noexcept
+    requires(!multi)
+  {
+    return q_[0].waiter_ != nullptr;
+  }
+  [[nodiscard]] bool receive_ends() const noexcept
+    requires(!multi)
+  {
+    return receiving() && (q_[0].receive_canceled() || !ready());
+  }
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept;
   [[nodiscard]] const net_stats& stats() const noexcept { return q_[0].stats_; }
@@ -374,6 +386,7 @@ public:
     // The device runs and this pair was started (pair 0 by init): only then are its rings
     // the driver's to use.
     [[nodiscard]] bool live() const noexcept { return d_->ready() && started_; }
+    [[nodiscard]] bool receive_canceled() const noexcept { return waiter_->canceled_; }
     bool post_all(buffer_pool& pool) noexcept;
     void kick(split_queue& vq, std::uint16_t q) noexcept;
     // Gives slot `s` to the device with `l`; when the domain cannot map `l` now, the lease

@@ -31,6 +31,9 @@
   says why.
 - `async_io_link_change_test.cpp` (3 cases): `link_change` tells the next change, ends at
   its token, and throws for a card that is gone.
+- `async_io_must_test.cpp` (5 cases): `must` gives the value with its buffer, throws the
+  codes that a plain await returns once the buffer went back, lets the request's own
+  failure through, and waits as the request does, also for one that cannot be moved.
 - `async_io_legacy_test.cpp`: `legacy_block_device` and `failing_block_device`.
 - `async_io_stream_test.cpp`, over the test-driven `queue_stream.hpp`: the `stream`
   prototype's `stream_ops.hpp` (a write placed at the call, failure kinds against values,

@@ -39,7 +39,8 @@ STEPS = {
                  'contour_live_page_test')),
     'settings': ("A person's settings: no scripts, less motion, a wide screen", 'wasm',
                  ('website_bare_test', 'website_calm_test', 'theme_studio_screen_test')),
-    'sound': ('The page of Contour, played', 'wasm', ('website_contour_test',)),
+    'sound': ('The page of Contour, played', 'wasm',
+              ('website_contour_test', 'website_level_test')),
 }
 # No runner has passed these yet. There they say what fails and stop no publication.
 UNTRIED = ('contour', 'settings', 'sound')

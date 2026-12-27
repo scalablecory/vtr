@@ -124,7 +124,7 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 
 | Function | Arguments | What it does |
 |---|---|---|
-| `vtr_uefi_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf`, `NAME.efi` and `NAME.img` (a FAT ESP with `BOOTX64.EFI` or `BOOTAA64.EFI`), linked with `tools/image-builder/uefi.ld`. A crash's trace names the function that failed and its callers; `SHORT_CRASH_TRACE` leaves that out |
+| `vtr_uefi_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf`, `NAME.efi` and `NAME.img` (a FAT ESP with `BOOTX64.EFI` or `BOOTAA64.EFI`), linked with `tools/image-builder/uefi.ld`. A crash's trace names the function that failed and its callers; `SHORT_CRASH_TRACE` leaves that out. `FILES` go into the ESP's root directory |
 | `vtr_app` (`cmake/vtr-app.cmake`) | `NAME`, `SOURCES`, `DEPS` | A web application on the preset's web host (`platforms/web-host/README.md`): on a hosted preset the Linux process `NAME` and the twin's library `NAME_sim`; on x86_64-uefi or aarch64-uefi the UEFI image `NAME`; elsewhere nothing |
 | `vtr_kernel_image` | `NAME`, `SOURCES`, `DEPS` | `NAME.elf` (a static PIE at 0, with `VTR_KERNEL_LINKER_SCRIPT`) and `NAME.img`, the raw arm64 Image (decision 0050) |
 | `vtr_mcu_image` | `NAME`, `SOURCES`, `DEPS`, `LINKER_SCRIPT` | `NAME.elf` and `NAME.map` for a microcontroller, linked with `LINKER_SCRIPT` or else `VTR_MCU_LINKER_SCRIPT` |
@@ -141,6 +141,7 @@ components of the registry's `components.wasm` and nothing else.
 |---|---|---|
 | `vtr_wasm_module` | `NAME`, `SOURCES`, `DEPS` | The module `NAME.wasm`, whose exports are the functions marked `VTR_WASM_EXPORT` |
 | `vtr_browser_test` | `NAME`, `PAGE`, `MODULES`, `FILES`, `EXPECT`, `SCREEN` (`srgb` or `p3`), `RUNNER` (a second test, `<name>_runner`, with the letters of GitHub's runner) | A ctest test that opens `PAGE` in a headless browser with [run_page.py](../tools/browser/run_page.py), beside its directory's files, each of `MODULES` as `/<target>.wasm`, each of `FILES` by its name and `/module.js`; it compares what the page reports with the file `EXPECT`. Skipped without a browser |
+| `vtr_browser_benchmark` | `NAME`, `SOURCES`, `DEPS` | The sources of a `vtr_benchmark` as the module `NAME_browser.wasm`, at `-O3`, and the test `NAME_browser_smoke`. [browser_bench.py](../tools/perf/browser_bench.py) runs both and prints them side by side |
 
 ## Variables set across directories
 

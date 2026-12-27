@@ -70,7 +70,9 @@ const states = {
     $("treble").dispatchEvent(new page.Event("input", { bubbles: true }));
     await until(() => !$("softer").hidden,"the line about the treble");
   },
+  "at the loud level": async () => { doc.querySelector('[value="loud"]').click(); },
   "refused": async () => {
+    doc.querySelector('[value="steady"]').click();
     choose("no.wav", new TextEncoder().encode("GIF89a and more"));
     await until(() => $("refused").checkVisibility(), "a refusal");
   },
@@ -100,8 +102,10 @@ const spilt = () => all(".switch label").filter((each) => each.scrollWidth > eac
 
 for (const each of all("details")) each.open = true;
 // Whatever is turned or chosen, everything stays where it is.
-const parts = all(".knob > *, .tool > *, .positions label, .key, #chart, .curve summary, #numbers, .own li, figure");
-const places = () => parts.map((each) => [box(each).top + page.scrollY, box(each).height].map(Math.round).join("+"));
+const parts = all(".knob > *, .tool > *, .positions label, .level label, .key, #chart, .curve summary, #numbers, .own li, figure");
+// The table's width too: at some width of the window, which depends on the letters, a wider one no
+// longer fits and gets a scroll bar, which pushes what is below it.
+const places = () => parts.map((each) => [box(each).top + page.scrollY, box(each).height, each.id === "numbers" ? box(each).width : 0].map(Math.round).join("+"));
 const shifts = new Set(), tight = [];
 for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
   frame.style.width = `${wide}px`;
@@ -110,14 +114,14 @@ for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
   if (lamps.some(({ left }, i) => i && left < lamps[i - 1].right + 4) || (wide <= 384 && lamps.at(-1).right > box($("bass")).right + 1)) tight.push(`${wide} the lamps`);
   if ($("demo-says").getClientRects().length > 1) tight.push(`${wide} the demo's button has two lines`);
   let before = null;
-  for (const which of ["contour", "boost", "original"]) for (const movement of [0, -1, 0.35, 1]) for (const [bass, treble] of [[0.8, 0], [0, 0], [1, 1]]) {
-    doc.querySelector(`[value="${which}"]`).click();
+  for (const level of ["loud", "steady"]) for (const which of ["contour", "boost", "original"]) for (const movement of [0, -1, 0.35, 1]) for (const [bass, treble] of [[0.8, 0], [0, 0], [1, 1]]) {
+    for (const value of [level, which]) doc.querySelector(`[value="${value}"]`).click();
     for (const [id, value] of Object.entries({ bass, treble, movement })) $(id).value = value;
     $("bass").dispatchEvent(new page.Event("input", { bubbles: true }));
     const now = places();
     before ??= now;
     const at = now.findIndex((each, i) => each !== before[i]);
-    if (at >= 0) shifts.add(`${wide} wide, ${which}, movement ${movement}: ${parts[at].id || parts[at].className || parts[at].localName}`);
+    if (at >= 0) shifts.add(`${wide} wide, ${level}, ${which},movement ${movement}: ${parts[at].id || parts[at].className || parts[at].localName}`);
   }
 }
 say("turning and choosing moves", [...shifts].join(" | "));
@@ -183,7 +187,7 @@ say("without a ring that is seen", unseen.join(" | "));
 
 // ---- the first button pressed, and the song saved: what is below them stays where it is
 const widths = [1920, 1280, 1000, 960, 700, 480, 404, 390, 360, 320];
-const below = ".quieter, .switch, .knob, .key, #chart, .save, .credit:not([hidden]), .own h2, figure";
+const below = ".quieter, .switch, .level, .knob, .key, #chart, .save, .credit:not([hidden]), .own h2, figure";
 const tops = async () => {
   const out = [];
   for (const wide of widths) {

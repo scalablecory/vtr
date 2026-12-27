@@ -106,12 +106,11 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # The program of uefi's usage guide, which has the firmware's entry itself: its shutdown
   # ends QEMU with 0. Nothing of this platform is in it.
   set(uefi_guide ${CMAKE_CURRENT_LIST_DIR}/../../hal/uefi/examples)
-  vtr_uefi_image(NAME guides_uefi_demo
-    SOURCES ${uefi_guide}/uefi_first.cpp ${uefi_guide}/uefi_runtime.cpp DEPS uefi x86_64)
-  set_source_files_properties(${uefi_guide}/uefi_runtime.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
+  vtr_uefi_image(NAME guides_uefi_demo SOURCES ${uefi_guide}/uefi_first.cpp
+    DEPS uefi x86_64 c-functions FILES ${uefi_guide}/greeting.txt)
   vtr_qemu_test(NAME guides_uefi_qemu IMAGE guides_uefi_demo TIMEOUT 60
     ARGS --expect-status 0
-    EXPECT "clock:  .......... seconds since 1970" "clock:  [0-9]+ s" # the guide has the dots
+    EXPECT "Good morning. This text is a file on the stick." "clock:  .......... seconds since 1970" "clock:  [0-9]+ s" # the guide has the dots
            "screen: 1280 x 800" "memory: [1-9][0-9]+ MiB are free, in [1-9][0-9]* pieces"
            "memory: ... MiB are free, in . pieces" "the largest has ... MiB"
            "the largest has [1-9][0-9]+ MiB")

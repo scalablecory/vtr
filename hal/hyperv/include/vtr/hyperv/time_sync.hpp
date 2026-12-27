@@ -26,6 +26,8 @@
 
 namespace vtr::hyperv {
 
+class guest; // guest.hpp
+
 // The device class of the service's channel.
 inline constexpr guid time_sync_class = parse_guid("9527e630-d0ae-497b-adce-e80ab0175caf");
 
@@ -76,5 +78,11 @@ task<std::optional<host_time>> read_host_time(exec::executor& executor, vmbus& b
                                               vmbus_interrupts& interrupts, channel_offer offer,
                                               lease rings, std::uint32_t vp, time::instant deadline,
                                               io::cancel_token token = {});
+
+// The same for a program that has its machine (guest.hpp), which waits for 10 s. The machine keeps
+// the reading: later calls return it at once, and its unix_ns_at() counts on.
+// Throws: `io_failure`: `guest_error::no_clock` where the service is switched off in the
+// machine's settings, `clock_silent`, and as above; `out_of_space` without memory to share.
+task<host_time> read_host_time(guest& vm);
 
 } // namespace vtr::hyperv

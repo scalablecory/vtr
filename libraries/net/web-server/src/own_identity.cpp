@@ -202,6 +202,23 @@ line certificate_line(std::span<const std::byte> der) noexcept {
       << x509_crypto::fingerprint(der).view();
   return out;
 }
+line compare_line(std::span<const std::byte> der) noexcept {
+  constexpr std::size_t bytes = 4;
+  const auto hash = crypto::sha256::hash(der);
+  const auto hex = [](std::span<const std::byte> some, std::array<char, 2 * bytes>& text) {
+    for (std::size_t i = 0; i < text.size(); ++i) {
+      const auto two = std::to_integer<unsigned>(some[i / 2]);
+      text[i] = "0123456789abcdef"[i % 2 == 0 ? two >> 4 : two & 15];
+    }
+    return std::string_view(text.data(), text.size());
+  };
+  std::array<char, 2 * bytes> begins, ends;
+  line out;
+  out << "in a browser's details of the certificate it begins with "
+      << hex(std::span(hash).first(bytes), begins) << " and ends with "
+      << hex(std::span(hash).last(bytes), ends);
+  return out;
+}
 vtr::lease https_reply(buffer_pool& from) noexcept {
   static constexpr std::string_view text =
       "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 61\r\n"
@@ -215,13 +232,4 @@ vtr::lease https_reply(buffer_pool& from) noexcept {
                     reply.append(static_cast<std::uint32_t>(text.size())).begin());
   return reply;
 }
-line open_file_line(std::string_view path, bool can_read, bool can_write) noexcept {
-  line out;
-  const std::string_view what = !can_write ? "read" : can_read ? "read and change" : "change";
-  out << path.substr(0, most_of_a_path)
-      << " holds the server's key, and others on this machine can " << what
-      << " it: chmod 600 helps, or another owner or disk if that changes nothing";
-  return out;
-}
-
 } // namespace vtr::web::detail

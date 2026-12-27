@@ -114,6 +114,10 @@ tools/ci.sh deps
 tools/check.py gate <name> --only standalone      # builds the library on its own
 tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks
 ```
+A library made of code that exists begins with the move alone, its old user on it and
+nothing behaving anew, as the first commit; README, guide and index may still be missing
+there, and the commit says so.
+
 Run early, with the first tests, not first at the gate:
 - `tools/check.py gate <name> --only release` on the skeleton, before the tests. The first
   program built with a new header is its example, and a new public template gets a line in
@@ -123,7 +127,8 @@ Run early, with the first tests, not first at the gate:
   `vtr_benchmark` and a `vtr_example`);
 - `tools/check.py gate <name> --only standalone`: it has no build type, so it compiles at
   -O0, where a failure (a function linked only when not inlined) shows nowhere else, and a
-  footprint probe that measures code at a call site must hold or set its own `-Og`;
+  footprint probe that measures code at a call site must hold or set its own `-Og`. Run it
+  when a footprint test is written: its pattern names what the fixtures may link;
 - the composition's `footprint.py diff --symbols`, at the first build;
 - build and lint a kernel or state machine after its first state is written, before the
   function-size limit forces a split of tested code.

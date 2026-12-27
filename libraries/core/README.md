@@ -29,6 +29,7 @@ decision records behind it.
 | [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
 | [`throw-trace`](throw-trace/README.md) | The stack trace of a failure raised with `vtr::raise`, captured at the raise and found by the catch |
 | [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, exceptions in slots and then in memory |
+| [`c-functions`](c-functions/README.md) | `memcpy` and the six others that compiled code calls, and `std::terminate`, for a program without a C library |
 
 ## How they depend on each other
 
@@ -36,7 +37,7 @@ decision records behind it.
 
 ```text
 core       <- buffer, pools, allocators, coro, time, random, telemetry, wide, charconv,
-              parse
+              parse, c-functions
 buffer     <- pools
 allocators <- coro, gheap
 allocators, buffer, pools <- arena

@@ -7,6 +7,7 @@
 
 #include <vtr/net/run.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/password.hpp>
 #include <vtr/web/serve.hpp>
 
 namespace network_freestanding {
@@ -34,6 +35,14 @@ struct flash {
     co_return;
   }
 };
+struct password_in_flash {
+  std::optional<web::kept_password> there;
+  task<std::optional<web::kept_password>> load() { co_return there; }
+  task<void> save(web::kept_password value) {
+    there = value;
+    co_return;
+  }
+};
 
 task<void> serve(machine& alone, board& other, lamp& home, io::cancel_token stop) {
   co_await web::serve<lamp_api>(alone, home, web::port{80}, stop);
@@ -42,6 +51,10 @@ task<void> serve(machine& alone, board& other, lamp& home, io::cancel_token stop
   co_await web::serve<lamp_api>(alone, home, web::port{443},
                                 web::https{.credentials = web::kept_in(key)}, stop);
   co_await web::serve<lamp_api>(alone, home, web::port{443}, web::https{}, stop);
+  password_in_flash word;
+  co_await web::serve<lamp_api>(alone, home, web::port{443}, web::https{},
+                                web::password{.kept = web::kept_in(word)}, stop);
+  co_await web::serve<lamp_api>(alone, home, web::port{80}, web::password_over_http{}, stop);
 }
 
 } // namespace network_freestanding

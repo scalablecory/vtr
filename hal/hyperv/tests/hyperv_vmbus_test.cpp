@@ -127,7 +127,7 @@ TEST_CASE("a 5.x reply without a connection ends the attempt") {
   CHECK_EQ(f.connect(), said(error::bus_connected));
 }
 
-TEST_CASE("a contact never answered ends at its bound, and the bus is not used again") {
+TEST_CASE("a contact never answered ends at its bound, and the bus is to be left first") {
   bus_fixture f;
   f.host.mute = {type::initiate_contact};
   const time::instant start = f.loop.now();
@@ -135,6 +135,9 @@ TEST_CASE("a contact never answered ends at its bound, and the bus is not used a
   CHECK_EQ((f.loop.now() - start).count_ms(), 2000);
   CHECK(f.loop.sleeps < 10);                             // it slept, and did not spin
   f.host.say_numbers(type::version_response, {1, 0x51}); // late
+  f.pass(time::milliseconds(1));
+  CHECK_EQ(f.bus->unexpected(), 0u);                     // it is what was asked
+  f.host.say_numbers(type::version_response, {1, 0x51}); // and again
   f.pass(time::milliseconds(1));
   CHECK_EQ(f.bus->unexpected(), 1u);
   CHECK(!f.bus->connected());

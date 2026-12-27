@@ -1,0 +1,168 @@
+// What a shape covers of each pixel, against its definition, every point nearer to the curve than
+// half the width, counted on a fine grid (raster_shares.hpp).
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+#include <vtr/testing/testing.hpp>
+
+#include "raster_shares.hpp"
+
+namespace {
+namespace raster = vtr::raster;
+using shares::drawn, shares::farthest, shares::places, shares::sum;
+constexpr int wide = 60, high = 40;
+
+std::vector<float> near_to(const places& through, double width) {
+  return shares::near_to(through, width, wide, high);
+}
+// What the shape that `draw` makes covers, of a picture of 60 x 40.
+template <class Draw>
+std::vector<float> covered(Draw draw, int begin = 0) {
+  drawn it(wide, high, draw);
+  REQUIRE(it.of.fits());
+  return shares::of(it.of, begin);
+}
+std::vector<float> stroked(const places& through, float width,
+                           raster::ends end = raster::ends::flat, raster::dashes pattern = {}) {
+  return covered([&](raster::shape& of) { of.stroke(through, width, end, pattern); });
+}
+
+// A hill as a chart has them, from beyond the left edge to beyond the right one.
+places hill(double top, double middle, double low = 30) {
+  places out;
+  for (int i = 0; i <= 28; ++i) {
+    const double x = -6 + 2.6 * i, far = (x - middle) / 12;
+    out.push_back({static_cast<float>(x), static_cast<float>(low - top * std::exp(-far * far))});
+  }
+  return out;
+}
+} // namespace
+
+TEST_CASE("raster: a stroke covers of each pixel what is nearer to its curve than half its width") {
+  // The grid itself is off by about 1/80 where an edge is nearly level.
+  for (const double width : {1.0, 2.5, 7.5})
+    CHECK(farthest(stroked(hill(20, 27.3), static_cast<float>(width)),
+                   near_to(hill(20, 27.3), width)) < 0.02);
+}
+
+TEST_CASE("raster: a steep stroke, and one with round ends, are what the definition says") {
+  const places steep{{20.3f, 5}, {21, 15}, {21.4f, 25}, {24, 34}};
+  CHECK(farthest(stroked(steep, 6, raster::ends::round), near_to(steep, 6)) < 0.05);
+  // One for which each column still has four slices, a row and a half below each other.
+  const places slope{{25, 8}, {29, 32}};
+  CHECK(farthest(stroked(slope, 9, raster::ends::round), near_to(slope, 9)) < 0.03);
+}
+
+TEST_CASE("raster: a shape that begins within a column covers a part of it") {
+  const auto out = stroked({{20.5f, 20}, {40, 20}}, 10);
+  CHECK_EQ(out[20 * wide + 20], 0.5f);
+  CHECK_EQ(out[20 * wide + 21], 1.0f);
+}
+
+TEST_CASE("raster: a level line is as wide as told, wherever it lies in the pixels") {
+  for (const float down : {10.0f, 10.25f, 10.5f, 10.9f}) {
+    const auto out = stroked({{0, down}, {60, down}}, 2.5f);
+    double column = 0;
+    for (std::size_t y = 0; y < high; ++y) {
+      const double from = std::max(static_cast<double>(y), double{down} - 1.25);
+      const double to = std::min(static_cast<double>(y) + 1, double{down} + 1.25);
+      CHECK(std::fabs(double{out[y * wide + 30]} - std::max(0.0, to - from)) < 1e-5);
+      column += double{out[y * wide + 30]};
+    }
+    CHECK(std::fabs(column - 2.5) < 1e-4);
+  }
+}
+
+TEST_CASE("raster: what a shape covers twice counts once") {
+  const auto twice = covered([](raster::shape& of) {
+    of.stroke(hill(20, 27.3), 5);
+    of.stroke(hill(20, 27.3), 5);
+  });
+  CHECK(farthest(stroked(hill(20, 27.3), 5), twice) < 1e-4);
+  // Two that cross: nowhere more than all of a pixel, and the middle of the crossing whole.
+  const auto out = covered([](raster::shape& of) {
+    of.stroke(places{{10, 10}, {50, 30}}, 6);
+    of.stroke(places{{10, 30}, {50, 10}}, 6);
+  });
+  CHECK_EQ(*std::ranges::max_element(out), 1.0f);
+  CHECK_EQ(out[20 * wide + 30], 1.0f);
+}
+
+TEST_CASE("raster: dashes are as long as told, along the curve") {
+  const auto out = stroked({{5, 20}, {55, 20}}, 4, raster::ends::flat, {7, 5});
+  // 50 long: on from 0, 12, 24, 36 and 48, the last for 2.
+  CHECK(std::fabs(sum(out) - 4 * (4 * 7 + 2)) < 0.5);
+  for (const auto& [x, on] : {std::pair{8, 1.0f}, {14, 0.0f}, {20, 1.0f}, {26, 0.0f}, {54, 1.0f}})
+    CHECK_EQ(out[static_cast<std::size_t>(20 * wide + x)], on);
+  // On a slope they are as long as on a level line.
+  const auto slope = stroked({{5, 5}, {45, 35}}, 4, raster::ends::flat, {7, 5});
+  CHECK(std::fabs(sum(slope) - 4 * (4 * 7 + 2)) < 1);
+}
+
+TEST_CASE("raster: a round end adds half a disk, a flat one nothing") {
+  const places line{{20, 20}, {40, 22}};
+  const double body = 8 * std::hypot(20.0, 2.0);
+  CHECK(std::fabs(sum(stroked(line, 8)) - body) < 0.5);
+  CHECK(std::fabs(sum(stroked(line, 8, raster::ends::round)) - body - 16 * 3.14159265) < 1);
+}
+
+TEST_CASE("raster: the area between two curves, on either side, and whole rows told as whole") {
+  const places a = hill(20, 20), b = hill(16, 34);
+  drawn area(wide, high, [&](raster::shape& of) { of.between(a, b); });
+  const auto out = shares::of(area.of);
+  const raster::smooth one(a), other(b);
+  double all = 0;
+  for (int x = 0; x < wide * 10; ++x) {
+    const double at = (x / 10.0 + 0.05 + 6) / 2.6;
+    const auto i = static_cast<std::size_t>(at);
+    const auto part = static_cast<float>(at - static_cast<double>(i));
+    all += std::fabs(double{one.at(i, part).at.down} - double{other.at(i, part).at.down}) / 10;
+  }
+  CHECK(std::fabs(sum(out) - all) < 0.02 * all);
+
+  int whole = 0;
+  for (raster::sweep column(area.of); column.next();)
+    whole += std::max(0, column.rows().whole_end - column.rows().whole);
+  CHECK(whole > 0.6 * all);
+}
+
+TEST_CASE("raster: nothing is covered beyond the window, whose edges can lie within a pixel") {
+  const auto out = covered([](raster::shape& of) {
+    of.clip({10.5f, 12.25f, 40, 30});
+    of.stroke(places{{0, 20}, {60, 20}}, 30);
+  });
+  CHECK(std::fabs(sum(out) - (40 - 10.5) * (30 - 12.25)) < 0.01);
+  CHECK_EQ(out[20 * wide + 9], 0.0f);
+  CHECK_EQ(out[20 * wide + 10], 0.5f);
+  CHECK_EQ(out[12 * wide + 20], 0.75f);
+  CHECK_EQ(out[20 * wide + 40], 0.0f);
+}
+
+TEST_CASE("raster: a sweep that begins at a later column gives the same from there on") {
+  const auto draw = [](raster::shape& of) { of.stroke(hill(24, 27.3), 5); };
+  const auto all = covered(draw), part = covered(draw, 23);
+  for (std::size_t y = 0; y < high; ++y)
+    for (std::size_t x = 0; x < wide; ++x)
+      CHECK_EQ(part[y * wide + x], x < 23 ? 0 : all[y * wide + x]);
+}
+
+TEST_CASE("raster: the smooth curve goes through its places, and near what they were taken from") {
+  const places through = hill(20, 27.3);
+  const raster::smooth curve(through);
+  double off = 0, straight = 0;
+  for (std::size_t i = 0; i + 1 < through.size(); ++i) {
+    CHECK_EQ(curve.at(i, 0).at.down, through[i].down);
+    CHECK(std::fabs(curve.at(i, 1).at.across - through[i + 1].across) < 1e-5f);
+    const auto half = curve.at(i, 0.5f).at;
+    const double far = (double{half.across} - 27.3) / 12, true_one = 30 - 20 * std::exp(-far * far);
+    off = std::max(off, std::fabs(double{half.down} - true_one));
+    straight =
+        std::max(straight,
+                 std::fabs((double{through[i].down} + double{through[i + 1].down}) / 2 - true_one));
+  }
+  CHECK(straight > 0.2);
+  CHECK(off < 0.02);
+}

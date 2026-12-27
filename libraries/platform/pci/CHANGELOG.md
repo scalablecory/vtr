@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `host::bridge()` and `host::mapper()`, for a driver whose registers lie in several BARs
+  (decision 0265).
+  Usage guide unchanged: only a driver calls them.
 - What a function is, in words (decision 0250): `pci::kind` with the usual names,
   `device::kind`, `is`, `bridge`, `msi` and `msix`, and `describe` for a kind, an
   `interrupt_kind` and a `reset_state`. A kind is a match for `host::first` and `all`.

@@ -19,16 +19,21 @@ are not the host's side of virtio, and not for a process on Linux.
   flush and FUA.
 - Virtio over PCI, the modern interface, with MSI-X; split virtqueues.
 
-API: `vtr/virtio/net.hpp` (`net_device`, `net_queue`), `vtr/virtio/blk.hpp`
-(`blk_device`), `vtr/virtio/timed_disk.hpp` (`timed_disk`, the same with a time limit),
+API: `vtr/virtio/disk.hpp` (`disk`, `is_disk`) and `vtr/virtio/card.hpp` (`card`,
+`is_card`), each a device that starts with one call on a `pci::host` ([decision
+0265](../../design/decisions/0265-drivers-for-firmware-and-hypervisors-in-one-call.md)).
+Below them, for a program with its own registers, memory or vectors: `vtr/virtio/net.hpp`
+(`net_device`, `net_queue`), `vtr/virtio/blk.hpp` (`blk_device`),
+`vtr/virtio/timed_disk.hpp` (`timed_disk`, the same with a time limit),
 `vtr/virtio/pci_transport.hpp` (`pci_transport`, `basic_pci_transport<Queues>`),
 `vtr/virtio/transport.hpp` (`transport`, `wide_config_transport`) and
 `vtr/virtio/virtqueue.hpp` (`split_queue`). The contracts are in the headers' comments.
+`vtr/virtio/testing/sim_pc.hpp` (`sim_pc`) is a simulated machine for a program's tests.
 
-Examples: `examples/virtio_first.cpp` (a machine counts its starts, on the simulated
-disk), `examples/virtio_faults.cpp` (the same on six disks that fail or are not ours, with
-the time limit of `timed_disk`), `examples/virtio_disk.cpp` and
-`examples/virtio_network.cpp` (an image's disk and its network card, booted by
+Examples: `examples/virtio_first.cpp` (a machine counts its starts, on a simulated
+machine), `examples/virtio_faults.cpp` (the same on six disks that fail or are not ours),
+`examples/virtio_frames.cpp` (a lamp switched by bare frames), `examples/virtio_disk.cpp`
+and `examples/virtio_network.cpp` (an image's disk and its network card, booted by
 `guides_virtio_qemu` through `examples/virtio_image.cpp`).
 
 Untrusted input: what the device writes (used-ring ids and lengths, received frames, configuration), fuzzed by `virtio_used_ring_fuzz` and `virtio_blk_fuzz`, and where its PCI capabilities put its registers, fuzzed by `virtio_pci_fuzz`.
@@ -39,6 +44,14 @@ Compliance matrices (`research/protocols/compliance/`): `virtio-1.2.md`.
 
 Header-only.
 
+- `include/vtr/virtio/disk.hpp`: `disk`, a machine's disk that starts with one call, with
+  `disk_options`, `disk_error` and `is_disk`; bodies in
+  `include/vtr/virtio/detail/disk_impl.hpp`.
+- `include/vtr/virtio/card.hpp`: `card`, the network card in the same way, with
+  `card_options`, `card_error` and `is_card`; bodies in
+  `include/vtr/virtio/detail/card_impl.hpp`.
+- `include/vtr/virtio/detail/machine_function.hpp`: what the two share: their registers,
+  bus mastering and rings.
 - `include/vtr/virtio/transport.hpp`: the `transport` and `wide_config_transport`
   concepts, how a driver reaches its device's registers (PCI, or the device model in
   tests).
@@ -56,8 +69,26 @@ Header-only.
   ends: after a time, or when the disk gives up (decision 0246).
 - `include/vtr/virtio/legacy.hpp`: `legacy::blk_device`, the block device in the old
   form (every failure a code) for callers not yet converted.
+- `include/vtr/virtio/testing/sim_pc.hpp`: `sim_pc`, a simulated machine with virtio disks
+  and cards that can be silent, broken or pulled out.
+- `include/vtr/virtio/testing/sim_blk_device.hpp` and
+  `include/vtr/virtio/testing/sim_net_model.hpp`: the models of the disk and of the card;
+  the card's bodies are in `include/vtr/virtio/testing/detail/sim_net_model_impl.hpp`.
+
+### Starting with one call
+
+`disk::start` and `card::start` do for a `pci::address` what a program did by hand: they
+map the registers with the bus mastering off, reset the device, take the rings from the
+page heap, negotiate, program the interrupt (entry 0, and entry 1 for a change of the
+configuration on a disk) and only then let the device use the bus. After a throw the
+object holds no memory and the device does no DMA. An object remembers the addresses that
+the device's registers had, and gives them back to one that was pulled out and put in
+again.
 
 ### PCI transport
+
+`find` is `probe` for a device that whoever had it before may have left running: it turns
+the bus mastering off, and the caller turns it on after the reset.
 
 `probe` finds the common, notification, ISR and device configuration structures through
 the capability list, translates their BARs through a `pci::host_bridge` and maps them. It
@@ -198,10 +229,25 @@ Cancellation: a canceled receive completes with `canceled` at the next `poll()`,
 returned to the caller. A disk request cannot be withdrawn: `cancel` only marks it, and it
 completes normally.
 
-Nothing is allocated. DMA memory for the rings (`memory_needed(queue_size)`) and the
+`disk` and `card` take their rings from the page heap at `start()` and give them back at
+`shutdown()`; the card's receive buffers come from the caller's pool. The drivers below
+them allocate nothing: DMA memory for the rings (`memory_needed(queue_size)`) and the
 receive pool are supplied by the caller.
 
 ### Errors
+
+`disk::start` and `card::start` throw, with the text of a `disk_error`, `card_error`,
+`blk_init_error` or `init_error`, and leave the object as before its first start (strong,
+but that a device which ran is off):
+
+- `io_failure`: `not_connected` (no place, nobody at it, or it left the machine),
+  `timed_out` (it does not react), `io_failure` (its description cannot be read).
+- `invalid_argument` (`unsupported`): a device that cannot be used, or that has no
+  interrupts though a line was given.
+- `out_of_space` (`no_space`): no memory for the rings, or no receive buffer.
+
+`disk::find_medium` gives the same codes as values, since a program calls it in a loop.
+The operations of the two throw as those of `timed_disk` and `net_device`, below.
 
 Network (`io::packet_device`'s comment, `vtr/io/packet.hpp`). A receive throws from its
 awaiter's `await_resume`, never from `poll()`, `link_changed()` or `shutdown()` (all
@@ -238,8 +284,8 @@ bytes moved, `canceled`, and `no_buffer_space` for a full queue or a lease the D
 cannot map (the caller waits for a completion). `virtio::legacy::blk_device` is the
 conversion boundary for FAT and the partition reader.
 
-`init()` and `net_queue::start()` are not converted (phase 13j's E9): they return
-`std::expected`, with `init_error` or `blk_init_error`.
+The drivers' own `init()` and `net_queue::start()` are not converted (phase 13j's E9):
+they return `std::expected`, with `init_error` or `blk_init_error`.
 
 ## Limits and frames
 
@@ -255,8 +301,9 @@ conversion boundary for FAT and the partition reader.
   100 times while the configuration generation changes (`config_read_attempts`, then
   `init_error::config_unstable`).
 - A request to a `blk_device` has no time limit: the caller bounds its wait and ends it
-  with `shutdown()`. `timed_disk` has one.
-- No coroutines: operations are awaiters and take no frames.
+  with `shutdown()`. `timed_disk` and `disk` have one.
+- `disk` has 32 requests at a time over 128 descriptors, `card` 256 descriptors each way.
+- Operations are awaiters and take no frames. The one coroutine is `disk::find_medium`.
 
 ## Known hazards
 
@@ -267,9 +314,15 @@ conversion boundary for FAT and the partition reader.
 - **Parked receive buffers wait for the next poll.** When every receive buffer is parked
   (the domain refused them all), nothing interrupts: reception resumes at the next
   `poll()`, which another event (a timer, a send) must bring.
-- **A disk that gives up tells nobody.** DEVICE_NEEDS_RESET on virtio-blk is seen only by
-  `check_device()`. `timed_disk` calls it once a second while requests are out; over a
-  bare `blk_device` the composition does (USAGE.md, "When it goes wrong").
+- **A disk that gives up tells nobody.** So it is with the drivers below `disk`:
+  DEVICE_NEEDS_RESET on virtio-blk is seen only by `check_device()`. `disk` calls it when
+  the disk's interrupt for a changed configuration comes, and once more within a second
+  after the program last ran. `timed_disk` calls it once a second while requests are out;
+  over a bare `blk_device` the composition does.
+- **A device that is put back starts only where it was.** Nobody gives it
+  addresses for its registers but the firmware at boot. `disk` and `card` restore those
+  that they saw at their last start; at another place, or by another object, it is refused
+  (`no_registers`).
 - **Little-endian CPUs only.** Ring fields are stored in native order (checked at compile
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly with
@@ -297,22 +350,26 @@ conversion boundary for FAT and the partition reader.
 ## Not supported
 
 The legacy interface (a transitional device is driven through its modern one), virtio over
-MMIO, packed virtqueues, indirect descriptors for receive chains, HOST_ECN and UFO, receive
-coalescing (GUEST_TSO4/6), RSS and hash reports (steering is the host's: a multiqueue tap
-keeps each flow on the queue the guest sent it from). For virtio-blk: discard, write
-zeroes, secure erase, zoned devices, multiqueue (VIRTIO_BLK_F_MQ), GET_ID and lifetime
-requests, a configuration-change interrupt, the topology and geometry fields (only
-capacity, size_max, seg_max and blk_size are read), and writeback-mode switching
-(CONFIG_WCE is not negotiated: the cache is assumed volatile and every flush is sent).
+MMIO, packed virtqueues, indirect descriptors for receive chains, HOST_ECN and UFO,
+receive coalescing (GUEST_TSO4/6), RSS and hash reports (steering is the host's: a
+multiqueue tap keeps each flow on the queue the guest sent it from). For virtio-blk:
+discard, write zeroes, secure erase, zoned devices, multiqueue (VIRTIO_BLK_F_MQ), GET_ID
+and lifetime requests, a disk that grows while it runs (the new size is read at the next
+start), the topology and geometry fields (only capacity, size_max, seg_max and blk_size
+are read), and writeback-mode switching (CONFIG_WCE is not negotiated: the cache is
+assumed volatile and every flush is sent).
 
 ## Verification
 
 - `virtio_test` against a simulated card (`tests/sim_device.hpp`): negotiation, the packet
   contract, ring wrap, hostile used ids, every feature above and several queue pairs; and
   `tests/virtio_pci_test.cpp`, what a device's capabilities may say.
-- `virtio_blk_test` against `tests/sim_blk_device.hpp`: the shared block contract in
-  several geometries, FUA, error statuses, forged used entries, abandoned requests,
-  shutdown in flight, DEVICE_NEEDS_RESET, a read-only device and init refusals.
+- `virtio_disk_test`, `virtio_card_test` and `virtio_memory_test` on `sim_pc`: the shared
+  contracts, each way in which a start fails with nothing kept, and devices that go
+  silent, give up or leave.
+- `virtio_blk_test` against `vtr/virtio/testing/sim_blk_device.hpp`: the shared block
+  contract in several geometries, FUA, error statuses, forged used entries, abandoned
+  requests, shutdown in flight, DEVICE_NEEDS_RESET, a read-only device, init refusals.
   `virtio_timed_disk_test`: the same contract, and each way in which a disk stops.
 - `virtio_used_ring_fuzz` and `virtio_blk_fuzz`: the device's answers from the fuzzer;
   `virtio_pci_fuzz`: its configuration space, then every access to what the probe found.

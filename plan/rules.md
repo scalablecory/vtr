@@ -210,6 +210,18 @@ hardware is brought up one target per milestone (M10 to M17).
   tidy. Each stage after linux-gcc has a share of what it leaves, and a preset takes its
   tests nearest the dependency root first while they fit; the verdict names per preset
   what it did not reach, never ending the run over budget (the lead, 2026-12-24).
+- **Tests chosen by their history** (the owner, 2026-12-26): "we should augment our test
+  runner to keep track of which tests it runs and their results. then, it can calculate
+  some statistics and allow 'run a random set of tests for 5min' that will smartly execute
+  tests that haven't been ran in a while, or ones that have been crashing recently and have
+  been fixed, etc. -- including mutation entries. i think this is how we scale adding more
+  and more tests for every feature with not wanting to execute 5 hours of tests every time
+  we commit." Claude's reading: every run of a test or a mutation entry is recorded (result,
+  time, the code it ran against); a budgeted sample picks from that history, first what has
+  not run at its current code, then what failed lately and has changed since, the flaky,
+  and the longest unrun, cost weighed against value; over successive samples every test
+  and entry is reached, and the oldest unreached is reported. Plan line: `plan/tools.md`
+  E30.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.

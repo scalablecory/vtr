@@ -188,6 +188,25 @@ TEST_CASE("virtio: a PCI transport whose second device is refused has none") {
   CHECK(!t.set_msix(0, dma_addr{0xfee00000}, 0x30));
 }
 
+TEST_CASE("virtio: a PCI transport's find takes the bus away, and needs registers with addresses") {
+  one_function fn;
+  minimal_function(fn);
+  fn.cfg[1] |= pci::cmd::bus_master; // whoever had it before left it running
+  pci::device<one_function> dev(fn, {0, 3, 0});
+  virtio::pci_transport t;
+  REQUIRE(t.find(dev, pc_bridge, &map_bar0));
+  CHECK_EQ(fn.cfg[1] & pci::cmd::bus_master, 0u);
+  CHECK((fn.cfg[1] & pci::cmd::memory) != 0);
+  CHECK((fn.cfg[1] & pci::cmd::intx_disable) != 0);
+
+  fn.cfg[1] = 1u << 20;
+  fn.cfg[4] = 0; // pulled out, and back
+  mappings.clear();
+  CHECK(!t.find(dev, pc_bridge, &map_bar0));
+  CHECK(mappings.empty());
+  CHECK_EQ(fn.cfg[1] & pci::cmd::memory, 0u); // or it answers at address 0
+}
+
 TEST_CASE("virtio: a PCI transport counts the map failures of its last probe") {
   two_functions fns;
   virtio::pci_transport t;

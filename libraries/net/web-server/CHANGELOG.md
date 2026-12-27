@@ -24,6 +24,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   address.
 - A line says which port is taken, or not allowed, before `serve` throws.
 - Known hazard (README): Two servers that ask for one name can swap it.
+- `web::password`: only who has the server's password gets in. The server makes it, keeps
+  it in a file or in a place of `kept::value` (`web::kept_password`), and shows a browser
+  a page that asks for it; a program sends it with each request. `web::password_over_http`
+  says that it may go over http, `web::password_error` why there is none.
+  `web::testing::caller` signs in by itself, and its `stranger()` does not.
+  `examples/porch_lamp_home.cpp` and a section of the guide show it.
+- With `web::https` a line gives the beginning and the end of the certificate's
+  fingerprint, as a browser writes them.
+- Known hazard (README): Who has the password or the cookie can do everything.
+- Known hazard (README): A browser sends the cookie to whoever has the address.
+- Known hazard (README): Over http others read the password.
 - An object that no handler takes, and an option that is there twice, do not compile.
 - A usage guide, `USAGE.md`, with its programs: `porch_lamp`, `porch_lamp_https`, `kettle`
   and `porch_lamp_test`.

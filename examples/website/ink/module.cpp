@@ -9,9 +9,10 @@
 #include "picture.hpp"
 
 namespace {
+namespace raster = vtr::raster;
 constexpr std::size_t most_edges = 1 << 16, most_places = 2048;
-constinit ink::picture<most_edges> picture;
-constinit ink::place places[most_places]{};
+constinit ink::picture picture;
+constinit raster::place places[most_places]{};
 constinit std::size_t held = 0; // bytes of `memory`
 constinit std::byte* memory = nullptr;
 
@@ -31,23 +32,24 @@ std::byte* pages(std::size_t bytes) noexcept {
   __builtin_memset(memory, 0, bytes);
   return memory;
 }
-std::span<const ink::place> taken(unsigned from, unsigned count) noexcept {
+std::span<const raster::place> taken(unsigned from, unsigned count) noexcept {
   VTR_ASSERT(from <= most_places && count <= most_places - from);
-  return std::span<const ink::place>(places).subspan(from, count);
+  return std::span<const raster::place>(places).subspan(from, count);
 }
-void stroke(ink::shape<most_edges>& of, unsigned count, double width, int round, double on,
+void stroke(raster::shape& of, unsigned count, double width, int round, double on,
             double off) noexcept {
-  of.stroke(taken(0, count), static_cast<float>(width), round ? ink::ends::round : ink::ends::flat,
+  of.stroke(taken(0, count), static_cast<float>(width),
+            round ? raster::ends::round : raster::ends::flat,
             {static_cast<float>(on), static_cast<float>(off)});
 }
 } // namespace
 
 // 0 when the picture is too large, or there is no memory for it; the one before is then gone.
 VTR_WASM_EXPORT(size) int size(int width, int height) {
-  constexpr int most = ink::picture<most_edges>::most_side;
+  constexpr int most = ink::picture::most_side;
   if (width < 1 || height < 1 || width > most || height > most)
     return 0;
-  const std::size_t bytes = ink::picture<most_edges>::bytes_for(width, height);
+  const std::size_t bytes = ink::picture::bytes_for(width, height, most_edges);
   std::byte* const at = pages(bytes);
   if (at == nullptr)
     return 0;
@@ -66,7 +68,7 @@ VTR_WASM_EXPORT(line) void line(int upright, double from, double to, unsigned co
 VTR_WASM_EXPORT(prepare) void prepare(unsigned color, double strength) {
   picture.prepare({.color = color, .strength = static_cast<float>(strength)});
 }
-VTR_WASM_EXPORT(places_at) ink::place* places_at() { return places; }
+VTR_WASM_EXPORT(places_at) raster::place* places_at() { return places; }
 VTR_WASM_EXPORT(most_places_held) unsigned most_places_held() { return most_places; }
 
 // A stroke of the shape in hand, the topmost.
@@ -80,7 +82,7 @@ void add(unsigned count, double width, int round, double on, double off) {
 VTR_WASM_EXPORT(settle) void settle() { picture.settle(); }
 VTR_WASM_EXPORT(clear_middle) void clear_middle() { picture.clear_middle(); }
 VTR_WASM_EXPORT(lay) int lay(unsigned color, double strength) {
-  const bool whole = !picture.over().full();
+  const bool whole = picture.over().fits();
   picture.lay(picture.over(), {.color = color, .strength = static_cast<float>(strength)});
   picture.over().clear();
   return whole;
@@ -94,7 +96,7 @@ VTR_WASM_EXPORT(area) void area(unsigned count) {
 // one of the shapes had more edges than fit.
 VTR_WASM_EXPORT(draw) int draw(unsigned color, double strength, int begin, int end) {
   picture.draw({.color = color, .strength = static_cast<float>(strength)}, begin, end);
-  return !picture.under().full() && !picture.over().full();
+  return picture.under().fits() && picture.over().fits();
 }
 // Where that changed the pixels: 0 left, 1 right, 2 top, 3 bottom.
 VTR_WASM_EXPORT(changed) int changed(int side) {

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `interrupt_sink()`: the sink that is set, for who replaces it for a while.
+  Usage guide unchanged: `hyperv::machine` calls it, not a reader.
 - A backtrace from an interrupt or a fault goes on into the interrupted code, in an image
   that links `vtr_interrupted_frames` (decision 0257 item 13).
   Usage guide unchanged: `unwind`'s shows it.

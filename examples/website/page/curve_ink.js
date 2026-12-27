@@ -17,7 +17,7 @@
 //                                              false: the SVG has the curves
 import { Module } from "./contour/module.js";
 
-// The smooth curve through the places as the data of an SVG path; that of ink/coverage.hpp, `smooth`.
+// The smooth curve through the places as the data of an SVG path; that of vtr/raster/curve.hpp, `smooth`.
 export function path(points) {
   const last = points.length - 1, say = (x, y) => `${x.toFixed(3)} ${y.toFixed(3)}`;
   const way = (i, axis) => {

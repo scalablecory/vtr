@@ -10,6 +10,9 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
               'hal/x86_64/src/': 'kvm-x86_64',
               # the rest of hyperv is also built on an x86-64 host
               'hal/hyperv/src/timer.cpp': 'kvm-x86_64',
+              'hal/hyperv/src/machine.cpp': 'kvm-x86_64',
+              # a hosted program has the C library's own functions
+              'libraries/core/c-functions/src/': 'kvm-x86_64',
               'hal/rp2350/tests/target_probe.cpp': 'qemu-cortex-m',
               # the Arm EHABI's ABI layers are built only for no-OS Arm
               'libraries/core/unwind/src/ehabi_abi.cpp': 'qemu-cortex-m',
