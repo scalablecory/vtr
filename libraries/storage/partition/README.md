@@ -160,6 +160,27 @@ the drive throws; `make_table` with the same partitions writes it anew, and the 
 copy, from the second one, and touches no partition. A program that wants other sizes than
 the card has gets `other_sizes` and then does not open such a card.
 
+### Size
+
+What each call adds to a program that already writes, reads and flushes a disk in one line
+(`block`), in bytes (clang-20 `-O2`, x86-64, `--gc-sections`, over
+`block::simulated_disk`), as `tools/footprint/size_table.py partition` measures it (within
+2 % or 256 bytes, by the test `partition_size_table`):
+
+| the program | code | constants |
+|---|---|---|
+| calls `open()` | 20,608 | 3,704 |
+| and calls `make_table()` | +40,912 | +868 |
+| which prepares its partitions | +3,152 | +0 |
+| or calls `repair()` too | +1,456 | +16 |
+| calls `open()` and `erase_whole_disk()` | +40,912 | +868 |
+| calls `read_table(disk)` alone | 16,464 | 1,948 |
+| calls `read_table(disk, buffer)` alone | 12,432 | 1,224 |
+
+`make_table()` and `erase_whole_disk()` are the same code, and a program that has the one
+gets the other for its call. A type of `prepare` or of disk has nearly all of it once
+more.
+
 ### What other systems show of a partition for a program's data
 
 `type_guid::program_data` is a type of our own, 92EC014F-2CF7-4272-AA7C-B2D9AD91DEB0. This

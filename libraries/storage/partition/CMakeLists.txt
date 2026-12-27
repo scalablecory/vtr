@@ -18,6 +18,9 @@ vtr_fuzz(NAME partition_disk_fuzz SOURCES fuzz/partition_disk_fuzz.cpp DEPS part
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/partition_disk_fuzz_corpus)
 vtr_test(NAME partition_fuzz_check_test SOURCES tests/partition_fuzz_check_test.cpp
   DEPS partition block random)
+# The README's table of sizes (tests/sizes.json): tools/footprint/size_table.py partition.
+vtr_size_programs(NAME partition_size SOURCE tests/partition_size_programs.cpp
+  PARTS 0 1 2 3 4 5 6 7 DEPS partition block random)
 vtr_example(NAME partition_first SOURCES examples/partition_first.cpp examples/door.hpp
   DEPS partition block kept executor random OUTPUT examples/partition_first.out)
 vtr_example(NAME partition_door SOURCES examples/partition_door.cpp examples/door.hpp
