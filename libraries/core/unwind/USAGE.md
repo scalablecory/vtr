@@ -102,6 +102,4 @@ elfutils' `libdw`, which also finds the files and the registers for you.
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Exceptions, crashes and panics rely on it in every image. A fault inside an interrupt
-handler on 64-bit Arm names the function that failed and not its callers, and says so. A
-web application's image, from `vtr_app`, prints the address of the instruction that failed
-and no callers: `SHORT_CRASH_TRACE` in `cmake/vtr-app.cmake`.
+handler on 64-bit Arm names the function that failed and not its callers, and says so.
