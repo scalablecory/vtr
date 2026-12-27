@@ -279,7 +279,8 @@ stack) go together.
       - [ ] A wall clock finer than a millisecond in `net::network` (`unix_ms`): 0.5 ms of
             each `compared_answer::error` are the clock's reading.
       - [ ] On a Linux without IPv6 a UDP socket cannot be bound (`net-linux` binds the
-            IPv6 one for both families), so `ask` throws there.
+            IPv6 one for both families), so `ask` ends there with `no_way` after `within`.
+            Read in the code, not run on such a machine.
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the

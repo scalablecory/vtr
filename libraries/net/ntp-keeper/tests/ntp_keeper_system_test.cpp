@@ -2,6 +2,7 @@
 // loopback interface, and nothing leaves it.
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/io/address.hpp>
@@ -41,19 +42,27 @@ task<void> answer_all(net::system_network& net, net::system_network::socket_type
   }
 }
 
+using answered = std::optional<ntp::compared_answer>;
+
+task<void> ask_beside(net::system_network& net, net::system_network::socket_type& server,
+                      const char* name, exec::open_scope& scope, answered& out) {
+  scope.start(answer_all(net, server, 100, scope.token()));
+  out = co_await ntp::ask(net, name, {.port = server.local_endpoint().port()});
+  scope.cancel();
+}
+task<void> ask_own(net::system_network& net, io::ipv6_address own, const char* name,
+                   answered& out) {
+  auto server = net.bind({own, 0});
+  co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return ask_beside(net, server, name, scope, out); });
+}
+
 // What `ask` says of a server on `own` that is 100 seconds ahead.
 ntp::compared_answer ask_at(const io::ipv6_address& own, const char* name) {
-  return net::run([&](net::system_network& net) -> task<ntp::compared_answer> {
-    auto server = net.bind({own, 0});
-    const std::uint16_t port = server.local_endpoint().port();
-    std::optional<ntp::compared_answer> told;
-    co_await exec::with_scope([&](exec::open_scope& scope) -> task<void> {
-      scope.start(answer_all(net, server, 100, scope.token()));
-      told = co_await ntp::ask(net, name, {.port = port});
-      scope.cancel();
-    });
-    co_return *told;
-  });
+  answered told;
+  net::run([&](net::system_network& net) { return ask_own(net, own, name, told); });
+  REQUIRE(told.has_value());
+  return *told;
 }
 
 } // namespace
