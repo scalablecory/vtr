@@ -2940,10 +2940,11 @@ Done:
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
 - [ ] **N136.** Choosing and probing by command. (Self-review of the web server at home,
   2026-12-26.)
-  - [ ] `mutate.py --list` names the reason for which each entry was selected (its own
-    lines, its function, its file, a build input), and `--reason entry,function` selects by
-    it: the rule "those whose code or killing test changed" has no command today. Asked for
-    again by the self-review of Contour's loud level.
+  - [x] `mutate.py --since REV --list` names the reasons for which each entry was selected,
+    with the changed file (`because: function, helper (lib/a/tests/a_test.cpp)`), and
+    `--reason entry,function,case` selects by them: the rule "those whose code or killing
+    test changed" is a command now. Asked for again by the self-review of Contour's loud
+    level. (Tools batch 20, 2026-12-27.)
   - [x] `campaign.py` answers "too few inputs" as its result, not "clean", after a run
     that tried 77: under 1,000 beside its seeds, or under 10 a second. (The same.)
   - [x] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
@@ -2959,8 +2960,9 @@ Done:
     blocks end so before an await; in seven the `co_return` is under an `if` of its own,
     and an `else` would be wrong. The other two are in `dns`' `resolver_impl.hpp`
     (`resolve`, with an order) and `drive`'s `open_impl.hpp` (`Other`).
-  - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
-    reads. (Self-review of tools batch 18, 2026-12-26.)
+  - [x] `mutate.py`'s warning about changed files names only those that an oracle of the run
+    reads (`tools/mutate/changed.py`), and counts the others. What cannot be told, a test that
+    is not built, is still named. (Self-review of tools batch 18, 2026-12-26; tools batch 20.)
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
     while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
     and keep the pass when the merge base is the same. (The same.)
@@ -3025,38 +3027,42 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
-- [ ] **N139.** Faults that need a certain time between two programs, or a slow kernel.
-  (Self-review of the computer's own name, 2026-12-27.)
-  - [ ] A sweep over start times in `tools/netns/`: two commands, a range, a step, a count
-    and the line of a log that means a conflict; it prints the times against the failures.
-    It was written three times by hand. Next user: 12m's open second in which avahi still
-    renames the computer.
-  - [ ] A holder of the kernel's lock of links (rtnl) for a given share of the time, in a
-    namespace of its own: 16 of them made in 5 runs what a full machine shows once a day.
-    Next user: `net_linux_links_netns`.
-  - [ ] `commit_checks.py ... PATH...` checks the mutation specs of the staged files only.
-- [ ] **N138.** Two comparisons that were made by hand with copies. (Self-review of
-  raster's speed, 2026-12-27.)
-  - [ ] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one browser, with
-    the median and the spread of each, as `collect.py --ab` does for native ones. Next
-    user: the next change of `curve_ink.wasm` or Contour's module.
-  - [ ] `insn.py` takes a folder of headers in place of a revision, for a variant that is
-    not committed.
-- [ ] **N137.** Three that answer another question than was asked. (Self-review of what a
-  drive may erase, 2026-12-27.)
-  - [ ] `careless.py drive` says "no test drive_runs" and tries nothing: `drive` is a
-    component, and the words are names of examples. It should take a component's name as
-    `--component` does, or name that command.
-  - [ ] `careless.py --component drive` ends "0 bad; 4 of 4 example(s) tried", and above
-    it says that all four command lines were not tried, as they take no input. The last
-    line should count those as not tried.
-  - [ ] `check.py test NAME "CASE"` finds the shard that has the case when `NAME` is
-    divided (`drive_erase_test` is `drive_erase_test_1` to `_4`): now it lists the names,
-    and the number is counted by hand.
-  - [ ] `footprint.py diff --symbols --by-function`: a coroutine's body, start and clean-up
-    as one line, sorted by the sum, and the total by part. It took a script to see that
-    27.0 of 38.9 KB were coroutines and 1.3 KB the table that was suspected. Next user: the
-    drives' "An image that erases with a drive" in 12m.
+- [ ] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through
+  `tools/frames/try_copy.py`) refuse a header that the tree does not have, so a variant that
+  splits one in two cannot be tried. (Tools batch 20, 2026-12-27.)
+- [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
+  (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
+  - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a
+    step, a count and the line that means a conflict; it prints the times against the
+    failures. Next user: 12m's open second in which avahi still renames the computer. Its
+    first run on that says more than a second: with avahi started 8.4 to 10.4 s after
+    `net_linux_coffee`, 13 of 55 trials renamed it, and none of 25 from 10.6 to 11.4 s.
+  - [x] `tools/netns/hold_links.py`: holders of the kernel's lock of links (rtnl) for a
+    given share of the time, in a namespace of their own. The repaired
+    `net_linux_links_netns` passed 5 of 5 runs beside them; before its repair it failed
+    5 of 10. One holder with long holds finds little (1 of 14): the line in front counts.
+  - [x] `commit_checks.py --commit FILE PATH...` checks the mutation specs as the commit
+    will hold them, in a checkout of it, and compiles the mutants of its specs only.
+- [x] **N138.** Two comparisons that were made by hand with copies. (Self-review of
+  raster's speed, 2026-12-27; tools batch 20.)
+  - [x] `browser_bench.py --ab OLD NEW`: two builds' modules in turn in one page, with the
+    median and the spread of each, and a mark where the runs of the two overlap. Next
+    user: the next change of `curve_ink.wasm`. Contour's module has no
+    `vtr_browser_benchmark` yet, which it needs first.
+  - [x] `insn.py --base-headers DIR` takes a folder of headers in place of a revision, for
+    a variant that is not committed.
+- [x] **N137.** Four that answered another question than was asked. (Self-review of what a
+  drive may erase, 2026-12-27; tools batch 20.)
+  - [x] `careless.py drive` takes a component's name as `--component` does, and says so.
+  - [x] `careless.py`'s last line counts examples that take no word and no input apart
+    ("none of 4 example(s) ...; 4 take(s) no word and no input"), not as tried.
+  - [x] `check.py test NAME "CASE"` finds the case when `NAME` is divided
+    (`drive_erase_test` is `drive_erase_test_1` to `_4`), and without a case runs all
+    parts. Any part's number did find it before, since a FILTER runs the whole binary.
+  - [x] `footprint.py diff --symbols --by-function`: a coroutine's body, start and
+    clean-up as one line, sorted by the sum, and the total by part (`by_function.py`). It
+    took a script to see that 27.0 of 38.9 KB were coroutines and 1.3 KB the table that
+    was suspected. Next user: the drives' "An image that erases with a drive" in 12m.
 - [ ] **N131.** `careless.py` says in its last line when it tried nothing, and
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)
@@ -3338,9 +3344,11 @@ Done:
   programs that link or compile something in one tree and not in the other, by two
   configures and no build (78 s for windows-clang). Programs had lost a guard in a change
   of `cmake/vtr.cmake`: its first line names them. (The same; tools batch 15.)
-- [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
-  picture without its style sheet came once in some 50, unexplained. (From the self-review of
-  the website's three previews, 2026-12-26.)
+- [x] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived,
+  the one with every failure of a page and the other with the picture (exit 1). A picture
+  without its style sheet had come once in some 50: Windows' lack of room for a random
+  port, which `browser.py` no longer asks for since 2026-12-26. (From the self-review of
+  the website's three previews, 2026-12-26; tools batch 20.)
 - [x] **N99.** `commit_checks.py --message FILE` looks at the message file first and fails
   at once, and `check.py test` offers the nearest names (`_runs` first) for one that it
   does not know. (From the self-review of `web::client`, 2026-12-26; tools batch 15.)
@@ -3369,28 +3377,36 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
-- [ ] **N93.** `mutate.py`, stopped by a signal, names `--skip-proven` for the rest (the
-  gate that ran two of the website's tests is C72, done). `tools/browser/look.py` builds a
-  page and takes it at given sizes. (From the self-review of the demo songs, 2026-12-25.)
+- [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
+  rest, with `--skip-proven`, when it proved something (the gate that ran two of the
+  website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
+  sizes. (From the self-review of the demo songs, 2026-12-25; tools batch 20, 2026-12-27.)
 - [ ] **N92.** `ci.sh outer` ends at `linux-gcc-dependents` with "the changed components' own
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
   changed between the two is not tested again when its record is stale. The changed stage
   should take those tests in. The tier run in another checkout gets past it. (The PC's
   lead, a round that failed twice with no failing test, 2026-12-25.)
-- [ ] **N91.** `tools/browser/look.py` takes a script to put into the page; `check.py test`
-  takes a pattern that names several tests; and the check for words cut off or on each
-  other, written for the page of Contour, runs over every page of the site. (From the
-  self-review of the page of Contour, 2026-12-25.)
+- [ ] **N91.** Three from the self-review of the page of Contour. (2026-12-25; tools batch
+  20.)
+  - [x] `tools/browser/look.py` takes a script to put into the page: `script=FILE`.
+  - [x] `check.py test` takes a word that names several tests: `--like WORD`.
+  - [x] The check for words cut off or on each other runs over every page of a site:
+    `tools/browser/words.py --site DIR`. It found none on the site's 7 pages.
+  - [ ] No test of the website runs it yet (`examples/website` belonged to another
+    worker). `contour_looks_test.html` has checks of its own for its pictures, which
+    `words` of `tools/browser/words.js` could replace.
 - [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands in
   both modes: how many changed, in which roles and by how much, and any new finding of
   `check`; and `tools/probe.py --base-rev REV`, a probe against the headers of a revision, as
   `insn.py` has it. (From the self-review of the blue gap, 2026-12-25.)
-- [ ] **N89.** `tools/browser/look.py` types text into a field (a word `type=SELECTOR=TEXT`);
-  the page tests' runner shows what differs from an expected text and writes the new one
-  when asked (`--accept`); the hook on shell edits lets a relative path under a checkout's
-  build folder through, as its message says. (From the self-review of the website's
-  routes, 2026-12-25.)
+- [ ] **N89.** Three from the self-review of the website's routes. (2026-12-25.)
+  - [x] `tools/browser/look.py` types text into a field: `type=SELECTOR=TEXT`.
+  - [x] The page tests' runner shows what differs from an expected text, and writes the
+    new one when asked: `run_page.py --write-expected`, for a test
+    `VTR_PAGE_WRITE=1 tools/check.py test NAME -p wasm`.
+  - [ ] The hook on shell edits lets a relative path under a checkout's build folder
+    through, as its message says.
 - [ ] **N88.** `tools/netns/example_net.py` types an example's session, the commands of its
   `.out` file, into a shell on a pseudo-terminal and compares: `nc -ul ... &` passed in the
   driver and stops for a person. And `commit_checks.py` asks about tracked files that a

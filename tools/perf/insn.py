@@ -2,7 +2,7 @@
 """Instructions per operation of a benchmark, under callgrind: a count the load does not change.
 
   insn.py BENCH_BINARY [--filter TEXT | --exact NAME] [--iterations N] [--by-function K]
-          [--base OTHER | --base-rev [REV]]
+          [--base OTHER | --base-rev [REV] | --base-headers DIR]
   insn.py --image ELF [--by-function K]
 
 Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
@@ -14,13 +14,16 @@ A name that other benchmarks' names hold runs them too, as the binary selects by
 their instructions, measured apart, are taken off.
 
 `--by-function K` adds the K functions with the largest self cost per operation (the same
-difference, function by function; names without their file, so a function inlined in several
-places counts once per name), with a line for the rest. `--base OTHER` runs a second binary
-(the code before a change) the same way and prints both counts and the change in percent;
-`--base-rev REV` builds that binary first, from REV's sources (`check.py build --at`), for a
-BENCH_BINARY of this checkout's build/PRESET. Without a REV (then write it after the binary)
-it is the merge base with main; a note says when a REV counts main's changes as the branch's.
-A benchmark that the second binary lacks is printed without a base.
+difference, function by function; names without their file, so a function inlined in several places
+counts once per name), with a line for the rest. `--base OTHER` runs a second binary (the code
+before a change) the same way and prints both counts and the change in percent; `--base-rev REV`
+builds that binary first, from REV's sources (`check.py build --at`), for a BENCH_BINARY of this
+checkout's build/PRESET. Without a REV (then write it after the binary) it is the merge base with
+main; a note says when a REV counts main's changes as the branch's. `--base-headers DIR` compares
+with a variant that no revision has: this tree's program, built, and the same program with each file
+of DIR in place of the header of its name, or of the end of its path (DIR/vtr/raster/line.hpp) when
+the tree has several of that name. A benchmark that the second binary lacks is printed without a
+base.
 
 `--image ELF` counts a Cortex-M or RV32 image under QEMU instead, from its reset to its exit,
 and prints the K functions (20) that executed most (image_insn.py): all that the image does, its
@@ -46,7 +49,11 @@ import tempfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import build_at  # noqa: E402
+import linked  # noqa: E402
 import merge_base  # noqa: E402
+import processors  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'frames'))
+import try_copy  # noqa: E402  a program with changed copies of headers
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'perf'))
 import image_insn  # noqa: E402
 
@@ -132,6 +139,34 @@ def measure(binary, name, iterations, out_dir, top):
     return got[0], rows
 
 
+def with_headers(folder, preset, target, out, root):
+    """The path of the program TARGET with the files of FOLDER in place of the tree's headers,
+    linked in OUT. Builds the tree's own first: both are then of the sources as they are now."""
+    files = sorted(os.path.relpath(os.path.join(at, name), folder)
+                   for at, _, names in os.walk(folder) for name in names)
+    if not files:
+        sys.exit(f'insn: no file in {folder}')
+    copies = []
+    for f in files:
+        try:
+            copies.append(try_copy.header_of(f'{os.path.join(folder, f)}={f}', root))
+        except try_copy.Bad as e:
+            sys.exit(f'insn: {str(e).partition(": say")[0]}: a file of {folder} lies there as the '
+                     'end of its header\'s path says, vtr/raster/line.hpp')
+    if subprocess.run([sys.executable, os.path.join(root, 'tools', 'check.py'), 'build', '-p',
+                       preset, target], stdout=sys.stderr).returncode:
+        sys.exit(f'insn: no {target} to compare with')
+    try:
+        program = linked.Program(os.path.join(root, 'build', preset), target)
+        exe, count = try_copy.make(program, copies, os.path.join(out, 'program'),
+                                   processors.build_jobs())
+    except (try_copy.Bad, linked.Unknown) as e:
+        sys.exit(f'insn: {e}')
+    print(f'insn: the base has {", ".join(name for _, name, _ in copies)} of {folder}, '
+          f'{count} source(s) compiled again', file=sys.stderr)
+    return exe
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -150,11 +185,14 @@ def main(argv=None):
     base.add_argument('--base-rev', metavar='REV', nargs='?', const='',
                       help="compare with the same binary built from REV's sources (default: "
                            'the merge base with main)')
+    base.add_argument('--base-headers', metavar='DIR',
+                      help="compare with the same binary built with DIR's files in place of the "
+                           'headers of their names')
     a = p.parse_args(argv)
     if bool(a.binary) == bool(a.image):
         p.error('give a BENCH_BINARY or --image ELF')
     if a.image:
-        if a.filter or a.exact or a.base or a.base_rev is not None:
+        if a.filter or a.exact or a.base or a.base_headers or a.base_rev is not None:
             p.error('--image counts a whole run: only --by-function goes with it')
         try:
             image_insn.show(a.image, a.by_function or 20)
@@ -164,11 +202,22 @@ def main(argv=None):
     if a.iterations < 1:
         p.error('--iterations takes 1 or more')
     at = os.path.relpath(os.path.realpath(a.binary), os.path.realpath(ROOT)).split(os.sep)
-    if a.base_rev is not None and (at[0] != 'build' or len(at) < 3):
-        p.error('--base-rev takes a BENCH_BINARY under %s/build/PRESET' % ROOT)
+    if (a.base_headers or a.base_rev is not None) and (at[0] != 'build' or len(at) < 3):
+        p.error('%s takes a BENCH_BINARY under %s/build/PRESET' % (
+            '--base-headers' if a.base_headers else '--base-rev', ROOT))
     for tool in ('valgrind', 'callgrind_annotate'):
         if not shutil.which(tool):
             sys.exit(f'insn: {tool} is not on PATH')
+    with tempfile.TemporaryDirectory(prefix='insn.') as tmp, \
+            tempfile.TemporaryDirectory(prefix='insn-base.') as old:
+        return count(a, at, tmp, old)
+
+
+def count(a, at, tmp, old):
+    """Counts and prints what the options A name, with files of its own in TMP and those of the
+    base in OLD. AT is the binary's path from ROOT, in parts."""
+    if a.base_headers:  # first: it builds the binary, too
+        a.base = with_headers(a.base_headers, at[1], at[-1], old, ROOT)
     selected = names(a.binary, a.exact or a.filter)
     if a.exact is not None:
         if a.exact not in selected:
@@ -177,33 +226,30 @@ def main(argv=None):
         selected = [a.exact]
     if not selected:
         sys.exit(f'insn: no benchmark of {a.binary} matches {a.filter!r}')
-    with tempfile.TemporaryDirectory(prefix='insn.') as tmp, \
-            tempfile.TemporaryDirectory(prefix='insn-base.') as old:
-        if a.base_rev is not None:
-            try:
-                sha, note = merge_base.base_revision(ROOT, a.base_rev or None)
-            except LookupError as e:
-                sys.exit(f'insn: {e}')
-            print(f'insn: base {sha[:12]}' + (f'; note: {note}' if note else ''),
-                  file=sys.stderr)
-            a.base = build_at.program(sha, at[1], at[-1], old, ROOT)
-        for name in selected:
-            per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
-            old_cost = a.base and measure(a.base, name, a.iterations, tmp, 0)
-            if a.base and not old_cost:
-                print(f'{name}: {per_op:.1f} instructions per operation (the base has none)')
-            elif a.base:
-                before = old_cost[0]
-                change = (per_op - before) / before * 100 if before else float('nan')
-                print(f'{name}: {per_op:.1f} instructions per operation '
-                      f'(base {before:.1f}, {change:+.1f}%)')
-            else:
-                print(f'{name}: {per_op:.1f} instructions per operation')
-            if a.by_function:
-                for each, fn in rows[:a.by_function]:
-                    print(f'  {each:9.1f}  {fn[:120]}')
-                rest = sum(r[0] for r in rows[a.by_function:])
-                print(f'  {rest:9.1f}  (the rest)')
+    if a.base_rev is not None:
+        try:
+            sha, note = merge_base.base_revision(ROOT, a.base_rev or None)
+        except LookupError as e:
+            sys.exit(f'insn: {e}')
+        print(f'insn: base {sha[:12]}' + (f'; note: {note}' if note else ''), file=sys.stderr)
+        a.base = build_at.program(sha, at[1], at[-1], old, ROOT)
+    for name in selected:
+        per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
+        old_cost = a.base and measure(a.base, name, a.iterations, tmp, 0)
+        if a.base and not old_cost:
+            print(f'{name}: {per_op:.1f} instructions per operation (the base has none)')
+        elif a.base:
+            before = old_cost[0]
+            change = (per_op - before) / before * 100 if before else float('nan')
+            print(f'{name}: {per_op:.1f} instructions per operation '
+                  f'(base {before:.1f}, {change:+.1f}%)')
+        else:
+            print(f'{name}: {per_op:.1f} instructions per operation')
+        if a.by_function:
+            for each, fn in rows[:a.by_function]:
+                print(f'  {each:9.1f}  {fn[:120]}')
+            rest = sum(r[0] for r in rows[a.by_function:])
+            print(f'  {rest:9.1f}  (the rest)')
     return 0
 
 

@@ -366,6 +366,38 @@ class EveryTrackedSpec(Repo):
         self.git('add', '-A')
         self.git('commit', '-q', '-m', 'specs')
 
+    def test_the_list_says_why_each_entry_runs_and_reason_selects_by_it(self):
+        self.specs_committed()
+        self.write('two_mutations.json', json.dumps([
+            {'file': 'tools/t.py', 'from': 'X = 1', 'to': 'X = 0', 'why': why,
+             'cmd': 'grep -q "X = 1" tools/t.py lib/a/src/a.cpp'} for why in ('two', 'new')]))
+        self.write('lib/a/src/a.cpp', 'int a() { return 1 + 0; }\n')
+        self.write('lib/a/tests/a_test.cpp', 'struct s c;\n')
+        p = self.run_tool('--since', 'HEAD', '--list')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        lines = [l for l in p.stdout.splitlines() if ' because: ' in l]
+        self.assertEqual([(l.split()[0], l.split(' because: ')[1]) for l in lines], [
+            ('one_mutations.json#0', 'function, case (lib/a/tests/a_test.cpp), '
+             'helper (lib/a/tests/a_test.cpp)'),
+            ('two_mutations.json#0', 'entry'), ('two_mutations.json#1', 'entry')])
+        for asked, one, two in (('function,case', '0', None), ('entry', None, '0-1'),
+                                ('helper', '0', None), ('program', None, None)):
+            p = self.run_tool('--since', 'HEAD', '--reason', asked, '--indices')
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            for name, got in (('one', one), ('two', two)):
+                shown = [l for l in p.stdout.splitlines() if l.startswith(name + '_mut')]
+                self.assertEqual(shown, ['%s_mutations.json: %s' % (name, got)] if got else [])
+        p = self.run_tool('--since', 'HEAD', '--reason', 'entry', '--estimate')
+        self.assertIn('mutate: in all: 1 left out (1 function); --reason asks for others\n',
+                      p.stdout)
+        for wrong, said in ((['--since', 'HEAD', '--reason', 'entry,code'], "'code' is none of"),
+                            (['--since', 'HEAD', '--reason', ''], 'is none of: entry, function'),
+                            (['--only', 'new', '--reason', 'entry'], 'goes with --since')):
+            p = self.run_tool(*wrong)
+            self.assertEqual(p.returncode, 2)
+            self.assertIn(said, p.stderr)
+        self.assertNotIn('because', self.run_tool('--only', 'new', '--list').stdout)
+
     def test_ignore_added_skips_an_oracle_that_only_gained_a_file(self):
         self.specs_committed()
         self.write('lib/a/tests/c_test.cpp', 'struct s c;\n')  # untracked; an object

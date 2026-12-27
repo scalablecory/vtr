@@ -22,9 +22,16 @@ EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'mutan
 # Stands for each check: prints its arguments and `note`, and fails when the file `fail` names it.
 SCRIPT = '''import os, sys
 print('ran', *sys.argv)
-print(open('note').read(), end='')
+print(open(ROOT + 'note').read(), end='')
 print('the reason', file=sys.stderr)
-sys.exit(sys.argv[0] in open('fail').read().split())
+sys.exit(sys.argv[0] in open(ROOT + 'fail').read().split())
+'''
+# Stands for mutate.py: refuses when the file it reads in its directory says so.
+READS = '''import subprocess, sys
+print('ran', *sys.argv)
+print('git says', *subprocess.run(['git', 'diff', '--name-only', '--no-renames', 'HEAD'],
+                                  capture_output=True, text=True, check=True).stdout.split())
+sys.exit('stale' in open('libraries/a_mutations.json').read())
 '''
 
 
@@ -38,7 +45,7 @@ class CommitChecks(unittest.TestCase):
         self.write('fail', '')
         self.write('note', '')
         for _, cmd, _ in commit_checks.CHECKS:
-            self.write(cmd[0], SCRIPT)
+            self.write(cmd[0], SCRIPT.replace('ROOT', repr(d.name + '/')))
         for f in ('PLAN.md', 'plan/a.md', 'design/decisions/0001-a.md', 'research/a.md',
                   'README.md', 'tools/README.md', 'tools/a.py', 'tools/a_mutations.json',
                   'cmake/registry.json', 'libraries/a.hpp', 'libraries/a_mutations.json',
@@ -355,6 +362,12 @@ finally:
         self.assertIn('[ok] usage', out)  # README.md, which is not in the commit, was checked
         self.assertEqual(self.git('diff', '--cached', '--name-only'), 'README.md')
 
+    def test_a_path_that_git_rm_took_away_is_committed_as_a_deletion(self):
+        message = self.to_commit()
+        self.git('rm', '-q', 'research/a.md')
+        status, out = self.run_it('--commit', message, 'research/a.md')
+        self.assertEqual((status, self.last()), (0, ('the subject', ['research/a.md'])), out)
+
     def test_commit_without_a_path_takes_what_is_staged(self):
         message = self.to_commit()
         status, out = self.run_it('--commit', message)
@@ -376,6 +389,50 @@ finally:
         self.assertIn('[note] nothing was committed', out)
         self.assertEqual((self.git('rev-parse', 'HEAD'), self.git('status', '--porcelain')),
                          before)
+
+    def test_the_specs_are_checked_as_the_commit_holds_them(self):
+        message = self.to_commit()
+        self.write('tools/mutate.py', READS)
+        self.git('add', 'tools/mutate.py')
+        self.git('commit', '-q', '-m', 'c', 'tools/mutate.py')
+        self.write('libraries/a_mutations.json', 'stale\n')  # of an item that is not finished
+        note = '[note] the mutation specs are checked as the commit holds them, without '
+        # Staged: README.md, and a file of which the tree has a later text.
+        self.write('libraries/a.hpp', 'staged\n')
+        self.git('add', 'libraries/a.hpp')
+        self.write('libraries/a.hpp', 'later\n')
+        status, out = self.run_it('--commit', message)
+        self.assertEqual(status, 0, out)
+        self.assertIn(note + '6 changed file(s) that are not in it\n', out)
+        self.assertRegex(out, r'(?m)^\[skip\] .*\bmutants\b')  # its specs are not in the commit
+        self.assertEqual(self.last()[1], ['README.md', 'libraries/a.hpp'])
+        self.assertEqual(self.git('show', 'HEAD:libraries/a.hpp'), 'staged')
+        # The paths, new and deleted files among them, and no staged file beside them.
+        self.git('add', 'plan/a.md')
+        with mock.patch.object(commit_checks, 'tell') as told:
+            status, out = self.run_it('--commit', message, 'tools')
+        self.assertEqual(status, 0, out)
+        ran = {c.args[0]: c.args[3] for c in told.call_args_list}
+        self.assertIn('git says tools/README.md tools/a.py tools/new.py\n', ran['check-spec'])
+        # With the spec in it the commit is refused; with nothing left out, nothing is copied.
+        status, out = self.run_it('--commit', message, 'libraries')
+        self.assertEqual(status, 1)
+        self.assertIn('[FAIL] check-spec', out)
+        self.write('libraries/a_mutations.json', 'good\n')
+        self.git('checkout', '-q', 'HEAD', '--', 'plan')
+        self.write('README.md', 'a document that is left makes no spec stale\n')
+        status, out = self.run_it('--commit', message, 'libraries')
+        self.assertEqual(status, 0, out)
+        self.assertNotIn(note, out)
+
+    def test_the_mutants_of_the_specs_in_the_commit_are_compiled(self):
+        message = self.to_commit()
+        for name in 'ab':
+            self.write('tools/%s_mutations.json' % name, 'two\n')
+        self.write('fail', 'tools/mutants_build.py')
+        self.assertRegex(self.run_it('--commit', message, 'tools/a_mutations.json')[1],
+                         r'ran tools/mutants_build.py [0-9a-f]+ --of tools/a_mutations.json\n')
+        self.assertRegex(self.run_it('--all')[1], r'ran tools/mutants_build.py [0-9a-f]+\n')
 
     def test_commit_says_what_git_refused(self):
         message = self.to_commit()

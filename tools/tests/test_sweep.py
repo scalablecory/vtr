@@ -1,265 +1,164 @@
-"""tools/sweep.py on a fixture tree: a hand-written build.ninja and compile database, whose
-compiler is a script that answers by what the source includes."""
+"""tools/netns/sweep.py and hold_links.py: two shell commands with times between their starts, and
+a command beside the holders of the kernel's lock of links, in real namespaces. Mutations:
+tools/tests/sweep_mutations.json."""
 import contextlib
+import importlib.util
 import io
-import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from unittest.mock import patch
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import check  # noqa: E402
-import sweep  # noqa: E402
-
-A = 'libraries/core/a/include/vtr/a/a.hpp'
-LATE = 'libraries/core/a/include/vtr/a/late.hpp'
-REFUSES = 'libraries/core/a/include/vtr/a/refuses.hpp'
-WRITTEN = 'libraries/core/a/include/vtr/a/written.hpp'
-W = 'hal/windows/w/include/vtr/w/w.hpp'
-HEADERS = (A, LATE, REFUSES, WRITTEN, W)
-SOURCES = {
-    'libraries/core/a/src/a.cpp': '#include <vtr/a/a.hpp>\n',
-    'libraries/core/a/tests/a_test.cpp': '#include <vtr/a/a.hpp>\n// BAD\n',
-    'libraries/core/b/src/b.cpp': '#include <vtr/a/a.hpp>\n// BAD\n',
-    'libraries/core/b/src/other.cpp': '// BAD\n',
-}
-# Two errors of one place are one; `late.hpp` needs what another header brings.
-CC = r'''#!%s
-import os, re, sys
-args = sys.argv[1:]
-with open(os.path.join(%r, 'ran'), 'a') as f:
-    f.write(' '.join(args) + '\n')
-source = open([a for a in args if a.endswith('.cpp')][0]).read()
-errors = []
-if 'BAD' in source:
-    errors += ['%s/libraries/core/a/include/vtr/a/a.hpp:7:3: error: no member f'] * 2
-if 'late.hpp' in source:
-    errors += ['%s/libraries/core/a/include/vtr/a/late.hpp:2:1: error: span is unknown',
-               '%s/libraries/core/a/include/vtr/a/late.hpp:9:1: error: and so is out']
-if 'refuses.hpp' in source:
-    errors += ['%s/libraries/core/a/include/vtr/a/refuses.hpp:1:2: error: #error "not alone"']
-if 'written.hpp' in source:
-    errors += ["%s/libraries/core/a/include/vtr/a/written.hpp:1:1: fatal error: "
-               "'vtr/a/made.hpp' file not found"]
-if 'crash' in source:
-    print('killed', file=sys.stderr)
-    sys.exit(4)
-print('\n'.join(errors), file=sys.stderr)
-sys.exit(bool(errors))
-'''
+NETNS = Path(__file__).resolve().parents[1] / 'netns'
 
 
-class Tree(unittest.TestCase):
-    def setUp(self):
-        there = tempfile.TemporaryDirectory()
-        self.addCleanup(there.cleanup)
-        self.root = there.name
-        for h in HEADERS:
-            self.write(h, '')
-        for path, text in SOURCES.items():
-            self.write(path, text)
-        self.write('.gitignore', 'build/\n')
-        self.cc = self.root + '/build/cc'
-        self.write('build/cc', CC % (sys.executable, self.root + '/build', *[self.root] * 5))
-        Path(self.cc).chmod(0o755)
-        self.configure('p', SOURCES)
-        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
-        one = patch.object(check, 'ROOT', self.root)
-        one.start()
-        self.addCleanup(one.stop)
+def load(name):
+    s = importlib.util.spec_from_file_location('vtr_' + name, NETNS / (name + '.py'))
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
 
-    def write(self, path, text):
-        p = Path(self.root, path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
 
-    def configure(self, preset, sources):
-        ninja, units = 'rule CXX_COMPILER__x\n  command = false\n', []
-        for i, s in enumerate(sources):
-            ninja += 'build %d.o: CXX_COMPILER__x %s/%s\n' % (i, self.root, s)
-            units.append({'directory': '%s/build/%s' % (self.root, preset),
-                          'file': '%s/%s' % (self.root, s), 'output': '%d.o' % i,
-                          'command': '%s -DP=%s -I%s/libraries/core/a/include -MD -MF %d.d -o '
-                                     '%d.o -c %s/%s' % (self.cc, preset, self.root, i, i,
-                                                        self.root, s)})
-        self.write('build/%s/build.ninja' % preset, ninja)
-        self.write('build/%s/compile_commands.json' % preset, json.dumps(units))
+sweep, hold_links = load('sweep'), load('hold_links')
+NAMESPACES = subprocess.run(['unshare', '-Urnmupf', '--mount-proc', 'ip', 'link', 'add', 'x',
+                             'type', 'dummy'], capture_output=True).returncode == 0
+A = 'touch /run/a; exec sleep 30'
+B = 'test -e /run/a && echo clash; echo done; exec sleep 30'
+SETUP = 'mount -t tmpfs none /run'
 
-    def ran(self):
-        path = Path(self.root, 'build/ran')
-        lines = path.read_text().splitlines() if path.exists() else []
-        path.unlink(missing_ok=True)
-        return lines
 
-    def told(self, call, *args, **how):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            status = call(*args, root=self.root, **how)
+@unittest.skipUnless(NAMESPACES, 'needs unprivileged namespaces')
+class Sweep(unittest.TestCase):
+    def run_it(self, a, b, *args, later=('0', '0', '1')):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            status = sweep.main([a, b, '--setup', SETUP, '--bad', 'clash', '--count', '1',
+                                 '--later', *later, *args])
         return status, out.getvalue()
 
+    def test_the_times_that_fail_are_told_in_both_orders(self):
+        status, out = self.run_it(A, B, '--good', '^done', '--seconds', '20', '--count', '2',
+                                  later=('-0.5', '0.5', '0.5'))
+        self.assertEqual(status, 1, out)
+        self.assertIn('sweep: 6 trials, 3 times by 2, 4 at once: up to ', out)
+        self.assertIn('\n    -0.5 s  0 of 2\n', out)
+        self.assertIn('\n    +0.5 s  2 of 2  ##\n', out)
+        self.assertRegex(out, r'sweep: \d of 6 trials failed, B from \+0(\.5)? to \+0\.5 s after ')
 
-class Includers(Tree):
-    def sweep(self, *names, preset='p', seconds=60):
-        return self.told(sweep.includers, list(names), preset, 2, time.monotonic() + seconds)
+    def test_a_trial_without_an_answer_has_not_passed(self):
+        for a, b, args, why in (
+                ('exit 3', 'sleep 30', (), 'A ended with 3'),
+                ('sleep 30', 'nosuchprogram', (), 'B ended with 127'),
+                ('true', 'true', ('--good', 'done'), 'no line matched --good'),
+                ('true', 'true', ('--setup', 'echo hm; false; true'), 'the setup failed (1): hm')):
+            with self.subTest(why):
+                status, out = self.run_it(a, b, '--seconds', '20', *args)
+                self.assertEqual(status, 2, out)
+                self.assertIn('s  0 of 1, 1 no answer\nsweep: no answer in 1: %s\n' % why, out)
+                self.assertIn('0 of 1 trials failed, 1 gave no answer; ', out)
+        status, out = self.run_it('true', 'true', '--seconds', '20')
+        self.assertEqual((status, 'no answer' in out), (0, False), out)
 
-    def test_an_error_that_several_sources_have_is_one_line(self):
-        status, out = self.sweep(A)
-        self.assertEqual(status, 1)
-        self.assertEqual(out.count('no member f'), 1)
-        self.assertIn(A + ':7: no member f (2: libraries/core/a/tests/a_test.cpp)\n', out)
-        self.assertIn('[FAIL] sweep p, %s: 3 checked, 2 with an error, 1 distinct\n' % A, out)
+    def test_a_trial_ends_with_its_time_and_leaves_nothing(self):
+        # What A leaves behind in another session would be found by its argument.
+        mark = '31.%d' % id(self)
+        status, out = self.run_it('setsid sleep %s & sleep %s' % (mark, mark), 'sleep ' + mark,
+                                  '--seconds', '0.3')
+        self.assertEqual(status, 0, out)
+        found = [p for p in Path('/proc').glob('[0-9]*/cmdline')
+                 if mark.encode() in read(p) and b'sleep\0' in read(p)]
+        self.assertEqual(found, [])
 
-    def test_names_are_all_told_when_asked_for(self):
-        out = self.told(sweep.includers, [A], 'p', 2, time.monotonic() + 60, every=True)[1]
-        self.assertIn(A + ':7: no member f (2)\n    libraries/core/a/tests/a_test.cpp\n'
-                          '    libraries/core/b/src/b.cpp\n[FAIL]', out)
+    def test_the_logs_say_who_printed_what_and_when(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_it('echo one; exec sleep 30', 'echo clash', '--logs', d,
+                        later=('0.2', '0.2', '1'))
+            text = Path(d, 'B+0.2-1.log').read_text()
+        self.assertRegex(text, r'^ +\d+ A one\n +\d+ B clash\nbad\n$')
+        self.assertGreaterEqual(int(re.search(r'(\d+) B', text)[1]), 200)
 
-    def test_one_source_of_each_component_comes_before_the_rest(self):
-        a, b, c = ('libraries/core/%s/src/' % n for n in 'abc')
-        sources = [b + '2.cpp', c + '1.cpp', b + '1.cpp', a + '2.cpp', c + '2.cpp', a + '1.cpp']
-        self.assertEqual(sweep.in_order(sources, {'libraries/core/b'}), [
-            b + '1.cpp', b + '2.cpp', a + '1.cpp', c + '1.cpp', a + '2.cpp', c + '2.cpp'])
-        with patch.object(sweep, 'run_all', return_value=[]) as run:
-            self.write('libraries/core/b/src/a.cpp', '#include <vtr/a/a.hpp>\n')
-            self.configure('p', [*SOURCES, 'libraries/core/b/src/a.cpp'])
-            self.sweep(A)
-        self.assertEqual([j[0] for j in run.call_args.args[0]], [
-            'libraries/core/a/src/a.cpp', 'libraries/core/a/tests/a_test.cpp',
-            'libraries/core/b/src/a.cpp', 'libraries/core/b/src/b.cpp'])
+    def test_a_trial_sees_only_its_own_network_and_name(self):
+        host = Path('/proc/sys/kernel/hostname').read_text()
+        with tempfile.TemporaryDirectory() as d:
+            self.run_it('ip -o link | wc -l; hostname sweep-test; hostname', 'true', '--logs', d)
+            self.assertRegex(Path(d, 'B+0-1.log').read_text(), r'A 1\n +\d+ A sweep-test\n')
+        self.assertEqual(Path('/proc/sys/kernel/hostname').read_text(), host)
 
-    def test_only_the_includers_are_checked_and_nothing_is_written(self):
-        self.sweep(A)
-        ran = self.ran()
-        self.assertEqual(len(ran), 3)
-        for line in ran:
-            self.assertNotIn('other.cpp', line)
-            self.assertIn('-fsyntax-only', line)
-            self.assertNotIn(' -c ', line)
-            self.assertNotIn('.d ', line)
-            self.assertNotIn('.o ', line)
 
-    def test_no_error_is_a_pass(self):
-        self.write('libraries/core/a/tests/a_test.cpp', '#include <vtr/a/a.hpp>\n')
-        self.write('libraries/core/b/src/b.cpp', '#include <vtr/a/a.hpp>\n')
-        status, out = self.sweep('vtr/a/a.hpp')
+def read(path):
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b''
+
+
+class Arguments(unittest.TestCase):
+    def test_the_times_have_both_ends(self):
+        self.assertEqual(sweep.times(-0.2, 0.1, 0.1), [-0.2, -0.1, 0, 0.1])
+        self.assertEqual(sweep.times(0, 1, 0.3), [0, 0.3, 0.6, 0.9])
+
+    def test_what_makes_no_sense_is_a_usage_error(self):
+        for args in (['--later', '0', '1', '0'], ['--later', '1', '0', '1'],
+                     ['--later', '0', '1', '1', '--good', '('], ['--later', '0', '9', '0.001']):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e, \
+                    mock.patch.object(sweep, 'trial', side_effect=AssertionError):
+                sweep.main(['a', 'b', '--bad', 'x', *args])
+            self.assertEqual(e.exception.code, 2)
+
+
+@unittest.skipUnless(NAMESPACES, 'needs unprivileged namespaces')
+class HoldLinks(unittest.TestCase):
+    """With few holders and for a moment: they slow the links of the whole computer."""
+
+    def run_it(self, *words, measured=((0.1, 0.2), (9.0, 9.9))):
+        code = ('import runpy, sys; sys.argv = sys.argv[1:]; '
+                'm = runpy.run_path(sys.argv[0]); got = iter(%r); '
+                'm["main"].__globals__["measured"] = lambda: next(got); sys.exit(m["main"]())'
+                % (measured,))
+        p = subprocess.run([sys.executable, '-c', code, str(NETNS / 'hold_links.py'),
+                            '--holders', '2', '--links', '3', *words],
+                           capture_output=True, text=True, timeout=60)
+        return p.returncode, p.stdout, p.stderr
+
+    def test_the_command_runs_beside_the_holders_and_gives_the_status(self):
+        # The holders are the command's siblings: in another namespace, with the links that are up
+        # and down in turn.
+        status, out, err = self.run_it('--', 'sh', '-c', 'pgrep -P $PPID -af -- --hold; exit 5')
+        self.assertEqual(status, 5, err)
+        self.assertIn('--hold ', out)
+        self.assertRegex(err, r'^hold_links: a change of a link elsewhere takes 9\.00 ms, one in '
+                              r'ten over 9\.90 ms \(without the holders 0\.10 and 0\.20\)\n'
+                              r'hold_links: 2 holders, each with the lock or in line for it for '
+                              r'\d+% of \d+\.\d s, \d+\.\d ms at a time once it has it\n$')
+
+    def test_they_have_the_lock_for_the_share(self):
+        shares = []
+        for share in ('0.9', '0.2'):
+            err = self.run_it('--share', share, '--', 'sleep', '1')[2]
+            shares.append(int(re.search(r'for (\d+)%', err)[1]))
+        # A rest is a little longer than asked, which counts beside changes of a tenth of a ms.
+        self.assertLess(shares[1], 25)
+        self.assertGreater(shares[0], shares[1] + 15)
+
+    def test_they_end_at_the_limit_and_when_the_tool_is_killed(self):
+        status, _, err = self.run_it('--limit', '0.2', '--', 'sleep', '1')
         self.assertEqual(status, 0)
-        self.assertIn('[ok] sweep p, %s: 3 checked, 0 with an error' % A, out)
+        self.assertIn('[note] the holders ended after their 0.2 s, before the command\n', err)
+        out = self.run_it('--', 'sh', '-c', 'pgrep -P $PPID -f -- --hold; kill -9 $PPID')[1]
+        self.assertTrue(out.split())
+        # subprocess.run came back: the holders, who had its output open, have ended.
 
-    def test_what_the_time_limit_leaves_out_is_no_pass(self):
-        status, out = self.sweep(A, seconds=-1)
-        self.assertEqual((status, self.ran()), (2, []))
-        self.assertIn('[INCOMPLETE] 3 not checked: the time was over (--limit)', out)
-        self.assertIn('[INCOMPLETE] sweep p, %s: 0 checked' % A, out)
+    def test_a_kernel_in_which_it_does_nothing_is_told(self):
+        self.assertIn('NO difference', self.run_it('--', 'true', measured=((0.1, 0.2),) * 2)[2])
+        status, out, err = self.run_it('--', 'echo', 'ran', measured=(None,))
+        self.assertEqual((status, out), (2, ''))
+        self.assertIn('the command did not run', err)
 
-    def test_a_compiler_that_fails_without_an_error_line_is_an_error(self):
-        self.write('libraries/core/b/src/b.cpp', '#include <vtr/a/a.hpp>\n// crash\n')
-        self.assertIn('the compiler:4: killed (1: libraries/core/b/src/b.cpp)', self.sweep(A)[1])
-
-    def test_a_preset_that_is_not_configured_is_no_pass(self):
-        status, out = self.sweep(A, preset='q')
-        self.assertEqual(status, 2)
-        self.assertIn('q is not configured', out)
-
-
-class Alone(Tree):
-    def alone(self, *headers, presets=('p',)):
-        return self.told(sweep.alone, list(headers), 2, time.monotonic() + 60, presets=presets)
-
-    def test_each_is_the_only_one_of_a_source_compiled_as_a_test_of_its_component(self):
-        self.assertEqual(self.alone(A)[0], 0)
-        line, = self.ran()
-        self.assertNotIn('/libraries/core/a/tests/', line)
-        self.assertIn('-I%s/libraries/core/a/include' % self.root, line)
-        self.assertIn('-I%s/hal/windows/w/include' % self.root, line)
-
-    def test_its_first_error_is_told_and_not_what_follows(self):
-        status, out = self.alone(A, LATE)
-        self.assertEqual(status, 1)
-        self.assertIn(LATE + ':2: span is unknown (1: ' + LATE, out)
-        self.assertNotIn('and so is out', out)
-        self.assertIn('2 checked, 1 with an error, 1 distinct', out)
-
-    def test_one_that_refuses_to_be_alone_is_no_error(self):
-        self.assertEqual(self.alone(REFUSES)[0], 0)
-
-    def test_one_that_needs_a_header_not_written_yet_is_no_pass(self):
-        status, out = self.alone(WRITTEN)
-        self.assertEqual(status, 2)
-        self.assertIn('[INCOMPLETE] 1 not checked, for vtr/a/made.hpp is not written yet', out)
-
-    def test_a_missing_header_that_the_tree_has_is_an_error(self):
-        self.write('libraries/core/c/include/vtr/a/made.hpp', '')
-        self.assertEqual(self.alone(WRITTEN)[0], 1)
-
-    def test_one_that_no_configured_preset_compiles_is_no_pass(self):
-        status, out = self.alone(A, W)
-        self.assertEqual(status, 2)
-        self.assertIn('[INCOMPLETE] no preset configured here compiles a source with the '
-                      'directory of 1: ' + W, out)
-
-    def test_what_was_not_checked_is_handed_back(self):
-        unchecked = []
-        self.told(sweep.alone, [A, LATE, WRITTEN, W], 2, time.monotonic() + 60, presets=('p',),
-                  unchecked=unchecked)
-        self.assertEqual(sorted(unchecked), sorted([WRITTEN, W]))
-        unchecked = []
-        self.told(sweep.alone, [A], 2, time.monotonic() - 1, presets=('p',), unchecked=unchecked)
-        self.assertEqual(unchecked, [A])
-
-    def test_the_first_preset_that_has_its_component_compiles_it(self):
-        self.configure('q', SOURCES)
-        self.alone(A, presets=('none', 'q', 'p'))
-        line, = self.ran()
-        self.assertIn('-DP=q', line)
-
-    def test_the_headers_of_the_tree_and_those_that_changed(self):
-        def git(*args):
-            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
-                           cwd=self.root, check=True, capture_output=True)
-        self.write('libraries/core/a/include/vtr/a/detail/d.hpp', '')
-        self.write('libraries/core/a/tests/t.hpp', '')
-        git('add', '-A')
-        git('commit', '-qm', 'x')
-        self.assertEqual(sweep.public_headers(self.root), sorted(HEADERS))
-        self.write(LATE, 'changed')
-        self.write('libraries/core/b/include/vtr/b/new.hpp', '')
-        Path(self.root, REFUSES).unlink()
-        self.assertEqual(sweep.public_headers(self.root, 'HEAD'),
-                         [LATE, 'libraries/core/b/include/vtr/b/new.hpp'])
-
-
-class CommandLine(unittest.TestCase):
-    def status(self, *args):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            try:
-                return sweep.main(list(args)), out.getvalue()
-            except SystemExit as e:
-                return e.code, out.getvalue()
-
-    def test_forms_that_do_not_go_together_are_refused(self):
-        for args in ((), ('--alone',), ('--all',), ('--alone', '--all', '--changed'),
-                     ('a.hpp', '--alone', '--all')):
-            self.assertEqual(self.status(*args)[0], 2, args)
-
-    def test_the_worst_preset_decides(self):
-        for statuses, want in (((0, 0), 0), ((0, 2), 2), ((2, 1), 1)):
-            with patch.object(sweep, 'includers', side_effect=statuses):
-                self.assertEqual(self.status('a.hpp', '-p', 'linux-gcc,linux-clang')[0], want)
-
-    def test_names_reaches_both_forms(self):
-        for asked in (False, True):
-            option = ['--names'] * asked
-            with patch.object(sweep, 'includers', return_value=0) as one, \
-                    patch.object(sweep, 'alone', return_value=0) as two:
-                self.status('a.hpp', *option)
-                self.status('--alone', '--all', *option)
-            self.assertEqual((one.call_args.kwargs['every'], two.call_args.kwargs['every']),
-                             (asked, asked))
+    def test_the_probe_measures_a_change(self):
+        median, late = hold_links.measured()
+        self.assertTrue(0 < median <= late)
 
 
 if __name__ == '__main__':

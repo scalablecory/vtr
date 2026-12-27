@@ -39,7 +39,7 @@ TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=u
          '.txt': 'text/plain; charset=utf-8'}
 TREE = '/_test/tree.js'
 SAID = '/_test/said.js'
-OURS = ('/_test/page.js', '/_test/letters.js', SAID, TREE)  # beside this file
+OURS = ('/_test/page.js', '/_test/letters.js', '/_test/words.js', SAID, TREE)  # beside this file
 # The letters of this system that letters.js asks for as /_test/letters/NAME.
 FONTS = '/usr/share/fonts/truetype/dejavu'
 MOST_REPORT = 16 << 20
