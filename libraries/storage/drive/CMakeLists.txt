@@ -63,7 +63,8 @@ if(VTR_COMPILE_TESTS AND TARGET drive_changed_test)
     add_test(NAME drive_unusable_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -S -o /dev/null
       -DVTR_CASE=${n} @${drive_unusable_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/drive_unusable.cpp)
-    set_tests_properties(drive_unusable_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(drive_unusable_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/drive_unusable.cpp")
     if(DEFINED drive_unusable_${n})
       set_tests_properties(drive_unusable_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "${drive_unusable_${n}}")

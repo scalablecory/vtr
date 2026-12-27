@@ -147,8 +147,8 @@ fat_by_region(D& disk, vtr::lease& scratch, std::uint64_t begin, std::uint64_t s
         co_return 0;
     }
     const std::uint64_t left = summed - at;
-    sum =
-        add_boot_bytes(sum, here.first(static_cast<std::size_t>(std::min(left, here.size()))), at);
+    const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(left, here.size()));
+    sum = add_boot_bytes(sum, here.first(count), at);
     if (left < here.size())
       co_return load_le32(here.data() + left) == sum ? fat : 0;
     at += here.size();
