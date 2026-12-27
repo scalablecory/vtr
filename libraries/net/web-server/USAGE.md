@@ -156,6 +156,10 @@ router is set up. Programs that list the web servers around show "lamp" too.
 - **Some networks keep their devices apart,** as those for guests often do, and a firewall
   may ask or refuse. The name is told there too, and nobody gets through. Windows asks
   when the program is first started: choose "Allow".
+- **A website cannot come in by a name of its own** that points to your computer: with
+  `web::found_as` the server answers to addresses, and to names that only a network at
+  home has, as `lamp.local`, `lamp.lan` and `lamp`. If people open it by another name, add
+  `web::called{"lamp.example"}`.
 - **On a computer with a VPN or containers** the name is on the cable and the wireless
   alone. `web::found_as{"lamp", {.only = "eth0"}}` names one link, whatever it is.
 
@@ -273,8 +277,11 @@ Without it, it is still every program on this machine, those of its other users 
   answer.
 - Come under a name of their own that points to your machine, and read your answers: not
   on a server for this machine alone, which answers to `localhost`, to addresses and to
-  the names in `web::called`, and to others with a 421. One for everybody cannot tell such
-  a name from yours; over https the browser stops at the certificate.
+  the names in `web::called`, and to others with a 421. Nor on one with `web::found_as`,
+  which knows its name; if your router has another name for the machine, `lamp.fritz.box`
+  say, who opens that gets a link to `http://lamp.local`, and a line on the console gives
+  you the `web::called` that allows it. Another one for everybody cannot tell such a name
+  from yours; over https the browser stops at the certificate.
 
 A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
 place of [`kept`](../../storage/kept/USAGE.md).

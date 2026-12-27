@@ -20,10 +20,9 @@ void say(std::int64_t now, std::int64_t before) {
 }
 
 std::string keep(hv::testing::machine& vm, std::uint8_t unit) {
-  hv::storvsc controller(vm);
+  hv::disk_controller controller(vm);
   try {
-    return vm.run(write_diary(vm, controller, {.lun = unit}, &say), controller) ? "written"
-                                                                                : "left alone";
+    return vm.run(write_diary(vm, controller, {.lun = unit}, &say)) ? "written" : "left alone";
   } catch (const vtr::failure& failed) {
     return failed.what();
   }

@@ -1,6 +1,6 @@
 # 0266: A web server for a device at home
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-26)
 - Date: 2026-12-26
 - Phase: 12m (the `web-server` item)
 - Governs: `libraries/net/web-server/`

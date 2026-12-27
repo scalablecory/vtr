@@ -28,6 +28,29 @@ bool page_aligned(const lease& memory) noexcept {
   return reinterpret_cast<std::uintptr_t>(memory.storage()) % shared_page_bytes == 0;
 }
 
+// What a host that keeps the rings may still read by them: the device's own messages, and the
+// frames that were being sent.
+struct left_behind {
+  lease work, records;
+  std::span<netvsc_send> sends; // in `records`
+};
+static_assert(sizeof(left_behind) <= netvsc_slots::longest_packet);
+
+// All of it as one lease, which ends with all of it. It lies at `place` in its own records.
+lease as_one(left_behind all, std::span<std::byte> place) noexcept {
+  std::byte* const storage = all.work.storage();
+  const std::uint32_t bytes = all.work.capacity();
+  auto* const kept = ::new (static_cast<void*>(place.data())) left_behind(std::move(all));
+  return {storage, bytes,
+          [](void* at, std::byte*) noexcept {
+            const left_behind ended = std::move(*static_cast<left_behind*>(at));
+            for (netvsc_send& each : ended.sends)
+              if (each.busy)
+                each.frame.reset();
+          },
+          kept};
+}
+
 } // namespace
 
 netvsc::netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept
@@ -333,20 +356,22 @@ task<netvsc_memory> netvsc::stop(io::cancel_token token) {
     raise<io_failure>(error::host_timeout);
   }
   // With its rings back the host is done with the channel, and so with every packet in it. Of
-  // one that is gone it may say nothing: then what it had stays its own.
+  // one that is gone it may say nothing: then what it had goes when the rings do.
   const bool done = again || !memory.rings.empty();
   for (netvsc_send& each : slots_.sends)
     if (each.busy) {
-      if (!done)
-        (void)each.frame.detach();
-      each.frame.reset();
+      if (done)
+        each.frame.reset();
       ++stats_.send_failed;
     }
-  if (!done)
-    bus_->hold(channel_, std::move(work_));
-  memory.work = std::move(work_);
+  if (done) {
+    memory.work = std::move(work_);
+    memory.records = std::move(records_);
+  } else {
+    bus_->hold(channel_,
+               as_one({std::move(work_), std::move(records_), slots_.sends}, slots_.packet));
+  }
   slots_ = {};
-  memory.records = std::move(records_);
   reset();
   stage_ = stage::idle;
   co_return memory;

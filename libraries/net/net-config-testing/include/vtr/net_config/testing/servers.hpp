@@ -1,13 +1,15 @@
 // A DHCP server and a DHCPv6 server with good or bad manners, for tests on a simulated
-// network. They keep no list of their clients: never run one in a real network, nor in an image.
+// network. They keep no list of what they gave: never run one in a real network, nor in an image.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
@@ -143,6 +145,7 @@ struct dhcp6_server {
 
   // What it saw.
   unsigned solicits = 0, requests = 0, declines = 0, releases = 0;
+  std::vector<dhcp6::duid> clients; // who sent a Solicit, each once, in their order
 
   // Serves on `machine`, which has IPv6, until `stop`.
   task<void> run(stack& machine, io::cancel_token stop) {
@@ -185,6 +188,7 @@ private:
     switch (asked.type) {
     case message_type::solicit:
       ++solicits;
+      remember(asked.client);
       asked.address = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, next);
       return answer{message_type::advertise, valid_seconds};
     case message_type::request:
@@ -206,6 +210,16 @@ private:
       break;
     }
     return answer{message_type::reply, valid_seconds};
+  }
+
+  void remember(bytes client) {
+    dhcp6::duid who;
+    if (client.empty() || client.size() > who.bytes.size())
+      return;
+    std::memcpy(who.bytes.data(), client.data(), client.size());
+    who.size = static_cast<std::uint8_t>(client.size());
+    if (std::ranges::find(clients, who) == clients.end())
+      clients.push_back(who);
   }
 
   // RFC 8415's layout: a type, a number, then options with a code and a length each.

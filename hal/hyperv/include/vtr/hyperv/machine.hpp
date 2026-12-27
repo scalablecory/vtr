@@ -1,8 +1,8 @@
 // The virtual machine that an image runs in, as one object (decision 0265):
 //
 //   hv::machine vm;                 // throws on another hypervisor, and says what is missing
-//   hv::storvsc controller(vm);
-//   vm.run(keep_diary(vm, controller), controller);
+//   hv::disk_controller controller(vm);
+//   vm.run(keep_diary(vm, controller));
 //
 // It makes what a program on Hyper-V needs, from the bottom up: hypercalls, the partition's clock,
 // this core's interrupt controller and timer, the loop on them, and the bus. A program that wants

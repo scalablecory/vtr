@@ -55,8 +55,9 @@ task<bool> signaled(vmbus_channel& channel, exec::executor& loop, time::instant 
 }
 
 // One life of the service's channel: until a wish is granted (guest::granted_wish), the service is
-// taken away or makes no sense, or `stop`.
-task<void> listen(guest& vm, channel_offer offer, std::span<std::byte> buffer,
+// taken away or makes no sense, or `stop`. `offer` is the caller's while it waits for this:
+// Clang 20 copies one into a frame that it merges with the caller's byte by byte, in 25 KB of code.
+task<void> listen(guest& vm, const channel_offer& offer, std::span<std::byte> buffer,
                   io::cancel_token stop) {
   // Detached and closed by its destructor, which does not wait for the host.
   vmbus_channel channel(vm.loop());

@@ -7,8 +7,8 @@
 #include <cstring>
 #include <optional>
 #include <vtr/core/endian.hpp>
+#include <vtr/hyperv/disk_controller.hpp>
 #include <vtr/hyperv/guest.hpp>
-#include <vtr/hyperv/storvsc.hpp>
 #include <vtr/hyperv/time_sync.hpp>
 #include <vtr/io/must.hpp>
 
@@ -35,12 +35,12 @@ using say_times = void (*)(std::int64_t now, std::int64_t before); // before: 0 
 
 // Tells `say` when the machine was switched on, and when the time before: seconds since 1970, as
 // the host believes them. Returns false for a disk that is somebody else's.
-inline vtr::task<bool> write_diary(hv::guest& vm, hv::storvsc& controller, hv::scsi_address where,
-                                   say_times say) {
+inline vtr::task<bool> write_diary(hv::guest& vm, hv::disk_controller& controller,
+                                   hv::scsi_address where, say_times say) {
   const hv::host_time time = co_await hv::read_host_time(vm);
   const std::int64_t now = time.unix_ns_at(vm.loop().now()) / 1'000'000'000;
 
-  co_await controller.start(vm.first(hv::scsi_class));
+  co_await controller.start();
   hv::storvsc_disk disk(controller, where);
   co_await disk.open(vm);
   const auto before = co_await note(disk, now, vm.pages(1));

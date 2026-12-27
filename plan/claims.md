@@ -413,9 +413,10 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, what time is it, by a server's name** (2026-12-27, decision 0261's F):
   `ntp::ask(net, "time.lab.example")` has landed in `libraries/net/ntp-keeper`, which the PC
   keeps for corrections. The clock that is kept right (`time_keeper`) waits for your A2.
-- **PC lead, a network program on Hyper-V in one object** (2026-12-27, 12m's `hyperv`): a
-  board for `net::machine`, in a new component above `hyperv` and `net-config`; `hv::machine`
-  knows its devices without a list. `platforms/` and hello-web stay as they are.
+- **PC lead, a network program on Hyper-V in one object** (2026-12-27, 12m's `hyperv`):
+  decision 0269 has landed, `hal/hyperv-board` with `examples/clipboard`. What stays: what
+  the real Hyper-V answers ("Shut Down", two clients), the open items in 12m, corrections.
+  `platforms/` and hello-web are as they were; the notes to you say what they could use.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
   over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
   (`browse.hpp` and `detail/browse_*`).

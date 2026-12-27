@@ -20,8 +20,9 @@ router's prefix, which the stack does. [USAGE.md](USAGE.md) shows it in use.
 API, all in `vtr/dhcp6/dhcp6.hpp`:
 
 - `dhcp6::client<Socket, Timers, Host, Frames>`: `run`, `current`, `bound`,
-  `current_lease`, `configuration`, `stats`, `client_duid`, `mode_changed`,
-  `link_changed`, `start_over`; `config`, `lease`, `other_config`, `client_stats`, `state`.
+  `current_lease`, `configuration`, `stats`, `client_duid`, `first_mac`, `mode_changed`,
+  `link_changed`, `start_over`; `config`, `lease`, `other_config`, `client_stats`,
+  `state`.
 - The concept it asks for: `dhcp6_host` (`net::dhcp6_host_adapter` is the native stack's,
   and `net::report_router_flags` wakes the client when a flag changes).
 - The codec: `dhcp6::parse`, `dhcp6::build`, `message`, `request_fields`, `duid`,
