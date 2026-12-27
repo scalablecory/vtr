@@ -51,6 +51,9 @@ show a difference: plant one.
   quote the strongest sentence with its section and level. RFC 6762 says SHOULD NOT about
   `.local` in 22.1, "for name resolution libraries", and MUST in 3. Fetch the text with
   `curl` from rfc-editor.org: a page reader may cut it without saying so.
+- Before a feature's first file, list the events in the life of its program (start, sleep
+  and waking, another address, a lost link, the end) and search the RFC for each by its
+  everyday words: the MUST about waking stands in RFC 6762's section 8, on probing.
 - A code comment citing a requirement carries the RFC number when the file implements
   more than one RFC.
 - An external suite's failure is classified when it is recorded: a defect against a MUST

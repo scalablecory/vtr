@@ -289,7 +289,8 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0266 (0265: the drivers below).
+  the README. The PC's next free decision number is 0267 (0265: the drivers below; 0266:
+  the web server at home).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -332,11 +333,11 @@ Claude's reading, the protocol both leads follow:
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
-  decision 0266 first; a password with a limit on guesses, a short way to trust the
-  device's own certificate, a limit on connections that comes with
-  `web::from_everywhere`. `libraries/net/web-server`, its examples, and at most a new
-  component for the password. Nothing in your `web`, `http` or `tls`: what they lack goes
-  into the notes to you.
+  decision 0266. The first part has landed (`/` leads to the first page, the lines print
+  that page's address, a taken port is named, the certificate has lamp-2 to lamp-9). What
+  stays: a password, and a short way to trust the certificate, only after a trial on a
+  phone. No limit that nobody configured. `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
+  they lack goes into the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

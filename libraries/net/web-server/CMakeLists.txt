@@ -6,7 +6,8 @@ vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
     web crypto tls tls-stream x509 x509-crypto mdns neighbors
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/own_identity.cpp src/found_as.cpp)
-foreach(t web_server_test web_server_end_test web_server_clients_test web_server_caller_test)
+foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
+    web_server_caller_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp

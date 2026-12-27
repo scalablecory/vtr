@@ -2808,7 +2808,9 @@ Done:
 - [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
   sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
   an example links: both were found by hand, five rebuilds of one example. (12l usage7,
-  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.)
+  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.) With
+  `--base REV`, the members with offset and size before and after: where a class grew was
+  found by guessing. (12m's names on every network, 2026-12-26.)
 - [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
   exhaustion check of a server example in three lines; and `usage.py status` shows the
   `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
@@ -2858,6 +2860,8 @@ Done:
     `arena`'s gate without ccache took 13 min 15 s side by side (3 presets, a job each) and 13
     min 22 s one after another with all 3 jobs. What it brings then is that it runs while
     something else is done.
+  - [ ] A gate that refuses by its price and names its parts can run them one after the
+    other with one `deps` and one lint (about 4 minutes). (12m's names, 2026-12-26.)
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
   (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first: it failed the
   lint step of a tree in which the DLL was never built. (The drives' follow-up,
