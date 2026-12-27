@@ -117,7 +117,7 @@ public:
       : shape_(shape),
         at_once_(std::max<std::uint32_t>(
             std::min<std::uint32_t>(capacity / shape.block_size, shape.max_transfer_blocks), 1)),
-        from_(from), stop_(std::move(stop)) {}
+        from_(from), stop_(stop) {}
 
   // The answer; `stopped` until there is one. `blank` only when all the places were read.
   [[nodiscard]] const data_search& found() const noexcept { return found_; }
