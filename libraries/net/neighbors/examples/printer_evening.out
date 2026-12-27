@@ -1,0 +1,7 @@
+found Study at 192.0.2.11:631
+- its router gives it another address
+changed Study at 192.0.2.77:631
+- somebody pulls its plug
+gone Study at 192.0.2.77:631
+- and puts it in again
+found Study at 192.0.2.77:631

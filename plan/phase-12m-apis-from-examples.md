@@ -323,20 +323,40 @@ stack) go together.
             which a rename gives (`web_server_https_test`, `web_server_name_test`).
       - [ ] Two servers that ask for one name can swap it over a restart, and browsers
             then warn: `net::machine_name` does not keep a name on disk (RFC 6762 9).
-    - [ ] `net::service_browser` over any network: today on a `net::machine` alone.
+    - [x] `net::service_browser` over any network, and `net::find_services`, which asks
+          once: each service once whatever links, families and types it comes by, with its
+          texts, and `kind::printers` for every printer (`neighbors_services_test`,
+          `neighbors_services_fuzz`, `net_machine_test`). On Linux avahi is the printer
+          (`net_linux_printers_avahi`), on Windows one on the loopback interface
+          (`net_windows_links_test`). The one on `net::machine` is the same class.
+      - [ ] No real printer was met. It needs the owner's yes, since it asks their home
+            network.
+      - [ ] EPZ-01: a neighbor that has a link-local IPv6 address alone is found, and
+            `net.connect` does not reach it, as `io::ipv6_endpoint` does not say on which
+            link an address is good (`plan/reviews/2026-12-27-ipv6-endpoint-zone.md`). The
+            Linux lead's.
+      - [ ] On a `net::machine` it asks over IPv4 alone: the native stack is not in the
+            group of IPv6.
+      - [ ] Two machines with one host name that offer one service name, each on a link of
+            its own, are given as one, with one address.
+      - [ ] What is known costs about 1200 bytes for each service, 450 before: the texts,
+            and a list over all links beside the tables. An image that has a browser has
+            13.6 KB more code (`freestanding_link_probe`, `kvm-x86_64`); one without
+            (`hello_web`, `fridge_uefi`) has none.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
           the port too; 9, step 3 ("recommended"): a name found after a conflict is kept
           for the run and not on disk; 15.4 ("encourages"): it is not the one
           implementation of the computer.
-    - [ ] A neighbor that has IPv6 alone is not found: `find` gives an IPv4 address.
+    - [x] A neighbor that has IPv6 alone is found, by `find` too, whose address says its
+          link when it is good there alone (`neighbors_services_test`).
     - [x] A computer that wakes from sleep, its links unchanged, asks again whether its
           name is taken, before it says anything (RFC 6762 8 and 10.2, MUSTs): two clocks
           tell the sleep (`neighbors_test`, `net_linux_links_netns`,
           `net_windows_links_test`).
       - [ ] Seen with made-up clocks alone: no computer was put to sleep for it. Whether
             Windows' two clocks differ after its "modern standby" is not known.
-    - [ ] `neighbors` has no guide of its own: `web-server`'s shows the name of a server,
-          and `neighbors`' example the rest.
+    - [x] `neighbors` has its guide (`libraries/net/neighbors/USAGE.md`): the printers
+          that are there, a page of what was found, what comes and goes, and a name.
   - [ ] The first paragraphs of some guides, or their first programs, are for somebody
         other than their reader, or for two (record, "The libraries that were read"):
         `dns`, `netstack`, `http`, `http2` and `http3`, `quic`, `web` and `web-json`,
@@ -1915,12 +1935,24 @@ and is not changed, so nothing that is new here is used by an image yet.
       - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
         bytes of it and says success, where `no_buffer_space` is expected (found 2026-12-24;
         `net-config` looks at its lease first). The Linux lead's.
-      - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0248,
-        "Not now".
+      - [x] The browser finds what has IPv6 alone, and has the texts of a service (TXT):
+        `neighbors`, decision 0261 (G).
       - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.
       - Holds 4: a name, its services and the search for others, with `net-config`.
       - Holds 5: no example reaches inside the library.
       - Held by the release check: `vtr/mdns/responder.hpp config`.
+- [ ] `neighbors` ([guide](../libraries/net/neighbors/USAGE.md)): new with decision 0261
+      (G). An address that prints by itself, and an endpoint that knows its link.
+      Target example: examples/printers_target.cpp (new): prints the printers and connects
+      to each, also to one that has a link-local address alone.
+      - `vtr::io::text(printer.address).c_str());` breaks 1: wanted `printer.address);`.
+      - "A connection to a neighbor that has a link-local IPv6 address alone" breaks 4:
+        wanted an endpoint that knows its link (EPZ-01).
+      - Holds 2: a list, a change and an error each say what they are, and what stands in
+        the way is a sentence that a person can act on.
+      - Holds 3: how long, how many, which links, and a network of the test's own are an
+        option or a type away.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
       or one's own, in one object. Target example:
       `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a router

@@ -11,8 +11,10 @@ some). We have tried ours from Linux, with Avahi and `dig`, and from nothing els
 the computers and phones that you care about, and show the bare address as well.
 
 **On Linux you mostly do not need it.** There Avahi or systemd-resolved does this for the
-whole computer. Take this library when the network stack is in your program:
-`vtr::net::stack`, in an image that boots by itself or in a Linux process on a TAP device.
+whole computer, and a program there or on Windows finds its neighbors, or has a name of
+its own, with [`neighbors`](../neighbors/USAGE.md). Take this library when the network
+stack is in your program: `vtr::net::stack`, in an image that boots by itself or in a
+Linux process on a TAP device.
 
 **On that stack you probably want [`net-config`](../net-config/USAGE.md),** which has this
 library inside: `net::machine_name` is the name and its services in one object, with the

@@ -7,7 +7,8 @@ Names: target `vtr::neighbors`, include `<vtr/neighbors/...>`, namespace `vtr::n
 A program on a computer at home finds the printer beside it, and is found itself as
 `coffee.local`, without a server for names. It works over each `network` that can say on
 which links the computer is, with multicast DNS (`mdns`) on every one of them. It is not a
-resolver for the wide world's names; that is `net.resolver()`.
+resolver for the wide world's names; that is `net.resolver()`. [USAGE.md](USAGE.md) shows
+it in use.
 
 - What is there, asked once: `find_services` has all who answer within two seconds.
 - What is there, followed: `service_browser` tells what was found, changed or went, at
@@ -43,8 +44,9 @@ const auto grinder = co_await name.find("grinder.local");   // its address
 On a machine without an operating system the same lines work with `net-config`'s
 `service_browser.hpp` and `name_on_machine.hpp`, on a `net::machine`.
 
-Example: `examples/coffee_at_home.cpp` (a name, and a neighbor's address, in three
-networks).
+Examples: `examples/printers.cpp` (what is there, with its test), `coffee_status.cpp` (a
+page of what was found), `printer_evening.cpp` (what comes and goes) and
+`coffee_at_home.cpp` (a name, and a neighbor's address).
 
 Standards: RFC 6762, RFC 6763, by `mdns`.
 
@@ -68,15 +70,18 @@ Footprint gate: `neighbors_footprint`
 - `include/vtr/neighbors/run_waits.hpp`: the waits beside an object's `run`.
 - `include/vtr/neighbors/testing/names_contract.hpp`: what every `machine_name` does, as a
   suite: 8 cases, for a system's network and for a bare stack.
-- `include/vtr/neighbors/detail/service_book.hpp`: what a browser knows, without sockets.
+- `include/vtr/neighbors/detail/service_book.hpp`: what a browser knows, without sockets;
+  its bodies are in `include/vtr/neighbors/detail/service_book_impl.hpp`.
+- `include/vtr/neighbors/detail/service_impl.hpp`: the bodies of `service.hpp`.
+- `include/vtr/neighbors/detail/find_services_impl.hpp`: those of `find_services.hpp`.
 - `include/vtr/neighbors/detail/service_ears.hpp`: its sockets on each link.
 - `include/vtr/neighbors/detail/finder.hpp`: the search behind `find`.
 
 ## Ownership, cancellation, allocation
-The network must outlive a `machine_name` and a `service_browser`, and so must the texts
-of a name's services and of a browser's `service_kind`; a name's services themselves and
-its host name are copied. A `service` and a `service_list` own all that they say, and stay
-as they are when the network changes.
+The network must outlive a `machine_name` and a `service_browser`, and the texts of a
+name's services must outlive the name; the services themselves, its host name and what a
+browser looks for are copied. A `service` and a `service_list` own all that they say, and
+stay as they are when the network changes.
 
 While `run` runs, each link has a socket and a buffer pool that takes its memory by the
 page, all in one coroutine frame, which goes when the link does; a name has a responder
@@ -128,7 +133,6 @@ the same name, which makes them one for the others.
 - A connection to a neighbor that has a link-local IPv6 address alone: it is found, and
   its address says its link (`service_address::link`), but an `io::ipv6_endpoint` has no
   place for the link.
-- `find` asks for IPv4 addresses alone, so it does not find a neighbor without one.
 - IPv6 on a machine without an operating system: it asks over IPv4.
 - Links that are tunnels or containers' bridges, unless `link_choice` names them.
 
@@ -139,7 +143,7 @@ the same name, which makes them one for the others.
   wakes; another address; a name taken on one link, and every name taken; two links that
   are one network; a port that another program keeps; the computer's own name; nobody's
   name; an answer from elsewhere; no network at first.
-- `neighbors_services_test` (35 cases): on the made-up network, printers that come, move,
+- `neighbors_services_test` (36 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a
   look; what a browser knows, with messages made by hand; and the connection and the web

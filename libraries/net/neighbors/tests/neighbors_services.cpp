@@ -526,6 +526,19 @@ TEST_CASE("services: a list says name, type, host, address and what the service 
   net::run(net, [&](auto& on) { return what_it_says(on); });
 }
 
+TEST_CASE("services: a printer of another network than this computer's is not believed") {
+  made_up_network net;
+  neighbor printer(net, made_up_link::cable, "hall", ipp());
+  lines out;
+  net::run(net, [&](auto& on) { return lists(on, "_ipp._tcp", out); });
+  CHECK_EQ(out.size(), 1u);
+  out.clear();
+  // It still hears the question, and answers everybody on the cable (RFC 6762 11).
+  net.give_address(made_up_link::cable, io::ipv4_address::from_octets(203, 0, 113, 2));
+  net::run(net, [&](auto& on) { return lists(on, "_ipp._tcp", out); });
+  CHECK(out.empty());
+}
+
 TEST_CASE("services: nobody there is an empty list, after the time that was given") {
   made_up_network net;
   lines out;

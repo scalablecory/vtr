@@ -760,7 +760,7 @@ parts of the same area, each closed as a batch.
         `no_buffer_space` also for no free port; `canceled` after partial writes; and in
         `netstack_trouble` a read lease and a UDP send's value that went unchecked.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
-      `net-config`, `net-config-testing`.
+      `net-config`, `net-config-testing`, `neighbors`.
   - [x] `net-config-testing` (2026-12-24): an informed demo. `today:` network namespaces with
         dnsmasq and avahi: not measured, since they run in real time. A fresh agent wrote a
         wall display that counts scanners, on a cable that loses frames. It did not compile
@@ -831,6 +831,10 @@ parts of the same area, each closed as a batch.
   - [x] `linklocal`: an informed demo, the shortest of the batch. Its main example joins
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
+  - [ ] `neighbors`, new with decision 0261 (G): an informed demo. `today:` by hand
+        `avahi-browse` or `dns-sd -B`; in a program Avahi's client library over D-Bus, or
+        Windows' `DnsServiceBrowse`: not measured, since both need the system's service.
+        Written without its two readers yet.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
   - [x] `tls-stream`: an informed demo. Today: OpenSSL; `openssl s_client
         -verify_hostname`, asked for the wrong name, printed the mismatch, then sent the
