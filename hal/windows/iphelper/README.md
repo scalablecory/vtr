@@ -17,8 +17,9 @@ when they may have changed. On Linux a host reads the same from `/etc/resolv.con
 - `default_interface`, `default_interface6`, `find_interface`: the interface by which IPv4
   or IPv6 packets to the Internet leave, a VPN's included, or the one a user named.
 - `read_interface`: whether it runs, its first IPv4 address and mask, its IPv6 addresses.
-- `change_watch`: calls a function when an address, an interface or a route may have
-  changed.
+- `change_watch`: rings a bell, such as an `iocp::doorbell`, or calls a function when an
+  address, an interface or a route may have changed.
+- `name_settings_watch`: the same when a name server or a suffix may have changed.
 
 API: `vtr/iphelper/network.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
@@ -28,7 +29,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 ## Files
 
 - `include/vtr/iphelper/network.hpp`: all of the above.
-- `src/network.cpp`: the questions to Windows.
+- `src/network.cpp`: the questions to Windows, and the watches.
+- `src/system.hpp`: Windows' functions for `name_settings_watch`, which tests replace.
 - `src/select.hpp`: what is taken from its answers, apart so that tests can make up
   answers.
 
@@ -38,16 +40,20 @@ The reads return values, may be made on any thread, and allocate the list Window
 (about 16 KiB) for as long as they run.
 
 `change_watch` allocates nothing of its own and cannot be moved, since Windows holds its
-address. Its function and context must live as long as it. The function runs on threads of
-Windows' and must only wake another one, as `iocp::doorbell::ring` does; destroying the
-watch waits for calls under way.
+address. Its bell, or its function and context, must live as long as it. The function runs
+on threads of Windows' and must only wake another one, as `iocp::doorbell::ring` does;
+destroying the watch waits for calls under way.
+
+`name_settings_watch` is the same in all of this. It has a handle to three keys of the
+registry with the right to be notified and no other, an event for each, and a wait of
+Windows' thread pool. A key that does not exist is left out.
 
 ### Errors
 
 `name_servers`, `read_name_settings`, `read_interface` and the two for the default
 interface throw `io_failure` when Windows refuses the question and `out_of_space` when it
 has no memory for it, the first three also `std::bad_alloc`; nothing is left behind. The
-constructor of `change_watch` throws the first two, and watches nothing then. "None" is a
+constructors of the watches throw the first two, and watch nothing then. "None" is a
 value: a count of 0, an index of 0. `find_interface` throws nothing.
 
 ## Limits and frames
@@ -68,10 +74,11 @@ machine with six interfaces, during which the calling thread does nothing else.
 
 ## Not supported
 
-The interface for an address you give: ask Windows' `GetBestInterfaceEx`. Word of a change
-of the name servers alone. The name servers of one interface, those a policy gives for one
-domain, and link-local ones. The parents of the machine's own domain as suffixes, which
-Windows can also try ("devolution"). Setting anything.
+The interface for an address you give: ask Windows' `GetBestInterfaceEx`. Word of a first
+policy for names, on a machine that had none, while a watch runs. The name servers of one
+interface, those a policy gives for one domain, and link-local ones. The parents of the
+machine's own domain as suffixes, which Windows can also try ("devolution"). Setting
+anything.
 
 ## Verification
 
@@ -84,10 +91,17 @@ machine's own: the loopback interface, the default interfaces against
 `GetBestInterfaceEx`, the name servers against `GetNetworkParams`. The IPv4 ones are
 skipped without a network. Mutations: `tests/mutations.json`.
 
-- **Not tested**: a real change, since the tests alter no setting; the watch's calls are
-  those Windows makes when it starts. A watch that is never canceled therefore passes too
-  (the spec's one surviving entry). Nor a call that Windows refuses, nor a real VPN. The
-  machine it ran on has no IPv6 route out, so there the two agreed only on "none".
+`iphelper_names_test` (7 cases): `name_settings_watch` with Windows' two functions
+replaced: a ring for each change of each key, the question asked again before the ring, a
+key that is missing, refused or removed, and the end with calls under way. Over the
+machine's own registry: that it can be watched and every handle is closed.
+
+- **Not tested**: a real change, since the tests alter no setting. Nobody has seen Windows
+  report a new name server to `name_settings_watch`; the test sets the event that Windows
+  would. `change_watch`'s calls are those Windows makes when it starts. A watch that is
+  never canceled therefore passes too (the spec's one surviving entry). Nor a call that
+  Windows refuses, nor a real VPN. The machine it ran on has no IPv6 route out, so there
+  the two agreed only on "none".
 
 ## Benchmarks
 

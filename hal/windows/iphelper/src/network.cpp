@@ -1,5 +1,6 @@
 // The questions to Windows; select.hpp picks from the answers.
 #include "select.hpp"
+#include "system.hpp"
 
 #include <charconv>
 #include <memory>
@@ -165,6 +166,90 @@ void change_watch::close() noexcept {
   for (void*& handle : handles_)
     if (handle != nullptr)
       ::CancelMibChangeNotify2(std::exchange(handle, nullptr));
+}
+
+system_functions& functions() noexcept {
+  static system_functions all;
+  return all;
+}
+
+name_settings_watch::name_settings_watch(callback changed, void* context)
+    : changed_(changed), context_(context) {
+  // Where read_name_settings and the adapters' list have it from.
+  constexpr std::array paths = {L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+                                L"SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters",
+                                L"SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient"};
+  for (std::size_t i = 0; i < places_.size(); ++i) {
+    places_[i].owner = this;
+    places_[i].number = i;
+    if (const ::DWORD code = watch(places_[i], paths[i]); code != ERROR_SUCCESS) {
+      close();
+      refused(code);
+    }
+  }
+  changed_(context_);
+}
+
+unsigned long name_settings_watch::watch(place& at, const wchar_t* path) noexcept {
+  ::HKEY key = nullptr;
+  const ::DWORD code =
+      static_cast<::DWORD>(functions().open_key(HKEY_LOCAL_MACHINE, path, 0, KEY_NOTIFY, &key));
+  if (code == ERROR_FILE_NOT_FOUND)
+    return ERROR_SUCCESS;
+  if (code != ERROR_SUCCESS)
+    return code;
+  at.key = key;
+  at.event = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  if (at.event == nullptr)
+    return ::GetLastError();
+  at.wait = ::CreateThreadpoolWait(
+      [](::PTP_CALLBACK_INSTANCE, void* context, ::PTP_WAIT, ::TP_WAIT_RESULT) {
+        auto* const written = static_cast<place*>(context);
+        written->owner->written(written->number);
+      },
+      &at, nullptr);
+  if (at.wait == nullptr)
+    return ::GetLastError();
+  return ask(at);
+}
+
+unsigned long name_settings_watch::ask(place& at) noexcept {
+  const ::DWORD code = static_cast<::DWORD>(functions().notify_change(
+      static_cast<::HKEY>(at.key), TRUE,
+      REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, at.event,
+      TRUE));
+  if (code == ERROR_SUCCESS)
+    ::SetThreadpoolWait(static_cast<::PTP_WAIT>(at.wait), at.event, nullptr);
+  return code;
+}
+
+void name_settings_watch::written(std::size_t number) noexcept {
+  if (closing_.load())
+    return;
+  // Asked before the call, so that a change during it is not lost. A key that was removed
+  // cannot be watched any more, and its end was the last change.
+  (void)ask(places_[number]);
+  changed_(context_);
+}
+
+void name_settings_watch::close() noexcept {
+  closing_.store(true);
+  for (place& at : places_) {
+    if (at.wait != nullptr) {
+      auto* const wait = static_cast<::PTP_WAIT>(at.wait);
+      // Twice: a call that was under way may have asked again after the first.
+      for (int i = 0; i < 2; ++i) {
+        ::SetThreadpoolWait(wait, nullptr, nullptr);
+        ::WaitForThreadpoolWaitCallbacks(wait, TRUE);
+      }
+      ::CloseThreadpoolWait(wait);
+    }
+    if (at.key != nullptr)
+      ::RegCloseKey(static_cast<::HKEY>(at.key)); // Windows sets the event a last time
+    if (at.event != nullptr)
+      ::CloseHandle(at.event);
+    at = {};
+  }
 }
 
 } // namespace vtr::iphelper

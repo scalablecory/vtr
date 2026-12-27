@@ -18,9 +18,8 @@
 //
 // The system is asked for all of it when the object is made. A lookup looks at most once a
 // second whether the hosts file is still the same, by its times and size, and asks for the
-// servers and suffixes again when the network changed, or after ten seconds: Windows does not
-// tell when somebody sets another server. That question blocks the loop for up to a few
-// milliseconds.
+// servers and suffixes again when the network or they may have changed, or after ten seconds,
+// for what Windows did not tell. That question blocks the loop for up to a few milliseconds.
 //
 // A hosts file over 4 KiB, a blocking list say, gets a table of its names (hosts_table.hpp), so
 // that a lookup costs the same however long it is. The lookups that find it new, and the first
@@ -155,10 +154,14 @@ private:
   std::wstring hosts_path_;
   time::instant looked_; // when the hosts file was looked at last
   time::instant asked_;  // when Windows was asked for the servers last
-  // Set on a thread of Windows' when the network may have changed, and cleared by the loop
-  // before it asks. The watch goes first, so that nobody sets it after.
-  std::atomic<bool> changed_ = false;
-  iphelper::change_watch watch_;
+  // Rung on a thread of Windows' when the network or its servers may have changed, and cleared
+  // by the loop before it asks. The watches go first, so that nobody rings it after.
+  struct flag {
+    std::atomic<bool> up = false;
+    void ring() noexcept { up.store(true); }
+  } changed_;
+  iphelper::change_watch network_watch_;
+  iphelper::name_settings_watch names_watch_;
 };
 
 } // namespace vtr::dns

@@ -43,12 +43,13 @@ copies its name at the call. A canceled token ends it with `canceled`, a limit w
 
 A lookup looks at the hosts file's times and size when the last look is a second old or
 more, and reads a file that is another. At the same look it asks Windows for the servers
-and suffixes, if Windows has said since that an address, an adapter or a route may have
-changed (`iphelper::change_watch`, whose calls come on Windows' threads and set one flag),
-or if the last question is ten seconds old: Windows does not tell of a new server alone.
-The same servers change nothing; others empty the memory of answers. A question that
-Windows refuses, and a file that is gone or cannot be read, leave the old answers, counted
-in `files_stats().failed`. `reload` takes a file that is gone for an empty one.
+and suffixes, if Windows has said since that an address, an adapter, a route, a server or
+a suffix may have changed (`iphelper::change_watch` and `iphelper::name_settings_watch`,
+whose calls come on Windows' threads and set one flag), or if the last question is ten
+seconds old, for what neither has seen. The same servers change nothing; others empty the
+memory of answers. A question that Windows refuses, and a file that is gone or cannot be
+read, leave the old answers, counted in `files_stats().failed`. `reload` takes a file that
+is gone for an empty one.
 
 A hosts file over 4 KiB has a table of its names, as in
 [`dns-linux`](../../linux/dns-linux/README.md#ownership-cancellation-allocation): 16 bytes
@@ -78,7 +79,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   them. With several adapters up, the one with the lowest metric comes first, with its
   servers and with its suffixes (`iphelper`).
 - The hosts file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5280 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
+- The object is 5424 bytes on x86-64 (`dns_windows_test` holds it), and has buffers of
   4096 bytes, one for each lookup that waits for a server. An answer over TCP has to fit
   into one. The frames are those of `dns-linux`, from the default pool; they were not
   measured on Windows.

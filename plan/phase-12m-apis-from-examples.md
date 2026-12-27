@@ -3302,17 +3302,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `iphelper` ([guide](../hal/windows/iphelper/USAGE.md)): a watch that takes a
       doorbell, and a test in which the network changes.
-      Target example: examples/iphelper_target.cpp (new): a responder that follows the
-      machine from one network to the next, name servers included.
+      Target example: `hal/windows/iphelper/examples/iphelper_watch.cpp`: a responder that
+      follows the machine from one network to the next, name servers included.
       - [x] `read_name_settings`: the servers of all adapters, IPv6 ones too, and the suffixes
         in Windows' order (2026-12-24, for `dns-windows`; `iphelper_test`).
-      - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
-        breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
-        `ring()`, so that `iphelper` does not depend on `iocp`.
-      - `char text[32] = {};` breaks 1: wanted `io::text(address).c_str()`. In `async-io`.
-      - "Word of a change of the name servers alone" breaks 4: wanted a call for that, too.
-      - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
-        virtual machine whose network it may change.
+      - [x] `iphelper::change_watch watch(bell);` over what has a `ring()`, so that
+        `iphelper` does not depend on `iocp` (`iphelper_names_test`).
+      - [x] Its examples print an address with `io::text(address).c_str()`.
+      - [x] `name_settings_watch names(bell);` rings for a change of the name servers or
+        suffixes alone (`iphelper_names_test`, with the change made up). `dns-windows` has
+        it, so a new server is asked within a second and not after ten.
+      - [ ] "a real change, since the tests alter no setting" breaks 5: wanted a test in a
+        virtual machine whose network it may change, for both watches. Until then nobody
+        has seen Windows report a new name server to `name_settings_watch`.
+      - Holds 1: a watch takes the doorbell and nothing else.
+      - Holds 4: addresses, connections, routes, name servers and suffixes.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
       - Holds 3: the default connection, a VPN's included, takes no option, and one that
         the user names is another call that gives the same number.
@@ -3467,20 +3471,28 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
-      Target example: examples/ioring_target.cpp (new): the page checker, on a file that
-      the ring made.
-      - `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
-        breaks 1: wanted `ioring::block_file::open(ring, path, {.block_size = page_size});`,
-        with a `std::filesystem::path` or its `wchar_t` text.
-      - `} catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings`
-        breaks 2: a missing file, one that another program holds, a directory and a refused
-        permission are all `io_failure`, since `iocp::from_win32` knows none of the four.
-        Wanted `io::error::not_found` for the first and a code for each of the others.
-      - "Creating, growing and naming files" breaks 4: wanted
-        `ioring::block_file::create(ring, path, {.blocks = 256});`.
-      - "It is a block device over an existing file" breaks 3: a log or a text has no
-        blocks. Wanted `co_await file.read_at(offset, std::move(buffer));`. Asio's
-        `random_access_file` has it.
+      Target example: `hal/windows/ioring/examples/ioring_first.cpp`: the page checker, on
+      a file that the ring made.
+      - [x] `ioring::block_file::open(ring, path, {.block_size = page_size});` with a
+        `std::filesystem::path`, wide text or UTF-8 (`ioring_open_test`).
+      - [x] A missing file, one that another program holds, a folder and a refused
+        permission have a code of `ioring::error` and a sentence each
+        (`ioring_open_test`). `iocp` is as it was: the codes of files are `ioring`'s own.
+      - [x] `ioring::block_file::create(ring, path, {.blocks = 256});` and `grow`
+        (`ioring_open_test`).
+      - [x] Who has no blocks is told where to go (2026-12-26): a text is read with
+        `std::ifstream`, and a log goes to `log-windows` with the file's handle, whose
+        thread writes it.
+      - [ ] "Files that are not made of blocks" breaks 3: a server on one thread cannot
+        send a file of 1234 bytes from the disk. Wanted
+        `co_await file.read_at(offset, std::move(buffer));`, as Asio's
+        `random_access_file` has it. That is a second kind of file on the ring, and its
+        contract would have to hold for `uring` too: to be decided before it is built.
+      - [ ] `uring::block_file` on Linux still takes a `const char*` and makes no file:
+        the same shape there is wanted.
+      - Holds 1: a path opens a file, and a path with a size makes one.
+      - Holds 2: a refusal says what is wrong with the file.
+      - Holds 4: making, growing, durable writes, and going past the cache.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [x] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): graded shippable
       (2026-12-26): a generator is there with its secret or not at all. Target example:
@@ -3585,6 +3597,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
         (`log_windows_test`).
       - [ ] "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a
         handler for crashes that writes them.
+      - Holds 1: one line sets it up, and it links and includes one thing.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: the handle, the buffer's size and the way to write are options, and a
         program without them takes none.

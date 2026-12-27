@@ -11,9 +11,7 @@ namespace iphelper = vtr::iphelper;
 namespace {
 
 void print(const char* what, const io::ipv4_address& address) {
-  char text[32] = {};
-  io::format(address, text);
-  std::printf("%-12s %s\n", what, text);
+  std::printf("%-12s %s\n", what, io::text(address).c_str());
 }
 
 int show(const char* name) {

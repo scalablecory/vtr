@@ -35,7 +35,7 @@ using reply = server_script::reply;
 
 namespace {
 
-static_assert(sizeof(dns::system_resolver) <= 5280); // the README names the size
+static_assert(sizeof(dns::system_resolver) <= 5424); // the README names the size
 
 // The smallest operator new of this program that there is no memory for (0: none).
 std::size_t refused_from = 0;
