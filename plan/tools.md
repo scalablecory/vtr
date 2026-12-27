@@ -3027,6 +3027,9 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N-new.** `frames.py try --copy` and `insn.py --base-headers` (both through
+  `tools/frames/try_copy.py`) refuse a header that the tree does not have, so a variant that
+  splits one in two cannot be tried. (Tools batch 20, 2026-12-27.)
 - [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
   (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
   - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a
