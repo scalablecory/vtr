@@ -40,7 +40,7 @@
 // write to its last buffers still (`closed`; usb/host.hpp), so they are never used again, nor given
 // back.
 //
-// The bodies are in detail/open_impl.hpp and detail/files_impl.hpp.
+// The bodies are in detail/open_impl.hpp, detail/erase_impl.hpp and detail/files_impl.hpp.
 #pragma once
 
 #include <cstddef>
@@ -56,12 +56,14 @@
 #include <vtr/drive/detail/medium.hpp>
 #include <vtr/drive/detail/page_memory.hpp>
 #include <vtr/drive/detail/window.hpp>
+#include <vtr/drive/erase.hpp>   // IWYU pragma: export
 #include <vtr/drive/error.hpp>   // IWYU pragma: export
 #include <vtr/drive/listing.hpp> // IWYU pragma: export
 #include <vtr/drive/turns.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/partition/identify.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace vtr::drive {
@@ -230,23 +232,51 @@ public:
 
   // **Erases** the volume that open() would take, and makes a new, empty one there. For a person
   // who has said that the card may be erased. When there is no such volume, it takes the only
-  // partition whose type is one for files, whatever is in it, as another system's volume or what a
-  // cut has left. No other partition is written. It takes the whole device when that has a volume
-  // without a table, a table without a partition, or a first block that is blank, as a new card's.
-  // It leaves the options::ours file on the new volume, empty.
+  // partition whose type is one for files, with another FAT, exFAT or NTFS volume in it, what a
+  // format that was cut off has left, or nothing. No other partition is written. It takes the whole
+  // device when that has a volume without a table, a table without a partition, or nothing, as a
+  // new card. It leaves the options::ours file on the new volume, empty.
   //
   // It erases nothing when more than one partition could be meant (which_partition), when all are
   // for something else (other_partitions), when the table of them is damaged or a part of it is
-  // gone (lost_table and the table's own errors), and when there is no table but something speaks
-  // for files (may_hold_files): a first block that it does not know, or a FAT, exFAT or NTFS volume
-  // at one of the places where first partitions begin. Then only erase_whole_disk() erases.
-  // **Not seen:** behind a first block that is blank, a partition of another system, as Linux's, or
-  // one that begins elsewhere.
+  // gone (lost_table and the table's own errors), and when something is written there that it does
+  // not know (may_hold_files): then a person has to say more, with erase_partition() or
+  // erase_whole_disk().
+  //
+  // **What it takes for blank, it has looked at** (partition::find_data()): the first 16 MiB and
+  // the last 2 MiB, where one byte that is written is enough, and 128 KiB at each power of two and
+  // at 128 places in between. That is up to 39 MiB of reading: half a second for a card on a fast
+  // bus, 15 s over SPI at 2.5 MB/s, and nothing on a card that has a FAT, exFAT or NTFS volume.
+  // **Not seen** is what lies only between those places behind 16 MiB that are blank.
+  // Between that look and the first write nobody can change the card unnoticed: it throws was_away.
   task<void> erase_and_format(typename System::format_options how = {});
+  // The same for somebody who waits and may think better of it: false, and nothing is written,
+  // when `look.stop` was requested before it was sure that the medium is blank. With may_hold_files
+  // `*look.out_found` says where it has met something.
+  task<bool> erase_and_format(typename System::format_options how, look_options look);
+
+  // **Erases one partition, whatever is in it and whatever its type**, and makes a volume there:
+  // the one that options::partition names, or without a name the only one of the table. For a
+  // person who has seen which it is:
+  //
+  //   const auto there = co_await drive.partition_to_erase();
+  //   if (co_await agrees(there)) // its number, its name, its size, and what is in it
+  //     co_await drive.erase_partition(there);
+  //
+  // partition_to_erase() writes nothing, and closes an open drive first, as close() does. On a
+  // partition whose beginning is blank it looks as erase_and_format() does. Both throw
+  // which_partition for several without a name, or two of that name; no_such_partition; for a
+  // partition from which a PC starts, unless it is named, other_partitions; and what
+  // erase_and_format() throws for a damaged table. erase_partition() throws not_as_shown when it
+  // finds another partition than `shown`, also the same one of a card that was away meanwhile, if
+  // the device can tell. It writes no block outside of the partition: the table keeps the type
+  // that it gives it, and a PC may not show a volume in one of a type for Linux.
+  task<partition_there> partition_to_erase();
+  task<void> erase_partition(partition_there shown, typename System::format_options how = {});
 
   // **Erases the whole device**, all partitions and what is in them, and makes one volume of it.
-  // For a person who has said just that; a card out of another computer often has a partition that
-  // erase_and_format() leaves. Refused with no_such_partition when options::partition has a name.
+  // For a person who has said just that. Refused with no_such_partition when options::partition has
+  // a name.
   task<void> erase_whole_disk(typename System::format_options how = {});
 
   // The space that is free, counted on the card: the first time after it is opened, a call reads
@@ -385,6 +415,9 @@ private:
   static constexpr unsigned most_beside = 8;
   static constexpr std::size_t page_bytes = 4096;         // where alloc::pages' memory begins
   static constexpr std::uint32_t most_at_once = 1u << 30; // of bytes in one lease
+  // What a format writes at once, and the look before it reads: one block after another takes
+  // minutes on a large card.
+  static constexpr std::size_t look_bytes = 16 * page_bytes;
   // The longest file beside a name that read() checks: one that a stranger made costs no more.
   static constexpr std::size_t most_checked = std::size_t{16} << 20;
 
@@ -436,9 +469,28 @@ private:
                                               volumes_there& out_there);
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
+
+  // erase_impl.hpp
+  enum class takes : std::uint8_t { volume, partition, disk };
+  // One call that erases: what it was told, and what its steps found.
+  struct erasure {
+    takes what = takes::volume;
+    look_options look{};
+    const partition_there* shown = nullptr; // for takes::partition
+    bool needs_look = false;                // what was chosen is no volume by its first block
+    bool stopped = false;                   // look.stop was requested in time
+  };
+  [[gnu::noinline]] task<bool> erase(typename System::format_options how, erasure now);
+  [[gnu::noinline]] task<cause> make_volume(typename System::format_options how, erasure& now);
+  [[gnu::noinline]] task<cause> choose(erasure& now);
   [[gnu::noinline]] task<cause> find_room();
-  [[gnu::noinline]] task<cause> is_free();
-  [[gnu::noinline]] task<cause> format_volume(typename System::format_options how, bool whole);
+  [[gnu::noinline]] task<cause> find_partition(partition_there& there);
+  [[gnu::noinline]] task<cause> is_free(erasure& now, std::span<std::byte> memory);
+  [[gnu::noinline]] task<cause> look_for_data(erasure& now, std::span<std::byte> memory);
+  partition::contents first_block_says() noexcept {
+    const io::block_geometry shape = window_.geometry();
+    return partition::first_block_says(sectors().first(shape.block_size), shape.block_count);
+  }
 
   // files_impl.hpp
   [[gnu::noinline]] task<cause> sync_first();
@@ -509,5 +561,6 @@ private:
 
 } // namespace vtr::drive
 
+#include <vtr/drive/detail/erase_impl.hpp> // IWYU pragma: export
 #include <vtr/drive/detail/files_impl.hpp> // IWYU pragma: export
 #include <vtr/drive/detail/open_impl.hpp>  // IWYU pragma: export

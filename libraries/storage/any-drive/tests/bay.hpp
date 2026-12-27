@@ -103,8 +103,12 @@ private:
   }
   task<io::completion<std::size_t>> read(std::uint64_t lba, std::uint32_t count,
                                          vtr::lease buffer) {
+    // GCC without optimization goes one deeper into the stack with each await that ends at once,
+    // and a call that erases a disk reads and writes thousands of times.
     if (slow)
       (void)co_await timers_->sleep_for(time::milliseconds(1));
+    else if (reads % 64 == 0)
+      co_await timers_->yield();
     answer(lba, count);
     const std::span<std::byte> into = buffer.append(count * disk::block_size);
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -118,9 +122,7 @@ private:
     co_return io::completion<std::size_t>{into.size(), std::move(buffer)};
   }
   task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data) {
-    // GCC without optimization goes one deeper into the stack with each await that ends at once,
-    // and a format writes thousands of times.
-    if (writes % 64 == 0)
+    if (writes % 64 == 0) // as read()
       co_await timers_->yield();
     const std::span<const std::byte> from = data.bytes();
     answer(lba, from.size() / disk::block_size);
@@ -263,7 +265,7 @@ disk divided(const std::array<part, Count>& parts, std::uint64_t blocks = 32768)
     if (parts[i].volume != nullptr)
       whole.put(*parts[i].volume, first);
   }
-  partition::build_mbr(std::span(whole.written[0]), entries, 0x6a7e);
+  REQUIRE(partition::build_mbr(std::span(whole.written[0]), entries, 0x6a7e));
   return whole;
 }
 

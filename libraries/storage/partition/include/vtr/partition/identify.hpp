@@ -23,20 +23,22 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/partition/begin_format.hpp>
 #include <vtr/partition/partition.hpp>
 
 namespace vtr::partition {
 
-// The answers of identify().
+// The answers of identify() and first_block_says().
 enum class contents : std::uint8_t {
-  table,          // a partition table in block 0: read_table() reads it, or says what is wrong
-  empty_table,    // an MBR with no partition and no program in it, as a tool leaves a new one
-  lost_table,     // a copy of a GPT, and nothing in block 0 that leads to it or is a volume
-  fat,            // a FAT volume on the whole disk, without a table
-  exfat,          // the same with exFAT
-  ntfs,           // the same with NTFS
-  nothing_known,  // only zeros, or only ones, in all of the blocks that were read
-  something_else, // other bytes
+  table,             // a partition table in block 0: read_table() reads it, or says what is wrong
+  empty_table,       // an MBR with no partition and no program in it, as a tool leaves a new one
+  lost_table,        // a copy of a GPT, and nothing in block 0 that leads to it or is a volume
+  fat,               // a FAT volume on the whole disk, without a table
+  exfat,             // the same with exFAT
+  ntfs,              // the same with NTFS
+  nothing_known,     // only zeros, or only ones, in all of the blocks that were read
+  something_else,    // other bytes
+  unfinished_format, // a format has begun to write over it (first_block_says() only)
 };
 
 // The same for the person who runs the program.
@@ -59,8 +61,15 @@ enum class contents : std::uint8_t {
     return "nothing known is on this disk";
   case contents::something_else:
     return "this disk holds something that this program does not know";
+  case contents::unfinished_format:
+    return "a format of this disk was begun and not finished";
   }
   return "unknown contents";
+}
+
+// Whether it is a volume without a table around it.
+constexpr bool is_volume(contents what) noexcept {
+  return what == contents::fat || what == contents::exfat || what == contents::ntfs;
 }
 
 // The volume that seems to begin with this block, by its boot sector: fat, exfat or ntfs. Nothing
@@ -106,9 +115,11 @@ constexpr bool is_empty_mbr(std::span<const std::byte> s) noexcept {
 // Unlike identify(), it also says what a block was that has lost only the mark at its end, which
 // makes read_table() call the disk one without a table: `lost_table` when its four entries are
 // sound, and the volume (volume_in()) that begins there. A format that was cut short leaves such a
-// volume. `nothing_known`: only zeros, or only ones; `empty_table`: the mark, and no entry, though
-// a program may stand there; `table`: the mark and an entry, sound or not; `something_else`: all
-// else. `block` has at least 512 bytes, and gets the mark if it has none.
+// volume. `unfinished_format`: the mark of begin_format.hpp is in it, and no sound table: with one,
+// the disk is as it was, or a PC has divided it since. `nothing_known`: only zeros, or only ones;
+// `empty_table`: the mark, and no entry, though a program may stand there; `table`: the mark and an
+// entry, sound or not; `something_else`: all else. `block` has at least 512 bytes, and gets the
+// mark if it has none.
 constexpr contents first_block_says(std::span<std::byte> block,
                                     std::uint64_t disk_blocks) noexcept {
   const std::byte fill = block[0];
@@ -119,10 +130,13 @@ constexpr contents first_block_says(std::span<std::byte> block,
   block[510] = std::byte{0x55};
   block[511] = std::byte{0xaa};
   const std::expected<mbr, error> found = parse_mbr(block, disk_blocks);
+  const bool begun = has_format_mark(block.first(510));
   if (found && (!found->empty() || found->protective()))
-    return marked ? contents::table : contents::lost_table;
+    return marked ? contents::table : begun ? contents::unfinished_format : contents::lost_table;
   if (const auto volume = volume_in(block))
     return *volume;
+  if (begun && !(marked && found)) // else the table is sound, and has no partition
+    return contents::unfinished_format;
   if (!marked)
     return contents::something_else;
   return found ? contents::empty_table : contents::table;

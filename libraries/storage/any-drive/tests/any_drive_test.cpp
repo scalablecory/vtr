@@ -388,7 +388,7 @@ TEST_CASE("a large disk whose table is damaged gets exFAT, and a small one FAT")
     // The entry that stands before a GPT, and no GPT behind it.
     const std::array<partition::mbr_entry, 1> entry{
         {{.type = 0xee, .first = 1, .count = 0xffffffff}}};
-    partition::build_mbr(std::span(one.written[0]), entry, 1);
+    REQUIRE(partition::build_mbr(std::span(one.written[0]), entry, 1));
     rig r(one);
     CHECK(r.append("x").kind == thrown::malformed_data);
     CHECK(r.run(r.on.erase_and_format()).kind == thrown::malformed_data);
@@ -405,7 +405,7 @@ TEST_CASE("the size of the partition decides the kind, and that of the disk when
         {{.type = 0x83, .first = 2048, .count = 40 * gib},
          {.type = 0x07, .first = 2048 + 40 * gib, .count = size * gib}}};
     disk one{.blocks = 128 * std::uint64_t{gib}};
-    partition::build_mbr(std::span(one.written[0]), entries, 1);
+    REQUIRE(partition::build_mbr(std::span(one.written[0]), entries, 1));
     rig r(one);
     REQUIRE(r.run(r.on.erase_and_format()).ok());
     CHECK((size > 32 ? on_exfat(one, ours) : on_fat(one, ours)) == "");
@@ -466,6 +466,89 @@ TEST_CASE("a volume in a partition is made anew there, and the rest of the disk 
   CHECK(one.written[2048] == before.written.at(2048));
   CHECK(on_exfat(one, ours) == "");
   CHECK(on_exfat(one, "/x") == "(none)");
+}
+
+TEST_CASE("the only partition is shown and erased, of the old volume's kind or by its size") {
+  constexpr std::uint32_t gib = 1u << 21; // blocks
+  const disk fat = fat_disk("/x"), exfat = exfat_disk("/x");
+  struct {
+    const disk* volume;
+    std::uint8_t type;
+    std::uint32_t count;
+    partition::contents holds;
+    bool gets_exfat;
+  } const cases[] = {{&fat, 0x83, 40 * gib, partition::contents::fat, false},
+                     {&exfat, 0x83, 4096, partition::contents::exfat, true},
+                     {nullptr, 0x83, 32 * gib, partition::contents::something_else, false},
+                     {nullptr, 0x83, 32 * gib + 1, partition::contents::something_else, true}};
+  for (const auto& c : cases) {
+    const std::array<partition::mbr_entry, 1> entry{
+        {{.type = c.type, .first = 2048, .count = c.count}}};
+    disk one{.blocks = 128 * std::uint64_t{gib}};
+    REQUIRE(partition::build_mbr(std::span(one.written[0]), entry, 9));
+    if (c.volume != nullptr)
+      one.put(*c.volume, 2048);
+    else
+      one.written[2050].fill(std::byte{7}); // as ext4's first fields
+    one.written[2047].fill(std::byte{1});   // the last block in front of it
+    const disk before = one;
+    for (const bool open : {false, true}) {
+      rig r(one);
+      if (open)
+        REQUIRE(r.run(r.on.open()).ok()); // of what the first round has made
+      const auto there = r.run(r.on.partition_to_erase());
+      REQUIRE(there.ok());
+      CHECK(!r.on.is_open());
+      CHECK_EQ(there.value->part.first, 2048u);
+      CHECK_EQ(there.value->bytes, std::uint64_t{c.count} * 512);
+      if (!open) {
+        CHECK(there.value->holds == c.holds);
+        CHECK(one == before);
+      }
+      REQUIRE(r.run(r.on.erase_partition(*there.value)).ok());
+      CHECK(!r.on.is_open());
+      CHECK((c.gets_exfat ? on_exfat(one, ours) : on_fat(one, ours)) == "");
+      for (const auto& [at, bytes] : one.written)
+        if (at < 2048 || at >= std::uint64_t{2048} + c.count)
+          CHECK((before.written.contains(at) && before.written.at(at) == bytes));
+    }
+  }
+}
+
+TEST_CASE("a partition of another disk than the one that was shown is not erased") {
+  const disk fat = fat_disk("/x");
+  disk one = divided(std::array{part{0x83, &fat}});
+  disk other = one;
+  rig r(one);
+  const auto there = r.run(r.on.partition_to_erase());
+  REQUIRE(there.ok());
+  r.in.pull();
+  r.in.put(other);
+  const disk before = other;
+  CHECK(r.run(r.on.erase_partition(*there.value)).is(drive_error::not_as_shown));
+  CHECK(other == before);
+}
+
+TEST_CASE(
+    "a format that is stopped while it looks writes nothing, and one that meets data says where") {
+  disk one{.blocks = std::uint64_t{8} << 21}; // 8 GiB
+  rig r(one);
+  io::cancel_source stop;
+  stop.request_cancel();
+  const auto stopped = r.run(r.on.erase_and_format({}, {.stop = stop.token()}));
+  REQUIRE(stopped.ok());
+  CHECK(!*stopped.value);
+  CHECK(one.written.empty());
+  std::optional<drive::data_place> found;
+  one.written[2 << 21].fill(std::byte{1}); // 2 GiB from the beginning
+  const disk before = one;
+  CHECK(r.run(r.on.erase_and_format({}, {.out_found = &found})).is(drive_error::may_hold_files));
+  REQUIRE(found.has_value());
+  CHECK_EQ(found->bytes, std::uint64_t{2} << 30);
+  CHECK(one == before);
+  one.written.clear();
+  const auto done = r.run(r.on.erase_and_format({}, {.out_found = &found}));
+  CHECK((done.ok() && *done.value));
 }
 
 TEST_CASE("the kind of a new volume in a named partition goes by the partition's size") {

@@ -78,7 +78,9 @@ int main() {
   const std::array<pt::gpt_spec, 1> parts{
       {{pt::type_guid::efi_system, pt::guid::parse("01234567-89AB-CDEF-0123-456789ABCDEF"), 2048,
         67583, 0, "boot"}}};
-  pt::build_gpt(chip.media(), 512, pt::guid::parse("00000000-0000-0000-0000-0000000000AB"), parts);
+  const auto disk = pt::guid::parse("00000000-0000-0000-0000-0000000000AB");
+  if (!pt::build_gpt(chip.media(), 512, disk, parts))
+    return 1;
 
   bench<driver> on{.chip = chip};
   if (!on.start())

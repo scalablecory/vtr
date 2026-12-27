@@ -234,10 +234,11 @@ task<void> prepare(std::span<std::byte> cache, layout_found& out, bool& ok) {
   platform::print(
       "partition: GPT, primary %s, backup %s; 1 at %llu (%llu blocks), 2 at %llu "
       "(%llu blocks)\n",
-      table->primary_ok ? "valid" : "damaged", table->backup_ok ? "valid" : "damaged",
+      partition::describe(table->primary), partition::describe(table->backup),
       static_cast<unsigned long long>(p1.first), static_cast<unsigned long long>(p1.count),
       static_cast<unsigned long long>(p2.first), static_cast<unsigned long long>(p2.count));
-  if (!table->primary_ok || !table->backup_ok)
+  if (table->primary != partition::copy_state::sound ||
+      table->backup != partition::copy_state::sound)
     co_return;
   out = {test, {p1.first, p2.first}, {p1.count, p2.count}};
   ok = true;

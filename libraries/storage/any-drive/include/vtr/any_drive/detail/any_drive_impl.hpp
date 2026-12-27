@@ -166,34 +166,77 @@ auto any_drive<D, Clock>::pick_for_format(bool whole) -> task<kind> {
 
 template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::erase_and_format(any_format how) {
-  return make_volume(how, false);
+  auto making = make_volume(how, {});
+  (void)co_await std::move(making);
+}
+
+template <io::block_device D, class Clock>
+task<bool> any_drive<D, Clock>::erase_and_format(any_format how, drive::look_options look) {
+  return make_volume(how, {.look = look});
+}
+
+template <io::block_device D, class Clock>
+task<void> any_drive<D, Clock>::erase_partition(drive::partition_there shown, any_format how) {
+  auto making = make_volume(how, {.shown = &shown});
+  (void)co_await std::move(making);
 }
 
 template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::erase_whole_disk(any_format how) {
-  return make_volume(how, true);
+  auto making = make_volume(how, {.whole = true});
+  (void)co_await std::move(making);
 }
 
 template <io::block_device D, class Clock>
-auto any_drive<D, Clock>::make_volume(any_format how, bool whole) -> task<void> {
+task<drive::partition_there> any_drive<D, Clock>::partition_to_erase() {
+  co_await turns_.wait();
+  const call now(turns_);
+  if (exfat_.is_open()) {
+    auto closing = exfat_.close();
+    co_await std::move(closing);
+  }
+  auto finding = fat_.partition_to_erase(); // both drives find the same
+  co_return co_await std::move(finding);
+}
+
+template <io::block_device D, class Clock>
+template <class Drive, class Options>
+auto any_drive<D, Clock>::erase_with(Drive& on, Options options, erasure what) -> task<bool> {
+  if (!what.whole && what.shown == nullptr) {
+    auto erasing = on.erase_and_format(options, what.look);
+    co_return co_await std::move(erasing);
+  }
+  auto erasing =
+      what.whole ? on.erase_whole_disk(options) : on.erase_partition(*what.shown, options);
+  co_await std::move(erasing);
+  co_return true;
+}
+
+template <io::block_device D, class Clock>
+auto any_drive<D, Clock>::make_volume(any_format how, erasure what) -> task<bool> {
   co_await turns_.wait();
   const call now(turns_);
   const bool stays = is_open();
   fat_.forget();
   exfat_.forget();
-  auto picking = pick_for_format(whole);
-  const kind made = co_await std::move(picking);
+  kind made = kind::fat;
+  if (what.shown == nullptr) {
+    auto picking = pick_for_format(what.whole);
+    made = co_await std::move(picking);
+  } else if (what.shown->holds == partition::contents::exfat ||
+             (what.shown->holds != partition::contents::fat && what.shown->bytes > most_for_fat)) {
+    made = kind::exfat;
+  }
   const char* const fat_label = *how.label != '\0' ? how.label : fat::format_options{}.label;
-  const auto format = [&](auto& on, auto options) {
-    return whole ? on.erase_whole_disk(options) : on.erase_and_format(options);
-  };
-  auto formatting = made == kind::fat ? format(fat_, fat::format_options{.label = fat_label})
-                                      : format(exfat_, exfat::format_options{.label = how.label});
-  co_await std::move(formatting);
-  if (stays) {
+  auto erasing = made == kind::fat
+                     ? erase_with(fat_, fat::format_options{.label = fat_label}, what)
+                     : erase_with(exfat_, exfat::format_options{.label = how.label}, what);
+  const bool done = co_await std::move(erasing);
+  if (stays && done) {
     auto opening = made == kind::fat ? fat_.open() : exfat_.open();
     co_await std::move(opening);
   }
+  co_return done;
 }
 
 template <io::block_device D, class Clock>

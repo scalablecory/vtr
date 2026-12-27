@@ -84,7 +84,8 @@ image divided(const image& fat, const image& exfat) {
   const std::array<partition::mbr_entry, 2> entries = {
       {{.type = 0x06, .first = 1, .count = volume_blocks},
        {.type = 0x07, .first = 1 + volume_blocks, .count = volume_blocks}}};
-  partition::build_mbr(std::span(bytes).first(block_size), entries, 0x6a7e);
+  if (!partition::build_mbr(std::span(bytes).first(block_size), entries, 0x6a7e))
+    __builtin_trap();
   return bytes;
 }
 

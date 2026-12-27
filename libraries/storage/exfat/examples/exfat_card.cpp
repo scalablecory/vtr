@@ -124,7 +124,8 @@ int main() {
 
   test_card shop; // as cards are sold: one partition, from 1 MiB on
   const partition::mbr_entry entry{.type = 0x07, .first = 2048, .count = 8192 - 2048};
-  partition::build_mbr(std::span(shop.memory).first(512), std::span(&entry, 1), 1);
+  if (!partition::build_mbr(std::span(shop.memory).first(512), std::span(&entry, 1), 1))
+    return 1;
   run(shop.card, make_exfat(shop, 2048));
   run(shop.card, put_in("exFAT in a partition:", shop.card));
 

@@ -7,6 +7,7 @@
 #include <vtr/partition/partition.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -30,11 +31,12 @@ struct disk {
 };
 
 template <std::size_t N = 16>
-std::expected<pt::table<N>, pt::error> read(disk& d, bool fail_reads = false) {
+std::expected<pt::table<N>, pt::error> read(disk& d, std::uint64_t bad_block = ~std::uint64_t{0},
+                                            std::uint64_t bad_blocks = 1) {
   std::vector<std::byte> log(8 * d.bs);
   device dev({.block_size = d.bs, .volatile_cache = false}, d.image, {}, log);
-  if (fail_reads)
-    dev.fail_reads(0, d.image.size() / d.bs);
+  if (bad_block != ~std::uint64_t{0})
+    dev.fail_reads(bad_block, bad_blocks);
   alignas(64) static std::byte scratch_mem[4096];
   lease scratch = lease::borrow(scratch_mem);
   std::expected<pt::table<N>, pt::error> out = std::unexpected(pt::error::io);
@@ -155,8 +157,10 @@ TEST_CASE("partition: a GPT disk's partitions, both headers valid") {
     auto t = read(d);
     REQUIRE(t);
     CHECK(t->k == pt::kind::gpt);
-    CHECK(t->primary_ok);
-    CHECK(t->backup_ok);
+    CHECK(t->primary == pt::copy_state::sound);
+    CHECK(t->backup == pt::copy_state::sound);
+    CHECK_EQ(t->parts[0].number, 1u);
+    CHECK_EQ(t->parts[1].number, 2u);
     CHECK(t->disk_guid == disk_id);
     REQUIRE(t->count == 2u);
     const auto l = pt::layout_for(2048, bs);
@@ -178,8 +182,8 @@ TEST_CASE("partition: a damaged primary GPT header or array falls back to the ba
     d.block(1)[40] ^= std::byte{1};  // first_usable: the header CRC no longer matches
     auto t = read(d);
     REQUIRE(t);
-    CHECK(!t->primary_ok);
-    CHECK(t->backup_ok);
+    CHECK(t->primary == pt::copy_state::damaged);
+    CHECK(t->backup == pt::copy_state::sound);
     CHECK_EQ(t->count, 2u);
     CHECK(t->parts[1].unique == part_b);
   }
@@ -188,8 +192,8 @@ TEST_CASE("partition: a damaged primary GPT header or array falls back to the ba
     d.block(2)[200] ^= std::byte{0x80}; // the primary entry array
     auto t = read(d);
     REQUIRE(t);
-    CHECK(!t->primary_ok);
-    CHECK(t->backup_ok);
+    CHECK(t->primary == pt::copy_state::damaged);
+    CHECK(t->backup == pt::copy_state::sound);
     CHECK_EQ(t->count, 2u);
   }
   {
@@ -197,8 +201,8 @@ TEST_CASE("partition: a damaged primary GPT header or array falls back to the ba
     d.block(2047)[30] ^= std::byte{1}; // the backup header
     auto t = read(d);
     REQUIRE(t);
-    CHECK(t->primary_ok);
-    CHECK(!t->backup_ok);
+    CHECK(t->primary == pt::copy_state::sound);
+    CHECK(t->backup == pt::copy_state::damaged);
     CHECK_EQ(t->count, 2u);
   }
   {
@@ -272,6 +276,65 @@ TEST_CASE("partition: more partitions than the table holds are counted, not kept
   REQUIRE(t);
   CHECK_EQ(t->count, 4u);
   CHECK_EQ(t->dropped, 2u);
+
+  // Two that are dropped may overlap; one that overlaps a kept one refuses the table.
+  const auto first = l.first_usable;
+  const auto second_dropped_at = [&](std::uint64_t at) {
+    for (const std::uint64_t copy : {std::uint64_t{2}, std::uint64_t{4096 - 33}}) {
+      std::byte* const entry = d.block(copy + 1).data() + 128; // the sixth: four to a block
+      store_le64(entry + 32, at);
+      store_le64(entry + 40, at + 99);
+      const auto sum =
+          pt::crc32(std::span<const std::byte>(d.image).subspan(copy * 512, 128 * 128));
+      const std::uint64_t header = copy == 2 ? 1 : 4095;
+      store_le32(d.block(header).data() + 88, sum);
+      reseal(d, header);
+    }
+    return read<4>(d);
+  };
+  const auto hidden = second_dropped_at(first + 450); // into the fifth
+  REQUIRE(hidden);
+  CHECK_EQ(hidden->dropped, 2u);
+  const auto whole = read<6>(d);
+  REQUIRE(!whole);
+  CHECK(whole.error() == pt::error::bad_entry);
+  const auto over_a_kept_one = second_dropped_at(first + 350);
+  REQUIRE(!over_a_kept_one);
+  CHECK(over_a_kept_one.error() == pt::error::bad_entry);
+}
+
+TEST_CASE("partition: a partition's number is its place in the table, not in the list") {
+  disk gpt = two_partitions();
+  for (const std::uint64_t copy : {std::uint64_t{2}, std::uint64_t{2048 - 33}}) {
+    auto first = std::span(gpt.image).subspan(copy * 512, 128);
+    std::ranges::copy(first, first.data() + 128 * 6); // over nothing, as the seventh
+    std::ranges::fill(first, std::byte{0});
+    const auto sum =
+        pt::crc32(std::span<const std::byte>(gpt.image).subspan(copy * 512, 128 * 128));
+    const std::uint64_t header = copy == 2 ? 1 : 2047;
+    store_le32(gpt.block(header).data() + 88, sum);
+    reseal(gpt, header);
+  }
+  const auto t = read(gpt);
+  REQUIRE(t);
+  REQUIRE(t->count == 2u);
+  CHECK_EQ(t->parts[0].number, 2u);
+  CHECK_EQ(t->parts[1].number, 7u);
+
+  disk mbr(4096);
+  put_entry(mbr.block(0), 1, 0, 0x0c, 2048, 100);
+  put_entry(mbr.block(0), 2, 0, 0x0f, 2200, 1000);
+  put_entry(mbr.block(0), 3, 0, 0x0c, 3500, 100);
+  put_entry(mbr.block(2200), 0, 0, 0x83, 10, 50);
+  put_entry(mbr.block(2200), 1, 0, 0x05, 300, 200);
+  put_entry(mbr.block(2500), 0, 0, 0x07, 5, 60);
+  const auto old = read(mbr);
+  REQUIRE(old);
+  REQUIRE(old->count == 4u);
+  CHECK_EQ(old->parts[0].number, 2u);
+  CHECK_EQ(old->parts[1].number, 4u);
+  CHECK_EQ(old->parts[2].number, 5u);
+  CHECK_EQ(old->parts[3].number, 6u);
 }
 
 TEST_CASE("partition: MBR primary and logical partitions") {
@@ -470,7 +533,9 @@ TEST_CASE("partition: a logical partition over the next EBR, or GPT over a heade
 
 TEST_CASE("partition: a device that fails its reads is an I/O error") {
   disk d = two_partitions();
-  CHECK(read(d, true).error() == pt::error::io);
+  const auto t = read(d, 0, 2048);
+  REQUIRE(!t);
+  CHECK(t.error() == pt::error::io);
 }
 
 // The last blocks of a disk: the backup entry array and the backup header.
@@ -496,10 +561,10 @@ TEST_CASE("partition: two sound GPT copies with other partitions are said to dif
     auto t = read(d);
     REQUIRE(t);
     CHECK(t->copies_differ);
-    CHECK(t->primary_ok);
+    CHECK(t->primary == pt::copy_state::sound);
     REQUIRE(t->count == 2u); // still read, by the first copy
     CHECK_EQ(t->parts[1].first, 1000u);
-    CHECK_EQ(t->backup_ok, id == disk_id);
+    CHECK(t->backup == (id == disk_id ? pt::copy_state::sound : pt::copy_state::foreign));
   }
 }
 
@@ -510,8 +575,96 @@ TEST_CASE("partition: a copy that is damaged is not said to differ") {
     auto t = read(d);
     REQUIRE(t);
     CHECK(!t->copies_differ);
-    CHECK(t->primary_ok != t->backup_ok);
+    CHECK((t->primary == pt::copy_state::sound) != (t->backup == pt::copy_state::sound));
   }
+}
+
+TEST_CASE("partition: a copy that could not be read is not said to be damaged") {
+  using enum pt::copy_state;
+  disk d = two_partitions();
+  // The header, and a block of its entries.
+  for (const std::uint64_t block : {1u, 5u, 2047u, 2030u}) {
+    const auto t = read(d, block);
+    REQUIRE(t);
+    CHECK_EQ(t->count, 2u);
+    CHECK(t->primary == (block < 6 ? unreadable : sound));
+    CHECK(t->backup == (block < 6 ? sound : unreadable));
+    CHECK(!t->copies_differ);
+  }
+  // With the other one damaged nobody knows whether there is a table: neither is an answer.
+  for (const std::uint64_t damaged : {1u, 2047u}) {
+    disk both = two_partitions();
+    both.block(damaged)[56] ^= std::byte{1};
+    const auto t = read(both, damaged == 1 ? 2047 : 1);
+    REQUIRE(!t);
+    CHECK(t.error() == pt::error::io);
+  }
+  disk mbr(2048);
+  put_entry(mbr.block(0), 0, 0, 0x0c, 64, 100);
+  const auto t = read(mbr);
+  REQUIRE(t);
+  CHECK(t->primary == absent);
+  CHECK(t->backup == absent);
+}
+
+TEST_CASE("partition: what is with a copy has a text each") {
+  using enum pt::copy_state;
+  std::vector<std::string> texts;
+  for (const pt::copy_state state : {absent, sound, damaged, unreadable, foreign})
+    texts.emplace_back(pt::describe(state));
+  CHECK_EQ(texts[2], "is damaged");
+  CHECK_EQ(texts[3], "could not be read, and may be sound");
+  std::ranges::sort(texts);
+  CHECK(std::ranges::adjacent_find(texts) == texts.end());
+}
+
+TEST_CASE("partition: build_mbr refuses what the reader refuses, and leaves the sector alone") {
+  using entries = std::vector<pt::mbr_entry>;
+  const pt::mbr_entry good{.type = 0x0c, .first = 64, .count = 1000};
+  const auto with = [&](auto change) {
+    entries all{good};
+    change(all[0]);
+    return all;
+  };
+  const std::vector<entries> bad{
+      with([](pt::mbr_entry& e) { e.type = 0; }),
+      with([](pt::mbr_entry& e) { e.count = 0; }),
+      with([](pt::mbr_entry& e) { e.status = 1; }),
+      with([](pt::mbr_entry& e) { e.first = 0; }),
+      with([](pt::mbr_entry& e) { e.count = 2048 - 64 + 1; }),
+      {good, {.type = 0x83, .first = 1063, .count = 10}},
+      {good, {.type = 0x83, .first = 60, .count = 5}},
+      {{.type = 1, .first = 1, .count = 1},
+       {.type = 1, .first = 2, .count = 1},
+       {.type = 1, .first = 3, .count = 1},
+       {.type = 1, .first = 4, .count = 1},
+       {.type = 1, .first = 5, .count = 1}},
+  };
+  std::vector<std::byte> sector(512, std::byte{0x5a});
+  const auto before = sector;
+  for (const entries& parts : bad) {
+    CHECK(!pt::build_mbr(sector, parts, 7, 2048));
+    CHECK(sector == before);
+  }
+  CHECK(!pt::build_mbr(std::span(sector).first(511), {&good, 1}, 7, 2048));
+  CHECK(sector == before);
+  // To the last block, and right behind another; the reader takes them.
+  const entries four{good,
+                     {.status = 0x80, .type = 0x83, .first = 1064, .count = 100},
+                     {.type = 0x0f, .first = 1164, .count = 100},
+                     {.type = 0x07, .first = 1264, .count = 2048 - 1264}};
+  REQUIRE(pt::build_mbr(sector, four, 7, 2048));
+  const auto made = pt::parse_mbr(sector, 2048);
+  REQUIRE(made);
+  CHECK_EQ(made->entries[3].first, 1264u);
+  // Without the size of the disk, up to the last block that an MBR can name.
+  const pt::mbr_entry last{.type = 0x07, .first = 0xffffffff, .count = 1};
+  const pt::mbr_entry past{.type = 0x07, .first = 0xffffffff, .count = 2};
+  CHECK(pt::build_mbr(sector, {&last, 1}, 7));
+  CHECK(!pt::build_mbr(sector, {&past, 1}, 7));
+  // The one that stands before a GPT is longer than a small disk.
+  const pt::mbr_entry all{.type = 0xee, .first = 1, .count = 0xffffffff};
+  CHECK(pt::build_mbr(sector, {&all, 1}, 7, 2048));
 }
 
 TEST_CASE("partition: build_mbr keeps boot code, and clears the boot sector of a volume") {
@@ -525,7 +678,7 @@ TEST_CASE("partition: build_mbr keeps boot code, and clears the boot sector of a
     sector[510] = std::byte{0x55};
     sector[511] = std::byte{0xaa};
     std::vector<std::byte> before = sector;
-    pt::build_mbr(sector, one, 7);
+    REQUIRE(pt::build_mbr(sector, one, 7));
     if (volume)
       std::memset(before.data(), 0, 440);
     CHECK(std::memcmp(sector.data(), before.data(), 440) == 0);
@@ -598,7 +751,8 @@ TEST_CASE("partition: reads sgdisk's GPT and sfdisk's MBR; sgdisk accepts ours")
     auto t = read(d);
     REQUIRE(t);
     CHECK(t->k == pt::kind::gpt);
-    CHECK(t->primary_ok && t->backup_ok);
+    CHECK(t->primary == pt::copy_state::sound);
+    CHECK(t->backup == pt::copy_state::sound);
     REQUIRE(t->count == 2u);
     CHECK_EQ(t->parts[0].first, 2048u);
     CHECK_EQ(t->parts[0].count, 2048u);
@@ -622,6 +776,8 @@ TEST_CASE("partition: reads sgdisk's GPT and sfdisk's MBR; sgdisk accepts ours")
     CHECK(t->parts[0].bootable);
     CHECK(t->parts[1].logical && t->parts[2].logical);
     CHECK_EQ(t->parts[1].count, 1024u);
+    CHECK_EQ(t->parts[1].number, 5u); // as sfdisk was told
+    CHECK_EQ(t->parts[2].number, 6u);
   }
   {
     disk d = two_partitions();

@@ -126,8 +126,12 @@ vtr::task<void> show(Disk& disk) {
   }
   if (table->dropped != 0)
     std::printf("and %zu more\n", table->dropped);
-  if (table->k == partition::kind::gpt && !(table->primary_ok && table->backup_ok))
-    std::printf("the %s copy of the table is not good\n", table->primary_ok ? "second" : "first");
+  const auto tell = [](const char* which, partition::copy_state copy) {
+    if (copy != partition::copy_state::sound && copy != partition::copy_state::absent)
+      std::printf("the %s copy of the table %s\n", which, partition::describe(copy));
+  };
+  tell("first", table->primary);
+  tell("second", table->backup);
 }
 
 } // namespace listing
@@ -193,7 +197,7 @@ vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view na
   const auto table = (co_await partition::read_table<32>(disk, buffer)).value();
   if (table.k == partition::kind::none)
     throw std::runtime_error("no table is found");
-  if (table.k == partition::kind::gpt && !table.primary_ok)
+  if (table.k == partition::kind::gpt && table.primary != partition::copy_state::sound)
     throw std::runtime_error("the second copy of the table may be an old one");
   if (table.dropped != 0)
     throw std::runtime_error("more than 32 partitions");
@@ -331,7 +335,7 @@ kind. This is what the list shows for a disk that was damaged or copied:
 -- a bit changed in the first copy
 type          first      blocks  name
 Linux            64         960  data
-the first copy of the table is not good
+the first copy of the table is damaged
 -- and one in the second
 the partition table is damaged: its checksum does not match
 -- copied to a larger disk
@@ -345,8 +349,12 @@ the partition table does not fit this disk: it may be a copy of a larger one
 this disk was divided into partitions, and a part of the list of them is gone: a tool that repairs partition tables may bring it back
 -- a blank disk
 nothing known is on this disk
--- a disk that fails once
+-- block 0 cannot be read
 the disk could not be read: check it and its connection
+-- the first copy cannot be read
+type          first      blocks  name
+Linux            64         960  data
+the first copy of the table could not be read, and may be sound
 ```
 
 - **One copy is not good**: you still get the partitions, and `primary_ok` or `backup_ok`
