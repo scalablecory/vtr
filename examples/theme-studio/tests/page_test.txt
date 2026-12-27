@@ -91,7 +91,10 @@ strength: the place stays
 the strength's handle while the hue or the lightness moves: stays, stays, stays, stays
 black, white, gray, by the sliders and typed: the hue stays: true, true, true, true, true, true
 the hue's track: 37 colors, as the field has them: true
+a glance at both themes: in sight: true, over the field: true, other with the hue: true, as the previews: true
+pressed: the previews: true
 a telephone, no part chosen: the field in sight: false, as wide as the window: true
+the glance gives its room to the part: true
 a part chosen at the top: in sight: true, below what stays: true
 the hue for a screen reader: out of sight: true, with the focus: hue, in sight: true
 changed there: true

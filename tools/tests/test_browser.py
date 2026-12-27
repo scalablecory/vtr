@@ -330,6 +330,17 @@ class SaidTest(Tree):
         self.assertRegex(said, r'Error: waited in vain for a sign; /in\.html was still loading; '
                                r'/no\.js did not arrive \(404\); '
                                r'/lost\.js did not arrive \(no answer\)(\n| \()')
+        self.assertNotIn('\n/lost.js did not arrive', said)  # nor in a line of its own
+
+    def test_a_failure_of_any_kind_names_what_did_not_arrive(self):
+        self.file('in.html', '<!DOCTYPE html><script src="no.js"></script>')
+        for ends in ('report(false, "two");', 'throw Error("two");'):
+            said = self.says('<!DOCTYPE html><iframe src="in.html"></iframe><script type="module">'
+                             'import { report } from "/_test/page.js";'
+                             'await new Promise((on) => { '
+                             'document.querySelector("iframe").onload = on; });' + ends +
+                             '</script>')
+            self.assertRegex(said, r'two(.|\n)*\n/no\.js did not arrive \(404\)\nnot found: ')
 
     def test_an_error_on_the_console_is_shown_when_no_report_comes(self):
         said = self.says('<!DOCTYPE html><script>console.error(new TypeError("bad"), 3)</script>',

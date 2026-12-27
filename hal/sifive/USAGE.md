@@ -1,4 +1,4 @@
-# sifive: the flash chip on a SiFive board answers
+# sifive: talk to the flash chip on a SiFive board, without Linux
 
 A HiFive Unleashed keeps its firmware in a flash chip, which hangs on the SPI block of
 its FU540 processor. With this driver a program without an operating system talks to that

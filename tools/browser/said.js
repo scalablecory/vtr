@@ -2,7 +2,12 @@
 // into the page: also a page whose own script does not parse has it. The first report counts.
 {
   const post = (path, value) => fetch(path, { method: "POST", body: JSON.stringify(value) });
-  const fail = (text) => post("/_test/report", { passed: false, text });
+  // What did not arrive stands with the error, which may come of it. Asked for now, since a failure
+  // is sent at once: after a wait the page could have reported that it passed.
+  let lacks = () => [];
+  import("/_test/page.js").then((there) => { lacks = there.lacks; }, () => {});
+  const fail = (text) => post("/_test/report",
+    { passed: false, text: [text, ...lacks(window).filter((each) => !text.includes(each))].join("\n") });
 
   // What was thrown, by its own words: the event has only "Uncaught " for an error that belongs to
   // a frame in which no script may run.

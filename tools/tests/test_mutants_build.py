@@ -73,6 +73,13 @@ class NewEntries(unittest.TestCase):
         self.assertIn('mutants_build: 3 new, 1 built, 2 did not, 0 not known\n', out)
         self.assertEqual((self.root / 'a.cpp').read_text(), 'int f() { return 1; }\n')
 
+    def test_of_looks_at_the_named_specs_only(self):
+        self.spec(self.old, self.entry('a.cpp', 'return 1;', 'return 1'))
+        self.write('y_mutations.json', json.dumps([self.entry('a.cpp', 'return 1;', 'return 2;')]))
+        self.assertIn(': 2 new, 1 built, 1 did not', self.run_it()[1])
+        self.assertIn(': 1 new, 1 built, 0 did not', self.run_it('--of', 'y_mutations.json')[1])
+        self.assertIn(': 0 new', self.run_it('--of')[1])
+
     def test_what_cannot_be_compiled_here_is_named_and_is_no_failure(self):
         self.spec(self.old, self.entry('broken.cpp', 'return 1;', 'return 2;'),
                   self.entry('broken.cpp', 'return 1;', 'return 3;'),

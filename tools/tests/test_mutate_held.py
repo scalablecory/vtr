@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -310,6 +311,17 @@ class Restored(Checkout):
         self.assertEqual(status, 0, out)
         self.assertIn('[WARNING] 2 other file(s) changed during the run, so a verdict may be of '
                       'other code: new.txt, other.txt\n', out)
+
+    def test_a_changed_file_that_no_oracle_reads_is_only_counted(self):
+        shutil.copytree(TOOLS / 'ci' / 'history', self.root / 'tools' / 'ci' / 'history',
+                        ignore=shutil.ignore_patterns('__pycache__'))  # tells what is read
+        (self.root / 'break.sh').write_text('echo 2 > other.txt; echo 3 > new.txt; false\n')
+        out, status = self.run_tool('grep -q alpha f.txt other.txt || sh break.sh')
+        self.assertEqual(status, 0, out)
+        self.assertIn('[WARNING] 1 other file(s) changed during the run, so a verdict may be of '
+                      'other code: other.txt\n'
+                      'mutate: 1 other file(s) changed during the run that no oracle of it is '
+                      'known to read\n', out)
 
     def test_a_stopped_run_is_checked_too(self):
         p = subprocess.Popen([sys.executable, str(self.tool), 'f.txt', '--from', 'alpha', '--to',

@@ -1,4 +1,4 @@
-# simulation: find the bug that needs bad luck
+# simulation: a bad network in your test, for the bug that needs bad luck
 
 Your program works on your desk. Once in sixty evenings, though, an answer gets lost at
 the wrong moment, and a customer gets two pizzas. You cannot repeat it, so you cannot fix

@@ -57,26 +57,26 @@ For a program without an operating system, start from a
 
 ### core
 
-- [allocators](core/allocators/USAGE.md): put each thing in the memory it belongs in. **shippable**
-- [arena](core/arena/USAGE.md): take many small things, give them back at once. **shippable**
-- [buffer](core/buffer/USAGE.md): bytes that find their own way home. **shippable**
+- [allocators](core/allocators/USAGE.md): choose where a container takes its memory. **shippable**
+- [arena](core/arena/USAGE.md): take many small pieces of memory, give them back at once. **shippable**
+- [buffer](core/buffer/USAGE.md): borrowed memory that gives itself back when you are done. **shippable**
 - [c-functions](core/c-functions/USAGE.md): memcpy for a program without a C library. **shippable**
-- [charconv](core/charconv/USAGE.md): a text that is a number, and nothing but a number. **shippable**
+- [charconv](core/charconv/USAGE.md): read a number from a text that is nothing but a number, and write one. **shippable**
 - [core](core/core/USAGE.md): errors, bytes and lists for code without an allocator. **shippable**
-- [coro](core/coro/USAGE.md): write code that waits as if it did not. **informed demo**
+- [coro](core/coro/USAGE.md): coroutines, for code that waits and reads as if it did not. **informed demo**
 - [cxxabi](core/cxxabi/USAGE.md): throw and catch without an operating system. **shippable**
 - [fmath](core/fmath/USAGE.md): math before the program starts, and where there is no math library. **shippable**
 - [gheap](core/gheap/USAGE.md): a heap that tells you when a block was misused. **informed demo**
-- [linalg](core/linalg/USAGE.md): fit a line on a chip that has no memory to spare. **shippable**
+- [linalg](core/linalg/USAGE.md): solve small equations and fit curves, without a heap. **shippable**
 - [log](core/log/USAGE.md): say what happens, without waiting for it. **informed demo**
 - [parse](core/parse/USAGE.md): one parser for input that arrives in pieces. **shippable**
-- [pools](core/pools/USAGE.md): things of one size, lent and given back. **informed demo**
+- [pools](core/pools/USAGE.md): buffers of one size, lent and given back. **informed demo**
 - [random](core/random/USAGE.md): numbers that nobody can guess. **shippable**
-- [sync](core/sync/USAGE.md): tasks that wait for one another. **informed demo**
-- [telemetry](core/telemetry/USAGE.md): the numbers of a running program. **shippable**
+- [sync](core/sync/USAGE.md): locks, limits and queues for coroutines that wait for one another. **informed demo**
+- [telemetry](core/telemetry/USAGE.md): count what a running program does, and show it. **shippable**
 - [throw-trace](core/throw-trace/USAGE.md): where was this exception thrown?. **informed demo**
-- [time](core/time/USAGE.md): how long, until when, and what is due next. **shippable**
-- [unwind](core/unwind/USAGE.md): the way back up the stack, without an operating system. **shippable**
+- [time](core/time/USAGE.md): timeouts, stopwatches, and what is due next. **shippable**
+- [unwind](core/unwind/USAGE.md): find a throw's catch and who called whom, without an operating system. **shippable**
 - [wide](core/wide/USAGE.md): whole numbers of 128 bits, 256 bits and more. **shippable**
 - [wide-text](core/wide-text/USAGE.md): a number of 256 bits, printed and typed in. **shippable**
 
@@ -89,7 +89,7 @@ For a program without an operating system, start from a
 
 - [async-io](io/async-io/USAGE.md): write the protocol once, run it on any connection. **informed demo**
 - [executor](io/executor/USAGE.md): many things at once, on one thread. **informed demo**
-- [simulation](io/simulation/USAGE.md): find the bug that needs bad luck. **informed demo**
+- [simulation](io/simulation/USAGE.md): a bad network in your test, for the bug that needs bad luck. **informed demo**
 
 ### media
 
@@ -118,13 +118,13 @@ For a program without an operating system, start from a
 - [dhcp](net/dhcp/USAGE.md): get this machine an address. **informed demo**
 - [dhcp6](net/dhcp6/USAGE.md): get this machine the IPv6 address that the network has for it. **informed demo**
 - [dns](net/dns/USAGE.md): find the address behind a name. **informed demo**
-- [ethernet](net/ethernet/USAGE.md): be found on the wire, and find the others. **informed demo**
+- [ethernet](net/ethernet/USAGE.md): be found on the local network, and find the others. **informed demo**
 - [field-coding](net/field-coding/USAGE.md): the bytes that HTTP/2 and HTTP/3 headers are made of. **shippable**
 - [http](net/http/USAGE.md): HTTP/1.1 servers and clients whose bodies stream. **informed demo**
 - [http2](net/http2/USAGE.md): one handler, served over HTTP/2 beside HTTP/1.1. **informed demo**
 - [http3](net/http3/USAGE.md): HTTP/3 for a server, the same handler as HTTP/1.1 and HTTP/2. **informed demo**
 - [ip](net/ip/USAGE.md): read, answer and make IP packets. **shippable**
-- [linklocal](net/linklocal/USAGE.md): an address when nobody gives one. **informed demo**
+- [linklocal](net/linklocal/USAGE.md): an IP address when no router gives one. **informed demo**
 - [mdns](net/mdns/USAGE.md): give this machine a name. **informed demo**
 - [neighbors](net/neighbors/USAGE.md): find the printer, and be found. **informed demo**
 - [net-config](net/net-config/USAGE.md): the network of a device without an operating system. **informed demo**
@@ -153,7 +153,7 @@ No guide yet: network, network-testing.
 - [gpio](platform/gpio/USAGE.md): buttons, lamps and lines that change when they like. **informed demo**
 - [i2c](platform/i2c/USAGE.md): I2C chips read while the program does something else. **informed demo**
 - [i2s](platform/i2s/USAGE.md): sound in and out, without a gap that nobody noticed. **informed demo**
-- [machine](platform/machine/USAGE.md): the ground that drivers stand on. **shippable**
+- [machine](platform/machine/USAGE.md): what every device driver needs from its board. **shippable**
 - [pci](platform/pci/USAGE.md): from "something is plugged in" to a device that works. **shippable**
 - [pwm](platform/pwm/USAGE.md): servos, fans and lamps set by the length of a pulse. **informed demo**
 - [regs](platform/regs/USAGE.md): device registers that know what they allow. **shippable**
@@ -164,7 +164,7 @@ No guide yet: network, network-testing.
 
 ### security
 
-- [crypto](security/crypto/USAGE.md): hashes, locked boxes and signatures, also without an operating system. **informed demo**
+- [crypto](security/crypto/USAGE.md): hashes, encryption and signatures, also without an operating system. **informed demo**
 - [tls](security/tls/USAGE.md): TLS 1.3 as two state machines, the bytes yours. **informed demo**
 - [tls-connect](security/tls-connect/USAGE.md): a secure connection to a server by its name. **informed demo**
 - [tls-stream](security/tls-stream/USAGE.md): TLS 1.3 over a stream you already have. **informed demo**
@@ -176,27 +176,27 @@ No guide yet: network, network-testing.
 - [any-drive](storage/any-drive/USAGE.md): keep files on whatever card somebody puts in. **informed demo**
 - [block](storage/block/USAGE.md): a disk whose power fails when a test says so. **informed demo**
 - [drive](storage/drive/USAGE.md): a few files on a card, FAT or exFAT. **informed demo**
-- [exfat](storage/exfat/USAGE.md): large cards, and files of any length. **informed demo**
+- [exfat](storage/exfat/USAGE.md): large memory cards, and files of any length. **informed demo**
 - [fat](storage/fat/USAGE.md): files on a memory card that any PC can open. **informed demo**
 - [flash](storage/flash/USAGE.md): what your flash chip holds after the power went. **informed demo**
 - [kept](storage/kept/USAGE.md): one value that a power cut cannot take away. **informed demo**
 - [partition](storage/partition/USAGE.md): what is on this disk, and where. **informed demo**
 - [sd](storage/sd/USAGE.md): the memory card in your board's slot. **informed demo**
 - [sdio](storage/sdio/USAGE.md): talk to a chip that sits where a memory card would. **informed demo**
-- [spi-nor](storage/spi-nor/USAGE.md): the flash chip with eight legs. **informed demo**
+- [spi-nor](storage/spi-nor/USAGE.md): keep data in the flash chip with eight legs. **informed demo**
 
 ### time
 
-- [clocksim](time/clocksim/USAGE.md): a week of bad clocks in a moment. **shippable**
-- [estimation](time/estimation/USAGE.md): what you cannot measure, from what you can. **informed demo**
+- [clocksim](time/clocksim/USAGE.md): a week of bad clocks, simulated in a moment. **shippable**
+- [estimation](time/estimation/USAGE.md): what you cannot measure, worked out from noisy readings. **informed demo**
 - [gpsdo](time/gpsdo/USAGE.md): the time from GPS, also when GPS lies or is gone. **shippable**
 - [hatproto](time/hatproto/USAGE.md): how the GPSDO HAT talks to its Raspberry Pi. **shippable**
 - [nmea](time/nmea/USAGE.md): what a GPS receiver says, made into positions and time. **shippable**
-- [oscillator](time/oscillator/USAGE.md): know your crystal, and leave it alone for a week. **shippable**
+- [oscillator](time/oscillator/USAGE.md): learn how a clock's crystal drifts, and leave it alone for a week. **shippable**
 - [robust](time/robust/USAGE.md): measurements from sensors that lie now and then. **shippable**
-- [servo](time/servo/USAGE.md): put it right gently, and do not overshoot. **shippable**
+- [servo](time/servo/USAGE.md): put a clock or a motor right gently, and do not overshoot. **shippable**
 - [stability](time/stability/USAGE.md): how good a clock is, and for how long. **shippable**
-- [timebase](time/timebase/USAGE.md): the right second, 23:59:60 included. **shippable**
+- [timebase](time/timebase/USAGE.md): from GPS time or a counter to the date and time, 23:59:60 included. **shippable**
 
 ### hal
 
@@ -205,7 +205,7 @@ No guide yet: network, network-testing.
 - [allocators-windows](../hal/windows/allocators-windows/USAGE.md): memory from Windows for vtr's pools. **informed demo**
 - [arm](../hal/arm/USAGE.md): a coroutine reads the serial port of an Arm board. **informed demo**
 - [audio-effect-windows](../hal/windows/audio-effect-windows/USAGE.md): your own effect for everything that Windows plays. **informed demo**
-- [barrier](../hal/barrier/USAGE.md): a device never sees the doorbell before the packet. **informed demo**
+- [barrier](../hal/barrier/USAGE.md): memory in order, so that no device sees the doorbell before the packet. **informed demo**
 - [bcm2835](../hal/bcm2835/USAGE.md): a Raspberry Pi 3 without Linux. **informed demo**
 - [cadence](../hal/cadence/USAGE.md): the network and serial ports of a Zynq UltraScale+ board, without Linux. **informed demo**
 - [cortex_m](../hal/cortex_m/USAGE.md): coroutines that wait for an interrupt on a microcontroller. **informed demo**
@@ -218,7 +218,7 @@ No guide yet: network, network-testing.
 - [gheap-windows](../hal/windows/gheap-windows/USAGE.md): the heap that notices mistakes, on Windows. **informed demo**
 - [hyperv](../hal/hyperv/USAGE.md): a virtual machine on Hyper-V, without Windows or Linux in it. **informed demo**
 - [iocp](../hal/windows/iocp/USAGE.md): serve many connections from one Windows thread. **informed demo**
-- [ioring](../hal/windows/ioring/USAGE.md): files beside your sockets, on one thread. **informed demo**
+- [ioring](../hal/windows/ioring/USAGE.md): read files on Windows beside your sockets, on one thread. **informed demo**
 - [iphelper](../hal/windows/iphelper/USAGE.md): ask Windows which network you are on. **informed demo**
 - [lan95xx](../hal/lan95xx/USAGE.md): the network socket of a Raspberry Pi 3B, without Linux. **informed demo**
 - [log-linux](../hal/linux/log-linux/USAGE.md): a log that never waits for its reader. **shippable**
@@ -230,12 +230,12 @@ No guide yet: network, network-testing.
 - [random-windows](../hal/windows/random-windows/USAGE.md): secrets from Windows' own generator. **shippable**
 - [raspberry-pi](../hal/raspberry-pi/USAGE.md): the keyboards, the card and the network of a Pi 3, without Linux. **informed demo**
 - [rio](../hal/windows/rio/USAGE.md): many UDP packets, few calls to Windows. **informed demo**
-- [riscv](../hal/riscv/USAGE.md): a small chip that sleeps, and reports a stack overflow. **informed demo**
+- [riscv](../hal/riscv/USAGE.md): a small RISC-V chip that sleeps, and reports a stack overflow. **informed demo**
 - [rp1](../hal/rp1/USAGE.md): the pins of a Raspberry Pi 5. **informed demo**
 - [rp2350](../hal/rp2350/USAGE.md): the chip of a Raspberry Pi Pico 2. **informed demo**
 - [sciosense](../hal/sciosense/USAGE.md): picoseconds between two edges, with an AS6500. **informed demo**
 - [sdhci](../hal/sdhci/USAGE.md): the SD card slot of a Raspberry Pi 3, without Linux. **informed demo**
-- [sifive](../hal/sifive/USAGE.md): the flash chip on a SiFive board answers. **informed demo**
+- [sifive](../hal/sifive/USAGE.md): talk to the flash chip on a SiFive board, without Linux. **informed demo**
 - [skyworks](../hal/skyworks/USAGE.md): a clock that you can steer, from an Si5340. **informed demo**
 - [throw-trace-linux](../hal/linux/throw-trace-linux/USAGE.md): where an exception was thrown, on Linux. **informed demo**
 - [throw-trace-windows](../hal/windows/throw-trace-windows/USAGE.md): where an exception was thrown, on Windows. **informed demo**
@@ -245,8 +245,8 @@ No guide yet: network, network-testing.
 - [uring](../hal/linux/uring/USAGE.md): Linux's sockets, files and TAP devices on one thread, through io_uring. **informed demo**
 - [virtio](../hal/virtio/USAGE.md): a virtual machine's disk and network card, without Linux. **informed demo**
 - [wasm](../hal/wasm/USAGE.md): your C++ on a web page. **informed demo**
-- [x509-linux](../hal/linux/x509-linux/USAGE.md): the authorities that this Linux trusts. **informed demo**
-- [x509-windows](../hal/windows/x509-windows/USAGE.md): the authorities that this Windows trusts. **informed demo**
+- [x509-linux](../hal/linux/x509-linux/USAGE.md): the certificate authorities that this Linux trusts. **informed demo**
+- [x509-windows](../hal/windows/x509-windows/USAGE.md): the certificate authorities that this Windows trusts. **informed demo**
 - [x86_64](../hal/x86_64/USAGE.md): your program is the operating system of a PC. **informed demo**
 - [xhci](../hal/xhci/USAGE.md): a computer's USB ports without an operating system. **informed demo**
 

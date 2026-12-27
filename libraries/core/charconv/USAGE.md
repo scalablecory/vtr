@@ -1,4 +1,4 @@
-# charconv: a text that is a number, and nothing but a number
+# charconv: read a number from a text that is nothing but a number, and write one
 
 `std::stoi("80x")` is 80. `std::from_chars` says so too, reports success, and leaves it to
 you to see that something was left over. `std::stod("3,20")` is 3 in one

@@ -335,6 +335,16 @@ endif()
                          set())
         self.assertEqual(self.why({self.F: ('tests/x_test.cpp', 'tests/w.cpp')}), {'build'})
 
+    def test_the_reasons_in_words_name_their_files(self):
+        self.write(self.F, CMAKE.replace('x_test.cpp LIBS x', 'x_test.cpp LIBS x y'))
+        self.write('lib/y/src/y.cpp', 'int changed;\n')
+        c = reasons.Change(self.root, {self.F, 'lib/y/src/y.cpp'}, FILES.get, Tables(self.root),
+                           lambda: set(FILES))
+        self.assertEqual(reasons.told(c.reasons(ENTRY), c.places[id(ENTRY)]),
+                         'build (lib/x/CMakeLists.txt)')
+        self.assertEqual(reasons.told({'build', 'elsewhere', 'function'}), 'function, build')
+        self.assertEqual(reasons.told({'elsewhere', 'new cases'}), 'elsewhere, new cases')
+
     def test_a_file_that_does_not_parse_counts(self):
         self.assertEqual(self.why({self.F: CMAKE + 'add_library(\n'}), {'build'})
 

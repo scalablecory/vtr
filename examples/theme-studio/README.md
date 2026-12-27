@@ -17,9 +17,9 @@ when the page says so.
 - It can start from a gray: other colors that go with it are there at once, and the page
   says how to give the gray itself a color.
 - The theme worn by a form, an article, a chart and a dashboard, light and dark side by
-  side. A
-  click on a part gives it a color of its own, in one form or in both, and what depends on
-  it follows.
+  side. A click on a part gives it a color of its own, in one form or in both, and what
+  depends on it follows. On a telephone they begin below the first window, so two buttons
+  of each stand over the field, where they are seen while a finger drags.
 - What the library finds stands at the part that it is about, in a person's words, with
   the two colors now and after a mend, and one click that mends it without breaking
   another pair.

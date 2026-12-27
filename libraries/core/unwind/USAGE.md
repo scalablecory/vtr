@@ -1,4 +1,4 @@
-# unwind: the way back up the stack, without an operating system
+# unwind: find a throw's catch and who called whom, without an operating system
 
 A `throw` has to find its `catch`, and a crash should say which functions led to it. On
 Linux and Windows the compiler's own library does that. A program that boots on bare

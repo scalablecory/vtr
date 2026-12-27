@@ -1,4 +1,4 @@
-# ethernet: be found on the wire, and find the others
+# ethernet: be found on the local network, and find the others
 
 You have a network device that takes frames and gives you frames, and nobody can reach you
 yet. Before the first ping gets an answer, someone asks everyone on the wire "who has

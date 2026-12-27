@@ -21,7 +21,8 @@ spec.loader.exec_module(check_site)
 WORKFLOW = (ROOT / '.github/workflows/website.yml').read_text(encoding='utf-8')
 # A test that this one says nothing of, and why.
 ELSEWHERE = {
-    'website_routes_test': 'builds the whole of hello-web, and reads no page: the gate runs it'}
+    'website_routes_test': 'builds the whole of hello-web, and reads no page: the gate runs it',
+    'website_curves_tool_test': 'tries a tool for whoever changes the drawing, and no page'}
 
 
 class OneList(unittest.TestCase):

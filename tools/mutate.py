@@ -118,6 +118,8 @@ tools/mutate/reasons.py cannot place counts. An old entry is left out, and count
 files only gained cases (`new cases`: they can only kill more; an expected survivor does run), when
 its filter leaves out every changed case (`other cases`), and when only files changed that its test
 is built from but are neither its tests nor the "file" (`elsewhere`: `--all-inputs` runs these).
+`--list` names every reason of each entry, with the changed file, and `--reason entry,function,case`
+runs only those that one of these reasons selects: whose own text, code or killing case changed.
 Comments, blank lines, READMEs, changelogs and specs are no change. Per spec, a line says how many
 entries were selected and for which reason, and one how many were left out. A "cmd" oracle's inputs
 are the files its words name (globs expanded), except that a

@@ -173,6 +173,20 @@ there("#pasted").dispatchEvent(new studio.InputEvent("input", { bubbles: true, i
 await drawnIn(studio);
 say("a snippet pasted there", `${(await snippet()).includes("theme::from(0x6d28d9)")}, its address: ${studio.location.pathname}${studio.location.hash}`);
 const asked = [page, studio].flatMap(names);
+// On a telephone, below the way between the pages too, a drag in the field is seen at once on both
+// themes: the glance at them and most of the field are in the first window.
+const shownAt = [];
+for (const [wide, high] of [[390, 844], [360, 640]]) {
+  other.style.width = `${wide}px`;
+  other.style.height = `${high}px`;
+  await drawnIn(studio);
+  studio.scrollTo(0, 0);
+  const [glance, field] = ["#glance", "#field"].map((what) => box(there(what)));
+  shownAt.push(`${wide}x${high}: ${glance.height > 0 && glance.bottom <= field.top && field.top + 0.75 * field.height <= high}`);
+}
+other.removeAttribute("style");
+await drawnIn(studio);
+say("both themes over the studio's field, on a telephone", shownAt.join(", "));
 
 // ---- the way between the pages, the same on each
 const arrive = async (address) => {
@@ -187,7 +201,7 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
   await arrive(`/vtr/${name}`);
   const links = [...other.contentDocument.querySelectorAll('nav[aria-label="Site"] a')];
   ways.add(links.map((each) => `${each.textContent.trim().replace(/\s+/g, " ") || each.getAttribute("aria-label")} ${each.href.replace(page.location.origin, "")}`).join(", "));
-  const torn = [];
+  const torn = [], slim = [];
   for (const wide of [1400, 1280, 1000, 900, 768, 640, 480, 390, 360, 320]) {
     other.style.width = `${wide}px`;
     await drawnIn(other.contentWindow);
@@ -195,6 +209,11 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
     const rows = 1 + middles.filter((at, i) => i && at - middles[i - 1] > 8).length;
     const most = wide > 1216 ? 1 : wide > 392 ? 2 : 3;
     if (rows > most || links.some((each) => box(each).right > wide || box(each).left < 0)) torn.push(`${wide}: ${rows}`);
+    // A finger that lands 14 pixels over or under the middle of a link still presses it.
+    for (const each of links) {
+      const { left, right, top, bottom } = box(each), at = (y) => other.contentDocument.elementFromPoint((left + right) / 2, (top + bottom) / 2 + y);
+      if (wide < 480 && ![-14, 14].every((y) => each.contains(at(y)))) slim.push(`${wide} ${each.textContent.trim()}`);
+    }
   }
   // The wordmark and the source, in windows from a laptop's to a large one's. The links between
   // make room for the bold one.
@@ -206,7 +225,7 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
   other.removeAttribute("style");
   const here = links.filter((each) => each.ariaCurrent === "page");
   const pale = links.filter((each) => contrast(numbers(other.contentWindow.getComputedStyle(each).color), under(each)) < 4.5);
-  say(`the way on /vtr/${name}`, `says that it is here: ${here.map((each) => each.textContent)}${here.every((each) => new URL(each.href).pathname === `/vtr/${name}`) ? "" : ", wrongly"}, too many lines: ${torn.join(", ") || "none"}, too faint: ${pale.length}`);
+  say(`the way on /vtr/${name}`, `says that it is here: ${here.map((each) => each.textContent)}${here.every((each) => new URL(each.href).pathname === `/vtr/${name}`) ? "" : ", wrongly"}, too many lines: ${torn.join(", ") || "none"}, too small for a finger: ${slim.join(", ") || "none"}, too faint: ${pale.length}`);
   for (const { pathname, hash, origin } of links.map(({ href }) => new URL(href))) if (origin === page.location.origin) exist.set(pathname + hash, [pathname, hash]);
 }
 say("it is one way", ways.size === 1 ? [...ways][0].replace(/https:\S+/, "GitHub") : [...ways].join(" / "));

@@ -159,15 +159,30 @@ Claude's reading:
   - [x] What a visitor presses moves nothing else on the page: the first page's sliders
     and buttons, hello-web's lines, paths and examples, at ten widths and in both kinds of
     letters (`pushes` in `tools/browser/page.js`); Contour's have a test of their own.
-    - [ ] On Contour's page a refusal, a visitor's own file (its name) and one that cannot
-      be played still push down what is below them.
-    - [ ] From a fresh reader of the pages (2026-12-26), not changed. Texts: the boards'
-      "changed since" does not say since what, and RISC-V RV32 is "a stand-in" and "not a
-      stand-in"; Contour's "as strong at 60 Hz" does not say as what. The first page's
-      curve has thin lines that its legend does not name. On a telephone Contour's "29 Hz"
-      covers the red dot, and its table of numbers is cut without a sign that it scrolls.
+    - [x] So does a file on Contour's page: its name, a refusal, one that cannot be played
+      and one that needs no room (`website_contour_looks_test`, at ten widths; 2026-12-27).
+      What is wrong with a file is said in the room of the words about the level, and its
+      name stands where it said that a file stays here.
+    - [x] From a fresh reader of the pages (2026-12-26), mended: a board says that code has
+      changed since the tested run; RISC-V RV32 says once what it is; the simple boost is
+      "as strong as Contour at 60 Hz"; the first page's legend names the thin lines. On a
+      telephone "29 Hz" stands beside the red dot, and the table has its pitches below each
+      other, so nothing of it is out of sight down to 320 pixels.
     - [x] The same for the theme studio's controls, a wrong color code and the dashboard
       included (`theme_studio_steady_test`, with `pushes`; 2026-12-26).
+  - [x] The six pages looked at 390 and 1440 pixels wide, in both kinds of letters, light
+    and dark, and read by somebody new to them (2026-12-27): a finger hits the links
+    between the pages, the libraries' areas, hello-web's lines and the buttons under its
+    screen; in the studio's form the badge stands beside the title and not on it.
+    - [ ] No telephone was used: the widths are those of a headless browser. A hand that
+      drags in the studio, the bar of the browser that comes and goes, and a file chosen
+      on a telephone are untested.
+    - [ ] The reader's questions that are open: why Contour's settings are called yellow,
+      orange and red (its page does not say that they are the lights of a ZO); "Save it
+      with Contour" is pale until a song has played, and says why only further down; in
+      the studio the parts are called "Second button" and "Under the pointer", which a
+      finger does not have, and the x that takes a line out of the snippet is 21 pixels
+      high (the color's own button does the same).
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.
@@ -244,9 +259,11 @@ Claude's reading:
   - [ ] A tier runs the two when only a guide, a board's page or the program changed:
     today it does when the website itself changed, or with the whole tree. It is one
     question with the tier above.
-- [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
-  riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
-  the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
+- [x] The guides' titles say to a stranger what the thing is, in the page's list too: 25
+  of the PC's guides had a riddle ("bytes that find their own way home" is now "borrowed
+  memory that gives itself back when you are done"; 2026-12-27).
+  - [ ] The Linux lead's guides are theirs, and `mdns`, `net-config` and `web-server` had
+    another worker at the time.
 - [x] The routes, on the first page. The owner (2026-12-25): "the github pages site ---
   lets show the routes in another section, noting how they decompose into an efficient
   trie at compile time". The lead's reading: a visitor comes to it to see what the
@@ -533,9 +550,9 @@ Claude's reading:
         At 2326 x 864 they are faster (3.87 and 3.13, 4.60 and 4.12). The time goes where
         the lines lie almost on each other: a column there is cut where its edges end, and
         each slice looks at all of them.
-      - [ ] The comparison of the site's 392 pictures between two builds, and the times of
-        the page's script, as scripts in `examples/website/tests/`: they were made for this
-        and lie in no commit.
+      - [x] The site's 392 pictures of two builds are compared, and the page's steps
+        timed, by `examples/website/tests/curves_tool.py`, one command each (its README,
+        "After a change to the curves"; `website_curves_tool_test`; 2026-12-27).
       - [ ] SIMD was not tried. Of a knob's step at 2343 wide, 2.6 ms with its parts
         timed, the module's drawing is 1.1, laying the picture in place 0.4 and
         `putImageData` 0.3. So it would bring a few tenths of a millisecond, for bytes

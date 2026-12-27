@@ -102,6 +102,8 @@ for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720
     const holds = each.matches(".mark, .output, select, textarea, input, .page-look, .mover, .ends, .ends *");
     if (each.clientWidth && over > 1 && !holds) beyond.push(`${at} ${nameOf(each)} is cut off by ${over}`);
   }
+  // The badge stands at the right end of the title's line, and the title keeps clear of it.
+  if (all(".shown").some((each) => each.querySelector(".title").getBoundingClientRect().right > each.querySelector(".third-tag").getBoundingClientRect().left)) beyond.push(`${at} a badge on the title`);
   if (wide < 1280) continue;
   below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
   const code = wide >= 1920 ? all("#pin-row, #output .line") : [];

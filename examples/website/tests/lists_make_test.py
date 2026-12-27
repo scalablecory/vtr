@@ -175,13 +175,14 @@ class Boards(unittest.TestCase):
         self.assertEqual((page['count'], page['hardware']),
                          ('2', 'Physical boards with recorded runs: One (x).'))
         self.assertIn('<b>One <i class="one">(x)</i></b>', page['boards'])
-        self.assertIn('</span> 1 tested, 1 modeled; of those tested, 1 changed since</span>',
+        self.assertIn('</span> 1 tested, 1 modeled; the code of 1 has changed since '
+                      'the tested run</span>',
                       page['boards'])
         self.assertIn('</span> 1 unstarted</span>', page['boards'])
         self.assertIn('<p>A small board &amp; more.</p>', page['boards'])
         self.assertEqual(re.findall(r'<li><i class="dot (.*?)"></i>(.*?): <span>(.*?)</span>',
                                     page['boards']),
-                         [('tested', 'Start', 'tested, its code changed since'),
+                         [('tested', 'Start', 'tested, but its code has changed since that run'),
                           ('modeled', 'Clock', 'modeled'), ('unstarted', 'Clock', 'unstarted')])
         self.assertEqual(re.findall(r'<i class="square (.*?)">', page['boards']),
                          ['tested', 'modeled', 'unstarted'])
@@ -197,7 +198,7 @@ class Boards(unittest.TestCase):
         page = lists.boards(reader(support=support, one=ONE.replace(
             'tested at dd95dec6d, changed since', 'emulated')))
         self.assertEqual(page['hardware'], 'vtr has not run on a physical board yet.')
-        self.assertNotIn('changed since', page['boards'])
+        self.assertNotIn('changed', page['boards'])
         two = lists.boards(reader(support=SUPPORT.replace('| 0 | 0 | 0 | 0 | 0 | 1 |',
                                                           '| 1 | 0 | 1 | 0 | 0 | 0 |'), two=ONE))
         self.assertEqual(two['hardware'], 'Physical boards with recorded runs: One (x), Two.')

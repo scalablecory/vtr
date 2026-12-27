@@ -157,6 +157,7 @@ samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); whit
   :root:has(.glass.asked) { scroll-padding-block: 41vh; } /* the Tab key brings nothing under them */
 }
 @media (max-width: 40rem) {
+  #program { line-height: 1.625rem; } /* a finger chooses among the lines */
   .throws iframe { height: min(36rem, 75vh); } /* down to its first triangle */
   .sizes summary, .sizes tr { grid-template-columns: minmax(0, 1fr); }
   .sizes details { padding-left: 1.1rem; } /* the mark's place */
