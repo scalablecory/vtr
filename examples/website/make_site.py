@@ -39,10 +39,11 @@ DOCS = 'examples/hello-web/docs/'
 STUDIO_ROOT = '<html lang="en">\n'
 STUDIO_HEAD = '<link rel="stylesheet" href="site.css">\n'
 STUDIO_BODY = '<header class="top small">\n'
-LANES, ZONES = 8, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
-# The waterfall's QR corner, in unscaled pixels: hello-web's display_look (scan_code), which
-# the console's "display:" line ends with as ", code W" (screen_text.py's zoned_code).
-CODE = 160
+ZONES = ['Web', 'Network', 'Time']  # colors.cpp of hello-web
+# The console's "display:" line of the recording, which screenshots.py keeps beside the
+# pictures: the screen's lanes, its zones' weights and its code corner (screen_text.py's
+# zoned_shape and zoned_code), read from it rather than copied here.
+DISPLAY_LINE = 'display-line.txt'
 
 
 def pixels(path):
@@ -101,9 +102,17 @@ class Screen:
     def __init__(self, path):
         reader = screen_reader()
         self.width, self.height, rgb = pixels(path)
-        weights = [weight for _, weight in ZONES]
-        zones = reader.read_zones(rgb, self.width, self.height, LANES, weights)
-        places, scale, high = reader.zoned_layout(self.width, self.height, LANES, weights)
+        line = Path(path).with_name(DISPLAY_LINE)
+        shape = reader.zoned_shape(line.read_text()) if line.exists() else None
+        if not shape or shape[:2] != (self.width, self.height) or len(shape[4]) != len(ZONES):
+            raise Stale('%s: no display line of a %dx%d screen of %d zones beside it'
+                        % (path, self.width, self.height, len(ZONES)))
+        self.lane_count, weights = shape[3], shape[4]
+        code = reader.zoned_code(line.read_text())
+        zones = reader.read_zones(rgb, self.width, self.height, self.lane_count, weights,
+                                  code=code)
+        places, scale, high = reader.zoned_layout(self.width, self.height, self.lane_count,
+                                                  weights, code=code)
         self.bar = reader.L['status_height'] * scale
         self.rows = []  # (text, (x, y, width, height))
         for (left, top, wide, _), rows in zip(places, zones):
@@ -114,20 +123,22 @@ class Screen:
         self.lanes = self.find_lanes(reader, rgb, scale)
         self.text = '\n'.join([reader.read_status(rgb, self.width, self.height),
                                reader.read_counts(rgb, self.width, self.height),
-                               reader.zones_text(zones, [name for name, _ in ZONES])])
+                               reader.zones_text(zones, ZONES)])
         if '\ufffd' in self.text or not self.rows:
             raise Stale('%s is not read as a screen of hello-web' % path)
 
     def find_lanes(self, reader, rgb, scale):
-        """The place of each lane: the runs of rows with the mark of "now" at their end."""
-        x = self.width - (CODE + reader.L['margin'] + reader.L['lane_counts']) * scale - scale
+        """The place of each lane: the runs of rows with the mark of "now" at their end (the
+        tracks run to the margin less the live counts)."""
+        x = self.width - (reader.L['margin'] + reader.L['lane_counts']) * scale - scale
         top = reader.LANE_TOP * scale
-        end = top + LANES * reader.L['lane_pitch'] * scale
+        end = top + self.lane_count * reader.L['lane_pitch'] * scale
         dark = [y for y in range(top, end + 1)
                 if sum(rgb[(y * self.width + x) * 3:(y * self.width + x) * 3 + 3]) < 300]
         runs = [(a + 1, b - a - 1) for a, b in zip([top - 1, *dark], dark) if b - a > 4]
-        if len(runs) != LANES:
-            raise Stale('the recorded screen has %d lanes, not %d' % (len(runs), LANES))
+        if len(runs) != self.lane_count:
+            raise Stale('the recorded screen has %d lanes, not %d'
+                        % (len(runs), self.lane_count))
         left = reader.L['margin'] * scale - 6
         return [(left, y - 3, self.width - 2 * left, high + 6) for y, high in runs]
 

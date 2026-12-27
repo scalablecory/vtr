@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -851,6 +852,18 @@ class LiveNetBootTest(unittest.TestCase):
 
 def source(server, accepted):
     return {'server': server + ':123', 'state': 'combined', 'accepted': accepted}
+
+
+class DisplayLineTest(unittest.TestCase):
+    def test_the_display_line_is_kept_whole_once_it_has_ended(self):
+        # The site reads the lanes, zones and code from it: a line cut short by the
+        # serial's pace is not taken, a whole one is, without its end or the next line.
+        line = 'display: 1280x800, zoned, scale 1, 4 lanes, zones 9:9|0, code 160'
+        pattern = re.compile(shots.DISPLAY_SHOWN, re.MULTILINE)
+        self.assertIsNone(pattern.search('boot\n' + line[:-4]))
+        self.assertEqual(pattern.search('boot\n' + line + '\nnext\n').group(1), line)
+        grid = 'display: 1280x800, 160 columns x 50 rows, scale 1'
+        self.assertEqual(pattern.search(grid + '\n').group(1), grid)
 
 
 class MainTest(unittest.TestCase):

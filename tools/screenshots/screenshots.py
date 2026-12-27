@@ -143,6 +143,12 @@ STEP_PAUSE_S = 0.4
 # showcase's captions say so.
 LAB_DELAY_MS = 150
 ATTEMPTS = 2  # boots, again when the first adjustment's line is missing from the console
+# The console's `display:` line of the run, beside the pictures: the site's reader takes the
+# screen's lanes, zones and code corner from it (screen_text.py's zoned_shape, zoned_code).
+DISPLAY_LINE = 'display-line.txt'
+# The line whole (text_grid's `display: WxH, N columns ...`, or web::zoned_display's
+# `zoned`), once its end has come.
+DISPLAY_SHOWN = r'^(display: \d+x\d+, (?:\d+ columns|zoned)[^\n]*)\n'
 # The animation plays this many times faster than the run took (the owner, 2026-12-15):
 # boot and background NTP convergence at BOOT_SPEED, driven HTTP at PLAYBACK_SPEED.
 BOOT_SPEED = 4
@@ -667,9 +673,9 @@ def boot(args, tmp, shell, interpreter):
     recorder = Recorder(lambda path: lab.monitor(tmp, 'screendump ' + path), tmp,
                         pacing(args, 'boot'))
     try:
-        # From the grid's first picture (the firmware's screen before it is not the log).
-        # (text_grid's `display: WxH, N columns ...`, or web::zoned_display's `zoned`).
-        wait_for(out, r'^display: \d+x\d+, (\d+ columns|zoned)', 30)
+        # From the grid's first picture (the firmware's screen before it is not the log);
+        # the line kept for the site's reader (DISPLAY_LINE).
+        shown = wait_for(out, DISPLAY_SHOWN, 30)
         recorder.start()
         # hello.cpp passes web::mdns: the ready line names vtr.local, which may come before
         # the lease (DHCP's first message waits a random delay).
@@ -749,7 +755,7 @@ def boot(args, tmp, shell, interpreter):
                                       recording.host_addresses())
         return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm,
                 'traffic': traffic, 'traffic_end': traffic_end, 'finale': finale,
-                'timing': timing}
+                'timing': timing, 'display': shown.group(1)}
     except (RuntimeError, OSError) as e:
         log = os.path.join(tmp, 'console.log')
         with open(log, 'w') as f:
@@ -905,6 +911,8 @@ def take(args, optimizer):
     with open(os.path.join(args.out, 'capture-timing.json'), 'w') as f:
         json.dump(run['timing'], f, indent=2)
         f.write('\n')
+    with open(os.path.join(args.out, DISPLAY_LINE), 'w') as f:
+        f.write(run['display'] + '\n')
     if live(args):
         captured = datetime.datetime.now(datetime.timezone.utc).isoformat()
         if args.live_net:
