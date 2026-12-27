@@ -294,6 +294,39 @@ class SaidTest(Tree):
         self.assertIn('the script of the page, or one that it imports, did not load', said)
         self.assertIn('not found: /no.js', said)
 
+    def test_a_report_whose_connection_is_lost_is_sent_again_and_counts_once(self):
+        takes = run_page.Request.do_POST
+        for read in (False, True):  # whether the server had it before the connection ended
+            for body, passed, text in (('report(true, "all");', 0, 'all'),
+                                       ('report(false, "two");', 1, 'two'),
+                                       ('throw Error("three");', 1, 'Error: three'),
+                                       ('setTimeout(() => { throw Error("four"); });'
+                                        'setTimeout(report, 20, true, "all");', 1,
+                                        'Error: four')):
+                left = [2]
+
+                def loses(request, left=left, read=read):
+                    if left[0] == 0:
+                        takes(request)
+                        return
+                    left[0] -= 1
+                    if read:
+                        with mock.patch.object(request, 'answer'):
+                            takes(request)
+                    request.close_connection = True
+                    request.connection.shutdown(socket.SHUT_RDWR)
+
+                self.file('a.html', '<!DOCTYPE html><script type="module">'
+                                    'import { report } from "/_test/page.js";%s</script>' % body)
+                out = io.StringIO()
+                with self.subTest(body=body, read=read), \
+                        mock.patch.object(run_page.Request, 'do_POST', loses), \
+                        contextlib.redirect_stdout(out):
+                    status = run_page.main(['--mount', '/', self.dir, '--timeout', '10', 'a.html'])
+                    self.assertEqual((status, left), (passed, [0]), out.getvalue())
+                    self.assertIn(text, out.getvalue())
+                    self.assertNotIn('Failed to fetch', out.getvalue())
+
     def test_an_error_without_a_text_is_told_by_its_own_words(self):
         self.file('in.html', '<!DOCTYPE html>')
         self.file('x.css', 'p { color: red }')

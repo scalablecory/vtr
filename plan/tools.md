@@ -3451,6 +3451,13 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
+- [x] **N-new.** A page's report that lost its connection is sent again, up to five times
+  (`send` in `tools/browser/page.js`, for `run_page.py`, `look.py` and `words.py`; `said.js`
+  for errors), and of two that arrive the first counts. On a loaded machine a gate had
+  failed with "TypeError: Failed to fetch" in place of what the page said; a server that
+  drops the first connections shows it each time. A page that reports success while its
+  own error is still being sent waits for that. `look.py` took a page that never reported
+  for a good picture, and says so now. (Tools batch 22, 2026-12-27.)
 - [ ] **N143.** One form of what page tests ask, from that self-review (2026-12-27).
   - [ ] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
     pixels beside the middle hit it), which the website's and the studio's tests each

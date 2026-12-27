@@ -19,8 +19,22 @@ export function report(passed, text) {
     [passed, text] = [false, `no part of this page is named "${wanted}"`];
   if (passed && runner && !dressed) [passed, text] = [false, "no page had the runner's letters"];
   if (!passed) text = [text, ...lacks(window)].join("\n");
-  return fetch("/_test/report",
-    { method: "POST", body: JSON.stringify({ passed, text, part: wanted !== null }) });
+  return send({ passed, text, part: wanted !== null });
+}
+
+// Gives the server `report`, again when its connection was lost, as happens on a busy machine: of
+// two that arrive the server keeps the first. said.js, which can import nothing, has its own.
+export async function send(report) {
+  const failure = window[Symbol.for("vtr failure")]; // on its way (said.js)
+  if (failure) await failure;
+  for (let left = 5; ; left -= 1) {
+    try {
+      return await fetch("/_test/report", { method: "POST", body: JSON.stringify(report) });
+    } catch (error) {
+      if (left === 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
 }
 
 // What the frames of `page` are still loading, or asked for and did not get: a file whose connection
