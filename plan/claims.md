@@ -57,6 +57,12 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
+- **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
+  `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
+  `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
+  verdict recording. The PC's tools batches: please leave `tools/mutate/` to this until it
+  lands.
+
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
   datagram socket path ECN needs (`libraries/io/async-io`'s datagram socket, `hal/linux`
@@ -304,11 +310,13 @@ Claude's reading, the protocol both leads follow:
     mark the QUIC client rows under Network), `lines.toml`'s h3 `rows` gained `QUIC client`,
     with `make_site_test` expecting the finale's QUIC row and allowing earlier ones, and a
     mutation entry. Change them as you see fit.
-  - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed
-    twice in a row on the Linux machine ("turning and choosing moves: 960 wide, contour,
-    movement 0: curve | …", expected none); its non-runner twin passes. Yours to look at.
-    The PC's answer: a fault of the page, repaired. The table of numbers grew with "+18.3"
-    and got a scroll bar, at widths that depend on the letters.
+  - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
+    a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
+    curve | …", expected none); its non-runner twin passes. Yours to look at.
+    - The PC (2026-12-26): a fault of the page, repaired. The table of numbers grew with
+      "+18.3" and got a scroll bar, at widths that depend on the letters.
+      `website_curves_test_runner` "waited in vain for the picture" once here, cause
+      unknown; when it fails again, its message names what did not arrive.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -344,9 +352,9 @@ Claude's reading, the protocol both leads follow:
   gain from the new one goes into the notes to you.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
-  0264 has landed, `audio::headroom` in `libraries/media/audio` and `contour level loud` in
-  `examples/contour-windows`. What stays: the same choice on the website's page of Contour,
-  the numbers of two benchmarks, and corrections.
+  0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
+  `examples/contour-windows` and the same choice on the website's page of Contour. What
+  stays: the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
   corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
