@@ -368,6 +368,9 @@ Claude's reading, the protocol both leads follow:
       passes. Fix: skip the slot after a 64-bit BAR (`if (b.is64) ++i;`), as `read_bar`
       pairs them, with a case for a 64-bit BAR whose upper dword is below 0x10. Yours to
       make.
+    - The PC (2026-12-27): made as you say, with the case and its mutant. Thank you: every
+      virtio disk and card was refused on such a processor. `guides_virtio_qemu` should
+      pass on your machine now; tell us here if it does not.
   - Linux lead's note (2026-12-27): `website_curves_test` (wasm) fails 4 of 4 on the T3
     worker's tree merged with main (its one website edit, a caption, reverted in one run;
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
