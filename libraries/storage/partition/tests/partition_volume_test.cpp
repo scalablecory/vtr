@@ -430,6 +430,30 @@ TEST_CASE("partition: another system's mark is found where that system writes it
   }
 }
 
+TEST_CASE("partition: the places near the end are counted in the units of each system") {
+  // Three blocks of 512 bytes more than a whole number of 4 KiB, which is no whole 64 or 256 KiB.
+  constexpr std::uint64_t whole = std::uint64_t{64} << 20, pages = whole + 5 * 4096;
+  const struct {
+    std::uint64_t at;
+    std::string_view bytes;
+  } all[] = {
+      {pages - 4096, "\2\0\0\0\0\0\x34\x34"sv},
+      {pages - 4096, "GEOM::ELI"},
+      {pages - 4096 + 60, "\x83\x74\x02\x6b"sv},
+      {pages - 8192, "\xfc\x4e\x2b\xa9"sv}, // md 1.0: 8 KiB before the end, and down to 4 KiB
+      {whole - 65536, "\xfc\x4e\x2b\xa9"sv},
+      {whole - 128 * 1024 - 40, "\x11\x7a\x0c\xb1\x7a\xda\x10\x02"sv},
+  };
+  for (const auto& [at, bytes] : all) {
+    sparse_disk d{.blocks = pages / 512 + 3};
+    put(d, at, bytes);
+    const marks found = find_mark(d);
+    REQUIRE(found);
+    REQUIRE(found->has_value());
+    CHECK_EQ((*found)->at, at);
+  }
+}
+
 TEST_CASE("partition: ext's two bytes count with a block size and a version that it can have") {
   // Its superblock is at 1024: the size of its blocks at 24, the magic at 56, the version at 76.
   sparse_disk d;

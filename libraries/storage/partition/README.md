@@ -136,7 +136,7 @@ addressing (LBA fields only), GPT revisions 2 and later.
   builders refuse and clear, and interop with sgdisk and sfdisk (a skip without the
   tools). For `identify`: each kind, a bit in and beside every place that it reads, disks
   of 1 to 2070 blocks, and a failed read.
-- `partition_format_test` (24 cases): each place that `find_data` reads, and the edges of
+- `partition_format_test` (25 cases): each place that `find_data` reads, and the edges of
   it; whole volumes and those of which a part is gone; each foreign mark at the place that
   its system's documents give; the first two writes of a format torn at each byte.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
