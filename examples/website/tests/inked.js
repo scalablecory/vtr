@@ -36,12 +36,16 @@ export function has(svg, path) {
   if (!sized) return "the canvas has another size";
   const color = look.stroke.match(/\d+/g).slice(0, 3).map(Number), long = path.getTotalLength(), wrong = [];
   const same = (one) => one[3] === 255 && color.every((value, i) => Math.abs(value - one[i]) <= 2);
+  // A place this far within the edge has its pixel's far corner within the line, too: up to 1.42 pixels
+  // of the screen away, which are more units of the SVG when the page is small.
+  const scale = svg.ownerDocument.defaultView.devicePixelRatio, within = half - 1.45 / scale;
   for (let part = 0.02; part < 0.98; part += 0.01) {
     const { x, y } = path.getPointAtLength(part * long), next = path.getPointAtLength(part * long + 0.5);
     const size = Math.hypot(next.x - x, next.y - y), across = [(y - next.y) / size, (next.x - x) / size];
-    // A place is this near to the edge when its pixel's far corner is within the line.
-    for (const [by, inside] of [[0, true], [half - 1.45, true], [1.45 - half, true], [half + 1.5, false], [-half - 1.5, false]])
-      if (same(at(x + by * across[0], y + by * across[1])) !== inside) wrong.push(`${inside ? "not" : "also"} ${by} beside ${x.toFixed(0)} ${y.toFixed(0)}`);
+    for (const [by, inside] of [[0, true], [within, true], [-within, true], [half + 1.5, false], [-half - 1.5, false]]) {
+      const seen = at(x + by * across[0], y + by * across[1]);
+      if (same(seen) !== inside) wrong.push(`${inside ? "not" : "also"} ${by.toFixed(2)} beside ${x.toFixed(1)} ${y.toFixed(1)}, which is ${seen}`);
+    }
   }
-  return wrong.length ? `${wrong.length} places wrong: ${wrong.slice(0, 3)}` : "true";
+  return wrong.length ? `${wrong.length} places wrong at ${scale}, the line is ${color}: ${wrong.slice(0, 3).join("; ")}` : "true";
 }

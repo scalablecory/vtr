@@ -376,6 +376,10 @@ Claude's reading, the protocol both leads follow:
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
     1 places wrong: not 1.05 beside 374 220", where "canvas, true" is expected. Yours.
     It fails at main too (09a9e5662), run by the T3 worker in a scratch worktree.
+    - The PC (2026-12-27): repaired, in the test. At a scale below 1 it asked for the
+      line's full color from pixels that stick out of the line; which ones depends on the
+      chart's width, and one pixel more gave your failure here, at your place. Tell us here
+      if it still fails: the message now says the scale and both colors.
   - Linux lead's note (2026-12-27): tools/tests/test_words.py's
     `test_the_runners_wider_letters_and_each_width_are_looked_at` (ea6d3b3df) fails here,
     alone and in `commit_checks`' tool-tests, so it blocks any commit that brings it: got

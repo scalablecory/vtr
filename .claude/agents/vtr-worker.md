@@ -370,15 +370,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   merged meanwhile. A request of theirs that changes the files under test ends the running
   check. A wish about one of several equal things is tried on the others too.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
-  is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
-  is compared with what the tree says is done, the owner's own words too ("lets not oversell
-  what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
-  remark that a sentence is unclear is answered first with "can it go?". Text that answers
-  what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
-  nothing) and their answers, read by somebody else before the code. A control with
-  choices is first a table, each choice and what it does, sent to the lead: a choice that
-  does less than its neighbors shows there.
+  is so now and what helps them. Leave out what is true but nobody would ask, and what
+  only answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25).
+  A claim is compared with what the tree says is done, the owner's own words too ("lets
+  not oversell what it hasn't done yet", 2026-12-26: vtr has not run on physical
+  hardware). A remark that a sentence is unclear is answered first with "can it go?". Text
+  that answers what somebody types is first a list by hand: ten careless inputs (nonsense,
+  one letter, nothing) and their answers, read by somebody else before the code. A control
+  with choices is first a table, each choice and what it does, sent to the lead: a choice
+  that does less than its neighbors shows there. Titles and labels go as a list, without
+  the page, to a reader who does not know it, before the commit. What a finger lands on is
+  28 pixels high or more.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

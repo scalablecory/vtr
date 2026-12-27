@@ -3385,6 +3385,12 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
+- [ ] **N143.** One form of what page tests ask, from that self-review (2026-12-27).
+  - [ ] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
+    pixels beside the middle hit it), which the website's and the studio's tests each
+    write for themselves.
+  - [ ] `check_site.py audit`: per page, width and letters, what is wider than the window,
+    under 24 pixels high or under 12 pixels of type; `words.py` has the rest of it.
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
