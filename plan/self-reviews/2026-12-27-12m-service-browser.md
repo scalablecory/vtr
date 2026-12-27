@@ -114,8 +114,8 @@ through without a wrong guess.
 ## Rework
 
 - **`most` was decided in two places,** in the table for a link and in the book for all.
-  Four of the eight late findings came from that. The question "who else counts this?"
-  was on no list of mine before the code.
+  Three of the eight late findings (1, 2, 4) came from that. The question "who else counts
+  this?" was on no list of mine before the code.
 - **`hyperv-board` came to main while `find` changed its answer.** Its example no longer
   compiled after the merge, git saw no conflict, and tidy in the second gate found it. I
   had looked for callers before the change, and after the merge only in names of
@@ -123,7 +123,7 @@ through without a wrong guess.
 - **The size in the plan** (above) stood there for four hours, since I took the probe that
   was there for a program that uses the feature.
 - **The changelog** kept the old title of a hazard that the lead's line had renamed in the
-  README. The release step passed with both.
+  README. I saw it by chance: the release step compares the two from version 0.4.0 on.
 
 ## The work product
 
@@ -143,8 +143,9 @@ through without a wrong guess.
   to look for the function that does the work, and to call every public function.
 - The order "reader before mutants" was worth its time: both shapes would have thrown the
   mutants away.
-- The careless script was refused to me on its own, and the gate has it as a step of its
-  own, where it ran. A brief that asks for it can leave it to the gate.
+- `careless.py` was refused to me by the permission check, and I left it. The gate has got
+  it as a step since, so it ran there in both gates without my asking for it. Whether that
+  is wanted is for the lead to settle, with the owner if need be.
 
 ## Recommendations
 
@@ -155,8 +156,8 @@ through without a wrong guess.
   fridge with a browser becomes an image with a footprint, so that a size step has a
   number that a test keeps.
 - **code:** the size step above, starting with what table and book both do.
-- **script:** `check_release.py` compares the titles of the hazards in the README with
-  those in the CHANGELOG under the present version.
+- **script:** `check_release.py` compares the titles of the hazards in README and
+  CHANGELOG below 0.4.0 too, at least where the CHANGELOG lists them.
 - **agent:** after a merge, build the users of each interface that the branch changed
   (`check.py list --users`), not only grep.
 - **prompt:** a guide gets a newcomer for its words, and then a reader who tries to break
