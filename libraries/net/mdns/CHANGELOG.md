@@ -7,6 +7,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: `mdns_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in the Linux development presets, `cmake/vtr.cmake`): each frame's header is 16 bytes
   larger.
+- Changed: `browse_table`'s own functions take 17,755 bytes in an image on x86-64
+  (`fridge_home_uefi`), not 30,868: a service is found by its label without a name built
+  for it, one function takes blocks and one gives them back, and what is not done for each
+  message is compiled for its size. A stranger's invented service takes 5,276
+  instructions, not 5,450.
+- Added: `name_hash` and `same_name` (`hash_tree.hpp`), `take_block` and `give_block`, and
+  a sum of `browse_stats`, for a driver of several tables. Usage guide unchanged: it is
+  the responder's.
 - Changed: `browse_config::most` is no bound unless a program sets one (it was 32): the
   table grows while there is memory. `write_question` needs room for 600 bytes, not 512.
 - Added: `browse_table` follows IPv6 addresses (`browse_config::ipv6`) and what services

@@ -68,6 +68,7 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
   parts put together by hand.
 - `fridge_network_contract_qemu` (the same presets): the ten cases of the contract in an
   image, and that it gives its address back.
+- Mutations: `tests/mutations.json`, of the fridge at home.
 
 ## Limits
 
