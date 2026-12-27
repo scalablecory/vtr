@@ -1227,7 +1227,10 @@ Done:
   - [ ] **Cold prices are high:** with no tree, every target is priced at 60 s and a
     configure at 60 s, but the configure took 5.7 s and the builds came from ccache
     (aarch64_bench, 41 steps, 2.2 s), so the sample used 81 s of its 300. Prices taken
-    from another worktree's `.ninja_log`, or a ccache hit rate, would fill it.
+    from another worktree's `.ninja_log`, or a ccache hit rate, would fill it. The
+    worker's self-review proposes the cheapest general repair: record each sample's
+    predicted and real seconds and scale later prices by their ratio. Also asked: a count
+    line per part in `sample`'s output, and `history.py runs --since T`.
   - [ ] **A preset with no tree** has no fingerprints for its tests (they count as never
     run at their code) and prices a configure and 60 s a target where linux-gcc's tree
     lacks the target. A coarse fingerprint from `cmake_tests.test_sources` would let such
@@ -1235,7 +1238,14 @@ Done:
   - [ ] **Not recorded:** `check.py test --repeat` runs, `run.py`'s "passed alone"
     reruns of QEMU timeouts, and imported results before a snapshot existed (they count
     as runs and times, not as runs at a known code).
-  - [ ] **Wiring into the tiers** is the lead's choice (proposal in the batch's report).
+  - [x] **Wiring into the tiers** (the Linux lead, 2026-12-27): outside them. The lead
+    runs `tools/ci.sh sample 5m` after each merge whose outer tier passed, while no
+    build-heavy worker runs, and `sample 20m` when the machine is otherwise idle
+    (`merge-worker`, section 3). The alternative, a sample filling outer's leftover
+    budget, would make every outer run take its whole 20 minutes and change what outer
+    guarantees. At 5 minutes a sample, rotation through the corpus is about 74 days (the
+    E30 self-review); the price ratio above and the idle 20-minute samples are what
+    shorten it.
 
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
