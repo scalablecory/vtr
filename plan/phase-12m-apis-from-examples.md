@@ -357,7 +357,10 @@ stack) go together.
           (`net_linux_printers_avahi`), on Windows one on the loopback interface
           (`net_windows_links_test`). The one on `net::machine` is the same class.
           A model of a network with strangers, takeovers, lost packets and refused memory
-          (`neighbors_model.hpp`) agrees with it, with `most` and without.
+          (`neighbors_model.hpp`) agrees with it, with `most` and without: 30,000 random
+          networks for each of eight settings, of 25 steps each. It forgives being late by
+          a bounded time, and with refused memory what a refusal cost that device (some 120
+          times in 10,000 networks).
       - [ ] No real printer was met. It needs the owner's yes, since it asks their home
             network.
       - [ ] EPZ-01: a neighbor that has a link-local IPv6 address alone is found, and
