@@ -3,6 +3,7 @@ before its tests, `check.py precheck` too, are tools/gate_checks.py's, and what 
 out is tools/gate_reach.py's; the builds, the lint and the lookups are check.py's, called as
 `check.NAME` so that a test can replace them there."""
 import argparse
+import contextlib
 import functools
 import glob
 import os
@@ -21,12 +22,14 @@ import gate_price  # noqa: E402  what the gate would cost
 import gate_progress  # noqa: E402  a line per step, the steps that did not run, the times
 import gate_reach  # noqa: E402  what a gate leaves out, and why
 import gate_record  # noqa: E402  the steps that passed on these files, and their times
+import gate_watch  # noqa: E402  what takes too long, while it runs
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
 import named_files  # noqa: E402  which components name a file of another
 import own_tests  # noqa: E402  which tests are a component's
 import registry  # noqa: E402  cmake/registry.json
+import warm  # noqa: E402  builds a gate's presets side by side (it imports this module)
 from browser import browser  # noqa: E402  the headless browser of page tests
 from ci import deps_passed  # noqa: E402  a pass of `ci.sh deps` at this very tree
 from mutate import proven  # noqa: E402  the content of the tree's files
@@ -34,7 +37,8 @@ from mutate import unproven  # noqa: E402  the branch's mutation entries that ne
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'careless', 'probe')
+GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'consumer', 'models', 'careless',
+              'probe')
 # The presets that the two freestanding probes (gate_checks.PROBES) are built on.
 PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
                  'qemu-riscv32')
@@ -307,8 +311,9 @@ def cmd_gate(args):
     checks of `precheck`, with formatting; clang-tidy, then `ci.sh deps` (each once, as they cover
     the tree; deps not at all when it passed on these same files,
     tools/ci/deps_passed.py); then each component's tests, release and standalone checks (none when
-    all passed on these same files, class Memory), and once the changed examples as a careless
-    reader runs them (gate_checks.careless) and the freestanding link probe. It stops
+    all passed on these same files, class Memory), and once every library's headers in one program
+    when a public header is new (gate_checks.consumer), the changed examples as a careless reader
+    runs them (gate_checks.careless) and the freestanding link probe. It stops
     when a check before the tests fails and at the first configure or build that fails, and names
     the steps that did not run; a failed test or release check stops nothing. With `--keep-going`
     every step runs, so that one call shows everything that is open. The last lines give each
@@ -342,13 +347,21 @@ def cmd_gate(args):
     force_standalone = getattr(args, 'standalone', False) or 'standalone' in only.split(',')
     left_out = {n: reach.tests_left_out(n) if reach and 'tests' in steps else None
                 for n in names}
+    given = presets_with_tests(names, dirs, args.presets) if 'tests' in steps else {}
+    for n, some in given.items():
+        if not some and not left_out[n]:
+            left_out[n] = 'it has no test on %s' % args.presets
+        elif some and some != args.presets:
+            print('[skip] tests %s: it has no test on %s' % (n, ', '.join(
+                p for p in args.presets.split(',') if p not in some.split(','))))
     own_steps = {n: steps - {'tests'} if left_out[n] else steps for n in names}
     probe = [n for n in names if n not in check.hosted_components() and
              dirs[n].startswith(('libraries/', 'hal/'))]
     probe_skip = '' if 'probe' not in steps else \
         '%s is not a portable or driver component' % name if not probe else \
         reach.probe_left_out(probe) if reach else None
-    own = {n: component_steps(n, dirs[n], args.presets, own_steps[n]) for n in names}
+    own = {n: component_steps(n, dirs[n], given.get(n) or args.presets, own_steps[n])
+           for n in names}
     whole = steps == set(GATE_STEPS)
     early = whole or 'precheck' in steps  # the checks of precheck come first
     memory = Memory({n: own[n] for n in names if not left_out[n]}, dirs, force_standalone) \
@@ -357,6 +370,11 @@ def cmd_gate(args):
     same = memory.unchanged() if memory and whole and not again else {}
     careless = gate_checks.careless_names(names, dirs, changed_since_main(ROOT)) \
         if 'careless' in steps else []
+    headers = gate_checks.new_headers(names, dirs, changed_since_main(ROOT)) \
+        if 'consumer' in steps else []
+    models = gate_checks.model_tests(names, dirs, changed_since_main(ROOT), {
+        p for mine in own.values() for kind, p in mine if kind == 'tests'}) \
+        if 'models' in steps else []
     # What the checks of precheck do for all components needs no step of its own.
     done = gate_checks.PROBE_32_BIT if early else ()
 
@@ -365,7 +383,8 @@ def cmd_gate(args):
                 if not (early and kind == 'release')]
     progress = gate_progress.Progress(
         ['precheck'] * early + [s for s in ('lint', 'deps') if s in steps] +
-        [s for n in names if n not in same for s in plan(n)] + ['careless'] * bool(careless) +
+        [s for n in names if n not in same for s in plan(n)] +
+        ['consumer'] * bool(headers) + ['models'] * bool(models) + ['careless'] * bool(careless) +
         ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None and p not in done],
         getattr(args, 'keep_going', False))
     for n in names:
@@ -380,11 +399,18 @@ def cmd_gate(args):
     behind = merge_base.behind(ROOT)
     if behind:
         print(behind)
+    if 'consumer' in steps and not headers:
+        print('[skip] consumer: no public header here is new since main')
+    if 'models' in steps and not models:
+        print('[skip] models: no testing/ header here changed that reaches a test of another '
+              'preset alone')
     if 'careless' in steps and not careless:
         print('[skip] careless: no example of a library or driver here changed since main')
     if too_long(args, progress.left, own, force_standalone, dirs, {
             n: plan(n) for n in names if n not in same}):
         return check.DID_NOT_RUN
+    progress.watch = gate_watch.Watch(progress)
+    progress.watch.start()
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
     # gate once linted nothing after the work was committed, 2026-12-12).
@@ -445,12 +471,19 @@ def cmd_gate(args):
             print('[skip] tests %s: %s' % (n, left_out[n]))
         progress.built = {}
         verdicts.append((n, gate_component(
-            n, dirs[n], args.presets, own_steps[n] - ({'release'} if early else set()),
+            n, dirs[n], given.get(n) or args.presets,
+            own_steps[n] - ({'release'} if early else set()),
             force_standalone, failed[n],
             getattr(args, 'slowest', 0) or 0, progress=progress)))
         if memory:
             memory.keep(n, progress.built)
-    careless_ok = probe_ok = True
+    consumer_ok = models_ok = careless_ok = probe_ok = True
+    if headers and not progress.stopped:
+        progress.start('consumer')
+        consumer_ok = gate_checks.consumer()
+    if models and not progress.stopped:
+        progress.start('models')
+        models_ok = gate_checks.models(models)
     if careless and not progress.stopped:
         progress.start('careless')
         careless_ok = gate_checks.careless(careless)
@@ -467,7 +500,8 @@ def cmd_gate(args):
         if not check.build(preset, list(gate_checks.PROBES)):
             probe_ok = False
             progress.stop('its first failed build (the link probe on %s)' % preset)
-    shared_ok = pre_ok and lint_ok and deps_ok and careless_ok and probe_ok
+    shared_ok = pre_ok and lint_ok and deps_ok and consumer_ok and models_ok and \
+        careless_ok and probe_ok
     ok = shared_ok and all(v for _, v in verdicts)
     # Tests that skipped, and nothing else: the gate has failed all the same.
     verdict = progress.only_skips() if progress.skips and shared_ok and \
@@ -476,9 +510,10 @@ def cmd_gate(args):
         print(line)
     # A failed step may have ended early, so its time says nothing.
     good = {'precheck': pre_ok, 'lint': lint_ok, 'deps': deps_ok, 'careless': careless_ok,
+            'consumer': consumer_ok, 'models': models_ok,
             **{'%s %s' % (step, n): False for n in names for step in failed[n]}}
     gate_record.took(ROOT, [(s, t) for s, t in progress.took if good.get(s, True)
-                            and (probe_ok or not s.startswith('link probe '))])
+                            and (probe_ok or not s.startswith('link probe '))], progress.loads)
     # On the last line, whatever it is: a gate once left a file uncommitted that way.
     changed = '; its formatter rewrote %s: read and commit them' % gate_reach.list_some(
         rewritten) if rewritten else ''
@@ -493,12 +528,15 @@ def cmd_gate(args):
         # One line per component, naming the steps it failed, so a gate of several says
         # what to rerun for each (`--only STEP`).
         for n, v in verdicts:
-            print('gate %s: %s%s' % (n, 'its steps passed' if v else 'FAILED' + (
+            print('gate %s: %s%s' % (n, ('NOT TESTED, ' + left_out[n] if given.get(n) == '' else
+                                         'its steps passed') if v else 'FAILED' + (
                 ' (%s)' % ', '.join(failed[n]) if failed[n] else ''), but(counts.get(n))))
         for n in names[len(verdicts):]:
             print('gate %s: NOT RUN' % n)
     shared = [w for w, good in (('precheck', pre_ok), ('lint', lint_ok), ('deps', deps_ok),
-                                ('careless', careless_ok), ('the link probe', probe_ok))
+                                ('consumer', consumer_ok), ('models', models_ok),
+                                ('careless', careless_ok),
+                                ('the link probe', probe_ok))
               if not good]
     if shared:
         print('gate %s: %s failed (shared by all)' % (name, ' and '.join(shared)))
@@ -579,6 +617,9 @@ def too_long(args, steps, own, force_standalone, dirs, each):
     each = {n: [s for s in mine if s not in skipped] for n, mine in each.items()}
     times = gate_price.Times(ROOT)
     print(gate_price.line(times, steps), flush=True)
+    cold = warm.note(times, each)
+    if cold:
+        print(cold, flush=True)
     over = None if getattr(args, 'yes', False) or gate_record.in_ci(os.environ) else \
         gate_price.over(times, steps, each)
     if over is None:
@@ -694,6 +735,25 @@ def testing_presets(cdir, usual):
     except own_tests.UNREADABLE:
         return usual
     return ','.join(presets) or usual
+
+
+def presets_with_tests(names, dirs, presets):
+    """For a gate whose presets were given by hand: {component: those of them, by commas, on which
+    it has a test}, '' when none has one. {} when no component has a test on any, or the CMake
+    files cannot be read: the gate then runs them all, and fails where there is none."""
+    if not presets:
+        return {}
+    known, found = own_tests.components(ROOT), {}
+    try:
+        for n in names:
+            covered = registry.header_set(n)
+            tested = covered[1] if covered else n
+            cdir = check.component_dir(tested) or dirs[n]
+            found[n] = ','.join(p for p in presets.split(',')
+                                if own_tests.of(registered(p), tested, cdir, known))
+    except own_tests.UNREADABLE:
+        return {}
+    return found if any(found.values()) else {}
 
 
 def elsewhere(name, cdir, presets):
@@ -884,8 +944,10 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     log = check.log_path('%s-gate-%s' % (preset, name))
     rx = '^(%s)$' % '|'.join(re.escape(t) for t, _, _ in tests)
     # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
-    st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600,
-                              memory=True)
+    with progress.watch.tests(log, os.path.join(ROOT, 'build', preset), 'tests %s %s' % (
+            preset, name)) if progress.watch else contextlib.nullcontext():
+        st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log,
+                                  timeout=3600, memory=True)
     progress.spent(preset, building, secs)
     progress.tested(name, preset, [t for t, _, _ in tests], {})
     m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)

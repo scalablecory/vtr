@@ -27,6 +27,8 @@
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
+  tools/check.py warm COMPONENT[,COMPONENT...]       builds what their gate needs, the presets
+                                                     side by side (tools/warm.py)
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
   tools/check.py list  --tests NAME|DIR|REGEX [-p PRESET]      test names for `test`
   tools/check.py includers HEADER[,..] [-p PRESET[,..]]        what a header change reaches,
@@ -90,7 +92,8 @@ binary that opens a source file by its compiled-in path does not find it afterwa
 `includers` and `affected-tests` read the sources' #includes and build.ninja (tools/reach.py).
 An `[INCOMPLETE]` line (on stderr) says what they cannot know, and their count is then "at
 least": a preset that does not compile some of the sources, or is not configured, a generated
-header not written yet, a test that names no target.
+header not written yet, a test that names no target. `affected-tests -p all` needs no build tree
+(tools/preset_reach.py): each preset that has such a test, with those that none before it has.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
 first says how long it will take, by the last times of its steps in this checkout. It then runs what
@@ -110,17 +113,21 @@ or more, and names the mutation entries of the branch that no run has judged. It
 builds and tests the component alone, and is skipped when no file of the component, no CMake file of
 a component it requires, nothing under cmake/ and no tool its build runs changed since main's merge
 base; `--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the
-QUIC path changed. The step `careless` runs the examples that the branch changed with bad names and
-files and a full disk (tools/usage/careless.py), for 50 s a component after they are built; it fails
-for a new fault, not for one that tools/usage/careless_known.json lists. `gate --changed` finds the
-components itself and also leaves out the tests and the link probe where the changed files cannot
-reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still open,
-a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no test.
-`--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, careless and probe
-(naming standalone runs it whatever changed), to rerun what failed; its last line names the steps
-that ran, never "all steps passed". A gate of several components ends with a line per component,
-naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The default preset is
-linux-gcc.
+QUIC path changed. The step `consumer` compiles all libraries' headers in one program when the
+branch has a new public header, and `models` runs the tests that a changed testing/ header reaches
+and only other presets have (an image's), six at most, the others named. The step `careless` runs
+the examples that the branch changed with bad names and files and a full disk
+(tools/usage/careless.py), for 50 s a component after they are built; it fails for a new fault, not
+for one that tools/usage/careless_known.json lists. With `--presets` a component that has no test on
+them is left out, with a line, when another has some: its verdict is `NOT TESTED`. `gate --changed`
+finds the components itself and also leaves out the tests and the link probe where the changed files
+cannot reach them, each named with its reason (tools/gate_reach.py): it is for a batch that is still
+open, a finished item needs `gate NAME`. `precheck` runs what a gate fails late or often on and no
+test. `--only STEP[,STEP]` runs only those of lint, deps, tests, release, standalone, consumer,
+models, careless and probe (naming standalone runs it whatever changed), to rerun what failed; its
+last line names the steps that ran, never "all steps passed". A gate of several components ends with
+a line per component, naming the steps it failed (`tests linux-clang`, `release`, `standalone`). The
+default preset is linux-gcc.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -1093,6 +1100,9 @@ def test_preset(args, preset, several=None):
     # What did not run comes last, after the others' results.
     if others:
         print('[skip] not run, no test of %s: %s' % (preset, '; '.join(others)))
+        if status == 0 and not (getattr(args, 'plan', False) or getattr(args, 'without', None)):
+            print('%d of %d passed, %d not in this preset' % (
+                len(names), len(names) + len(others) + len(unknown), len(others)))
     if unknown:
         print('[FAIL] not run, no preset has such a test: %s' % ', '.join(unknown))
         return worst([status, 1])
@@ -1934,7 +1944,13 @@ def main():
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
                          'that need no test')
     pre.add_argument('component', help='directory name; several separated by commas')
-    for name, text in (('includers', 'the units that include a header, and their targets'),
+    wa = sub.add_parser('warm', help='build what a gate of these components needs, the presets '
+                        'side by side')
+    wa.add_argument('component', help='directory name; several separated by commas')
+    wa.add_argument('--presets', help='only these, without the freestanding probe')
+    wa.add_argument('--one', help=argparse.SUPPRESS)  # what warm starts for each preset
+    wa.add_argument('--probe', action='store_true', help=argparse.SUPPRESS)
+    for name, text in (('includers','the units that include a header, and their targets'),
                        ('affected-tests', 'the tests that are built from a header')):
         r = sub.add_parser(name, help=text + '; builds nothing')
         r.add_argument('header', metavar='HEADER[,HEADER]',
@@ -1958,7 +1974,7 @@ def main():
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
     this = sys.modules[__name__]
-    if args.cmd in ('build', 'test', 'gate', 'precheck') and not (
+    if args.cmd in ('build', 'test', 'gate', 'precheck', 'warm') and not (
             getattr(args, 'plan', False) or getattr(args, 'at', None)):
         from mutate import held
         why = held.refusal(ROOT)
@@ -1968,7 +1984,8 @@ def main():
     return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': gate.cmd_gate,
             'includers': lambda a: reach.cmd_includers(a, this),
             'affected-tests': lambda a: reach.cmd_affected_tests(a, this),
-            'precheck': gate.gate_checks.cmd_precheck, 'list': listing.cmd_list}[args.cmd](args)
+            'precheck': gate.gate_checks.cmd_precheck, 'warm': gate.warm.cmd_warm,
+            'list': listing.cmd_list}[args.cmd](args)
 
 
 if __name__ == '__main__':

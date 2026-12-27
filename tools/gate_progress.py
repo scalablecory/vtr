@@ -24,10 +24,12 @@ class Progress:
         self.keep_going = keep_going
         self.stopped = None  # why, once a failure stopped the gate
         self.took = []  # [(step, seconds)] of the steps that ended
+        self.loads = {}  # {step: the machine's load as it ended}
         self.presets = {}  # {preset: [seconds building, seconds testing]}
         # Of the component whose steps run now: {step that passed: (build tree, the targets it
         # built, the names of its tests)}.
         self.built = {}
+        self.watch = None  # a gate_watch.Watch, which says what takes too long meanwhile
         self.skips = []  # of each step that failed only by skips: (known here, the others)
         self.ran = {}  # {component: the names of its tests that ran, on any preset}
         self.left_out = {}  # {component: {test: {preset: why it did not run there}}}
@@ -50,6 +52,7 @@ class Progress:
         if self._running:
             step, since = self._running
             self.took.append((step, self._now() - since))
+            self.loads[step] = os.getloadavg()[1]  # the last 5 minutes', the step among them
             self._running = None
 
     def add(self, steps):
@@ -125,6 +128,8 @@ class Progress:
     def summary(self, most=5):
         """The closing lines: each preset's build and test time, the slowest steps."""
         self.end()
+        if self.watch:
+            self.watch.stop()
         lines = ['time %s: build %s, tests %s' % (p, seconds(b), seconds(t))
                  for p, (b, t) in self.presets.items()]
         if len(self.took) > 1:

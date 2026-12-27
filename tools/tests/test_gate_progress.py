@@ -112,6 +112,63 @@ class Gate(gate_fakes.Alone):
         self.assertEqual((status, self.ran), (1, ['lint']))
         self.assertIn('careless, link probe', out[-2])
 
+    def test_a_new_public_header_is_compiled_beside_every_library_s(self):
+        self.new_headers.return_value = ['libraries/net/tcp/include/vtr/tcp/new.hpp']
+        with patch.object(check, 'ensure_configured', return_value=True):
+            status, out = self.run_gate()
+        self.assertEqual((status, self.ran),
+                         (0, ['lint', 'deps'] + self.TCP + ['consumer'] + self.PROBES))
+        self.assertNotIn('[skip] consumer', '\n'.join(out))
+        status, out = self.run_gate('consumer')
+        self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
+        self.assertIn('gate tcp: consumer failed (shared by all)', out)
+        self.assertEqual(self.run_gate('consumer', only='consumer')[0], 1)
+        self.new_headers.return_value = []
+        _, out = self.run_gate()
+        self.assertNotIn('consumer', self.ran)
+        self.assertIn('[skip] consumer: no public header here is new since main', out)
+        self.new_headers.reset_mock()
+        self.run_gate(only='lint')
+        self.new_headers.assert_not_called()
+
+    def test_the_tests_of_a_changed_model_on_other_presets_run(self):
+        self.model_tests.return_value = [('kvm', ['a_qemu'])]
+        status, out = self.run_gate()
+        self.assertEqual((status, self.ran),
+                         (0, ['lint', 'deps'] + self.TCP + ['models kvm'] + self.PROBES))
+        self.assertEqual(self.model_tests.call_args.args[3], {'p1', 'p2'})
+        status, out = self.run_gate('models kvm')
+        self.assertEqual(status, 1)
+        self.assertIn('gate tcp: models failed (shared by all)', out)
+        self.model_tests.return_value = []
+        self.assertIn('[skip] models: no testing/ header here changed',
+                      '\n'.join(self.run_gate()[1]))
+
+    def test_no_more_tests_of_a_model_run_than_a_gate_has_time_for(self):
+        most, ran = gate.gate_checks.MODEL_TESTS, []
+        tests = [('p', ['t%d' % i for i in range(most - 1)]), ('q', ['u', 'v', 'w']), ('r', ['x'])]
+        with patch.object(gate, 'gate_script', side_effect=lambda label, cmd: ran.append(
+                (label, cmd[3:])) or label != 'models p'), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertFalse(gate.gate_checks.models(tests))
+        self.assertEqual(ran, [('models p', [','.join(tests[0][1]), '-p', 'p']),
+                               ('models q', ['u', '-p', 'q'])])
+        self.assertIn('2 of 3 tests of q ', out.getvalue())
+        self.assertIn(': tools/check.py test -p q v,w\n', out.getvalue())
+        self.assertIn(': tools/check.py test -p r x\n', out.getvalue())
+
+    def test_a_gate_of_given_presets_leaves_out_a_component_without_a_test_there(self):
+        self.given.return_value = {'core': 'p1', 'tcp': ''}
+        status, out = self.run_gate(names='core,tcp', only='tests')
+        self.assertEqual((status, self.ran), (0, ['build p1', 'tests p1']), out)
+        self.assertIn('[skip] tests core: it has no test on p2', out)
+        self.assertIn('[skip] tests tcp: it has no test on p1,p2', out)
+        self.assertIn('gate core: its steps passed', out)
+        self.assertIn('gate tcp: NOT TESTED, it has no test on p1,p2', out)
+        self.given.return_value = {}  # none of them has any: it is a wrong call, and fails
+        self.assertEqual(self.run_gate(names='core,tcp', only='tests')[0], 0)
+        self.assertEqual(self.ran, ['build p1', 'tests p1', 'build p2', 'tests p2'] * 2)
+
     def test_whose_examples_are_run_carelessly(self):
         dirs = {'a': 'libraries/net/a', 'ab': 'libraries/net/ab', 'd': 'hal/d',
                 'p': 'platforms/p', 'app': 'examples/app'}

@@ -668,6 +668,7 @@ class Precheck(unittest.TestCase):
                 patch.object(gate.merge_base, 'with_main', return_value=('x', 'origin/main')), \
                 patch.object(gate_checks, 'tidy_coverage', side_effect=coverage), \
                 patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(gate, 'changed_since_main', return_value=set(changed)), \
                 contextlib.redirect_stdout(out):
             status = gate_checks.cmd_precheck(argparse.Namespace(component=component))
         return status, out.getvalue(), ran
@@ -681,6 +682,16 @@ class Precheck(unittest.TestCase):
                                                   'libraries/net/ip/src/a.cpp', 'a.md'])
         self.assertEqual((status, ran), (0, self.ALL))
         self.assertIn('precheck tcp: passed (no test ran: the gate is `check.py gate`)', out)
+
+    def test_it_names_the_other_components_that_the_branch_changed(self):
+        changed = ['libraries/net/tcp/src/a.cpp', 'tools/check.py', 'hal/linux/uring/README.md',
+                   'platforms/web-host/include/x.hpp', 'libraries/net/tcp/README.md']
+        out = self.precheck(changed=changed)[1]
+        self.assertIn('[note] the branch changed other components too, ', out)
+        self.assertIn(': tools/check.py precheck tcp,', out)
+        self.assertNotIn('tcp,tcp', out)
+        self.assertIn('web-host\n', out)
+        self.assertNotIn('[note]', self.precheck(changed=changed[:2])[1])
 
     def test_every_probe_that_the_release_check_takes_as_evidence_is_built(self):
         cited = re.findall(r'(\w+_probe)\b', probe_checks.PROBES.pattern)

@@ -252,10 +252,18 @@ def gated(tree, wanted, roots, now=None, env=os.environ):
 
 # -- the times
 
-def took(root, steps):
-    """Notes the seconds of the steps that passed: [(step, seconds)]."""
-    data = load(root, 'times.json')
+def took(root, steps, loads=None, env=os.environ):
+    """Notes the seconds of the steps that passed: [(step, seconds)]. `loads`: {step: the
+    machine's load}, kept with the number of jobs in a file of its own, beside.json, whose lists
+    are as long as those of times.json: another checkout's tools read that one too."""
+    data, beside = load(root, 'times.json'), load(root, 'beside.json')
     for step, seconds in steps:
-        data[step] = [*data.get(step, []), round(seconds, 1)][-KEPT:]
+        kept = data.get(step, [])
+        data[step] = [*kept, round(seconds, 1)][-KEPT:]
+        was = beside.get(step, [])[-len(kept):] if kept else []
+        beside[step] = [*[None] * (len(kept) - len(was)), *was, [
+            round((loads or {}).get(step, 0), 1),
+            env.get('CMAKE_BUILD_PARALLEL_LEVEL') or os.cpu_count()]][-KEPT:]
     if steps:
         save(root, 'times.json', data)
+        save(root, 'beside.json', beside)
