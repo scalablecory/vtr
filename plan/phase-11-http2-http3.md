@@ -522,8 +522,10 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           holds of a response timed. Landed: `server_config::idle_timeout` (HTTP/2's and
           HTTP/1's name; off unless set, as the stall deadline and the per-address limit
           beside it, where HTTP/2's defaults to 30 s): a connection with no request open
-          and everything sent acknowledged (`server_connection::idle`, over quic's new
-          `streams_acknowledged`, so a response still in QUIC's buffer is a use) gets a
+          and everything sent on request streams acknowledged (`server_connection::idle`,
+          over quic's new `streams_acknowledged(kind)`, so a response still in QUIC's
+          buffer is a use; the control and QPACK streams are not asked about, so a peer
+          that withholds their credit cannot keep a connection from idleness) gets a
           GOAWAY (`idle_closes`), then, unless its client closes it, a close (H3_NO_ERROR)
           one `idle_timeout` later: not at the GOAWAY's acknowledgment, since a client's
           application may still be reading what its QUIC stack acknowledged. The stall
@@ -533,12 +535,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           no word for one (README Known hazards). Tests: `http3_server_bounds_test`'s "a
           response held in QUIC's stream buffer is reset at its stall deadline", "a
           connection no request uses, kept alive by PINGs, gets a GOAWAY at its idle
-          deadline, then a close (H3_NO_ERROR)", "a request still arriving keeps its
+          deadline, then a close (H3_NO_ERROR)" (with a run whose client sends nothing,
+          woken by the server's timer alone), "a request still arriving keeps its
           connection from the idle deadline", "a slow download, part of it in QUIC's
           stream buffer for longer than the idle deadline, is never cut by it", "valid
           refuses a negative idle deadline"; `quic_streams_test`'s "streams_acknowledged
-          waits for every octet and FIN written on any stream, not for a reset one's nor
-          one with nothing written".
+          waits for every octet and FIN written on any stream of its kind, not for a
+          reset one's nor one with nothing written".
       - [ ] Many addresses that each take a little before every stall deadline still
             hold every slot (no minimum rate; a bound between writes, as nginx's).
       - [ ] A stop's early close (`answers_acknowledged`) comes as soon as the client's
