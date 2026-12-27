@@ -1,0 +1,177 @@
+[
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "an item that has not run at its code weighs most",
+  "from": "        value += WEIGHTS['never']",
+  "to": "        value += 0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the first rule holds for what has no result at its current code",
+  "from": "    if not f.at_current:",
+  "to": "    if f.at_current:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "a failure whose code changed since is a fix to verify",
+  "from": "        value += WEIGHTS['fixed']",
+  "to": "        value += 0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "a failure at the code it still has is no fix to verify",
+  "from": "last_judged['fingerprint'] != current)",
+  "to": "last_judged['fingerprint'] == current)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "a flaky item gets a rerun's weight",
+  "from": "        value += WEIGHTS['flaky']",
+  "to": "        value += 0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "flaky is a pass and a failure at one fingerprint",
+  "from": "any(len(v) == 2 for v in by_fp.values())",
+  "to": "False",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the age term grows with the days unrun up to AGE_DAYS",
+  "from": "min(1.0, max(0.0, f.age_days) / AGE_DAYS)",
+  "to": "1.0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "the score is weighed against the expected seconds: cheap items first",
+  "from": "value / max(cost, 0.05) * jitter",
+  "to": "value * jitter",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "equal scores rotate with the seed",
+  "from": "jitter = 1 + JITTER * rng.random()",
+  "to": "jitter = 1",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "a settled item waits while another has not run at its code",
+  "from": "if pending and f.settled:",
+  "to": "if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "an item no sample can reach does not keep the settled ones waiting for ever",
+  "from": "not f.at_current and reachable(k)",
+  "to": "not f.at_current",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/score.py",
+  "why": "a flaky or failing item is not settled",
+  "from": "self.at_current and not self.flaky and not self.failed_last",
+  "to": "self.at_current",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/pack.py",
+  "why": "what is taken is predicted to fit the time available",
+  "from": "return dependents.choose(order, plain, prices, available, jobs)",
+  "to": "return dependents.choose(order, plain, prices, available * 2, jobs)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/pack.py",
+  "why": "a tree that is not configured pays its configure once for all its picks",
+  "from": "out = {'configure %s' % self.preset: CONFIGURE * cost.JOBS}",
+  "to": "out = {'configure %s %s' % (self.preset, targets): CONFIGURE * cost.JOBS}",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/pack.py",
+  "why": "a built tree pays only the steps ninja would run",
+  "from": "if c is not None and (cold or c in dirty):",
+  "to": "if c is not None:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/history.py",
+  "why": "an item that costs more than the whole sample is left out, and counted so",
+  "from": "order = [k for k, *_ in ranked if reachable(k)]",
+  "to": "order = [k for k, *_ in ranked]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/history.py",
+  "why": "a sample's verdicts are its own results, not another run's",
+  "from": "'ORDER BY at, id', (started, 'sample')):",
+  "to": "'ORDER BY at, id', (started, 'check.py')):",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/record.py",
+  "why": "a broken store is warned about once, not for every result",
+  "from": "    if not _warned:",
+  "to": "    if True:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/record.py",
+  "why": "a mutant's oracle records nothing",
+  "from": "if os.environ.get('VTR_HISTORY') == '0':",
+  "to": "if False:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/record.py",
+  "why": "unit tests record only into a store of their own",
+  "from": "    return 'unittest' not in sys.modules or bool(os.environ.get('VTR_HISTORY_DB'))",
+  "to": "    return True",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/check.py",
+  "why": "a FILTER's run of part of a test is not recorded as the test's result",
+  "from": "    if args.filter is None:  # a FILTER's run is part of the test's",
+  "to": "    if True:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/graph.py",
+  "why": "an object without a deps record makes its target's fingerprint coarse",
+  "from": "                    coarse = True",
+  "to": "                    coarse = False",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/graph.py",
+  "why": "order-only inputs are no input of what an edge makes",
+  "from": "if w in ('||', '|@'):",
+  "to": "if w in ('|@',):",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/graph.py",
+  "why": "an edge's flags are in its target's text",
+  "from": "if k not in OUTPUT_BINDINGS),",
+  "to": "if False),",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ },
+ {
+  "file": "tools/ci/history/pydeps.py",
+  "why": "a script's imports are inputs of its fingerprint",
+  "from": "                    found.update(self.module_files(base, name))",
+  "to": "                    pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
+ }
+]

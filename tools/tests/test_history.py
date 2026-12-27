@@ -189,6 +189,9 @@ class RecordTest(TempStore):
             with contextlib.redirect_stderr(err):
                 record.from_check(str(ROOT), 'linux-gcc', 'x_test', 'ok', 0, '', 1)
                 record.from_check(str(ROOT), 'linux-gcc', 'y_test', 'ok', 0, '', 1)
+                # Another recorder of the process (run.py's) says it no more.
+                record.from_ctest_output(str(ROOT), 'linux-gcc',
+                                         '  1/1 Test  #1: a ....   Passed    0.29 sec\n')
             self.assertEqual(err.getvalue().count('history: not recorded'), 1, broken)
 
     def test_a_locked_store_is_skipped_after_its_wait(self):
