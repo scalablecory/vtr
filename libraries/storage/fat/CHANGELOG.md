@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: `fat_cost`, its usage guide and the README's size table give the bytes with
+  `VTR_ASYNC_FRAMES` (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16
+  bytes larger, and each await enters and leaves its frame.
 - Fixed: a new file with a long name read its directory once more for each file there
   whose name begins alike. The thousandth `recording 0001.wav` took 97,683 reads, and
   takes 1,349. A name gets the first free number up to `~16`, and then the one behind the

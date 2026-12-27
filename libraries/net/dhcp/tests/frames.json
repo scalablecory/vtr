@@ -19,6 +19,24 @@
    "vtr::dhcp::client<>::receive": 832,
    "vtr::dhcp::client<>::run": 448,
    "vtr::dhcp::client<>::send": 192
+  },
+  "GNU-Debug-async": {
+   "vtr::dhcp::client<>::do_bound": 704,
+   "vtr::dhcp::client<>::do_init": 704,
+   "vtr::dhcp::client<>::do_probe": 832,
+   "vtr::dhcp::client<>::do_reboot": 512,
+   "vtr::dhcp::client<>::receive": 1216,
+   "vtr::dhcp::client<>::run": 576,
+   "vtr::dhcp::client<>::send": 448
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::dhcp::client<>::do_bound": 1408,
+   "vtr::dhcp::client<>::do_init": 1408,
+   "vtr::dhcp::client<>::do_probe": 1344,
+   "vtr::dhcp::client<>::do_reboot": 1344,
+   "vtr::dhcp::client<>::receive": 896,
+   "vtr::dhcp::client<>::run": 512,
+   "vtr::dhcp::client<>::send": 192
   }
  }
 }

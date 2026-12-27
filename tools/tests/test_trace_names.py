@@ -168,6 +168,36 @@ class Offline(unittest.TestCase):
             self.assertNotIn('DEBUGINFOD_URLS', env)
 
 
+class AwaitWrapper(unittest.TestCase):
+    def test_an_inlined_await_wrapper_leaves_its_line_to_the_coroutine(self):
+        wrapper = {'FunctionName': '_Z4failR5store.__await_suspend_wrapper__await',
+                   'FileName': '/src/coroutine', 'Line': 0}
+        task = {'FunctionName': '_ZN3vtr4taskIvE7awaiter13await_suspendEv',
+                'FileName': '/src/task.hpp', 'Line': 90}
+        fail = {'FunctionName': '_Z4failR5store', 'FileName': '/src/hello.cpp', 'Line': 111}
+        self.assertTrue(trace_names.unwrapped([task, wrapper, fail]) == [task, fail])
+        self.assertTrue(trace_names.unwrapped([wrapper, fail]) == [fail])
+        # One that is not inlined is the function that holds the call: kept.
+        self.assertTrue(trace_names.unwrapped([wrapper]) == [wrapper])
+        self.assertTrue(trace_names.unwrapped([task, fail]) == [task, fail])
+
+    def test_symbolized_leaves_the_wrapper_out(self):
+        line = json.dumps({'Symbol': [
+            {'FunctionName': '_Z1fv.__await_suspend_wrapper__await', 'FileName': 'c', 'Line': 3},
+            {'FunctionName': '_Z1fv', 'FileName': 'a.cpp', 'Line': 7}]})
+
+        def run(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0, line + '\n', '')
+        saved = trace_names.subprocess.run, trace_names.os.path.exists
+        trace_names.subprocess.run = run
+        trace_names.os.path.exists = lambda path: True
+        try:
+            found = trace_names.symbolized('x.elf', [0x1000])
+        finally:
+            trace_names.subprocess.run, trace_names.os.path.exists = saved
+        self.assertEqual([[s['FunctionName'] for s in chain] for chain in found], [['_Z1fv']])
+
+
 class Names(unittest.TestCase):
     def test_template_arguments_collapse(self):
         self.assertEqual(trace_names.collapse('a<b<c>, d>::f<int>'), 'a<...>::f<...>')

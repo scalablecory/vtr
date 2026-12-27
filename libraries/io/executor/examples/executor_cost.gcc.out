@@ -1,4 +1,4 @@
-to start 1000 tasks:   2000 allocations, 232 bytes for each task
+to start 1000 tasks:   2000 allocations, 264 bytes for each task
 to wake them 100 times: 0 allocations
 within, of a sleep:    0 allocations
 within, of a task:     1 allocations

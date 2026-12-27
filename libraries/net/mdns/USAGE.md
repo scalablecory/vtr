@@ -652,19 +652,19 @@ With GCC 14 in this repository's debug build:
 ```text
 a name
 the responder: 1336 bytes
-frames:        at most 3704 bytes at once
+frames:        at most 3880 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 a name and a service
 the responder: 2568 bytes
-frames:        at most 3872 bytes at once
+frames:        at most 4048 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 the same, with .address_poll = zero
 the responder: 2568 bytes
-frames:        at most 3872 bytes at once
+frames:        at most 4048 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
@@ -676,19 +676,19 @@ Clang 20 in its optimized one:
 ```text
 a name
 the responder: 1336 bytes
-frames:        at most 2392 bytes at once
+frames:        at most 2568 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 a name and a service
 the responder: 2568 bytes
-frames:        at most 2456 bytes at once
+frames:        at most 2624 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 the same, with .address_poll = zero
 the responder: 2568 bytes
-frames:        at most 2456 bytes at once
+frames:        at most 2624 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37

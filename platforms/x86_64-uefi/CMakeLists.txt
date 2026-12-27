@@ -8,9 +8,11 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   set(display ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
-  set(trace ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
+  set(trace ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/frame_names.cpp)
   vtr_library(NAME x86_64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi unwind
+      throw-trace
     SOURCES src/entry.cpp src/smp.cpp ${runtime} ${display} ${trace})
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
@@ -68,8 +70,9 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME guides_panic_qemu IMAGE guides_panic_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "vtr: null pointer dereference"
-    SYMBOLIZED "#0 0x[0-9a-f]+    fill\\(tank&\\)"
-               "\\(interrupted\\)    make_coffee\\(tank const\\*\\)" "app_main\\(\\)")
+    # The image's own names (its table), then the symbolizer's, which sees the inlined calls.
+    SYMBOLIZED "#0 0x[0-9a-f]+ vtr::platform::app_main\\(\\)\\+0x[0-9a-f]+    fill\\(tank&\\)"
+               "\\(interrupted\\) vtr::platform::app_main\\(\\)\\+0x[0-9a-f]+    make_coffee\\(tank const\\*\\)")
   # The image code of virtio's usage guide, on a disk that says "starts: " (the boot disk, a
   # virtio disk too, does not) and on a network card on QEMU's user network.
   set(virtio_guide ${CMAKE_CURRENT_LIST_DIR}/../../hal/virtio/examples)
@@ -161,9 +164,19 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # and the real instructions by x86_64_entropy_test.
   vtr_qemu_test(NAME entropy_contract_qemu IMAGE entropy_test TIMEOUT 60
     EXPECT "rdrand 1" "entropy contract ok")
-  vtr_uefi_image(NAME fault_demo SOURCES demo/fault_demo.cpp DEPS x86_64-uefi)
+  # NO_TRACE_NAMES (decision 0107 item 10): the image that turns its name table off, whose
+  # crash prints addresses for symbolize.py; its gate holds the table's absence.
+  vtr_uefi_image(NAME fault_demo SOURCES demo/fault_demo.cpp DEPS x86_64-uefi NO_TRACE_NAMES)
   vtr_qemu_test(NAME fault_demo_qemu IMAGE fault_demo TIMEOUT 60
     EXPECT "vtr exception 6 #UD" ARGS --expect-status 35)
+  if(VTR_BUILD_TESTS)
+    add_test(NAME fault_demo_footprint_no_names COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fault_demo>
+      --require "^vtr_panic_handler$" --forbid "^vtr_frame_name$" --forbid "^__trace_names$"
+      --forbid "name_table")
+    set_tests_properties(fault_demo_footprint_no_names PROPERTIES
+      LABELS "footprint;build-target:fault_demo" TIMEOUT 60)
+  endif()
   vtr_uefi_image(NAME stack_overflow_demo SOURCES demo/stack_overflow_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME stack_overflow_qemu IMAGE stack_overflow_demo TIMEOUT 60
     EXPECT "vtr: stack overflow .main stack, 256 KiB" "vtr exception 8 #DF"

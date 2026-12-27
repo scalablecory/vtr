@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Changed: the README's size table and `benchmarks/counts.json` give the bytes and
+  instructions with `VTR_ASYNC_FRAMES` (on in Linux's presets, `cmake/vtr.cmake`): each
+  await enters and leaves its frame (load 64 bytes +7.5 to +7.8 %, keep +5.0 to +5.6 %).
 - Fixed (decision 0267): `erase_and_format()` erased a disk of Linux, of a RAID or of any
   system that it did not know when the first block was blank, or was left from an old
   volume. A blank medium is looked at now, up to 39 MiB of it. A volume has to hold

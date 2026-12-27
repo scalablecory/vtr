@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Every image names the frames of its panics and of `print_trace()` itself, from its
+  function-name table (`../uefi-common/src/frame_names.cpp`, decision 0107 item 10), unless
+  it says `NO_TRACE_NAMES` (`fault_demo`, gated by `fault_demo_footprint_no_names`). Every
+  web application's image prints a crash's callers too (`vtr_app_uefi` no longer passes
+  `SHORT_CRASH_TRACE`).
 - An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic
   (decision 0257 item 20).
 - `print_trace()`: the calls that lead to it, also through an interrupt. A crash's trace

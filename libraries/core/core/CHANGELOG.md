@@ -9,6 +9,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   it did; its optional arguments are the file and the line in the place of a
   `std::source_location`.
   Usage guide unchanged: it calls `panic` with a message alone.
+- New: with `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) a hosted
+  `vtr::panic` calls the weak `vtr_panic_async_trace` after its message, which
+  throw-trace's capture defines to print the running task's chain. Off, `panic` is as it
+  was.
+- Usage guide unchanged: a panic's message is the same; what follows it is throw-trace's.
 - New: `vtr::end_of_output(status, lost)` in `<vtr/core/output.hpp>`, for the last line of
   `main`: 1, or `lost`, with a message on stderr, when what the program printed was not
   all written.

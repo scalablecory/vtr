@@ -86,7 +86,14 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   without throw-trace's capture pays for the async frame header: in `coro_elide_test` the
   frames of the detached starter and of `when_all`'s children, with and without a result,
   no larger than with no header (`frames.json`), and no checking `await_suspend<P>` of
-  `task` or `when_all` out of line in `coro_exception_test`.
+  `task` or `when_all` out of line in `coro_exception_test`. With `VTR_ASYNC_FRAMES`,
+  `frames.py` reads the `-async` keys, whose sizes are the same: these frames have no
+  header.
+- `coro_off_test` (where the build has `VTR_ASYNC_FRAMES`): `coro_test.cpp`,
+  `coro_exception_test.cpp` and `coro_elide_test.cpp` with coro's two sources compiled in,
+  the macro undefined (29 cases), so the path without the full tier keeps running on
+  Linux. `coro_off_frames` checks its frames against the keys without `-async`, and
+  `coro_off_none` that none of the full tier's symbols (`vtr_async_`) is in it.
 
 ## Measurements
 

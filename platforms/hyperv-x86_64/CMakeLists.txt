@@ -102,8 +102,12 @@ function(hello_hyperv_test suffix script)
       LABELS "netns;qemu;build-target:hello_web_hyperv" TIMEOUT 120 SKIP_RETURN_CODE 77)
   endforeach()
 endfunction()
+set(hello_async_frames "") # where /fail's coroutine waits, with VTR_ASYNC_FRAMES
+if(VTR_ASYNC_FRAMES)
+  set(hello_async_frames --async-frames)
+endif()
 hello_hyperv_test("" hello_qemu_test.py --display VGA,xres=1280,yres=800 --error-page
-  --image-https --https --h3 --mdns vtr --ipv6 --memory)
+  ${hello_async_frames} --image-https --https --h3 --mdns vtr --ipv6 --memory)
 hello_hyperv_test(_mdns_conflict hello_qemu_test.py --https --mdns vtr --image-https
   --mdns-conflict)
 hello_hyperv_test(_dns6 hello_qemu_test.py --mdns vtr --ipv6 --image-https --dns6-only)

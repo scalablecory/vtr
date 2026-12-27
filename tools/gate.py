@@ -150,8 +150,11 @@ def standalone_steps(name, cdir, build_dir, own=None):
     Windows component builds with the Windows toolchain, and only its own library: the tests
     of the libraries it depends on, which a whole build includes, are written for Linux, and
     its own run in the windows-clang preset. Its tests leave out those needing a network
-    namespace, QEMU, or the interop runner (the last line's own stage, decision 0221)."""
-    configure = ['cmake', '-S', cdir, '-B', build_dir, '-G', 'Ninja', '-DVTR_WERROR=ON']
+    namespace, QEMU, or the interop runner (the last line's own stage, decision 0221). Its
+    tests compare outputs written on linux-gcc, so it turns VTR_ASYNC_FRAMES on as that
+    preset does (CMakePresets.json's async-frames): a hosted build's default is off."""
+    configure = ['cmake', '-S', cdir, '-B', build_dir, '-G', 'Ninja', '-DVTR_WERROR=ON',
+                 '-DVTR_ASYNC_FRAMES=ON']
     if cdir.startswith('hal/windows/'):
         toolchain = os.path.join(ROOT, 'cmake', 'toolchains', 'windows-x86_64.cmake')
         return [('configure', configure + ['-DCMAKE_TOOLCHAIN_FILE=' + toolchain]),

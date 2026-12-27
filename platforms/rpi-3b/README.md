@@ -19,7 +19,9 @@ blocks, and reports them in the `sd` counter group; an empty slot is reported an
 image serves all the same.
 
 - One source with the Zero 2 W: `examples/web-app/rpi.cpp` (`VTR_WEB_APP_BOARD_RPI_3B`).
-- `web_app_rpi_3b`: the shipped image (the greeting only).
+- `web_app_rpi_3b`: the shipped image (the greeting only). Like every image here it
+  carries its function-name table (decision 0107 item 10, as `aarch64-kernel` says), so a
+  panic names its frames: 29,439 bytes.
 - `web_app_rpi_3b_test`: with the test services (TCP discard, chargen, `/stats`).
 - `rpi_3b_bench`: ARP exchanges through the hub and the function, timed in the guest.
 - `rpi_3b_sd`: the SD card through the Arasan SDHCI (`hal/sdhci`, `libraries/storage/sd`,

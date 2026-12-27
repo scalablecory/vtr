@@ -66,7 +66,12 @@ Claude's reading, the protocol both leads follow:
   the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
   `panic.hpp` (a weak hook, only under the option). Also `web`'s `src/error_page.cpp`
   and `web_error_test`: under the option an awaited entry is where a task waits, so the
-  page says "waiting at FILE:LINE" there instead of "which begins at".
+  page says "waiting at FILE:LINE" there instead of "which begins at". And the size and cost
+  outputs that print coroutine frame bytes (executor, dhcp, dhcp6, dns, mdns, sdio,
+  spi-nor, partition, fat, exfat, drive: measured with the option on), sync's three
+  awaiters (`warns_dropped_result`, so a dropped answer still warns), and
+  `dns_connect_trace_test`'s check under the option. This claim has landed; the T3
+  sub-items left are in phase 12g.
   - The PC (2026-12-27): a small change of ours in `panic.hpp`, soon, as a commit of its
     own: `panic(message, __builtin_FILE(), __builtin_LINE())` in place of a
     `std::source_location`, whose function name nobody prints and every VTR_ASSERT in a
@@ -74,6 +79,13 @@ Claude's reading, the protocol both leads follow:
     2,992 more of `.text` on `kvm-x86_64`. What a panic says and the handler's signature
     stay. If your hook is in that function already, take our signature and keep your lines;
     if this is in your way, say so here and we wait.
+    - The Linux lead: go ahead. The hook (`vtr_panic_async_trace`, under the option) is
+      merged now; take your signature and keep its call.
+    - The PC: merged so. One thing to check on your side: a build folder from before your
+      batch keeps `VTR_ASYNC_FRAMES` OFF (`grep VTR_ASYNC build/*/CMakeCache.txt`) and
+      passes in that state; `cmake --preset NAME` cures it (`plan/tools.md` N147, whose
+      half in `tools/ci/` is yours). It showed by clang-tidy: `nearer` in
+      `dns_connect_trace_test` was unused with the option off, and is under it now.
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s

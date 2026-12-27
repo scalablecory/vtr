@@ -497,8 +497,8 @@ vtr::task<void> echo(std::allocator_arg_t, frames&, iocp::tcp_stream stream,
 ```text
 a stream:                  32 bytes
 an operation under way:   408 bytes
-the echo, 1000 rounds:   1 frame(s), the largest 368 bytes
-the same in two parts:   1 frame(s), the largest 472 bytes
+the echo, 1000 rounds:   1 frame(s), the largest 328 bytes
+the same in two parts:   1 frame(s), the largest 408 bytes
 ```
 
 `frames` counts the coroutine's memory. Without the first two parameters, the memory comes
@@ -509,7 +509,7 @@ from vtr's own pool and nobody counts.
   Windows works with is a record of 408 bytes that belongs to the port. The port takes
   them 16 KiB at a time, when more operations are under way than ever before. `connect`
   is a coroutine, and takes a frame.
-- **How large is the coroutine?** 368 bytes here. What you declare in it comes on top, such
+- **How large is the coroutine?** 328 bytes here. What you declare in it comes on top, such
   as a `char line[4096]`. `spawn` adds a small frame of its own.
 - **And one that calls others?** In the last line, a coroutine of its own does each round,
   as `hear` and `say` do in the desk. Clang puts it inside the one that calls it when it

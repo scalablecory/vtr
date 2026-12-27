@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 items 4 and 5) a handler's task
+  enters the running frame when it starts and leaves it when it ends, as coro's tasks do;
+  the error page shows the server's coroutines under a handler that is no coroutine, and a
+  waiting coroutine of the application's "waiting at" the place of its await, with that
+  line's text, where it said "which begins at". The plain text marks such a frame
+  "(awaited)" on its first line, which `tools/symbolize` reads, before the source line.
+- Usage guide unchanged: it shows no awaited coroutine's line.
 - `fetch` knows `dns::connect_status::local_name`, and answers it as a name that was not
   found, as before.
 - Usage guide unchanged: a page that fetches gets the same answer for such a name.

@@ -1,6 +1,11 @@
 # hello-web: the one-screen REST hello world (hello.cpp) on every web host
 # (platforms/web-host): a Linux process on io_uring, a UEFI image, and its simulated twin.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
+# The tests of /fail's page check where its coroutine waits in a build with VTR_ASYNC_FRAMES.
+set(hello_async_frames "")
+if(VTR_ASYNC_FRAMES)
+  set(hello_async_frames --async-frames)
+endif()
 # The dashboard (decision 0116 item 1): dashboard.html embedded as <hello_web/dashboard.hpp>
 # (hello_web::dashboard), regenerated when the file changes, for every target here. A page
 # over 3,584 bytes (the UEFI host's response buffer less the head's room) is refused, so it
@@ -469,7 +474,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
   endif()
   add_test(NAME hello_web_linux COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_linux_test.py $<TARGET_FILE:hello_web>
-    --https --h3 --error-page --event-log --ipv6 ${hello_sanitized})
+    --https --h3 --error-page ${hello_async_frames} --event-log --ipv6 ${hello_sanitized})
   set_tests_properties(hello_web_linux PROPERTIES LABELS "netns;build-target:hello_web"
     TIMEOUT 60 SKIP_RETURN_CODE 77)
   # h3spec (decision 0220) against the process's HTTP/3 port in a network namespace, its QUIC
@@ -701,7 +706,7 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
   add_test(NAME hello_web_qemu COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
     $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --display ${hello_display}
-    --error-page --image-https --https --h3 --mdns vtr --ipv6 --memory)
+    --error-page ${hello_async_frames} --image-https --https --h3 --mdns vtr --ipv6 --memory)
   set_tests_properties(hello_web_qemu PROPERTIES
     LABELS "netns;qemu;build-target:hello_web" TIMEOUT 120 SKIP_RETURN_CODE 77)
   # web::link_local on the image (tests/link_local_qemu_test.py): no DHCP server, so a

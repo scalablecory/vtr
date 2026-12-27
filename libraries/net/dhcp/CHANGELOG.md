@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `dhcp_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
+  in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Added: a host may follow the exchange (`state_host`: an optional
   `state_changed(from, to, address)`, told of each change of the client's state after its
   bind or unbind, with the address the new state is about), so a log shows a lease's

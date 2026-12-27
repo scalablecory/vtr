@@ -2594,7 +2594,11 @@ Done:
 - [ ] **J29.** `check.py gate --base REV`: names which failures the merge base has too, so
   main's failing tests are told from the branch's at once; and `commit_checks.py` reminds
   of an image's kvm-x86_64 test list when a commit changes code the image links. (12g j
-  extras, 2026-12-26: three failures, all main's, found only at the closing gate.)
+  extras, 2026-12-26: three failures, all main's, found only at the closing gate.) Again in
+  12g T3 (2026-12-27): three of main's failures cost 10 to 30 minutes each to place. Also
+  wanted: a finder for the tests and outputs that print a type's size (`sizeof`, frame
+  bytes), and a check of every reader of `CMakePresets.json` for the first-parent-only
+  reading of `inherits` that `tools/cmake_tests.py` had.
 
 ## K. README image and screenshots
 
@@ -3026,6 +3030,13 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N147.** A build folder that exists follows its preset. When a preset gains or changes
+  a cache variable, ninja's regeneration keeps the old value, and `check.py` and `ci.sh`
+  build and pass in a configuration that `main` does not have: `VTR_ASYNC_FRAMES` stayed
+  OFF in `linux-gcc`, `linux-clang` and `linux-asan` of three worktrees (2026-12-27).
+  `check.py`'s `ensure_configured` compares the preset's `cacheVariables`, inherited ones
+  too, with `CMakeCache.txt`, and configures again where they differ; `ci.sh` (the Linux
+  lead's) does the same. Until then: `cmake --preset NAME` after such a merge.
 - [ ] **N146.** `check_release.py` compares the titles of the hazards in a README and its
   CHANGELOG below 0.4.0 too, where the CHANGELOG lists them. (Self-review of
   `service_browser`, 2026-12-27.)

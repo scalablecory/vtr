@@ -147,14 +147,25 @@ task<void> chain_top(chain_seen* seen) {
 // chain too, but Clang elides it into chain_top's frame, which names it by another clone
 // (decision 0107 item 2). Each frame line is marked `(awaited)` for
 // tools/symbolize/symbolize.py, after the image line that places a relocated image's
-// addresses.
+// addresses. With VTR_ASYNC_FRAMES each waiting coroutine is given by its await's site
+// instead (vtr::detail::walk_awaiters): chain's eight awaits of chain are one site, chain_top's
+// is another, and the throwing frame and the starter keep their functions.
 bool prints_chain(const chain_seen& seen) {
   const vtr::throw_trace::record& r = seen.found;
+#if VTR_ASYNC_FRAMES
+  bool ok = seen.recorded && r.awaited == 11 && !r.awaited_truncated && r.awaiters[0] != 0 &&
+            r.awaiters[1] != 0 && r.awaiters[1] != r.awaiters[0] && r.awaiters[9] != 0 &&
+            r.awaiters[9] != r.awaiters[1] && r.awaiters[9] != seen.top && r.awaiters[10] != 0 &&
+            r.awaiters[10] != r.awaiters[9] && r.awaiters[10] != seen.top;
+  for (std::size_t i = 2; i < 9; ++i)
+    ok = ok && r.awaiters[i] == r.awaiters[1];
+#else
   bool ok = seen.recorded && r.awaited == 11 && !r.awaited_truncated && r.awaiters[0] != 0 &&
             r.awaiters[8] != 0 && r.awaiters[8] != seen.top && r.awaiters[9] == seen.top &&
             r.awaiters[10] != seen.top && r.awaiters[10] != r.awaiters[0];
   for (std::size_t i = 1; i < 8; ++i)
     ok = ok && r.awaiters[i] == r.awaiters[0];
+#endif
 #if VTR_CORO_EXCEPTIONS_IMAGE_LINE
   char image[96];
   const std::size_t length = vtr_image_line(image, sizeof image - 1);

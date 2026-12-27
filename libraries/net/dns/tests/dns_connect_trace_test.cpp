@@ -23,11 +23,12 @@ namespace {
 
 // What the test's coroutines saw of their frames, and the record the catch found.
 struct seen {
-  std::uintptr_t task = 0;         // the throwing task's frame function
-  std::uintptr_t child = 0;        // the frame function of the attempt awaiting it
-  std::uintptr_t child_resume = 0; // that attempt's resume function (its frame's first word)
-  std::uintptr_t connect = 0;      // the connect's frame function
-  std::uintptr_t catcher = 0;      // the frame function of the coroutine awaiting the connect
+  std::uintptr_t task = 0;           // the throwing task's frame function
+  std::uintptr_t child = 0;          // the frame function of the attempt awaiting it
+  std::uintptr_t child_resume = 0;   // that attempt's resume function (its frame's first word)
+  std::uintptr_t connect = 0;        // the connect's frame function
+  std::uintptr_t catcher = 0;        // the frame function of the coroutine awaiting the connect
+  std::uintptr_t catcher_resume = 0; // its resume function (its frame's first word)
   trace::record found{};
   bool caught = false;
 };
@@ -49,12 +50,15 @@ struct probe {
   void await_resume() noexcept {}
 };
 
-// Writes the awaiting coroutine's frame function to `out`, without suspending.
+// Writes the awaiting coroutine's frame function to `out`, and its resume function to
+// `out_resume`, without suspending.
 struct own_frame {
   std::uintptr_t* out;
+  std::uintptr_t* out_resume;
   bool await_ready() noexcept { return false; }
   bool await_suspend(std::coroutine_handle<> self) noexcept {
     *out = vtr::frame_function(self.address());
+    std::memcpy(out_resume, self.address(), sizeof *out_resume);
     return false;
   }
   void await_resume() noexcept {}
@@ -108,7 +112,7 @@ using connector_type = dns::connector<two_addresses, throwing_streams, exec::exe
 struct trace_lab {
   static task<void> run_catching(trace_lab& self) {
     seen& saw = self.saw;
-    co_await own_frame{&saw.catcher};
+    co_await own_frame{&saw.catcher, &saw.catcher_resume};
     auto connecting = self.connector.connect("web.test", 80, {});
     saw.connect = vtr::frame_function(connecting.handle().address());
     try {
@@ -132,6 +136,14 @@ struct trace_lab {
 bool within(std::uintptr_t pc, std::uintptr_t start, std::uintptr_t size = 8192) {
   return start != 0 && pc > start && pc <= start + size;
 }
+
+#if VTR_ASYNC_FRAMES
+// Whether `pc` lies in the function that starts at `start` rather than in the one at `other`:
+// within `start`'s bytes, and `other` does not start between them.
+bool nearer(std::uintptr_t pc, std::uintptr_t start, std::uintptr_t other) {
+  return within(pc, start) && !(other > start && other < pc);
+}
+#endif
 
 } // namespace
 
@@ -160,7 +172,15 @@ TEST_CASE("dns connect trace: a throw in an attempt's own body has no chain at t
   REQUIRE(r.object != nullptr);
   REQUIRE(r.awaited >= 2u);
   CHECK(r.awaiters[0] == t.saw.connect);
+#if VTR_ASYNC_FRAMES
+  // The catcher is given by the place it waits for the connect (coro's walk_awaiters): an
+  // address inside its own code, not the attempt's.
+  CHECK(r.awaiters[1] != t.saw.catcher);
+  CHECK(nearer(r.awaiters[1], t.saw.catcher_resume, t.saw.child_resume));
+  CHECK(!nearer(r.awaiters[1], t.saw.child_resume, t.saw.catcher_resume));
+#else
   CHECK(r.awaiters[1] == t.saw.catcher);
+#endif
   for (std::uint8_t i = 0; i < r.awaited; ++i)
     CHECK(r.awaiters[i] != t.saw.child);
   // The attempt's body is in the machine trace: the throw was made inside its resume.

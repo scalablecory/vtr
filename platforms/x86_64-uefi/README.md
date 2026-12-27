@@ -36,6 +36,13 @@ takes about 11 ms.
   calls that lead to it, also through an interrupt; and on this one the crash's trace that
   names the function that failed and its callers. `vtr_uefi_image` links it, unless the
   image says `SHORT_CRASH_TRACE` (decision 0257 items 12 and 15).
+- `../uefi-common/src/frame_names.cpp` (shared with the 64-bit platforms):
+  `vtr_frame_name`, which names each frame of a panic and of `print_trace()` from the
+  image's function-name table (decision 0107 item 10), so the serial log needs no tool.
+  `vtr_uefi_image` links it, and with it the table, unless the image says `NO_TRACE_NAMES`
+  (`fault_demo`, whose `fault_demo_footprint_no_names` holds the table's absence). The
+  table's bytes, read from the `.efi` (`.vtrn`): `hello_minimal` 22,036, `web_app_uefi`
+  26,885, `hello_web` 79,728 (its source lines included).
 - `../uefi-common/src/display.cpp` (shared with `aarch64-uefi`): `display()`, the
   firmware's framebuffer (decision 0108 item 28), and `vtr_display_efi_main`, the entry
   that finds it before ExitBootServices and then runs `efi_main`. An image opts in by

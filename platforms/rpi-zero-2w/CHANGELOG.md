@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Each image carries its function-name table, so a panic names its frames (decision 0107
+  item 10, the `aarch64-kernel` platform's).
 - README: a `Names: images ...` line (a board platform has no target or include).
 - The USB path's loops survive a full timer heap without a spin (finding P13B-C1), and
   the 30 s counter dump goes on after one (P13B-C2); the twin tests both, and a USB loss
