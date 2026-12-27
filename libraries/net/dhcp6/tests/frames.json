@@ -31,6 +31,36 @@
    "vtr::dhcp6::client<>::run": 256,
    "vtr::dhcp6::client<>::send": 128,
    "vtr::dhcp6::client<>::transact": 832
+  },
+  "GNU-Debug-async": {
+   "vtr::dhcp6::client<>::do_acquire": 960,
+   "vtr::dhcp6::client<>::do_bound": 960,
+   "vtr::dhcp6::client<>::do_check": 512,
+   "vtr::dhcp6::client<>::do_confirm": 960,
+   "vtr::dhcp6::client<>::do_idle": 320,
+   "vtr::dhcp6::client<>::do_information": 1024,
+   "vtr::dhcp6::client<>::do_request": 960,
+   "vtr::dhcp6::client<>::give_back": 512,
+   "vtr::dhcp6::client<>::late_reply": 704,
+   "vtr::dhcp6::client<>::receive": 896,
+   "vtr::dhcp6::client<>::run": 320,
+   "vtr::dhcp6::client<>::send": 448,
+   "vtr::dhcp6::client<>::transact": 448
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::dhcp6::client<>::do_acquire": 1472,
+   "vtr::dhcp6::client<>::do_bound": 1536,
+   "vtr::dhcp6::client<>::do_check": 256,
+   "vtr::dhcp6::client<>::do_confirm": 1472,
+   "vtr::dhcp6::client<>::do_idle": 256,
+   "vtr::dhcp6::client<>::do_information": 1472,
+   "vtr::dhcp6::client<>::do_request": 1536,
+   "vtr::dhcp6::client<>::give_back": 1088,
+   "vtr::dhcp6::client<>::late_reply": 1088,
+   "vtr::dhcp6::client<>::receive": 576,
+   "vtr::dhcp6::client<>::run": 320,
+   "vtr::dhcp6::client<>::send": 192,
+   "vtr::dhcp6::client<>::transact": 896
   }
  }
 }

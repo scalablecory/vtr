@@ -48,9 +48,44 @@ DUMP = """\
 
 NAMES = {'_Z3fooi': 'ns::conn<int, x<y>>::foo(int)', '_Z3bari': 'ns::conn<long>::bar(int)'}
 
+# coro's frame header in its namespace, as llvm-dwarfdump writes it, with the members that
+# VTR_ASYNC_FRAMES gives it or without them; and a declaration of it with no members.
+def header_dump(*members):
+    lines = ['0x00000100:   DW_TAG_namespace', '                DW_AT_name\t("vtr")', '',
+             '0x00000110:     DW_TAG_structure_type', '                  DW_AT_declaration\t(true)',
+             '                  DW_AT_name\t("async_frame")', '',
+             '0x00000120:     DW_TAG_structure_type',
+             '                  DW_AT_name\t("async_frame")',
+             '                  DW_AT_byte_size\t(0x20)', '']
+    for i, name in enumerate(members):
+        lines += [f'0x0000013{i}:       DW_TAG_member',
+                  f'                    DW_AT_name\t("{name}")',
+                  f'                    DW_AT_data_member_location\t(0x{8 * i:02x})', '']
+    return lines
+
 
 def fake_demangle(names):
     return [NAMES[n] for n in names]
+
+
+class AsyncKey(unittest.TestCase):
+    def test_a_header_with_a_site_takes_the_async_budgets(self):
+        structs = frames.parse_structs(
+            header_dump('continuation', 'failure', 'outer', 'site') + DUMP.splitlines())
+        self.assertEqual(frames.async_key(structs, 'GNU-Debug'), 'GNU-Debug-async')
+
+    def test_a_header_without_one_keeps_the_key(self):
+        structs = frames.parse_structs(header_dump('continuation', 'failure') + DUMP.splitlines())
+        self.assertEqual(frames.async_key(structs, 'GNU-Debug'), 'GNU-Debug')
+
+    def test_a_site_in_another_structure_keeps_the_key(self):
+        dump = [line.replace('"async_frame"', '"other_frame"')
+                for line in header_dump('continuation', 'failure', 'outer', 'site')]
+        structs = frames.parse_structs(dump + DUMP.splitlines())
+        self.assertEqual(frames.async_key(structs, 'clang'), 'clang')
+
+    def test_no_header_keeps_the_key(self):
+        self.assertEqual(frames.async_key(frames.parse_structs(DUMP.splitlines()), 'k'), 'k')
 
 
 class Parse(unittest.TestCase):
@@ -165,14 +200,16 @@ class Diff(unittest.TestCase):
 class CommandLine(unittest.TestCase):
     """main() with the binary reader replaced by sizes given here."""
 
-    def run_main(self, argv, binaries, spec=None):
+    def run_main(self, argv, binaries, spec=None, asynced=()):
+        """`asynced`: the binaries that async_key says are built with VTR_ASYNC_FRAMES."""
         import io
         import json
         import tempfile
         from contextlib import redirect_stdout
-        old_read, old_frames = frames.read_binary, frames.frames
+        old_read, old_frames, old_key = frames.read_binary, frames.frames, frames.async_key
         frames.read_binary = lambda path: path
         frames.frames = lambda structs, demangle, pattern=None, exclude=None: binaries[structs]
+        frames.async_key = lambda structs, key: key + '-async' if structs in asynced else key
         out = io.StringIO()
         try:
             with tempfile.TemporaryDirectory() as d:
@@ -184,8 +221,22 @@ class CommandLine(unittest.TestCase):
                 with redirect_stdout(out):
                     rc = frames.main(argv)
         finally:
-            frames.read_binary, frames.frames = old_read, old_frames
+            frames.read_binary, frames.frames, frames.async_key = old_read, old_frames, old_key
         return rc, out.getvalue()
+
+    def test_an_async_binary_is_checked_against_the_async_budgets(self):
+        spec = {'pattern': '.', 'budgets': {'gcc': {'f': 100}, 'gcc-async': {'f': 600}}}
+        rc, out = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)}, spec,
+                                asynced={'BIN'})
+        self.assertEqual(rc, 0)
+        self.assertIn('frames gcc-async:', out)
+        rc, _ = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=500)}, spec)
+        self.assertEqual(rc, 1)
+
+    def test_an_async_binary_without_async_budgets_is_a_usage_error(self):
+        rc, _ = self.run_main(['check', 'SPEC', 'BIN', 'gcc'], {'BIN': sized(f=50)},
+                              {'pattern': '.', 'budgets': {'gcc': {'f': 100}}}, asynced={'BIN'})
+        self.assertEqual(rc, 2)
 
     def test_diff(self):
         rc, out = self.run_main(['diff', 'A', 'B'], {'A': sized(f=10), 'B': sized(f=20)})
@@ -294,11 +345,11 @@ class Budget(unittest.TestCase):
 class Subcommands(unittest.TestCase):
     """main()'s list flags, elided and budget, the binary reader returning TREE."""
 
-    def run_main(self, argv):
+    def run_main(self, argv, structs=TREE):
         import io
         from contextlib import redirect_stdout
         old = frames.read_binary, frames.demangle
-        frames.read_binary, frames.demangle = (lambda path: TREE), tree_demangle
+        frames.read_binary, frames.demangle = (lambda path: structs), tree_demangle
         out = io.StringIO()
         try:
             with redirect_stdout(out):
@@ -337,6 +388,18 @@ class Subcommands(unittest.TestCase):
             self.assertIn('1 budgets written', out)
             Path(path).write_text(json.dumps({'pattern': 'nothing', 'budgets': {}}))
             self.assertEqual(self.run_main(['budget', path, 'BIN', 'k'])[0], 2)
+
+    def test_budget_of_an_async_binary_writes_the_async_key(self):
+        import json
+        import tempfile
+        header = struct('async_frame', 0x20, ('continuation', 'h', 0), ('site', 'u', 0x18))
+        with tempfile.TemporaryDirectory() as d:
+            path = d + '/spec.json'
+            Path(path).write_text(json.dumps({'pattern': 'caller', 'budgets': {'k': {}}}))
+            rc, _ = self.run_main(['budget', path, 'BIN', 'k'], TREE + [header])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(Path(path).read_text())['budgets'],
+                             {'k': {}, 'k-async': {'ns::caller': 0x240}})
 
 
 if __name__ == '__main__':
