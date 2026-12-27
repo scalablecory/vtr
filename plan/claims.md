@@ -482,8 +482,12 @@ Claude's reading, the protocol both leads follow:
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board
   and without an address in the program. `hal/raspberry-pi`, `hal/bcm2835`, `hal/lan95xx`,
-  `hal/cadence`, `hal/dwc2`, `hal/arm`'s serial port and `libraries/platform/usb`, decision
-  0273. Nothing in `platforms/`, `canvas` or `text-grid`: it only uses them.
+  `hal/cadence`, `hal/dwc2`, `hal/arm`'s serial port and `libraries/platform/usb`,
+  decision 0273, and a new library `serial-port` in `libraries/platform/`. `canvas` and
+  `text-grid` are only used. In your `platforms/aarch64-kernel`, new files alone: a header
+  with the start-up for a Pi that the platform itself does not include, an image in
+  `demo/`, its test, and the lines that register them. Say so here if you would rather
+  have it elsewhere.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
