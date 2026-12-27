@@ -95,7 +95,7 @@ task<io::result<void>> high_speed_card<H, T>::settle(io::cancel_token stop) {
   } else {
     r = co_await bring_up(stop);
     if (r)
-      ++card_.stats_.reidentified;
+      card_.found_again();
   }
   co_return r;
 }

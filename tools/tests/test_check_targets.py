@@ -25,7 +25,7 @@ class ScriptBuildTargets(unittest.TestCase):
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
                 patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
-                patch.object(check, 'find_test', side_effect=lambda _, n: infos[n]), \
+                patch.object(check, 'find_tests', return_value=infos), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True) as build, \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \
@@ -73,7 +73,7 @@ class ScriptBuildTargets(unittest.TestCase):
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
                 patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
-                patch.object(check, 'find_test', return_value=info), \
+                patch.object(check, 'find_tests', return_value={'refused': info}), \
                 patch.object(check.subprocess, 'run') as run, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(check.cmd_test(args), 0)
@@ -119,13 +119,24 @@ class FreshTree(unittest.TestCase):
             self.assertEqual(check.test_build_targets(
                 check.ctest_file_command(tmp, 'm1_sim_week'), {}, tmp), {'m1_sim'})
 
-    def test_ctest_info_falls_back_when_ctest_omits_the_command(self):
-        listing = json.dumps({'tests': [{'name': 'm1_sim_week', 'properties': []}]})
+    def test_a_list_of_tests_is_looked_up_with_one_listing(self):
+        # A test whose program is not there yet has no command in ctest's answer.
+        listing = json.dumps({'tests': [
+            {'name': 'm1_sim_week', 'properties': []}, {'name': 'm1_sim', 'properties': []},
+            {'name': 'other', 'command': ['/b/other'], 'properties': []},
+            {'name': 'cli', 'command': ['/b/cli'], 'properties': [
+                {'name': 'TIMEOUT', 'value': 5}]}]})
         done = subprocess.CompletedProcess([], 0, listing, '')
-        with patch.object(check.subprocess, 'run', return_value=done), \
-                patch.object(check, 'ctest_file_command', return_value=['/b/m1_sim']) as f:
-            self.assertEqual(check.ctest_info('linux-gcc', 'm1_sim_week'), (['/b/m1_sim'], {}))
-        f.assert_called_once()
+        with patch.object(check.subprocess, 'run', return_value=done) as run, \
+                patch.object(check, 'ctest_file_commands', return_value={
+                    'm1_sim_week': ['/b/m1_sim'], 'm1_sim': ['/b/m1_sim']}) as files, \
+                patch.object(check, 'configure') as configure:
+            self.assertEqual(check.find_tests('linux-gcc', ['cli', 'm1_sim_week', 'm1_sim']), {
+                'm1_sim_week': (['/b/m1_sim'], {}), 'm1_sim': (['/b/m1_sim'], {}),
+                'cli': (['/b/cli'], {'TIMEOUT': 5})})
+        run.assert_called_once()
+        files.assert_called_once()
+        configure.assert_not_called()
 
 
 class TidyBuildsNothing(unittest.TestCase):

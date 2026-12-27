@@ -17,19 +17,20 @@ are in `hal/` (`virtio` blk, `nvme`, `sdhci`, and `hal/linux/uring`'s files).
 | [`spi-nor`](spi-nor/README.md) | Serial NOR flash parts as raw flash, over any SPI device; what the part is comes from its own SFDP table |
 | [`kept`](kept/README.md) | One value of a program's, on a block device or in raw flash, that is whole after a power cut and never written over somebody else's data |
 | [`drive`](drive/README.md) | A card, a stick or a disk with its volume, for a program that keeps files there: it finds, mounts and repairs by itself. Used as `fat::drive` or `exfat::drive` |
+| [`any-drive`](any-drive/README.md) | The same for a program that takes what somebody puts in: `drive` over FAT or exFAT, whichever is there |
 
 ## How they depend on each other
 
 Each of the block libraries is written over `io::block_device` (`async-io`), with `core`,
 `buffer` and `coro`, and none depends on another but `drive` on `partition`, and `fat` and
 `exfat` on `drive`, for one header each, `vtr/<name>/drive.hpp`. `drive` names no file
-system. `flash` is a contract of its own, since a flash cannot be overwritten in place,
-and `spi-nor` is written to it. `kept` is written to both contracts, and takes its memory
-from `allocators`. `sdio` uses `sd`'s requests and controller concept, and `sync` and
-`executor` for its turns and limits; it is no block device. A `fat::drive` stacks the
-others by itself. A composition that does it by hand takes a device from `hal/`, a window
-from `block` over a `partition` entry, then `fat` or `exfat` on the window
-(`examples/storage-demo` does this on an image).
+system, and `any-drive` is over both. `flash` is a contract of its own, since a flash
+cannot be overwritten in place, and `spi-nor` is written to it. `kept` is written to both
+contracts, and takes its memory from `allocators`. `sdio` uses `sd`'s requests and
+controller concept, and `sync` and `executor` for its turns and limits; it is no block
+device. A `fat::drive` stacks the others by itself. A composition that does it by hand
+takes a device from `hal/`, a window from `block` over a `partition` entry, then `fat` or
+`exfat` on the window (`examples/storage-demo` does this on an image).
 
 ## Shared conventions
 

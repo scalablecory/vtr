@@ -30,6 +30,7 @@ it](#write-a-parser):
 #include <cstdio>
 #include <span>
 #include <unistd.h>
+#include <vtr/core/output.hpp>
 #include <vtr/parse/feeder.hpp>
 
 int main() {
@@ -53,10 +54,9 @@ int main() {
     std::span<const char> piece(buffer, static_cast<std::size_t>(got));
     so_far = mail.feed(piece, print);
   }
-  if (std::ferror(stdout)) // a full disk, behind a > on the command line
-    return std::perror("the mail cannot be written"), 1;
   if (so_far == status::failed)
     return std::fputs("\n(a line of it does not end with CR LF)\n", stderr), 1;
+  return vtr::end_of_output();
 }
 ```
 

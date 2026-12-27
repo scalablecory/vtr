@@ -1,4 +1,7 @@
 [
+ {"file": "tools/reach.py", "why": "--dependents misses the tests that are built from the sources", "from": "for part in ('include', 'src'))", "to": "for part in ('include',))", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
+ {"file": "tools/reach.py", "why": "--dependents takes what includes a header of the component's tests for a user", "from": "'%s/%s/' % (d, part) for", "to": "'%s/%.0s' % (d, part) for", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
+ {"file": "tools/reach.py", "why": "--dependents says nothing of what it may lack", "from": "    tell(judged[3])\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "an order-only input counts as what the output is made of", "from": ".split('||')[0].replace", "to": ".replace", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "an implicit input (a library that is linked) is left out", "from": "m.group(3).split('||')[0].replace('|', ' ')", "to": "m.group(3).split('|')[0]", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "a header named by a macro is not found", "from": "            if f in inc.by_macro:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
@@ -17,7 +20,7 @@
  {"file": "tools/reach.py", "why": "a preset that is not configured is passed over", "from": "        print('[INCOMPLETE] %s is not", "to": "        '' and print('[INCOMPLETE] %s is not", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "a CMake file newer than build.ninja is not said", "from": "    if check.planned_steps(reach.build, {'build.ninja'}):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "the first of two files with one name is taken", "from": "    if len(hits) == 1:", "to": "    if hits:", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
- {"file": "tools/reach.py", "why": "tests that name no target are not said", "from": "        if unknown:\n", "to": "        if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
+ {"file": "tools/reach.py", "why": "tests that name no target are not said", "from": "    if unknown:\n", "to": "    if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "a test that compiles the source when it runs is not found", "from": "        if files & reached or", "to": "        if", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "a test of an image is not found by its label", "from": "(targets and targets & names)", "to": "False", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},
  {"file": "tools/reach.py", "why": "a program not built yet is lost", "from": "t.get('command') or commands.get(t['name'], [])", "to": "t.get('command')", "cmd": "python3 -m unittest -q -f tools/tests/test_reach.py"},

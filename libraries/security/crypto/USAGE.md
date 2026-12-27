@@ -52,6 +52,7 @@ A download has arrived, and the publisher's page shows its SHA-256. Is it the sa
 #include <print>
 #include <span>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/sha2.hpp>
 
@@ -77,11 +78,7 @@ int main(int argc, char** argv) {
   const bool same = argc < 3 || crypto::from_hex<32>(argv[2]) == digest;
   if (argc > 2)
     std::println("{}", same ? "as published" : "NOT AS PUBLISHED: do not use it");
-  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
-    std::println(stderr, "the answer cannot be written");
-    return 2;
-  }
-  return same ? 0 : 1;
+  return vtr::end_of_output(same ? 0 : 1, 2);
 }
 ```
 

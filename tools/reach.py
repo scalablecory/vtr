@@ -299,6 +299,46 @@ def cmd_includers(args, check):
     return status
 
 
+def judged_tests(check, reach, reached):
+    """([test built from one of `reached`], [script that needs no build, not judged], how many
+    tests the preset has, the gaps), or None after saying that ctest lists none."""
+    p = subprocess.run(['ctest', '--test-dir', reach.build, '--show-only=json-v1'],
+                       capture_output=True, text=True)
+    if p.returncode:
+        print('[FAIL] ctest lists no test of %s: %s' % (reach.preset, p.stderr.strip()[:200]),
+              file=sys.stderr)
+        return None
+    tests = json.loads(p.stdout).get('tests', [])
+    commands = check.ctest_file_commands(reach.build)
+
+    def targets_of(t):
+        props = {q['name']: q.get('value') for q in t.get('properties', [])}
+        command = t.get('command') or commands.get(t['name'], [])
+        return command, check.test_build_targets(command, props, reach.build)
+    hit, unknown, scripts = reached_tests(reach, reached, tests, targets_of)
+    gaps = all_gaps(check, reach, reached, {
+        os.path.relpath(a, reach.root) for t in tests for a in t.get('command', [])
+        if a.endswith(includes.SOURCES) and os.path.isabs(a)})
+    if unknown:
+        gaps.append('%d test(s) name no target, so whether they reach it is not known: %s'
+                    % (len(unknown), some(unknown)))
+    return hit, scripts, len(tests), gaps
+
+
+def users_tests(check, preset, dirs):
+    """`check.py test --dependents`: the tests of a configured preset that are built from what the
+    components in `dirs` offer others, the files of their include/ and src/, their own tests
+    among them; None after saying why not."""
+    reach = Reach(check.ROOT, preset)
+    offered = tuple('%s/%s/' % (d, part) for d in dirs for part in ('include', 'src'))
+    judged = judged_tests(check, reach, reach.of(
+        {f for f in reach.tracked if f.startswith(offered)}))
+    if judged is None:
+        return None
+    tell(judged[3])
+    return judged[0]
+
+
 def cmd_affected_tests(args, check):
     """`check.py affected-tests HEADER[,HEADER] [-p PRESET[,PRESET]] [--names]`: the ctest
     tests that are built from one of the headers, or compile it when they run."""
@@ -309,33 +349,16 @@ def cmd_affected_tests(args, check):
             status = check.DID_NOT_RUN
             continue
         reach, headers = found
-        reached = reach.of(headers)
-        p = subprocess.run(['ctest', '--test-dir', reach.build, '--show-only=json-v1'],
-                           capture_output=True, text=True)
-        if p.returncode:
-            print('[FAIL] ctest lists no test of %s: %s' % (preset, p.stderr.strip()[:200]),
-                  file=sys.stderr)
+        judged = judged_tests(check, reach, reach.of(headers))
+        if judged is None:
             status = check.DID_NOT_RUN
             continue
-        tests = json.loads(p.stdout).get('tests', [])
-        commands = check.ctest_file_commands(reach.build)
-
-        def targets_of(t):
-            props = {q['name']: q.get('value') for q in t.get('properties', [])}
-            command = t.get('command') or commands.get(t['name'], [])
-            return command, check.test_build_targets(command, props, reach.build)
-        hit, unknown, scripts = reached_tests(reach, reached, tests, targets_of)
-        gaps = all_gaps(check, reach, reached, {
-            os.path.relpath(a, reach.root) for t in tests for a in t.get('command', [])
-            if a.endswith(includes.SOURCES) and os.path.isabs(a)})
-        if unknown:
-            gaps.append('%d test(s) name no target, so whether they reach it is not known: %s'
-                        % (len(unknown), some(unknown)))
+        hit, scripts, count, gaps = judged
         if args.names:
             print(','.join(hit))
         else:
             print('affected-tests: %s%d of %d tests of %s are built from %s%s' % (
-                'at least ' if gaps else '', len(hit), len(tests), preset, some(headers, 3),
+                'at least ' if gaps else '', len(hit), count, preset, some(headers, 3),
                 ':' if hit else ''))
             for t in hit:
                 print('  ' + t)

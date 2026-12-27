@@ -8,8 +8,8 @@
 
 namespace vtr::fat {
 
-template <io::block_device D, std::size_t CacheSectors>
-volume<D, CacheSectors>::second_entry::~second_entry() {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+volume<D, CacheSectors, Letters>::second_entry::~second_entry() {
   if (of == nullptr)
     return;
   const auto& slots = entry.slots;
@@ -27,18 +27,33 @@ volume<D, CacheSectors>::second_entry::~second_entry() {
       s[slots[i].offset] = std::byte{0xe5};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::locate(std::string_view path, file& dir,
-                                                         std::string_view& leaf) {
-  if (auto r = co_await walk_to_parent(path, dir, leaf); !r)
-    co_return std::unexpected(r.error());
-  if (leaf.empty())
-    co_return std::unexpected(error::invalid_argument); // the root
-  co_return co_await find(dir, leaf);
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::locate(std::string_view path, file& dir,
+                                                            wanted& what, entry_record& out) {
+  dir = root();
+  what.name = {};
+  for (std::size_t at = 0;;) {
+    at = path.find_first_not_of('/', at);
+    if (at == std::string_view::npos)
+      co_return result<void>{};
+    const std::string_view part = path.substr(at, path.find('/', at) - at);
+    at = path.find_first_not_of('/', at + part.size());
+    what.name = part;
+    auto r = co_await find(dir, what, out);
+    if (at == std::string_view::npos) // the last one
+      co_return r;
+    if (r && !out.is_dir())
+      r = std::unexpected(error::not_dir);
+    if (!r) {
+      what.name = {};
+      co_return r;
+    }
+    dir = to_file(out);
+  }
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::set_first_byte(slot_pos at, std::byte value) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::set_first_byte(slot_pos at, std::byte value) {
   auto s = co_await sector(at.lba, kind::dir, access::write);
   if (!s)
     co_return std::unexpected(s.error());
@@ -46,8 +61,8 @@ task<result<void>> volume<D, CacheSectors>::set_first_byte(slot_pos at, std::byt
   co_return result<void>{};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::delete_entry(const entry_info& entry) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::delete_entry(const entry_record& entry) {
   // Its long name's parts come into the cache first, so that nothing can fail once it is gone.
   const std::uint8_t last = entry.slot_count - 1;
   for (std::uint8_t i = 0; i < last; ++i)
@@ -60,7 +75,7 @@ task<result<void>> volume<D, CacheSectors>::delete_entry(const entry_info& entry
   // now that the entry is gone in the cache.
   struct rest {
     volume* of;
-    const entry_info& entry;
+    const entry_record& entry;
     ~rest() {
       for (std::uint8_t i = 0; i + 1 < entry.slot_count; ++i)
         if (std::byte* s = of->fast(entry.slots[i].lba, kind::dir, access::write))
@@ -70,23 +85,27 @@ task<result<void>> volume<D, CacheSectors>::delete_entry(const entry_info& entry
   co_return co_await sync();
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::create(std::string_view path) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::create(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return w;
   file dir;
-  std::string_view leaf;
-  const auto there = co_await locate(path, dir, leaf);
-  if (there)
-    co_return std::unexpected(error::exists);
-  if (there.error() != error::not_found || leaf.empty()) // empty: no such directory
-    co_return std::unexpected(there.error());
-  const auto made = co_await create_entry(dir, leaf, attr::archive, 0, true);
-  if (!made)
-    co_return std::unexpected(made.error());
+  entry_record made;
+  wanted what;
+  if (const auto there = co_await locate(path, dir, what, made); there)
+    co_return std::unexpected(what.name.empty() ? error::invalid_argument : error::exists);
+  else if (there.error() != error::not_found || what.name.empty()) // empty: no such directory
+    co_return there;
+  if (auto r = co_await create_entry(dir, what.name, attr::archive, 0, made, true); !r)
+    co_return r;
+  co_return co_await finish_entry(made);
+}
+
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::finish_entry(const entry_record& made) {
   // As in rename(): complete on the disk while it does not count, and then its first byte.
-  second_entry unfinished{this, *made};
-  const slot_pos at = made->slots[made->slot_count - 1];
+  second_entry unfinished{this, made};
+  const slot_pos at = made.where();
   std::byte* const entry = fast(at.lba, kind::dir, access::write) + at.offset;
   const std::byte first = entry[0];
   entry[0] = std::byte{0xe5};
@@ -98,27 +117,32 @@ task<result<void>> volume<D, CacheSectors>::create(std::string_view path) {
   co_return result<void>{};
 }
 
-template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::string_view to) {
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::rename(std::string_view from,
+                                                            std::string_view to) {
   if (auto w = may_write(); !w)
     co_return w;
   file from_dir, to_dir;
-  std::string_view leaf;
-  auto old = co_await locate(from, from_dir, leaf);
-  if (!old)
-    co_return std::unexpected(old.error());
-  const slot_pos old_at = old->slots[old->slot_count - 1];
-  auto there = co_await locate(to, to_dir, leaf);
-  if (!there && (there.error() != error::not_found || leaf.empty())) // empty: no such directory
-    co_return std::unexpected(there.error());
+  entry_record old, made; // `made` is first what has the new name already
+  wanted what;
+  if (auto r = co_await locate(from, from_dir, what, old); !r)
+    co_return r;
+  if (what.name.empty())
+    co_return std::unexpected(error::invalid_argument); // the root
+  const slot_pos old_at = old.where();
+  const auto there = co_await locate(to, to_dir, what, made);
+  if (!there && (there.error() != error::not_found || what.name.empty())) // no such directory
+    co_return there;
+  if (what.name.empty())
+    co_return std::unexpected(error::invalid_argument);
   // Its ".." names the directory it is in, and could be torn while it changes.
-  if (old->is_dir() && to_dir.first_cluster != from_dir.first_cluster)
+  if (old.is_dir() && to_dir.first_cluster != from_dir.first_cluster)
     co_return std::unexpected(error::unsupported);
   if (there) {
-    const slot_pos at = there->slots[there->slot_count - 1];
+    const slot_pos at = made.where();
     if (at.lba != old_at.lba || at.offset != old_at.offset)
       co_return std::unexpected(error::exists);
-    if (old->name_view() == leaf)
+    if (what.exact)
       co_return result<void>{};
   }
 
@@ -132,11 +156,10 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
       co_return std::unexpected(s.error());
     std::memcpy(was.data(), *s + old_at.offset, was.size());
   }
-  auto made = co_await create_entry(to_dir, leaf, old->attributes, 0, true);
-  if (!made)
-    co_return std::unexpected(made.error());
-  second_entry second{this, *made};
-  const slot_pos new_at = made->slots[made->slot_count - 1];
+  if (auto r = co_await create_entry(to_dir, what.name, old.attributes, 0, made, true); !r)
+    co_return r;
+  second_entry second{this, made};
+  const slot_pos new_at = made.where();
   std::byte* const entry = fast(new_at.lba, kind::dir, access::write) + new_at.offset;
   const std::byte first = entry[0];
   entry[0] = std::byte{0xe5};
@@ -154,7 +177,7 @@ task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::s
       co_return r;
   }
 
-  if (auto r = co_await delete_entry(*old); !r)
+  if (auto r = co_await delete_entry(old); !r)
     co_return r;
   second.of = nullptr;
   co_return result<void>{};

@@ -33,7 +33,7 @@ vtr::task<void> make_volume(auto& card, bool& made) try {
     co_return;
   }
   vtr::fat::drive drive(card);
-  co_await drive.erase_and_format({.label = "PUMP"});
+  co_await drive.erase_whole_disk({.label = "PUMP"}); // the drive does not know the mark
   made = true;
 } catch (const vtr::failure& failed) {
   vtr::platform::print("guides: no volume was made: %s\n", failed.what());

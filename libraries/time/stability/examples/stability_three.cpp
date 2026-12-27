@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/stability/confidence.hpp>
 #include <vtr/stability/streaming.hpp>
 
@@ -96,6 +97,5 @@ int main() {
                 "<text x=\"518\" y=\"%.0f\" fill=\"#191919\">%s</text>\n",
                 c.points.c_str(), c.color, c.end + 4, c.name);
   std::puts("</svg>");
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the picture"), 1;
+  return vtr::end_of_output();
 }

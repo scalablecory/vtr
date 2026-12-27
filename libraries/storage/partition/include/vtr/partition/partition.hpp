@@ -287,14 +287,15 @@ struct gpt_found {
   bool ok = false;
 };
 
-// One header and its entry array, checked; entries go to `t` when `keep`.
+// One header and its entry array, checked; entries go to `t` when `keep`. `noinline`, as the next
+// one: Clang would place its frame in read_table()'s, once for each call.
 template <std::size_t N, io::block_device D>
-task<std::expected<gpt_header, error>> read_gpt(D& d, vtr::lease& scratch, std::uint64_t lba,
-                                                table<N>& t, bool keep);
+[[gnu::noinline]] task<std::expected<gpt_header, error>>
+read_gpt(D& d, vtr::lease& scratch, std::uint64_t lba, table<N>& t, bool keep);
 
 template <std::size_t N, io::block_device D>
-task<std::expected<void, error>> read_logical(D& d, vtr::lease& scratch, const mbr_entry& ext,
-                                              table<N>& t);
+[[gnu::noinline]] task<std::expected<void, error>> read_logical(D& d, vtr::lease& scratch,
+                                                                const mbr_entry& ext, table<N>& t);
 } // namespace detail
 
 // Reads the partition table of `d` (see the top of this file). `scratch`: a lease whose

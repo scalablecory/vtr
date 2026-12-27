@@ -87,6 +87,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
@@ -169,6 +170,17 @@ public:
   task<io::result<void>> init(io::cancel_token stop);
   // The same, by the name that every device with a medium has (usb::stick, nvme::drive).
   task<io::result<void>> find_medium(io::cancel_token stop = {}) { return init(stop); }
+  // Whether a card is in the slot, and whether it is another one (sd.hpp's detecting_host); the
+  // card is asked nothing. For vtr::drive's changed().
+  [[nodiscard]] std::optional<std::uint32_t> medium_sign() const noexcept
+    requires detecting_host<H>
+  {
+    return h_->card_sign();
+  }
+  // How often a card was identified, by init() or by a request on a lost one: while it stays the
+  // same the card was not away. For vtr::drive, in a slot without a card detect.
+  [[nodiscard]] std::uint32_t medium_finds() const noexcept { return finds_; }
+  [[nodiscard]] T& timers() const noexcept { return *timers_; }
 
   using transfer = task_awaiter<io::completion<std::size_t>>;
   transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
@@ -277,6 +289,12 @@ private:
     busy_ = lost_ = exchanged_ = false;
     ready_ = identified;
     cid_ = info_.cid;
+    ++finds_;
+  }
+  // A request has identified the lost card again.
+  void found_again() noexcept {
+    ++stats_.reidentified;
+    ++finds_;
   }
 
   H* h_;
@@ -285,6 +303,7 @@ private:
   card_info info_{};
   card_stats stats_{};
   std::array<std::uint32_t, 4> cid_{}; // the card init() handed out, while ready_
+  std::uint32_t finds_ = 0;            // medium_finds()
   bool ready_ = false, busy_ = false;
   bool lost_ = false;      // a request found no card or no answer: check it before the next
   bool exchanged_ = false; // it was looked for and not found; until init()

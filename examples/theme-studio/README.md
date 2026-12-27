@@ -146,9 +146,9 @@ sees it has P3.
   "Copy" gives; that 20 moves within a frame draw once; addresses that a stranger wrote;
   that nothing moves when the page outgrows the window, a fault appears, another second
   color is chosen, or "Copy" answers.
-- `theme_studio_page_test_wide`: the same with the widest letters that a system comes
-  with, a fifth wider than Windows': the field, both previews and a new line of the
-  snippet are still seen together in a window 650 pixels high.
+- `theme_studio_page_test_runner`, and so the two below: the same with the letters of
+  GitHub's runner, which are a fifth wider than Windows': the field, both previews and a
+  new line of the snippet are still seen together in a window 650 pixels high.
 - `theme_studio_screen_test` (the same way, in a browser told that its screen has Display
   P3): the field, the lines and the sentence there, the previews as on another screen, the
   sheet and its switches, and a window that moves to a screen without P3, to one with

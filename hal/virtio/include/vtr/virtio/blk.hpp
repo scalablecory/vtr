@@ -183,6 +183,9 @@ class blk_device {
   };
 
 public:
+  // Nobody can put another medium in (vtr/drive/drive.hpp).
+  static constexpr bool medium_stays = true;
+
   struct transfer_ops : ops_common {
     using result_type = io::completion<std::size_t>;
     static result_type finish(blk_device&, slot& s) noexcept;

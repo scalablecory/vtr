@@ -21,6 +21,7 @@ slowly.
 #include <algorithm>
 #include <cstdio>
 #include <span>
+#include <vtr/core/output.hpp>
 #include <vtr/signal_envelope/follower.hpp>
 #include <vtr/wav/file.hpp>
 
@@ -52,8 +53,7 @@ int main(int argc, char** argv) {
     std::printf("only the beginning could be read: %s\n", describe(end.error()));
     return 1;
   }
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the needle"), 1;
+  return vtr::end_of_output();
 }
 ```
 

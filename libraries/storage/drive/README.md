@@ -1,6 +1,6 @@
 # drive
 
-Status: experimental (0.1.0). Decision 0245.
+Status: experimental (0.1.0). Decisions 0245 and 0262.
 
 Names: target `vtr::drive`, include `<vtr/drive/...>`, namespace `vtr::drive`.
 
@@ -8,17 +8,23 @@ A card, a stick or a disk with the volume on it, for a program that keeps a few 
 there. It looks for the medium, finds the volume, mounts it, and repairs what a power cut
 or a pull left of its own work. It names no file system: a program includes
 `vtr/fat/drive.hpp` and uses `fat::drive`, or `vtr/exfat/drive.hpp` and `exfat::drive`.
-[USAGE.md](USAGE.md) shows both in use, and what differs between them.
+`any-drive` takes either. [USAGE.md](USAGE.md) shows both in use, and what differs between
+them.
 
 - `append` adds to a file, `keep` replaces a whole one, `load` reads one. What they wrote
   is safe when they return, also when a flush failed on the way.
+- `list`, `read` (a part of a file), `make_directory`, `remove` and `free_bytes`. Files
+  get their dates from the program's clock.
 - Between two calls the medium may be another one, or none; `open()` holds it for longer.
+  `changed` waits until one is put in.
+- Calls of several coroutines take turns.
 - Only a card with the program's own file is repaired without a question, and none is ever
   formatted without one.
 - A disk with something else on it is named, not written.
 
-API: `vtr/drive/drive.hpp` (`basic_drive`, `options`, `open_options`),
-`vtr/drive/error.hpp` (`error`, `describe`).
+API: `vtr/drive/drive.hpp` (`basic_drive`, `options`, `open_options`, `list_options`),
+`vtr/drive/listing.hpp` (`listing`, `entry`), `vtr/drive/clock.hpp` (`clock`,
+`date_time`), `vtr/drive/error.hpp` (`error`, `describe`).
 
 ```cpp
 vtr::fat::drive drive(card, {.ours = "/cellar-weather.csv"});
@@ -28,7 +34,7 @@ std::optional found = co_await drive.load("/cellar-weather.set", memory);
 ```
 
 Examples: `examples/drive_first.cpp` (one program over both file systems),
-`examples/drive_either.cpp` (whichever of the two is on the card),
+`examples/drive_days.cpp` (a file a day, and the oldest removed),
 `examples/drive_choose.cpp` (which of several disks is the program's).
 
 Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz` and `drive_exfat_fuzz`.
@@ -39,7 +45,13 @@ Footprint gate: `drive_footprint`.
 Header-only.
 
 - `include/vtr/drive/drive.hpp`: `basic_drive`, with the contract of each call.
+- `include/vtr/drive/listing.hpp`: what `list()` gives, in pages of its own.
+- `include/vtr/drive/clock.hpp`: a date, and how a clock's time becomes one.
+- `include/vtr/drive/turns.hpp`: whose turn it is; the waiting ones are in their own
+  frames.
 - `include/vtr/drive/error.hpp`: what a drive refuses, with a text for each.
+- `include/vtr/drive/detail/medium.hpp`: what a device says of its medium, and how
+  `changed()` waits.
 - `include/vtr/drive/detail/cause.hpp`: why a step failed, whoever said so, and the one
   place that throws it; the names of the files beside.
 - `include/vtr/drive/detail/open_impl.hpp`: finding, mounting, repairing, formatting.
@@ -56,10 +68,26 @@ What a file system has to bring is `fat::drive_system` in
 
 ## Ownership, cancellation, allocation
 
-The drive refers to the device and to the texts in its options, which must outlive it. It
-is not movable, and making it asks nothing of the device. One call at a time: a second one
-panics, and so does `forget()` during one. A call cannot be canceled; its path, bytes and
-memory stay as they are until it returns.
+The drive refers to the device, to the clock and to the texts in its options, which must
+outlive it. It is not movable, and making it asks nothing of the device. A call waits for
+those before it, in their order, without memory; `turn(stop)` waits for that and can be
+canceled. `forget()` during a call panics. A call cannot be canceled; its path, bytes and
+memory stay as they are until it returns. A drive that is destroyed while a call runs or
+waits, `changed()` included, panics and says so.
+
+`changed(stop)` takes no turn, and one coroutine at a time may be in it. It needs two
+members of the device: `medium_sign()`, 0 without a medium and another number for each
+that was put in, and `timers()`. `sd::card`, `sd::high_speed_card` (over a controller that
+has `card_sign()`) and `usb::stick` have them. A device whose medium can be taken out
+needs `find_medium()`; one that nobody can change says `medium_stays`. Neither: it does
+not compile.
+
+A drive that is held open has to learn that its medium was away. `medium_sign()` tells it;
+where that is missing, `medium_finds()` does, how often the device has found a medium. A
+device with neither fails each request on a medium that was away, with `not_connected`,
+`not_found` or `closed`, until `find_medium()`.
+
+A `listing` has pages of its own from `alloc::pages`, and is good when the drive has gone.
 
 An open drive has memory from `alloc::pages`: the volume's sectors, and 4096 bytes. That
 is two pages at blocks of 512 bytes, and nine at 4096; with exFAT it is two more, for its
@@ -70,16 +98,24 @@ frames.
 
 ### Errors
 
-- `io_failure`: `no_medium`; the device's failures; the volume's `io` and `writes_lost`.
+- `io_failure`: `no_medium`, `was_away`; the device's failures; the volume's `io` and
+  `writes_lost`.
 - `state_conflict`: `nothing_known`, `no_such_partition`, `needs_repair`, `closed`; the
   volume's `not_found`, `exists` and `read_only`.
 - `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`; a damaged table or
   volume.
 - `out_of_space`: a full volume, and `no_buffer_space` without memory.
-- `invalid_argument`: every other code, among them a disk that holds something else.
+- `invalid_argument`: every other code, among them a disk that holds something else, and
+  `may_hold_files`, which only `erase_and_format()` throws.
 - What the device's `find_medium()` throws passes through.
-- Values: `load()` gives nothing for no such file, `holds()` is false for a disk without
-  the file, whatever is on it.
+  `no_card_detect` is from `changed()` alone.
+- Values: `load()` and `read()` give nothing for no such file, `list()` is empty for no
+  such directory, `remove()` is false when there was nothing, `holds()` for a disk without
+  the file, whatever is on it. `changed()` is false after a stop.
+- A listing without the damaged entries and those whose name cannot be in a path, or cut
+  at `at_most`, says so: `is_whole()`.
+- After a throw of `make_directory()` some of the directories may be there, whole and
+  empty; of `remove()`, the file with all its bytes, or none.
 - After a throw of `append()` the file has what it had, and perhaps some or all of the new
   bytes; of `keep()`, the old contents or the new. After a failure of the device the drive
   is closed, whoever opened it. The next call opens it again, finds the volume marked, and
@@ -97,12 +133,38 @@ frames.
   `keep()` or `append()` that says so has removed eight.
 - A table with more partitions than `partition::table<>` holds is `which_partition`.
 - On an open drive an `append()` is two writes and two flushes, if the file does not grow
-  into a new cluster, and a `keep()` 12 flushes over FAT and 7 over exFAT. FAT takes one
+  into a new cluster, and a `keep()` 13 flushes over FAT and 7 over exFAT. FAT takes one
   more for each new name in a part of the directory where no long name was. Opening and
   closing takes two or three more. A medium that is there gets no request to look for it.
-- A step that looks up a name takes 7.3 KB of frames with an optimizing Clang (exFAT: 12.4
-  KB), and gives them back; what waits around it takes about 1 KB. `tests/frames.json` has
-  each coroutine's limit.
+- A call on a drive that is held open reads one block, to see whether the medium was away.
+  Who pays: a program that calls `open()`, over an `sd::card` in a slot without the wire
+  that tells of cards. With the wire, on a USB stick, over a medium that stays and on a
+  closed drive, a call reads nothing for it.
+- The largest frames with an optimizing Clang: 5.1 KB while `partition::read_table` runs,
+  2.4 KB for the search around it, 1.3 KB for a look at the files beside a name. The
+  repair of a FAT volume has one of 5.7 KB. `erase_and_format()` has one of 7.4 KB when it
+  looks for the partition for files, with the table's reading in it. `tests/frames.json`
+  has the limit of each coroutine of the drive's own.
+- `changed()` looks four times a second, only while somebody waits, and tells a card that
+  two looks in a row have found.
+- `free_bytes()` reads the FAT, or the bitmap of exFAT, once for each mount.
+
+### Size
+
+What a program links, in bytes, over the same program with the device alone (Clang 20,
+`-O2`, x86-64, `--gc-sections`, a `fat::drive` over `block::memory_device`):
+
+| the program | code | constants |
+|---|---|---|
+| calls `append()`, for names in every alphabet | 177,648 | 15,096 |
+| the same with `fat::ascii_letters` | 177,216 | 14,368 |
+| and calls `list()` | +5,312 | +160 |
+| or calls `keep()` | +7,760 | +192 |
+
+Of the first line 75,840 are the volume's, as [fat](../fat/README.md#size) counts them.
+The turns are in each line: a program with one coroutine has them too, as its calls go
+through the same code. Dates, `changed()`, `read()`, `remove()` and the erasing add no
+code where nobody calls them.
 
 ## Known hazards
 
@@ -112,9 +174,35 @@ frames.
   the `.ours` file is on it. A pull, a cut, a failed unmount or a refused frame between
   the two leaves a card that looks like a stranger's: every later write says
   `needs_repair`, until a person says `repair()`. A card that `erase_and_format()` made
-  has the file from the start.
-- **`erase_and_format()` on a damaged table** erases the whole disk, partitions too, when
-  neither copy can be read, or the second one names no two that fit.
+  has the file from the start. For any other, `append(ours, "")` when the card is put in
+  makes the time short.
+- **A card that is exchanged on an open drive.** The next call goes on with the card that
+  is there, the same or another. After a use of `volume()` it throws `was_away` instead:
+  what that user had not synced is lost. So do `remove()` and `keep()`, since on another
+  card the file of that name can be somebody else's. `open()` never throws it. **A closed
+  drive says nothing of an exchange**: each call takes the card that is in.
+- **A card that goes away in the middle of an `append()`** makes it throw `was_away`,
+  though the line may be on the card. A program that adds it again can have it twice.
+- **A card detect wire that is tied to ground** says that the first card never left. Over
+  an `sd::card` the exchange is found by the first request that fails, so the call after
+  it throws `was_away`. What a call answers from memory until then is the old card's.
+- **A card that is exchanged in a USB reader** is found only by a request that fails,
+  since only the reader is told. A call that needs no request, as a `holds()` or `list()`
+  whose blocks are in memory, answers for the card that has gone. Over `usb::msc::disk`
+  the request fails when the reader says that the medium changed or that it was reset, or
+  when its answer is lost; a change can reach the new card only if the reader reports
+  nothing, or says that its medium cannot be taken out. `close()` the drive before the
+  card goes to a PC.
+- **A line between a `load()` and a `keep()`.** Each call has its turn, but two calls do
+  not belong together: another coroutine's can come between.
+- **`erase_and_format()` erases another system's volume** when it is in the only partition
+  for files, as an NTFS volume of Windows is, or on the whole disk without a table.
+- **`erase_and_format()` does not see everything behind a blank first block.** A disk
+  whose first block is all zeros looks like a new card. The rest of a GPT, and a FAT,
+  exFAT or NTFS volume at one of the usual places (blocks 63, 256, 2048, 8192, 16384 and
+  32768), make it refuse, with `may_hold_files` or `lost_table`. A Linux partition alone,
+  or a volume that begins elsewhere, is erased.
+- **`erase_whole_disk()` asks for nothing**: every partition goes, a Linux system's too.
 - **A cut can cost lines that were safe,** over FAT. On a card that leaves a sector half
   old and half new, the size of a file that `append()` was changing can come out too
   small, and the repair cuts the file there. `last_repair()` counts it in `tails` when the
@@ -140,8 +228,10 @@ frames.
 
 ## Not supported
 
-Making directories, reading a file in parts and listing files: `volume()` does those.
-Waiting until a card comes. Writing a partition table, or repairing one. A disk with two
+Renaming, and writing in the middle of a file: `volume()` does those. `changed()` over a
+device without `medium_sign()` (it does not compile): `raspberry-pi`'s `card_slot` is one.
+Telling a card that is put into a USB reader. Removing a directory
+that has files. Writing a partition table, or repairing one. A disk with two
 volumes that both fit, unless `.partition` names one. A device whose buffers have to start
 at multiples of more than 4096 bytes (`unsuitable_alignment`). `keep_tails` in the repair
 that a drive makes by itself.
@@ -151,16 +241,23 @@ that a drive makes by itself.
 On `block::memory_device` in a slot that can be emptied and counts requests. The `_exfat`
 tests are the same cases over exFAT.
 
-- `drive_test`, `drive_open_exfat_test` (38 cases, six of them over exFAT only): which
-  volume is taken, and what is said when none is; when one is repaired; a card that is
-  exchanged, or pulled at any request; `holds`, the memory, and the codes.
-- `drive_files_test` (24 cases), `drive_files_exfat_test`: the three calls; their writes
-  and flushes counted; files beside a name on a stranger's disk; a write or flush that
-  fails; a full card; 520 to 840 power cuts in each of two shapes of a torn sector, and a
-  second one. The file is the old one or the new one, and has each line of an earlier
-  call. (The files are too short to show FAT's hazard above.)
-- `drive_step_test` (2 cases), `drive_step_exfat_test`: each call broken off at each frame.
-- `drive_refused_test` (4 cases), `drive_refused_exfat_test`: no pages, and none kept.
+- `drive_test`, `drive_open_exfat_test`: which volume is taken and when it is repaired; a
+  card that is exchanged, or pulled at any request; `holds`, the memory, and the codes.
+- `drive_files_test` (26 cases): the three calls, a write or flush that fails, a full
+  card, and power cuts at each write in two shapes of a torn sector: the file is the old
+  one or the new one, with each line of an earlier call. (Too short to show FAT's hazard
+  above.)
+- `drive_tree_test` (19 cases): `list`, `read`, directories, `remove`, dates, turns, 720
+  to 1,760 power cuts for each call that writes.
+- `drive_guests_test` (9 cases): what others left on the card: a file marked read-only,
+  names that are none, a damaged partition beside the good one; what an erase takes and
+  what it refuses; a format of a whole disk cut at each write, and done again.
+- `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
+  card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
+- `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (5
+  cases): no pages, and none kept.
+- `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
+  torn, or requests that fail.
 - `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,
   and what `keep` and `append` returned for is there. `drive_frames`: the frames' limits.
 - On a card of QEMU's, by hand: `tests/README.md`.

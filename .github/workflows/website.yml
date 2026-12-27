@@ -2,6 +2,7 @@ name: website
 # Builds the website (examples/website/README.md), tests it in a browser and publishes it on
 # GitHub Pages. Started by hand alone: Actions, website, Run workflow. It publishes nothing
 # before Settings, Pages, Source is "GitHub Actions" (decision 0258).
+# Before that, examples/website/check_site.py runs the same tests here, on one's own machine.
 on: workflow_dispatch
 permissions: {}
 concurrency:
@@ -26,54 +27,64 @@ jobs:
           mkdir -p "$shell"
           ln -s "$(command -v google-chrome)" "$shell/chrome-headless-shell"
         id: ready
-      # A test that fails hides no other's result: each of these runs once the runner is ready.
-      - run: tools/check.py test website_colors_runs,website_make_test,website_lists_make_test -p linux-clang
-      - run: tools/check.py build -p wasm website
+      - name: Build the site
+        run: tools/check.py build -p wasm website
         id: site
+
+      # The tests, by the list in check_site.py. One that fails hides no other's result: each step
+      # runs once the site is there. Those that go on after an error have not passed on a runner yet:
+      # they say what fails, and the site is published all the same.
+      - name: Test what the pages are made of
+        run: examples/website/check_site.py tree
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-      - run: tools/check.py test website_first_test,website_first_test_wide,website_keys_test -p wasm
+      - name: Test the first page, and keys
+        run: examples/website/check_site.py first
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
-      - run: tools/check.py test website_hello_test,website_hello_test_wide -p wasm
+      - name: Test the page of hello-web
+        run: examples/website/check_site.py hello
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
-      - run: tools/check.py test website_lists_test,website_lists_test_wide -p wasm
+      - name: Test the libraries and the boards
+        run: examples/website/check_site.py lists
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
-      - run: tools/check.py test theme_studio_page_test,theme_studio_page_test_wide,theme_studio_keys_test -p wasm
+      - name: Test the theme studio
+        run: examples/website/check_site.py studio
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      - name: Test the page of Contour, without a sound
+        run: examples/website/check_site.py contour
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+        continue-on-error: true
+      - name: Test a person's settings
+        run: examples/website/check_site.py settings
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+        continue-on-error: true
+      - name: Test the page of Contour, played
+        run: examples/website/check_site.py sound
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+        continue-on-error: true
+
       # Everybody can read these at the run, the whole log only who is signed in.
       - name: Say what failed
-        if: ${{ failure() }}
-        run: |
-          for log in build/logs/*.failed-*.log; do
-            [ -e "$log" ] || continue
-            text=$(tail -n 25 "$log" | cut -c1-400 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
-            echo "::error title=$(basename "$log")::$text"
-          done
-      # What only this machine can show: how the pages look with its fonts. The pages send no
-      # report, so run_page.py waits its five seconds and says that they failed.
+        run: examples/website/check_site.py failed
+        if: ${{ !cancelled() }}
+        id: failed
+      # What only this machine can show: how the pages look with its fonts.
       - name: Take pictures of the pages
-        if: ${{ failure() && steps.site.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.failed.outputs.any == 'true' && steps.site.outcome == 'success' }}
         run: |
-          site=build/wasm/vtr/website/site/vtr
-          mkdir -p build/logs/pictures
-          picture() {
-            python3 tools/browser/run_page.py --mount /vtr "$site" --mount /vtr/ "$site/index.html" \
-              --mount /vtr/theme-studio/ "$site/theme-studio/index.html" --timeout 5 \
-              --size "$2" --shot "build/logs/pictures/$1.png" "$3" || true
-          }
-          picture first 1280x900 vtr/
-          picture first-low 1366x650 vtr/
-          picture first-whole 1280x3600 vtr/
-          picture hello-web 1280x900 vtr/hello-web.html
-          picture hello-web-low 1366x650 vtr/hello-web.html
-          picture hello-web-whole 1280x6000 vtr/hello-web.html
-          picture libraries 1280x1600 vtr/libraries.html
-          picture boards 1280x1600 vtr/boards.html
-          picture studio 1366x650 vtr/theme-studio/
-          picture studio-whole 1366x1600 vtr/theme-studio/
-          fc-match system-ui && fc-match sans-serif && fc-match monospace
-          fc-list : family | sort -u > build/logs/pictures/fonts.txt
+          python3 tools/browser/look.py --site build/wasm/vtr/website/site --out build/logs/pictures \
+            "first vtr/ 1280x3600 bars" "first-320 vtr/ 320x5000 bars" \
+            "hello-web vtr/hello-web.html 1280x6000 bars" "hello-web-320 vtr/hello-web.html 320x8000 bars" \
+            "contour vtr/contour.html 1280x3600 bars" "contour-320 vtr/contour.html 320x6000 bars" \
+            "libraries vtr/libraries.html 1280x1600 bars" "libraries-320 vtr/libraries.html 320x1600 bars" \
+            "boards vtr/boards.html 1280x1600 bars" "boards-320 vtr/boards.html 320x1600 bars" \
+            "studio vtr/theme-studio/ 1366x1600 bars" "studio-low vtr/theme-studio/ 1366x650 bars" \
+            "studio-320 vtr/theme-studio/ 320x3000 bars" || true
+          for name in system-ui sans-serif Arial monospace; do
+            echo "$name: $(fc-match "$name")"
+          done | tee build/logs/pictures/fonts.txt
+          fc-list : family | sort -u >> build/logs/pictures/fonts.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ failure() }}
+        if: ${{ !cancelled() && steps.failed.outputs.any == 'true' }}
         with:
           name: logs-and-pictures
           path: build/logs

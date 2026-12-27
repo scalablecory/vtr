@@ -10,6 +10,7 @@
 #include <print>
 #include <span>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
@@ -61,7 +62,5 @@ int main(int argc, char** argv) {
                                {.address = 0x8'0000, .size = 0x20'0000})) // where the program lies
       good = false;
   }
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
-  return good ? 0 : 1;
+  return vtr::end_of_output(good ? 0 : 1);
 }

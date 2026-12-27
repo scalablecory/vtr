@@ -1,6 +1,6 @@
 // The bodies of exfat::volume's writes (write_bytes) and entry sets (to_file, gather,
 // put_entries, fill_stream, update_entry, delete_set, second_set, drop_first, dir_step, search,
-// find, dir_is_empty, walk_to_parent, free_run, grow_dir, create_entry). Their declarations and
+// dir_is_empty, locate, free_run, grow_dir, create_entry and its parts). Their declarations and
 // contracts are in `../exfat.hpp`, which includes this file at its end; included first,
 // it includes exfat.hpp, which then finishes this file's definitions.
 #pragma once
@@ -100,7 +100,7 @@ task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uin
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
+file volume<D, CacheSectors>::to_file(const entry_record& e) const noexcept {
   file f;
   f.first_cluster = e.first_cluster;
   f.size = e.size;
@@ -120,9 +120,8 @@ file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>>
-volume<D, CacheSectors>::gather(const std::array<slot_pos, max_set_entries>& slots,
-                                std::uint8_t count, set_bytes& buf) {
+task<result<void>> volume<D, CacheSectors>::gather(const set_places& slots, std::uint8_t count,
+                                                   set_bytes& buf) {
   for (int attempt = 0; attempt < 8; ++attempt) {
     bool all = true;
     for (std::uint8_t i = 0; i < count && all; ++i) {
@@ -142,9 +141,8 @@ volume<D, CacheSectors>::gather(const std::array<slot_pos, max_set_entries>& slo
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>>
-volume<D, CacheSectors>::put_entries(const std::array<slot_pos, max_set_entries>& slots,
-                                     std::uint8_t from, std::uint8_t to, const set_bytes& buf) {
+task<result<void>> volume<D, CacheSectors>::put_entries(const set_places& slots, std::uint8_t from,
+                                                        std::uint8_t to, const set_bytes& buf) {
   for (int attempt = 0; attempt < 8; ++attempt) {
     const std::uint64_t missing = not_cached(slots, from, to);
     if (missing == 0) {
@@ -160,9 +158,8 @@ volume<D, CacheSectors>::put_entries(const std::array<slot_pos, max_set_entries>
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-std::uint64_t
-volume<D, CacheSectors>::not_cached(const std::array<slot_pos, max_set_entries>& slots,
-                                    std::uint8_t from, std::uint8_t to) noexcept {
+std::uint64_t volume<D, CacheSectors>::not_cached(const set_places& slots, std::uint8_t from,
+                                                  std::uint8_t to) noexcept {
   for (std::uint8_t i = from; i < to; ++i)
     if (fast(slots[i].lba, kind::dir, access::read) == nullptr)
       return slots[i].lba;
@@ -170,14 +167,15 @@ volume<D, CacheSectors>::not_cached(const std::array<slot_pos, max_set_entries>&
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-void volume<D, CacheSectors>::fill_stream(std::byte* st, const file& f) const noexcept {
+template <class From>
+void volume<D, CacheSectors>::fill_stream(std::byte* stream, const From& from) noexcept {
   std::uint8_t flags = 1; // AllocationPossible
-  if (f.contiguous && f.first_cluster != 0)
+  if (from.contiguous && from.first_cluster != 0)
     flags |= 2; // NoFatChain
-  st[1] = std::byte{flags};
-  store_le64(st + 8, f.valid);
-  store_le32(st + 20, f.first_cluster);
-  store_le64(st + 24, f.size);
+  stream[1] = std::byte{flags};
+  store_le64(stream + 8, from.valid);
+  store_le32(stream + 20, from.first_cluster);
+  store_le64(stream + 24, from.size);
 }
 
 template <io::block_device D, std::size_t CacheSectors>
@@ -198,9 +196,8 @@ task<result<void>> volume<D, CacheSectors>::update_entry(file& f) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>>
-volume<D, CacheSectors>::delete_set(const std::array<slot_pos, max_set_entries>& slots,
-                                    std::uint8_t count) {
+task<result<void>> volume<D, CacheSectors>::delete_set(const set_places& slots,
+                                                       std::uint8_t count) {
   for (int attempt = 0; attempt < 8; ++attempt) {
     const std::uint64_t missing = not_cached(slots, 0, count);
     if (missing == 0) {
@@ -214,8 +211,7 @@ volume<D, CacheSectors>::delete_set(const std::array<slot_pos, max_set_entries>&
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-void volume<D, CacheSectors>::clear_in_use(const std::array<slot_pos, max_set_entries>& slots,
-                                           std::uint8_t count) noexcept {
+void volume<D, CacheSectors>::clear_in_use(const set_places& slots, std::uint8_t count) noexcept {
   for (std::uint8_t i = 0; i < count; ++i)
     fast(slots[i].lba, kind::dir, access::write)[slots[i].offset] &= std::byte{0x7f};
 }
@@ -238,9 +234,8 @@ volume<D, CacheSectors>::second_set::~second_set() {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>>
-volume<D, CacheSectors>::drop_first(const std::array<slot_pos, max_set_entries>& slots,
-                                    std::uint8_t count, second_set& second) {
+task<result<void>> volume<D, CacheSectors>::drop_first(const set_places& slots, std::uint8_t count,
+                                                       second_set& second) {
   auto r = co_await sync();
   second.tried = true;
   if (!r)
@@ -271,90 +266,88 @@ auto volume<D, CacheSectors>::dir_step(dir_cursor& c, slot_pos& p, std::uint64_t
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir, const name16& want) {
+task<result<void>> volume<D, CacheSectors>::search(const file& dir, wanted& what,
+                                                   entry_record& out) {
   if (!dir.is_dir())
     co_return std::unexpected(error::not_dir);
   dir_cursor c = list(dir);
-  scan_state s;
-  s.wanted = &want;
+  scan_state s(out, what.name);
   for (;;) {
     std::uint64_t m = 0;
     kind mk = kind::dir;
     const step st = scan_step(c, s, m, mk);
-    if (st == step::ok)
-      co_return s.e;
+    if (st == step::ok) {
+      if (what.named != nullptr)
+        what.named->name_size = name_of(s.buf, what.named->name);
+      co_return result<void>{};
+    }
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
-    if (st != step::miss)
+    if (st != step::miss) {
+      what.damaged = s.bad_sets;
       co_return std::unexpected(s.wanted_broken ? error::corrupt : error::not_found);
+    }
     if (auto r = co_await load(m, mk); !r)
       co_return std::unexpected(r.error());
   }
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::find(const file& dir, std::string_view name) {
-  name16 want;
-  if (!to_utf16(name, want) || want.size == 0 || name == "." || name == "..")
-    co_return std::unexpected(error::invalid_name);
-  for (std::size_t i = 0; i < want.size; ++i)
-    want.units[i] = up_.up(want.units[i]);
-  co_return co_await search(dir, want);
-}
-
-template <io::block_device D, std::size_t CacheSectors>
 task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
-  dir_cursor c = list(dir);
-  auto e = co_await next(c);
+  wanted any;
+  entry_record entry;
+  auto e = co_await search(dir, any, entry);
   if (e)
     co_return false;
   if (e.error() == error::not_found)
-    co_return c.damaged == 0; // a repair may bring those back
+    co_return any.damaged == 0; // a repair may bring those back
   co_return std::unexpected(e.error());
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path, file& dir,
-                                                           std::string_view& leaf,
-                                                           std::uint32_t forbid, file* up) {
+task<result<void>> volume<D, CacheSectors>::locate(std::string_view path, file& dir, wanted& what,
+                                                   entry_record& out) {
   dir = root();
-  if (up != nullptr)
-    *up = root();
-  leaf = {};
-  std::size_t i = 0;
-  for (;;) {
-    while (i < path.size() && path[i] == '/')
-      ++i;
-    if (i == path.size())
+  if (what.up != nullptr)
+    *what.up = root();
+  what.name = {};
+  for (std::size_t at = 0;;) {
+    // Not find(): it calls memchr, which freestanding runtimes lack; nor substr(), which can throw.
+    while (at < path.size() && path[at] == '/')
+      ++at;
+    if (at == path.size())
       co_return result<void>{};
-    std::size_t j = i; // not find(): it calls memchr, which freestanding runtimes lack
-    while (j < path.size() && path[j] != '/')
-      ++j;
-    const std::string_view part{path.data() + i, j - i}; // not substr(): it can throw
-    std::size_t k = j;
-    while (k < path.size() && path[k] == '/')
-      ++k;
-    if (k == path.size()) {
-      leaf = part;
-      co_return result<void>{};
+    const std::size_t from = at;
+    while (at < path.size() && path[at] != '/')
+      ++at;
+    const std::string_view part{path.data() + from, at - from};
+    while (at < path.size() && path[at] == '/')
+      ++at;
+    const bool last = at == path.size();
+    what.name = part;
+    const std::size_t units = utf16_size(part);
+    result<void> r = std::unexpected(error::invalid_name);
+    if (units != 0 && units <= max_name_units && part != "." && part != "..")
+      r = co_await search(dir, what, out);
+    if (last)
+      co_return r;
+    if (r && !out.is_dir())
+      r = std::unexpected(error::not_dir);
+    if (r && what.forbid != 0 && out.first_cluster == what.forbid)
+      r = std::unexpected(error::invalid_argument);
+    if (!r) {
+      what.name = {};
+      co_return r;
     }
-    auto e = co_await find(dir, part);
-    if (!e)
-      co_return std::unexpected(e.error());
-    if (!e->is_dir())
-      co_return std::unexpected(error::not_dir);
-    if (forbid != 0 && e->first_cluster == forbid)
-      co_return std::unexpected(error::invalid_argument);
-    if (up != nullptr)
-      *up = dir;
-    dir = to_file(*e);
-    i = k;
+    if (what.up != nullptr)
+      *what.up = dir;
+    dir = to_file(out);
   }
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, std::uint8_t total,
-                                                     std::array<slot_pos, max_set_entries>& slots,
+task<result<bool>> volume<D, CacheSectors>::free_run(const file& dir, const file* up,
+                                                     std::uint8_t total, set_places& slots,
                                                      bool may_grow) {
   const bool one_sector = std::uint32_t{total} * 32 <= ss_;
   dir_cursor place = list(dir);
@@ -380,7 +373,6 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
         co_return std::unexpected(error::no_space);
       if (auto r = co_await grow_dir(place.dir, up); !r)
         co_return std::unexpected(r.error());
-      dir = place.dir;
       continue;
     }
     if (st != step::ok)
@@ -421,7 +413,7 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
       run = 0;
     }
     if (!(type & entry_type::in_use)) {
-      slots[run++] = p;
+      slots.put(run++, p, l_.sector_shift);
       if (run == total && !ended)
         co_return true;
     } else {
@@ -442,7 +434,7 @@ task<result<void>> volume<D, CacheSectors>::end_at(slot_pos p) {
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::grow_dir(file& d, const file* up) {
   set_bytes buf;
-  std::array<slot_pos, max_set_entries> slots{};
+  set_places slots;
   bool found = false;
   if (!d.root) {
     if (auto r = co_await gather(d.slots, d.slot_count, buf); !r)
@@ -451,8 +443,7 @@ task<result<void>> volume<D, CacheSectors>::grow_dir(file& d, const file* up) {
         std::to_integer<std::uint8_t>(buf[32]) != entry_type::stream)
       co_return std::unexpected(error::corrupt);
     if (up != nullptr) { // before the cluster: what fails here costs none
-      file parent = *up;
-      auto run = co_await free_run(parent, nullptr, d.slot_count, slots, parent.root);
+      auto run = co_await free_run(*up, nullptr, d.slot_count, slots, up->root);
       if (!run)
         co_return std::unexpected(run.error());
       found = *run;
@@ -483,76 +474,69 @@ task<result<void>> volume<D, CacheSectors>::grow_dir(file& d, const file* up) {
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::create_entry(const file& dir, const file* up,
-                                                               std::string_view name,
-                                                               const new_entry& ne) {
-  name16 n;
-  if (!to_utf16(name, n) || !valid_name(n.view()))
+task<result<void>> volume<D, CacheSectors>::create_entry(const file& dir, const file* up,
+                                                         std::string_view name, new_entry& entry,
+                                                         entry_record& out) {
+  const std::size_t units = new_name_size(name);
+  if (units == 0)
     co_return std::unexpected(error::invalid_name);
-  const auto names = static_cast<std::uint8_t>((n.size + 14) / 15);
-  const auto total = static_cast<std::uint8_t>(2 + names);
-  entry_info e;
-  file where = dir;
-  if (auto r = co_await free_run(where, up, total, e.slots, true); !r)
+  const auto total = static_cast<std::uint8_t>(2 + (units + units_an_entry - 1) / units_an_entry);
+  if (auto r = co_await free_run(dir, up, total, out.slots, true); !r)
     co_return std::unexpected(r.error());
-  file named;
-  named.first_cluster = ne.first_cluster;
-  named.size = ne.size;
-  named.valid = ne.valid;
-  named.contiguous = ne.contiguous;
-  // A new directory's cluster, zeroed (no entries: exFAT has no "." or ".."): once the slots
-  // are found, and before its entry exists.
-  if (ne.new_directory) {
-    if (auto r = co_await grow(named, 1, true); !r)
-      co_return std::unexpected(r.error());
-    named.size = named.valid = l_.cluster_bytes;
-  }
-  // The set's bytes.
+  // Once the slots are found, and before its entry exists.
+  if (entry.new_directory)
+    if (auto r = co_await take_directory(entry); !r)
+      co_return r;
+  out.attributes = entry.attributes;
+  out.first_cluster = entry.first_cluster;
+  out.size = entry.size;
+  out.valid = entry.valid;
+  out.contiguous = entry.contiguous && entry.first_cluster != 0;
+  out.hash_ok = true;
+  out.create_time = entry.keep_times ? entry.create_time : time_;
+  out.modify_time = entry.keep_times ? entry.modify_time : time_;
+  out.slot_count = total;
+  auto r = co_await put_set(name, out);
+  if (!r && entry.new_directory)
+    (void)co_await bit_put(entry.first_cluster, false);
+  co_return r;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::take_directory(new_entry& entry) {
+  file directory; // without entries: exFAT has no "." or ".."
+  if (auto r = co_await grow(directory, 1, true); !r)
+    co_return r;
+  entry.first_cluster = directory.first_cluster;
+  entry.contiguous = directory.contiguous;
+  entry.size = entry.valid = l_.cluster_bytes;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::put_set(std::string_view name,
+                                                    const entry_record& out) {
   set_bytes buf{};
-  std::byte* fe = buf.data();
-  fe[0] = std::byte{entry_type::file};
-  fe[1] = std::byte{static_cast<std::uint8_t>(total - 1)};
-  store_le16(fe + 4, ne.attributes);
-  const std::uint32_t created = ne.keep_times ? ne.create_time : time_;
-  const std::uint32_t modified = ne.keep_times ? ne.modify_time : time_;
-  store_le32(fe + 8, created);
-  store_le32(fe + 12, modified);
-  store_le32(fe + 16, time_);
-  std::byte* st = buf.data() + 32;
-  st[0] = std::byte{entry_type::stream};
-  st[3] = std::byte{static_cast<std::uint8_t>(n.size)};
-  std::uint16_t h = 0;
-  for (std::size_t i = 0; i < n.size; ++i) {
-    const char16_t u = up_.up(n.units[i]);
-    h = sum16(h, static_cast<std::uint8_t>(u & 0xff));
-    h = sum16(h, static_cast<std::uint8_t>(u >> 8));
-  }
-  store_le16(st + 4, h);
-  fill_stream(st, named);
-  for (std::uint8_t k = 0; k < names; ++k) {
-    std::byte* d = buf.data() + 32 * (2 + k);
-    d[0] = std::byte{entry_type::name};
-    for (std::size_t i = 0; i < 15; ++i) {
-      const std::size_t u = std::size_t{k} * 15 + i;
-      store_le16(d + 2 + 2 * i, u < n.size ? static_cast<std::uint16_t>(n.units[u]) : 0);
-    }
-  }
-  store_le16(fe + 2, set_checksum({buf.data(), std::size_t{total} * 32}));
-  if (auto r = co_await put_entries(e.slots, 0, total, buf); !r) {
-    if (ne.new_directory)
-      (void)co_await bit_put(named.first_cluster, false);
-    co_return std::unexpected(r.error());
-  }
-  e.attributes = ne.attributes;
-  e.first_cluster = named.first_cluster;
-  e.size = named.size;
-  e.valid = named.valid;
-  e.contiguous = named.contiguous && named.first_cluster != 0;
-  e.create_time = created;
-  e.modify_time = modified;
-  e.slot_count = total;
-  e.name_size = to_utf8(n.view(), e.name);
-  co_return e;
+  std::byte* const first = buf.data();
+  first[0] = std::byte{entry_type::file};
+  first[1] = std::byte{static_cast<std::uint8_t>(out.slot_count - 1)};
+  store_le16(first + 4, out.attributes);
+  store_le32(first + 8, out.create_time);
+  store_le32(first + 12, out.modify_time);
+  store_le32(first + 16, time_);
+  std::byte* const stream = first + 32;
+  stream[0] = std::byte{entry_type::stream};
+  fill_stream(stream, out);
+  for (std::uint8_t k = 2; k < out.slot_count; ++k)
+    first[32 * k] = std::byte{entry_type::name};
+  utf16_reader from(name);
+  std::uint8_t units = 0;
+  for (char16_t unit = 0; from.next(unit); ++units)
+    store_le16(first + unit_place(units), unit);
+  stream[3] = std::byte{units};
+  store_le16(stream + 4, hash_of(buf));
+  store_le16(first + 2, set_checksum({first, std::size_t{out.slot_count} * 32}));
+  co_return co_await put_entries(out.slots, 0, out.slot_count, buf);
 }
 
 } // namespace vtr::exfat

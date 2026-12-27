@@ -73,14 +73,15 @@ void draw(grid& screen, const log::record& rec, const Stamp& stamp) noexcept {
 } // namespace
 
 void log_sink::write(const log::record& rec) noexcept {
-  if (rec.where->quiet) // a status: no line of its own, as on the console (log::site::quiet)
+  // A status or an aside: no line of its own, as on the console (log::site::quiet, aside).
+  if (rec.where->quiet || rec.where->aside)
     return;
   draw(*screen_, rec, [&](grid_out& out) { clock_.write(out, rec.at, opts_.uptime_origin); });
   wake();
 }
 
 void marked_log_sink::write(const log::record& rec) noexcept {
-  if (rec.where->quiet)
+  if (rec.where->quiet || rec.where->aside)
     return;
   draw(*screen_, rec, [&](grid_out& out) {
     // The offset and its mark as they were when the record was logged (log::line_clock).

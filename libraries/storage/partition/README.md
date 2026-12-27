@@ -17,8 +17,10 @@ in use.
   `describe(error)`, a text for each error, with `domain_of` and `to_errc` for a caller that
   throws one.
 - `vtr/partition/identify.hpp`: `identify(device, scratch)`, what a disk seems to hold (a
-  table, the rest of one, a FAT, exFAT or NTFS volume, nothing known, something else), with
-  a text for each. For a message to a person, not for a decision to format.
+  table, the rest of one, a FAT, exFAT or NTFS volume, nothing known, something else),
+  with a text for each. For a message to a person, not for a decision to format.
+  `volume_in(block)` says the same of the first block of one volume, and
+  `first_block_says(block, blocks)` what a disk's first block was before it lost its mark.
 - `vtr/partition/crc32.hpp`: the CRC-32 GPT uses (IEEE 802.3, reflected).
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
@@ -36,7 +38,8 @@ Header-only.
   contracts.
 - `include/vtr/partition/detail/partition_impl.hpp`: the bodies of the parsers and of
   `read_table` with its readers.
-- `include/vtr/partition/identify.hpp`: `contents`, its texts, and `identify`.
+- `include/vtr/partition/identify.hpp`: `contents`, its texts, `identify` and
+  `volume_in`.
 - `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses, which is `core`'s.
 - `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
 
@@ -117,7 +120,7 @@ addressing (LBA fields only), GPT revisions 2 and later.
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.
 - `partition_fuzz`: random disks; every partition returned lies inside the disk, and
-  `identify` and `read_table` agree on whether there is a table.
+  `identify`, `first_block_says` and `read_table` agree on whether there is a table.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

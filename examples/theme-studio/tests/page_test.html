@@ -46,7 +46,6 @@ const lightButton = '[data-form="0"] .view:not([hidden]) .btn.accent';
 const darkButton = '[data-form="1"] .view:not([hidden]) .btn.accent';
 const inSight = (what) => { const box = find(what).getBoundingClientRect(); return box.top >= 0 && box.bottom <= page.innerHeight; };
 
-say("the letters are those of the address", page.getComputedStyle(page.document.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 // As it was loaded, in a window so low that the field gives up some of its height.
 const fieldHigh = () => find("#canvas").offsetHeight;
 say("in a lower window", `the field and the snippet in sight: ${["#field", "#output"].every(inSight)}, the field lower: ${fieldHigh() < 126 && fieldHigh() > 72}`);
@@ -120,7 +119,7 @@ for (let i = 0; i < 5; ++i) press("ArrowDown");
 press("Enter");
 await drawn();
 say("the part that the keys chose", `${find("#shades [aria-pressed=true]").textContent}, ${find("#where :checked").value}`);
-say("the field moved by", field.getBoundingClientRect().top - box.top + page.scrollY);
+say("the field moved by", Math.round(field.getBoundingClientRect().top - box.top + page.scrollY) + 0); // 1.25 pixels to one of CSS leave a millionth
 await choose('[data-form="0"] .btn.second');
 await type("#hex", "#0369a1");
 page.scrollTo(0, 0);

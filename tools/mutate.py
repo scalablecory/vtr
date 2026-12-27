@@ -23,6 +23,9 @@
     tools/mutate.py --check-spec [SPEC...] [--stats] [--with-patch PATCH]
                                                (or --spec F --check [--compile])
     tools/mutate.py --check-spec --changed [REV]       the specs a branch touched
+    tools/mutate.py --touched [REV] [-j N] [--yes]     after a change of a type or a name:
+                                               the entries whose line is gone or whose
+                                               mutant no longer compiles; runs no oracle
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
     tools/mutate.py --spec PROPOSED.json --append-to SPEC   several, over one baseline
     tools/mutate.py --union SPEC [OTHER...]

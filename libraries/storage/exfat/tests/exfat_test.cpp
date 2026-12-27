@@ -38,17 +38,19 @@ TEST_CASE("exfat: names: UTF-8 and UTF-16, validity, the name hash and the check
   CHECK(!exfat::to_utf16("\xed\xa0\x80", n));     // a surrogate
   CHECK(!exfat::to_utf16("\xf4\x90\x80\x80", n)); // past U+10FFFF
   CHECK(!exfat::to_utf16("\xe2\x82", n));         // truncated
-  CHECK(exfat::valid_name(u"a name.txt"));
-  CHECK(!exfat::valid_name(u""));
-  CHECK(!exfat::valid_name(u"."));
-  CHECK(!exfat::valid_name(u".."));
-  for (char16_t bad : u"\"*/:<>?\\|\x01\x1f")
-    if (bad != 0) {
-      const char16_t s[2] = {bad, 0};
-      CHECK(!exfat::valid_name(std::u16string_view(s, 1)));
-    }
+  CHECK_EQ(exfat::new_name_size("a name.txt"), 10u);
+  CHECK_EQ(exfat::new_name_size("Grüße 😀"), 8u);
+  CHECK_EQ(exfat::new_name_size(std::string(255, 'n')), 255u);
+  CHECK_EQ(exfat::new_name_size(std::string(256, 'n')), 0u);
+  CHECK_EQ(exfat::new_name_size("\xe2\x82"), 0u);
+  CHECK_EQ(exfat::new_name_size(""), 0u);
+  CHECK_EQ(exfat::new_name_size("."), 0u);
+  CHECK_EQ(exfat::new_name_size(".."), 0u);
+  CHECK_EQ(exfat::new_name_size("..."), 3u);
+  for (const char bad : std::string_view("\"*/:<>?\\|\x01\x1f"))
+    CHECK_EQ(exfat::new_name_size(std::string{'a', bad}), 0u);
   // The hash of "A" (7.6.4): 0x41 then 0x00 through the rotate-and-add.
-  CHECK_EQ(exfat::name_hash(u"A"), 0x8020u);
+  CHECK_EQ(exfat::name_hash(0, u'A'), 0x8020u);
   // The set checksum skips its own field; the boot checksum skips VolumeFlags and
   // PercentInUse in sector 0 only.
   std::array<std::byte, 64> set{};
@@ -69,19 +71,22 @@ TEST_CASE("exfat: names: UTF-8 and UTF-16, validity, the name hash and the check
 }
 
 TEST_CASE("exfat: the up-case table: compressed runs, the map, overflow") {
-  std::array<std::uint32_t, 64> room{};
+  std::vector<std::uint32_t> room(exfat::upcase_room);
   exfat::upcase_map m(room);
   exfat::upcase_reader rd;
   rd.map = &m;
-  std::array<std::byte, sizeof exfat::detail::format_upcase> bytes{};
-  for (std::size_t i = 0; i < std::size(exfat::detail::format_upcase); ++i)
-    store_le16(bytes.data() + 2 * i, exfat::detail::format_upcase[i]);
-  rd.feed(std::span(bytes).first(30)); // in two parts, split inside a run
-  rd.feed(std::span(bytes).subspan(30));
+  std::array<std::byte, exfat::detail::format_upcase_bytes> bytes{};
+  exfat::detail::upcase_writer table;
+  for (std::size_t i = 0; i < bytes.size(); i += 2)
+    store_le16(bytes.data() + i, table.next());
+  // In two parts, split between a stretch's 0xFFFF and its length.
+  CHECK_EQ(load_le16(bytes.data() + 2 * 0x587), 0xffffu);
+  rd.feed(std::span(bytes).first(2 * 0x588));
+  rd.feed(std::span(bytes).subspan(2 * 0x588));
   CHECK(!rd.overflow);
   CHECK(!rd.too_long);
-  CHECK_EQ(rd.index, 0x10000u);
-  CHECK_EQ(rd.checksum, exfat::detail::format_upcase_checksum());
+  CHECK_EQ(rd.index, 0xffffu); // the last value is U+FFFF's own, which reads as a stretch's start
+  CHECK_EQ(rd.checksum, exfat::detail::format_upcase_checksum);
   CHECK_EQ(m.up(u'a'), u'A');
   CHECK_EQ(m.up(u'z'), u'Z');
   CHECK_EQ(m.up(u'A'), u'A');
@@ -89,8 +94,10 @@ TEST_CASE("exfat: the up-case table: compressed runs, the map, overflow") {
   CHECK_EQ(m.up(u'é'), u'É');
   CHECK_EQ(m.up(u'÷'), u'÷');
   CHECK_EQ(m.up(u'ÿ'), u'Ÿ');
-  CHECK_EQ(m.up(u'ā'), u'ā');
-  CHECK_EQ(m.size(), 26u + 30u + 1u);
+  CHECK_EQ(m.up(u'ā'), u'Ā');
+  CHECK_EQ(m.up(u'я'), u'Я');
+  CHECK_EQ(m.up(u'語'), u'語');
+  CHECK_EQ(m.size(), 874u);
   // Too little room.
   std::array<std::uint32_t, 8> few{};
   exfat::upcase_map small(few);
@@ -162,7 +169,7 @@ TEST_CASE("exfat: format by size and mount clean, with the label") {
     CHECK(!f.vol.was_dirty());
     const auto r = f.check();
     expect_clean(r);
-    CHECK_EQ(r.used_clusters, 3u); // bitmap, up-case table, root
+    CHECK_EQ(r.used_clusters, 4u); // bitmap, up-case table (two), root
     CHECK_EQ(r.files, 0u);
     REQUIRE(f.unmount());
   }

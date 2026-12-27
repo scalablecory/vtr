@@ -174,6 +174,63 @@ TEST_CASE("exfat: a lookup finds the set a listing finds, whatever the entries h
   CHECK(moved > 20);
 }
 
+TEST_CASE("exfat: on a volume made here, a name in another spelling is the same file in any "
+          "alphabet") {
+  disk d(small_blocks);
+  REQUIRE(format(d));
+  fs f(d);
+  REQUIRE(f.mount());
+  struct pair {
+    const char *made, *asked;
+  };
+  const pair pairs[] = {
+      {"/Été.txt", "/éTÉ.TXT"},
+      {"/ПРИВЕТ мир, a name of two entries", "/привет МИР, A NAME of two entries"},
+      {"/Ωμέγα", "/ωΜΈΓΑ"},
+      {"/😀 ÿ", "/😀 Ÿ"}};
+  for (const auto& [made, asked] : pairs) {
+    REQUIRE(f.put(made, pattern(1, 10)));
+    CHECK(same(f.get(asked), pattern(1, 10)));
+    CHECK(f.open(asked, {.create = true, .exclusive = true}).error() == exfat::error::exists);
+    CHECK(f.stat(asked)->name_view() == std::string_view(made).substr(1));
+  }
+  CHECK(!f.stat("/Ete.txt"));  // no letter loses its accent
+  CHECK(!f.stat("/Été.tx"));   // nor is a part of a name the name
+  CHECK(!f.stat("/Été.txt2")); // nor more of it
+  CHECK(f.stat("/\xe2\x82").error() == exfat::error::invalid_name);
+  CHECK_EQ(f.list("/").size(), std::size_t{4});
+  expect_clean(f.check());
+  REQUIRE(f.unmount());
+}
+
+TEST_CASE("exfat: names whose entries lie in two sectors are made, written, renamed and removed") {
+  disk d(small_blocks);
+  REQUIRE(format(d));
+  const auto name = [](int number) { return "/" + std::to_string(number) + std::string(239, 'n'); };
+  {
+    fs f(d);
+    REQUIRE(f.mount());
+    for (int i = 0; i < 6; ++i) {
+      REQUIRE(f.put(name(i), pattern(static_cast<std::uint32_t>(i), 700)));
+      const auto entry = f.stat(name(i));
+      REQUIRE(entry);
+      CHECK(entry->slot_count * 32u > 512); // more than a sector: it is in two or three
+    }
+    CHECK(f.remove(name(1)).has_value());
+    CHECK(f.remove(name(3)).has_value());
+    CHECK(f.rename(name(4), name(9)).has_value());
+    REQUIRE(f.unmount());
+  }
+  fs f(d);
+  REQUIRE(f.mount());
+  for (const int i : {0, 2, 5})
+    CHECK(same(f.get(name(i)), pattern(static_cast<std::uint32_t>(i), 700)));
+  CHECK(same(f.get(name(9)), pattern(4, 700)));
+  CHECK_EQ(f.list("/").size(), std::size_t{4});
+  expect_clean(f.check());
+  REQUIRE(f.unmount());
+}
+
 TEST_CASE("exfat: a lookup passes a set with a wrong checksum and finds the next of its name") {
   edited e;
   e.make({"first name", "other name", "after them"});

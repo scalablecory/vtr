@@ -3,6 +3,7 @@
 // the code of the last request that failed, which a volume reports as `io` whatever it was.
 #pragma once
 
+#include <concepts>
 #include <coroutine>
 #include <cstdint>
 #include <optional>
@@ -46,6 +47,10 @@ class window {
   };
   template <class Make>
   auto note(Make make) {
+    if constexpr (requires(const D& device) {
+                    { device.ready() } -> std::same_as<bool>;
+                  })
+      refuses_ = !device_->ready();
     return noted<decltype(make())>{this, make()};
   }
 
@@ -73,6 +78,10 @@ public:
   // The code of the last request that failed, since forget_failure().
   [[nodiscard]] std::optional<errc> failure() const noexcept { return failure_; }
   void forget_failure() noexcept { failure_.reset(); }
+  // While `on`, a request that failed is the last one until forget_failure(): the device refuses
+  // those after it. A medium that was away can be there again at once, and what a volume has in
+  // its memory must not get to it.
+  void stop_at_failure(bool on) noexcept { stops_ = on; }
   // A request ended with `closed`: the device shut down, perhaps without a sign that it lets go
   // of its last buffers (usb/host.hpp). So until new_memory().
   [[nodiscard]] bool may_hold_memory() const noexcept { return shut_down_; }
@@ -108,13 +117,15 @@ public:
 
 private:
   void failed(errc code) noexcept {
-    failure_ = code;
-    shut_down_ = shut_down_ || code == errc::closed;
+    if (!stops_ || !failure_) // else this one was only refused
+      failure_ = code;
+    shut_down_ = shut_down_ || (code == errc::closed && !refuses_);
   }
   // A block outside of the window becomes one that no device has, and is refused there.
   [[nodiscard]] std::uint64_t on_device(std::uint64_t lba, std::uint64_t count) const noexcept {
     const bool inside = lba < shape_.block_count && count <= shape_.block_count - lba;
-    return inside ? first_ + lba : ~std::uint64_t{0};
+    const bool stopped = stops_ && failure_;
+    return inside && !stopped ? first_ + lba : ~std::uint64_t{0};
   }
 
   D* device_;
@@ -122,6 +133,10 @@ private:
   std::uint64_t first_ = 0;
   std::optional<errc> failure_;
   bool all_ = false;
+  bool stops_ = false; // stop_at_failure()
+  // The device was not ready() when it got the last request: it refused it, and its controller
+  // never saw the memory. sd::card and msc::disk say `closed` then too.
+  bool refuses_ = false;
   bool shut_down_ = false; // a request ended with `closed`, since new_memory()
   bool answered_ = false;  // a read or a write succeeded, since new_memory()
 };

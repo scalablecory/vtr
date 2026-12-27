@@ -17,21 +17,26 @@ using namespace theme::roles;
 namespace {
 // The display's own roles: a lane's track, the band of a live line, and a colour per lane,
 // of equal rank, kept clear of the statuses (a check, a cross and "unknown" mean those) and
-// readable as marks on the zones' surface; each lane has its name beside it as well.
+// readable as marks on the zones' surface; each lane has its name beside it as well. The
+// lanes' lightness is staggered (`distinct`): one lightness cannot keep eight hues apart to
+// protan, deutan and tritan vision, and `least_apart` makes the check assert that each two
+// are that far apart in Oklab to every vision, not only remark when they are not.
 constexpr theme::role track{"track"}, live_row{"live-row"};
-constexpr theme::role_set lane{"lane", 7};
+constexpr theme::role_set lane{"lane", 8};
 
 constexpr auto look = theme::from(0x17816f)
                           .add(track, theme::mix(surface, text, 0.08).carries(text_soft))
                           .add(live_row, theme::mix(surface, accent, 0.12).carries(text))
-                          .add(lane, theme::categories()
+                          .add(lane, theme::distinct({.least_apart = 0.03})
                                          .clear_of({danger, warning, success, info})
                                          .readable_on(surface, theme::for_marks));
 constexpr theme::checked<look> colors;
 
 consteval canvas::color dark(const theme::role& who) { return colors[who][theme::dark].code; }
 
-// The lanes, in the order of lane's members: Web, then Network, then Time.
+// The lanes, in the order of lane's members: Web, then Network, then Time, then the boot's
+// steps (the host's, with the zoned display: host_log.hpp), whose lines are the Web zone's
+// first screen until the first requests take their place.
 constexpr canvas::lane_spec lanes[] = {
     {.category = cat::http.id, .name = "HTTP", .ink = dark(lane[0]), .zone = 0, .served = true},
     {.category = cat::tls.id, .name = "TLS", .ink = dark(lane[1]), .zone = 0},
@@ -40,6 +45,7 @@ constexpr canvas::lane_spec lanes[] = {
     {.category = cat::mdns.id, .name = "mDNS", .ink = dark(lane[4]), .zone = 1},
     {.category = cat::net.id, .name = "NET", .ink = dark(lane[5]), .zone = 1},
     {.category = cat::ntp.id, .name = "NTP", .ink = dark(lane[6]), .zone = 2},
+    {.category = cat::boot.id, .name = "BOOT", .ink = dark(lane[7]), .zone = 0},
 };
 // Network and Time side by side under Web, sharing the height they would split one above
 // the other.
@@ -87,10 +93,12 @@ constexpr std::string_view page_rules =
     "@media(max-width:600px){header,main{padding:20px 16px}section{padding:18px}"
     ".charts{flex-direction:column}#v td{font-size:11px}#v th{font-size:8px}}";
 
-// The properties the page uses, and only those.
+// The properties the page uses, and only those: log.js colours a line's level and its
+// operation's end with the statuses' text colours.
 constexpr std::string_view properties =
     theme::css_sheet<colors, ground, surface, border, text, text_soft, text_faint, accent,
-                     on_accent, accent_text, second, track, lane>;
+                     on_accent, accent_text, second, info_text, success_text, warning_text,
+                     danger_text, track, lane>;
 
 constexpr auto sheet = [] {
   std::array<char, properties.size() + 1 + page_rules.size()> out{};
@@ -122,6 +130,11 @@ constexpr canvas::zoned_config display_look{
                 .danger = dark(danger),
                 .danger_text = dark(danger_text),
                 .warning = dark(warning)},
+    .scan_code = true, // a QR code of the image's address in the waterfall's corner
+    .chain = true,     // the newest request's chain marked
+    // The newest page's own requests marked "you": the tag dashboard.html adds to each.
+    .visitor_key = "you=",
+    .visitor_stream = "/log?",
 };
 constexpr std::string_view theme_css{sheet.data(), sheet.size()};
 static_assert(theme_css.size() <= 3584, "/theme.css: at most 3,584 bytes (decision 0116)");

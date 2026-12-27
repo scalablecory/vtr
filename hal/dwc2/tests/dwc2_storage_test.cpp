@@ -194,7 +194,8 @@ TEST_CASE("dwc2: a USB stick pulled out while it moves data fails the request") 
 }
 
 TEST_CASE("dwc2: a USB stick whose status never comes is recovered, its toggles in step") {
-  rig f;
+  // Of a medium that can be another one by then, find_medium() comes first.
+  rig f(storage_options{.removable = false});
   REQUIRE(f.start().has_value());
   REQUIRE(f.write(5, 1, 0x61).ok());
   f.stick.status_faults = {usb::testing::status_fault::never};

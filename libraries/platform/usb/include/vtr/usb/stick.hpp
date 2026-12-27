@@ -107,6 +107,13 @@ public:
   // Whether a stick is there that was not given up, and where it is.
   [[nodiscard]] bool plugged() const noexcept { return now_ != state::none && !leaving_; }
   [[nodiscard]] socket at() const noexcept { return at_; }
+  // 0 when no stick is plugged(), and with one a number that is another for each stick that was
+  // plugged in; the stick is asked nothing. A card reader is a stick: that its card was changed is
+  // not in it. For vtr::drive's changed().
+  [[nodiscard]] std::optional<std::uint32_t> medium_sign() const noexcept {
+    return plugged() ? 2 * came_ + 1 : 0;
+  }
+  [[nodiscard]] T& timers() const noexcept { return *timers_; }
   // The counts, and what the stick and its medium are.
   [[nodiscard]] const disk_type& disk() const noexcept { return disk_; }
   // The choice that it was made with. Not to be changed while find_medium() runs.
@@ -170,6 +177,7 @@ private:
   device dev_{};
   msc::storage_function function_{};
   socket at_{};
+  std::uint32_t came_ = 0; // sticks that connected() took
   std::uint8_t users_ = 0; // requests, and find_medium()'s use of the disk
   state now_ = state::none;
   search search_ = search::over;

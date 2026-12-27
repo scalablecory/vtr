@@ -91,6 +91,7 @@ prints all of it:
 ```cpp
 // Prints what the GPSDO HAT says on its serial line: hatproto_watch < /dev/ttyAMA0
 #include <cstdio>
+#include <vtr/core/output.hpp>
 #include <vtr/hatproto/text_reader.hpp>
 #include <vtr/timebase/text.hpp>
 
@@ -123,8 +124,7 @@ int main() {
   }
   if (const auto wire = hat.counters(); wire.damaged > 0)
     std::printf("%llu damaged lines\n", static_cast<unsigned long long>(wire.damaged));
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("what it said"), 1;
+  return vtr::end_of_output();
 }
 ```
 

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `device::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes
+  it without `find_medium()` (decision 0262).
+  Usage guide unchanged: a program sees no difference.
 - `vtr/nvme/drive.hpp` (decision 0246): `nvme::drive`, a PC's drive that starts in one
   call with the time that the drive asks for, sleeps until its interrupt (MSI-X or MSI),
   ends each request within a limit, and starts again with `find_medium()`. Its memory

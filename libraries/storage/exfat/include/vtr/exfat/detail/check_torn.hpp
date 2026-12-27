@@ -36,7 +36,7 @@ task<result<void>> checker<V, Fix>::settle_broken(typename V::scan_state& state)
   }
   if (mending()) {
     if (whole && state.e.is_dir() == dirs_)
-      co_return co_await mend(state.e, state.units);
+      co_return co_await mend(state);
     co_return result<void>{};
   }
   ++fixed.broken_removed;
@@ -72,7 +72,7 @@ task<result<bool>> checker<V, Fix>::goes_on(std::uint32_t cluster, std::uint32_t
 }
 
 template <class V, bool Fix>
-task<result<std::uint32_t>> checker<V, Fix>::follow(const entry_info& set) {
+task<result<std::uint32_t>> checker<V, Fix>::follow(const entry_record& set) {
   // A file's length says how far it can go where no chain does.
   const std::uint64_t most = set.is_dir()     ? max_dir_bytes >> v.l_.cluster_shift
                              : set.contiguous ? v.clusters_for(length_found(set))
@@ -105,7 +105,8 @@ task<result<std::uint32_t>> checker<V, Fix>::follow(const entry_info& set) {
 }
 
 template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::mend(const entry_info& set, const name16& units) {
+task<result<void>> checker<V, Fix>::mend(const typename V::scan_state& state) {
+  const entry_record& set = state.e;
   const std::uint32_t first = set.first_cluster;
   const std::uint64_t length = length_found(set);
   const bool empty = !set.is_dir() && length == 0; // also a set without a first cluster
@@ -135,8 +136,7 @@ task<result<void>> checker<V, Fix>::mend(const entry_info& set, const name16& un
     size = length;
   if (fixed.notes < notes.size()) {
     repair_note& note = notes[fixed.notes];
-    note.name = set.name;
-    note.name_size = set.name_size;
+    note.name_size = V::name_of(state.buf, note.name);
     note.entry = set.slots[0];
     note.size_before = length;
     note.size_after = size;
@@ -145,7 +145,7 @@ task<result<void>> checker<V, Fix>::mend(const entry_info& set, const name16& un
   ++fixed.notes;
   if (kept) {
     ++fixed.recovered;
-    co_return co_await rewrite(set, units, size, size);
+    co_return co_await rewrite(set, size, size);
   }
   ++fixed.broken_removed;
   co_return co_await erase(set.slots, set.slot_count);

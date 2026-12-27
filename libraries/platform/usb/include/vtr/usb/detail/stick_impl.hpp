@@ -19,6 +19,7 @@ bool stick<H, T, W>::connected(socket at, const device& found,
   function_ = *function;
   at_ = at;
   now_ = state::plugged;
+  ++came_;
   return true;
 }
 

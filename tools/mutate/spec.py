@@ -1,6 +1,7 @@
 """Mutation specs: checking them without a build, selecting entries (`--since`,
 `--only`, `--match`), appending an entry, and merging specs (`--union`)."""
 import collections
+import concurrent.futures
 import functools
 import json
 import os
@@ -232,6 +233,20 @@ def test_problems(m, tests, root, stats=None, patch_cases_=None, unwritten=None)
     return out
 
 
+READERS = 4  # processes that read presets at once (the machine is shared)
+
+
+def read_preset(root, preset):
+    """(what it did not know, the tables that CtestTables keeps) of a preset, or (why it cannot be
+    read, None)."""
+    try:
+        it = cmake_tests.interpret(preset, root)
+        return it.unknown, (cmake_tests.sources_of(it), cmake_tests.dirs_of(it, root),
+                            cmake_tests.wraps_of(it), it.wrapped, it.sources)
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
+        return str(e)[:120], None
+
+
 class CtestTables:
     """tests(preset) for spec_problems: {ctest name: sources or None}, tools/cmake_tests.py's
     reading, once per preset; `.dirs(preset)` gives {ctest name: the directory whose CMake
@@ -246,18 +261,27 @@ class CtestTables:
 
     def read(self, preset):
         if preset not in self.cache:
-            try:
-                it = cmake_tests.interpret(preset, self.root)
-                self.unknown[preset] = it.unknown
-                self.cache[preset] = (cmake_tests.sources_of(it),
-                                      cmake_tests.dirs_of(it, self.root),
-                                      cmake_tests.wraps_of(it), it.wrapped, it.sources)
-            except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
-                print('mutate: the tests of %s cannot be read (tools/cmake_tests.py: %s)'
-                      % (preset, str(e)[:120]))
-                self.cache[preset] = (None,) * 5
-                self.unread.append(preset)
+            self.keep(preset, *read_preset(self.root, preset))
         return self.cache[preset]
+
+    def keep(self, preset, unknown, tables):
+        if tables is None:
+            print('mutate: the tests of %s cannot be read (tools/cmake_tests.py: %s)'
+                  % (preset, unknown))
+            self.unread.append(preset)
+        else:
+            self.unknown[preset] = unknown
+        self.cache[preset] = tables or (None,) * 5
+
+    def ahead(self, presets):
+        """Reads those of `presets` that are not read yet, a process for each, READERS at a
+        time: a preset takes 4 s, and the specs of the tree name 13."""
+        presets = [p for p in dict.fromkeys(presets) if p not in self.cache]
+        if len(presets) < 2:
+            return
+        with concurrent.futures.ProcessPoolExecutor(min(READERS, len(presets))) as pool:
+            for p, got in zip(presets, pool.map(read_preset, [self.root] * len(presets), presets)):
+                self.keep(p, *got)
 
     def __call__(self, preset):
         return self.read(preset)[0]
@@ -362,12 +386,17 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch
     are printed and counted too, and change no status."""
     problems, warned, count, counts = [], [], 0, collections.Counter()
     warnings, read = warn.Warnings(root), functools.cache(lambda f: text_or_none(root, f))
+    parsed = []
     for spec in specs:
         try:
-            entries = json.loads(read_text(os.path.join(root, spec)))
+            parsed.append((spec, json.loads(read_text(os.path.join(root, spec)))))
         except (OSError, ValueError) as e:
             problems.append('[STALE] %s: cannot be read as JSON: %s' % (spec, e))
-            continue
+    if isinstance(tests, CtestTables):
+        tests.ahead(m.get('preset') or DEFAULT_PRESET for _, entries in parsed
+                    if isinstance(entries, list) for m in entries
+                    if isinstance(m, dict) and m.get('test') and not m.get('cmd'))
+    for spec, entries in parsed:
         count += len(entries) if isinstance(entries, list) else 0
         problems += spec_problems(spec, entries, root, tests, counts, with_patch)
         if isinstance(entries, list):

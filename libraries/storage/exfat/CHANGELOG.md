@@ -6,6 +6,20 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `read()` past the valid data of a file whose damaged length needs more clusters
+  than the volume has gives `corrupt`. It gave zeros to that length, up to 2^64 bytes, so
+  a program that read to the end did not come back.
+- Changed: during `format` the first sector names an exFAT volume without its signature,
+  by which a format that was cut short is known. It takes a flush more.
+- New: `volume::free_bytes()`, the free space, counted.
+- New: `next(cursor, entry)`, into an object of the caller's.
+- `format` writes the up-case table that the specification recommends, as other systems
+  do, where it wrote one for ASCII and Latin-1: on a volume made here `ПРИВЕТ` is
+  `привет`.
+- `open`, `mkdir` and `rename` need 6 KB of coroutine frames at most, where they took up
+  to 22 KB. `entry_info` has a base `entry_record`, everything but the name; `slots` is a
+  `set_places`, read by index, and no array. `name.hpp`: `new_name_size(name)` in place of
+  `valid_name(units)`, and `name_hash` takes one unit at a time.
 - New: `exfat::drive` (`vtr/exfat/drive.hpp`), a card or a disk with its volume in one
   object: `append`, `keep` and `load` find, mount and repair by themselves (library
   `drive`, decision 0245). The guide has `exfat_drive.cpp` in place of `exfat_keep.cpp`,

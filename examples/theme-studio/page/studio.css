@@ -4,7 +4,7 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 /* Each system has other letters, some a fifth wider than Windows': nothing here may count on the
-   width of a word. The tests put wide ones in through these two. */
+   width of a word. */
 :root { --letters: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; --code: ui-monospace, Consolas, monospace }
 html { background: var(--ground); color: var(--text); font: 15px/1.5 var(--letters) }
 /* The bar is always there, so that the page is as wide when it has more to say than the window holds. */

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The pages for a person whose system asks for less motion</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 420px }</style>
+<iframe id="page"></iframe>
+<script type="module">
+// run_page.py --calm starts the browser so. That the recordings play for others is in first_test.html
+// and hello_test.html.
+import { letters, report, until } from "/_test/page.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
+const frame = document.getElementById("page");
+const rest = (ms) => new Promise((done) => setTimeout(done, ms));
+let page, doc;
+const find = (what) => doc.querySelector(what);
+const arrive = async (file, ready) => {
+  const before = frame.contentDocument;
+  frame.src = `/vtr/${file}`;
+  await until(() => frame.contentDocument !== before && frame.contentDocument?.readyState === "complete" && (!ready || frame.contentDocument.querySelector(ready)?.checkVisibility()), file);
+  [page, doc] = [frame.contentWindow, frame.contentDocument];
+  await letters(page);
+  lines.push(`/vtr/${file}:`);
+};
+const moving = () => {
+  const all = [...doc.querySelectorAll("*")].filter((each) => {
+    const { animationName, scrollBehavior, transitionDuration, transitionProperty } = page.getComputedStyle(each);
+    return animationName !== "none" || scrollBehavior === "smooth" || (transitionProperty !== "none" && /[1-9]/.test(transitionDuration));
+  });
+  say("  what moves by a style sheet", [...new Set(all.map((each) => each.id || each.className || each.localName))].join(" "));
+};
+const recording = async () => {
+  await rest(3000); // it plays after 2.5 s for others
+  const picture = () => find("#screen").getAttribute("src");
+  const asked = () => page.performance.getEntriesByType("resource").some(({ name }) => name.endsWith(".gif"));
+  say("  the recording", `${picture()}, the button: ${find("#pause").textContent}, asked for: ${asked()}`);
+  find("#pause").click();
+  await until(asked, "the recording");
+  say("  Play plays it", `${picture()}, the button: ${find("#pause").textContent}`);
+  find("#pause").click();
+};
+
+say("less motion is asked for", matchMedia("(prefers-reduced-motion: reduce)").matches);
+await arrive("", "#pause");
+moving();
+await recording();
+
+await arrive("hello-web.html", "#hint");
+moving();
+await recording();
+// The top of the screen is cut off: the page brings it into sight, at once.
+page.scrollBy(0, find("#glass").getBoundingClientRect().top + 100);
+find("button.option").click();
+say("  a chosen line's screen", `is in sight at once: ${find("#glass").getBoundingClientRect().top >= 0}`);
+
+await arrive("theme-studio/", "#studio");
+find("#output").append(Object.assign(doc.createElement("p"), { className: "line fresh" }));
+moving();
+for (const file of ["contour.html", "libraries.html", "boards.html"]) {
+  await arrive(file);
+  moving();
+}
+report(true, lines.join("\n") + "\n");
+</script>

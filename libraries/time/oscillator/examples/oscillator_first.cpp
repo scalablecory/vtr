@@ -1,6 +1,7 @@
 // Learns how a clock's rate follows the temperature. Reads a line for each comparison with a
 // better clock: seconds since the start, how far ahead the clock was (s), and the temperature.
 #include <cstdio>
+#include <vtr/core/output.hpp>
 #include <vtr/oscillator/crystal.hpp>
 
 using namespace vtr;
@@ -24,6 +25,5 @@ int main() {
                 then.rate.gained_in(day).ahead().seconds(), then.within.of(day).seconds(),
                 then.seen ? "" : "  (it was never like that)");
   }
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the table"), 1;
+  return vtr::end_of_output();
 }

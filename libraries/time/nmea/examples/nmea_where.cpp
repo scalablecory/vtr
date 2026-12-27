@@ -1,6 +1,7 @@
 // Prints where you are, from what a GPS receiver sends to standard input.
 #include <chrono>
 #include <cstdio>
+#include <vtr/core/output.hpp>
 #include <vtr/nmea/receiver.hpp>
 
 using namespace vtr;
@@ -23,6 +24,5 @@ int main() {
   }
   if (!heard) // not a receiver, or at another speed
     return std::puts(describe(gps.position(now()).error())), 1;
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the positions"), 1;
+  return vtr::end_of_output();
 }

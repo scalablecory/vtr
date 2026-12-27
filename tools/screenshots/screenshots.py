@@ -49,29 +49,31 @@ netem's LAB_DELAY_MS on the link) or on the live mode's network, it boots it und
 `VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's web::zoned_display at scale 1, its
 waterfall and three zones with room for a dozen lines in the Web zone; an image with text_grid's log
 there has 50 rows). The live log's /log stream is held open through the traffic (HeldStream), an
-operation in flight beside the requests. From the display's first picture it takes a QMP screendump
-every --interval seconds (0.33) during TRAFFIC, every --boot-interval (1) before it and every
---settle-interval (5) after it, while NTP converges (pacing: MAX_GIF_BYTES holds about 50 frames).
-It waits for NTP's first adjustment, logged as the clock moving from the RTC's time to NTP's (by a
-step or a slew: QEMU's RTC follows the host's clock, so it is usually a slew). It then drives
-TRAFFIC; live modes wait for distinct-server queries and ensemble acquisition and refinement after
-the HTTP requests, before taking their final pictures. TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on
-port 443 alternating, the HTTP/2 requests on one connection (one handshake line, then its requests),
-with HTTP/3 GETs on UDP 443 among them (aioquic's client, examples/hello-web/tests/h3_client.py, a
-QUIC connection a step; without aioquic's Python a run whose traffic has HTTP/3 steps refuses before
-booting, http3_interpreter), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then
-recording.py's FINALE: a few requests of every kind, HTTP/1.1 over TLS among them, over new
-connections that stay open while, the console quiet, the last screendump is taken. A recording that
-shows a public address of the connection it was taken on is refused (recording.check_addresses).
-Then each failing route's page (fetched as text/html during the traffic) rendered by headless
-Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless` at --page-width
-pixels, cropped to its content. Last, the dashboard: GET / loaded live in headless Chromium (driven
-over its DevTools pipe, cdp.py) --dashboard-width pixels wide, waited on until the page's script has
-filled each panel (PANELS: the clock, the NTP sources, both stability charts, the server panel, the
-operations' zones and LOG_LINES lines of the log over SSE; up to --dashboard-wait seconds, 360: the
-charts need regularly spaced phase measurements), then DASHBOARD_TRAFFIC driven until the server
-panel and the log show it, and the page taken whole. Any script exception, console error, failed
-request or status of 400 or more on the page fails the run, naming each.
+operation in flight beside the requests, and with a browser the dashboard is open through the
+traffic (held_dashboard), so the display marks its requests "you". From the display's first picture
+it takes a QMP screendump every --interval seconds (0.33) during TRAFFIC, every --boot-interval (1)
+before it and every --settle-interval (5) after it, while NTP converges (pacing: MAX_GIF_BYTES holds
+about 50 frames). It waits for NTP's first adjustment, logged as the clock moving from the RTC's
+time to NTP's (by a step or a slew: QEMU's RTC follows the host's clock, so it is usually a slew).
+It then drives TRAFFIC; live modes wait for distinct-server queries and ensemble acquisition and
+refinement after the HTTP requests, before taking their final pictures. TRAFFIC is HTTP/1.1 on port
+80 and HTTP/2 on port 443 alternating, the HTTP/2 requests on one connection (one handshake line,
+then its requests), with HTTP/3 GETs on UDP 443 among them (aioquic's client,
+examples/hello-web/tests/h3_client.py, a QUIC connection a step; without aioquic's Python a run
+whose traffic has HTTP/3 steps refuses before booting, http3_interpreter), JSON GETs and POSTs, a
+404, a 400 and the two failing routes. Then recording.py's FINALE: a few requests of every kind,
+HTTP/1.1 over TLS among them, over new connections that stay open while, the console quiet, the last
+screendump is taken. A recording that shows a public address of the connection it was taken on is
+refused (recording.check_addresses). Then each failing route's page (fetched as text/html during the
+traffic) rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else
+`firefox --headless` at --page-width pixels, cropped to its content. Last, the dashboard: GET /
+loaded live in headless Chromium (driven over its DevTools pipe, cdp.py) --dashboard-width pixels
+wide, waited on until the page's script has filled each panel (PANELS: the clock, the NTP sources,
+both stability charts, the server panel, the operations' zones and LOG_LINES lines of the log over
+SSE; up to --dashboard-wait seconds, 360: the charts need regularly spaced phase measurements), then
+DASHBOARD_TRAFFIC driven until the server panel and the log show it, and the page taken whole. Any
+script exception, console error, failed request or status of 400 or more on the page fails the run,
+naming each.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (PLAYBACK_SPEED during driven
@@ -89,6 +91,7 @@ test_screenshots_live_ntp.py, test_screenshots_live_net.py and test_screenshots_
 fixtures; no QEMU run).
 """
 import argparse
+import contextlib
 import datetime
 import glob
 import os
@@ -187,10 +190,15 @@ SHOTS = [
      'The event log\'s operations on the QEMU display from boot (web::zoned_display): the '
      'status bar (address, uptime then UTC, NTP stratum and offset, the operations in '
      'flight, the core\'s busy share and the requests served), the waterfall of the last '
-     'seconds with a bar per operation in its subsystem\'s lane, and the Web, Network and '
-     'Time zones of lines '
+     'seconds with a bar per operation in its subsystem\'s lane, a QR code in its corner '
+     'for http:// and the leased address (blank until the lease; under QEMU\'s NAT that is '
+     'the guest\'s own 10.0.2.15, which the host reaches only through its forwards), and '
+     'the Web, Network and Time zones of lines '
      'that evolve, a ring while live, a check, a cross or a dash at the end, the '
-     'duration ticking: the lease, mDNS\'s probes and announcements, DNS and NTP, the '
+     'duration ticking. The first screen is the boot\'s timeline in the BOOT lane: the '
+     'platform ready with its memory, the NIC up and the listeners, each at its own '
+     'instant, then the address and the clock. Then the lease, mDNS\'s probes and '
+     'announcements, DNS and NTP, the '
      'times stamped ~ from the RTC until the clock moves to NTP\'s; in live mode, '
      'hostname resolution, per-server queries, ensemble acquisition and later '
      'refinement; HTTP starts after the first clock adjustment, before refinement. Boot '
@@ -200,7 +208,14 @@ SHOTS = [
      'the Time zone ten whole lines of NTP\'s queries and clock changes; three clients '
      'at once: HTTP/1.1, HTTP/2 on one TLS connection (one handshake, then its requests) '
      'and HTTP/3 over QUIC, JSON GETs and POSTs, a 404, a 400, and the two failing routes '
-     'with a cross. It ends with a few requests of each kind over new connections, '
+     'with a cross. Each connection is an operation with its handshake and requests under '
+     'it, HTTP/3\'s QUIC connections too, whose requests end when their FIN went; a strip at '
+     'the left edge marks the newest request\'s chain, the connection it runs under and '
+     'what runs under it; a request on the native stack says "acked at" when the client\'s '
+     'acknowledgment reached its last byte, and the live log\'s stream says "streaming" '
+     'while it lasts. The dashboard is open in a browser through the traffic, and its '
+     'live-log stream\'s row says "you" at its label\'s end. It ends with a '
+     'few requests of each kind over new connections, '
      'HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3, the connections and a live '
      'log still open in the last frame. {network}'),
     ('event-log.png', 'display',
@@ -215,16 +230,17 @@ SHOTS = [
      'GET / in headless Chromium after the traffic: the dashboard\'s clock and NTP sources '
      'from /ntp, the clock\'s stability (ADEV, MDEV and TDEV) from /stability, the server '
      'panel from /metrics.js and /metrics, the operations panel from /waterfall.js (the '
-     'display\'s lanes and Web, Network and Time zones, drawn from the log\'s lines), and '
-     'the live log streamed over SSE from /log, each panel filled by the page\'s own '
-     'script.'),
+     'display\'s lanes and Web, Network and Time zones, drawn from the log\'s lines, the '
+     'page\'s own requests marked "you" by the tag it adds to each), and the live log '
+     'streamed over SSE from /log, coloured from the theme, each panel filled by the '
+     'page\'s own script.'),
 ]
 
 # The dashboard's panels, each true once the page's script has filled it from its route
-# (dashboard.html, metrics.js, log.js, waterfall.js): a panel the script marked stale is not
-# filled; the stability charts are filled once each has a point (a circle: the first estimate
-# is one averaging time, whose line has no length); the operations once waterfall.js has
-# written its zones' headers.
+# (dashboard.html, metrics.js, log.js, waterfall.js, zones.js): a panel the script marked
+# stale is not filled; the stability charts are filled once each has a point (a circle: the
+# first estimate is one averaging time, whose line has no length); the operations once
+# zones.js has written its zones' headers.
 PANELS = '''(() => {
 const $ = i => document.getElementById(i), fresh = i => $(i).className == '';
 return {
@@ -467,6 +483,23 @@ def shoot_dashboard(page, url, width, timeout, h1_request, log=print):
     return page.screenshot(width)
 
 
+# The held dashboard's tagged stream is open (log.js's `feed`, an EventSource: 1 is OPEN).
+HELD_OPEN = "({stream: typeof feed == 'object' && feed.readyState == 1})"
+
+
+@contextlib.contextmanager
+def held_dashboard(shell, width, profile, url, timeout):
+    """The dashboard at URL open in a headless Chromium of its own (SHELL, PROFILE) while the
+    block runs, its /log stream (tagged, as all its requests) open within TIMEOUT seconds, so
+    the display marks the page's requests "you" in the animation. Its own page, so the
+    dashboard's picture (shoot_dashboard) counts no error of this one."""
+    with cdp.Browser(shell, width, 600, profile) as page:
+        page.attach()
+        page.navigate(url)
+        page.wait_until(HELD_OPEN, timeout)
+        yield page
+
+
 def save(picture, path, optimizer, log=print, fast=False):
     """Writes the picture (indexed when it can be) and optimizes it: its size in bytes."""
     kind = png.write_png(path, *picture)
@@ -565,10 +598,12 @@ def pacing(args, phase):
             'settle': args.settle_interval}[phase]
 
 
-def drive_before_ensemble(out, args, addr, secure, quic, port=80, recorder=None):
+def drive_before_ensemble(out, args, addr, secure, quic, port=80, recorder=None,
+                          traffic_done=lambda: None):
     """Drive ready HTTP services before waiting for the final NTP ensemble picture: the
     HTTP/1.1 client and the held streams to ADDR's PORT, SECURE's and QUIC's requests;
-    RECORDER (a Recorder) at the traffic's pacing, then at the settling's."""
+    RECORDER (a Recorder) at the traffic's pacing, then at the settling's. TRAFFIC_DONE is
+    called once the traffic and its streams have ended, before the settling."""
     if recorder:
         recorder.interval = pacing(args, 'traffic')
     traffic = time.monotonic()
@@ -596,6 +631,7 @@ def drive_before_ensemble(out, args, addr, secure, quic, port=80, recorder=None)
             kept.update(drive_together(TRAFFIC[half:], request, secure.requests,
                                        quic.requests))
     traffic_end = time.monotonic()
+    traffic_done()
     if recorder:
         recorder.interval = pacing(args, 'settle')
     if live(args):
@@ -625,6 +661,7 @@ def boot(args, tmp, shell, interpreter):
     elif forwarded:
         command[command.index('-netdev') + 1] = live_net.netdev(forwarded)
     boot_started = time.monotonic()
+    held = contextlib.ExitStack()  # the dashboard held open through the traffic
     guest = subprocess.Popen(command, stdout=out,
                              stderr=subprocess.STDOUT)
     recorder = Recorder(lambda path: lab.monitor(tmp, 'screendump ' + path), tmp,
@@ -652,8 +689,14 @@ def boot(args, tmp, shell, interpreter):
             raise RuntimeError('no certificate printed on the console')
         secure = Http2(host, seen[0], self_signed_check.fingerprint_of, tls)
         quic = Http3(host, seen[1], interpreter, port=udp)
+        # The dashboard is open through the traffic, let go before the settling: its live
+        # stream and its polling would change every settling frame (MAX_GIF_BYTES).
+        if shell is not None:
+            held.enter_context(held_dashboard(
+                shell, args.dashboard_width, os.path.join(tmp, 'held-profile'),
+                'http://%s:%d/' % (host, plain), args.dashboard_wait))
         kept, traffic, first_response, traffic_end, first_request = drive_before_ensemble(
-            out, args, host, secure, quic, plain, recorder)
+            out, args, host, secure, quic, plain, recorder, held.close)
         secure.close()  # its line in the Network zone ends before the last picture's begin
         timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
@@ -723,6 +766,7 @@ def boot(args, tmp, shell, interpreter):
                 pass
         raise RuntimeError('%s (the console: %s)' % (e, log)) from e
     finally:
+        held.close()
         recorder.done.set()
         guest.kill()
         guest.wait()

@@ -4,6 +4,7 @@
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
 #include <hello_web/waterfall_js.hpp>
+#include <hello_web/zones_js.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/h3.hpp>
 #include <vtr/web/html.hpp>
@@ -61,6 +62,10 @@ web::script log_panel() {
 
 web::script waterfall_panel() {
   return {hello_web::waterfall_js};
+}
+
+web::script zones_panel() {
+  return {hello_web::zones_js};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -135,6 +140,7 @@ using api = web::routes<
   web::events<"/log", web::log_stream>,
   web::get<"/log.js", log_panel>,
   web::get<"/waterfall.js", waterfall_panel>,
+  web::get<"/zones.js", zones_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>

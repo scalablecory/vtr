@@ -1,0 +1,18 @@
+less motion is asked for: true
+/vtr/:
+  what moves by a style sheet: none
+  the recording: screen.png, the button: Play, asked for: false
+  Play plays it: opening.gif, the button: Pause
+/vtr/hello-web.html:
+  what moves by a style sheet: none
+  the recording: screen.png, the button: Play, asked for: false
+  Play plays it: screen.gif, the button: Pause
+  a chosen line's screen: is in sight at once: true
+/vtr/theme-studio/:
+  what moves by a style sheet: none
+/vtr/contour.html:
+  what moves by a style sheet: none
+/vtr/libraries.html:
+  what moves by a style sheet: none
+/vtr/boards.html:
+  what moves by a style sheet: none

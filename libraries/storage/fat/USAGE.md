@@ -172,31 +172,28 @@ theirs, call `drive.repair()`. So take a name that no other program gives a file
 **A drive never formats a card by itself.** `erase_and_format()` does, for a person who
 said so.
 
-For all else an open drive gives you its volume, with the calls of the first program:
+A drive also lists a directory, reads a file of any length in parts, and removes one:
 
-<!-- example: examples/fat_station.cpp#volume -->
+<!-- example: examples/fat_station.cpp#look -->
 ```cpp
 // Lists the files with their sizes, shows the log piece by piece, whatever its length, and
-// removes it when it is long. An open drive gives its volume for that.
+// removes it when it is long.
 vtr::task<void> make_room(drive_type& drive) {
-  co_await drive.open();
-  auto& volume = drive.volume(); // until close()
-  auto place = volume.list(volume.root());
-  while (const auto entry = co_await volume.next(place))
-    std::printf("%8u %s\n", entry->size, std::string(entry->name_view()).c_str());
+  const vtr::drive::listing files = co_await drive.list("/");
+  for (const vtr::drive::entry& file : files)
+    std::printf("%8u %.*s\n", static_cast<unsigned>(file.size), static_cast<int>(file.name.size()),
+                file.name.data());
 
-  auto file = (co_await volume.open(log, {.write = false})).value();
-  std::array<std::byte, 4096> piece;
-  for (std::uint64_t at = 0;;) {
-    const auto [read, bytes] = co_await volume.read(file, at, vtr::lease::borrow(piece));
-    if (read.value() == 0)
-      break;
-    std::fwrite(piece.data(), 1, *read, stdout);
-    at += *read;
+  std::array<char, 4096> memory;
+  std::uint64_t at = 0;
+  while (const auto piece = co_await drive.read(log, at, memory)) { // nothing: no such file
+    if (piece->empty())
+      break; // its end
+    std::fwrite(piece->data(), 1, piece->size(), stdout);
+    at += piece->size();
   }
-  if (file.size > 1'000'000)
-    (co_await volume.remove(log)).value();
-  co_await drive.close();
+  if (at > 1'000'000)
+    co_await drive.remove(log);
 }
 ```
 
@@ -219,8 +216,10 @@ While it is open, a drive holds 8 KB of memory for a card with blocks of 512 byt
 A card takes a moment for each, and wears a little: keep settings when they change, not
 every second.
 
-One call at a time: a second one while the first runs stops the program. Let coroutines
-take turns with a `vtr::sync::mutex`.
+Several coroutines can use one drive: a call waits until those before it have ended. The
+guide of [`drive`](../drive/USAGE.md) shows more, such as dates from a clock and the free
+space. For all else `drive.volume()` is the volume of an open drive, with the calls of the
+first program.
 
 ## Keep a log for years
 
@@ -230,7 +229,6 @@ with a card as it comes from the shop. Each start gets a file of its own:
 <!-- example: examples/fat_log.cpp#begin -->
 ```cpp
 using drive_type = fat::drive<card_type>;
-using volume_type = drive_type::volume_type;
 
 // An empty file that only this station gives a card. By it the drive knows the card again.
 constexpr const char* mark = "/cellar-log.id";
@@ -239,9 +237,7 @@ vtr::task<void> begin(drive_type& drive) {
   drive.set_time({.year = 2026, .month = 12, .day = 24}); // from your clock
   co_await drive.open();                                  // until close()
   co_await drive.append(mark, "");
-  const auto made = co_await drive.volume().mkdir("/log");
-  if (!made && made.error() != fat::error::exists)
-    made.value(); // throws
+  co_await drive.make_directory("/log"); // does nothing when it is there
 }
 ```
 
@@ -266,17 +262,17 @@ mount the card yourself, as the first program does, and call `fat::repair` from
 `<vtr/fat/check.hpp>` with `{.on_shared = fat::shared_clusters::copy}` as its third
 argument. It keeps both files, each with bytes of its own.
 
-Then the station looks what is there. A list ends with `not_found`, and any other error
-means that the card could not be read. The loop in the first program stops at both alike.
+Then the station looks what is there. `list` throws when the card cannot be read, so
+an empty list means that nothing is there.
 
 <!-- example: examples/fat_log.cpp#numbers -->
 ```cpp
 // The files are called 1.csv, 2.csv and so on. 0: this is not one of them.
-std::uint32_t number_of(const fat::entry_info& entry) {
-  const std::string name(entry.name_view());
+std::uint32_t number_of(const vtr::drive::entry& file) {
+  const std::string_view name = file.name;
   std::uint32_t number = 0;
   std::from_chars(name.data(), name.data() + name.size(), number);
-  const bool ours = !entry.is_dir() && number < 1'000'000'000 && // room to count on
+  const bool ours = !file.is_directory && number < 1'000'000'000 && // room to count on
                     name == std::to_string(number) + ".csv";
   return ours ? number : 0;
 }
@@ -287,20 +283,17 @@ struct log_files {
   std::uint32_t oldest = 0, newest = 0; // 0: there are none
 };
 
-vtr::task<log_files> look_around(volume_type& volume) {
-  const fat::file directory = (co_await volume.open("/log", {.write = false})).value();
+vtr::task<log_files> look_around(drive_type& drive) {
   log_files all;
-  fat::dir_cursor place = volume.list(directory);
-  for (;;) {
-    const auto entry = co_await volume.next(place);
-    if (!entry && entry.error() == fat::error::not_found)
-      co_return all; // that was the last one
-    const std::uint32_t number = number_of(entry.value());
+  const vtr::drive::listing files = co_await drive.list("/log");
+  for (const vtr::drive::entry& file : files) {
+    const std::uint32_t number = number_of(file);
     if (number == 0)
       continue;
     all.oldest = all.oldest == 0 ? number : std::min(all.oldest, number);
     all.newest = std::max(all.newest, number);
   }
+  co_return all;
 }
 ```
 
@@ -314,11 +307,11 @@ deletes files:** anything in `/log` that is called like the station's own.
 <!-- example: examples/fat_log.cpp#room -->
 ```cpp
 // Removes the oldest file but `current`, the one being written. Throws when there is none.
-vtr::task<void> make_room(volume_type& volume, std::uint32_t current) {
-  const log_files all = co_await look_around(volume);
+vtr::task<void> make_room(drive_type& drive, std::uint32_t current) {
+  const log_files all = co_await look_around(drive);
   if (all.oldest == 0 || all.oldest == current)
     throw std::runtime_error("the card is full, and not of this log");
-  (co_await volume.remove(path_of(all.oldest))).value();
+  co_await drive.remove(path_of(all.oldest));
 }
 
 vtr::task<void> add(drive_type& drive, std::uint32_t number, std::string_view text) {
@@ -330,7 +323,7 @@ vtr::task<void> add(drive_type& drive, std::uint32_t number, std::string_view te
       if (!e.is(fat::error::no_space))
         throw; // it is the memory
     }
-    co_await make_room(drive.volume(), number);
+    co_await make_room(drive, number);
   }
 }
 ```
@@ -341,7 +334,7 @@ And now the whole of a start:
 ```cpp
 vtr::task<void> station(drive_type& drive, int& safe) {
   co_await begin(drive);
-  const std::uint32_t number = (co_await look_around(drive.volume())).newest + 1;
+  const std::uint32_t number = (co_await look_around(drive)).newest + 1;
   std::string text; // what the card does not have yet
   for (int line = 1; line <= lines_a_start; ++line) {
     text += line_of(line);
@@ -384,17 +377,17 @@ in this repository's debug build:
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     240       0      0       0
-format a card of 8 MiB     3040       2     12       2
+format a card of 8 MiB     3264       2     12       3
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
-make a directory          18512       2      7       3
-open a new file in it     18032       2      0       0
+make a directory           4256       2      7       3
+open a new file in it      5024       2      0       0
 the first line, sync       2736       2      5       4
 one more, sync             2656       2      2       2
 write 64 KiB, sync         2736       2      4       3
 read 64 KiB                1808       3      0       0
-the next name in a list    5808       1      0       0
-remove the file           11568       3      1       1
+the next name in a list    2128       1      0       0
+remove the file            3456       3      1       1
 repair                     6176      38      0       0
 the volume: 528 bytes, and 4096 for its sectors
 ```
@@ -402,9 +395,8 @@ the volume: 528 bytes, and 4096 for its sectors
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
-- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here, and
-  with an optimizing Clang 20 [up to 15 KB](examples/fat_cost.clang.out). Reading, writing
-  and syncing take much less. On a small controller, open your files at the start.
+- **How large are the frames?** Up to 5.0 KB, and with an optimizing Clang 20
+  [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 6 and 9 KB.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
   one more write for each of the card's two tables, and a flush. The first line of a new
@@ -498,9 +490,9 @@ nowhere.img: I/O failure
 ```
 
 Errors are numbers here, and 5 is `not_found`. Names are found in capitals or small
-letters alike, for the letters A to Z. For others the library does not know that they
-belong together: it takes `Été.txt` and `éTÉ.txt` for two files and makes both, and a PC
-then shows the same name twice. Keep to one spelling for such names.
+letters alike, for the letters A to Z. When your program's names have other letters, make
+the volume a `fat::volume<disk_type, 8, fat::all_letters>`, so that `Été.txt` and
+`éTÉ.txt` are one file, as on a PC. The table for it takes 0.7 KB of the program.
 
 For another device, change `disk_type`. Any `io::block_device` in the form that returns
 its errors will do: for an SD card on a board that is `vtr::sd::legacy::card` over the
@@ -742,23 +734,16 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: the devices in their
   usual form do not work, only those of a namespace called `legacy`. Wanted:
   `vtr::block::memory_device`.
-- `(co_await volume.remove(path_of(all.oldest))).value();` breaks 2: what a volume's call
+- `(co_await volume.mkdir("/2026")).value();` breaks 2: what a volume's call
   throws does not say what the matter is, only its number. Wanted: a thrown `vtr::failure`
   that says `no space` by itself, as a drive's.
-- `if (!entry && entry.error() == fat::error::not_found)` breaks 2: the end of a list and
+- `while (const auto entry = co_await volume.next(place))` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an
   empty `std::optional` at the end, and throws when it cannot read.
 - `constexpr const char* mark = "/cellar-log.id";` breaks 1: a drive that knows its card
-  by a name needs a file that the reader has to invent. Wanted: a drive that makes one
-  itself.
+  by a name needs a file that the reader has to invent. A name of the library's own would
+  not do: each program with this library would take the others' cards for its own.
 - "timestamps from a clock" breaks 4: files get the date that you set last, so a station
   that runs for days has to set it again. Wanted: `fat::volume volume(card, clock);`.
-- "case folding beyond ASCII" breaks 4: `Été.txt` and `éTÉ.txt` can stand side by side.
-  Wanted: names compared as other systems do.
-- "An operation's frames take up to 18 KB" breaks 4: a controller with 32 KB of memory can
-  hardly open a file. Wanted: 4 KB at most.
 - "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
   your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
-- "Its free count is not trusted" breaks 4: `free_hint()` tells how many clusters are
-  left, but only on FAT32 and not after a power cut. Otherwise it takes a check of the
-  whole card. Wanted: `co_await volume.free_bytes()`.

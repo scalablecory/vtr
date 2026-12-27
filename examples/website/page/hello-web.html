@@ -3,7 +3,7 @@
 <head>
 {{head}}
 <title>hello-web: a C++ file that boots as a web server</title>
-<meta name="description" content="hello-web line by line: what each does on the screen of the machine that boots it, how a route is found, what an exception shows, and what is in the image.">
+<meta name="description" content="hello-web line by line: what each does on the screen of the virtual machine that boots it, how a route is found, what an exception shows, and what is in the image.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="hello-web: a C++ file that boots as a web server">
 <meta property="og:description" content="One C++ file and vtr's libraries make a web server that a virtual machine boots with no operating system. Choose a line to see what it did.">
@@ -37,7 +37,9 @@
       <img id="screen" src="screen.png" width="{{width}}" height="{{height}}" alt="The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took.">
       <svg id="dim" viewBox="0 0 {{width}} {{height}}" aria-hidden="true"><path/></svg>
     </div>
-    <div class="answer" id="answer" role="status"></div>
+    <div class="say" id="say"><div class="answer" id="answer" role="status"></div>
+      <button type="button" id="close" aria-label="Close">&times;</button></div>
+    <div class="room" id="room" aria-hidden="true"></div>
     <figcaption>
       <span>The image's own screen, recorded under QEMU on {{recorded}}. It asks public DNS and
         time servers.
@@ -61,7 +63,7 @@
   <div class="pair">
     <div>
       <pre><code>{{routes}}</code></pre>
-      <p class="try-path"><label for="path">Try a path</label>
+      <p class="try-path"><label for="path">For example</label>
         <input id="path" value="{{example}}" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" readonly></p>
       <div role="status"><ol id="steps">{{steps}}</ol></div>
     </div>

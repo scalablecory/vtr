@@ -197,6 +197,11 @@ public:
   bool can_high_speed = true, high_speed = false;
 
   bool card_present() const noexcept { return present; }
+  // A test that puts another card in adds one to `inserted`; without one this slot has no wire.
+  std::optional<std::uint32_t> inserted = 1;
+  std::optional<std::uint32_t> card_sign() const noexcept {
+    return present || !inserted ? inserted : 0;
+  }
   bool write_protected() const noexcept { return locked; }
   io::result<std::uint32_t> set_clock(std::uint32_t hz) noexcept {
     ++clock_sets;

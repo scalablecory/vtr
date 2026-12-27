@@ -311,8 +311,12 @@ TEST_CASE("exfat: a format cut short leaves nothing that mounts and is not clean
     for (int i = 0; i < 10; ++i)
       REQUIRE(f.put(numbered("/d/", i), pattern(5, 2000)));
   });
-  const std::vector<std::byte> zeros(used.size()), other(used.size(), std::byte{0x55});
-  for (const auto* old : {&zeros, &other, &used})
+  // `other`: a first sector with the signature and no volume, as a partition table is.
+  std::vector<std::byte> other(used.size(), std::byte{0x55});
+  other[511] = std::byte{0xaa};
+  const std::vector<std::byte> zeros(used.size());
+  const std::vector<std::byte>* const disks[] = {&zeros, &other, &used};
+  for (const auto* old : disks)
     for (const tear_shape shape : shapes) {
       int unclean = 0, mounted = 0;
       const int cuts = cut_each_write<disk>(

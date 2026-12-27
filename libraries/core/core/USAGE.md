@@ -28,6 +28,7 @@ highest byte of each number first.
 #include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 
 std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
   if (file.size() < 24 || vtr::load_be32(file, 0) != 0x89504e47 || // 0x89 and "PNG"
@@ -58,9 +59,7 @@ int main(int argc, char** argv) {
       failed = 1;
     }
   }
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the sizes"), 1;
-  return failed;
+  return vtr::end_of_output(failed);
 }
 ```
 
@@ -88,6 +87,13 @@ does not throw: it stops the program, in release builds too, because the check w
 forgotten. Without that, a short file would have shown somebody the memory behind it. The
 older form, `load_be32(pointer)`, checks nothing, and is for a parser that has checked the
 whole of what it reads.
+
+**The last line is for `core_example *.png > sizes.txt` on a full disk.** `printf` puts
+the lines into a buffer, and `return failed;` would report a success for a file that is
+empty. `vtr::end_of_output(failed)` writes the buffer out and returns `failed` when all of
+it arrived. When not, it says "the output cannot be written: No space left on device" and
+returns 1, or a second number of yours: `end_of_output(same ? 0 : 1, 2)`, where 1 has a
+meaning already. Any program that prints can end like this.
 
 When the bytes are an array, take `vtr::from_be<std::uint32_t>(bytes)` or `from_le` of
 `<vtr/core/bytes.hpp>`: there the compiler checks that they are as many as the number has,

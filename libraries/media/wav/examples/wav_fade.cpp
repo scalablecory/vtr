@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <span>
+#include <vtr/core/output.hpp>
 #include <vtr/wav/file.hpp>
 
 namespace wav = vtr::wav;
@@ -35,6 +36,5 @@ int main(int argc, char** argv) {
   }
   // guide: end
   std::printf("%s: %.1f seconds\n", argv[2], song->seconds());
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the answer"), 1;
+  return vtr::end_of_output();
 }

@@ -46,7 +46,7 @@ vtr::task<void> make_volume(auto& stick, vtr::exec::executor& time, bool& made) 
     co_return;
   }
   vtr::fat::drive drive(stick);
-  co_await drive.erase_and_format({.label = "NOTES"});
+  co_await drive.erase_whole_disk({.label = "NOTES"}); // the drive does not know the mark
   made = true;
 } catch (const vtr::failure& failed) {
   vtr::platform::print("guides: no volume was made: %s\n", failed.what());

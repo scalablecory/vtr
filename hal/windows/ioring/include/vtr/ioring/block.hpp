@@ -123,6 +123,9 @@ struct block_flush_ops : block_ops {
 // of this file. An operation's awaiter is awaited before the block_file moves.
 class block_file {
 public:
+  // Nobody can put another medium in (vtr/drive/drive.hpp).
+  static constexpr bool medium_stays = true;
+
   block_file() noexcept = default;
   // Opens the file at `path` (UTF-8).
   // Throws: `invalid_argument` (invalid_argument) for a path that is not UTF-8 or longer

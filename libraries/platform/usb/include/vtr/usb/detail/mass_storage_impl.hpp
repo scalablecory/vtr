@@ -279,7 +279,11 @@ auto disk<H, T>::exchange(request q, io::cancel_token stop) -> task<io::result<e
     recovery_ = false;
     co_return r;
   }
-  if (r.error() == io::error::canceled && !stop.requested()) {
+  if (r.error() == io::error::canceled && stop.requested())
+    co_return r;
+  if (info_.id.removable) // the unit may have reported another medium in what was lost
+    lose_medium();
+  if (r.error() == io::error::canceled) {
     ++stats_.timeouts;
     co_return std::unexpected(io::error::timed_out);
   }
@@ -302,6 +306,10 @@ std::optional<io::error> disk<H, T>::judge() noexcept {
     if (sense_->code == scsi::code_medium_changed ||
         (sense_->code == scsi::code_changed &&
          sense_->qualifier == scsi::qualifier_capacity_changed))
+      return gone();
+    // A card can have been exchanged while the reader had no power, and it need not say so. Before
+    // the medium is ready() nothing relies on it: a unit reports its own start then.
+    if (sense_->code == scsi::code_reset && ready_ && info_.id.removable)
       return gone();
     return std::nullopt;
   case sense_key::data_protect:

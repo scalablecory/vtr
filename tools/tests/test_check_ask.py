@@ -44,7 +44,8 @@ class Fixture(unittest.TestCase):
                 patch.object(check, 'planned_steps', side_effect=lambda *_: steps.pop(0)), \
                 patch.object(check, 'test_names', side_effect=lambda p: list(self.TESTS[p])), \
                 patch.object(check, 'every_listed_test', return_value=self.TESTS), \
-                patch.object(check, 'find_test', side_effect=lambda p, n: self.TESTS[p].get(n)), \
+                patch.object(check, 'find_tests', side_effect=lambda p, names: {
+                    n: self.TESTS[p][n] for n in names}), \
                 patch.object(check, 'build', side_effect=lambda p, t, *more: (
                     builds.append((p, t)), self.build_words.append(more)) != ()), \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \

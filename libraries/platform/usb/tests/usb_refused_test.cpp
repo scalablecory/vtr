@@ -96,7 +96,10 @@ struct bed {
 
 // --- the stick ----------------------------------------------------------------------------------
 
-using rig = usb::testing::storage_rig<bed>;
+// A stick whose medium stays in it: a request that owes a recovery does it first, and goes on.
+struct rig : usb::testing::storage_rig<bed> {
+  rig() : storage_rig({.removable = false}) {}
+};
 
 enum class what : std::uint8_t { start, read, write, flush };
 struct ended {

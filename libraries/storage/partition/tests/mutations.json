@@ -3,8 +3,8 @@
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (found && (found->protective() || !found->empty()))", "to": "  if (found && found->protective())", "test": "partition_test", "filter": "finds a table, sound", "why": "an MBR with a partition is a table"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (!found && found.error() != error::no_signature)", "to": "  if (!found && found.error() != error::no_signature && false)", "test": "partition_test", "filter": "finds a table, sound", "why": "a damaged table is a table"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::ranges::all_of(s.first(440), zero) && ", "to": "", "test": "partition_test", "filter": "no boot program", "why": "a program in block 0 is no empty table"},
- {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "if (s[3] == std::byte{'E'} && ", "to": "if (s[3] == std::byte{'e'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "exFAT is told from FAT"},
- {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "return s[3] == std::byte{'N'} && ", "to": "return s[3] == std::byte{'n'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "NTFS is told from FAT"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "if (block[3] == std::byte{'E'} && ", "to": "if (block[3] == std::byte{'e'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "exFAT is told from FAT"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "return block[3] == std::byte{'N'} && ", "to": "return block[3] == std::byte{'n'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "NTFS is told from FAT"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "{std::uint64_t{1}, last})", "to": "{std::uint64_t{1}, std::uint64_t{1}})", "test": "partition_test", "filter": "is a lost table", "why": "the second copy of a GPT is looked for"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "{std::uint64_t{1}, last})", "to": "{last, last})", "test": "partition_test", "filter": "is a lost table", "why": "the first copy of a GPT is looked for: on a larger disk that this one was copied to, it is the only one in its place"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::min<std::uint64_t>(2049, tail)", "to": "std::uint64_t{2049}", "test": "partition_test", "filter": "reads no block twice", "why": "on a small disk the last blocks begin before block 2048, and all of them are read"},
@@ -130,5 +130,10 @@
   "test": "partition_test",
   "filter": "before a GPT without a length",
   "why": "identify() and read_table() agree on whether there is a table"
- }
+ },
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "    return marked ? contents::table : contents::lost_table;", "to": "    return contents::table;", "test": "partition_test", "filter": "first_block_says", "why": "entries without the mark are a table that lost it"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  const bool marked = block[510] == std::byte{0x55} && block[511] == std::byte{0xaa};", "to": "  const bool marked = block[510] == std::byte{0x55} || block[511] == std::byte{0xaa};", "test": "partition_test", "filter": "first_block_says", "why": "half a mark is none"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (!marked)\n    return contents::something_else;", "to": "  if (!marked && found)\n    return contents::something_else;", "test": "partition_test", "filter": "first_block_says", "why": "without the mark a bad entry is any byte"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  return found ? contents::empty_table : contents::table;", "to": "  return contents::empty_table;", "test": "partition_test", "filter": "first_block_says", "why": "a damaged table is not an empty one"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if ((fill == std::byte{0} || fill == std::byte{0xff}) &&", "to": "  if (", "test": "partition_test", "filter": "first_block_says", "why": "a block full of any other byte is not blank"}
 ]
