@@ -336,12 +336,12 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
       CHECK(run(r.in, r.on.erase_and_format()).is(disk.want));
       CHECK(one.bytes() == bytes);
       CHECK(run(r.in, r.on.erase_whole_disk()).ok());
-    } else if (disk.want == drive_error::other_contents) {
+    } else if (disk.want == drive_error::nothing_known || disk.want == drive_error::empty_table) {
+      CHECK(run(r.in, r.on.erase_and_format()).ok());
+    } else { // the volumes here are only a first block
       CHECK(run(r.in, r.on.erase_and_format()).is(drive_error::may_hold_files));
       CHECK(one.bytes() == bytes);
       CHECK(run(r.in, r.on.erase_whole_disk()).ok());
-    } else {
-      CHECK(run(r.in, r.on.erase_and_format()).ok());
     }
     CHECK(r.append("1\n").ok());
   }

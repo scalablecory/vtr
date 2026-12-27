@@ -63,6 +63,7 @@ public:
   unsigned reads = 0, writes = 0, flushes = 0;
   unsigned fail_at = 0; // the request from now on that fails; 0: none
   bool slow = false;    // a read takes a millisecond; else each request ends at once
+  std::uint64_t lost = ~std::uint64_t{0}; // no read of this block succeeds until it is written
 
   [[nodiscard]] std::optional<std::uint32_t> medium_sign() const noexcept {
     return in_ != nullptr ? sign_ : 0;
@@ -110,6 +111,8 @@ private:
     else if (reads % 64 == 0)
       co_await timers_->yield();
     answer(lba, count);
+    if (lost >= lba && lost - lba < count)
+      io::raise_block_failure(io::error::io_failure);
     const std::span<std::byte> into = buffer.append(count * disk::block_size);
     for (std::uint32_t i = 0; i < count; ++i) {
       const auto found = in_->written.find(lba + i);
@@ -126,6 +129,8 @@ private:
       co_await timers_->yield();
     const std::span<const std::byte> from = data.bytes();
     answer(lba, from.size() / disk::block_size);
+    if (lost >= lba && lost - lba < from.size() / disk::block_size)
+      lost = ~std::uint64_t{0};
     for (std::size_t i = 0; i < from.size() / disk::block_size; ++i)
       std::memcpy(in_->written[lba + i].data(), from.data() + i * disk::block_size,
                   disk::block_size);

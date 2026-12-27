@@ -6,10 +6,9 @@
 //
 // A format cut short leaves the old volume whole, no volume, or the new one: first both old
 // boot sectors lose their signature, and the new regions follow when everything they
-// describe is durable. Between the two the first sector is one by which such a format can be
-// told from another disk's (vtr/partition/begin_format.hpp), also when a write of it is torn; for
-// nearly all of the time it has the name of an exFAT volume and no signature. The device is
-// flushed five times, and once for each old boot sector.
+// describe is durable, the backup before the main one. Between the two the first sector has the
+// name of an exFAT volume, no signature, and the mark by which such a format can be told from
+// another disk's (vtr/partition/begin_format.hpp).
 //
 // The cluster size, unless asked for, follows the specification's guidance (4 KiB up to
 // 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
@@ -309,9 +308,10 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
       if (auto r = co_await detail::put(dev, base + i, one); !r)
         co_return std::unexpected(r.error());
     }
+    // The backup is safe before the first sector loses the mark: a cut then leaves one of them.
+    if (auto r = co_await detail::flush(dev); !r)
+      co_return std::unexpected(r.error());
   }
-  if (auto r = co_await detail::flush(dev); !r)
-    co_return std::unexpected(r.error());
   layout out = l;
   out.root_cluster = root;
   out.percent_in_use = 0xff;

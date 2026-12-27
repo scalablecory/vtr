@@ -2,11 +2,10 @@
 // FSInfo and the backup boot sector, zeroed FATs with their reserved entries, and an empty root
 // directory (with a volume label entry when one is given). A power cut at any time leaves the old
 // volume as it was, no volume (mount() fails with not_fat), or the new one: the old boot sector's
-// signature goes first and the new one's comes last, each in a write that changes only it, and the
-// device is flushed around them. Between the two the first sector is one by which a format that was
-// cut short can be told from another disk's (vtr/partition/begin_format.hpp), also when a write of
-// it is torn; for nearly all of the time it is a FAT boot sector without its signature. An old
-// exFAT volume's backup boot sector loses its signature too, so that nothing mounts that volume
+// signature goes first and the new one's comes last, and the device is flushed around them. Between
+// the two the first sector is a FAT boot sector without its signature, and has the mark by which a
+// format that was cut short can be told from another disk's (vtr/partition/begin_format.hpp). An
+// old exFAT volume's backup boot sector loses its signature too, so that nothing mounts that volume
 // over the new one.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
@@ -323,13 +322,14 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
     if (!r.status)
       co_return std::unexpected(error::io);
   }
-  // The boot sector last, and its signature after everything else is durable: a torn write of
-  // it changes only those two bytes, so a format cut short leaves no volume that looks valid.
-  s[510] = s[511] = std::byte{0};
+  // The boot sector last, when everything else is durable: first its fields, with the mark of a
+  // format behind them, and then the signature in the mark's place. So a torn write of either
+  // leaves the mark whole, or a volume that lacks nothing but the signature.
+  detail::boot_sector(s, l, o);
+  partition::put_format_mark(scratch.first(bps));
   if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
     co_return std::unexpected(done.error());
-  s[510] = std::byte{0x55};
-  s[511] = std::byte{0xaa};
+  detail::boot_sector(s, l, o);
   if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
     co_return std::unexpected(done.error());
   co_return l;

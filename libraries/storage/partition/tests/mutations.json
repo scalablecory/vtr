@@ -131,10 +131,10 @@
   "filter": "before a GPT without a length",
   "why": "identify() and read_table() agree on whether there is a table"
  },
- {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "begun ? contents::unfinished_format : contents::lost_table;", "to": "begun ? contents::unfinished_format : contents::table;", "test": "partition_test", "filter": "first_block_says", "why": "entries without the mark are a table that lost it"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "    return marked ? contents::table : contents::lost_table;", "to": "    return contents::table;", "test": "partition_test", "filter": "first_block_says", "why": "entries without the mark are a table that lost it"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  const bool marked = block[510] == std::byte{0x55} && block[511] == std::byte{0xaa};", "to": "  const bool marked = block[510] == std::byte{0x55} || block[511] == std::byte{0xaa};", "test": "partition_test", "filter": "first_block_says", "why": "half a mark is none"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (!marked)\n    return contents::something_else;", "to": "  if (!marked && found)\n    return contents::something_else;", "test": "partition_test", "filter": "first_block_says", "why": "without the mark a bad entry is any byte"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  return found ? contents::empty_table : contents::table;", "to": "  return contents::empty_table;", "test": "partition_test", "filter": "first_block_says", "why": "a damaged table is not an empty one"},
- {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if ((fill == std::byte{0} || fill == std::byte{0xff}) &&", "to": "  if (", "test": "partition_test", "filter": "first_block_says", "why": "a block full of any other byte is not blank"},
+ {"file": "libraries/storage/partition/include/vtr/partition/begin_format.hpp", "from": "  if (fill != std::byte{0} && fill != std::byte{0xff})", "to": "  if (fill != std::byte{0} && fill != std::byte{0xff} && false)", "test": "partition_test", "filter": "first_block_says", "why": "a block full of any other byte is not blank"},
  {"file": "libraries/storage/partition/examples/partition_file.cpp", "from": "  return vtr::end_of_output();", "to": "  return 0;", "test": "partition_file_runs", "why": "a list that a full disk did not take is a success"}
 ]

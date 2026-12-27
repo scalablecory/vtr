@@ -149,7 +149,7 @@ std::optional<any_repair> any_drive<D, Clock>::last_repair() noexcept {
 
 template <io::block_device D, class Clock>
 auto any_drive<D, Clock>::pick_for_format(bool whole) -> task<kind> {
-  auto looking = fat_.template look<exfat::drive_system>();
+  auto looking = fat_.template look<exfat::drive_system>(whole);
   const drive::volumes_there there = co_await std::move(looking);
   if (whole) { // look() has found the medium, or has thrown
     const io::block_geometry shape = device_->geometry();
@@ -188,14 +188,14 @@ task<void> any_drive<D, Clock>::erase_whole_disk(any_format how) {
 }
 
 template <io::block_device D, class Clock>
-task<drive::partition_there> any_drive<D, Clock>::partition_to_erase() {
+task<drive::partition_there> any_drive<D, Clock>::partition_to_erase(io::cancel_token stop) {
   co_await turns_.wait();
   const call now(turns_);
   if (exfat_.is_open()) {
     auto closing = exfat_.close();
     co_await std::move(closing);
   }
-  auto finding = fat_.partition_to_erase(); // both drives find the same
+  auto finding = fat_.partition_to_erase(stop); // both drives find the same
   co_return co_await std::move(finding);
 }
 
@@ -214,6 +214,8 @@ auto any_drive<D, Clock>::erase_with(Drive& on, Options options, erasure what) -
 
 template <io::block_device D, class Clock>
 auto any_drive<D, Clock>::make_volume(any_format how, erasure what) -> task<bool> {
+  if (what.look.out_found != nullptr)
+    what.look.out_found->reset(); // what fails before the drive's own call has met nothing
   co_await turns_.wait();
   const call now(turns_);
   const bool stays = is_open();

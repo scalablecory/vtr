@@ -551,6 +551,47 @@ TEST_CASE(
   CHECK((done.ok() && *done.value));
 }
 
+TEST_CASE("a stop before the first write leaves a card with files, of either kind") {
+  for (const disk& files : {fat_disk("/x"), exfat_disk("/x")}) {
+    disk one = files;
+    rig r(one);
+    io::cancel_source stop;
+    stop.request_cancel();
+    std::optional<drive::data_place> found = drive::data_place{};
+    const auto got = r.run(r.on.erase_and_format({}, {.stop = stop.token(), .out_found = &found}));
+    REQUIRE(got.ok());
+    CHECK(!*got.value);
+    CHECK(!found);
+    CHECK(one == files);
+  }
+}
+
+TEST_CASE("the old volume of a disk that another system has now is not taken for the disk") {
+  // md 1.2 begins 4 KiB behind the start, and leaves the first block as it was.
+  for (const disk& files : {fat_disk("/x"), exfat_disk("/x")}) {
+    disk one = files;
+    std::memcpy(one.written[8].data(), "\xfc\x4e\x2b\xa9", 4);
+    const disk before = one;
+    rig r(one);
+    std::optional<drive::data_place> found;
+    CHECK(r.run(r.on.erase_and_format({}, {.out_found = &found})).is(drive_error::may_hold_files));
+    REQUIRE(found);
+    CHECK_EQ(found->bytes, 4096u);
+    CHECK(one == before);
+  }
+}
+
+TEST_CASE("erase_whole_disk() needs no block that can be read") {
+  for (const std::uint64_t lost : {std::uint64_t{0}, std::uint64_t{1}, std::uint64_t{12}}) {
+    disk one{.blocks = 32768};
+    one.written[lost].fill(std::byte{0x42});
+    rig r(one);
+    r.in.lost = lost;
+    CHECK(r.run(r.on.erase_whole_disk()).ok());
+    CHECK(on_fat(one, ours) == "");
+  }
+}
+
 TEST_CASE("the kind of a new volume in a named partition goes by the partition's size") {
   disk table{.blocks = 32768};
   std::vector<std::byte> bytes(table.blocks * disk::block_size);

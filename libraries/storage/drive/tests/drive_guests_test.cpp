@@ -348,15 +348,23 @@ TEST_CASE("erase_and_format() takes a disk without a table only when nothing spe
         put_at(d, at, *block);
       });
     }
-  // A volume begins in block 0: what is behind it is old.
-  for (const bool cut : {false, true})
+  // A volume begins in block 0: what is behind it is old. With nothing but its first block, that
+  // block is the old one.
+  for (const bool cut : {false, true}) {
+    add("a volume on the whole disk", {}, [&](disk_bytes& d) {
+      std::ranges::copy(volume, d.begin());
+      put_at(d, 8192, volume);
+      if (cut)
+        lose_mark(d);
+    });
     for (const disk_bytes* block : both)
-      add("a volume on the whole disk", {}, [&](disk_bytes& d) {
+      add("the first block of a volume", files, [&](disk_bytes& d) {
         put_at(d, 0, *block);
         put_at(d, 2048, volume);
         if (cut)
           lose_mark(d);
       });
+  }
   for (const auto& [what, disk, want] : trials) {
     card one(disk);
     rig r(one);
@@ -387,8 +395,8 @@ TEST_CASE("a format of a whole disk that a power cut broke off is done again wit
     } else if (start == 2) {
       REQUIRE(pt::build_gpt(disk, 512, name, {}));
     } else if (start == 3) { // on the whole disk, over an old partition
-      put_at(disk, 0, volume);
-      put_at(disk, 2048, volume);
+      std::ranges::copy(volume, disk.begin());
+      put_at(disk, 8192, volume);
     } else if (start == 4) { // for erase_whole_disk()
       put_table(disk, 0x83);
       put_at(disk, 8192, volume);
@@ -398,6 +406,7 @@ TEST_CASE("a format of a whole disk that a power cut broke off is done again wit
     }
     unsigned again = 0, untouched = 0;
     for (unsigned at = 1;; ++at) {
+      REQUIRE(at < 200); // else it never comes to its end
       card one(disk);
       {
         rig r(one);

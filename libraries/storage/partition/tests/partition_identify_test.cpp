@@ -300,7 +300,7 @@ TEST_CASE("partition: identify() says when the disk fails a read or has no block
 }
 
 TEST_CASE("partition: what identify() found has a text each") {
-  constexpr unsigned kinds = static_cast<unsigned>(contents::unfinished_format) + 1;
+  constexpr unsigned kinds = static_cast<unsigned>(contents::not_read) + 1;
   for (unsigned i = 0; i < kinds; ++i) {
     const std::string text = pt::describe(static_cast<contents>(i));
     CHECK(text != "unknown contents");

@@ -202,9 +202,9 @@ public:
 
   // For any_drive only. What is on the medium, of this file system and of `Other`, another
   // `System`. look() closes the drive without a write, and throws what the device and the memory
-  // do.
+  // do. `may_be_unreadable`: a medium that is there and fails its reads has no volumes.
   template <class Other>
-  task<volumes_there> look();
+  task<volumes_there> look(bool may_be_unreadable = false);
   [[nodiscard]] bool only_reads() const noexcept { return open_ && volume_.read_only(); }
   // Whether the next call would go on with another medium than the one that the drive is open on.
   // That call, with none between, does not ask the device again.
@@ -230,29 +230,33 @@ public:
   // when there was none since the last question.
   std::optional<report_type> last_repair() noexcept { return std::exchange(report_, std::nullopt); }
 
-  // **Erases** the volume that open() would take, and makes a new, empty one there. For a person
-  // who has said that the card may be erased. When there is no such volume, it takes the only
-  // partition whose type is one for files, with another FAT, exFAT or NTFS volume in it, what a
-  // format that was cut off has left, or nothing. No other partition is written. It takes the whole
-  // device when that has a volume without a table, a table without a partition, or nothing, as a
-  // new card. It leaves the options::ours file on the new volume, empty.
+  // **Erases a blank medium, or a disk or card whose one partition for files is FAT, exFAT or NTFS,
+  // with everything on it**, and makes a new, empty volume there. A disk of a Windows computer in a
+  // USB adapter is such a disk. For a person who has said that the card may be erased; who wants to
+  // ask first which one it is, begins with partition_to_erase(). It also takes a disk that has such
+  // a volume without a table of partitions, a table without a partition, and what a format of this
+  // project that was cut off has left. No other partition is written. It leaves the options::ours
+  // file on the new volume, empty.
   //
-  // It erases nothing when more than one partition could be meant (which_partition), when all are
-  // for something else (other_partitions), when the table of them is damaged or a part of it is
-  // gone (lost_table and the table's own errors), and when something is written there that it does
-  // not know (may_hold_files): then a person has to say more, with erase_partition() or
-  // erase_whole_disk().
+  // **Everything else it refuses**, and has written nothing: more than one partition that could be
+  // meant (which_partition), only others (other_partitions), a table that is damaged or of which a
+  // part is gone (lost_table and the table's own errors), and whatever it does not know
+  // (may_hold_files). That is also a volume that does not hold together, such as one that is
+  // damaged at its beginning or of which only the first block is left; one beside which another
+  // system has written its mark, such as a RAID's member (partition::find_foreign_mark()); and one
+  // in a partition whose type is not for files. Then a person has to say more, with
+  // erase_partition() or erase_whole_disk().
   //
   // **What it takes for blank, it has looked at** (partition::find_data()): the first 16 MiB and
   // the last 2 MiB, where one byte that is written is enough, and 128 KiB at each power of two and
   // at 128 places in between. That is up to 39 MiB of reading: half a second for a card on a fast
-  // bus, 15 s over SPI at 2.5 MB/s, and nothing on a card that has a FAT, exFAT or NTFS volume.
+  // bus, 15 s over SPI at 2.5 MB/s. On a card with a volume it reads some thirty blocks instead.
   // **Not seen** is what lies only between those places behind 16 MiB that are blank.
   // Between that look and the first write nobody can change the card unnoticed: it throws was_away.
   task<void> erase_and_format(typename System::format_options how = {});
   // The same for somebody who waits and may think better of it: false, and nothing is written,
-  // when `look.stop` was requested before it was sure that the medium is blank. With may_hold_files
-  // `*look.out_found` says where it has met something.
+  // when `look.stop` was requested before the first write, also before the call. With
+  // may_hold_files `*look.out_found` says where it has met something, and else it is empty.
   task<bool> erase_and_format(typename System::format_options how, look_options look);
 
   // **Erases one partition, whatever is in it and whatever its type**, and makes a volume there:
@@ -264,19 +268,24 @@ public:
   //     co_await drive.erase_partition(there);
   //
   // partition_to_erase() writes nothing, and closes an open drive first, as close() does. On a
-  // partition whose beginning is blank it looks as erase_and_format() does. Both throw
+  // partition whose beginning is blank it looks as erase_and_format() does, until `stop`: then
+  // `holds` is not_read, as it is for a partition that cannot be read. Both throw
   // which_partition for several without a name, or two of that name; no_such_partition; for a
   // partition from which a PC starts, unless it is named, other_partitions; and what
-  // erase_and_format() throws for a damaged table. erase_partition() throws not_as_shown when it
-  // finds another partition than `shown`, also the same one of a card that was away meanwhile, if
-  // the device can tell. It writes no block outside of the partition: the table keeps the type
-  // that it gives it, and a PC may not show a volume in one of a type for Linux.
-  task<partition_there> partition_to_erase();
+  // erase_and_format() throws for a damaged table. erase_partition() looks again, and throws
+  // not_as_shown when it finds another partition than `shown`, another first block in it or other
+  // contents, and for one of a card that was away meanwhile, if the device can tell. It writes no
+  // block outside of the partition: the table keeps the type that it gives it, and a PC may not
+  // show a volume in one of a type for Linux.
+  task<partition_there> partition_to_erase(io::cancel_token stop = {});
   task<void> erase_partition(partition_there shown, typename System::format_options how = {});
 
   // **Erases the whole device**, all partitions and what is in them, and makes one volume of it.
   // For a person who has said just that. Refused with no_such_partition when options::partition has
-  // a name.
+  // a name. A block that cannot be read does not stop it, one that cannot be written does.
+  //
+  // When it or erase_partition() is cut off at its first writes, the medium can still hold what it
+  // held, and erase_and_format() refuses it as before: the person has to say it again.
   task<void> erase_whole_disk(typename System::format_options how = {});
 
   // The space that is free, counted on the card: the first time after it is opened, a call reads
@@ -447,7 +456,8 @@ private:
   [[gnu::noinline]] task<cause> begin(call& now, mender mends, bool goes_on = false);
   [[gnu::noinline]] task<cause> begin_held(bool goes_on);
   [[gnu::noinline]] task<cause> open_next();
-  [[gnu::noinline]] task<cause> same_medium();
+  // `may_be_unreadable`: a first block that fails to be read is no reason to say no.
+  [[gnu::noinline]] task<cause> same_medium(bool may_be_unreadable = false);
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
   cause end_reading(call& now, cause so_far) noexcept;
   // `mends` may be null when it opens for reading only: then nothing is repaired.
@@ -477,16 +487,26 @@ private:
     takes what = takes::volume;
     look_options look{};
     const partition_there* shown = nullptr; // for takes::partition
-    bool needs_look = false;                // what was chosen is no volume by its first block
+    bool has_empty_gpt = false;             // choose() took a disk that has a GPT and no partition
     bool stopped = false;                   // look.stop was requested in time
   };
   [[gnu::noinline]] task<bool> erase(typename System::format_options how, erasure now);
   [[gnu::noinline]] task<cause> make_volume(typename System::format_options how, erasure& now);
   [[gnu::noinline]] task<cause> choose(erasure& now);
-  [[gnu::noinline]] task<cause> find_room();
+  [[gnu::noinline]] task<cause> find_room(erasure& now);
   [[gnu::noinline]] task<cause> find_partition(partition_there& there);
+  [[gnu::noinline]] task<cause> fits_block_size(const partition::partition_info& part);
+  [[gnu::noinline]] task<cause> what_it_holds(partition_there& there, io::cancel_token stop);
+  [[gnu::noinline]] task<cause> make_format(typename System::format_options how, erasure& now,
+                                            std::span<std::byte> memory);
   [[gnu::noinline]] task<cause> is_free(erasure& now, std::span<std::byte> memory);
+  [[gnu::noinline]] task<cause> is_really_there(partition::contents what, const look_options& look);
   [[gnu::noinline]] task<cause> look_for_data(erasure& now, std::span<std::byte> memory);
+  static cause met_data(const look_options& look, std::uint64_t bytes) noexcept {
+    if (look.out_found != nullptr)
+      look.out_found->emplace(bytes);
+    return error::may_hold_files;
+  }
   partition::contents first_block_says() noexcept {
     const io::block_geometry shape = window_.geometry();
     return partition::first_block_says(sectors().first(shape.block_size), shape.block_count);
@@ -554,6 +574,7 @@ private:
   bool asked_ = false; // would_go_on() has found the medium in its place, and no call ran since
   // find_volume() took a volume, and another partition may hold one whose first block is damaged.
   bool beside_damaged_ = false;
+  bool for_files_ = false; // and the partition that it took has a type for files
   // A call that changes files did not come to its end, for a refused frame: on a drive that
   // stays open, clusters may be lost, or a file have two names, until settle() has run.
   bool broken_off_ = false;

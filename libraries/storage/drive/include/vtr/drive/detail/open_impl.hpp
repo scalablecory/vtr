@@ -62,7 +62,8 @@ constexpr error not_ours(partition::contents what) noexcept {
   case partition::contents::nothing_known:
     return error::nothing_known;
   case partition::contents::something_else:
-  case partition::contents::unfinished_format: // identify() does not say it
+  case partition::contents::unfinished_format: // identify() does not say these
+  case partition::contents::not_read:
     break;
   }
   return error::other_contents;
@@ -196,7 +197,7 @@ auto basic_drive<D, System, Clock>::begin_held(bool goes_on) -> task<cause> {
 // else nothing that was read before is true any more. It costs a request only on a device that
 // has_to_be_asked(), and after a request that failed: a wire that is tied to ground says nothing.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::same_medium() -> task<cause> {
+auto basic_drive<D, System, Clock>::same_medium(bool may_be_unreadable) -> task<cause> {
   if (std::exchange(asked_, false))
     co_return cause{};
   if constexpr (detail::tells_of_medium<D> || detail::counts_medium<D>) {
@@ -208,7 +209,11 @@ auto basic_drive<D, System, Clock>::same_medium() -> task<cause> {
         const auto got = co_await window_.read_blocks(0, 1, vtr::lease::borrow(work().first(size)));
         if (got.status)
           break;
-        if (detail::medium_is_gone(got.status.error()) || --left == 0)
+        const bool is_gone = detail::medium_is_gone(got.status.error());
+        --left;
+        if (left == 0 && !is_gone && may_be_unreadable)
+          break; // the medium has answered, and the number is of the one that did
+        if (left == 0 || is_gone)
           co_return device_failure(got.status.error());
       }
     }
@@ -469,6 +474,7 @@ auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> tas
   if (chosen == nullptr)
     co_return partition_.empty() ? error::other_partitions : error::no_such_partition;
   window_.take(chosen->first, chosen->count);
+  for_files_ = detail::is_for_files(*chosen);
   co_return cause{};
 }
 
@@ -549,14 +555,16 @@ auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& foun
 
 template <io::block_device D, class System, class Clock>
 template <class Other>
-task<volumes_there> basic_drive<D, System, Clock>::look() {
+task<volumes_there> basic_drive<D, System, Clock>::look(bool may_be_unreadable) {
   co_await turns_.wait();
   call now(*this);
   now.opened = true; // for the memory, however it ends
   drop();
   volumes_there there;
   const cause failed = co_await find_volume<Other>(&there);
-  if (failed && !says_other_contents(failed))
+  const bool is_enough = may_be_unreadable && failed.from == cause::origin::device &&
+                         window_.geometry().block_count != 0;
+  if (failed && !says_other_contents(failed) && !is_enough)
     detail::raise_cause(failed);
   co_return there;
 }

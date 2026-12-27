@@ -91,18 +91,19 @@ public:
   task<void> repair();
   // What the last repair changed; nothing when there was none since the last question.
   std::optional<any_repair> last_repair() noexcept;
-  // Only when a person has said that the card may be erased. **Erases** the volume that is there,
-  // or, when there is none, the only partition for files, or a disk that is not divided; see
-  // drive.hpp for what it refuses. The new volume is of the old one's kind; without an old one it
-  // is FAT up to 32 GB, and exFAT above, as PCs expect.
+  // Only when a person has said that the card may be erased. **Erases a blank medium, or a disk or
+  // card whose one partition for files is FAT, exFAT or NTFS, with everything on it**, a disk of a
+  // Windows computer in a USB adapter too; everything else it refuses (drive.hpp). To ask first
+  // which one it is, begin with partition_to_erase(). The new volume is of the old one's kind;
+  // without an old one it is FAT up to 32 GB, and exFAT above, as PCs expect.
   task<void> erase_and_format(any_format how = {});
-  // False, and nothing is written, when `look.stop` was requested before it was sure that the
-  // medium is blank, which can take it seconds.
+  // False, and nothing is written, when `look.stop` was requested before the first write: it can
+  // take seconds until it is sure that a medium is blank.
   task<bool> erase_and_format(any_format how, drive::look_options look);
   // The partition that options::partition names, or the only one, for the person who is asked; and
   // then **erases** just that one, whatever is in it. The new volume is of the old one's kind, and
   // else FAT up to 32 GB, and exFAT above.
-  task<drive::partition_there> partition_to_erase();
+  task<drive::partition_there> partition_to_erase(io::cancel_token stop = {});
   task<void> erase_partition(drive::partition_there shown, any_format how = {});
   // Only when a person has said that all of the disk may go, its partitions too. The new volume is
   // FAT up to 32 GB, and exFAT above.

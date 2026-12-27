@@ -1,135 +1,14 @@
 // drive: what erase_and_format() may take without a question, and what it leaves: media of other
 // systems behind a first block that is blank, cuts at any byte of a format, a card that is changed
 // while it is looked at, a stop; and erase_partition(), which takes one partition and no more.
-#include "kit.hpp"
+#include "erase_kit.hpp"
 
-#include <algorithm>
 #include <cstdio>
-#include <cstring>
-#include <functional>
-#include <memory>
-#include <vtr/io/cancel.hpp>
 
 using namespace drive_tests;
-namespace pt = vtr::partition;
-using drive_error = vtr::drive::error;
-using disk_bytes = std::vector<std::byte>;
-
-namespace {
-
-constexpr std::string_view ours = "/log.csv";
-constexpr std::size_t mib = 2048; // blocks of 512 bytes
-constexpr auto files = drive_error::may_hold_files;
-
-struct rig {
-  explicit rig(card& one, drive::options how = {.ours = ours}) : on(in, how) { in.put(one); }
-  slot in;
-  test_drive on;
-};
-
-void write_text(std::span<std::byte> disk, std::size_t at, std::string_view text) {
-  std::ranges::copy(std::as_bytes(std::span(text)), disk.begin() + static_cast<std::ptrdiff_t>(at));
-}
-// The first block of a volume of Windows or of a camera.
-void boot_sector(std::span<std::byte> disk, std::size_t lba, std::string_view name) {
-  const std::span<std::byte> s = disk.subspan(lba * 512, 512);
-  write_text(s, 0, "\xeb\x58\x90");
-  write_text(s, 3, name);
-  if (name == "MSDOS5.0") {
-    store_le16(s.data() + 11, 512);
-    s[13] = std::byte{8};
-    store_le16(s.data() + 14, 32);
-    s[16] = std::byte{2};
-    s[21] = std::byte{0xf8};
-  }
-  s[510] = std::byte{0x55};
-  s[511] = std::byte{0xaa};
-}
-
-// What another system writes on `room` (a disk or a partition) that leaves its first block blank,
-// or gives it bytes that no volume known here has.
-struct medium {
-  std::string what;
-  std::function<void(std::span<std::byte> room)> write;
-};
-std::vector<medium> media() {
-  std::vector<medium> all;
-  // As mke2fs writes it: 1024 blank bytes, then the superblock.
-  const auto ext4 = [](std::span<std::byte> r, std::size_t lba) {
-    store_le16(r.data() + lba * 512 + 1080, 0xef53);
-  };
-  const auto at = [](std::string what, std::size_t byte, std::string text) {
-    return medium{std::move(what),
-                  [byte, text](std::span<std::byte> r) { write_text(r, byte, text); }};
-  };
-  const auto at_end = [](std::string what, std::size_t before_end, std::string text) {
-    return medium{std::move(what), [before_end, text](std::span<std::byte> r) {
-                    write_text(r, r.size() - before_end, text);
-                  }};
-  };
-  all.push_back({"ext4", [ext4](std::span<std::byte> r) { ext4(r, 0); }});
-  for (const std::size_t lba : {std::size_t{63}, 1 * mib, 4 * mib, 16 * mib, 32 * mib})
-    all.push_back({"ext4 at block " + std::to_string(lba),
-                   [ext4, lba](std::span<std::byte> r) { ext4(r, lba); }});
-  all.push_back(at("LUKS", 0, "LUKS\xba\xbe"));
-  all.push_back(at("LUKS2, the second header alone", 16384, "SKUL\xba\xbe"));
-  all.push_back(at("LVM", 512, "LABELONE"));
-  all.push_back(at("swap space", 4086, "SWAPSPACE2"));
-  all.push_back(at("btrfs", 65536 + 64, "_BHRfS_M"));
-  all.push_back(at("xfs", 0, "XFSB"));
-  all.push_back(at("f2fs", 1024, "\x10\x20\xf5\xf2"));
-  all.push_back(at("HFS+", 1024, "H+"));
-  all.push_back(at("APFS", 32, "NXSB"));
-  all.push_back(at("a CD's file system", 32769, "CD001"));
-  all.push_back(at_end("a RAID's member, md 1.0", 8192, "\xfc\x4e\x2b\xa9"));
-  all.push_back(at_end("a RAID's member, md 0.90", 65536, "\xfc\x4e\x2b\xa9"));
-  all.push_back(at_end("a RAID of a controller", 512, "\xde\x11\xde\x11"));
-  all.push_back(at_end("ZFS, the last label alone", 262144 - 16384, "\x0c\xb1\xba"));
-  for (const std::size_t lba : {std::size_t{1}, std::size_t{2048}, std::size_t{8192},
-                                std::size_t{32768}, std::size_t{65536}})
-    for (const char* const name : {"MSDOS5.0", "EXFAT   ", "NTFS    "})
-      all.push_back({std::string(name) + " at block " + std::to_string(lba),
-                     [lba, name](std::span<std::byte> r) { boot_sector(r, lba, name); }});
-  all.push_back({"a GPT and its partition behind a blank block 0", [ext4](std::span<std::byte> r) {
-                   const pt::gpt_spec one{
-                       .type = pt::type_guid::linux_data, .first = 2048, .last = 9000};
-                   REQUIRE(pt::build_gpt(r, 512, {.bytes = {9}}, {&one, 1}));
-                   ext4(r, 2048);
-                   std::ranges::fill(r.first(512), std::byte{0});
-                 }});
-  all.push_back({"a GPT's second copy alone", [](std::span<std::byte> r) {
-                   const pt::gpt_spec one{
-                       .type = pt::type_guid::linux_data, .first = 2048, .last = 9000};
-                   REQUIRE(pt::build_gpt(r, 512, {.bytes = {9}}, {&one, 1}));
-                   std::ranges::fill(r.first(34 * 512), std::byte{0});
-                 }});
-  return all;
-}
-
-// One partition of a type for files, and another one of Linux's behind it.
-constexpr std::size_t part_first = 2048, part_count = 40 * mib;
-disk_bytes with_partition(std::uint8_t type = kit::is_exfat ? 0x07 : 0x0c) {
-  disk_bytes disk((part_first + part_count + 2 * mib) * 512, std::byte{0x5a});
-  const pt::mbr_entry two[] = {{.type = type, .first = part_first, .count = part_count},
-                               {.type = 0x83, .first = part_first + part_count, .count = 2 * mib}};
-  REQUIRE(pt::build_mbr(std::span(disk).first(512), two, 7));
-  std::ranges::fill(std::span(disk).subspan(part_first * 512, part_count * 512), std::byte{0});
-  return disk;
-}
-std::span<std::byte> room_in(disk_bytes& disk) {
-  return std::span(disk).subspan(part_first * 512, part_count * 512);
-}
-bool same_outside(const disk_bytes& a, const disk_bytes& b, std::size_t first, std::size_t count) {
-  const auto from = static_cast<std::ptrdiff_t>(first * 512);
-  const auto to = static_cast<std::ptrdiff_t>((first + count) * 512);
-  return a.size() == b.size() && std::equal(a.begin(), a.begin() + from, b.begin()) &&
-         std::equal(a.begin() + to, a.end(), b.begin() + to);
-}
-
-} // namespace
 
 TEST_CASE("erase_and_format() erases no other system's disk behind a first block that is blank") {
-  for (const auto& [what, write] : media()) {
+  for (const auto& [what, write, keeps] : media()) {
     disk_bytes disk(64 * mib * 512);
     write(disk);
     card one(disk);
@@ -147,7 +26,7 @@ TEST_CASE("erase_and_format() erases no other system's disk behind a first block
 }
 
 TEST_CASE("erase_and_format() erases no other system's partition that has a type for files") {
-  for (const auto& [what, write] : media()) {
+  for (const auto& [what, write, keeps] : media()) {
     disk_bytes disk = with_partition();
     write(room_in(disk));
     card one(disk);
@@ -217,23 +96,6 @@ TEST_CASE("a program can say where something is written") {
   CHECK_EQ(found->bytes, (32 * mib + 5) * 512);
 }
 
-namespace {
-
-// Requests the stop at the read of this number.
-class stopping : public slot {
-public:
-  std::size_t at = 0;
-  io::cancel_source stop;
-  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
-                       io::cancel_token token = {}) {
-    if (at != 0 && --at == 0)
-      stop.request_cancel();
-    return slot::read_blocks(lba, count, std::move(buffer), token);
-  }
-};
-
-} // namespace
-
 TEST_CASE("a look that is stopped ends the call with nothing written") {
   card one(64 * mib);
   const disk_bytes before = one.bytes();
@@ -258,30 +120,6 @@ TEST_CASE("a look that is stopped ends the call with nothing written") {
   CHECK(stopped > 5);
   CHECK_EQ(loaded(one, ours), "");
 }
-
-namespace {
-
-// A reader that goes on by itself with whatever card is there, and only counts that it did.
-class counting_slot : public slot {
-public:
-  std::uint32_t finds = 1;
-  unsigned swap_at = 0; // the read of this number finds `next`; 0: none
-  card* next = nullptr;
-  bool swapped = false;
-
-  [[nodiscard]] std::uint32_t medium_finds() const noexcept { return finds; }
-  transfer read_blocks(std::uint64_t lba, std::uint32_t count, vtr::lease buffer,
-                       io::cancel_token stop = {}) {
-    if (swap_at != 0 && --swap_at == 0) {
-      swap_unnoticed(*next);
-      ++finds;
-      swapped = true;
-    }
-    return slot::read_blocks(lba, count, std::move(buffer), stop);
-  }
-};
-
-} // namespace
 
 TEST_CASE("a card that is changed while the first one is looked at is not erased for it") {
   disk_bytes before(4096 * 512);
@@ -347,13 +185,9 @@ TEST_CASE("each cut of a format, at any byte of the first block, is formatted ag
   const trial trials[] = {
       {"zeros", disk_with([](auto) {}), true},
       {"ones", disk_with([](auto s) { std::ranges::fill(s, std::byte{0xff}); }), true},
-      {"FAT", disk_with([](auto s) { boot_sector(s, 0, "MSDOS5.0"); }), true},
-      {"exFAT", disk_with([](auto s) {
-         boot_sector(s, 0, "EXFAT   ");
-         boot_sector(s, 12, "EXFAT   ");
-       }),
-       true},
-      {"NTFS", disk_with([](auto s) { boot_sector(s, 0, "NTFS    "); }), true},
+      {"FAT", disk_with([](auto s) { whole_volume(s, "MSDOS5.0"); }), true},
+      {"exFAT", disk_with([](auto s) { whole_volume(s, "EXFAT   "); }), true},
+      {"NTFS", disk_with([](auto s) { whole_volume(s, "NTFS    "); }), true},
       {"an MBR", disk_with([&](auto s) {
          std::ranges::fill(s.first(440), std::byte{0x33});
          REQUIRE(pt::build_mbr(s.first(512), {&entry, 1}, 0x12345678, blocks));
@@ -578,7 +412,7 @@ TEST_CASE("a copy of the card that was shown is not erased, when the device tell
 }
 
 TEST_CASE("partition_to_erase() says what is in a partition, and closes an open drive") {
-  for (const auto& [what, write] : media()) {
+  for (const auto& [what, write, keeps] : media()) {
     disk_bytes disk = with_partition();
     // The only one of the table.
     const pt::mbr_entry entry{.type = linux_type, .first = part_first, .count = part_count};
@@ -599,7 +433,7 @@ TEST_CASE("partition_to_erase() says what is in a partition, and closes an open 
     const pt::mbr_entry entry{.type = linux_type, .first = part_first, .count = part_count};
     REQUIRE(pt::build_mbr(std::span(disk).first(512), {&entry, 1}, 7));
     if (*name != '\0')
-      boot_sector(room_in(disk), 0, name);
+      whole_volume(room_in(disk), name);
     card one(disk);
     rig r(one);
     const auto there = run(r.in, r.on.partition_to_erase());

@@ -1,6 +1,10 @@
-// What a program tells the person whose medium it may be about to erase (decision 0267): which
-// partition erase_partition() would take, and where erase_and_format() has met something that
-// nobody has spoken of.
+// erase_and_format() takes a blank medium, or a disk or card whose one partition for files is FAT,
+// exFAT or NTFS, with everything on it: a disk of a Windows computer in a USB adapter too. It
+// refuses everything else (decision 0267). A program that wants to ask the person first begins with
+// partition_to_erase().
+//
+// This file has what a program can tell that person: which partition erase_partition() would take,
+// and where erase_and_format() has met something that nobody has spoken of.
 #pragma once
 
 #include <algorithm>
@@ -48,7 +52,7 @@ struct data_place {
 // For an erase_and_format() that somebody waits for: on a blank medium it may take seconds until
 // it is sure of that.
 struct look_options {
-  io::cancel_token stop{};                        // ends the look, and then nothing is written
+  io::cancel_token stop{}; // until the first write it ends the call, and nothing is written
   std::optional<data_place>* out_found = nullptr; // what it met, when it throws may_hold_files
 };
 
@@ -56,14 +60,22 @@ struct look_options {
 struct partition_there {
   partition::partition_info part{}; // part.number, part.name, part.type and the others
   std::uint64_t bytes = 0;          // its size
-  // What seems to be in it. `something_else`: written, and not known here, as Linux's file systems.
-  // `nothing_known`: blank, as far as partition::find_data() looks.
-  partition::contents holds = partition::contents::nothing_known;
-  // Whose table it is in: the GPT's own number, or the four bytes of an MBR; and the number of the
-  // medium, on a device that can tell when it was away. erase_partition() compares them.
+  // What is in it: a volume that is really there (`fat`, `exfat`, `ntfs`), an `unfinished_format`,
+  // or `something_else`: written, and not known here, as Linux's file systems. `nothing_known`:
+  // blank, as far as partition::find_data() looks. `not_read`: nobody can say, since a read failed
+  // or the look was stopped.
+  partition::contents holds = partition::contents::not_read;
+  // Whose table it is in: the GPT's own number, or the four bytes of an MBR; the number of the
+  // medium, on a device that can tell when it was away; and the CRC-32 of the partition's first
+  // block, in which a volume has its number. erase_partition() compares them.
   partition::guid disk{};
   std::uint64_t medium = 0;
+  std::uint32_t first_block = 0;
 
+  // Whether the same is in it, as far as one can see at once.
+  [[nodiscard]] constexpr bool holds_the_same(const partition_there& other) const noexcept {
+    return holds == other.holds && first_block == other.first_block;
+  }
   // Whether it is the same partition of the same medium, whatever is in it now.
   [[nodiscard]] constexpr bool is_same_as(const partition_there& other) const noexcept {
     return part.first == other.part.first && part.count == other.part.count &&
