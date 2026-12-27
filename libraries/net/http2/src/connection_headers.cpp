@@ -33,9 +33,11 @@ bool parse_length(std::string_view v, std::uint64_t& out) noexcept {
 }
 
 // Checks the regular fields from `from`, and reads Content-Length (repeats must agree).
-// Returns false for a malformed list.
+// With `host`, each Host must name the entity `*host` names (the :authority, else the first
+// Host), compared after RFC 3986 6.2's normalization under `scheme` (8.3.1). Returns false
+// for a malformed list.
 bool check_fields(std::span<http::field> f, std::size_t from, stream_slot& s, bool request,
-                  std::string_view* host, priority* prio) noexcept {
+                  std::string_view* host, priority* prio, std::string_view scheme = {}) noexcept {
   for (std::size_t i = from; i < f.size(); ++i) {
     const http::field& x = f[i];
     if (!valid_name(x.name) || !valid_value(x.value) || connection_specific(x.name))
@@ -49,9 +51,10 @@ bool check_fields(std::span<http::field> f, std::size_t from, stream_slot& s, bo
       s.has_content_length = true;
       s.content_length = v;
     } else if (host && x.name == "host") {
-      if (!host->empty() && *host != x.value)
+      if (!host->empty() && !same_authority(*host, x.value, scheme))
         return false;
-      *host = x.value;
+      if (host->empty())
+        *host = x.value;
     } else if (prio && x.name == "priority") {
       *prio = parse_priority(x.value);
     }
@@ -143,8 +146,13 @@ event connection::on_block() noexcept {
   // Every block is decoded, whatever becomes of its stream: the table must stay in step.
   const hpack::decode_output out{st_.decoded, st_.fields, cfg_->max_header_list_size};
   auto d = dec_.decode(st_.block.first(block_size_), out);
-  if (!d)
+  if (!d) {
+    // A table that could not grow is no longer the peer's: out of memory, the connection
+    // cannot keep its compression context (RFC 9113 7, COMPRESSION_ERROR; decision 0124).
+    if (d.error() == hpack::error::no_memory)
+      ++stats_->table_refusals;
     return fail(error_code::compression_error); // 4.3
+  }
   stream_slot* s = slot(id);
   if (cfg_->side == role::server) {
     if (s && s->state != stream_state::idle_prioritized) {
@@ -301,8 +309,9 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
       return stream_fail(id, error_code::protocol_error);
   } else if (!has_scheme || !has_path || ev.path.empty()) {
     return stream_fail(id, error_code::protocol_error);
-  } else if (ev.path == "*" && ev.method != "OPTIONS") {
-    return stream_fail(id, error_code::protocol_error); // 8.3.1: "*" is OPTIONS's alone
+  } else if (ev.path == "*" ? ev.method != "OPTIONS" // 8.3.1: "*" is OPTIONS's alone
+                            : (ev.scheme == "http" || ev.scheme == "https") && ev.path[0] != '/') {
+    return stream_fail(id, error_code::protocol_error); // 8.3.1: else path-absolute for these
   }
   // 8.3.1: :scheme and :authority as RFC 3986 writes them (3.1, 3.2); no userinfo in
   // :authority for http and https (nor in CONNECT's host and port).
@@ -313,7 +322,7 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
     return stream_fail(id, error_code::protocol_error);
   std::string_view host = ev.authority;
   priority prio{};
-  if (!check_fields(f, pseudo, *s, true, &host, &prio))
+  if (!check_fields(f, pseudo, *s, true, &host, &prio, ev.scheme))
     return stream_fail(id, error_code::protocol_error);
   if (!has_authority)
     ev.authority = host;

@@ -22,7 +22,7 @@ vtr_example(NAME web_json_first SOURCES examples/web_json_first.cpp examples/hou
 vtr_example(NAME web_json_check SOURCES examples/web_json_check.cpp examples/house.hpp
   DEPS web-json OUTPUT examples/web_json_check.out FOOTPRINT web-json)
 # A body parameter on a GET route, or two on one handler, does not compile; case 0 does.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(web_json_refused_includes "")
   foreach(d net/web-json net/web formats/json net/http net/uri net/dns core/core core/allocators
           core/arena core/coro core/time core/pools core/buffer core/throw-trace io/async-io core/charconv)

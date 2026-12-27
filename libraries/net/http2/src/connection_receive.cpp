@@ -42,6 +42,13 @@ receive_result connection::receive(std::span<const std::byte> in, bool in_full) 
       r.ev = fail(error_code::frame_size_error);
       return r;
     }
+    // Owed answers at a bound: the frame waits for them to be written, once (connection.hpp,
+    // "Owed answers and reading").
+    if (!held_ && control_due()) {
+      held_ = true;
+      r.control_due = true;
+      return r;
+    }
     if (rest.size() < frame_header_size + h.length) {
       // In pieces only from a caller that can hold no more, with its fixed part in `rest`.
       if (!in_full || rest.size() < min_full_input)
@@ -255,6 +262,14 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
   return ev;
 }
 
+void connection::set_local_window(std::uint32_t size) noexcept {
+  const std::int64_t delta = static_cast<std::int64_t>(size) - local_initial_window_;
+  for (auto& s : st_.streams)
+    if (s.id != 0 && s.state != stream_state::idle_prioritized)
+      s.recv_window += delta;
+  local_initial_window_ = size;
+}
+
 event connection::on_settings(const frame_header& h, std::span<const std::byte> p) noexcept {
   bool first = false;
   if (event e = start_settings(h, first); e.kind != event_kind::none || (h.flags & flags::ack))
@@ -278,12 +293,7 @@ event connection::start_settings(const frame_header& h, bool& first) noexcept {
     --settings_unacked_;
     // Ours take effect (6.5.3).
     dec_.set_settings_max(cfg_->header_table_size);
-    const std::int64_t delta =
-        static_cast<std::int64_t>(cfg_->initial_window_size) - local_initial_window_;
-    for (auto& s : st_.streams)
-      if (s.id != 0 && s.state != stream_state::idle_prioritized)
-        s.recv_window += delta;
-    local_initial_window_ = cfg_->initial_window_size;
+    set_local_window(cfg_->initial_window_size); // a raise took effect when it was sent
     return {};
   }
   if (h.length % 6 != 0)
@@ -365,8 +375,11 @@ event connection::on_ping(const frame_header& h, std::span<const std::byte> p) n
     return fail(error_code::protocol_error);
   if (!spend_control())
     return fail(error_code::enhance_your_calm);
-  if (h.flags & flags::ack)
+  if (h.flags & flags::ack) {
+    if (goaway_first_ && !goaway_sent_ && !failed_ && std::memcmp(p.data(), goaway_ping, 8) == 0)
+      final_goaway(); // a round trip after the first GOAWAY (RFC 9113 6.8)
     return {};
+  }
   if (pings_owed_ >= std::min(cfg_->max_pending_pings, static_cast<std::uint32_t>(pings_.size()))) {
     ++stats_->ping_floods;
     return fail(error_code::enhance_your_calm);

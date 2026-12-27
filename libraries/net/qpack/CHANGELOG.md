@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: the encoder evicted an entry whose insertion the decoder had not acknowledged
+  when no section referenced it (RFC 9204 2.1.1 MUST): an insert now evicts only entries
+  below the Known Received Count. `qpack_test` "qpack encoder: an entry whose insertion is
+  not acknowledged is never evicted". A case keeps the section pin's check needed beside
+  it: "qpack encoder: an acknowledged entry an unacknowledged section references is never
+  evicted".
+- Added: `decode_output::never_indexed`, an optional span the decoder sets to each kept
+  line's never-indexed (N) bit (RFC 9204 4.5.4 to 4.5.6), false for an indexed line; an
+  intermediary needs it to forward such a line as a literal. Empty by default: the
+  decoder then writes none.
+- Added: `decoder::required_insert_count`, a section's Required Insert Count from its
+  prefix alone, so that a caller waits for the inserts before it takes an output.
+- Usage guide unchanged: its examples never fill the table, nor hold a blocked section.
+
 - Tests: a lowered capacity's evictions (RFC 9204 3.2.2, 4.3.1) and a literal with a
   post-base name reference (4.5.5), two `qpack_test` cases.
 

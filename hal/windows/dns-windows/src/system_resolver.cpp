@@ -82,14 +82,16 @@ system_resolver::system_resolver(iocp::port& port, exec::executor& loop, const r
                             io::legacy_stream_source(iocp::tcp_stream_source{&port})},
                            secret),
       names_(files.names), hosts_path_(path_of_hosts(files.hosts)), looked_(loop.now()),
-      asked_(loop.now()),
-      watch_([](void* changed) noexcept { static_cast<std::atomic<bool>*>(changed)->store(true); },
-             &changed_) {
+      asked_(loop.now()), network_watch_(changed_) {
+  try {
+    names_watch_.emplace(changed_);
+  } catch (const failure&) { // the question every ten seconds does without it: watching()
+  }
   reload();
 }
 
 void system_resolver::reload() {
-  changed_.store(false);
+  changed_.up.store(false);
   const iphelper::name_settings names = names_();
   this->take_hosts(system_file(hosts_path_));
   this->files_stats_.read += 2;
@@ -101,7 +103,7 @@ void system_resolver::look_again() {
   if (now() - looked_ < look_again_after)
     return;
   looked_ = now();
-  if (changed_.exchange(false) || now() - asked_ >= ask_again_after)
+  if (changed_.up.exchange(false) || now() - asked_ >= ask_again_after)
     ask_again();
   if (!this->hosts_.has_newer() && system_file::look_at(hosts_path_) != this->hosts_.was())
     open_hosts_again();

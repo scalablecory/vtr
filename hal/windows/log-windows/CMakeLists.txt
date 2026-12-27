@@ -12,5 +12,5 @@ if(TARGET log_windows_console_test)
     PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006)
 endif()
 vtr_benchmark(NAME log_windows_bench SOURCES benchmarks/log_windows_bench.cpp DEPS log-windows)
-vtr_example(NAME log_windows_example SOURCES examples/stderr_log.cpp DEPS log-windows
-  OUTPUT examples/stderr_log.out)
+vtr_example(NAME log_windows_first SOURCES examples/log_windows_first.cpp DEPS log-system
+  OUTPUT examples/log_windows_first.out)

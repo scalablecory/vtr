@@ -389,6 +389,36 @@ TEST_CASE("random: make_key gives a key, or throws when the source has nothing t
   CHECK(caught);
 }
 
+TEST_CASE("random: a generator made from a source has the source's secret, and none is made "
+          "from one with nothing to give") {
+  random::seeded_source chance(7), same(7);
+  random::generator luck = random::generator::from(chance);
+  random::generator expected(random::make_key(same));
+  random::generator on_the_spot = random::generator::from(random::seeded_source(7));
+  random::entropy_ref any(same);
+  random::generator other = random::generator::from(any); // the next sixteen bytes
+  for (int i = 0; i < 10; ++i) {
+    const std::uint64_t number = expected.next();
+    CHECK_EQ(luck.next(), number);
+    CHECK_EQ(on_the_spot.next(), number);
+    CHECK(other.next() != number);
+  }
+  // It has written half a key when it fails.
+  struct {
+    bool fill(std::span<std::byte> out) {
+      out[0] = std::byte{1};
+      return false;
+    }
+  } broken;
+  bool caught = false;
+  try {
+    (void)random::generator::from(broken);
+  } catch (const io_failure& failure) {
+    caught = failure.code() == errc::io_failure;
+  }
+  CHECK(caught);
+}
+
 TEST_CASE("random: generator rekeys and stays deterministic per key") {
   random::generator a(random::key{3, 4}), b(random::key{3, 4});
   std::uint64_t last = 0;

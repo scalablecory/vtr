@@ -4,7 +4,6 @@
 #include <array>
 #include <cstdio>
 #include <exception>
-#include <memory>
 #include <optional>
 #include <vtr/iphelper/network.hpp>
 
@@ -27,30 +26,35 @@ network look() {
 }
 
 void show(const network& now) {
-  char address[32] = {}, server[32] = {};
-  io::format(now.address, address);
-  io::format(now.server[0], server);
-  std::printf("address %s, name server %s\n", address, server);
+  std::printf("address %s, name server %s\n", io::text(now.address).c_str(),
+              io::text(now.server[0]).c_str());
 }
 
 // guide: event
-// Shows the network at the start and after each change, for `looks` looks.
-void follow(int looks) {
-  // Made before the watch, so that it is closed after the watch has ended.
-  const std::unique_ptr<void, decltype(&::CloseHandle)> changed(
-      ::CreateEventW(nullptr, FALSE, FALSE, nullptr), &::CloseHandle);
-  const iphelper::change_watch watch([](void* event) noexcept { ::SetEvent(event); },
-                                     changed.get());
+// An event of Windows', which the watches ring.
+struct event {
+  HANDLE handle = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  event() = default;
+  event(const event&) = delete;
+  event& operator=(const event&) = delete;
+  ~event() { ::CloseHandle(handle); }
+  void ring() noexcept { ::SetEvent(handle); }
+};
+
+// Shows the network at the start and after each change, until none came for `patience`
+// milliseconds. With INFINITE it goes on for good.
+void follow(DWORD patience) {
+  event changed; // before the watches, so that it lives longer
+  const iphelper::change_watch connections(changed);
+  const iphelper::name_settings_watch names(changed);
   std::optional<network> last;
-  for (int i = 0; i < looks; ++i) {
-    // A new name server sets no event, so look after half a second anyway.
-    ::WaitForSingleObject(changed.get(), 500);
+  while (::WaitForSingleObject(changed.handle, patience) == WAIT_OBJECT_0) {
     try {
       const network now = look();
       if (now != last)
         show(now);
       last = now;
-    } catch (const std::exception& e) { // the next look is another chance
+    } catch (const std::exception& e) { // the next change is another chance
       std::printf("the network: %s\n", e.what());
     }
   }
@@ -61,7 +65,7 @@ void follow(int looks) {
 
 int main() {
   try {
-    follow(3);
+    follow(500);
   } catch (const std::exception& e) {
     std::printf("%s\n", e.what());
   }

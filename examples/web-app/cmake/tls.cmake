@@ -90,7 +90,7 @@ elseif(NOT VTR_FREESTANDING)
   if(TARGET web_app_tap_tls_test)
     target_compile_definitions(web_app_tap_tls_test PRIVATE VTR_WEB_APP_TLS_TEST)
   endif()
-  if(VTR_BUILD_TESTS)
+  if(VTR_COMPILE_TESTS)
     # A shipped build refuses the public test credentials at compile time: case 0 (a test
     # build) compiles, case 1 (a shipped one) must not. Cases 2 and 3: throwaway credentials
     # in a shipped build that did not ask for them must not compile; with
@@ -102,6 +102,8 @@ elseif(NOT VTR_FREESTANDING)
     endforeach()
     set_tests_properties(m1_tls_credentials_refused_1 m1_tls_credentials_refused_2 PROPERTIES
       WILL_FAIL TRUE)
+  endif()
+  if(VTR_BUILD_TESTS)
     # Configuring the shipped TLS image without credentials fails: neither variable set
     # must fail, the throwaway option alone must not.
     add_test(NAME m1_tls_credentials_required COMMAND ${CMAKE_COMMAND}
@@ -131,12 +133,14 @@ elseif(NOT VTR_FREESTANDING)
     set(reason_definitions "$<TARGET_PROPERTY:host_https_reason_test,COMPILE_DEFINITIONS>")
     file(GENERATE OUTPUT ${reason_flags} CONTENT
       "-I$<JOIN:${reason_includes},\n-I>\n$<$<BOOL:${reason_definitions}>:-D$<JOIN:${reason_definitions},\n-D>>\n")
-    add_test(NAME host_https_reason_throwing_refused COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-      -fsyntax-only -DVTR_HOST_HTTPS_THROWING_REPORT @${reason_flags}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_test.cpp)
-    set_tests_properties(host_https_reason_throwing_refused PROPERTIES
-      LABELS "m1;build-nothing" TIMEOUT 30
-      PASS_REGULAR_EXPRESSION "handshake_error must be noexcept")
+    if(VTR_COMPILE_TESTS)
+      add_test(NAME host_https_reason_throwing_refused COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+        -fsyntax-only -DVTR_HOST_HTTPS_THROWING_REPORT @${reason_flags}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_reason_test.cpp)
+      set_tests_properties(host_https_reason_throwing_refused PROPERTIES
+        LABELS "m1;build-nothing" TIMEOUT 30
+        PASS_REGULAR_EXPRESSION "handshake_error must be noexcept")
+    endif()
     add_test(NAME host_https_diagnostics COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/host_https_diagnostics_test.py)
     set_tests_properties(host_https_diagnostics PROPERTIES LABELS "m1;build-nothing" TIMEOUT 30)

@@ -465,9 +465,10 @@ class Tests(Fixture):
         self.assertEqual(self.run_it('tests', '--run', '-p', 'windows-clang'), 2)
         self.assertEqual(self.said.splitlines()[-1],
                          '[FAIL] nothing ran on windows-clang: that is no pass')
-        # Beside a preset that has some, one asked for by name is still said, and fails.
-        self.assertEqual(self.run_it('tests', '--run', '-p', 'linux-clang,windows-clang'), 2)
-        self.assertIn('tests: 1 of 1 runs passed\n[FAIL] nothing ran on windows-clang', self.said)
+        # Beside a preset that has some it is said, and no failure.
+        self.assertEqual(self.run_it('tests', '--run', '-p', 'linux-clang,windows-clang'), 0)
+        self.assertIn('[note] nothing runs on windows-clang: ', self.said)
+        self.assertNotIn('[FAIL]', self.said)
         # Not every component has a test on each of the usual ones.
         self.assertEqual(self.run_it('tests', '--run'), 0)
         self.assertIn('[note] nothing runs on windows-clang, ', self.said)
@@ -511,6 +512,35 @@ class Tests(Fixture):
         self.assertEqual(commands, ['nice tools/check.py test -p %s --like web  # 2' % p
                                     for p in ('linux-asan', 'linux-clang')])
         self.assertNotIn('[note]', self.said)
+
+    def test_the_tests_of_what_names_a_changed_file_run_too_and_pages_in_a_browser(self):
+        self.write('examples/shop/CMakeLists.txt', '\n')
+        self.write('examples/shop/make.py', "open('shot.png')\n")
+        self.git('add', 'examples/shop')
+        self.commit('a shop')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+        self.application_changed()
+        self.write('examples/web/shot.png', 'x')
+        self.git('add', 'examples')
+        own = {'shop_test': 'examples/shop'}
+        with mock.patch.dict(DIRS, {
+                'linux-asan': DIRS['linux-asan'] | own, 'linux-clang': own,
+                'wasm': {'shop_page': 'examples/shop', 'web_page': 'examples/web',
+                         'web_test': 'examples/web'}}):
+            self.assertEqual(self.run_it('tests'), 0)
+            end = ' --without long,quiet,interop-runner  # 1'
+            start = 'nice tools/check.py test -p '
+            commands = [line for line in self.said.splitlines() if line.startswith('nice ')]
+            self.assertEqual([c for c in commands if 'shop' in c or 'wasm' in c], [
+                start + 'wasm --component-set web' + end,
+                start + 'wasm --component-set shop' + end,
+                start + 'linux-asan --component-set shop' + end])
+            self.assertIn('[note] shop names shot.png (make.py), changed: its own tests run too',
+                          self.said)
+            self.run_it('tests', '-p', 'linux-asan')  # the presets asked for, and no other
+            self.assertNotRegex(self.said, 'shop|wasm')
+        self.run_it('tests')
+        self.assertIn('changed: none of its tests is on these presets', self.said)
 
     def test_a_run_begins_with_its_estimate(self):
         self.run_it('tests', '--run', '--words', 'arena')

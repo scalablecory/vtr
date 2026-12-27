@@ -110,7 +110,9 @@ written encoder::encode(std::byte* out_section, std::byte* out_stream, std::stri
     if (dm.full == table_match::none && mode == indexing::incremental) {
       const u64 size = entry_size(name, value);
       const u64 evicts_to = table_->evicted_by(size);
-      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= table_->insert_count()) {
+      // RFC 9204 2.1.1: an entry is evictable once its insertion is acknowledged (below
+      // the Known Received Count) and no unacknowledged section references it (pinned).
+      if (size <= max_insert_ && evicts_to <= pinned() && evicts_to <= known_) {
         result.stream = insert(out_stream, name, value, st.name);
         if (may_block_) {
           reference(table_->insert_count() - 1);

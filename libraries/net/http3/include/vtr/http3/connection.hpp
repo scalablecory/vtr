@@ -218,7 +218,8 @@ public:
   // not pulled or whose body read_body has begun.
   void gather(quic::stream_id stream) noexcept;
 
-  // Answers the request on `stream`: `status` (200 to 599, or the caller's error), the
+  // Answers the request on `stream`: `status` (a final one, 200 to 599: any other, a 1xx
+  // included, is a contract violation and panics), the
   // fields (lowercase names; connection-specific fields are dropped), and the body as one
   // DATA frame, then the stream's end. A HEAD request's body is not sent; 204 and 304
   // send none. The bytes are copied: the arguments may go when this returns. False when
@@ -231,9 +232,10 @@ public:
   // A response in steps (the streaming kinds, decision 0125 item 8): its HEADERS, then
   // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's.
   //
-  // respond_head queues the HEADERS frame: `status`, `fields`, and content-length when
-  // `content_length` is not unknown_length (never for 1xx, 204 and 304). `end` ends the
-  // stream after it; so does a response without content (HEAD, 1xx, 204, 304). False, with
+  // respond_head queues the HEADERS frame: `status` (200 to 599, as respond's: interim
+  // responses are not offered), `fields`, and content-length when `content_length` is not
+  // unknown_length (never for 204 and 304). `end` ends the stream after it; so does a
+  // response without content (HEAD, 204, 304). False, with
   // nothing changed (QPACK's table, the stream and its queue as they were), when the
   // stream has no offered request whose head is unsent, the connection is closed, the
   // peer reset the stream, or the heap refused: the caller may then answer otherwise
@@ -243,9 +245,10 @@ public:
                     std::span<const http::field> fields,
                     std::uint64_t content_length = unknown_length, bool end = false) noexcept;
   // Queues `body` as one DATA frame (none when it is empty) and, with `end`, the stream's
-  // end. A response without content drops the bytes. The bytes are copied. False, with
-  // nothing changed, when the head has not gone, the stream has ended, the connection is
-  // closed, the peer reset the stream, or the heap refused.
+  // end. The bytes are copied. False, with nothing changed, when the head has not gone, the
+  // stream has ended (a response without content ends with its head: response_ended says
+  // so, and its body is the caller's to drop), the connection is closed, the peer reset the
+  // stream, or the heap refused.
   bool respond_data(quic::stream_id stream, std::span<const std::byte> body, bool end) noexcept;
   // Ends the response with a trailer section (RFC 9114 4.1): `trailers` as one HEADERS
   // frame after the DATA, then the stream's end. Names are sent lowercased; pseudo-header,
@@ -303,7 +306,19 @@ private:
   void start() noexcept;
   stream_record* find(quic::stream_id id) const noexcept;
   stream_record* add(quic::stream_id id) noexcept;
+  // Drops a record: a request's reading abandoned first (abandon_reading), then freed.
   void remove(stream_record* s) noexcept;
+  // Frees a record, touching neither QUIC nor the decoder stream (the destructor's).
+  void free_record(stream_record* s) noexcept;
+  // RFC 9204 2.2.2.2: a request stream whose input is no longer read: a record dropped (remove:
+  // released, swept, retired, reset, answered here, stopped), one kept for its caller though gone
+  // (drop_claimed, a claimed stream error, reset), or one the peer stopped while it still arrives
+  // (the STOP_SENDING event): a section waiting on the encoder stream is dropped (`blocked`
+  // cleared), and when something may be left undecoded (a section, or input not read to its end)
+  // one Stream Cancellation is written, so the peer's encoder unpins what the stream's sections
+  // reference. Not with a table capacity of 0 (4.4.2 lets such a decoder omit it), nor once the
+  // connection is closed. Once per stream.
+  void abandon_reading(stream_record& s) noexcept;
   void fail(error_code e) noexcept;
   void on_readable(stream_record& s) noexcept;
   void read_uni(stream_record& s) noexcept;

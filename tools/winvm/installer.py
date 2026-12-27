@@ -13,7 +13,7 @@ import infs
 import sound
 
 step, play = experiment.step, experiment.play
-BASS, SOFT = experiment.BASS, experiment.SOFT
+BASS, SOFT, BEAT = experiment.BASS, experiment.SOFT, experiment.BEAT
 YES, NO = 'alt+y', 'esc'  # to Windows' question for an administrator's permission
 STEPS = ('journal', 'program', 'listed', 'signing', 'trust', 'effect', 'card', 'cleaned',
          'volume', 'heard')  # install_step in vtr/audio_effect/installation.hpp
@@ -125,6 +125,18 @@ CURVES = {
     (0, 0): {30: 0.0, 60: 0.0, 1000: 0.0, 10000: 0.0}}
 
 
+# The same for beat.wav with bass 0.8, by what is typed behind `contour movement`: what `status`
+# says then, and how many decibels softer than without Contour a note is as it hits, 0.3 seconds
+# later as it rings, and the voices. Computed with the effect itself, which has no other sound in
+# Windows than on the computer that computed it.
+MOVED = {
+    'still': ('movement 0 (still)', 0.75, 1.21, 12.0),
+    '0.1': ('movement 0.1 (deeper as it rings)', 1.84, 1.58, 13.1),
+    '-0.5': ('movement -0.5 (deeper as it hits)', 4.02, 6.22, 17.0),
+    'hits': ('movement -1 (deeper as it hits)', 5.29, 8.73, 19.5),
+    'rings': ('movement 1 (deeper as it rings)', 5.89, 4.18, 18.5)}
+
+
 def whole(its):
     """Installed, heard after a restart, and removed: what the comparison with the machine before
     leaves."""
@@ -189,6 +201,69 @@ def curves(its):
                   for hertz, down in found[name].items()
                   if down is None or abs(down - want[hertz]) > 0.3]
     return {'wrong': wrong, **found}
+
+
+def movement(its):
+    """The knob that lets the bass move with each blow: every place of it against MOVED, over a
+    restart of the machine and of Windows' sound, turned while a tone plays, for a program that is
+    turned down low, and gone with the removal."""
+    its.vm.restore('base')
+    both = play('beat', 'soft')
+
+    def heard(where, plain=((0, 0), 0)):
+        """How much softer the blow, what rings after it, and the voices are than `plain`."""
+        notes, voices = sound.strikes(where.parent / 'sound.wav', BEAT), its.levels(where, SOFT)[0]
+        if notes is None or voices is None:
+            return None
+        return ([round(was - now, 2) for was, now in zip(plain[0], notes)],
+                round(plain[1] - voices['db'], 2))
+
+    def quiet(name, *before):
+        """A program at 1 % of its own volume, 40 dB down."""
+        out = its.start(f'moved-quiet-{name}', *before, play('beat', program=0.01))
+        return sound.strikes(out.parent / 'sound.wav', BEAT, last=2.9)
+
+    def turned(name, *commands):
+        """Where a tone clicks meanwhile, and where the host lost a piece of it."""
+        out = its.start(f'moved-{name}', step('while_it_plays', tone='soft-bass.wav',
+                                              commands=commands))
+        wrong.extend(refused(out))
+        return sound.clicks(out.parent / 'sound.wav')
+    wrong, low = [], {'plain': quiet('plain')}
+    before = turned('unturned', *['help'] * 7)
+    out = its.start('moved-plain', both, contour(INSTALL), REMAINS)
+    wrong, found = wrong + refused(out) + is_whole(remains(out)[0]), {}
+    plain = heard(out)
+    if plain is None:
+        return {'wrong': [*wrong, 'the beat is not heard']}
+    plain = [-one for one in plain[0]], -plain[1]
+
+    def look(name, words, where):
+        """Against what MOVED has for these words."""
+        said, *want = MOVED[words]
+        found[name] = heard(where, plain)
+        if said not in answers(where)[-1][2]:
+            wrong.append(f'{name}: status says {answers(where)[-1][2]}')
+        if found[name] is None or max(abs(one - other) for one, other in zip(
+                (*found[name][0], found[name][1]), want)) > 0.4:
+            wrong.append(f'{name}: {found[name]} dB down, not {want}')
+    for words in MOVED:
+        out = its.start(f'moved-{words.replace(" ", "-")}', contour(
+            'bass 0.8', f'movement {words}', STATUS), both)
+        wrong += refused(out)
+        look(words, words, out)
+    look('after a restart', words, its.start('moved-again', contour(STATUS), both))
+    look('after a restart of Windows\' sound', words, its.start(
+        'moved-service', step('service'), contour(STATUS), both))
+    low |= {how: quiet(how, contour(f'movement {how}')) for how in ('still', 'rings', 'hits')}
+    after = turned('turned', *(f'movement {how}' for how in (
+        'still', 'hits', 'rings', '0.1', 'rings', 'still', 'hits')))
+    if len(after[0]) > len(before[0]):
+        wrong.append(f'clicks while the knob was turned: {after[0]}, and without: {before[0]}')
+    out = its.start('moved-remove', contour(REMOVE), REMAINS)
+    return {'wrong': wrong + refused(out) + left(remains(out)[0]), **found,
+            'a program turned down low': low,
+            'clicks and gaps': {'without Contour': before, 'while it was turned': after}}
 
 
 def cut_off(its):
@@ -258,7 +333,8 @@ def card_again(its):
 
 def unplugged(its):
     """A card on USB is taken out and put in again while the machine runs, as an output goes with
-    its screen; and Contour is removed while the card is away."""
+    its screen; and Contour is removed while the card is away. What a listener had set may stay
+    then: it is told, with what the next installation makes of it."""
     its.vm.restore('base')
     on = {'take the card out': lambda running: running.take_card_out(),
           'put the card in': lambda running: running.put_card_in()}
@@ -277,13 +353,20 @@ def unplugged(its):
     if not is_heard(down):
         wrong.append('not heard when the card is back')
     said = answers(out)
-    out = start('remove', *away, contour(REMOVE), REMAINS, *back, REMAINS, play('soft'),
-                contour(STATUS))
-    wrong += refused(out) + left(remains(out)[0]) + left(remains(out)[1])
+    out = start('remove', contour('bass 0.8', 'movement rings'), REMAINS, *away, contour(REMOVE),
+                REMAINS, *back, REMAINS, play('soft'), contour(STATUS))
+    turned, *gone = remains(out)
+    kept = [one['settings'] for one in (turned, *gone)]
+    if not kept[0]:
+        wrong.append('no setting is stored where it is looked for')
+    wrong += refused(out) + [one for each in gone for one in left({**each, 'settings': 0})]
     after = its._drop(out)
     if after is None or abs(after - plain) > 0.2:
         wrong.append('the tone is not as it was after the removal')
-    return {'wrong': wrong, 'soft down': down, 'said': said + answers(out)}
+    again = start('again', contour(INSTALL, STATUS, REMOVE), REMAINS)
+    wrong += refused(again) + left(remains(again)[0])
+    return {'wrong': wrong, 'soft down': down, 'settings, turned, gone and back': kept,
+            'said': said + answers(out) + answers(again)}
 
 
 def other_cards(its):
@@ -401,11 +484,12 @@ def playing(its):
     """Installed, turned and removed while a tone plays, and what is heard meanwhile."""
     its.vm.restore('base')
     out = its.start('playing', step('while_it_plays', tone='soft.wav', commands=[
-        INSTALL, 'off', 'on', REMOVE]), REMAINS)
+        INSTALL, 'off', 'on', 'movement hits', 'movement still', REMOVE]), REMAINS)
     course = sound.course(out.parent / 'sound.wav', SOFT)
     wrong = refused(out) + left(remains(out)[0])
     heard = levels_of(course)
-    if heard != [-12, -21, -12, -21, -12]:  # before, installed, off, on, removed
+    # Before, installed, off, on, with movement, without, removed.
+    if heard != [-12, -21, -12, -21, -31, -21, -12]:
         wrong.append(f'heard: {heard}')
     return {'wrong': wrong, 'each second': course}
 
@@ -424,29 +508,50 @@ def asleep(its):
     return {'said': (out / 'sleep.txt').read_text(errors='replace')}
 
 
+def steady(course):
+    """The pieces of a course in which the beat plays; whether it is as loud in nine of ten, and at
+    the end; and the others. A busy host plays some of its 10 ms twice or not at all, and then a
+    note rings louder or softer for a moment."""
+    whole = [both for both in course if both is not None]
+    inner = whole[1:-1]  # the first and the last may be cut
+
+    def middle(pieces):
+        return [sorted(each)[len(each) // 2] for each in zip(*pieces)]
+
+    def near(one, other):
+        return all(abs(this - that) < 0.3 for this, that in zip(one, other))
+    others = [piece for piece in inner if not near(piece, middle(inner))]
+    same = near(middle(inner[-9:]), middle(inner))
+    return whole, same and len(others) <= len(inner) / 10, others
+
+
 def hour(its):
-    """An hour of sound through Contour: its level in each minute, and the engine's memory."""
+    """An hour of beats through Contour with its movement on: their level in each ten seconds, and
+    the engine's memory."""
     its.vm.restore('base')
-    wrong = refused(its.start('hour-install', contour(INSTALL), step('longer')))
+    wrong = refused(its.start('hour-install', contour(INSTALL, 'bass 0.8', 'movement rings'),
+                              step('longer')))
     # 55 minutes: a Windows whose trial has ended switches itself off after an hour.
-    out = its.start('hour', step('play_long', tone='soft-bass.wav', minutes=55), contour(STATUS),
+    out = its.start('hour', step('play_long', tone='beat.wav', minutes=55), contour(STATUS),
                     REMAINS, within=80 * 60)
     recording = out.parent / 'sound.wav'
-    course = sound.course(recording, BASS, every=10.0)
-    recording.unlink()  # 700 MB
-    whole_ones = [db for db in course if db is not None]
+    course = sound.course(recording, BEAT, every=10.0, struck=True)
+    recording.with_name('course.json').write_text(json.dumps(course), encoding='utf-8')
+    whole_ones, same, others = steady(course)
+    if not others:
+        recording.unlink()  # 700 MB
     engine = (out / 'engine.txt').read_text(encoding='utf-8-sig').splitlines()
     held = [int(re.search(r'memory (\d+)', line)[1]) for line in engine
             if re.search(r'memory (\d+)', line)]
     # The first and the last may be cut, and the machine starts before the tone does.
-    first = next(at for at, db in enumerate(course) if db is not None)
+    first = next(at for at, both in enumerate(course) if both is not None)
     gaps = course[first:first + len(whole_ones)].count(None)
-    if gaps or max(whole_ones[1:-1]) - min(whole_ones[1:-1]) > 0.5:
+    if gaps or not same:
         wrong.append('the level changed')
     if not held or held[-1] > held[len(held) // 4] + (1 << 20):
         wrong.append("the engine's memory grew, or is not known")
     return {'wrong': wrong + is_whole(remains(out)[0]), 'tens of seconds': len(whole_ones),
-            'gaps': gaps, 'level': [min(whole_ones), max(whole_ones)],
+            'gaps': gaps, 'as it hits, as it rings': whole_ones[-2:-1], 'others': others,
             'memory': held[:1] + held[len(held) // 4:len(held) // 4 + 1] + held[-1:]}
 
 
@@ -456,6 +561,7 @@ PARTS = {
     'loud bass without an effect': loud,
     'contour.exe: installed and removed': whole,
     'contour.exe: its curves': curves,
+    'contour.exe: its movement': movement,
     'contour.exe: cut off': cut_off,
     'contour.exe: the power goes': power,
     'contour.exe: the card begins anew': card_again,

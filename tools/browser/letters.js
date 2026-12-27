@@ -36,6 +36,16 @@ function rewrite(rules) {
   }
 }
 
+// The rules of a style sheet. Those of one that did not arrive cannot be read, which the browser
+// tells as if they were forbidden.
+function rules(sheet) {
+  try {
+    return sheet.cssRules;
+  } catch (error) {
+    throw new Error(`the style sheet ${sheet.href ?? "in the page"} cannot be read, as one that did not arrive: ${error.name}: ${error.message}`);
+  }
+}
+
 // Gives them to the window `page`, whose style sheets have loaded. It hears "resize" then, since a
 // page may have measured its words before.
 export async function dress(page) {
@@ -50,7 +60,7 @@ export async function dress(page) {
     document.fonts.add(face);
     return face.load();
   }));
-  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) rewrite(sheet.cssRules);
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) rewrite(rules(sheet));
   const wordless = "input:is([type=range], [type=checkbox], [type=radio], [type=file])";
   for (const element of document.querySelectorAll(`body, body *:not(${wordless})`)) {
     const list = page.getComputedStyle(element).fontFamily;

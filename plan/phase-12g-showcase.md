@@ -1991,8 +1991,13 @@ line), each part's absence still proven by a footprint gate.
           - A bar in OTHER keeps its own category's colour, and the zones' rows still
             name their category, so merging saves height without losing which operation
             a bar is. The theme keeps its eight colours, now used for the bars.
-          - The zones (Web, Network, Time) do not change; boot's steps still lead the Web
-            zone's first screen.
+          - The zones (Web, Network, Time) keep their categories and gain the freed height;
+            boot's steps still lead the Web zone's first screen. The space is checked: the
+            waterfall is four lanes tall on both panels.
+          - The QR code, which needs six lanes of height at the waterfall's right end, moves
+            to the Time zone's bottom-right corner at the same module size, and the Time
+            zone's text stops short of it. The alternative, a smaller code in the waterfall,
+            risked phones not scanning it.
           - The lane list changes in step: `colors.cpp`'s `lanes`, canvas's lane-to-category
             mapping (a lane of several categories), `waterfall.js`,
             `tools/test-runner/screen_text.py`, and the website's reader (`make_site.py`'s
@@ -2602,16 +2607,24 @@ line), each part's absence still proven by a footprint gate.
             and `tls`, whose waiting points do not report to the event log; naming them
             needs a hook in each, behind the same static knob, which is work in those
             libraries.
-      - [ ] `hello_web_trace_names_size` fails on kvm-x86_64: hello_web's name table is
-            80,000 bytes against its 65,536 (main at 966ebfad3091: 79,267; this batch
-            +733, 27 functions). Main's first-parent history first passed the budget at
-            3b0f5d9d6 (the web::h3 merge): 61,108 to 72,062 bytes, 2,038 to 2,443
-            functions and 19 to 25 types (rows +4,908, restarts +288, names +5,974; QUIC
-            and HTTP/3's own functions). Bytes per function stay about 30 (48,777 for
-            1,584 at 0bd7bba34, 30.6 now), so no commit jumped out of line with the code
-            it added. 40 names keep a return type (6,356 bytes) and local entities carry
-            their enclosing function's whole parameter list. The budget is left as it
-            is; the lead is to make it per function.
+      - [x] `hello_web_trace_names_size` holds the name table to 32 bytes a function
+            (`--max-bytes-per-function`; the fixed 65,536 went, which 80,035 bytes had
+            passed): the history ran 29.50 to 30.79 bytes a function from 1,584 to 2,618
+            functions, and 32 leaves 1.7 times that spread. The names lost their return
+            types (46 names) and their enclosing functions' parameter lists (a lambda's
+            or local class's function as `()` or `(...)`; a lambda's own list and a
+            constraint stay), except where two functions would then share a name (33 of
+            2,618 keep the list; three instances of the router's lambda, told apart only
+            by their function's parameters); a thunk's doubled `()()` went. hello_web's
+            table on kvm-x86_64: 80,035 bytes (30.57 a function) to 77,945 (29.77), every
+            row kept, 2,036 distinct names before and after. The option takes no
+            abbreviation (an old `--max-bytes N` would read as N a function).
+        - [ ] Rows as varint deltas (start from the previous function's end, size, name
+              offset): 31,416 bytes of the 77,945 are the 12-byte rows; LEB128 rows take
+              12,262, 19,154 less (7.3 bytes a function). Not cheap: `name_table`'s
+              binary search over fixed rows becomes restart blocks, with
+              `symbolize.py`, the appended table's readers and their fuzz target in
+              step.
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:

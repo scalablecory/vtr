@@ -24,15 +24,79 @@
 // operation, invalid_argument (unsupported) for a request the file system does not have,
 // out_of_space (no_space) for a full disk, and io_failure for a short transfer and every
 // other code. Values: the bytes moved, canceled, and no_buffer_space for full queues or a
-// Windows short of memory. The lease is back in its pool when the failure is thrown. open()
-// throws (below).
+// Windows short of memory. The lease is back in its pool when the failure is thrown. open(),
+// create() and grow() throw what is said at each, with the codes of `ioring::error` for what
+// a person can do something about.
 #pragma once
 
+#include <concepts>
+#include <string_view>
+#include <vtr/core/failure.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/ioring/ring.hpp>
 
 namespace vtr::ioring {
+
+// Why a file could not be opened or made.
+enum class error : std::uint8_t {
+  not_found = 1, // no such file, or no such folder, drive or share on the way to it
+  in_use,        // another program has it open and does not share it, or holds a lock on it
+  directory,     // the path names a folder
+  not_allowed,   // this user may not open it so, or not make a file there
+  exists,        // create() without or_open
+  too_small,     // smaller than one block
+};
+constexpr auto errors_of(error) {
+  return vtr::list_errors<error>("ioring",
+                                 {{error::not_found, "there is no such file"},
+                                  {error::in_use, "another program is using the file"},
+                                  {error::directory, "this is a folder, not a file"},
+                                  {error::not_allowed, "this user has no permission for the file"},
+                                  {error::exists, "there is such a file already"},
+                                  {error::too_small, "the file is smaller than one block"}});
+}
+constexpr vtr::errc to_errc(error code) noexcept {
+  switch (code) {
+  case error::not_found:
+    return vtr::errc::not_found;
+  case error::exists:
+    return vtr::errc::exists;
+  case error::directory:
+    return vtr::errc::unsupported;
+  case error::too_small:
+    return vtr::errc::invalid_argument;
+  case error::in_use:
+  case error::not_allowed:
+    break;
+  }
+  return vtr::errc::io_failure;
+}
+
+// A file's name as an argument: a std::filesystem::path, UTF-8 text or wide text. It is only
+// looked at during the call.
+class file_name {
+public:
+  template <class Text>
+    requires std::convertible_to<const Text&, std::string_view>
+  file_name(const Text& utf8) : utf8_(utf8) {}
+  template <class Text>
+    requires std::convertible_to<const Text&, std::wstring_view>
+  file_name(const Text& wide) : wide_(wide) {}
+  template <class Path>
+    requires requires(const Path& path) {
+      { path.native() } -> std::convertible_to<std::wstring_view>;
+    }
+  file_name(const Path& path) : wide_(path.native()) {}
+
+  // One of the two is empty.
+  [[nodiscard]] std::string_view utf8() const noexcept { return utf8_; }
+  [[nodiscard]] std::wstring_view wide() const noexcept { return wide_; }
+
+private:
+  std::string_view utf8_;
+  std::wstring_view wide_;
+};
 
 // How block_file::open opens the file; see the top of this file for the geometry.
 struct block_options {
@@ -41,6 +105,16 @@ struct block_options {
   bool read_only = false; // open for reading: writes throw state_conflict (read_only)
   // The geometry's largest transfer; 0 is refused, and it is cut to 2 GiB of blocks.
   std::uint32_t max_transfer_blocks = 2048;
+};
+
+// How block_file::create makes the file. The others are block_options'.
+struct create_options {
+  std::uint64_t blocks = 0; // its size, which must be given
+  std::uint32_t block_size = 512;
+  bool direct = false;
+  std::uint32_t max_transfer_blocks = 2048;
+  // Opens a file that exists, with what is in it. It grows to `blocks` when it is smaller.
+  bool or_open = false;
 };
 
 // Owns an open file on a ring, and knows the operations under way on it.
@@ -127,16 +201,35 @@ public:
   static constexpr bool medium_stays = true;
 
   block_file() noexcept = default;
-  // Opens the file at `path` (UTF-8).
-  // Throws: `invalid_argument` (invalid_argument) for a path that is not UTF-8 or longer
-  // than Windows takes, a block size that is not a power of two of at least 512, a transfer
-  // limit of 0, a file smaller than one block, or (direct) a block size that is no multiple
-  // of the volume's sector; `invalid_argument` (unsupported) for a path that is not a file on
-  // a disk or, with `direct`, on a volume that does not tell its sector (a network share);
-  // and raise_failure's kind for the code from_win32 gives Windows' (a missing path or a
-  // refused permission: io_failure; a write-protected volume, unless read_only:
-  // state_conflict (read_only)).
-  static block_file open(ring& on, const char* path, const block_options& options = {});
+  // Opens the file at `path`, and shares it with whoever else may open it.
+  // Throws: `state_conflict` with error::not_found or error::in_use, or (read_only) for a
+  // file marked read-only or on a write-protected volume, unless options.read_only;
+  // `io_failure` with error::not_allowed; `invalid_argument` with error::directory or
+  // error::too_small, (invalid_argument) for a name that Windows cannot have or that is not
+  // UTF-8, a block size that is not a power of two of at least 512, a transfer limit of 0 or
+  // (direct) a block size that is no multiple of the volume's sector, and (unsupported) for
+  // what is not a file on a disk or, with `direct`, lies on a volume that does not tell its
+  // sector (a network share); std::bad_alloc; and for any other code of Windows'
+  // raise_failure's kind of what from_win32 makes of it.
+  static block_file open(ring& on, file_name path, const block_options& options = {});
+  // Makes a file of options.blocks blocks at `path`, whose bytes read as 0, and opens it.
+  // A file that it made and cannot open with these options, or that finds no room, is
+  // removed again. With options.or_open a file that is there keeps its bytes and is made
+  // longer as by grow().
+  // Throws: `state_conflict` with error::exists for a file that is there, unless
+  // options.or_open; `out_of_space` (no_space) for a disk without that much room;
+  // `invalid_argument` (invalid_argument) for a size of 0 blocks or beyond 2^63 bytes; and
+  // as open(). error::not_found is a folder that does not exist.
+  static block_file create(ring& on, file_name path, const create_options& options);
+
+  // Makes the file `blocks` long, for the operations after this call. What it adds reads as 0;
+  // a last block that the file filled only in part keeps those bytes. A file that is longer
+  // already stays so. Only one program at a time makes a file longer: what another adds
+  // during this call can be cut off again.
+  // Throws: `invalid_argument` (invalid_argument) for fewer blocks than there are or beyond
+  // 2^63 bytes, `out_of_space` (no_space), `state_conflict` (read_only; closed), and
+  // `io_failure`. The file is as before then.
+  void grow(std::uint64_t blocks);
 
   [[nodiscard]] io::block_geometry geometry() const noexcept { return geometry_; }
   io::slot_awaiter<block_read_ops> read_blocks(std::uint64_t lba, std::uint32_t count,
@@ -157,6 +250,8 @@ public:
   [[nodiscard]] void* native() const noexcept { return file_.native(); }
 
 private:
+  // Takes the opened `file`, which has at least `blocks` blocks afterwards.
+  void take(ring& on, void* file, const block_options& options, std::uint64_t blocks);
   block_params params(std::uint64_t lba, std::uint32_t count, io::block_write option) noexcept {
     return {&file_, geometry_, lba, count, option};
   }

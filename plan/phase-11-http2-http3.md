@@ -56,32 +56,73 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         in "h2 requests: TE's trailers in any case, and every character RFC 3986 lets a
         :scheme or :authority hold, are accepted", and "h2 requests: a percent-encoded
         octet cut off by an authority's end is refused".
-    - [ ] Two checks `http3` has and `http2` still lacks, not asked here: a `:path` for
-          http or https that is neither path-absolute nor "*" is malformed in `http3`
-          (`request.cpp`), accepted by `http2`; and Host is compared with `:authority`
-          byte for byte in both, where RFC 9113 8.3.1 asks an origin server to compare
-          them after scheme-based normalization (RFC 3986 6.2.3), so `Host: A` against
-          `:authority: a` is refused.
+    - [x] An http or https `:path` that is neither path-absolute nor "*" is malformed in
+          `http2` too, and both compare Host with `:authority` after RFC 3986 6.2's
+          normalization (RFC 9113 8.3.1): the host in any case, percent-encoded unreserved
+          octets decoded, the port without leading zeros and the scheme's default the same
+          as none, userinfo in its case (`detail::same_authority`, mirrored in both
+          `detail/fields.hpp`). `http2_edges_test` "h2 requests: Host and :authority are
+          compared after RFC 3986 6.2's normalization, and an http or https :path is
+          path-absolute or *" and its twin in `http3_streams_test`. Matrix rfc9113 #57 and
+          #58, rfc9114 #16.
   - [x] Adversarial review (fresh session), 2026-12-26: `plan/reviews/2026-12-26-http2.md`,
         with its repro cases in `2026-12-26-http2.patch`. The library stays `partial`
         until H2R-1 to H2R-3 are fixed. The matrix rows the report names (rfc9113 #14 and
         #67, rfc7541 #5 and #8, and 9.1's SHOULD under #64) change with the fixes.
-    - [ ] H2R-1: the limits on unanswered PINGs and SETTINGS and on unsent resets count
-          the answers one read caused, so a healthy burst ends the connection with
-          ENHANCE_YOUR_CALM, taking the accepted streams with it.
-    - [ ] H2R-2: a `header_table_size` larger than the decoder's storage is accepted, and
-          the table caps itself silently, so a conforming peer gets COMPRESSION_ERROR.
-    - [ ] H2R-3: only the last 32 reset streams are remembered against 100 concurrent, so
-          late DATA on an older reset stream ends the connection (RFC 9113 5.1).
-    - [ ] H2R-4: 431, 413 and 503 answers to a request still arriving skip the room check
-          and become RST_STREAM INTERNAL_ERROR when the output is nearly full.
-    - [ ] H2R-5: `max_request_buffers` bounds only bodies handed over whole; pulled bodies
-          hold up to 5 pool buffers per stream.
-    - [ ] H2R-6: a raised `initial_window_size` is applied to incoming DATA only after
-          the peer's SETTINGS acknowledgment.
-    - [ ] H2R-7: a graceful stop sends one GOAWAY, not the 2^31-1 one first (RFC 9113 6.8
-          SHOULD), and no document records the choice; plus the report's six wrong
-          comments and README lines.
+    - [x] H2R-1: the owed-answer bounds count answers the peer has not read: at a bound
+          `receive()` stops before the next frame (`control_due`, once per write), and the
+          server's loop and the client's `exchange` write the answers, flushing when full,
+          before reading on. The report's two repros pass; `http2_adapter_test` "h2 twin:
+          one write of 200 PINGs and 100 uploads, past every owed-answer bound, ..." and
+          "h2 client: a server's PINGs and SETTINGS in one write past their bounds are
+          each answered, ..."; `http2_edges_test` "h2 abuse: receive stops before the
+          frame past an owed answer's bound, once"; the CVE-2023-44487 and CVE-2025-8671
+          cases and the core's flood cases (a caller that never writes) still end the
+          connection. Matrix rfc9113 #67.
+    - [x] H2R-2: the decoder's dynamic table grows from the heap (`storage_view::memory`,
+          the general heap by default) as the peer fills it, up to `header_table_size`; a
+          refused growth is COMPRESSION_ERROR, counted in `table_refusals`. The decoder
+          storage and its two checks (under 4096, too few slots) went with the fixed
+          storage. The report's repro passes ("h2 hpack: a peer that fills a
+          header_table_size past 4096, ..."); four `http2_hpack_test` and
+          `http2_edges_test` cases on growth, refusal and the decode buffer's overflow.
+          Matrix rfc7541 #5, #8.
+    - [x] H2R-3: the resets we sent are a ring in `connection_storage` of the stream
+          table's size plus `resets_owed_bound` (which also holds the owed RST_STREAM
+          frames), checked at construction; frames in flight on any stream the peer may
+          still count as open are ignored. The report's repro (40 streams) passes, and
+          "h2 streams: a stream we reset is remembered until streams + resets_owed_bound
+          later resets, then its DATA is STREAM_CLOSED". Matrix rfc9113 #14.
+    - [x] H2R-4: 431, 413 and 503 answers to a request still arriving make room first:
+          the server's room check covers every HEADERS and DATA event, not only those
+          that end a request. "h2 answers: 431s to requests still arriving, after heads
+          that nearly filled the output, are each answered, not reset" (8 of 96 reset
+          INTERNAL_ERROR before the fix).
+    - [x] H2R-5: `max_request_buffers` is stated as what it is, a bound on buffered
+          bodies; a pulled body holds at most `body_buffers + 1` pool buffers, a
+          connection's pulled bodies at most its concurrent streams' worth, and the pool
+          is shared first come, first served, each refusal at once (server.hpp, README,
+          USAGE.md). "h2 streaming: unread bodies on several streams hold at most their
+          windows' buffers each, and max_request_buffers refuses none". No buffer-count
+          limit added (pools do not limit; the owner, 2026-12-15).
+    - [x] H2R-6: a raised `initial_window_size` applies to incoming DATA from when our
+          SETTINGS is sent, a lowered one at the ACK. "h2 settings: a stream window we
+          raise takes DATA under it from when it is sent". Matrix rfc9113 #34.
+    - [x] H2R-7: a server's graceful stop sends a GOAWAY of 2^31-1 and a PING, then the
+          final one at the PING's ACK (at most `linger` once stopping, or at a second
+          `shutdown()`); a stream opened in between is refused (REFUSED_STREAM,
+          `refused_stopping`), since its handler would be stopped. "h2 goaway: a graceful
+          shutdown finishes open streams and refuses new ones"; "h2 stop: a stream in
+          flight at the server's stop is refused, retryable, and the connection closes at
+          the PING's ACK"; "h2 stop: a client that never acknowledges the PING gets the
+          final GOAWAY after linger". Matrix rfc9113 #69. The report's six wrong comments
+          and README lines are corrected (with H2R-1, H2R-2, H2R-3 and H2R-5).
+    - [ ] `same_authority` and `same_normalized` (Host against `:authority` after RFC 3986
+          6.2) are mirrored in `http2/src/connection_headers.cpp` and http3's
+          `src/request.cpp`, 1,335 and 687 bytes each in hello_web on kvm-x86_64: one copy
+          in `http`, which neither library's other users then pay twice.
+    - [ ] `http2/src/server_impl.hpp` is at the 1,000-line file limit: split it along its
+          seams (stop and GOAWAY, dispatch, writing) before its next change.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the
@@ -376,25 +417,51 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [x] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`,
         2026-12-26: `plan/reviews/2026-12-26-field-coding-qpack-http3.md`, repro cases in
-        its `.patch`. http3's buffered and awaited handler kinds and qpack stay `partial`
-        until FQ3-1 to FQ3-4 are fixed; RFC 9204 rows #1 and #9 change with them.
-    - [ ] FQ3-1: a HEAD, or a 204 or 304, whose buffered or awaited handler writes a body
-          is reset with H3_INTERNAL_ERROR: `server::answer` ends at the head only for a
-          zero length (http2 also for no-content statuses and HEAD).
-    - [ ] FQ3-2: no QPACK Stream Cancellation is sent when a request is retired,
-          released, swept or reset with a field section unread (RFC 9204 2.2.2.2), so the
-          peer's encoder pins its entries for the connection's life.
-    - [ ] FQ3-3: the peer's STOP_SENDING on a request whose trailers wait on QPACK is
-          undone when they decode, and the request is offered after its response stopped.
-    - [ ] FQ3-4: the QPACK encoder evicts an entry whose insertion is not yet
-          acknowledged (RFC 9204 2.1.1 MUST).
-    - [ ] FQ3-5: a blocked stream refused its decode scratch keeps `blocked`, so a later
-          retry decodes an empty section and closes the connection.
-    - [ ] FQ3-6: `respond` with a 1xx status ends the stream (no 103 possible), and a
-          status past 999 is accepted and written truncated.
-    - [ ] FQ3-7: the QPACK decoder drops the never-indexed bit (RFC 9204 4.5.4).
-    - [ ] FQ3-8: each read of the encoder stream retries every blocked stream with a fresh
-          heap block of about twice its section; the report's wrong comments go with it.
+        its `.patch`. FQ3-1 to FQ3-4 are fixed, with RFC 9204 rows #1 and #9.
+    - [x] FQ3-1: a HEAD, or a 1xx, 204 or 304, whose buffered or awaited handler writes a
+          body is its head alone: `server::answer` ends when the head ended the stream
+          (`response_ended`, respond_head's predicate, which names http2's as its mirror).
+          The report's repro passes (`http3_server_test` "a HEAD answered by a handler
+          that writes a body, and a 304 with one, ...").
+    - [x] FQ3-2: every path that stops reading a request stream or drops its record
+          before its end or its sections' decoding writes one Stream Cancellation
+          (`server_connection::abandon_reading`, from `remove`, `maybe_retire`,
+          `stream_error`, `answer_here`, `on_peer_reset` and the STOP_SENDING event), a
+          section seen or not; none with a table capacity of 0. The report's repro passes;
+          `http3_blocked_test` "a request answered before its end was read cancels its
+          stream; one read whole does not". Matrix rfc9204 #9; `decoder.hpp`'s and the
+          qpack README's wording.
+    - [x] FQ3-3: the peer's STOP_SENDING on a request in its headers or body drops a
+          section waiting on QPACK (abandon_reading), so its decoding never offers the
+          request; the rest of the input is read and dropped and the record goes at its
+          end. The report's repro and its twin pass.
+    - [x] FQ3-4: the QPACK encoder evicts only entries below the Known Received Count and
+          unpinned (RFC 9204 2.1.1). The report's repro passes. Matrix rfc9204 #1.
+    - [x] FQ3-5: every exit from a blocked record clears `blocked` (abandon_reading), and
+          a blocked section is decoded again only with its inserts in, its scratch taken
+          after that: a refused scratch answers 503 with the slot given back.
+          `http3_blocked_test` "a blocked head refused its decode scratch is answered, its
+          blocked slot given back".
+    - [x] FQ3-6: `respond` and `respond_head` take a final status (200 to 599) and panic
+          on any other, a 1xx and one past 999 included, so neither ends a stream after an
+          interim head nor writes a status cut. `http3_steps_test` "http3 steps: respond
+          and respond_head panic on a status outside 200 to 599, a 1xx included, and
+          answer 200 and 599". Matrix rfc9114 #50; the README's Not supported names
+          interim responses from the caller.
+    - [x] FQ3-7: the QPACK decoder reports each kept line's never-indexed bit where the
+          caller gives room (`decode_output::never_indexed`, caller storage, empty by
+          default), false for an indexed line, so an intermediary can forward it as a
+          literal (RFC 9204 4.5.4). `qpack_test` "qpack decoder: each literal form's
+          never-indexed bit is reported, an indexed line's as false, and only where the
+          caller gave room". Matrix rfc9204 #30. `http3` terminates requests and does not
+          ask for it.
+    - [x] FQ3-8: a blocked stream is decoded again only once the decoder's insert count
+          reached its Required Insert Count (kept in its record, read from the prefix by
+          `qpack::decoder::required_insert_count` before any scratch is taken), so one
+          scratch serves each section's one decoding. `http3_blocked_test` "a blocked
+          section takes no decode scratch until its inserts arrived". The report's wrong
+          comments (`respond_data`'s "drops the bytes", `decoder.hpp`'s "with a section
+          unread", rfc9204 #1 and #9) are corrected.
   - [x] `http3::server`'s 503 for a request refused at its start releases the request's
         record and arena when that 503 cannot be sent (found by the usage guide's reader,
         2026-12-25; the README hazard is removed). `server::refuse_unserved`
@@ -564,10 +631,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             connection test was at its 1,500-line limit), 129 in `http2_window_test` (an
             order of the server's writes). None failed; 22 mutations killed, one
             defensive survivor (a late response pseudo field refused twice).
-      - [ ] `rfc9113.md` row 53: a client out of stream IDs. `write_request` refuses past
-            2^31-1, but reaching it takes 2^30 requests and `connection` has no way to
-            start its IDs high; a test needs such a constructor argument or a
-            test-only hook.
+      - [x] `rfc9113.md` row 53: a client out of stream IDs opens no more streams.
+            `connection_test_access`, a friend the tests alone define, starts a client's
+            IDs at 2^31-3: `http2_edges_test` "h2 client: out of stream IDs, a client
+            opens no more streams on the connection" (2^31-3 and 2^31-1 open and are taken
+            by a server, the next is `refused`). Two mutations killed.
       - [x] The `rfc9114.md` rows but 123 and 132: each covered by a case or table entry
             cited in the survey, in `http3_connection_test`'s 4.2 and 4.3.1 tables (61,
             62, 70, 71, 79, 80) and the new `http3_streams_test` (10, 11, 21, 23, 30, 31,

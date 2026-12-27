@@ -4,3 +4,4 @@
 then:
 log: 54 lines dropped: the output was not ready
 +... W http GET /old 404
+nobody reads any more, and the server lives: 55 lines lost in all

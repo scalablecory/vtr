@@ -178,11 +178,15 @@ Claude's reading:
     - [ ] at the ends of lightness the knob covers a part of the colors above the field;
     - [ ] a gray has no hue to turn, so its partners are the same gray (the library's);
     - [ ] "Take back" and "Split" are not clear to everybody.
-  - [ ] `theme`'s compile-only tests (`theme_refused_*`, `theme_wide_refused_*`) run where
-    they can say something new: once with Clang and once with GCC. linux-asan and
-    windows-clang repeat the same compiler's reading of the same text, 20 to 60 s a case,
-    and a loaded machine takes the largest (127 billion instructions) near their limit.
-    Look at the other components' compile-only tests for the same waste.
+  - [x] The tests in which the compiler only reads a source (`theme_refused_*`,
+    `theme_wide_refused_*` and those of 30 other components) run where they can say
+    something new: once with Clang and once with GCC (`VTR_COMPILE_TESTS`,
+    `cmake/README.md`). linux-asan has 268 tests less, windows-clang 205, and linux-tsan,
+    linux-fma, linux-coverage and linux-aarch64 theirs; each is on linux-gcc and
+    linux-clang still, with the same command to the letter. By the recorded times, one
+    after another, that is 800 s on linux-asan (`theme` alone 535) and 568 s on
+    windows-clang. The three that give the compiler Windows' setting or belong to a
+    Windows component stay.
 
   Claude's reading of the wish for oklch: the colors are written as derived, before any
   rounding to 8 bits, and the checks run on the values as written. Of the one before it:

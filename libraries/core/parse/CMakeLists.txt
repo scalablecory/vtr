@@ -24,7 +24,7 @@ if(NOT WIN32) # read(2)
 endif()
 # A parser that does not say whether the input may end (case 1), or has another mistake in
 # its declarations, does not compile, and is told why; case 0 does.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(parse_step_refused_expect "compiles" "may the input end here" "`decision step"
     "one byte at least" "without a number")
   foreach(n 0 1 2 3 4)

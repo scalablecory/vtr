@@ -338,13 +338,20 @@ installation says which it is.
     about six times the time for a block. If music shows that Windows' sounds badly,
     `limiter` ends the chain, which is one line in `effects()`. Only a steady tone was
     measured, and nobody has listened.
+  - **While a knob is turned,** the room comes before what it is for (`turned_down` in
+    `examples/contour-windows`): the sound goes down in 10 ms, by 1.6 dB more than the new
+    setting needs, and comes up half a second later, when the filters hold no bass of the
+    old setting any more. With the 20 ms of every other gain a tone went up to 3.4 dB over
+    full scale for some milliseconds. With no knob turned it is the same gain as before,
+    bit for bit.
 
 ### Settings
 
 - **11. Where they are.** In the store that Windows 11 keeps for each effect on each
   output, in its "User" part, which survives a restart and an update of Windows. The key
-  is the effect's own UUID with a number. What is missing, of another type or not a number
-  is the default; what is beyond a stop is put at the stop.
+  is the effect's own UUID with a number. What is missing, of another type, not a number
+  or beyond a stop is the default. `settings` stores nothing beyond a stop, so somebody
+  else did, and the stop would be a sound that nobody chose.
 
   | number | what | type | default |
   |---|---|---|---|
@@ -639,8 +646,9 @@ PC was changed.
   neither was a real sound card.
 - Windows' own sound effects for that output are off while Contour is there. Those of your
   sound card's maker go on, or Contour refuses that output and says so.
-- Sound that is already as loud as it can be gets no more bass: Windows takes it away
-  again. Quieter music gets it.
+- The voices get softer, by 8.6 dB as Contour comes, 19.5 at most with the knobs turned
+  up: that is the room for the bass. You turn the volume up for it, and a small amplifier
+  or loudspeaker may have less left than that.
 - It is heard on everything, calls included. Programs that take the sound card for
   themselves (some music players and studio programs) pass it by.
 - On Bluetooth headphones with a microphone it reportedly does nothing on Windows 11.
@@ -788,6 +796,35 @@ the last two were run again, and nothing was wrong at the end. What differs:
   refuses until `remove`, which takes the earlier one away whole. Until then the new
   program shows bass 0.6, treble 0 and strength 0.8: decibels and `hold` count for
   nothing. Installed anew, it is at bass 0.6 and strength 1.
+
+**A third time on 2026-12-26, with the movement** (decision 0263), for the rows
+"installed", "taken out", "while a tone plays" and the levels of 0260: nothing was wrong,
+and the levels are the same to 0.01 dB. What was new:
+
+| bass 0.8, a 50 Hz note struck each half second | as it hits | 0.3 s later | 1 kHz |
+|---|---|---|---|
+| still | 0.7 dB down | 1.2 | 12.0 |
+| 0.1 | 1.8 | 1.6 | 13.1 |
+| -0.5 | 3.9 | 6.2 | 17.0 |
+| -1, as it hits | 5.2 | 8.7 | 19.5 |
+| 1, as it rings | 6.0 | 4.2 | 18.5 |
+
+- They are what the effect computes, to 0.13 dB, and the last line is the same, to 0.2 dB,
+  after a restart of the machine and of Windows' two services for sound.
+- **A program's own volume acts before the effect.** With the program at 1 %, the three
+  levels are those of a sound that is 40 dB softer, to 0.2 dB: it moves its whole way as
+  it hits, and less as it rings. The volume of the output comes after the effect where the
+  sound card does it, as here; where Windows does it, that was not measured.
+- **No click at a turn of the knob** was found, in two recordings of 7 turns. This PC did
+  seven other things, so all recordings have gaps of 10 ms and some lone jumps: 7 and 0 in
+  the first, 5 and 2 in the second, 96 and 12 in one as long without Contour.
+- **55 minutes of the struck note at 1:** the same level at the end as at the start and as
+  computed, -12.4 dB as it hits and -26.4 as it rings, and the engine's process held 7.4
+  MB, as after a quarter of the time. 11 of 330 pieces of ten seconds read otherwise, by
+  0.3 to 3.6 dB. Blocks that a busy host plays twice give such values; whether it was that
+  is not known, since the recording was gone. It is kept now when that happens.
+- **With the card taken out,** `remove` forgot the settings, too, and they stayed away
+  when it was back.
 
 **Not tried:** a real sound card; an HDMI output whose screen sleeps, but as a card that
 is taken out; sleep, which this machine does not have; a power cut while the certificate

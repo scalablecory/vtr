@@ -13,7 +13,7 @@ vtr_example(NAME regs_control SOURCES examples/regs_control.cpp DEPS regs
 vtr_example(NAME regs_board SOURCES examples/regs_board.cpp DEPS regs BOARD arm)
 vtr_example(NAME regs_model SOURCES examples/regs_model.cpp DEPS regs
   OUTPUT examples/regs_model.out)
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   # An operation a register's access does not allow must not compile (case 0, every
   # allowed operation, must). The diagnostic is the compiler's: a missing overload.
   foreach(n RANGE 16)
@@ -27,6 +27,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     endif()
     set_property(TEST regs_refused_${n} APPEND PROPERTY LABELS build-nothing)
   endforeach()
+endif()
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # A statically selected write is the volatile store and nothing else (x86-64 code).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     add_test(NAME regs_asm_check COMMAND ${Python3_EXECUTABLE}

@@ -15,6 +15,8 @@ vtr_test(NAME contour_windows_test SOURCES contour_windows_test.cpp
 vtr_test(NAME contour_command_test
   SOURCES contour_command_test.cpp contour_command.cpp contour_install.cpp
   DEPS audio-effect-windows contour)
+vtr_benchmark(NAME contour_effect_bench SOURCES contour_effect_bench.cpp
+  DEPS audio-effect contour)
 if(TARGET contour_command_test)
   # The file, for the test to read: a path would be one of Linux in a program of Windows.
   configure_file(contour_help.out contour_help.out COPYONLY)

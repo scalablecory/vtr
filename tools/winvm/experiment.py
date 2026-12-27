@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 SOFT, LOUD, BASS = 1000, 440, 60  # hertz; a tone is told from the others by its pitch
 TONES = {'soft': (SOFT, -12.0), 'loud': (LOUD, 0.0), 'bass': (BASS, 0.0),
          'soft-bass': (BASS, -12.0), 'deep': (30, -12.0), 'high': (10000, -12.0)}
+BEAT = 50  # hertz of beat.wav, a note that is struck each half second; not with 'bass' or 'deep'
 NEAR = 0.5  # dB
 # An output's identifier: in a device's name, and as a key of the registry.
 OUTPUT = re.compile(r'(\{0\.0\.0\.00000000\}\.|\\Audio\\Render\\)(\{[0-9a-f-]{36}\})', re.I)
@@ -68,8 +69,9 @@ def step(do, **values):
     return {'do': do, **values}
 
 
-def play(*tones, level=1.0):
-    return step('play', level=level, tones=[f'{name}.wav' for name in tones])
+def play(*tones, level=1.0, **more):
+    """`program`: the volume of the program that plays, beside the output's `level`."""
+    return step('play', level=level, tones=[f'{name}.wav' for name in tones], **more)
 
 
 def registry(text):
@@ -184,6 +186,7 @@ class Experiment:
         shutil.copytree(HERE / 'guest', folder / 'guest')
         for tone, (hertz, db) in TONES.items():
             sound.tone(folder / f'tones/{tone}.wav', hertz, db, 3)
+        sound.tone(folder / 'tones/beat.wav', BEAT, -6.0, 3, struck=True)
         for tool in KIT:
             shutil.copyfile(self.files.kit / tool, folder / 'kit' / tool)
         for file in (self.files.contour, *map(self.files.contour.with_name, ALSO)):

@@ -701,7 +701,9 @@ void server<Socket, Timers, Handler, Frames>::answer(session& s, quic::stream_id
       forwarded ? forwarded.size() : rb.size() + rs.more().size(http::response_more::part::body);
   if (!send_head(s, id, rs, rs.h1_prepared(), length, length == 0))
     return;
-  if (length == 0)
+  // A response without content (HEAD, 1xx, 204, 304: respond_head's predicate, as http2's
+  // server_connection::answer) ended with its head; the handler's body is dropped.
+  if (length == 0 || s.h3.response_ended(id))
     return;
   bool ok = true;
   if (forwarded) {

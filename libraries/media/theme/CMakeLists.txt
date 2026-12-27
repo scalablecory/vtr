@@ -49,7 +49,7 @@ if(TARGET theme_app AND VTR_BUILD_TESTS)
 endif()
 
 # A theme that breaks a requirement does not compile, and the message says what to change.
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(theme_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/theme_refused_flags.rsp)
   set(theme_includes "$<TARGET_PROPERTY:theme_pieces_test,INCLUDE_DIRECTORIES>")
   file(GENERATE OUTPUT ${theme_refused_flags} CONTENT "-I$<JOIN:${theme_includes},\n-I>\n")
