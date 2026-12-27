@@ -206,6 +206,29 @@ inline constexpr theme::checked<look> colors;
 --accent:oklch(0.70165 0.31871 158.120);}}}
 ```
 
+### A third color
+Added on 2026-12-26, when the owner asked for all the colors that a triad finds.
+
+- **30. Asked for, not given to everybody**: `.third()` takes the harmony's other partner,
+  and `.third(color)` one of the program's own. The roles are those of `second`. The
+  alternative, a third role in every theme, would put seven colors in every sheet and
+  compile time in every program for a color that most do not use, and make `on_third`
+  something to choose in themes of one button. A theme that does not ask is the same to
+  the bit, its fingerprint included.
+- **31. Where there is none**: a complement has one partner, and `.third()` with it does
+  not compile. The alternative, a color from elsewhere, would be no partner of anything.
+  Beside a second color that the program gave, the third is the hue farthest from both.
+- **32. It gives way**: a third color that was found becomes lighter or darker until no
+  vision takes it for `accent`, `second` or `danger`, but not so far that it is nearly
+  black or white; what is left is a remark. `second` never moves for it. One that was
+  given stays, as every given color does, and the remark says the same of it.
+- **33. The partners of a grey** have a hue all the same, since a theme of greys has no
+  second color to show. The third has two thirds of the second's chroma, so that one of
+  them leads.
+- **34. On the studio's page** every harmony of two partners brings both, and an address
+  or a snippet says that it has a third (`third=found`, `.third()`). One that does not say
+  it opens with two colors, as when it was made.
+
 ## Consequences
 - Each further gamut costs a compiler about as much again as the first, and the sheet a
   block for each mode. A theme of sRGB colors in the hex format costs what it does today.
@@ -326,6 +349,13 @@ inline constexpr theme::checked<look> colors;
 - **Footprint**: a program that reads one color of a P3 theme has that number and nothing
   of the library. A whole sheet is 1,753 bytes for sRGB, 2,957 with P3 and 3,969 with Rec.
   2020; the pixel adds 288.
+- **A program without a third color** (2026-12-26): the object code of a sheet of 1,753
+  bytes and of one for P3 is the same with these headers and with those before them, from
+  GCC 14 and Clang 20, and so are the sheets, findings, remarks and fingerprints of 2,300
+  recipes.
+- **The third color** over 3,000 brands, 6,000 themes for each harmony: no finding. A
+  remark about it have 100 themes of the triad, 365 of the split complement and 1,008 of
+  the analogous one, whose partners are near by nature.
 - **The field of Rec. 2020** has no step between neighboring columns above 0.045 through
   any eyes (0.025 away from blue), and has at least 0.878 of the strongest blue. By
   numbers; it was not seen on a screen that has it.

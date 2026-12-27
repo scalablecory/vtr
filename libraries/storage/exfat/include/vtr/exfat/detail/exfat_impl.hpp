@@ -257,6 +257,20 @@ task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mod
 }
 
 template <io::block_device D, std::size_t CacheSectors>
+task<result<file>> volume<D, CacheSectors>::open_existing(std::string_view path, bool write) {
+  file dir;
+  entry_record entry;
+  wanted what;
+  if (auto there = co_await locate(path, dir, what, entry); !there)
+    co_return std::unexpected(there.error());
+  if (what.name.empty())
+    co_return root();
+  file f = to_file(entry);
+  f.writable = f.writable && write;
+  co_return f;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
 task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return std::unexpected(w.error());

@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include <vtr/theme/detail/derivation.hpp>
 #include <vtr/theme/palette.hpp>
@@ -157,6 +158,41 @@ constexpr given_color wider_partner(const recipe& from, const palette& plain) no
   }
 }
 
+// The other partner, which a third color starts from, as the two functions above have the first;
+// nothing of a harmony that has none. The recipe need not ask for a third color.
+[[nodiscard]] constexpr std::optional<hex> other_partner_of(const recipe& from) noexcept {
+  const recipe asked = from.third_from == third_color::given ? from : from.third();
+  if (!asked.has_third())
+    return std::nullopt;
+  palette out = detail::nothing_yet<hex>(asked, mode::light);
+  detail::derivation<hex> work(asked, out);
+  work.run(0);
+  work.put_other_partner();
+  return *out.find(roles::other_partner);
+}
+namespace detail {
+template <class Color, class Narrower>
+constexpr Color wider_other_partner(const recipe& from, const Narrower& narrower) noexcept {
+  basic_palette<Color> before, out = nothing_yet<Color>(from, mode::light);
+  before.value[derivation<Color>::core_roles] = Color(narrower);
+  derivation<Color>(from, out, before).put_other_partner();
+  return *out.find(roles::other_partner);
+}
+} // namespace detail
+[[nodiscard]] constexpr std::optional<given_color>
+widest_other_partner_of(const recipe& from) noexcept {
+  if (from.third_from == third_color::given)
+    return from.third_seed;
+  const auto plain = other_partner_of(from);
+  if (!plain || from.widest() == gamut::srgb)
+    return plain ? std::optional<given_color>(*plain) : std::nullopt;
+  const recipe asked = from.third();
+  const p3_shade wider = detail::wider_other_partner<p3_shade>(asked, *plain);
+  if (from.widest() == gamut::p3)
+    return wider;
+  return detail::wider_other_partner<rec2020_shade>(asked, wider);
+}
+
 namespace detail {
 // The sets that a fingerprint covers beside the library's roles, always these two, since a new
 // version may choose the colors of a set differently too.
@@ -177,8 +213,8 @@ constexpr std::uint32_t fingerprint_of(const palette& light, const palette& dark
   };
   constexpr int given = 2, rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
   for (const palette* each : {&light, &dark})
-    for (int i = 0; i < given + rules; ++i)
-      if (i < given || core_rules[i - given].in_fingerprint)
+    for (int i = 0; i < each->count; ++i) // beyond the rules, those of a third color
+      if (i < given || i >= given + rules || core_rules[i - given].in_fingerprint)
         add(each->value[i]);
   for (int look = 0; look < 2; ++look) {
     for (int i = 0; i < probes[0].who.count; ++i)
@@ -193,8 +229,8 @@ template <class Color>
 constexpr std::uint32_t fingerprint_with(std::uint32_t sum,
                                          const basic_palette<Color>& wide) noexcept {
   constexpr int given = 2, rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
-  for (int i = 0; i < given + rules; ++i)
-    if (i < given || core_rules[i - given].in_fingerprint)
+  for (int i = 0; i < wide.count; ++i)
+    if (i < given || i >= given + rules || core_rules[i - given].in_fingerprint)
       for (const std::int32_t each :
            {wide.value[i].lightness, wide.value[i].chroma, wide.value[i].hue})
         for (int shift = 16; shift >= 0; shift -= 8)
@@ -212,7 +248,7 @@ constexpr std::uint32_t fingerprint_with(std::uint32_t sum,
 }
 } // namespace detail
 
-// A number for what this version of the library derives from the seeds, the partner and the
+// A number for what this version of the library derives from the seeds, the partners and the
 // contrast level of a recipe, in both modes: its roles, and a set of categories of each kind.
 // Overrides and additions do not change it, nor does a role that a later version adds: it
 // differs only when the seeds do, or when the library has learnt to derive them differently.

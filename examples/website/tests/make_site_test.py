@@ -32,9 +32,14 @@ def png(width, height, color, rows, palette=None):
             chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
 
 
-STUDIO = '''<link rel="stylesheet" href="studio.css">
+STUDIO = '''<html lang="en">
+<head>
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="studio.css">
 </head>
 <body>
+<header class="top small">
+</header>
 <main></main>
 </body>
 '''
@@ -45,7 +50,8 @@ def studio_in(folder):
     studio = Path(folder) / 'studio'
     studio.mkdir()
     (studio / 'index.html').write_text(STUDIO)
-    (studio / 'studio.css').write_text('h1 { margin: 0 }\n')
+    for sheet in ('site.css', 'studio.css'):
+        (studio / sheet).write_text('h1 { margin: 0 }\n')
     return studio
 
 
@@ -79,11 +85,18 @@ def finale_rows():
                 rows[name].append('HTTP CLIENT %s %s %s: %s' % (
                     method, path, version, 'threw: 500' if status == 500 else status))
                 done[name] += 1
-    # The open connection's row; one of QUIC has none.
+    # The open connection's row; QUIC's is closed by the last picture, and is a row of its own.
     for name, version in (('web::https{}', 'HTTP/1.1'), ('web::h2{}', 'HTTP/2')):
         rows[name].append('NET HTTPS client CLIENT: %s · %d request%s…' % (
             version, done[name], '' if done[name] == 1 else 's'))
+    quic = done['web::h3{}']
+    rows['web::h3{}'].append('NET QUIC client CLIENT: closed after %d request%s' % (
+        quic, '' if quic == 1 else 's'))
     return rows
+
+
+# A QUIC connection of the traffic before FINALE that the Network zone still shows: web::h3's too.
+EARLIER_QUIC = re.compile(r'NET QUIC client CLIENT: closed after \d+ requests?')
 
 
 class FromTheTree(unittest.TestCase):
@@ -214,8 +227,18 @@ class FromTheTree(unittest.TestCase):
             with self.subTest(name):
                 found = [acked.sub('', text.replace(client, 'CLIENT'))
                          for text, _ in screen.matching(lines[name])]
-                self.assertEqual(sorted(found), sorted(wanted))
-                self.assertEqual(len(screen.places(lines[name])), len(wanted))  # and no lane
+                rest = list(found)
+                missing = []
+                for text in wanted:
+                    if text in rest:
+                        rest.remove(text)
+                    else:
+                        missing.append(text)
+                self.assertEqual(missing, [])
+                others = [text for text in rest
+                          if not (name == 'web::h3{}' and EARLIER_QUIC.fullmatch(text))]
+                self.assertEqual(others, [])
+                self.assertEqual(len(screen.places(lines[name])), len(found))  # and no lane
         # HTTP/1.1 without TLS is on the screen (its open connection), and is no protocol's row
         # above.
         plain = 'NET HTTP client %s: HTTP/1.1 · 1 request…' % client
@@ -278,22 +301,34 @@ class FromTheTree(unittest.TestCase):
 
     def test_the_studio_has_the_same_way_in_the_site_alone(self):
         made = (self.out / 'theme-studio/index.html').read_text()
-        way = made[made.index('<div class="site">'):made.index('</div>') + len('</div>\n')]
+        way = re.search(r' *<nav .*?</nav>\n', made, re.S)[0]
         self.assertEqual(re.findall(r'<a [^>]*href="([^"]+)"', way), [
             '../', '../#notice', '../hello-web.html', './', '../contour.html', '../libraries.html',
             '../boards.html', make_site.REPOSITORY])
         self.assertIn('href="./" aria-current="page">Theme', way)
+        # It wears the sheets of the site, which are there, and has none of its own copies of them.
+        sheets = re.findall(r'<link rel="stylesheet" href="([^"]+)">\n', made)
+        self.assertEqual(sheets, ['../colors.css', '../way.css', '../site.css', 'studio.css'])
+        for sheet in sheets:
+            self.assertTrue((self.out / 'theme-studio' / sheet).is_file(), sheet)
+        self.assertFalse((self.out / 'theme-studio/site.css').exists())
+        self.assertRegex(made, r'<link rel="icon" [^>]*href="\.\./icon\.svg"')
+        # It begins with the color of the site's own theme, and with three colors.
+        self.assertIn(' data-first="seed=ff4f00&amp;third=found">', made)
+        self.assertIn('--accent:#ff4f00;', (self.out / 'colors.css').read_text())
         # Nothing else is changed, and the studio's own folder not at all.
-        sheet = '<link rel="stylesheet" href="../way.css">\n'
         source = (Path(self.folder.name) / 'studio/index.html').read_text()
-        self.assertEqual(made.replace(way, '').replace(sheet, ''), source)
+        plain = re.sub(r'<link [^>]*href="\.\./[^>]*>\n', '', made.replace(way, ''))
+        self.assertEqual(plain.replace(' data-first="seed=ff4f00&amp;third=found"', ''),
+                         source.replace(make_site.STUDIO_HEAD, ''))
         self.assertEqual(source, STUDIO)
         # The real one has the lines that are looked for.
-        self.assertIn('class="site"',
+        self.assertIn('<nav aria-label="Site"',
                       make_site.with_way(make_site.read('examples/theme-studio/page/index.html')))
 
     def test_a_studio_without_the_lines_that_are_looked_for(self):
-        for line, name in ((make_site.STUDIO_HEAD, 'studio.css'), (make_site.STUDIO_BODY, 'body')):
+        for line, name in ((make_site.STUDIO_ROOT, 'html'), (make_site.STUDIO_HEAD, 'site.css'),
+                           (make_site.STUDIO_BODY, 'header')):
             for page in (STUDIO.replace(line, ''), STUDIO.replace(line, 2 * line)):
                 with self.assertRaisesRegex(Stale, 'has no single <.*' + name):
                     make_site.with_way(page)

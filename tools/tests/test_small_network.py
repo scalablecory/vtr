@@ -17,6 +17,25 @@ spec.loader.exec_module(small_network)
 NO_RING = 'this system does not allow io_uring'
 
 
+class Loses(unittest.TestCase):
+    """`loses` over an example that prints its words, and asks at its end whether that went well
+    or does not."""
+
+    def ends(self, code):
+        with mock.patch.object(sys, 'argv', ['x.py', sys.executable, '-c', code]):
+            small_network.loses('a word')
+
+    def test_an_example_that_says_that_its_output_is_lost(self):
+        self.ends('import os, sys\ntry: os.write(1, sys.argv[1].encode())\n'
+                  'except OSError: sys.exit("lost")')
+
+    def test_one_that_does_not_know(self):
+        with self.assertRaises(SystemExit) as ended:
+            self.ends('import os, sys\ntry: os.write(1, sys.argv[1].encode())\n'
+                      'except OSError: pass')
+        self.assertIn('output to a full disk', str(ended.exception))
+
+
 class Run(unittest.TestCase):
     def run_it(self, printed, status):
         """What `run` prints of a program that prints that and ends so, and how it ends."""

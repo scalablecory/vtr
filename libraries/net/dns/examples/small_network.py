@@ -11,7 +11,8 @@ import tempfile
 import threading
 
 ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/netns').is_dir())
-sys.path.insert(0, str(ROOT / 'tools/netns'))
+sys.path[:0] = [str(ROOT / 'tools/netns'), str(ROOT / 'tools/usage')]
+import example_trouble  # noqa: E402
 import netns  # noqa: E402
 
 A, CNAME, AAAA = 1, 5, 28
@@ -101,3 +102,9 @@ def run(*arguments, status=0):
         sys.exit(77)
     if p.returncode != status:
         raise subprocess.CalledProcessError(p.returncode, p.args)
+
+
+def loses(*arguments):
+    """Runs the example with an output that a full disk does not take, and shows nothing. An end
+    other than with 1 and a word on stderr ends this script."""
+    example_trouble.reports_lost_output(sys.argv[1:] + list(arguments))

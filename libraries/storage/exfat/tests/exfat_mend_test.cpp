@@ -441,6 +441,41 @@ TEST_CASE("exfat: a torn directory without a usable first cluster is deleted") {
   }
 }
 
+TEST_CASE("exfat: open_existing opens what is there, for reading or for writing") {
+  sets v;
+  const auto e = v.at("/run");
+  *v.bytes(e, 4) |= std::byte{exfat::attr::read_only};
+  std::array<std::byte, 96> set{};
+  std::memcpy(set.data(), v.bytes(e, 0), set.size());
+  store_le16(v.bytes(e, 2), exfat::set_checksum(set));
+  disk d(v.drive.media, false);
+  fs f(d);
+  REQUIRE(f.mount());
+  REQUIRE(f.put("/a.txt", text("old")));
+  const auto open = [&](std::string_view path, bool write) {
+    return wait(d.dev, f.vol.open_existing(path, write));
+  };
+  auto reading = open("/a.txt", false);
+  REQUIRE(reading);
+  CHECK(same(f.read(*reading, 0, 16), text("old")));
+  CHECK(f.write(*reading, 0, text("new")).error() == exfat::error::read_only);
+  auto writing = open("/a.txt", true);
+  REQUIRE(writing);
+  CHECK(f.write(*writing, 0, text("new")));
+  CHECK(same(f.get("/a.txt"), text("new")));
+  auto kept = open("/run", true);
+  REQUIRE(kept);
+  CHECK(f.write(*kept, 0, text("new")).error() == exfat::error::read_only);
+  CHECK(open("/missing", true).error() == exfat::error::not_found);
+  CHECK(f.stat("/missing").error() == exfat::error::not_found);
+  for (const std::string_view path : {"/", "/dir"}) {
+    const auto dir = open(path, false);
+    REQUIRE(dir);
+    CHECK(dir->is_dir());
+  }
+  REQUIRE(f.unmount());
+}
+
 TEST_CASE("exfat: a file marked read-only is not written, cut or emptied") {
   sets v;
   const auto e = v.at("/run");

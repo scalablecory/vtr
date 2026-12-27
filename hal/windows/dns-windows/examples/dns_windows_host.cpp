@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 #include <vtr/dns/system_resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/iocp/port.hpp>
@@ -32,6 +33,7 @@ int main(int argc, char** argv) try {
 
   dns::system_resolver resolver(port, loop, chance);
   vtr::exec::run(loop, look_up(resolver, std::span(argv, argc).subspan(1)), port);
+  return vtr::end_of_output();    // 1 when a full disk did not take all of it
 } catch (const vtr::failure& e) { // Windows did not say its servers, or no sockets
   return std::puts(e.what()), 1;
 }
