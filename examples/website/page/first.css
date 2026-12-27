@@ -87,5 +87,7 @@
 @media (max-width: 48rem) {
   .preview { grid-template: "words" auto "shot" auto "rest" auto / minmax(0, 1fr); row-gap: 1rem; }
   .program { grid-template: "words" auto "shot" auto "code" auto "on" auto / minmax(0, 1fr); }
-  .program pre { padding-inline: 0.7rem; font-size: 0.7rem; }
+  .program pre { padding-inline: 0.7rem; font-size: 0.75rem; line-height: 1.4; }
 }
+/* On a telephone one more line of the program would take two at 12 pixels. */
+@media (max-width: 26.9375rem) { .program pre { font-size: 0.7rem; line-height: 1.5; } }

@@ -12,7 +12,8 @@ does so in the letters of this system and in those of GitHub's runner, which are
 for a page test, which can `import { reader } from "/_test/words.js"` and look after each click.
 
 With --sizes also what makes a page wider than its window, controls that are lower than 24 pixels
-for a finger, and type of less than 12 (`sizes` in words.js).
+for a finger, and type of less than 12 (`sizes` in words.js). What a page keeps so on purpose lies
+in an element with data-kept="low" or data-kept="small-type": it is told as "kept" and is no fault.
 
 A line for each fault, and at the end how many pages and texts were looked at. Exit status: 0 no
 fault, 1 a fault or a page that could not be looked at, 77 no browser. Tests:
@@ -22,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 import html
 import json
 from pathlib import Path
+import re
 import sys
 import threading
 
@@ -160,12 +162,14 @@ def main(argv):
     for path, (wrong, _) in zip(paths, all_of):
         for line in wrong:
             print('%s  %s' % (path, line))
+    # Behind the widths and the letters; a word of the page comes later in the line.
+    bad = [any(not re.match('[^:]*: kept, ', line) for line in wrong) for wrong, _ in all_of]
     done = [looked for _, looked in all_of if looked is not None]
     print('words: %d of %d page(s) looked at, %d text(s), %d wide, in %s: %d with a fault' % (
         len(done), len(paths), sum(done), len(widths), ' and '.join(
             {'system': "this system's letters", 'runner': "the runner's"}[kind]
-            for kind in letters), sum(1 for wrong, _ in all_of if wrong)))
-    return 1 if any(wrong for wrong, _ in all_of) else 0
+            for kind in letters), sum(bad)))
+    return 1 if any(bad) else 0
 
 
 if __name__ == '__main__':

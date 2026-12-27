@@ -741,9 +741,15 @@ Done:
 - [x] **A62.** `mutate.py --unproven` lists the entries, over all specs (17 s) or
   `--spec`'s, that have no verdict at the current code, without running them: those whose
   last verdict was no pass first, then those without a run, then those that passed at
-  other code, from the record of runs (E30) (2026-12-27: 18,199 of 18,294, since the
-  record on the PC is a day old; none of them a survivor). Another machine's runs do not
-  count. Two entries of `rp2350` proved nothing, one a survivor and one that hung, and no
+  other code, from the record of runs (E30) (2026-12-27: 18,291 of 18,407, since the
+  record on the PC is 7 hours old; none of them a survivor). Another machine's runs do not
+  count. Its last line begins with the count to act on, last verdicts that were no pass,
+  and gives the record's age beside the total. To run some of them is E30's
+  `tools/ci.sh sample 5m --mutations-only`, which covers every entry. It takes what is
+  worth most for its seconds, so over the whole tree its picks were nearly all cheap
+  entries of `tools/tests/`; `--under libraries` or `--under hal` reaches the others.
+  Nothing is missing for finding bad entries; what it finds is no rate for all of them.
+  Two entries of `rp2350` proved nothing, one a survivor and one that hung, and no
   selection showed that they had not run since they were moved. (From the bus-defects
   self-review, 2026-12-24.)
 - [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
@@ -3495,16 +3501,21 @@ Done:
   - [x] `check_site.py audit`: per page, width and letters, what is wider than the window,
     under 24 pixels high or under 12 pixels of type; `words.py --sizes` has it. What it
     found at its first run is N152 below.
-- [ ] **N152.** What `check_site.py audit` found on 5 of the site's 7 pages. (Tools batch
-  22, 2026-12-27.)
-  - [ ] Under 24 pixels high: the 139 links to a guide on the page of the libraries and
-    the 12 to the tests on that of the boards (22, on lines of their own), the lines of
-    hello-web's program in the wide layout (21) and its `/ntp` buttons (23), and in the
-    studio "How this works" (22), the "×" of a line (21) and the parts of its previews
-    (18 to 23).
-  - [ ] Type under 12 pixels: the first page's program up to 700 pixels (11.2), and in the
-    studio at 390 and 320 the names of the color pairs (10.9 and 10.0), at 320 also
-    "Light" and "Dark" and the previews' small buttons (11.0).
+- [x] **N152.** `check_site.py audit` finds nothing on the site's 7 pages but what is kept
+  so by decision and marked in the page (`data-kept`), and is `website_audit_test`. It had
+  found something on 5 of them. (Tools batch 22, 2026-12-27.)
+  - [x] A finger's room of 24 pixels or more, and nothing moved: the 139 links to a guide,
+    the 12 to a board's tests, hello-web's `/ntp` buttons, and in the studio "How this
+    works" and the "×" of a line.
+  - [x] Type of 12 pixels or more, in lines as high as before: the first page's program
+    from 432 to 768 pixels, and the studio's glance at both themes on a telephone.
+  - [x] Kept small, by decision: the first page's program under 432 pixels (11.2), where
+    up to three of its lines more would take two; and the names of the color pairs up to
+    400 pixels (10.0 to 11.2), where "Evenly apart" would take two lines and, in the
+    runner's letters at 320, two names would go beyond their box.
+  - [x] Kept low, by decision: the lines of hello-web's program in the wide layout (21),
+    which touch each other, and the parts of the studio's previews (18 to 23). These are
+    pictures of a page, though a click on one gives it a color of its own.
 - [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
   rest, with `--skip-proven`, when it proved something (the gate that ran two of the
   website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given

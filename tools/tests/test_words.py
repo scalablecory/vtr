@@ -223,6 +223,26 @@ class PagesTest(Folder):
             'small type, 11.0: "k" in #small',
             'small type, 11.0: "l" in #small b')]))
 
+    def test_what_a_page_keeps_small_on_purpose_is_told_and_is_no_fault(self):
+        style = ('button{display:block;border:0;padding:0;margin:20px 0;height:20px}'
+                 'p{font-size:11px}')
+        kept = '<div data-kept="low small-type"><button>b</button><p>c</p></div>'
+        asked = ('--widths', '320', '--letters', 'system', '--sizes')
+        told = ['/a.html  every width: kept, low for a finger, 20: "b" in div button',
+                '/a.html  every width: kept, small type, 11.0: "c" in div p']
+        self.page('a.html', kept, style)
+        status, lines = self.main(*asked)
+        self.assertEqual((status, lines[:-1]), (0, told))
+        self.assertTrue(lines[-1].endswith(': 0 with a fault'), lines)
+        # A mark is for its own kind, and what stands beside it is a fault also when it says "kept".
+        self.page('a.html', kept + '<div data-kept="small-type"><button>: kept, d</button></div>'
+                  '<div data-kept="low"><p>e</p></div>', style)
+        status, lines = self.main(*asked)
+        self.assertEqual((status, lines[:-1]), (1, [
+            told[0], '/a.html  every width: low for a finger, 20: ": kept, d" in div button',
+            told[1], '/a.html  every width: small type, 11.0: "e" in div p']))
+        self.assertTrue(lines[-1].endswith(': 1 with a fault'), lines)
+
     def test_a_page_test_tells_the_faults_of_every_state_once(self):
         self.page('in.html', '<p id="b">a word', '#b{width:300px;overflow:hidden}')
         self.page('none.html', '')

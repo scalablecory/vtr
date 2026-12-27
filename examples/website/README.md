@@ -119,8 +119,9 @@ It builds the site and runs the tests that it must pass on GitHub, several at a 
 page also in the letters that GitHub's machine has. That takes a minute or two, and it
 says whether the site passes. `examples/website/check_site.py audit` is for whoever
 changes a page: it lists, for each page and width, words that cannot be read, what is
-wider than the window, controls under 24 pixels high and type under 12, and fails no
-publication.
+wider than the window, controls under 24 pixels high and type under 12. What a page keeps
+small on purpose has the mark `data-kept="low"` or `data-kept="small-type"` around it and
+is listed as kept; anything else fails `website_audit_test`.
 
 Then `.github/workflows/website.yml` builds the site on GitHub, runs the same tests there
 and publishes it. A person starts it: Actions, website, Run workflow, on `main`. It needs
@@ -255,6 +256,8 @@ the bass knob and for the moving line at two sizes, is `curves_tool.py time`, wi
 - `website_bare_test` (the same way): all six pages in a browser that runs no script: what
   each says of that, that nothing is offered which then does nothing, the way between
   them, and that they fit a window 1280 and one 320 pixels wide.
+- `website_audit_test`: `check_site.py audit` finds nothing on any page, at six widths and
+  in both kinds of letters, but what the page marks as kept.
 - `website_calm_test` (the same way), for a person whose system asks for less motion: the
   recordings stand and are not fetched until Play is pressed, a chosen line's screen is
   there at once, and nothing moves by a style sheet.

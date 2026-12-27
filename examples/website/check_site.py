@@ -5,9 +5,9 @@
     check_site.py [-j N]    all of them, N at a time (6), each page in both letters
     check_site.py STEP      those of one step, as the workflow runs them
     check_site.py failed    what the failed ones say, as notes at the workflow's run
-    check_site.py audit     no test: what a person who changes a page reads. Per page, width and
-                            letters: words that cannot be read, what is wider than the window,
-                            controls under 24 pixels high, type under 12 (tools/browser/words.py)
+    check_site.py audit     website_audit_test alone, and what it says. Per page, width and letters:
+                            words that cannot be read, what is wider than the window, controls
+                            under 24 pixels high, type under 12 (tools/browser/words.py --sizes)
 
 Before a publication run the first here: it builds the site and says in a minute or two what would
 fail there. A page test runs twice on Windows' Edge, the second time with the letters of GitHub's
@@ -40,15 +40,17 @@ STEPS = {
     'contour': ('The page of Contour, without a sound', 'wasm',
                 ('website_contour_looks_test', 'website_curves_test', 'contour_page_test',
                  'contour_live_page_test')),
-    'settings': ("A person's settings: no scripts, less motion, a wide screen", 'wasm',
-                 ('website_bare_test', 'website_calm_test', 'theme_studio_screen_test')),
+    'settings': ("A person's settings: no scripts, less motion, a wide screen; what is too small",
+                 'wasm', ('website_bare_test', 'website_calm_test', 'theme_studio_screen_test',
+                          'website_audit_test')),
     'sound': ('The page of Contour, played', 'wasm',
               ('website_contour_test', 'website_level_test')),
 }
 # No runner has passed these yet. There they say what fails and stop no publication.
 UNTRIED = ('contour', 'settings', 'sound')
-# These look at nothing that letters change.
-ONE_LETTERS = ('contour_page_test', 'contour_live_page_test', 'website_calm_test')
+# These look at nothing that letters change, or, the audit, at both kinds by itself.
+ONE_LETTERS = ('contour_page_test', 'contour_live_page_test', 'website_calm_test',
+               'website_audit_test')
 
 # GitHub shows ten notes of a step, each of at most 64 KB.
 MOST_NOTES = 10
