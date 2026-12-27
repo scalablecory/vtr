@@ -35,6 +35,15 @@ initialization.
 late-data loss to its peer; `shutdown_write` retains reads. `tests/ipv4_test.hpp` provides
 accept and connect over the simulated Ethernet network.
 
+## netstack_unpinged_test
+
+`tests/netstack_unpinged_test.cpp` and `tests/netstack_unpinged6_test.cpp` (6 cases), a
+program that never pings: an ICMP or ICMPv6 port unreachable reaches the UDP socket whose
+datagram it quotes and ends a TCP connect as refused, and an error quoting an echo request
+is counted as ignored. `netstack_unpinged_linked` checks that it links none of the ping's
+symbols (`stack::send_echo`, `stack::ping_awaiter::`, `echo_code::`), which
+`netstack_echo_linked` requires in `netstack_ipv4_test`.
+
 ## The examples
 
 `netstack_first_runs`, `netstack_sensor_runs` and `netstack_trouble_runs` compare what

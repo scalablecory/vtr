@@ -3538,8 +3538,104 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
               without `vtr_async_await`: not possible in portable code
               (`__builtin_return_address(0)` there is the resume's caller, labels as
               values stop inlining, inline assembly is barred).
-        - [ ] The microcontroller presets' flash and RAM with the option on, measured
-              both ways: not run (they are off by default; no build here opts in).
+        - [x] The microcontroller presets' flash and RAM with the option on, measured
+              both ways: every image of qemu-cortex-m and qemu-riscv32 built at 4e833e1a3
+              with `-DVTR_ASYNC_FRAMES=OFF` (the presets' default) and `=ON`, in scratch
+              build directories; flash is `.text` plus `.data`, RAM `.data` plus `.bss`
+              (`llvm-size-20 -B`; the stacks and the heap's region are not in them). The
+              images that await tasks grow: the coroutine and throw images by 4.3 to 6.4
+              KB of flash (the walk, `vtr_async_await`, each await's enter and leave) and
+              16 bytes of RAM or none, the demos with a few tasks by 0.1 to 2.2 KB and 4
+              bytes (`vtr_async_current`), the link probe by 15.0 and 15.5 KB; images
+              without coroutines do not change. The option stays off on both by default:
+              a board that wants the tasks' chain in its traces pays this.
+
+              qemu-cortex-m (38 images, `MinSizeRel`):
+
+              | image | flash off | flash on | change | RAM off | RAM on | change |
+              |---|---:|---:|---:|---:|---:|---:|
+              | charconv_values | 62,304 | 62,304 | +0 | 19,908 | 19,908 | +0 |
+              | clock_contract | 20,406 | 20,406 | +0 | 19,876 | 19,876 | +0 |
+              | cm_console_stall_demo | 21,342 | 21,342 | +0 | 19,892 | 19,892 | +0 |
+              | cm_constrained_demo | 33,750 | 34,038 | +288 | 20,224 | 20,228 | +4 |
+              | cm_frames_demo | 35,174 | 35,690 | +516 | 20,240 | 20,244 | +4 |
+              | cm_gpsdo_second | 74,640 | 74,640 | +0 | 39,668 | 39,668 | +0 |
+              | cm_guides_demo | 33,046 | 33,346 | +300 | 20,288 | 20,292 | +4 |
+              | cm_held_line_demo | 29,226 | 29,450 | +224 | 20,052 | 20,056 | +4 |
+              | cm_memchr | 19,846 | 19,846 | +0 | 19,876 | 19,876 | +0 |
+              | cm_overflow_demo | 19,858 | 19,858 | +0 | 19,880 | 19,880 | +0 |
+              | cm_runtime_bench | 29,414 | 29,658 | +244 | 20,640 | 20,644 | +4 |
+              | cm_setup_lines_demo | 19,694 | 19,694 | +0 | 19,876 | 19,876 | +0 |
+              | cm_setup_twice_demo | 19,694 | 19,694 | +0 | 19,876 | 19,876 | +0 |
+              | coro_exceptions | 48,922 | 54,390 | +5,468 | 20,948 | 20,948 | +0 |
+              | coro_exceptions_detached | 49,850 | 55,362 | +5,512 | 20,948 | 20,948 | +0 |
+              | freestanding_link_probe | 889,312 | 904,336 | +15,024 | 30,176 | 30,176 | +0 |
+              | gpsdo_hat_fw | 93,712 | 93,712 | +0 | 72,064 | 72,064 | +0 |
+              | interrupt_hook | 21,672 | 21,672 | +0 | 20,036 | 20,036 | +0 |
+              | interrupt_hook_throw | 21,288 | 21,288 | +0 | 20,024 | 20,024 | +0 |
+              | std_errors | 26,542 | 26,542 | +0 | 20,028 | 20,028 | +0 |
+              | throw_causes | 27,278 | 31,566 | +4,288 | 20,660 | 20,676 | +16 |
+              | throw_lifetime | 27,034 | 31,370 | +4,336 | 20,616 | 20,632 | +16 |
+              | throw_print_detached | 37,806 | 38,762 | +956 | 20,752 | 20,760 | +8 |
+              | throw_print_terminate | 36,882 | 37,750 | +868 | 20,752 | 20,760 | +8 |
+              | unwind_frames | 60,808 | 60,808 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_exhaust | 61,360 | 61,360 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_large | 61,176 | 61,176 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_no_table | 60,800 | 60,800 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_noexcept | 60,824 | 60,824 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_rtti_bases | 60,952 | 60,952 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_rtti_depth | 60,952 | 60,952 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_rtti_no_vtable | 60,984 | 60,984 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_rtti_null_base | 60,944 | 60,944 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_rtti_visits | 60,956 | 60,956 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_terminate | 60,848 | 60,848 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_uncaught | 61,184 | 61,184 | +0 | 20,484 | 20,484 | +0 |
+              | unwind_frames_uncaught_what | 61,184 | 61,184 | +0 | 20,484 | 20,484 | +0 |
+              | web_match | 74,414 | 74,414 | +0 | 20,452 | 20,452 | +0 |
+
+              qemu-riscv32 (39 images, `MinSizeRel`):
+
+              | image | flash off | flash on | change | RAM off | RAM on | change |
+              |---|---:|---:|---:|---:|---:|---:|
+              | charconv_values | 72,994 | 72,994 | +0 | 20,164 | 20,164 | +0 |
+              | clock_contract | 30,870 | 30,870 | +0 | 20,132 | 20,132 | +0 |
+              | coro_exceptions | 64,744 | 71,110 | +6,366 | 21,188 | 21,188 | +0 |
+              | coro_exceptions_detached | 65,754 | 72,180 | +6,426 | 21,188 | 21,188 | +0 |
+              | freestanding_link_probe | 1,077,199 | 1,092,739 | +15,540 | 30,620 | 30,620 | +0 |
+              | interrupt_hook | 33,298 | 33,298 | +0 | 20,340 | 20,340 | +0 |
+              | interrupt_hook_throw | 32,114 | 32,114 | +0 | 20,280 | 20,280 | +0 |
+              | rv_console_stall_demo | 32,012 | 32,012 | +0 | 20,148 | 20,148 | +0 |
+              | rv_constrained_demo | 47,348 | 47,712 | +364 | 20,464 | 20,468 | +4 |
+              | rv_frames_demo | 49,224 | 49,846 | +622 | 20,480 | 20,484 | +4 |
+              | rv_guard_load_demo | 29,810 | 29,810 | +0 | 20,132 | 20,132 | +0 |
+              | rv_guard_top_demo | 29,810 | 29,810 | +0 | 20,132 | 20,132 | +0 |
+              | rv_guides_demo | 38,118 | 38,219 | +101 | 24,384 | 24,388 | +4 |
+              | rv_memchr | 29,746 | 29,746 | +0 | 20,132 | 20,132 | +0 |
+              | rv_overflow_demo | 29,834 | 29,834 | +0 | 20,136 | 20,136 | +0 |
+              | rv_plic_demo | 42,052 | 42,216 | +164 | 20,456 | 20,460 | +4 |
+              | rv_plic_no_sink_demo | 42,124 | 42,288 | +164 | 20,456 | 20,460 | +4 |
+              | rv_plic_overlap_demo | 42,116 | 42,264 | +148 | 20,456 | 20,460 | +4 |
+              | rv_runtime_bench | 41,769 | 42,107 | +338 | 20,880 | 20,884 | +4 |
+              | rv_spi_nor_demo | 82,507 | 84,731 | +2,224 | 20,776 | 20,776 | +0 |
+              | std_errors | 38,218 | 38,218 | +0 | 20,324 | 20,324 | +0 |
+              | throw_causes | 38,606 | 43,896 | +5,290 | 20,908 | 20,924 | +16 |
+              | throw_lifetime | 38,110 | 43,476 | +5,366 | 20,868 | 20,884 | +16 |
+              | throw_print_detached | 51,692 | 53,006 | +1,314 | 21,000 | 21,000 | +0 |
+              | throw_print_terminate | 52,356 | 53,670 | +1,314 | 21,000 | 21,000 | +0 |
+              | unwind_frames | 82,396 | 82,396 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_exhaust | 83,136 | 83,136 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_large | 82,964 | 82,964 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_no_table | 82,424 | 82,424 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_noexcept | 82,452 | 82,452 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_rtti_bases | 82,600 | 82,600 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_rtti_depth | 82,600 | 82,600 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_rtti_no_vtable | 82,648 | 82,648 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_rtti_null_base | 82,600 | 82,600 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_rtti_visits | 82,616 | 82,616 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_terminate | 82,492 | 82,492 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_uncaught | 82,960 | 82,960 | +0 | 20,872 | 20,872 | +0 |
+              | unwind_frames_uncaught_what | 82,960 | 82,960 | +0 | 20,872 | 20,872 | +0 |
+              | web_match | 97,892 | 97,892 | +0 | 20,712 | 20,712 | +0 |
         - [x] With the option on, the coroutine boundary's attach (throw-trace's
               `src/awaited.cpp`, coro's `vtr_coro_keep_exception`) repeats what the
               throw's own walk from the current frame already recorded ... Either drop the
@@ -3638,10 +3734,21 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
           failed resolution's report and the discarded reassembly key stay in every
           image, the rule every stack follows; the alternative, an option, would let an
           image deviate. The ping branches are the sub-item below.
-      - [ ] The ping branches in `on_icmp_error` and `on_icmp6_error` reach every image
-            though only a pinging one has an echo waiter (strict pay-for-use): measure
-            them apart, then move them behind the echo waiters' hook so a non-pinging
-            image links none of them.
+      - [x] The ping branches of `on_icmp_error` and `on_icmp6_error` are behind the echo
+            waiters' hooks: a waiting ping's awaiter carries `echo_code::table` (the
+            reply, the ICMP and the ICMPv6 error, in `src/stack_echo.cpp`), so an image
+            that never pings links none of them. Measured apart
+            (`footprint.py diff --symbols` against 1af1a01b6): hello_minimal and
+            web_app_uefi on kvm-x86_64 .text -80 (`on_icmp_error` 851 -> 776, `on_icmp`
+            +3), on qemu-aarch64 .text +0 by the section's rounding (symbols -52:
+            `on_icmp_error` 824 -> 768, `on_icmp` +4); hello_web, which does not ping
+            either, .text -144 on kvm-x86_64 (`on_icmp_error` -75, `on_icmp6_error` 680
+            -> 610) and +0 on qemu-aarch64 (symbols -120). ICMP errors still reach TCP and
+            UDP in a program that never pings (`netstack_unpinged_test`, 6 cases, IPv4 and
+            IPv6; `netstack_unpinged_linked` holds it to no ping symbol); a Packet Too Big
+            quoting a ping, and an error quoting another protocol's packet or another ICMP
+            message, leave the ping waiting (new cases in `netstack_ipv4_test` and
+            `netstack_ipv6_test`); seven new mutation entries, killed.
     - [x] The three netstack items cost every image, pinging or not
           (`footprint.py diff --symbols` against 4905e8748): hello_minimal and
           web_app_uefi on kvm-x86_64 .text +448 (symbols +430: `flush_pending` +321,
@@ -3651,9 +3758,8 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
           rounding, web_app_uefi's +0). hello_web adds IPv6's `v6_flush_pending` +141
           and `on_icmp6_error` +98 (kvm-x86_64). A failed resolution's report and the
           discarded reassembly key are the RFC's behaviour for every stack, so no option
-          leaves them out; the ping branches in `on_icmp_error` and `on_icmp6_error` are
-          in every image though only a pinging one has an echo waiter (not measured
-          apart), a cost a hook through `echo_waiters_`'s function pointer would move.
+          leaves them out; the ping branches of `on_icmp_error` and `on_icmp6_error` are
+          behind the echo waiters' hooks (the sub-item above).
           With the batch's quic and http2 changes, `hello_web.efi` grew from 1,817,088 to
           1,818,624 bytes (`tools/readme_image.py measure`, after merging main).
   - [x] IPv4 reassembly keeps a discarded datagram's key (an overlap, or any other
