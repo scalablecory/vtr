@@ -1,4 +1,4 @@
-# ioring: files beside your sockets, on one thread
+# ioring: read files on Windows beside your sockets, on one thread
 
 A server that waits for its clients on one thread must not wait for the disk there. With
 `ReadFile` on that thread, everybody waits while one page is fetched. The usual ways out

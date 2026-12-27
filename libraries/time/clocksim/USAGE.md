@@ -1,4 +1,4 @@
-# clocksim: a week of bad clocks in a moment
+# clocksim: a week of bad clocks, simulated in a moment
 
 Your program keeps a clock right. Does it still do so when the crystal is a poor one, when
 the antenna falls off the roof on Sunday, when the receiver comes back and is 100 ns

@@ -1,4 +1,4 @@
-# servo: put it right gently, and do not overshoot
+# servo: put a clock or a motor right gently, and do not overshoot
 
 Your clock is 40 ms behind. Set it, and time jumps: two events in a log change places, a
 timer fires early. Better to let it run a little fast until it has caught up. How fast,

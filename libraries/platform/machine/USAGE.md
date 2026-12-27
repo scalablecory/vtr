@@ -1,4 +1,4 @@
-# machine: the ground that drivers stand on
+# machine: what every device driver needs from its board
 
 You bring up a board, or write a driver that is to run on more than one. Then you meet
 three faults that are a pain to find with the hardware on the desk: a console that hangs

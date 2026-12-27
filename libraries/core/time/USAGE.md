@@ -1,4 +1,4 @@
-# time: how long, until when, and what is due next
+# time: timeouts, stopwatches, and what is due next
 
 A timeout, a stopwatch, a list of a thousand things that must each happen at its own
 moment. `vtr::time` has the numbers for these, and the list. It works the same in a Linux

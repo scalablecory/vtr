@@ -1,4 +1,4 @@
-# coro: write code that waits as if it did not
+# coro: coroutines, for code that waits and reads as if it did not
 
 A page needs a price and a stock level from two services, and then a delivery date that
 depends on the stock. With callbacks, that is a counter, a struct to keep the first answer

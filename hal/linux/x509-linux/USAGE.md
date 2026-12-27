@@ -1,4 +1,4 @@
-# x509-linux: the authorities that this Linux trusts
+# x509-linux: the certificate authorities that this Linux trusts
 
 A browser believes a server because some authority has signed for it, and the system has a
 list of those authorities. This small library reads that list for

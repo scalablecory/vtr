@@ -1,4 +1,4 @@
-# estimation: what you cannot measure, from what you can
+# estimation: what you cannot measure, worked out from noisy readings
 
 The gauge of the oil tank is good to ten litres, and you want to know when it will be
 empty. The network tells your computer the time with an error of some milliseconds, a

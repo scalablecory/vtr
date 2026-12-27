@@ -3365,6 +3365,10 @@ Done:
   lines and every "dropped N records"; and `screenshots.py` prints the room left under the
   recording's size limit, with a warning under 10 %. (From the self-review of the
   recording, 2026-12-26.)
+- [ ] **N140.** `tools/browser/look.py`: `type=` also sends `change`, as a hand that lets
+  go does (its pictures of the studio show Undo disabled after a change, which a reader
+  took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
+  into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
 - [ ] **N93.** `mutate.py`, stopped by a signal, names `--skip-proven` for the rest (the
   gate that ran two of the website's tests is C72, done). `tools/browser/look.py` builds a
   page and takes it at given sizes. (From the self-review of the demo songs, 2026-12-25.)
