@@ -36,8 +36,8 @@
   },
   {
     "file": "examples/website/make_site.py",
-    "from": "(left, top + i * high, wide, high)",
-    "to": "(left, top + (i + 1) * high, wide, high)",
+    "from": "y = top + i * high  # a row",
+    "to": "y = top + (i + 1) * high  # a row",
     "test": "website_make_test",
     "why": "a line's place is that of its text"
   },

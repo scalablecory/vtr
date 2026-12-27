@@ -22,10 +22,14 @@ struct fuzz_clock {
   time::instant now() const noexcept { return at; }
 };
 
+// DNS and NTP share a lane (lane_spec::categories), each in its own zone.
+constexpr canvas::lane_category other[] = {
+    {.category = log::cat::dns.id, .name = "DNS", .ink = 0x5fd0d8, .zone = 1},
+    {.category = log::cat::ntp.id, .name = "NTP", .ink = 0xb79cff, .zone = 0},
+};
 constexpr canvas::lane_spec lanes[] = {
     {.category = log::cat::http.id, .name = "HTTP", .ink = 0x7aaeff, .zone = 0, .served = true},
-    {.category = log::cat::dns.id, .name = "DNS", .ink = 0x5fd0d8, .zone = 1},
-    {.category = log::cat::ntp.id, .name = "NTP", .ink = 0xb79cff, .zone = 1},
+    {.name = "OTHER", .ink = 0xa9b4c4, .categories = other},
 };
 constexpr canvas::zone_spec zones[] = {{"Web", 2}, {"Network", 1}};
 
