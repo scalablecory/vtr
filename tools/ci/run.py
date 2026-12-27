@@ -2175,7 +2175,7 @@ def main():
     start = time.monotonic()
     dl = Deadline(budget)
     failed, left, unreached = [], [], []
-    reach_seconds, reach_unknown = None, False  # what reaching outer's unreached takes
+    reach_seconds = None  # what reaching outer's unreached is predicted to take
     for i, (name, fn) in enumerate(stages):
         AHEAD[:] = [n for n, _ in stages[i:]]
         if dl.left() < MIN_START:
@@ -2198,10 +2198,8 @@ def main():
         elif r.state == 'left':
             left.append(name)
         unreached += r.unreached
-        if r.unreached and r.unreached_seconds is not None:
-            reach_seconds = (reach_seconds or 0) + r.unreached_seconds
-        elif r.unreached and any(':' not in u for u in r.unreached):
-            reach_unknown = True
+        if r.unreached_seconds is not None:  # linux-gcc-dependents', the one that prices
+            reach_seconds = r.unreached_seconds
     with open('/proc/loadavg') as f:
         load = ' '.join(f.read().split()[:3])
     secs = time.monotonic() - start
@@ -2209,7 +2207,7 @@ def main():
                       [u for u in unreached if ':' not in u])
     print('ci: %s (%.0f s of %d s, load %s)' % (
         verdict(failed, left, None if names == TIERS[tier][0] else names, limit, over,
-                unreached, None if reach_unknown else reach_seconds),
+                unreached, reach_seconds),
         secs, limit, load))
     return 1 if failed else 3 if left else 0
 

@@ -144,23 +144,32 @@ class RotationTest(FixtureStore):
     def test_rotation_is_what_the_real_sampler_takes_sample_after_sample(self):
         keys = ['t%d' % i for i in range(9)]
         # Each 75 s of build of its own (alone 129 s): two fit a sample, three do not; t0
-        # and t1 passed at their code before, t2 at another.
+        # and t1 passed at their code before, t2 at another an hour ago; the store listed
+        # t3 an hour ago, the rest now.
         work = {k: ({'build ' + k: 600.0}, [1.0]) for k in keys}
         h, items = self.history(keys, work)
         self.record(h, items[:2], NOW - 5 * DAY)
         items[2].current = 'G'
-        self.record(h, items[2:3], NOW - 3 * DAY)
+        self.record(h, items[2:3], NOW - 3600)
         items[2].current = 'F'
+        h.now = NOW - 3600
+        h.facts(items[3:4])
+        h.now = NOW
         h.facts(items)
+        self.assertEqual([it.facts.since for it in items[2:5]], [NOW - 3600, NOW - 3600, NOW])
         interval = DAY / 12
         r = history.rotation(h, items, work, 300, per_day=12, seed=7)
         self.assertEqual(r.samples, len(r.runs))
         self.assertGreater(r.samples, 3)
+        since = {it.key: it.facts.since for it in items if it.facts.pending}
         real = self.real_samples(h, items, len(r.runs), 7, interval)
         self.assertTrue(r.runs == real, (r.runs, real))
-        # t2 waited longest: from its run three days ago to the sample that ran it.
-        first = next(n for n, run in enumerate(real) if 't2' in run)
-        self.assertEqual(r.longest, (3 * DAY + first * interval, 't2'))
+        # The longest wait: from an item's start to the sample that ran it, the last ones
+        # waiting longest.
+        first = {k: next(n for n, run in enumerate(real) if k in run) for k in since}
+        longest = max((NOW + first[k] * interval - since[k], k) for k in since)
+        self.assertEqual(r.longest, longest)
+        self.assertGreaterEqual(longest[0], 3 * interval)  # a late one, the clock's
 
     def test_an_item_whose_code_changes_before_every_sample_is_still_reached(self):
         # x, 100 s of build (alone 165 s), ran a day ago; 60 cheap ones of 3 s fill a
