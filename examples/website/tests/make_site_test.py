@@ -95,8 +95,14 @@ def finale_rows():
     return rows
 
 
-# A QUIC connection of the traffic before FINALE that the Network zone still shows: web::h3's too.
-EARLIER_QUIC = re.compile(r'NET QUIC client CLIENT: closed after \d+ requests?')
+# What the traffic before FINALE left that the zones still show, now that four lanes leave
+# them a dozen rows: a request of the line's own protocol that ended with its status, and
+# web::h3's QUIC connections, closed.
+EARLIER = {
+    'web::https{}': re.compile(r'HTTP CLIENT [A-Z]+ /\S* HTTP/1\.1 TLS: \d{3}'),
+    'web::h2{}': re.compile(r'HTTP CLIENT [A-Z]+ /\S* HTTP/2: \d{3}'),
+    'web::h3{}': re.compile(r'HTTP CLIENT [A-Z]+ /\S* HTTP/3: \d{3}'
+                            r'|NET QUIC client CLIENT: closed after \d+ requests?')}
 
 
 class FromTheTree(unittest.TestCase):
@@ -231,7 +237,7 @@ class FromTheTree(unittest.TestCase):
             with self.assertRaisesRegex(Stale, 'no display line of a 1280x800 screen'):
                 make_site.Screen(path)
             for other in (line.replace('1280x800', '800x600'),
-                          line.replace('zones 9:9|0', 'zones 9:9')):
+                          re.sub(r'zones \S+,', 'zones 9:9,', line)):
                 (Path(tmp) / make_site.DISPLAY_LINE).write_text(other)
                 with self.assertRaisesRegex(Stale, 'no display line'):
                     make_site.Screen(path)
@@ -257,8 +263,7 @@ class FromTheTree(unittest.TestCase):
                     else:
                         missing.append(text)
                 self.assertEqual(missing, [])
-                others = [text for text in rest
-                          if not (name == 'web::h3{}' and EARLIER_QUIC.fullmatch(text))]
+                others = [text for text in rest if not EARLIER[name].fullmatch(text)]
                 self.assertEqual(others, [])
                 self.assertEqual(len(screen.places(lines[name])), len(found))  # and no lane
         # HTTP/1.1 without TLS is on the screen (its open connection), and is no protocol's row

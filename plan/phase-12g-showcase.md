@@ -2023,6 +2023,20 @@ line), each part's absence still proven by a footprint gate.
             are in canvas's README, Limits; neither QEMU screen the tests boot is among
             them. `canvas_scan_test` (7 cases); `screen_text.py`'s `zoned_places` mirrors
             the corner, and `hello_web_qemu` reads the code there.
+      - [x] The dashboard's panel (`waterfall.js`): the same four lanes, each bar in its
+            category's colour, the canvas as tall as its lanes (94 pixels, set by the
+            script) and each zone keeping 13 ended lines in place of 9
+            (`test_four_lanes_leave_their_height_to_the_zones_lines`).
+      - [x] The website's reader (tools K13 in part): `screenshots.py` keeps the
+            recording's `display:` line (`docs/display-line.txt`), and `make_site.py`
+            takes the lanes, the zones' weights and the code from it; a picture without
+            it is refused. `make_site_test.py` lets a protocol's line hold that protocol's
+            earlier requests, which the taller zones now keep on the last frame.
+      - [x] The live-network retake (2026-12-26, under the measure lock, 1-minute load
+            0.99 at the start and 4.79 at the end): `event-log.gif` (966,868 bytes, 43
+            frames), `event-log.png`, `dashboard.png`, the captions saying OTHER and the
+            code in the Time zone's corner; `website_make_test` passes on it, as it did on
+            an unlocked trial first.
       - [ ] An OTHER lane busy beside three idle ones gets two sub-rows, not three: the
             waterfall's height is four lanes of 24 pixels (96), an idle lane takes 18, and
             three sub-rows want 44 (54 + 44 = 98). A third overlapping OTHER bar goes to
