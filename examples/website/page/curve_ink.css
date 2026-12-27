@@ -1,0 +1,7 @@
+/* A picture whose curves curve_ink.js draws: the lines of its scales, the canvas and the rest lie on
+   each other. What the canvas has the SVG shows on paper alone, where the canvas is not. */
+.plot { position: relative; }
+.plot > :is(.under, .ink) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plot > [role="img"] { position: relative; }
+@media not print { .inked .curved { visibility: hidden; } }
+@media print { .ink { display: none; } }

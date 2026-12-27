@@ -146,7 +146,7 @@ $("chart").setPointerCapture = () => {}; // which takes a real finger only
 const box = $("chart").getBoundingClientRect();
 const point = (name, x) => $("chart").dispatchEvent(new page.PointerEvent(name, { clientX: box.left + x, clientY: box.top + 80, buttons: 1, button: name === "pointerdown" ? 0 : -1, bubbles: true }));
 // The lines of the grid that go up, by the number under each.
-const stand = Object.fromEntries([...$("grid").querySelectorAll('path + .what + text')].map((text) => [parseFloat(text.textContent.replace(",", "")), Number(text.getAttribute("x"))]));
+const stand = Object.fromEntries([...$("scales").querySelectorAll('.what + text')].map((text) => [parseFloat(text.textContent.replace(",", "")), Number(text.getAttribute("x"))]));
 point("pointerdown", stand[60]);
 say("  drag the top to 60 Hz", knobs());
 point("pointermove", stand[25]);

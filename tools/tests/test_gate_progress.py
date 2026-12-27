@@ -144,6 +144,22 @@ class Gate(gate_fakes.Alone):
         self.assertIn('[skip] models: no testing/ header here changed',
                       '\n'.join(self.run_gate()[1]))
 
+    def test_the_sizes_of_others_with_the_change_in_them_are_compared(self):
+        self.size_steps.return_value = {'p1': (['a_cost_runs'], []), 'p2': (['b_frames'], ['c'])}
+        status, out = self.run_gate()
+        self.assertEqual((status, self.ran), (
+            0, ['lint', 'deps'] + self.TCP + ['sizes p1', 'sizes p2'] + self.PROBES))
+        self.assertEqual(self.size_steps.call_args.args[3], {'p1', 'p2'})
+        self.assertIn('sizes p2: 1 of 2 tests', '\n'.join(out))
+        status, out = self.run_gate('sizes p1')
+        self.assertEqual((status, self.ran.count('sizes p2')), (1, 1))
+        self.assertIn('gate tcp: sizes failed (shared by all)', out)
+        self.assertEqual(self.run_gate(only='sizes')[0], 0)
+        self.assertEqual((self.ran, self.size_steps.call_args.args[3]),
+                         (['sizes p1', 'sizes p2'], {'p1', 'p2'}))
+        self.size_steps.return_value = {}
+        self.assertIn('[skip] sizes: ', '\n'.join(self.run_gate()[1]))
+
     def test_no_more_tests_of_a_model_run_than_a_gate_has_time_for(self):
         most, ran = gate.gate_checks.MODEL_TESTS, []
         tests = [('p', ['t%d' % i for i in range(most - 1)]), ('q', ['u', 'v', 'w']), ('r', ['x'])]

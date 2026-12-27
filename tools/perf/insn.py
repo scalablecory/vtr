@@ -30,7 +30,10 @@ QEMU's build directory, where the counting plugin is, and no valgrind.
 Needs valgrind with callgrind_annotate on PATH; each run takes the time of N iterations under
 callgrind (about 50 times slower than native: the default N of 10,000 suits operations of up to a
 few microseconds). Build the binary optimized (linux-clang, or `-O2`) with debug information for the
-function names.
+function names. The C library's copies are those of a processor without AVX (PLAIN), so another
+x86-64 counts the same.
+
+A limit on such counts, checked by a test of the component: counts.py.
 """
 import argparse
 import os
@@ -49,6 +52,10 @@ import image_insn  # noqa: E402
 
 LINE = re.compile(r'^\s*([\d,]+)\s+(?:\([^)]*\)\s+)?(.*)$')
 NAME = re.compile(r'^\s*(\S.*?)\s{2,}\d+ iters')
+# glibc's memcpy, memset and strlen for any x86-64, whatever this processor has: the count is
+# then the same elsewhere, and a `rep movsb` does not count once for each byte that it copies.
+PLAIN = ('glibc.cpu.hwcaps=-AVX2,-AVX,-BMI2,-ERMS,-FSRM,-SSE4_1,-SSE4_2,-SSSE3'
+         ':glibc.cpu.x86_non_temporal_threshold=0xc0000')
 
 
 def names(binary, filt):
@@ -63,7 +70,8 @@ def callgrind(binary, name, iterations, out_dir):
     out = os.path.join(out_dir, f'cg.{os.getpid()}.{len(os.listdir(out_dir))}')
     cmd = ['valgrind', '--tool=callgrind', f'--callgrind-out-file={out}', binary,
            '--iterations', str(iterations), '--filter', name]
-    run = subprocess.run(cmd, capture_output=True, text=True)
+    run = subprocess.run(cmd, capture_output=True, text=True,
+                         env={**os.environ, 'GLIBC_TUNABLES': PLAIN})
     if run.returncode != 0:
         sys.exit(f'insn: {" ".join(cmd)} failed:\n{run.stderr[-2000:]}')
     m = re.search(r'Collected : (\d+)', run.stderr)

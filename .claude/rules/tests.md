@@ -314,6 +314,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
 - Another program's output is compared only for what that program promises: a list without a
   promised order is sorted first. A bad input differs from the good one in something that
   the answer shows, or a wrong answer passes for the right one.
+- A stand-in that waits, in a test of a tool, ends before `mutate.py` gives up (20 s), and
+  an entry names the one test that kills it when others in its file wait.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output
@@ -396,7 +398,9 @@ run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target'
 checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
 of the same component includes and unit-tests (`json_fuzz_check_test`); other components
 never include it. A check of an answer gives it room for the longest input, or names the
-answer given when it does not fit.
+answer given when it does not fit. A target bounds the work of one input when it is
+written, in samples or steps, so that a minute tries thousands. A check with a state of its
+own (a last level) says what it still knows after a change that it cannot see.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan sees only
@@ -412,6 +416,11 @@ rather than shrink the measured size. Numbers are taken by the `measure` skill.
 Before asking for a quiet window, read the measured loop's disassembly: two cases that
 should differ and measure the same are a sign the compiler folded the work away, and one
 below 0.3 ns for each operation counts as empty until its loop has been read.
+
+A library whose speed matters keeps a limit on the instructions of a few cases:
+`tools/perf/counts.py write SPEC BINARY NAME...` makes `benchmarks/counts.json`, and
+`COUNTS` of its `vtr_benchmark` the test, which needs no quiet machine. A commit that raises
+a count says why in its message.
 
 A benchmark of a state machine asserts the state that its name says ("locked", "steady").
 A class meant for a microcontroller runs once in an image, with the board's own stack,

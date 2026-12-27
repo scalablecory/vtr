@@ -162,10 +162,12 @@ public:
     }
     if (changed)
       for (const auto& each : values)
-        changed(each.key);
+        changed(each.key, &in == &volatile_ ? AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE_VOLATILE
+                                            : AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE_USER);
   }
 
-  std::function<void(const PROPERTYKEY&)> changed;
+  // Which value, and in which of the stores.
+  std::function<void(const PROPERTYKEY&, AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE)> changed;
   std::atomic<int> open{0}; // openings that were not given back
   // Faults: no opening at all, none for writing, a key that cannot be read or written, and no
   // room for what is committed.

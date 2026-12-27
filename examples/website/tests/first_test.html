@@ -7,6 +7,7 @@
 <script type="module">
 import { letters, pushes, report, until } from "/_test/page.js";
 import { contrast, looks, numbers, texts, under } from "./contrast.js";
+import { drawer, has } from "./inked.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
@@ -70,6 +71,8 @@ say("turned up", `the peak goes deeper each time: ${deeper.every((x, i) => !i ||
 await turn(bass, 0);
 say("at its end", `${find("#bass-says").textContent}, peaks: ${all("#curves circle").length}`);
 await turn(bass, 0.6);
+const curves = () => `${drawer(find("#curves"))}, Contour's line is there: ${has(find("#curves"), find("#curves .ours"))}`;
+say("the curves", `drawn by the ${curves()}`);
 const faintDrawing = () => all("#curves text, #curves .ours, #curves .simple").filter((each) => {
   const look = page.getComputedStyle(each);
   return contrast(numbers(look.fill === "none" ? look.stroke : look.fill), under(each.closest("section"))) < (each.localName === "text" ? 4.5 : 3);
@@ -97,6 +100,7 @@ say("lightness over the hues", `vtr's is one: ${spread("#own-light") < 0.01}, HS
 await turn(hue, 70);
 const blue = find("#seed").textContent, way = find("#studio").href;
 say("a blue one", `${blue}, ${hue.getAttribute("aria-valuetext")}, ${way.replace(page.location.origin, "")}`);
+say("  the curves have it", curves());
 find("#back").click();
 await drawn();
 say("back", `${find("#seed").textContent === first}, ${accent() === own}, ${find("#studio").getAttribute("href")}, the button is gone: ${!find("#back").checkVisibility({ visibilityProperty: true })}`);

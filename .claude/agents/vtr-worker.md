@@ -37,12 +37,13 @@ the lead's messages are lost with it. This file stays.
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
-- **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
-  `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
-  its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
-  fault until its end. A fuzz target whose program is built may run beside the mutations.
-  Commit everything, and run `check.py warm NAME`, before `ci.sh deps`: a later commit or
-  a build tree configured again voids its pass, and the gate runs it again (four minutes).
+- **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
+  and the footprint diff of `hello_web`; then fuzzing, in a job of its own; then the
+  mutations; then commit everything, `check.py warm NAME`, and the gate last. Each job
+  reports on its own: a chain hides a fault until its end. A fuzz target whose program is
+  built may run beside the mutations. The gate runs `ci.sh deps` itself: no run of your own
+  before it, for a later commit, a build tree configured again or a push to main voids that
+  pass. A tick that names a cause says whether the fault was seen again.
 - **Commit each item as it is written,** in a pause without runs too, with "not run" in its
   message: nine items in the same two files could not be told apart later.
 - **An item that says a tool or a library does something wrong is reproduced first;** when
@@ -570,14 +571,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   progress stays visible. Capture aggregate duration with a stopwatch at launch;
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
-- Join `tools/commit_checks.py` to every commit:
-  `tools/commit_checks.py --message FILE && git commit -F FILE`. It looks at the message
-  first, then runs the plan, document, index, decision, Python and mutation-spec checks
-  that the change needs, and compiles the mutants of new entries for up to 30 s (about 5 s
-  without any; 2 to 3 minutes when `tools/ci/` changed, since every tool test then runs).
-  Never put a pipe between a check and `&&`: the status is then the last command's. A
-  Write, a `plan.py resolve` or a merge goes in a call of its own before the commit, and
-  you read its result first: a refused step does not stop the commit after it.
+- Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
+  commits what is staged, or the changes of the paths alone, when all its checks pass.
+  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)
+  Ten seconds after a first failure it ends the checks that still run and names them; `-k`
+  waits for all, to see every failure in one run. It looks at the message first, then runs
+  the plan, document, index, decision, Python and mutation-spec checks that the change
+  needs, and compiles the mutants of new entries for up to 30 s (about 5 s without any; 2
+  to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never put a
+  pipe between a check and `&&`: the status is then the last command's. A Write, a
+  `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
+  its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. In a sweep over components each component is a unit: commit it when its tests are
   green. A script that commits several stops at the first refusal and never merges.

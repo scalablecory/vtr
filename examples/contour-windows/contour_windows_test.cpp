@@ -119,6 +119,108 @@ TEST_CASE("contour: with movement the DLL plays the library's moving contour bit
     }
 }
 
+TEST_CASE("contour: at a loud level the DLL plays headroom behind the contour, bit for bit") {
+  for (const double movement : {0.0, -1.0}) {
+    engine through = contour();
+    settings<contour_effect>(through.store())
+        .save({.bass = 0.8, .movement = movement, .loud = true});
+    through.start({.rate = 48000, .channels = 2});
+    CHECK_EQ(through.delay_ms(), 0.0);
+    audio::chain itself{audio::stereo(48000),
+                        vtr::contour::moving{.bass = 0.8, .movement = movement}, audio::headroom{}};
+    auto want = blows(48000, 2);
+    for (float& sample : want) // so that it needs more than 3 dB
+      sample *= 2;
+    auto got = want;
+    itself.process(want);
+    for (std::size_t at = 0; at < got.size(); at += 960)
+      CHECK(!through.process(std::span(got).subspan(at, 960)));
+    CHECK(got == want);
+    CHECK(*std::ranges::max_element(want) > 1.2F);
+  }
+}
+
+TEST_CASE("contour: at a loud level a turned knob changes the bass and not the voices") {
+  engine through = contour();
+  settings<contour_effect> knobs(through.store());
+  knobs.save({.loud = true});
+  through.start({.rate = 48000, .channels = 2});
+  // The softest and the loudest of the voice in 10 ms, for as long as any turn takes.
+  int frame = 0;
+  const auto voice = [&] {
+    std::pair<double, double> both{0, -100};
+    for (int n = 0; n < 150; ++n) {
+      std::vector<float> block(960);
+      double in = 0, out = 0;
+      for (std::size_t i = 0; i < block.size(); i += 2, ++frame) {
+        const double wave = 0.1 * std::sin(6.283185307179586 * 1000 * frame / 48000);
+        block[i] = block[i + 1] = static_cast<float>(wave);
+        in += wave * wave;
+      }
+      through.process(block);
+      for (std::size_t i = 0; i < block.size(); i += 2)
+        out += static_cast<double>(block[i]) * static_cast<double>(block[i]);
+      const double level = 10 * std::log10(out / in);
+      both = {std::min(both.first, level), std::max(both.second, level)};
+    }
+    return both;
+  };
+  const auto stays = [&](double at) {
+    const auto [softest, loudest] = voice();
+    CHECK(softest > at - 0.1);
+    CHECK(loudest < at + 0.1);
+  };
+  stays(-3);
+  for (const contour_effect turned : {contour_effect{.bass = 1, .loud = true},
+                                      {.bass = 0.3, .loud = true},
+                                      {.bass = 0.3, .treble = 0, .movement = -1, .loud = true},
+                                      {.bass = 0.6, .treble = 0, .movement = 1, .loud = true}}) {
+    knobs.save(turned);
+    stays(-3);
+  }
+  // A loud bass makes it sink to where that fits, and the next turn leaves it there.
+  CHECK(lift(through, 25, 1) > 3); // over full scale: Windows' limiter is at work
+  for (int n = 0; n < 10; ++n)
+    (void)lift(through, 25, 1);
+  CHECK(std::fabs(lift(through, 25, 1)) < 0.1);
+  const double sunk = lift(through, 1000);
+  CHECK(sunk < -8);
+  knobs.save({.bass = 0.2, .loud = true});
+  stays(sunk);
+  // With nothing raised, nothing needs room.
+  knobs.save({.bass = 0, .loud = true});
+  (void)voice();
+  stays(0);
+}
+
+TEST_CASE("contour: between steady and loud there is no click, and nothing goes over") {
+  engine through = contour();
+  settings<contour_effect> knobs(through.store());
+  through.start({.rate = 48000, .channels = 2});
+  double most = 0, bend = 0, one = 0, two = 0, frame = 0;
+  for (int n = 0; n < 900; ++n) {
+    if (n == 200 || n == 500)
+      knobs.save({.loud = n == 200});
+    std::vector<float> block(960);
+    for (std::size_t i = 0; i < block.size(); i += 2, ++frame)
+      block[i] = block[i + 1] = static_cast<float>(
+          0.4 * std::min(1.0, frame / 9600) * std::sin(6.283185307179586 * 50 * frame / 48000));
+    through.process(block);
+    for (std::size_t i = 0; i < block.size(); i += 2) {
+      const double now = static_cast<double>(block[i]);
+      most = std::max(most, std::fabs(now));
+      bend = std::max(bend, std::fabs(now - 2 * one + two));
+      two = one;
+      one = now;
+    }
+  }
+  CHECK(most > 0.7); // 0.4, 8.4 dB more and 3 less
+  CHECK(most <= 1);
+  CHECK(bend < 0.0025);
+  // And it is as it was before.
+  CHECK(std::fabs(lift(through, 1000) + 8.6) < 0.1);
+}
+
 TEST_CASE("contour: the movement asks for room as it grows, and none while it stands still") {
   engine through = contour();
   settings<contour_effect> knobs(through.store());

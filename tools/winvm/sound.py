@@ -37,6 +37,27 @@ def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None, stru
             shape = min(1.0, at / fade, (count - 1 - at) / fade)
         value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
         samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
+    _write(path, samples, rate, channels)
+
+
+def evening(path, voice, beat, rate=48000):
+    """A song in small: a voice on the left for 20 seconds, with a loud note on the right that is
+    struck each half second from the third second on; a pause of 3 seconds; and the voice alone
+    again for 4. `voice` and `beat` are (hertz, decibels)."""
+    samples = array.array('h', bytes(4 * 27 * rate))
+    for left in range(len(samples) // 2):
+        second = left / rate
+        if second < 20 or second >= 23:
+            samples[2 * left] = round(32767 * 10 ** (voice[1] / 20) * math.sin(
+                2 * math.pi * voice[0] * left / rate))
+        if 2 <= second < 20:
+            at = left % (rate // 2)
+            samples[2 * left + 1] = round(32767 * 10 ** (beat[1] / 20) * math.exp(
+                -6 * at / rate) * math.sin(2 * math.pi * beat[0] * at / rate))
+    _write(path, samples, rate, 2)
+
+
+def _write(path, samples, rate, channels):
     data = samples.tobytes()
     form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
     body = b'WAVEfmt ' + struct.pack('<I', len(form)) + form

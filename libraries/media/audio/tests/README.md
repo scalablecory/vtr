@@ -88,6 +88,22 @@ used. What is below it passes bit for bit. A bass 7 dB too loud has no harmonic 
 dB. The release, a new ceiling without a step, half of the strength, and the delay taken
 out by `apply`.
 
+## audio_headroom_test
+
+`tests/audio_headroom_test.cpp`, 12 cases. Most sounds are one number over and over, so
+that each sample shows the level: 3 dB down at first, 1 dB a second at three rates until
+the peak fits to 0.0001 dB, one single peak that is long over, ten sounds and short
+silences in which no sample is louder than the one before, a pause of silence and one of
+hiss, a setting that is the same and one that is not, 0 and 0 bit for bit, rubbish, two
+channels, pieces of any size, a shelf whose knob is turned under a voice, and the settings
+that are refused.
+
+## audio_headroom_fuzz
+
+`fuzz/audio_headroom_fuzz.cpp`: any settings, sounds and pauses at four rates. Each
+sample's level is read and compared with the one before it, and a second chain gets the
+sound in other pieces.
+
 ## audio_refused
 
 `tests/audio_refused.cpp`, compiled by nine tests: what a chain takes, and eight programs

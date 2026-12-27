@@ -6,6 +6,7 @@
 #include <limits>
 #include <span>
 #include <vtr/audio/chain.hpp>
+#include <vtr/audio/headroom.hpp>
 #include <vtr/audio/limiter.hpp>
 #include <vtr/audio/player.hpp>
 #include <vtr/bench/bench.hpp>
@@ -93,6 +94,16 @@ BENCHMARK("audio: the four effects while a filter is changed", n) {
 }
 BENCHMARK("audio: 10 ms of stereo through a limiter that has work", n) {
   audio::chain chain{audio::stereo(48000), audio::gain(9_dB), audio::limiter{}};
+  run(chain, noise(), n);
+}
+BENCHMARK("audio: 10 ms of stereo through headroom that stands still", n) {
+  audio::chain chain{audio::stereo(48000), audio::headroom{}};
+  run(chain, noise(), n);
+}
+BENCHMARK("audio: 10 ms of stereo through headroom on its way", n) {
+  // So slowly that it never arrives, however long the benchmark takes.
+  audio::chain chain{audio::stereo(48000), audio::gain(30_dB),
+                     audio::headroom{.a_second = audio::decibels(1e-6)}};
   run(chain, noise(), n);
 }
 BENCHMARK("audio: a player with a loop of its own rate", n) { play(48000, n); }

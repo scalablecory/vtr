@@ -20,6 +20,19 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **New checks that can stop your gate** (2026-12-26, tools batch 18). Each says the command
+  that repairs it:
+  - A gate has a step `sizes`: it runs the tests of printed sizes (`*_cost_runs`,
+    `*_frames`) of the components that use the changed one, 12 a preset at most, the nearest
+    first; `merge.py tests` does the same.
+  - `vtr_benchmark(... COUNTS file)` holds counted instructions on linux-clang to 5 %, as
+    `frames.json` does frames; `charconv`, `drive` and `fat` have it. `insn.py` now counts
+    `rep movsb` once, not once a byte, so older numbers in READMEs can be larger.
+  - `commit_checks.py --commit FILE [PATH...]` checks and commits in one command, and ends
+    ten seconds after a first failure (`-k` waits for all).
+  - **For you**, in `tools/ci/`: `ci.sh tidy` builds none of the products that a source
+    embeds (N133), `deps` is 2 min 42 s of a small gate's 3 min 43 s (N119), and
+    `deps_passed.py` loses a pass when origin/main moves while `deps` runs (N136).
 - **What `web-server` met in your `web` and `http`** (2026-12-26, decision 0266). Nothing
   there is changed; each is yours to take or to leave:
   - `web::binds_state` does not look at the function of a `web::events` route: a program

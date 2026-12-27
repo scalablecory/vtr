@@ -17,7 +17,8 @@ vtr_test(NAME charconv_hex_test SOURCES tests/charconv_hex_test.cpp DEPS charcon
 vtr_test(NAME charconv_fuzz_check_test SOURCES tests/charconv_fuzz_check_test.cpp DEPS charconv)
 vtr_fuzz(NAME charconv_fuzz SOURCES fuzz/charconv_fuzz.cpp DEPS charconv
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-vtr_benchmark(NAME charconv_bench SOURCES benchmarks/charconv_bench.cpp DEPS charconv)
+vtr_benchmark(NAME charconv_bench SOURCES benchmarks/charconv_bench.cpp DEPS charconv
+  COUNTS benchmarks/counts.json)
 vtr_example(NAME charconv_first SOURCES examples/charconv_first.cpp DEPS charconv
   OUTPUT examples/charconv_first.out DRIVER examples/charconv_first.py)
 vtr_example(NAME charconv_same_number SOURCES examples/charconv_same_number.cpp DEPS charconv

@@ -5,6 +5,7 @@
 <title>Contour: a bass boost that moves</title>
 <meta name="description" content="A simple bass boost stands at one pitch and grows. Contour's moves: turn it up, and its peak slides deeper. Play a song, flip between the two, and try it on a WAV file of yours.">
 <link rel="stylesheet" href="contour.css">
+<link rel="stylesheet" href="curve_ink.css">
 <script type="module" src="contour.js"></script>
 </head>
 <body>
@@ -75,10 +76,11 @@
         <span class="goes">Where its peak goes as you turn up the bass, past yellow and orange to red</span>
         <span class="deep">As deep as it moves</span> <span class="off">Off</span></p>
       <div class="plot">
+        <svg class="under" id="under" aria-hidden="true"><g id="grid"></g></svg>
         <svg id="chart" data-voice="contour" role="img" aria-label="How much louder each pitch gets">
           <clipPath id="clip"><rect id="inside"/></clipPath>
-          <g id="grid"></g>
-          <g clip-path="url(#clip)"><path id="more"/><path id="fan"/><path id="way"/><path id="flat"/><path id="boost"/><path id="deep"/><path id="line"/></g>
+          <g id="scales"></g>
+          <g class="curved" clip-path="url(#clip)"><path id="more"/><path id="fan"/><path id="way"/><path id="flat"/><path id="boost"/><path id="deep"/><path id="line"/></g>
           <g id="lamps"></g>
           <g id="stands" hidden><circle r="6"/><text text-anchor="middle"></text></g>
           <g id="summit" hidden><circle r="8"/><text text-anchor="middle"></text></g>
