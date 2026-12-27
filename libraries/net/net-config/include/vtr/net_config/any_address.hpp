@@ -127,11 +127,11 @@ private:
       if (client_->leased())
         return;
       link_local_host_adapter::bind(address);
-      detail::wake_all(*changed_);
+      wake_all(*changed_);
     }
     void unbind() noexcept {
       link_local_host_adapter::unbind();
-      detail::wake_all(*changed_);
+      wake_all(*changed_);
     }
 
   private:
@@ -160,7 +160,7 @@ private:
         self->client_.address_lost();
       } else {
         self->agent_.lost();
-        detail::wake_all(self->changed());
+        wake_all(self->changed());
       }
     }
   };

@@ -23,10 +23,13 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 - Time is a number, so an hour takes none, and the same seed gives the same run.
 - A program that waits for what never comes is told for what.
 - The test presses Ctrl-C, and reads what the program told its user.
+- A cable and a wireless link that come and go, with neighbors that have names under
+  `.local`, for a program over [`neighbors`](../neighbors/README.md).
 
 API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/expect_failure.hpp`
-(`expect_failure`), `vtr/web/testing/server.hpp` (`web::testing::server`).
+(`expect_failure`), `vtr/web/testing/server.hpp` (`web::testing::server`),
+`vtr/net/testing/made_up_neighbor.hpp` (`made_up_neighbor`).
 
 Example: `examples/many_seeds.cpp` (finds a bug that shows with some seeds only).
 
@@ -37,12 +40,16 @@ Footprint gate: `network-testing_footprint`
 - `include/vtr/net/testing/made_up_network.hpp`: `made_up_network` and its config.
 - `include/vtr/net/testing/made_up_ports.hpp`: its streams, listeners, sockets, names.
 - `include/vtr/net/testing/made_up_chance.hpp`: its random numbers.
+- `include/vtr/net/testing/made_up_links.hpp`: its links, and the sockets of their group.
+- `include/vtr/net/testing/made_up_neighbor.hpp`: another machine there, with a name.
 - `include/vtr/net/testing/server.hpp`: `server` and the `step`s that it plays.
 - `include/vtr/net/testing/expect_failure.hpp`: runs a program that has to fail.
 - `include/vtr/net/testing/test_authority.hpp`: signs certificates.
 - `include/vtr/web/testing/server.hpp`: the web server.
 - `include/vtr/net/testing/detail/network_state.hpp`: what the network consists of.
+- `include/vtr/net/testing/detail/links_state.hpp`: who is on a link, and who hears what.
 - `include/vtr/net/testing/detail/player.hpp`: how a server plays its steps.
+- `src/made_up_links.cpp`, `src/made_up_neighbor.cpp`: the links and the machines on them.
 - `src/made_up_network.cpp`: connecting, time, and the text for a program that is stuck.
 - `src/made_up_ports.cpp`: addresses, accepting, UDP and names.
 - `src/server.cpp`, `src/web_server.cpp`: the two servers.
@@ -88,6 +95,9 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
+- `network_testing_links_test` (5 cases): the contract suite of a neighborhood
+  (`network`'s `neighborhood_contract.hpp`), who hears what, and two machines with one name.
+  `neighbors`' tests are over these links too.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.

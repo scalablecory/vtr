@@ -4,11 +4,11 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # Hosted-only, as `simulation` is, and a component of its own so that no program links that.
 vtr_library(NAME network-testing KIND portable
-  DEPS core coro time buffer random async-io executor dns http network simulation crypto x509 tls
-       tls-stream tls-connect
-  SOURCES src/made_up_network.cpp src/made_up_ports.cpp src/server.cpp src/test_authority.cpp
-          src/web_server.cpp)
-foreach(t network_testing_test network_testing_server_test)
+  DEPS core coro time buffer pools random async-io executor sync dns mdns http network simulation
+       crypto x509 tls tls-stream tls-connect
+  SOURCES src/made_up_network.cpp src/made_up_ports.cpp src/made_up_links.cpp
+          src/made_up_neighbor.cpp src/server.cpp src/test_authority.cpp src/web_server.cpp)
+foreach(t network_testing_test network_testing_server_test network_testing_links_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS network-testing)
 endforeach()
 vtr_benchmark(NAME network_testing_bench SOURCES benchmarks/network_testing_bench.cpp

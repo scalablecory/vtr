@@ -33,6 +33,9 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/connect.hpp`: `connect` and its errors.
 - `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give and throw,
   which the systems' networks have beside the concept.
+- `include/vtr/net/neighborhood.hpp`: the links that a computer has neighbors on, and sockets
+  in their multicast group; `neighbors` uses it, and a network may be without it.
+- `include/vtr/net/testing/neighborhood_contract.hpp`: its contract suite, 5 cases.
 - `include/vtr/net/testing/network_contract.hpp`: the contract suite, 10 cases.
 - `include/vtr/net/testing/system_network_checks.hpp`: what an operating system's own
   network must pass, over its loopback interface.

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `net::machine_name name(net, {.hostname = "coffee"}, page)` on a `net::machine`
+  (`name_on_machine.hpp`): the lines that a program for a system's network has. It asks for
+  the name again when the cable was out (RFC 6762 10.2), and finds itself.
+Usage guide unchanged: it gets this with the first program that has a name on every network.
+- `machine::has_cable` and `cable_since`.
+- `machine_name` is a specialization of `neighbors`' class template, whose third argument is
+  the network and has the bare stack as its default: `machine_name<2, pages>` is what it
+  was. `name_state` and the waits have moved there, with their names.
 - `machine_name` is 8 bytes larger: `mdns`' responder remembers when it last spoke, so that
   it says nothing twice within a second.
 - `net::machine` (`machine.hpp`, decision 0261): the network of a computer without an

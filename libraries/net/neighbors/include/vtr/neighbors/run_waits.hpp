@@ -1,4 +1,5 @@
-// What the objects of this component share: a run() that others wait beside.
+// An object with a run() that others wait beside: the base of machine_name on every network, and
+// of net-config's address classes. A program does not name it; it calls what it finds in them.
 #pragma once
 
 #include <cstdint>
@@ -10,7 +11,7 @@
 #include <vtr/io/error.hpp>
 #include <vtr/sync/sync.hpp>
 
-namespace vtr::net::detail {
+namespace vtr::net {
 
 // Wakes every waiter, who then looks for himself.
 inline void wake_all(sync::event& changed) noexcept {
@@ -103,4 +104,4 @@ protected:
   [[nodiscard]] const Self& self() const noexcept { return static_cast<const Self&>(*this); }
 };
 
-} // namespace vtr::net::detail
+} // namespace vtr::net
