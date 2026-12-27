@@ -112,7 +112,7 @@ const events = [
   ["09:40", "Order 2041", "success-text", "\u2713 paid"], ["09:38", "Search", "warning-text", "! slow"],
   ["09:37", "Ada", "text-soft", "signed in"], ["09:35", "Order 2040", "success-text", "\u2713 paid"],
   ["09:31", "48 photos", "text-soft", "resized"], ["09:30", "Order 2039", "success-text", "\u2713 sent"],
-  ["09:26", "Ben", "text-soft", "signed in"], ["09:24", "Mail to Eve", "danger-text", "\u2715 returned"],
+  ["09:26", "Ben", "text-soft", "signed in"], ["09:24", "Mail", "danger-text", "\u2715 returned"],
   ["09:20", "Order 2038", "success-text", "\u2713 sent"], ["09:17", "310 prices", "text-soft", "updated"],
   ["09:12", "Eve", "text-soft", "signed in"], ["09:08", "Backup", "warning-text", "! late"],
   ["09:05", "Order 2037", "success-text", "\u2713 sent"], ["09:01", "Shop", "text-soft", "opened"],
