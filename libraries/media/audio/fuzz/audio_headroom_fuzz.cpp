@@ -43,7 +43,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   double level = audio::decibels(-3).factor(); // of the last sample, as a factor
   double quiet = 0;                            // frames without a sample over -60 dB
   double changes = 0;                          // frames until a new setting is reached
-  std::size_t frames = 0; // in all, so that no input takes long
+  std::size_t frames = 0;                      // in all, so that no input takes long
   while (!left.empty() && frames < 60000) {
     const auto what = byte();
     if (what < 32) {
@@ -77,6 +77,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         must(now <= 1 && now >= audio::decibels(-24).factor() * (1 - 1e-6));
         must(changes > 0 || quiet >= 2 * rate || now <= level * (1 + 1e-6));
         level = now;
+      } else if (changes > 0) {
+        level = 1; // where the new setting goes is not seen
       }
       changes = std::max(0.0, changes - 1);
       quiet = large > 1e-3 ? 0 : quiet + 1;
