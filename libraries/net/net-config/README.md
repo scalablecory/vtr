@@ -44,7 +44,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 
 ## Files
 - `include/vtr/net_config/machine.hpp`: `machine`, and the concepts `board` and
-  `machine_card` for what it is made from.
+  `machine_card` for what it is made from; `changing_card` for a card whose adapter may be
+  replaced by one with another hardware address.
 - `include/vtr/net_config/machine_config.hpp`: `machine_config`, and
   `machine_config_error` for a field that is refused.
 - `include/vtr/net_config/detail/machine_impl.hpp`: its member functions.
@@ -89,6 +90,7 @@ What a `machine` does when its cable is out, or its address goes:
 | The cable is out for less than `cable_patience` (10 s) | go on | the server is asked whether the address holds; it is used until it says no |
 | It says no, or nobody answers within 10 s | all end with `connection_aborted` | addresses of both kinds go, and are asked for as at the start |
 | The cable is out for longer | all end with `connection_aborted` | connects and lookups fail at once, `no_cable`; back in, addresses are asked for |
+| The card has another hardware address (`changing_card`) | all end with `connection_aborted` | nothing goes out from the old one; addresses are asked for at once, and a `machine_name` is asked for again |
 | A lease ends with the cable in | those of that address end | those over IPv6 go on |
 
 "The server" is the DHCP server. A machine with IPv6 alone asks the routers, and keeps its
@@ -235,14 +237,15 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (37 cases): `net::network`'s contract on `machine`, and the names
-contract of `neighbors` on its `machine_name`; forged frames, what
-a connect says without a cable, an address, a name server or an answer, each family alone
-and one after the other, every way that the cable and the address go, a loose plug, a
-check with the cable out, another network after each time without the cable and what goes
-out there, a tenth of the frames lost, each refused config, and the end: what was written
-just before it, and 240 seeds with routers and servers that go on talking. In QEMU it is
-`fridge_network_contract_qemu` (`examples/fridge`).
+`net_machine_test` (45 cases): `net::network`'s contract on `machine`, and the names
+contract of `neighbors` on its `machine_name`; a card whose hardware address changes, seen
+by a look at the cable or not, with IPv4, with IPv6 alone and with a name; forged frames,
+what a connect says without a cable, an address, a name server or an answer, each family
+alone and one after the other, every way that the cable and the address go, a loose plug,
+a check with the cable out, another network after each time without the cable and what
+goes out there, a tenth of the frames lost, each refused config, and the end: what was
+written just before it, and 240 seeds with routers and servers that go on talking. In QEMU
+it is `fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

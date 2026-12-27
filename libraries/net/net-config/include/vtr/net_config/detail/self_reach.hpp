@@ -36,11 +36,9 @@ namespace vtr::net::detail {
 
 class self_reach {
 public:
-  explicit self_reach(stack& machine) noexcept : machine_(&machine), card_(machine.mac()) {
-    // Another address than the card's, and one that no manufacturer gives.
-    card_.bytes[0] = static_cast<std::uint8_t>((card_.bytes[0] | 0x02) & 0xfe);
-    card_.bytes[5] ^= 0x80;
-  }
+  explicit self_reach(stack& machine) noexcept : machine_(&machine), card_(beside(machine.mac())) {}
+  // The stack has another hardware address.
+  void new_mac() noexcept { card_ = beside(machine_->mac()); }
 
   // The neighbor's address; any() while the machine has no link-local one.
   [[nodiscard]] io::ipv6_address neighbor() const noexcept {
@@ -86,6 +84,12 @@ private:
   static constexpr std::size_t ip_begin = 14, source = ip_begin + 8, destination = source + 16,
                                ip_end = ip_begin + 40, target = ip_end + 8;
 
+  // Another address than the card's, and one that no manufacturer gives.
+  static io::mac_address beside(io::mac_address card) noexcept {
+    card.bytes[0] = static_cast<std::uint8_t>((card.bytes[0] | 0x02) & 0xfe);
+    card.bytes[5] ^= 0x80;
+    return card;
+  }
   // An IPv6 frame with the neighbor's address at this place.
   [[nodiscard]] bool has_neighbor_at(std::span<const std::byte> frame,
                                      std::size_t place) const noexcept {

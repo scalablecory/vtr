@@ -102,6 +102,9 @@ io::result<void> machine<Card>::send(void* self, lease frame, std::uint32_t segm
   }
   if (!on.cable_)
     return {};
+  // From an address that is no longer the card's: a switch may drop it, or shut the port.
+  if (on.has_new_mac())
+    return {};
   return detail::transmit_to<Card, nullptr>(&on.card_, std::move(frame), segment_size);
 }
 
@@ -191,6 +194,9 @@ task<void> machine<Card>::watch() {
       cable_moved(*moved);
     if (cable_ && !card_.ready()) // a card that is gone has no cable
       cable_moved(false);
+    if constexpr (changing_card<Card>)
+      if (cable_ && has_new_mac())
+        take_new_mac();
     if (given_up_on_cable() && !ended_all_) {
       ended_all_ = true;
       forget_network();
@@ -218,7 +224,8 @@ void machine<Card>::cable_moved(bool in) noexcept {
   // Before the first cable nothing that the machine has said was heard.
   const bool for_a_moment =
       seen_cable_ && !ended_all_ && now - cable_moved_ < config_.cable_patience;
-  if (in && !for_a_moment)
+  const bool new_mac = in && has_new_mac(); // watch() has take_new_mac() next
+  if (in && !for_a_moment && !new_mac)
     forget_network(); // while nothing goes out yet
   cable_ = in;
   cable_moved_ = now;
@@ -229,7 +236,7 @@ void machine<Card>::cable_moved(bool in) noexcept {
   }
   seen_cable_ = true;
   asking_since_ = now;
-  if (!for_a_moment)
+  if (!for_a_moment || new_mac)
     return;
   had_four_ = !four_.now().address.is_any();
   had_six_ = !six_.now().address.is_any();
@@ -260,6 +267,21 @@ void machine<Card>::forget_network() noexcept {
   asking_since_ = loop_->now();
   ++network_;
   cable_ = in;
+}
+
+// The adapter was replaced, perhaps between two looks at the cable. To the DHCP server the machine
+// is another client now (RFC 2131 2), to a DHCPv6 server and in its own IPv6 addresses the same: a
+// DUID stays when the network hardware changes (RFC 8415 11). A name is asked for again, as after
+// any cable that is put in, which tells the others of the new address (RFC 6762 8.4).
+template <machine_card Card>
+void machine<Card>::take_new_mac() noexcept {
+  forget_network(); // with not a frame from the old address
+  const io::mac_address mac = card_.mac();
+  four_.new_mac(mac);
+  stack_.set_mac(mac);
+  self_.new_mac();
+  ended_all_ = false;
+  cable_moved_ = asking_since_;
 }
 
 // After a short time without the cable: a server that says no, or none that answers, tells that
