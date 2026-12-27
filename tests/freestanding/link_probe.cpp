@@ -46,7 +46,9 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/exec/when_all.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/fmath/sqrt.hpp>
 #include <vtr/gpio/edge.hpp>
@@ -115,6 +117,7 @@ template class vtr::net::basic_leased_address<>;
 template class vtr::net::basic_any_address<>;
 template class vtr::net::basic_any_address6<>;
 template class vtr::net::machine_name<1>;
+template class vtr::net::basic_service_browser<>;
 template class vtr::net::basic_lone_service_browser<>;
 
 namespace {
@@ -197,38 +200,74 @@ int network_calls() {
   return port.poll(now) || port.trouble() != phy::error::absent ? 26 : 0;
 }
 
-// Room for one service and who announces it, so that the table asks nobody for memory.
-struct few_blocks {
-  alignas(16) std::byte room[1024];
-  std::size_t used;
-  void* allocate(std::size_t n, std::size_t) noexcept {
-    n = (n + 15) / 16 * 16;
-    if (n > sizeof room - used)
-      return nullptr;
-    used += n;
-    return room + used - n;
+// A network in which a printer said once what it is.
+struct quiet_network {
+  vtr::exec::executor* loop;
+  std::span<const std::byte> said;
+};
+} // namespace
+
+template <>
+struct vtr::net::service_source<quiet_network> {
+  static exec::executor& loop(quiet_network& net) noexcept { return *net.loop; }
+  static random::key key(quiet_network&) noexcept { return {1, 2}; } // for a probe alone
+  template <class Browser>
+  static task<void> listen(Browser& browser, quiet_network& net, link_choice,
+                           io::cancel_token stop) {
+    const auto printer = io::ipv4_address::from_octets(192, 168, 1, 7);
+    link_info link;
+    link.number = 1;
+    link.ipv4 = io::ipv4_address::from_octets(192, 168, 1, 20);
+    link.ipv4_prefix = 24;
+    const std::size_t at = browser.book().open(link, net.loop->now());
+    browser.book().heard(at, net.said, io::ipv6_address::mapped(printer), net.loop->now());
+    browser.has_news();
+    (void)co_await net.loop->sleep_for(time::seconds(60), stop);
+    browser.book().close(at, net.loop->now());
   }
-  void deallocate(void*, std::size_t, std::size_t) noexcept {}
 };
 
-// mdns::browse_table: a service that is announced without its host, and the questions for it.
+namespace {
+// A program with a net::service_browser, until its first news.
+vtr::task<void> hears_of(vtr::net::service_browser& printers, bool& is_laser,
+                         vtr::io::cancel_source& stop) {
+  const auto news = co_await printers.next(vtr::time::seconds(5), stop.token());
+  is_laser = news && news->address.port() == 631 && std::string_view(news->name) == "Laser";
+  stop.request_cancel();
+}
+vtr::task<int> looks_for_a_printer(quiet_network& net) {
+  vtr::net::service_browser printers(net, "_ipp._tcp");
+  vtr::io::cancel_source stop;
+  bool is_laser = false;
+  co_await vtr::exec::when_all(stop, hears_of(printers, is_laser, stop),
+                               printers.run(stop.token()));
+  co_return is_laser ? 0 : 27;
+}
+
+// What such a program calls, with one printer.
 int browsing_calls() {
   using namespace vtr;
   static std::array<std::byte, 512> message;
-  static few_blocks memory;
-  mdns::browse_table<alloc::allocator_ref<few_blocks>> table(
-      {.seed = random::key{1, 2}, .type = "_ipp._tcp"}, time::instant{}, memory);
-  dns::name type, name;
+  dns::name type, name, host;
   type.assign("_ipp._tcp.local");
   name.assign("Laser._ipp._tcp.local");
+  host.assign("laser.local");
+  std::array<std::byte, 64> place{std::byte{0}, std::byte{0}, std::byte{0},
+                                  std::byte{0}, std::byte{2}, std::byte{0x77}}; // port 631
+  std::memcpy(place.data() + 6, host.bytes, host.size);
+  constexpr std::array address{std::byte{192}, std::byte{168}, std::byte{1}, std::byte{7}};
+  constexpr std::array no_text{std::byte{0}};
   dns::writer w(message);
-  w.write_header({0, 0x8400, 0, 1, 0, 0});
-  w.write_record(type, dns::type_ptr, dns::class_in, 4500,
+  w.write_header({0, 0x8400, 0, 4, 0, 0});
+  w.write_record(type, dns::type_ptr, dns::class_in, 120,
                  std::as_bytes(std::span(name.bytes, name.size)));
-  table.heard(std::span(message).first(w.size()), {}, time::instant{});
-  const time::instant due = table.next_due(time::instant{});
-  return table.known() != 1 || table.take_news(due) || table.write_question(message, due) == 0 ? 27
-                                                                                               : 0;
+  w.write_record(name, dns::type_srv, dns::class_in, 120, std::span(place).first(6 + host.size));
+  w.write_record(name, dns::type_txt, dns::class_in, 120, no_text);
+  w.write_record(host, dns::type_a, dns::class_in, 120, address);
+  platform::clock clock;
+  exec::executor loop{time::clock_ref(clock)};
+  quiet_network net{&loop, std::span(message).first(w.size())};
+  return exec::run(loop, looks_for_a_printer(net));
 }
 } // namespace
 

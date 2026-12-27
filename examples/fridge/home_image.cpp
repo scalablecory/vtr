@@ -1,5 +1,5 @@
-// The fridge for a home as an image: it boots on a PC with an Intel network card and nothing else on
-// it, and finds by itself where to report.
+// The fridge for a home as an image: it boots on a PC with an Intel network card and nothing else
+// on it, and finds by itself where to report.
 #include "home.hpp"
 #include "pc_board.hpp"
 

@@ -29,6 +29,22 @@ if(VTR_FREESTANDING)
       $<TARGET_FILE_DIR:fridge_home_uefi>/fridge_home_uefi.img --arch ${VTR_UEFI_ARCH})
     set_tests_properties(fridge_home_qemu PROPERTIES
       LABELS "netns;qemu;build-target:fridge_home_uefi" TIMEOUT 200)
+    # What a search of the network costs: its functions in the image that has one, within 200 bytes
+    # of what they take, and none in the one that has not. A change that needs more says why.
+    set(search "browse_table|service_book|service_browser|stack_ears|browsers_port|mdns_port")
+    set(search_bytes_x86_64 63300)
+    set(search_bytes_aarch64 57700)
+    add_test(NAME fridge_home_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fridge_home_uefi>
+      --require "browse_table.*::heard" --require "service_book.*::arrange"
+      --max-text "${search}=${search_bytes_${VTR_UEFI_ARCH}}")
+    add_test(NAME fridge_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:fridge_uefi>
+      --require "web::client" --forbid "${search}" --forbid "vtr::ip::igmp")
+    set_tests_properties(fridge_home_footprint PROPERTIES
+      LABELS "footprint;build-target:fridge_home_uefi" TIMEOUT 60)
+    set_tests_properties(fridge_footprint PROPERTIES
+      LABELS "footprint;build-target:fridge_uefi" TIMEOUT 60)
     fridge_qemu_test(fridge_cost_qemu fridge_cost_machine_uefi --cost 240)
     fridge_qemu_test(fridge_cost_by_hand_qemu fridge_cost_by_hand_uefi --cost 240)
     vtr_qemu_test(NAME fridge_network_contract_qemu IMAGE fridge_network_contract_uefi TIMEOUT 90
