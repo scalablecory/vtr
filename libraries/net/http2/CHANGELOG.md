@@ -4,6 +4,55 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Tests: a client out of stream IDs opens no more streams (RFC 9113 5.1.1), its IDs
+  started at 2^31-3 through `connection_test_access`, a friend of `connection` that only
+  the tests define.
+- Fixed: a request's Host is compared with its `:authority` after RFC 3986 6.2's
+  normalization (RFC 9113 8.3.1): `Host: A.Example:443` and `:authority: a.example`
+  over https name one entity and are served; byte for byte they were refused. An http or
+  https `:path` that is neither path-absolute nor "*" is now malformed, as in `http3`.
+- Fixed: the bounds on owed answers (4 PING and 4 SETTINGS acknowledgements, 16 RST_STREAM
+  frames) counted the answers one read caused, so a healthy burst (five PINGs, or 21
+  uploads of which 17 are refused) ended the connection with ENHANCE_YOUR_CALM. At a bound
+  `receive()` now stops before the next frame (`receive_result::control_due`,
+  `connection::control_due()`) and the server and client write the answers before they
+  read on; a caller that reads on without writing is ended as before.
+- Fixed: a `header_table_size` larger than the decoder's storage was advertised and then
+  capped silently, so a peer that used it got COMPRESSION_ERROR. The decoder's dynamic
+  table now grows from the heap (`storage_view::memory`, the general heap by default) as
+  the peer fills it, up to the size advertised; a refused growth ends the connection with
+  COMPRESSION_ERROR, counted in `stats::table_refusals`. `connection_storage` loses its
+  `DecoderTable` argument, `storage_view` its `decoder_table` and `decoder_slots`, and the
+  decode buffer the table's capacity it held as scratch (an entry that does not fit is
+  decoded again into a heap block). `hpack::dynamic_table` gains a growing constructor;
+  `insert` returns whether it could; `hpack::error::no_memory` is new.
+- Fixed: frames in flight on a stream we reset were ignored only for the last 32 resets,
+  fewer than the 100 streams a peer may open, so late DATA ended the connection. The
+  resets are kept in a ring in `connection_storage` (`storage_view::resets`) of the stream
+  table's size plus `resets_owed_bound`, which also holds the owed RST_STREAM frames; a
+  view with fewer starts failed.
+- Fixed: a 431, 413 or 503 answered to a request still arriving was written without
+  making room first, so after heads that nearly filled the output buffer it became
+  RST_STREAM INTERNAL_ERROR. Every HEADERS and DATA event now makes room before it is
+  handled.
+- Fixed: a stream window raised by `initial_window_size` took effect for incoming DATA
+  only at the peer's acknowledgement, so DATA a peer sent under it before its ACK reached
+  us was a FLOW_CONTROL_ERROR. A raise applies from when our SETTINGS is sent, a lowering
+  still at the ACK (RFC 9113 6.5.3).
+- Fixed: `server_config::max_request_buffers`' comment, the README and the usage guide
+  said it kept one client from taking `conn_pool` from the others; it counts buffered
+  bodies only. They now state the pulled bodies' bound: at most `body_buffers + 1`
+  buffers per stream, its concurrent streams' worth per connection.
+- Changed: a server's graceful shutdown sends two GOAWAY frames (RFC 9113 6.8): one of
+  2^31-1 and a PING, then at the PING's ACK, or a second `shutdown()`, the final one with
+  the last stream received; `going_away()` is true from the final one, and
+  `shutting_down()` is new. The server waits for the ACK at most `linger` once stopping,
+  refuses a stream opened in between with REFUSED_STREAM
+  (`server_stats::refused_stopping`, new), and a connection it closes at once sends the
+  final GOAWAY alone. A client's shutdown is one GOAWAY, as before.
+- Usage guide: a connection's state is 107,936 bytes (GCC 14, the station over TCP; it was
+  115,576), its HPACK table on the heap beside it.
+
 - Changed: a told handler (`response_written`) is told every stream that ended before a
   flush after that flush, however many: the held ids are a table from the connection's
   memory, grown as needed, where eight were held and the rest told a flush early. Only a

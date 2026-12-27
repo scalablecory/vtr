@@ -8,14 +8,20 @@
 namespace vtr::http2 {
 
 connection::connection(const config& cfg, storage_view st, stats& s) noexcept
-    : cfg_(&cfg), st_(st), stats_(&s), dec_table_(st.decoder_table, st.decoder_slots, 4096),
+    : cfg_(&cfg), st_(st), stats_(&s),
+      // The peer may use 4096 octets until our SETTINGS is acknowledged (RFC 9113 6.5.2),
+      // then header_table_size: the table may grow to the larger.
+      dec_table_(st.memory, std::max<std::uint32_t>(cfg.header_table_size, 4096), 4096),
       enc_table_(st.encoder_table, st.encoder_slots, 4096), dec_(dec_table_, 4096),
       enc_(st.encoder_table.empty() ? nullptr : &enc_table_),
       next_local_stream_(cfg.side == role::client ? 1 : 2), reset_left_(cfg.reset_budget),
       control_left_(cfg.control_frame_budget) {
   for (auto& x : st_.streams)
     x = {};
-  if (!cfg.valid()) { // failed from the start: nothing is owed, so nothing is written
+  for (auto& x : st_.resets)
+    x = {};
+  if (!cfg.valid() || st.resets.size() < st.streams.size() + resets_owed_bound) {
+    // Failed from the start: nothing is owed, so nothing is written.
     failed_ = true;
     settings_owed_ = false;
     ++stats_->connection_errors;
@@ -60,7 +66,7 @@ stream_slot* connection::new_slot(std::uint32_t id) noexcept {
 
 void connection::close(stream_slot& s) noexcept {
   closed_[closed_at_] = s.id;
-  closed_at_ = (closed_at_ + 1) % recent_resets;
+  closed_at_ = (closed_at_ + 1) % recent_closes;
   if (cfg_->side == role::server && s.response_done) {
     // A stream finished normally earns back one reset (decision 0048).
     if (reset_left_ < cfg_->reset_budget)
@@ -93,12 +99,8 @@ bool connection::idle(std::uint32_t id) const noexcept {
 }
 
 bool connection::recently_reset(std::uint32_t id) const noexcept {
-  return std::find(recent_.begin(), recent_.end(), id) != recent_.end();
-}
-
-void connection::remember_reset(std::uint32_t id) noexcept {
-  recent_[recent_at_] = id;
-  recent_at_ = (recent_at_ + 1) % recent_resets;
+  return std::any_of(st_.resets.begin(), st_.resets.end(),
+                     [id](const reset_record& r) { return r.stream == id; });
 }
 
 void connection::end_remote(stream_slot& s) noexcept {
@@ -138,9 +140,12 @@ event connection::fail(error_code e) noexcept {
 }
 
 bool connection::queue_reset(std::uint32_t id, error_code e) noexcept {
-  if (resets_owed_ == max_resets_owed)
+  const auto size = static_cast<std::uint32_t>(st_.resets.size());
+  if (resets_owed_ == size)
     return false;
-  resets_[resets_owed_++] = {id, e};
+  st_.resets[reset_next_] = {id, e};
+  reset_next_ = (reset_next_ + 1) % size;
+  ++resets_owed_;
   ++stats_->resets_sent;
   return true;
 }
@@ -157,7 +162,6 @@ event connection::stream_fail(std::uint32_t id, error_code e) noexcept {
              (s->state == stream_state::open || s->state == stream_state::half_closed_remote);
     *s = {};
   }
-  remember_reset(id);
   if (!queue_reset(id, e)) {
     ++stats_->reset_floods;
     return fail(error_code::enhance_your_calm);

@@ -12,8 +12,9 @@
 //
 // Table policy (decision 0125 item 3): a field marked `indexing::incremental` is inserted
 // when its entry takes at most a quarter of the capacity (set_max_insert changes the
-// share) and the eviction it needs touches
-// no entry an unacknowledged section references (2.1.1); an entry not yet acknowledged
+// share) and the eviction it needs touches no entry whose insertion is unacknowledged
+// (past the Known Received Count) or that an unacknowledged section references (2.1.1);
+// an entry not yet acknowledged
 // is referenced only while the section's stream may block (2.1.2: SETTINGS_QPACK_BLOCKED_
 // STREAMS); otherwise the field is a literal, with a static name reference where one
 // exists. An insertion names its entry by a static reference or a literal, never by a

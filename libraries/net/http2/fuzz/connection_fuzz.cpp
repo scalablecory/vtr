@@ -40,7 +40,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   cfg.max_continuations = 4;
   cfg.reset_budget = 8;
   cfg.control_frame_budget = 64;
-  static connection_storage<4, 4096, 4096, 8192, 4096, 32> st;
+  static connection_storage<4, 4096, 8192, 4096, 32> st;
   stats s;
   connection c(cfg, st.view(), s);
 

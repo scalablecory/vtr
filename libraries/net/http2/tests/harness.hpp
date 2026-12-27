@@ -155,6 +155,14 @@ template <class Storage = connection_storage<8>>
 struct endpoint {
   explicit endpoint(role r = role::server) : endpoint(make(r)) {}
   explicit endpoint(const config& k) : cfg(k), c(cfg, st.view(), counts) {}
+  // With the view changed by `edit` (its decoder's memory, fewer resets).
+  template <class Edit>
+  endpoint(const config& k, Edit edit) : cfg(k), c(cfg, edited(st.view(), edit), counts) {}
+  template <class Edit>
+  static storage_view edited(storage_view v, Edit edit) {
+    edit(v);
+    return v;
+  }
   static config make(role r) {
     config k;
     k.side = r;
@@ -169,6 +177,7 @@ struct endpoint {
   // Nonzero: the caller's buffer holds this many octets, so receive sees at most that many
   // and is told when they fill it (in_full); zero: it sees every octet fed.
   std::size_t buffer = 0;
+  std::size_t control_stops = 0; // receive() stopped for owed answers (control_due)
 
   // Feeds bytes; collects events until the input is consumed (or the connection fails).
   std::vector<event>& feed(std::span<const std::byte> b) {
@@ -189,6 +198,10 @@ struct endpoint {
                          std::string(r.ev.authority), std::string(r.ev.scheme)});
       }
       in.erase(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(r.consumed));
+      if (r.control_due) { // owed answers at a bound: this endpoint never writes, so the
+        ++control_stops;   // next receive() takes the frame
+        continue;
+      }
       if (r.ev.kind == event_kind::none && (r.consumed == 0 || seen == in.size() + r.consumed))
         break; // nothing taken, or all of the input seen (a buffer refills from the rest)
       if (r.ev.kind == event_kind::none)

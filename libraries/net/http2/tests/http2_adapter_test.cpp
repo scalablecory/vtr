@@ -951,6 +951,77 @@ TEST_CASE("h2 client: an arena whose memory refuses a response's fields or trail
   }
 }
 
+namespace {
+// A raw server that answers the first request after `pings` PINGs and `settings` SETTINGS
+// in the same write, then reads until it has every acknowledgement (counted in `acks`, the
+// one of its first SETTINGS among them).
+task<void> answer_after_burst(raw_peer& p, io::cancel_token stop, int pings, int settings,
+                              int* acks) {
+  const http::field status[] = {{":status", "200"}};
+  bool answered = false;
+  while (*acks < pings + settings + 1) {
+    if (!co_await flush(p))
+      break;
+    if (!co_await read_some(p, stop))
+      break;
+    for (std::size_t at = 0; at + 9 <= p.have;) { // acknowledgements, before the core reads
+      const http2::frame_header h = http2::read_frame_header(p.in.data() + at);
+      if (at + 9 + h.length > p.have)
+        break;
+      const bool ack = (h.flags & http2::flags::ack) != 0;
+      if (ack && (h.type == http2::frame_type::ping || h.type == http2::frame_type::settings))
+        ++*acks;
+      at += 9 + h.length;
+    }
+    for (;;) {
+      const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
+      p.take(r.consumed);
+      if (r.ev.kind == http2::event_kind::none && !r.control_due)
+        break;
+      if (r.ev.kind == http2::event_kind::headers && r.ev.end_stream && !answered) {
+        answered = true;
+        for (int i = 0; i < pings; ++i) {
+          const std::byte opaque[8] = {
+              std::byte{9}, std::byte{0}, std::byte{0}, std::byte{0},
+              std::byte{0}, std::byte{0}, std::byte{0}, static_cast<std::byte>(i)};
+          p.used += http2::write_ping(p.spare().data(), opaque, false);
+        }
+        for (int i = 0; i < settings; ++i)
+          p.used += http2::write_settings(p.spare().data(), {});
+        auto h = p.c.write_headers(r.ev.stream, {status, {}, {}}, true, p.spare());
+        CHECK(h.has_value());
+        p.used += h.value_or(0);
+      }
+    }
+  }
+}
+} // namespace
+
+TEST_CASE("h2 client: a server's PINGs and SETTINGS in one write past their bounds are each "
+          "answered, the response complete") {
+  fixture f;
+  auto [client_end, server_end] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
+  raw_peer p(server_end, http2::role::server);
+  const int pings = 50, settings = 12;
+  REQUIRE(pings > static_cast<int>(f.ccfg.protocol.max_pending_pings));
+  REQUIRE(settings > static_cast<int>(f.ccfg.protocol.max_pending_settings_acks));
+  int acks = 0;
+  f.ex.spawn(answer_after_burst(p, f.stop.token(), pings, settings, &acks));
+  client_t c(client_end, f.ex, f.client_pool, f.ccfg, f.cstats);
+  const http2::client_request rq[] = {{.authority = "h", .path = "/"}};
+  slot sl;
+  http2::client_response rs[] = {sl.r};
+  bool ok = false;
+  REQUIRE(f.run(exchange(c, rq, rs, &ok)));
+  CHECK(rs[0].result == http2::outcome::complete);
+  CHECK_EQ(rs[0].status, 200);
+  // Every answer was written by the time the response was taken.
+  CHECK(f.run_until([&] { return acks >= pings + settings + 1; }, seconds(5)));
+  CHECK_EQ(acks, pings + settings + 1);
+  CHECK_EQ(p.st.connection_errors, 0u);
+  REQUIRE(f.run(close(c)));
+}
+
 TEST_CASE("h2 client: a response with fields and no arena fails as too_large") {
   fixture f;
   auto [client_end, server_end] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
@@ -967,4 +1038,113 @@ TEST_CASE("h2 client: a response with fields and no arena fails as too_large") {
   CHECK(rs[0].fields.empty());
   CHECK_EQ(f.cstats.responses, 0u);
   REQUIRE(f.run(close(c)));
+}
+
+namespace {
+// What a raw client saw of the server: REFUSED_STREAM resets, PING acknowledgements, and
+// a GOAWAY's code.
+struct burst_seen {
+  int refused = 0, ping_acks = 0;
+  bool goaway = false;
+  http2::error_code goaway_code = http2::error_code::no_error;
+};
+
+// A raw client that writes the preface, SETTINGS, `pings` PINGs and `posts` POST requests
+// (HEADERS without END_STREAM) in one write, then reads until it has seen `want_refused`
+// refusals and `pings` acknowledgements, a GOAWAY, or the connection's end.
+task<void> burst(raw_peer& p, io::cancel_token stop, int pings, int posts, int want_refused,
+                 burst_seen* seen) {
+  const http::field pseudo[] = {
+      {":method", "POST"}, {":scheme", "http"}, {":path", "/u"}, {":authority", "h"}};
+  p.used += p.c.write_control(p.spare());
+  for (int i = 0; i < pings; ++i) {
+    const std::byte opaque[8] = {
+        std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
+        std::byte{5}, std::byte{6}, std::byte{7}, static_cast<std::byte>(i)};
+    p.used += http2::write_ping(p.spare().data(), opaque, false);
+  }
+  for (int i = 0; i < posts; ++i) {
+    std::uint32_t id = 0;
+    auto w = p.c.write_request({pseudo, {}, {}}, false, p.spare(), id);
+    CHECK(w.has_value());
+    if (!w)
+      co_return;
+    p.used += *w;
+  }
+  while (!seen->goaway && (seen->refused < want_refused || seen->ping_acks < pings)) {
+    if (!co_await flush(p))
+      break;
+    if (!co_await read_some(p, stop))
+      break;
+    // PING acknowledgements are not events: count them in the bytes before the core reads.
+    for (std::size_t at = 0; at + 9 <= p.have;) {
+      const http2::frame_header h = http2::read_frame_header(p.in.data() + at);
+      if (at + 9 + h.length > p.have)
+        break;
+      if (h.type == http2::frame_type::ping && (h.flags & http2::flags::ack))
+        ++seen->ping_acks;
+      at += 9 + h.length;
+    }
+    for (;;) {
+      const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
+      if (r.ev.kind == http2::event_kind::reset && r.ev.code == http2::error_code::refused_stream)
+        ++seen->refused;
+      if (r.ev.kind == http2::event_kind::goaway) {
+        seen->goaway = true;
+        seen->goaway_code = r.ev.code;
+      }
+      p.take(r.consumed);
+      if (r.ev.kind == http2::event_kind::none)
+        break;
+    }
+  }
+}
+} // namespace
+
+TEST_CASE("h2 twin: requests refused in one burst past the owed-reset bound are each refused, "
+          "the connection kept") {
+  fixture f;
+  auto s = f.serve();
+  raw_peer p(s, http2::role::client);
+  burst_seen seen;
+  // max_request_buffers (4) are taken; the next 17 are refused, one past the 16 resets the
+  // core holds unwritten.
+  const int posts = static_cast<int>(f.scfg.max_request_buffers) + 17;
+  REQUIRE(f.run(burst(p, f.stop.token(), 0, posts, 17, &seen), seconds(10)));
+  CHECK_EQ(seen.refused, 17);
+  CHECK(!seen.goaway);
+  CHECK_EQ(f.sstats.protocol.reset_floods, 0u);
+  CHECK_EQ(f.sstats.refused_no_buffer, 17u);
+}
+
+TEST_CASE("h2 twin: PINGs in one read past max_pending_pings are each answered, the connection "
+          "kept") {
+  fixture f;
+  auto s = f.serve();
+  raw_peer p(s, http2::role::client);
+  burst_seen seen;
+  const int pings = static_cast<int>(f.scfg.protocol.max_pending_pings) + 1;
+  REQUIRE(f.run(burst(p, f.stop.token(), pings, 0, 0, &seen), seconds(10)));
+  CHECK_EQ(seen.ping_acks, pings);
+  CHECK(!seen.goaway);
+  CHECK_EQ(f.sstats.protocol.ping_floods, 0u);
+}
+
+TEST_CASE("h2 twin: one write of 200 PINGs and 100 uploads, past every owed-answer bound, is "
+          "answered whole to a client that reads, the connection kept") {
+  fixture f;
+  auto s = f.serve();
+  raw_peer p(s, http2::role::client);
+  burst_seen seen;
+  const int pings = 200, posts = 100; // the client's table holds 100 streams
+  const int refused = posts - static_cast<int>(f.scfg.max_request_buffers);
+  REQUIRE(pings > static_cast<int>(f.scfg.protocol.max_pending_pings) * 10);
+  REQUIRE(refused > static_cast<int>(http2::resets_owed_bound) * 5);
+  REQUIRE(f.run(burst(p, f.stop.token(), pings, posts, refused, &seen), seconds(10)));
+  CHECK_EQ(seen.ping_acks, pings);
+  CHECK_EQ(seen.refused, refused);
+  CHECK(!seen.goaway);
+  CHECK_EQ(f.sstats.protocol.ping_floods, 0u);
+  CHECK_EQ(f.sstats.protocol.reset_floods, 0u);
+  CHECK_EQ(f.sstats.protocol.connection_errors, 0u);
 }

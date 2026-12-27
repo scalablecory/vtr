@@ -23,32 +23,46 @@ What each test checks; the README's Verification is the summary.
   requests over a lossy, reordering link at three seeds; `config::valid` and the
   constructor's panic.
 - `http3_streams_test` (the survey's rows,
-  `research/protocols/compliance/surveys/rfc9114.md`): SETTINGS, GOAWAY, MAX_PUSH_ID and a
-  stream type read an octet at a time; 2000 unknown SETTINGS pairs; one-integer frames
-  with no payload; streams ended, reset or refused before or at their type, and request
-  streams reset, each more often than the stream limit, their credit given back; the QPACK
-  streams reset; MAX_PUSH_ID on a request stream; zero-length DATA; trailers straight
-  after the head and an empty trailer section; DATA short of the Content-Length before
-  trailers; a Content-Length in the trailers; two Content-Lengths with one value, and two
-  values with a body matching either; a blocked head with DATA and the stream's end behind
-  it; one insert unblocking three streams; no Section Acknowledgment for a cancelled
-  section; a second shutdown; a response section at and one past the peer's
+  `research/protocols/compliance/surveys/rfc9114.md`, and Host against :authority after
+  RFC 3986 6.2's normalization, http2_edges_test's table): SETTINGS, GOAWAY, MAX_PUSH_ID
+  and a stream type read an octet at a time; 2000 unknown SETTINGS pairs; one-integer
+  frames with no payload; streams ended, reset or refused before or at their type, and
+  request streams reset, each more often than the stream limit, their credit given back;
+  the QPACK streams reset; MAX_PUSH_ID on a request stream; zero-length DATA; trailers
+  straight after the head and an empty trailer section; DATA short of the Content-Length
+  before trailers; a Content-Length in the trailers; two Content-Lengths with one value,
+  and two values with a body matching either; a blocked head with DATA and the stream's
+  end behind it; one insert unblocking three streams; no Section Acknowledgment for a
+  cancelled section; a second shutdown; a response section at and one past the peer's
   SETTINGS_MAX_FIELD_SECTION_SIZE; a decoder stream given no credit, Stream Cancellations
   piling up until H3_EXCESSIVE_LOAD (and its twin read, never closed); no insert while the
   encoder stream lacks credit, one again once it is read; a 100-continue expectation
-  answered 100 before the body (none without one, none when the body is already there).
+  answered 100 before the body (none without one, none when the body is already there); a
+  request the peer stopped while its trailers waited on QPACK never offered (its twin
+  without the stop offered).
+- `http3_blocked_test`: a request answered before its end was read (413) cancels its
+  stream on the decoder stream, one read whole does not; a blocked head refused its decode
+  scratch at each take in turn answered without keeping its blocked slot (a second blocked
+  stream at SETTINGS_QPACK_BLOCKED_STREAMS 1 served, the connection open); a blocked
+  section's inserts delivered an octet at a time take no more of the heap than a twin with
+  nothing blocked; a request whose trailers wait on QPACK, stopped by the peer, reset by
+  the peer while its caller holds it, or reset by its caller, cancelled at once and once.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused
-  by the heap.
+  by the heap; a status outside 200 to 599 (199, 100, 103, 600, 1200) panics in `respond`
+  and `respond_head`, 200 and 599 answer.
 - `http3_pulled_test`: a request offered at its head, its body read in pieces with credit
   following the reads, a read past frame octets, the framing the head says, trailers
-  (blocked on the encoder stream, past the limit), a Content-Length broken, the rest
-  refused after an early answer, a reset, `gather`.
+  (blocked on the encoder stream, past the limit, and cancelled when the request is
+  answered while they wait), a Content-Length broken, the rest refused after an early
+  answer, a reset, `gather`.
 
 ## The server, over the simulator's datagrams with QUIC's test handshake
 
-- `http3_server_test`: each handler kind, fields, a serve's watch called after each turn,
+- `http3_server_test`: each handler kind, fields, a HEAD and a 304 whose buffered
+  handler wrote a body answered with their heads alone, a serve's watch called after each
+  turn,
   request trailers to a buffered and a streaming handler, a streaming response's trailers
   (past the inline ones; dropped without content), a streaming handler given the QUIC
   connection's peer (`http::peer_streaming_handler`), a streaming status outside 200 to

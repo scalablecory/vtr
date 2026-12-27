@@ -12,9 +12,11 @@ Each function (a sized STT_FUNC symbol in an executable section) and each type-n
 string (`_ZTS...`, what std::type_info::name points at) is kept as its offset from
 `__image_start` and a short readable name: demangled (llvm-cxxfilt-20), every template
 argument list shown as `<...>`, the parameter list as `()` when empty and `(...)`
-otherwise, no return type, and a coroutine's clone suffix (GCC's `.actor`, Clang's
-`.resume`) dropped, any other kept (` (.cold)`); cut at 255 bytes. The offline symbolizer
-(tools/symbolize/symbolize.py) gives the full name and line from the ELF.
+otherwise (so too the list of the function a lambda or local class lies in; a lambda's
+own list is kept, telling two lambdas of a function apart), no return type (neither the
+function's nor an enclosing one's), and a coroutine's clone suffix (GCC's `.actor`,
+Clang's `.resume`) dropped, any other kept (` (.cold)`); cut at 255 bytes. The offline
+symbolizer (tools/symbolize/symbolize.py) gives the full name and line from the ELF.
 
 Given the application's sources (vtr_app's SOURCES), each function is also classed as the
 application's or the platform's (decision 0107 item 10): the application's when the file
@@ -69,13 +71,15 @@ the table's size, b'VTRN'. The program reads it back from its own file
 `appended_at`). No address moves, and a rerun replaces the table it appended before.
 `strip` and `objcopy` drop it.
 
-usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...]
-                      [--source-root DIR]
-         (writes the table; prints its counts and size; exit 1 when it is over N bytes, the
-         size gate an image's footprint test holds it to)
-       trace_names.py IMAGE.elf --check-size --max-bytes N [--app-sources SOURCE...]
-                      [--source-root DIR]
-         (same generation and cap, entirely in memory; OUT is forbidden and N required)
+usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes-per-function B]
+                      [--app-sources SOURCE...] [--source-root DIR]
+         (writes the table; prints its counts, size and bytes a function; exit 1 when it is
+         over B bytes a function, the size gate an image's footprint test holds it to: a
+         budget per function lets an image gain functions, and still fails a blow-up of
+         the encoding or the names)
+       trace_names.py IMAGE.elf --check-size --max-bytes-per-function B
+                      [--app-sources SOURCE...] [--source-root DIR]
+         (same generation and cap, entirely in memory; OUT is forbidden and B required)
        trace_names.py --append PROGRAM [--app-sources SOURCE...] [--source-root DIR] [--lines]
          (appends the table to PROGRAM, replacing one appended before; with --lines, the
          line table too)
@@ -240,17 +244,104 @@ def parameters(full):
     return ''
 
 
+# What the demangler writes before a function's name that is not its return type.
+THUNKS = ('non-virtual thunk to ', 'virtual thunk to ', 'covariant return thunk to ')
+# A lambda's own name, whose parameter list stays: it tells two lambdas of a function apart.
+LAMBDA = re.compile(r"'lambda\d*'$")
+ANONYMOUS = '(anonymous namespace)'
+
+
+def top_level(text):
+    """(index, character) of each character of `text` outside every bracket pair ((), <>
+    after collapse, [], {}) and `(anonymous namespace)`; a bracket that opens or closes
+    the outermost pair is given too, and an operator's name (`operator<`) as characters."""
+    depth, i = 0, 0
+    while i < len(text):
+        if depth == 0 and text.startswith(ANONYMOUS, i):
+            i += len(ANONYMOUS)
+            continue
+        op = OPERATOR.match(text, i)  # `operator<` and the like: no bracket
+        if op:
+            if depth == 0:
+                yield from ((j, text[j]) for j in range(i, op.end()))
+            i = op.end()
+            continue
+        c = text[i]
+        if c in '([{<':
+            if depth == 0:
+                yield i, c
+            depth += 1
+        elif c in ')]}>' and depth:
+            depth -= 1
+            if depth == 0:
+                yield i, c
+        elif depth == 0:
+            yield i, c
+        i += 1
+
+
+def scoped(name, enclosing=True):
+    """`name` (collapsed, its clone suffix gone, its own parameters dropped by `-p`) without
+    a return type, and, when `enclosing`, with each enclosing function's parameter list
+    (that of a lambda's or local class's function) shown as `()` or `(...)`, as the module
+    comment says; a lambda's own parameter list is kept."""
+    prefix = next((t for t in THUNKS if name.startswith(t)), '')
+    name = name[len(prefix):]
+    groups, opened, first_paren = [], None, None
+    for i, c in top_level(name):
+        if c == '(':
+            opened = i
+            if first_paren is None:
+                first_paren = i
+        elif c == ')' and opened is not None:
+            groups.append((opened, i))
+            opened = None
+    head = name if first_paren is None else name[:first_paren]
+    found = list(re.finditer(r'(?:^|(?<=[\s:]))operator\b', head))
+    before = head[:found[-1].start()] if found else head
+    spaces = [i for i, c in top_level(before) if c == ' ']
+    cut = spaces[-1] + 1 if spaces else 0  # the return type ends at the last space
+    out, at = [], cut
+    for start, end in groups:
+        if start < cut or LAMBDA.search(name[:start]) or name[:start].endswith('requires '):
+            continue  # a lambda's own list, or a constraint, is kept
+        rest = name[end + 1:]
+        own = prefix and rest in ('', ' const')  # `-p` keeps a thunk's own list
+        after = rest[len(' const'):] if rest.startswith(' const') else rest
+        # An enclosing function's constraint (`f(int) requires c::'lambda'()`) stays.
+        constrained = after.startswith(' requires ') and '::' in after
+        if not (own or enclosing and (after.startswith('::') or constrained)):
+            continue  # not an enclosing function's list
+        out.append(name[at:start])
+        out.append('()' if end == start + 1 else '(...)')
+        at = end + 1
+    out.append(name[at:])
+    return prefix + ''.join(out)
+
+
 def short_names(mangled):
     """The table's readable name for each mangled function name (the module comment)."""
     mangled = [without_frame(m) for m in mangled]
     bare = demangle(mangled, ['-p'])
     full = demangle(mangled)
-    out = []
-    for b, f in zip(bare, full):
+    def name(b, f, enclosing):
         _, suffix = split_suffix(f)
-        name = collapse(split_suffix(b)[0])
-        out.append((name + parameters(f) + suffix).encode('utf-8')[:MAX_NAME])
-    return out
+        text = scoped(collapse(split_suffix(b)[0]), enclosing)
+        params = parameters(f)
+        if text.startswith(THUNKS) and text.endswith(')'):
+            params = ''  # `-p` keeps a thunk's parameters
+        return (text + params + suffix).encode('utf-8')[:MAX_NAME]
+
+    shortest = [name(b, f, True) for b, f in zip(bare, full)]
+    kept = [name(b, f, False) for b, f in zip(bare, full)]
+    # Where an enclosing function's `(...)` would give two functions one name (three
+    # instances of a template's lambda, told apart by their function's parameters), each
+    # keeps that function's parameter list.
+    stands_for = {}
+    for short, long in zip(shortest, kept):
+        stands_for.setdefault(short, set()).add(long)
+    return [long if len(stands_for[short]) > 1 else short
+            for short, long in zip(shortest, kept)]
 
 
 def type_names(mangled):
@@ -781,18 +872,22 @@ def main(argv):
         return 0
     if len(argv) >= 3 and argv[1] == '--append':
         return append_to(argv[2:])
-    parser = argparse.ArgumentParser(prog='trace_names.py')
+    # No abbreviations: the total cap's old `--max-bytes N` would be read as N a function.
+    parser = argparse.ArgumentParser(prog='trace_names.py', allow_abbrev=False)
     parser.add_argument('image')
     parser.add_argument('out', nargs='?')
     parser.add_argument('--check-size', action='store_true',
-                        help='generate in memory only; requires --max-bytes and forbids OUT')
-    parser.add_argument('--max-bytes', type=int)
+                        help='generate in memory only; requires --max-bytes-per-function and '
+                             'forbids OUT')
+    parser.add_argument('--max-bytes-per-function', type=float)
     parser.add_argument('--app-sources', nargs='+', default=[])
     parser.add_argument('--source-root')
     args = parser.parse_args(argv[1:])
+    if args.max_bytes_per_function is not None and not args.max_bytes_per_function > 0:
+        parser.error('--max-bytes-per-function must be positive')
     if args.check_size:
-        if args.out is not None or args.max_bytes is None:
-            parser.error('--check-size requires --max-bytes and forbids OUT')
+        if args.out is not None or args.max_bytes_per_function is None:
+            parser.error('--check-size requires --max-bytes-per-function and forbids OUT')
     elif args.out is None:
         parser.error('OUT is required unless --check-size is used')
     with open(args.image, 'rb') as f:
@@ -805,11 +900,13 @@ def main(argv):
         with open(args.out, 'wb') as f:
             f.write(out)
     _, _, _, _, _, functions, types, names = struct.unpack_from('<4sHBBIIII', out)
-    print('trace_names: %d functions, %d types, %d names, %d bytes' %
-          (functions, types, names, len(out)))
-    if args.max_bytes is not None and len(out) > args.max_bytes:
-        print('trace_names: the table is %d bytes, over its budget of %d' %
-              (len(out), args.max_bytes))
+    each = len(out) / max(functions, 1)
+    print('trace_names: %d functions, %d types, %d names, %d bytes, %.2f bytes a function' %
+          (functions, types, names, len(out), each))
+    budget = args.max_bytes_per_function
+    if budget is not None and each > budget:
+        print('trace_names: the table is %.2f bytes a function, over its budget of %.2f' %
+              (each, budget))
         return 1
     return 0
 

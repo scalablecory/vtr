@@ -193,10 +193,11 @@ What it costs: each connection holds a buffer of `connections` for its input for
 and one for its output while it has something to write, and each stream with a body up to
 five more while its handler runs, with no limit for a connection of streaming handlers. A
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
-state (100 streams' slots, a 4096-octet HPACK table) is 115,576 bytes with GCC 14 for this
-program, in the connection's coroutine frame, which comes from the heap. A pool that is
-empty is answered at once: a streamed response whose write finds no buffer of `answers`
-is answered 503 when its head has not gone out, and reset after it (below).
+state (100 streams' slots, the decoded fields' room, the streams it reset) is 107,936
+bytes with GCC 14 for this program, in the connection's coroutine frame, which comes from
+the heap; the HPACK table the client fills grows on the heap beside it, up to 4096 octets.
+A pool that is empty is answered at once: a streamed response whose write finds no buffer
+of `answers` is answered 503 when its head has not gone out, and reset after it (below).
 
 Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor` and `vtr::pools`.
@@ -389,7 +390,8 @@ The server answers what it can tell from the frames before or without the handle
 | asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
 | met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
 | opened a stream past the 100 slots | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
-| sent a buffered handler's body past `max_request_buffers` | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
+| opened a stream after the server's stop, before its final GOAWAY | RST_STREAM REFUSED_STREAM: safe to retry | `refused_stopping` |
+| sent a buffered handler's body past `max_request_buffers` (a streaming handler's bodies are not counted: each holds at most five buffers, the connection at most its streams' five each) | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
 | sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
 | reset its stream | the handler's body read fails (`connection_reset`), its answer is dropped | |
 | broke the protocol (a bad frame, a field block over 16384 octets) | GOAWAY with the error, the connection closes | `stats.protocol` |

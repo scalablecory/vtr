@@ -240,24 +240,24 @@ Components:
   our audio effect in each form of installation, without a network or a window (decision
   0254, `tools/winvm/README.md`; tests `tools/tests/test_winvm.py`, mutations
   `tools/tests/winvm_mutations.json`).
-- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `mkvhdx.py ESP.img
-  DISK.vhdx [--raw DISK.raw] [--first-bytes TEXT]`, the ESP in a GPT disk as a fixed VHDX
-  for Hyper-V, with TEXT before the partition table for a program that looks for its mark
-  (decision 0204; tests `tools/tests/test_mkvhdx.py`, mutations
-  `tools/tests/mkvhdx_mutations.json`); `trace_names.py`,
-  the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
-  appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
-  gate), and `--append PROGRAM` to a hosted executable's file (CMake's
+- `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image;
+  `mkvhdx.py ESP.img DISK.vhdx [--raw DISK.raw] [--first-bytes TEXT]`, the ESP in a GPT
+  disk as a fixed VHDX for Hyper-V, with TEXT before the partition table for a program
+  that looks for its mark (decision 0204; tests `tools/tests/test_mkvhdx.py`, mutations
+  `tools/tests/mkvhdx_mutations.json`); `trace_names.py`, the embedded name table
+  (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py` appends to an image referring
+  to `__trace_names` (`--max-bytes-per-function B` is an image's size gate, the table's
+  bytes over its functions), and `--append PROGRAM` to a hosted executable's file (CMake's
   `vtr_trace_names`); with `--lines`, followed by the table of source lines (decision
   0257), and with `--app-sources` by that of the application's own calls alone, with the
   lines' text when the program links what shows it (`web::error_page`); tests
   `tools/tests/test_trace_names.py`, mutations `tools/tests/trace_names_mutations.json`
-  (71 entries, one expected survivor).
-  The size-only caller uses
-  `trace_names.py IMAGE --check-size --max-bytes N`: it generates the same table in
-  memory, prints its counts and size, and exits 1 over budget or on unreadable input.
-  This mode writes nothing; OUT or a missing cap is a usage error (exit 2). Ordinary
-  `IMAGE OUT [--max-bytes N]` still writes OUT, including when over budget.
+  (87 entries, one expected survivor). The size-only caller uses
+  `trace_names.py IMAGE --check-size --max-bytes-per-function B`: it generates the same
+  table in memory, prints its counts, size and bytes a function, and exits 1 over budget
+  or on unreadable input. This mode writes nothing; OUT or a missing cap is a usage error
+  (exit 2), and so are a cap that is not positive and an abbreviated option. Ordinary
+  `IMAGE OUT [--max-bytes-per-function B]` still writes OUT, including when over budget.
 - `symbolize/`: `symbolize.py ELF [LOG...] [--expect REGEX] [-- COMMAND...]` names a
   panic's, a serial log's or an error page's frames (`#N 0x...`) with function, file and
   line from the image's ELF (llvm-symbolizer-20), placed by the log's `image: build ID at
