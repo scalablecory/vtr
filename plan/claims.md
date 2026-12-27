@@ -487,11 +487,10 @@ Claude's reading, the protocol both leads follow:
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.
 - **PC lead, a device's program on your own Linux computer** (2026-12-27, 12m's
-  `net-config` item "The PC as a board on a TAP device"): a new component,
-  tap-board under `hal/linux`, over your `uring::tap_device` as it is; and with it the TAP
-  headers in the examples of `linklocal`, `mdns`, `dhcp`, `dhcp6` and `net-config` go.
-  Nothing in `hal/linux/uring` or `platforms/`. `netstack`'s first program, yours, could
-  take it.
+  `net-config` item "The PC as a board on a TAP device"): a new component, desk-board
+  under `hal/linux`, over your `uring::tap_device` as it is; and with it the TAP headers
+  in the examples of `linklocal`, `mdns`, `dhcp`, `dhcp6` and `net-config` go. Nothing in
+  `hal/linux/uring` or `platforms/`. `netstack`'s first program, yours, could take it.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

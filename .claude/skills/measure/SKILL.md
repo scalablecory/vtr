@@ -113,6 +113,16 @@ change must leave a program that does not opt in at +0, price the opting-in prog
 duplicated code in the same diff, and report both shapes: one shared out-of-line body, or
 copies inlined into each caller.
 
+To make code smaller and keep it fast: name the hot paths by what happens in use (a
+message that changes nothing, a stranger's invented one), give each a benchmark, and keep
+the old binaries before the first change. After each step run `insn.py --base OLD` beside
+the size, and report the counts of every step, not only the first and the last. In the
+order of what paid: a look-up by a key that builds no large value to compare, then
+`[[gnu::cold]]` on what no hot path reaches, then one function for what templates repeat.
+Hold behaviour by a hash of a random model's output, old code against new. The file at
+`-Os` and `-Oz` is the floor, which says when to stop. For a parser, a minute of its fuzz
+target on the unchanged code comes first: it tells old faults from yours.
+
 A comparison of two binaries begins with the diff of the benchmark's own file. When that
 changed, build the older code with the newer benchmark, or do not compare them.
 

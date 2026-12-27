@@ -384,6 +384,8 @@ stack) go together.
         - [ ] What is left is the work itself, or not the browser's: IGMP some 5 KB,
               `net-config`'s port of the native stack 4 KB, `when_all` 3 KB. A second
               shape of the list, for one link and one family, is not built.
+        - [ ] `mdns::take_block` and `give_block` are public and for the browser alone: to
+              `detail/`, when `browse.hpp` is next opened.
       - [ ] A printer that speaks four ways over both families costs 6,152 bytes, one of
             one type over IPv4 1,841, for the texts and for a list over all links beside
             the tables. What less would do is not looked for.
