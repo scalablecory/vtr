@@ -10,6 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazard (README):
   `end_of_output` sees only what reaches the system through `stdout`.
 - New: `vtr/core/upcase.hpp`, `upcase` for the names of files, which `fat` and `exfat` compare.
+  It searches its table for no letter of ASCII.
+  Usage guide unchanged: it is for file systems, and gives the same capitals.
 - New: `vtr/core/utf16.hpp`, `utf16_reader` and `utf16_size`: a UTF-8 text read as UTF-16.
   Not in the usage guide: the two are for file systems, whose guides show names in use.
 - The example `core_example` looks at the name of a picture's first chunk, and gives no

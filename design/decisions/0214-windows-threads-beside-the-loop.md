@@ -71,9 +71,12 @@ For the log:
 - **10. A line that does not fit is dropped whole and counted.** The notice of how many goes
   in before the next line that fits, so it stands where the lines are missing. After the
   last line it waits for the next one, as on Linux, or for the end.
-- **11. The end is bounded.** The destructor gives the thread a set time to empty the ring,
-  then cancels its write, then leaves the thread, which owns the memory it uses. The thread
-  also gives the console its mode back, since that call hangs like a write.
+- **11. The end is bounded.** The destructor gives the thread a set time to empty the
+  ring, then cancels its write, then leaves the thread, which owns the memory it uses. The
+  thread also gives the console its mode back, since that call hangs like a write. A
+  thread whose time is over asks before that call, and gets its answer between two
+  cancels: a cancel waits for any call that the thread begins before it returns (evidence
+  13).
 - **12. A panic waits for the ring as long as the console moves,** up to 2 s. The message
   comes after the last lines. When the 2 s run out it comes in their place, since a console
   that moves can take it.
@@ -140,6 +143,13 @@ Probes on the owner's PC (Windows 11 build 26300), 2026-12-23, machine not quiet
   writes and nothing else: threads start, and Ctrl+C, closing the window, `std::exit`,
   `_Exit` and a panic end the process.
 - **12. `SetConsoleMode` on a pseudoconsole nobody reads** does not return.
+- **13. `CancelSynchronousIo` waits** (2026-12-26). A thread read from an empty pipe, was
+  cancelled, and read at once from a second one, which got its byte 1.5 s later: the
+  cancel returned after 1,500 ms. When the thread waited for an event instead, or ended,
+  it returned after 0 ms. To have the thread's second call come first, both ran on one
+  processor, the one that cancels at a lower priority. An end that cancels a stuck write
+  before `SetConsoleMode` hung so in 5 of 5 processes looked at with a debugger, the one
+  thread in `CancelSynchronousIo` and the other in `SetConsoleMode`.
 
 **Not verified: that `abort()` leaves a dump here,** which is the reason to prefer it to
 `TerminateProcess`. The exit code was 0xC0000409, the one that Windows' error reporting

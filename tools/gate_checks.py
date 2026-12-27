@@ -4,6 +4,7 @@ these share with it, is tools/gate.py, read as `gate.NAME` when a check runs."""
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -13,6 +14,7 @@ import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import gate  # noqa: E402  (it imports this module)
 import gate_record  # noqa: E402  the steps that passed on these files
 import merge_base  # noqa: E402
+import preset_reach  # noqa: E402  the tests of every preset that a header reaches
 import registry  # noqa: E402  cmake/registry.json
 import sweep  # noqa: E402  each changed public header alone
 from mutate import proven  # noqa: E402  the content of the tree's files
@@ -27,6 +29,7 @@ PROBES = ('vtr_freestanding_probe', 'freestanding_link_probe')
 # The presets of them that `precheck` builds: the ones that fail most, for their sizes differ.
 PROBE_32_BIT = ('qemu-cortex-m', 'qemu-riscv32')
 WINDOWS = 'windows-clang'
+MODEL_TESTS = 6  # that only other presets have, of the testing/ headers which changed
 CARELESS_SECONDS = 50  # for the examples of one component, after they are built
 
 
@@ -58,6 +61,67 @@ def careless_names(names, dirs, changed):
     when there is no main to compare with."""
     return [n for n in names if dirs[n].startswith(('libraries/', 'hal/')) and
             any(f.startswith(dirs[n] + '/examples/') for f in changed or ())]
+
+
+def new_headers(names, dirs, changed):
+    """The public headers of `names` that main does not have."""
+    mine = sorted(f for f in changed or () if f.endswith('.hpp') and any(
+        f.startswith(dirs[n] + '/include/') for n in names) and
+        os.path.exists(os.path.join(ROOT, f)))
+    if not mine:
+        return []
+    old = subprocess.run(['git', 'ls-tree', '-z', '--name-only', merge_base.with_main(ROOT)[0],
+                          '--', *mine], cwd=ROOT, capture_output=True, text=True, check=False)
+    return sorted(set(mine) - set(old.stdout.split('\0')))
+
+
+def consumer():
+    """Compiles every library's public headers in one program, as a project that uses them all
+    does: two libraries once had one name in one namespace, and no test of either saw it."""
+    return check.ensure_configured('linux-gcc') and gate.gate_script('consumer', [
+        sys.executable, 'tools/check.py', 'test', 'consumer_every_library', '-p', 'linux-gcc'])
+
+
+def model_tests(names, dirs, changed, presets):
+    """[(preset, tests)] that a changed testing/ header of `names` reaches and neither one of
+    `presets` nor a hosted one has: an image's test of a contract once broke unseen
+    (kernel_gem_zcu102_qemu)."""
+    models = sorted(f for f in changed or () if f.endswith('.hpp') and '/testing/' in f and any(
+        f.startswith(dirs[n] + '/include/') for n in names) and
+        os.path.exists(os.path.join(ROOT, f)))
+    if not models:
+        return []
+    tracked = subprocess.run(['git', 'ls-files', '-co', '--exclude-standard', '-z'], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout.split('\0')
+    every = [p for p in check.preset_names() if not (p == WINDOWS and absent_here(p))]
+    found, _ = preset_reach.of(models, every, ROOT, {f for f in tracked if f})
+    # Nor one that a hosted preset has: `check.py test --dependents` runs those, and they would
+    # take the few places of an image's.
+    seen, out = set().union(*(found.get(p, ()) for p in every
+                              if p in presets or p.startswith('linux-'))), []
+    for preset in every:
+        new = [t for t in found.get(preset, ()) if t not in seen]
+        seen.update(new)
+        if new:
+            out.append((preset, new))
+    return out
+
+
+def models(tests):
+    """Runs those tests, MODEL_TESTS at most; the others are named with their command, for a
+    header that many images use would make the gate one of them all."""
+    ok, room = True, MODEL_TESTS
+    for preset, names in tests:
+        now, later = names[:room], names[room:]
+        room -= len(now)
+        if now:
+            ok = gate.gate_script('models ' + preset, [
+                sys.executable, 'tools/check.py', 'test', ','.join(now), '-p', preset]) and ok
+        if later:
+            print('[skip] models: %d of %d tests of %s that a changed testing/ header reaches '
+                  '(the gate runs %d in all): tools/check.py test -p %s %s' % (
+                      len(later), len(names), preset, MODEL_TESTS, preset, ','.join(later)))
+    return ok
 
 
 def careless(names):
@@ -170,9 +234,19 @@ def cmd_precheck(args):
     failed = prechecks(names, dirs, gate.main_name(), False, any(
         n not in check.hosted_components() and dirs[n].startswith(('libraries/', 'hal/'))
         for n in names))
+    others = other_components(names)
+    if others:
+        print('[note] the branch changed other components too, which these checks did not all look '
+              'at: tools/check.py precheck %s' % ','.join([*names, *others]))
     print('precheck %s: %s' % (args.component, 'FAILED (%s)' % ', '.join(failed) if failed else
                                'passed (no test ran: the gate is `check.py gate`)'))
     return 1 if failed else 0
+
+
+def other_components(names):
+    """The components and header sets with a file that the branch changed, without `names`."""
+    found = {gate.component_of(f) for f in gate.changed_since_main() or ()}
+    return sorted({n for n, _ in found - {None}} - set(names))
 
 
 def prechecks(names, dirs, base, fix, probe):

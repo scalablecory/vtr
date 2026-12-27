@@ -104,6 +104,7 @@ class Site(run_page.Site):
     def __init__(self, folder, want):
         super().__init__([('/', str(folder))], '', 30 + want['wait'])
         self.frame = frame(want)
+        self.source = None  # the folder's pages are shown as they are, without said.js
 
     def file_of(self, path):
         return super().file_of(path + 'index.html' if path.endswith('/') else path)

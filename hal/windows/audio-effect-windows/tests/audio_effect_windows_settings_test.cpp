@@ -107,7 +107,7 @@ TEST_CASE("settings: each is kept beside the others, under its number and as its
   CHECK_EQ(f.store.open.load(), 0);
 }
 
-TEST_CASE("settings: beyond a stop is saved and read at the stop") {
+TEST_CASE("settings: beyond a stop is saved at the stop, and one found there counts for nothing") {
   fixture f;
   f.settings.save({.hold = 99});
   CHECK_EQ(f.value(4).dblVal, 24.0);
@@ -117,13 +117,21 @@ TEST_CASE("settings: beyond a stop is saved and read at the stop") {
   CHECK_EQ(f.value(3).dblVal, 0.0);
   f.settings.set_strength(1.5);
   CHECK_EQ(f.value(3).dblVal, 1.0);
-  // What another program put there.
+  // What another program put there: from the first number outside of the stops on.
   PROPVARIANT value{};
   value.vt = VT_R8;
-  value.dblVal = -40;
-  f.store.store({{{id, 4}, value}, {{id, 3}, value}});
-  CHECK_EQ(f.settings.load().hold, 0.0);
-  CHECK_EQ(f.settings.strength(), 0.0);
+  const auto found = [&](double hold, double strength) {
+    value.dblVal = hold;
+    f.store.store({{{id, 4}, value}});
+    value.dblVal = strength;
+    f.store.store({{{id, 3}, value}});
+    return std::pair(f.settings.load().hold, f.settings.strength());
+  };
+  CHECK(found(0, 0) == std::pair(0.0, 0.0));
+  CHECK(found(24, 0.5) == std::pair(24.0, 0.5));
+  CHECK(found(std::nextafter(0.0, -1.0), std::nextafter(0.0, -1.0)) == std::pair(12.0, 1.0));
+  CHECK(found(std::nextafter(24.0, 25.0), 17) == std::pair(12.0, 1.0));
+  CHECK(found(no_number, no_number) == std::pair(12.0, 1.0));
 }
 
 TEST_CASE("settings: a program without the right to write is told, and still reads") {

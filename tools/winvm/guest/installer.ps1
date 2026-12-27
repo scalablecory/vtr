@@ -107,6 +107,18 @@ function Do-card_again($step) {
   Start-Sleep 8
 }
 
+# Windows' two services for sound begin anew, as after a fault of theirs. The engine's process ends
+# with them, and another one begins with the next sound.
+function Do-service($step) {
+  $before = "$((Get-Process audiodg -ErrorAction SilentlyContinue).Id)"
+  Stop-Service Audiosrv, AudioEndpointBuilder -Force
+  Start-Service AudioEndpointBuilder
+  Start-Service Audiosrv
+  Start-Sleep 5
+  $both = (Get-Service Audiosrv, AudioEndpointBuilder).Status -join ' '
+  Add-Content "$out\service.txt" "engine before $before, services $both"
+}
+
 # A line that the host waits for, to do something with the machine.
 function Do-say($step) { Say $step.words }
 

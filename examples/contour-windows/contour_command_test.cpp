@@ -116,6 +116,14 @@ struct in_decibels {
       fx::knobs(&in_decibels::bass, "bass", -11.7, 5.5, &in_decibels::treble, "treble", 0, 6.4,
                 &in_decibels::hold, "hold");
 };
+// The same places in the store, from a program whose movement had other stops.
+struct foreign {
+  static constexpr fx::about about = contour_effect::about;
+  double bass = 0.8, treble = 0, movement = 0;
+  static constexpr auto knobs = fx::knobs(&foreign::bass, "bass", 0, 1, &foreign::treble, "treble",
+                                          0, 1, &foreign::movement, "movement", -9, 9);
+  static constexpr unsigned retired_knobs = contour_effect::retired_knobs;
+};
 bool holds(const answer& got, std::string_view text) {
   return got.text.find(text) != std::string::npos;
 }
@@ -130,12 +138,12 @@ TEST_CASE("contour command: status shows every output, the default one first") {
   CHECK_EQ(got.status, 0);
   CHECK_EQ(got.text, std::string("Speakers (the default output)\n"
                                  "  Contour is on, at strength 1\n"
-                                 "  bass 0.6, treble 0\n"
+                                 "  bass 0.6, treble 0, movement 0 (still)\n"
                                  "  the rest of the sound is 8.6 dB softer, to make room for that\n"
                                  "  no sound has gone through it since Windows started\n"
                                  "Headphones\n"
                                  "  Contour is off, at strength 0.5\n"
-                                 "  bass 1, treble 0.25\n"
+                                 "  bass 1, treble 0.25, movement 0 (still)\n"
                                  "  no sound has gone through it since Windows started\n"));
   // It says "on" of what is set, and beside it whether the engine has run it.
   here.engines[0].start({.rate = 48000, .channels = 2});
@@ -167,7 +175,7 @@ TEST_CASE("contour command: what the knobs in decibels left in the store is not 
   fx::settings<in_decibels> before(here.engines[0].store());
   before.save({.bass = 5, .treble = 3, .hold = true});
   before.set_strength(0.5);
-  CHECK(holds(here.say({"status"}), "at strength 0.5\n  bass 0.6, treble 0\n"));
+  CHECK(holds(here.say({"status"}), "at strength 0.5\n  bass 0.6, treble 0, movement 0 (still)\n"));
   // The effect in the engine reads it the same way: 1 kHz is as with nothing stored.
   desk empty{"Speakers"};
   empty.settings(0).set_strength(0.5);
@@ -335,7 +343,7 @@ TEST_CASE("contour command: each verb changes its own setting, on the default ou
   CHECK_EQ(here.say({"bass", "0.8"}).text,
            std::string("Speakers (the default output)\n"
                        "  Contour is on, at strength 1\n"
-                       "  bass 0.8, treble 0\n"
+                       "  bass 0.8, treble 0, movement 0 (still)\n"
                        "  the rest of the sound is 12.0 dB softer, to make room for that\n"
                        "  no sound has gone through it since Windows started\n"));
   CHECK(now().bass == 0.8 && now().treble == 0);
@@ -354,6 +362,67 @@ TEST_CASE("contour command: each verb changes its own setting, on the default ou
   CHECK(here.settings(0).is_on());
   CHECK_EQ(here.settings(1).load().bass, 0.6);
   CHECK_EQ(here.settings(1).strength(), 1.0);
+}
+
+TEST_CASE("contour command: the movement is a word as well as a number, and status says both") {
+  desk here{"Speakers"};
+  CHECK_EQ(here.say({"bass", "0.8"}).status, 0);
+  const auto now = [&] { return here.settings(0).load().movement; };
+  const auto hits = here.say({"movement", "hits"});
+  CHECK_EQ(hits.text,
+           std::string("Speakers (the default output)\n"
+                       "  Contour is on, at strength 1\n"
+                       "  bass 0.8, treble 0, movement -1 (deeper as it hits)\n"
+                       "  the rest of the sound is 19.5 dB softer, to make room for that\n"
+                       "  no sound has gone through it since Windows started\n"));
+  CHECK_EQ(now(), -1.0);
+  CHECK_EQ(here.settings(0).load().bass, 0.8);
+  for (const auto& [word, at] : {std::pair("still", 0.0),
+                                 {"rings", 1},
+                                 {"none", 0},
+                                 {"hit", -1},
+                                 {"off", 0},
+                                 {"ring", 1},
+                                 {"Still", 0},
+                                 {"RINGS", 1},
+                                 {"deeper as it hits", -1},
+                                 {"Deeper as it rings", 1},
+                                 {"as it hits", -1},
+                                 {"0", 0},
+                                 {"+0.5", 0.5},
+                                 {"-0.25", -0.25},
+                                 {"1", 1},
+                                 {"-1", -1}}) {
+    CHECK_EQ(here.say({"movement", word}).status, 0);
+    CHECK_EQ(now(), at);
+  }
+  // The page's words without quotation marks, and an output behind them.
+  CHECK_EQ(here.say({"movement", "deeper", "as", "it", "rings"}).status, 0);
+  CHECK_EQ(now(), 1.0);
+  CHECK_EQ(here.say({"movement", "as", "it", "hits", "--output", "Speakers"}).status, 0);
+  CHECK_EQ(now(), -1.0);
+  CHECK_EQ(here.say({"movement", "still", "--output", "Speakers"}).status, 0);
+  CHECK_EQ(now(), 0.0);
+  CHECK(holds(here.say({"movement", "0.1"}), "movement 0.1 (deeper as it rings)\n"
+                                             "  the rest of the sound is 13.1 dB softer"));
+  CHECK(holds(here.say({"movement", "-0"}), "movement 0 (still)\n"
+                                            "  the rest of the sound is 12.0 dB softer"));
+  // Without bass there is nothing to move.
+  CHECK_EQ(here.say({"bass", "0"}).status, 0);
+  CHECK(holds(here.say({"movement", "-0.5"}),
+              "movement -0.5 (deeper as it hits, when there is bass)\n  no sound"));
+}
+
+TEST_CASE("contour command: a movement in the store that Contour never put there is still") {
+  desk here{"Speakers"};
+  here.settings(0).save({.bass = 0.8, .movement = 1});
+  CHECK(holds(here.say({"status"}), "movement 1 (deeper as it rings)"));
+  for (const double wrong : {5.0, -7.0, 1.001, -1.001}) {
+    fx::settings<foreign>(here.engines[0].store()).save({.movement = wrong});
+    CHECK(holds(here.say({"status"}), "bass 0.8, treble 0, movement 0 (still)"));
+  }
+  // The other knobs are kept when one is turned then.
+  CHECK(holds(here.say({"treble", "0.5"}), "bass 0.8, treble 0.5, movement 0 (still)"));
 }
 
 TEST_CASE("contour command: another output is meant by a part of its name") {
@@ -469,6 +538,15 @@ TEST_CASE("contour command: what is not understood changes nothing and says why"
   refused({"treble", "1.1"}, "treble goes from 0 to 1.");
   refused({"treble", "nan"}, "treble goes from 0 to 1.");
   refused({"strength", "1.01"}, "strength goes from 0 to 1.");
+  refused({"movement"}, "movement wants hits, still, rings or a number behind it.");
+  refused({"movement", "--output", "Speakers"}, "movement wants hits, still, rings or a number");
+  refused({"movement", "1.1"}, "movement goes from -1 to 1.");
+  refused({"movement", "-2"}, "movement goes from -1 to 1.");
+  refused({"movement", "nan"}, "movement goes from -1 to 1.");
+  for (const auto word : {"", "up", "it", "deeper", "0,5"})
+    refused({"movement", word}, "The movement is hits, still or rings, or a number from -1 to 1");
+  refused({"movement", "hits", "0.5"}, "\"0.5\" is too much");
+  refused({"bass", "hits"}, "is not a number, such as 1.");
   refused({"bass", "0.3", "treble", "2"}, "\"treble\" is too much");
   refused({"on", "off"}, "\"off\" is too much");
   refused({"on", "--output"}, "--output wants one name");
@@ -507,6 +585,10 @@ TEST_CASE("contour command: help names every verb and each knob's stops") {
     char least[32], most[32];
     std::snprintf(least, sizeof(least), "from %g,", knob.least);
     std::snprintf(most, sizeof(most), "to %g", knob.most);
+    if (knob.name == "movement") { // words first, and its stops two lines on
+      CHECK(holds(got, "Or from -1, hits, to 1, rings"));
+      continue;
+    }
     CHECK(line.find(least) != std::string::npos && line.find(most) != std::string::npos);
   }
 }

@@ -7,9 +7,8 @@ vtr_test(NAME sync_test SOURCES tests/sync_test.cpp DEPS sync simulation)
 vtr_test(NAME sync_take_test SOURCES tests/sync_take_test.cpp DEPS sync simulation)
 # A dropped lock, turn or answer of a send is a warning (tests/sync_dropped.cpp; case 0, which
 # uses each, compiles). It takes a real compilation: GCC warns after the syntax check. The
-# include directories and definitions are sync_take_test's, in a response file. Not for
-# Windows, where the same Clang would need the target's other flags too.
-if(TARGET sync_take_test AND NOT WIN32)
+# include directories and definitions are sync_take_test's, in a response file.
+if(TARGET sync_take_test AND VTR_COMPILE_TESTS)
   set(sync_dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/sync_dropped_flags.rsp)
   set(sync_dropped_includes "$<TARGET_PROPERTY:sync_take_test,INCLUDE_DIRECTORIES>")
   set(sync_dropped_definitions "$<TARGET_PROPERTY:sync_take_test,COMPILE_DEFINITIONS>")

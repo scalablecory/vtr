@@ -17,9 +17,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
   `libraries/net/http/CMakeLists.txt`. Dependencies are component names (`async-io`),
   never target names. A new DEPS entry also goes into the include lists of the
   component's compile-fail tests (`*_refused`) that list includes by hand. A new
-  compile-fail test takes its flags
-  from a target instead: a response file `file(GENERATE)` writes from the target's
-  include directories and definitions, as `hello_web_events_refused` does in
+  compile-fail test is registered under `if(VTR_COMPILE_TESTS)` (checked: `ci.sh deps`)
+  and takes its flags from a target instead: a response file `file(GENERATE)` writes from
+  the target's include directories and definitions, as `hello_web_events_refused` does in
   `examples/hello-web/CMakeLists.txt`.
 - An example a usage guide shows is `vtr_example(... OUTPUT examples/x.out)`: its test
   compares what it prints with the file (`...` matches any text); `DRIVER script.py`

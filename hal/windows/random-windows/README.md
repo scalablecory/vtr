@@ -39,8 +39,9 @@ coroutines, no frames.
 
 ## Known hazards
 
-- **A failure is only a `false`.** A caller that ignores it goes on with a buffer that is not
-  random.
+- **A failure is only a `false`.** A caller of `fill` that ignores it goes on with a buffer
+  that is not random. `random::generator::from(source)` and `make_key(source)` throw
+  instead.
 
 ## Not supported
 

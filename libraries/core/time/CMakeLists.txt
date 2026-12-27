@@ -14,7 +14,7 @@ vtr_test(NAME time_queue_test SOURCES tests/time_queue_test.cpp DEPS time)
 vtr_test(NAME time_system_clock_test SOURCES tests/time_system_clock_test.cpp DEPS time)
 # A literal that is no whole number of its unit, or is too long, does not compile
 # (tests/time_literals_refused.cpp); case 0 compiles.
-if(TARGET time_test AND NOT VTR_FREESTANDING)
+if(TARGET time_test AND VTR_COMPILE_TESTS)
   set(time_literals_flags ${CMAKE_CURRENT_BINARY_DIR}/time_literals_flags.rsp)
   set(time_literals_includes "$<TARGET_PROPERTY:time_test,INCLUDE_DIRECTORIES>")
   set(time_literals_definitions "$<TARGET_PROPERTY:time_test,COMPILE_DEFINITIONS>")

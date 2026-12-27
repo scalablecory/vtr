@@ -17,7 +17,7 @@ endif()
 # A malformed message template, or a call with the wrong number of arguments, must not
 # compile: each case is compiled and must fail with the library's own diagnostic (case 0,
 # well-formed, must compile).
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   set(log_refused_includes "")
   foreach(d core/log core/core core/time core/coro core/allocators io/async-io core/buffer core/charconv)
     list(APPEND log_refused_includes -I${VTR_ROOT}/libraries/${d}/include)
@@ -40,6 +40,8 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
         PASS_REGULAR_EXPRESSION "malformed_message_template")
     endif()
   endforeach()
+endif()
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # Strict pay-for-use (decision 0108 item 22): a call site whose level or category is
   # compiled out, or whose logger has no sink, is no larger than an empty function, with
   # the preset's own flags (tests/log_footprint_probe.cpp). Every preset optimizes (-Og

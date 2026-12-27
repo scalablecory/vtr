@@ -2,14 +2,19 @@
 
 Status: experimental (0.1.0). Windows only. Decision 0214.
 
-Names: target `vtr::log-windows`, include `<vtr/log/windows.hpp>`, namespace
-`vtr::log::windows_console`: the Windows side of `log`'s console sink.
+Names: target `vtr::log-windows`, include `<vtr/log/system.hpp>`, namespace `vtr::log`:
+the Windows side of `log`'s console sink. Its parts are `vtr::log::windows_console` in
+`<vtr/log/windows.hpp>`.
 
-An output for `log::console_sink` that never makes the logging loop wait for the console:
-`hal/linux/log-linux`'s `never_blocking` for Windows, where a console's writes always wait.
-A thread writes; the loop copies each line into a ring and goes on. It is not a logger of
-its own; `log` is.
+`console_logger` is `log::logger` with its clock, output and sink in one line. Of its
+parts, `console_out` is an output for `log::console_sink` that never makes the logging
+loop wait for the console: `hal/linux/log-linux`'s `never_blocking` for Windows, where a
+console's writes always wait. A thread writes; the loop copies each line into a ring and
+goes on.
 
+- `console_logger<Config>`: `flush()` and its end hand over what was logged. log-linux has
+  the same class in a header of the same path; `log-system` in CMake is the one for the
+  system built for.
 - A full ring drops the line whole and counts it. The next line that fits follows a notice
   of how many were lost: `log: 12 lines dropped: the output was not ready`.
 - UTF-8 on a console whatever its code page, and colours unless `NO_COLOR` is set and not
@@ -17,15 +22,16 @@ its own; `log` is.
 - A panic waits for the log's last lines before it prints, and does not print to a console
   that is stuck, so the process always ends.
 
-API: `vtr/log/windows.hpp` (`console_out`, `output_options`). [USAGE.md](USAGE.md) shows it
-in use.
+API: `vtr/log/system.hpp` (`console_logger`), `vtr/log/windows.hpp` (`console_out`,
+`output_options`). [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none (the field texts are escaped by `log`)
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
 
 ## Files
 
-- `include/vtr/log/windows.hpp`: `console_out` and its options.
+- `include/vtr/log/system.hpp`: `console_logger`, `stream`.
+- `include/vtr/log/windows.hpp`: `console_out` and its options, `standard_output`.
 - `src/windows.cpp`: the ring, the writer thread, and what a panic does with them.
 
 ## Ownership, cancellation, allocation
@@ -36,8 +42,11 @@ thread writes every line, the one that wrote the first (asserted). The object ma
 between lines.
 
 The destructor gives the thread `end_wait` to empty the ring, then cancels its write and
-waits up to 200 ms more. A thread that Windows cannot free from its write is left behind
-with the ring, and frees both if the write ever ends.
+waits up to 200 ms more, in which the thread gives the console its mode back. A thread
+that Windows cannot free from its write is left behind with the ring, and frees both if
+the write ever ends. A write function of the program's own is one I/O call, or one that
+begins no second after a cancelled one: Windows' cancel waits for the second and does not
+cancel it.
 
 **An end without the destructor**, by `std::exit`, `ExitProcess`, or Windows' own handling
 of Ctrl+C and of a closed window, does not hang on a stuck console. But it loses the lines
@@ -61,8 +70,9 @@ loop's `iocp::doorbell` and lets `main` return.
 
 The constructor throws `state_conflict` (`exists`) while another output lives,
 `invalid_argument` for a ring under 1 KiB, `out_of_space` or `io_failure` when Windows
-refuses the event or the thread, and `std::bad_alloc`. Nothing else throws. A write that fails is not tried again: it loses what it was given, at most
-1 KiB, and counts in `failures()`; each line it cut counts in `dropped_lines()`.
+refuses the event or the thread, and `std::bad_alloc`. Nothing else throws. A write that
+fails is not tried again: it loses what it was given, at most 1 KiB, and counts in
+`failures()`; each line it cut counts in `dropped_lines()`.
 
 ## Limits and frames
 
@@ -100,15 +110,19 @@ refuses the event or the thread, and `std::bad_alloc`. Nothing else throws. A wr
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutations:
 `tests/mutations.json`.
 
-- `log_windows_test` (14 cases): order across the ring's end, a pipe nobody reads, the
-  notice's place, failed and partial writes, UTF-8, the end with a stuck output and with a
-  thread that cannot be ended, and a second output refused.
+- `log_windows_test` (18 cases): `console_logger` on both standard streams, with a
+  configuration of its own, its flush and its end; order across the ring's end, a pipe
+  nobody reads, the notice's place, failed and partial writes, UTF-8, the end with a stuck
+  output, in the middle of a slow one's line and with a thread that cannot be ended, and a
+  second output refused.
 - `log_windows_panic_test` (11 cases): each panic above in a child process, one with another
   thread holding the heap's lock.
-- `log_windows_console_test` (5 cases): on a pseudoconsole, colours, UTF-8 and the mode
-  given back, and, with nobody reading it, the log, the destructor, a panic and four ways to
-  exit. In a console's own window, hidden, with its text selected by the window's menu
-  command: Ctrl+C, closing the window, `std::exit` and a panic.
+- `log_windows_console_test` (6 cases): on a pseudoconsole, colours, UTF-8 and the mode
+  given back, also by an end that cuts the log short. With nobody reading it, the log and
+  the destructor, in eight processes at once and half of them with the writer's next call
+  made before the cancel of its last returns; a panic; four ways to exit. In a console's
+  own window, hidden, with its text selected by the window's menu command: Ctrl+C, closing
+  the window, `std::exit` and a panic.
 - **Not tested**: a user's own selection by mouse, and `OutputDebugStringA` under a debugger
   in this code (a probe did, decision 0214).
 - **Not verified**: that the abort leaves a dump. The tests turn error reporting off.

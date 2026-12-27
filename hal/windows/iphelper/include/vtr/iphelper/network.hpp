@@ -8,11 +8,13 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 #include <vtr/io/address.hpp>
 
@@ -78,17 +80,28 @@ struct interface_state {
 // io_failure when Windows refuses; std::bad_alloc.
 interface_state read_interface(std::uint32_t index, std::span<address6> out);
 
-// Calls `changed(context)` whenever an address, an interface or a route, of IPv4 or IPv6, may have
-// changed, until it is destroyed. The default interface can change with a route alone, and no
-// address. The calls come on threads of Windows', and may overlap, so `changed` does no more than
-// wake whoever reads again: iocp::doorbell::ring. It is also called several times on the
-// constructing thread before the constructor returns, so a first read can wait for the same wake as
-// the later ones.
+// What a watch may wake: an iocp::doorbell, or a type of the program's own.
+template <class Bell>
+concept bell = !std::is_const_v<Bell> && requires(Bell& on) {
+  { on.ring() } noexcept;
+};
+
+// Calls `changed(context)`, or rings a bell, whenever an address, an interface or a route, of IPv4
+// or IPv6, may have changed, until it is destroyed. The default interface can change with a route
+// alone, and no address. The calls come on threads of Windows', and may overlap, so `changed` does
+// no more than wake whoever reads again: iocp::doorbell::ring. It is also called several times on
+// the constructing thread before the constructor returns, so a first read can wait for the same
+// wake as the later ones.
 //
-// A change of the name servers alone is not reported: Windows has no call for it here.
+// A change of the name servers alone is not reported here: name_settings_watch does that.
 class change_watch {
 public:
   using callback = void (*)(void* context) noexcept;
+  // Rings `to`, which outlives the watch. Throws: as the other.
+  template <bell Bell>
+  explicit change_watch(Bell& to)
+      : change_watch([](void* on) noexcept { static_cast<Bell*>(on)->ring(); },
+                     __builtin_addressof(to)) {}
   // Throws: io_failure, or out_of_space, when Windows refuses to watch.
   change_watch(callback changed, void* context);
   change_watch(const change_watch&) = delete;
@@ -106,6 +119,62 @@ private:
   callback changed_;
   void* context_;
   std::array<void*, 3> handles_{}; // addresses, interfaces, routes; null: not watched
+};
+
+// The same for the settings that read_name_settings reads: calls `changed(context)`, or rings a
+// bell, when a name server or a suffix may have been set. Which adapters are up, and so whose
+// servers count, is change_watch's to tell: who follows the servers has both. Windows has no call
+// for that, so this watches the parts of the registry where it keeps them, and changes nothing
+// there. The calls come on threads of Windows' pool and may overlap, and one is made on the
+// constructing thread before the constructor returns. Windows writes other things to the same
+// place, the times of a lease for one, so most calls find nothing new.
+//
+// A list of suffixes that a policy sets is seen when it changes, or goes, but not when it comes
+// to a machine that had no policy for names before.
+class name_settings_watch {
+public:
+  using callback = void (*)(void* context) noexcept;
+  // Rings `to`, which outlives the watch. Throws: as the other.
+  template <bell Bell>
+  explicit name_settings_watch(Bell& to)
+      : name_settings_watch([](void* on) noexcept { static_cast<Bell*>(on)->ring(); },
+                            __builtin_addressof(to)) {}
+  // Throws: io_failure, or out_of_space, when Windows refuses to watch.
+  name_settings_watch(callback changed, void* context);
+  name_settings_watch(const name_settings_watch&) = delete;
+  name_settings_watch& operator=(const name_settings_watch&) = delete;
+  // Waits for calls under way, and none comes after. Never from inside `changed`, which
+  // would wait for itself.
+  ~name_settings_watch() { close(); }
+
+  // True once Windows has stopped telling of a part of the settings, because a policy was
+  // removed or for want of resources; `changed` is called for that, too. Whoever wants to hear
+  // of that part again makes a new watch.
+  [[nodiscard]] bool lost() const noexcept { return lost_.load(); }
+
+  // For the callbacks of the source file only: `place` was written to.
+  void written(std::size_t place) noexcept;
+
+private:
+  // One key of the registry with all below it. Null handles: it does not exist.
+  struct place {
+    name_settings_watch* owner = nullptr;
+    std::size_t number = 0; // its own index in places_
+    void* key = nullptr;
+    void* event = nullptr; // set by Windows, once for each time it was asked
+    void* wait = nullptr;  // the pool's, for the event
+  };
+  // Windows' error code. 0 also for a key that does not exist.
+  unsigned long watch(place& at, const wchar_t* path) noexcept;
+  // Has Windows set the event at the next change, and the pool wait for it: its error code.
+  static unsigned long ask(place& at) noexcept;
+  void close() noexcept;
+
+  callback changed_;
+  void* context_;
+  std::atomic<bool> closing_ = false; // set once, by close(): no call asks again
+  std::atomic<bool> lost_ = false;    // see lost(); set by written()
+  std::array<place, 3> places_{};     // IPv4's settings, IPv6's, and the policy's
 };
 
 } // namespace vtr::iphelper

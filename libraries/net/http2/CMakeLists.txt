@@ -82,7 +82,7 @@ endif()
 vtr_test(NAME http2_prepared_test SOURCES tests/http2_prepared_test.cpp DEPS http2)
 # A prepared set with a refused field must not compile, failing with prepare's own
 # diagnostic (case 0, a valid set, must compile).
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   foreach(n 0 1 2 3 4)
     add_test(NAME http2_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include

@@ -55,7 +55,7 @@ vtr_test(NAME http_client_test SOURCES tests/http_client_test.cpp DEPS http exec
 vtr_test(NAME http_pipeline_test SOURCES tests/http_pipeline_test.cpp DEPS http executor simulation sync)
 # A prepared set with an invalid or owned field must not compile: each case is compiled
 # and must fail with prepare's own diagnostic (case 0, a valid set, must compile).
-if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+if(VTR_COMPILE_TESTS)
   foreach(n 0 1 2 3 4) # prepared.hpp needs parser.hpp, which needs allocators' arena.hpp
     add_test(NAME http_prepared_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include

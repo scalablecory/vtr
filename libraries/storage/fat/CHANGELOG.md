@@ -13,6 +13,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   which a format that was cut short is known. It takes a flush more, and a write at most.
 - New: `volume<D, sectors, all_letters>` finds a name in capitals or small letters of any
   alphabet, as other systems do: `Été.txt` is `éTÉ.txt`. The default knows A to Z.
+  Usage guide unchanged: which names are one is the same, and is found with less work.
 - New: `volume::open_existing(path, write)`, `open()` without the code that makes and cuts
   files.
   Usage guide unchanged: it is for a library that has to stay small, not for a first use.

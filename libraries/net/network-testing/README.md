@@ -96,4 +96,4 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 
 ## Benchmarks
 `network_testing_bench`: a network with one connection, one with a handshake over TLS, and
-an hour's wait. No numbers from a quiet machine yet.
+a minute's wait. No numbers from a quiet machine yet.

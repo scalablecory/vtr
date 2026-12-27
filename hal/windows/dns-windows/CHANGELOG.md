@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A name server that somebody sets is asked within a second, not ten: `iphelper` watches
+  the servers and suffixes. Where Windows refuses that watch or ends it, it takes up to
+  ten as before, and `watching()` says so.
 - Experimental: `dns::system_resolver` for Windows (decision 0248), names to addresses
   with the servers and suffixes of the network adapters and the hosts file, with a usage
   guide (`USAGE.md`) and the programs `dns_windows_host` and `dns_windows_knock`, whose

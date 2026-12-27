@@ -1,0 +1,32 @@
+// What a test page's window says when something fails, for run_page.py, which puts this script first
+// into the page: also a page whose own script does not parse has it. The first report counts.
+{
+  const post = (path, value) => fetch(path, { method: "POST", body: JSON.stringify(value) });
+  const fail = (text) => post("/_test/report", { passed: false, text });
+
+  // What was thrown, by its own words: the event has only "Uncaught " for an error that belongs to
+  // a frame in which no script may run.
+  const told = (error) => {
+    if (error === undefined || error === null) return "a script was ended without a word";
+    const { name, message, stack } = Object(error);
+    const said = name === undefined && message === undefined ? String(error) : `${name}: ${message}`;
+    return !stack ? said : String(stack).includes(message) ? String(stack) : `${said}\n${stack}`;
+  };
+
+  // An element that lacks its file tells only those that listen on the way down to it.
+  addEventListener("error", (event) => {
+    const { target, message, filename, lineno, error } = event;
+    if (target instanceof HTMLScriptElement)
+      fail(`the script ${target.src || "of the page"}, or one that it imports, did not load`);
+    if (target !== window) return;
+    fail(`${/^(Uncaught)?\s*$/.test(message) ? "an error" : message} (${filename}:${lineno})\n${told(error)}`);
+  }, true);
+  addEventListener("unhandledrejection", (event) => fail(told(event.reason)));
+
+  // Shown when no report comes.
+  const error = console.error;
+  console.error = (...words) => {
+    post("/_test/said", words.map((each) => each instanceof Error ? told(each) : String(each)).join(" "));
+    error.apply(console, words);
+  };
+}

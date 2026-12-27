@@ -17,6 +17,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `settings_error::elsewhere` tells an output without it from a fault.
 - A knob is stored at its `place`, behind the effect's `retired_knobs`: settings of knobs
   that an earlier version had are ignored.
+- What is stored beyond a knob's stops counts as not stored, so the knob is where it was
+  at first; before, it was put at the stop. `save` still puts a number at the nearest
+  stop.
+  Usage guide unchanged: it does not speak of values that somebody else stored.
 - Fixed, found in the virtual machine: `installation::remove` left what a listener had set
   in the registry, and the next installation took it up. Now it is forgotten.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked

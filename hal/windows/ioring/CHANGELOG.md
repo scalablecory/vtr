@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `block_file::create` makes a file of so many blocks, and with `or_open` opens one that
+  is there; `block_file::grow` makes it longer.
+- `block_file::open` takes a `std::filesystem::path`, wide text or UTF-8. `ioring::error`
+  says why a file could not be opened: a missing one was `io_failure` and is
+  `state_conflict` (`not_found`) now.
 - `block_file::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes it
   without `find_medium()` (decision 0262).
   Usage guide unchanged: a program sees no difference.

@@ -6,6 +6,7 @@
 #include <optional>
 #include <vtr/core/failure.hpp>
 #include <vtr/log/logger.hpp>
+#include <vtr/log/system.hpp>
 #include <vtr/testing/panics.hpp>
 
 using namespace vtr;
@@ -235,6 +236,25 @@ TEST_CASE("log-windows: a thread that nothing ends keeps its memory and frees it
   ::CloseHandle(by.go);
 }
 
+TEST_CASE("log-windows: a write that takes a part is not continued once the end gives up") {
+  struct slow {
+    std::atomic<int> calls = 0;
+    static std::size_t write(void* self, const char*, std::size_t) noexcept {
+      ++static_cast<slow*>(self)->calls;
+      ::Sleep(1);
+      return 1;
+    }
+  } by;
+  const unsigned before = open_handles();
+  {
+    console_out out({.handle = &by, .end_wait = time::milliseconds(20), .write = &slow::write});
+    for (int i = 0; i < 50; ++i) // 3 s and more at this pace
+      out.write(numbered(i));
+  }
+  CHECK(by.calls.load() > 0);
+  CHECK_EQ(open_handles(), before); // the thread has ended, in the middle of a line
+}
+
 TEST_CASE("log-windows: a line from a second thread panics") {
   CHECK(vtr::testing::panics([] {
     script by;
@@ -288,6 +308,83 @@ TEST_CASE("log-windows: a second output is refused until the first has ended") {
   }
   REQUIRE(second.given.size() == 1u);
   CHECK_EQ(second.given[0], std::string("two\n"));
+}
+
+namespace {
+// Each line without its time.
+std::string without_times(std::string_view text) {
+  std::string out;
+  for (const std::string_view line : lines_of(text))
+    out.append(line.substr(line.find(' ') + 1)).append("\n");
+  return out;
+}
+// What `call` writes to the standard output or error `which`.
+template <class F>
+std::string written_to(DWORD which, F call) {
+  const HANDLE before = ::GetStdHandle(which);
+  pipe to;
+  ::SetStdHandle(which, to.write_end);
+  call();
+  ::SetStdHandle(which, before);
+  to.close_writer();
+  return without_times(reader(to.read_end).finish());
+}
+} // namespace
+
+TEST_CASE("log-windows: a console_logger writes to standard error, and to standard output when "
+          "asked") {
+  CHECK_EQ(written_to(STD_ERROR_HANDLE,
+                      [] {
+                        log::console_logger lg;
+                        lg.info<log::cat::http, "GET {path} {status}">("/", 200u);
+                        lg.flush();
+                      }),
+           std::string("I http GET / 200\n"));
+  CHECK_EQ(written_to(STD_OUTPUT_HANDLE,
+                      [] {
+                        log::console_logger lg(log::stream::standard_output);
+                        lg.info<log::cat::http, "GET {path} {status}">("/news", 200u);
+                      }),
+           std::string("I http GET /news 200\n")); // written by the logger's end
+}
+
+TEST_CASE("log-windows: a console_logger for a standard output that is not there writes nothing "
+          "to standard error") {
+  const HANDLE before = ::GetStdHandle(STD_OUTPUT_HANDLE);
+  ::SetStdHandle(STD_OUTPUT_HANDLE, nullptr);
+  const std::string error = written_to(STD_ERROR_HANDLE, [] {
+    log::console_logger lg(log::stream::standard_output);
+    lg.info<log::cat::http, "GET {path} {status}">("/", 200u);
+  });
+  ::SetStdHandle(STD_OUTPUT_HANDLE, before);
+  CHECK_EQ(error, std::string());
+}
+
+namespace {
+struct short_ring : log::config {
+  static constexpr std::size_t ring_records = 4;
+  static constexpr log::level min_level = log::level::debug;
+};
+} // namespace
+
+TEST_CASE("log-windows: a console_logger takes a configuration and an output, its times start at "
+          "0, and flush writes what its ring holds and the count of what it did not") {
+  script on;
+  {
+    log::console_logger<short_ring> lg{console_out({.handle = &on, .write = &script::write})};
+    CHECK(lg.clock().now() - lg.console().options().uptime_origin < time::seconds(10));
+    for (unsigned i = 0; i < 6; ++i)
+      lg.debug<log::cat::http, "page {number}">(i);
+    lg.flush();
+    CHECK(lg.next() == nullptr);
+    CHECK_EQ(lg.console().out().dropped_lines(), 0u);
+  }
+  std::string text;
+  for (const std::string& part : on.given)
+    text += part;
+  CHECK_EQ(without_times(text),
+           std::string("D http page 0\nD http page 1\nD http page 2\nD http page 3\n"
+                       "W log  dropped 2 records on core 0\n"));
 }
 
 TEST_CASE("log-windows: a logger's record goes through, without colours on a pipe") {

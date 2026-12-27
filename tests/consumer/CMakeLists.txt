@@ -14,4 +14,7 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND NOT CMAKE_CROSSCOMPILING)
       ${way} --cxx ${CMAKE_CXX_COMPILER})
     set_tests_properties(consumer_${way} PROPERTIES TIMEOUT 60 LABELS "build-nothing")
   endforeach()
+  # 22 s from ccache; with a header that is new, which is when a gate runs it, GCC took 84 s
+  # beside other work.
+  set_tests_properties(consumer_every_library PROPERTIES TIMEOUT 240)
 endif()

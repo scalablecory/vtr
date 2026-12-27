@@ -85,7 +85,6 @@
     "nmea": ["tests/fields_test.cpp", "tests/framer_test.cpp", "tests/pstm_writer_test.cpp", "tests/sentences_test.cpp"],
     "pci": ["tests/pcie_test.cpp", "tests/topology_test.cpp"],
     "quic": ["tests/adapter_test.cpp", "tests/codec_test.cpp", "tests/connection_test.cpp", "tests/endpoint_test.cpp", "tests/misbehaviour_test.cpp", "tests/protection_test.cpp", "tests/recovery_test.cpp", "tests/tls_test.cpp"],
-    "random-linux": ["tests/getrandom_test.cpp"],
     "regs": ["tests/asm_probe.cpp"],
     "riscv": ["tests/drivers_test.cpp"],
     "rp2350": ["tests/clocks_test.cpp", "tests/dma_test.cpp", "tests/i2c_test.cpp", "tests/pio_test.cpp", "tests/spi_test.cpp", "tests/target_probe.cpp", "tests/timer_gpio_test.cpp", "tests/uart_test.cpp"],

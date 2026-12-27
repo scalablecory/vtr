@@ -3,8 +3,6 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -64,9 +62,7 @@ void run(const std::filesystem::path& path) {
   iocp::monotonic_clock clock;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   ioring::ring ring(port);
-  const std::u8string name = path.u8string();
-  batch all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),
-                                     {.block_size = page_size})};
+  batch all{ioring::block_file::create(ring, path, {.blocks = pages, .block_size = page_size})};
   vtr::exec::run(loop, save(all, ring), port);
 }
 
@@ -74,8 +70,7 @@ void run(const std::filesystem::path& path) {
 
 int main() {
   const auto path = std::filesystem::temp_directory_path() / "vtr_ioring_batch.tmp";
-  const std::vector<char> empty(pages * page_size);
-  std::ofstream(path, std::ios::binary).write(empty.data(), pages * page_size);
+  std::filesystem::remove(path); // of a run that was broken off
   try {
     run(path);
   } catch (const vtr::failure& e) {

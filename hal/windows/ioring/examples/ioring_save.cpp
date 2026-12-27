@@ -4,10 +4,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string_view>
-#include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/ioring/block.hpp>
@@ -125,9 +123,9 @@ void run(const std::filesystem::path& path, vtr::task<void> (*part)(save_file&))
   iocp::monotonic_clock clock;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   ioring::ring ring(port);
-  const std::u8string name = path.u8string();
-  save_file game{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),
-                                          {.block_size = page_size})};
+  // Made on the first day, and then the same file again.
+  save_file game{ioring::block_file::create(
+      ring, path, {.blocks = 2, .block_size = page_size, .or_open = true})};
   vtr::exec::run(loop, part(game), port);
 }
 
@@ -135,8 +133,7 @@ void run(const std::filesystem::path& path, vtr::task<void> (*part)(save_file&))
 
 int main() {
   const auto path = std::filesystem::temp_directory_path() / "vtr_ioring_save.tmp";
-  const std::vector<char> empty(2 * page_size);
-  std::ofstream(path, std::ios::binary).write(empty.data(), 2 * page_size);
+  std::filesystem::remove(path); // of a run that was broken off
   try {
     run(path, play);
     run(path, play_again);

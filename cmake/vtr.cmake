@@ -30,6 +30,15 @@ option(VTR_WERROR "Treat warnings as errors" OFF)
 option(VTR_FUZZ "Build libFuzzer targets (clang only)" OFF)
 # Set by the freestanding toolchain files.
 option(VTR_FREESTANDING "Freestanding (native) profile" OFF)
+# VTR_COMPILE_TESTS: whether the tests are registered in which the compiler only reads a
+# source, and refuses it (<name>_refused_<n>). They are given neither the target nor the
+# preset's flags, so a sanitizer's or a cross preset would repeat what linux-clang said. A
+# test that does pass a flag or the target does not ask this variable.
+set(VTR_COMPILE_TESTS ${VTR_BUILD_TESTS})
+if(VTR_FREESTANDING OR WIN32 OR CMAKE_CROSSCOMPILING OR
+   (CMAKE_CXX_FLAGS AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
+  set(VTR_COMPILE_TESTS OFF)
+endif()
 
 # How the files of vtr's own directories compile. A project that includes this file keeps
 # its settings: these are not set in its directories.
@@ -160,9 +169,10 @@ endif()
 # A name in DEPS that stands for the component of the system that is built for: random-system
 # is random-linux or random-windows, which have <vtr/random/system.hpp> each, and x509-system
 # is x509-linux or x509-windows, with <vtr/x509/system_anchors.hpp> (decision 0242 items 8
-# and 15), and net-system is net-linux or net-windows, with <vtr/net/system_network.hpp>
-# (decision 0261). vtr::random-system is the target. A build without a system has none.
-set(VTR_SYSTEM_COMPONENTS random x509 net)
+# and 15), net-system is net-linux or net-windows, with <vtr/net/system_network.hpp>
+# (decision 0261), and log-system is log-linux or log-windows, with <vtr/log/system.hpp>.
+# vtr::random-system is the target. A build without a system has none.
+set(VTR_SYSTEM_COMPONENTS random x509 net log)
 function(_vtr_component name out)
   set(${out} "${name}" PARENT_SCOPE)
   foreach(c IN LISTS VTR_SYSTEM_COMPONENTS)
@@ -814,6 +824,10 @@ function(vtr_fuzz)
       file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
     endif()
     add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
+    # Most replays end within a second and the longest takes 17 (netstack_input, on Windows).
+    # One that hangs must not hold a gate for an hour.
+    math(EXPR limit "60 * ${VTR_TEST_TIME_SCALE}")
+    set_tests_properties(${A_NAME}_replay PROPERTIES TIMEOUT ${limit})
     _vtr_build_target(${A_NAME}_replay ${A_NAME})
   endif()
 endfunction()

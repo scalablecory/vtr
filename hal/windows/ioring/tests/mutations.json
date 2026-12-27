@@ -208,8 +208,8 @@
  },
  {
   "file": "hal/windows/ioring/src/block.cpp",
-  "from": "  if (::GetFileType(file) != FILE_TYPE_DISK || ::GetFileSizeEx(file, &bytes) == 0)",
-  "to": "  if (::GetFileSizeEx(file, &bytes) == 0 && ::GetFileType(file) == FILE_TYPE_DISK)",
+  "from": "  if (::GetFileType(file) != FILE_TYPE_DISK)\n",
+  "to": "  if (::GetFileType(file) != FILE_TYPE_DISK && false)\n",
   "test": "ioring_block_test",
   "filter": "ioring block_file: refuses bad options, small files, and what is not a file",
   "preset": "windows-clang",
@@ -268,5 +268,24 @@
   "filter": "ioring block_file: a network file grants a cancel, and its next read is served",
   "preset": "windows-clang",
   "why": "a canceled read of a slow server holds its buffer until the server answers"
- }
+ },
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  if (name.find(L'\\0') != std::wstring::npos)", "to": "  if (name.find(L'\\0') != std::wstring::npos && false)", "test": "ioring_open_test", "filter": "a name with a NUL inside", "why": "a name with a NUL opens the file whose name ends there"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "MultiByteToWideChar(CP_UTF8,", "to": "MultiByteToWideChar(CP_ACP,", "test": "ioring_open_test", "filter": "a file's name is a path", "why": "narrow text is read in the PC's own code page"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "    if ((marks & FILE_ATTRIBUTE_DIRECTORY) != 0)", "to": "    if ((marks & FILE_ATTRIBUTE_DIRECTORY) != 0 && false)", "test": "ioring_open_test", "filter": "a refusal says whether", "why": "a folder is reported as a missing permission"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "to_write && (marks & FILE_ATTRIBUTE_READONLY) != 0", "to": "to_write && (marks & FILE_ATTRIBUTE_READONLY) != 0 && false", "test": "ioring_open_test", "filter": "a file marked read-only", "why": "a file marked read-only is reported as a missing permission"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  case ERROR_FILE_NOT_FOUND:\n", "to": "", "test": "ioring_open_test", "filter": "a refusal says whether", "why": "a missing file is an I/O failure without a reason"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  case ERROR_PATH_NOT_FOUND:\n", "to": "", "test": "ioring_open_test", "filter": "a missing folder", "why": "a missing folder is an I/O failure without a reason"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  case ERROR_SHARING_VIOLATION:\n", "to": "", "test": "ioring_open_test", "filter": "a refusal says whether", "why": "a file that another program holds is an I/O failure without a reason"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  case ERROR_ACCESS_DENIED:\n", "to": "", "test": "ioring_open_test", "filter": "a refusal says whether", "why": "a missing permission is an I/O failure without a reason"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  case ERROR_FILE_EXISTS:\n", "to": "", "test": "ioring_open_test", "filter": "a file that is there is refused", "why": "create says an I/O failure for a file that is there"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "options.or_open ? OPEN_ALWAYS : CREATE_NEW", "to": "options.or_open ? OPEN_ALWAYS : CREATE_ALWAYS", "test": "ioring_open_test", "filter": "a file that is there is refused", "why": "create empties a file that is there"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "const bool existed = options.or_open && ::GetLastError() == ERROR_ALREADY_EXISTS;", "to": "const bool existed = false;", "test": "ioring_open_test", "filter": "what cannot be made leaves no file", "why": "a file that was there is deleted when it cannot grow"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "    if (!kept_ && ::GetFileSizeEx", "to": "    if (!kept_ && false && ::GetFileSizeEx", "test": "ioring_open_test", "filter": "what cannot be made leaves no file", "why": "an empty file stays behind when the disk is full"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": " && size.QuadPart == 0) {", "to": ") {", "test": "ioring_open_test", "filter": "what cannot be made leaves no file", "expect": "survives", "why": "a file that another program filled meanwhile is removed: no test can act between the two calls of create"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  if (now.QuadPart >= bytes)\n", "to": "  if (now.QuadPart == bytes)\n", "test": "ioring_open_test", "filter": "new blocks can be reached", "why": "grow cuts a file that another program made longer"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  geometry_.block_count = blocks;", "to": "  (void)0;", "test": "ioring_open_test", "filter": "new blocks can be reached", "why": "the new blocks cannot be reached"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  if (blocks < geometry_.block_count)", "to": "  if (blocks < geometry_.block_count && false)", "test": "ioring_open_test", "filter": "fewer blocks, a full disk", "why": "grow with fewer blocks makes the end of the file unreachable"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "    lengthen(file, bytes_of(blocks, g.block_size));", "to": "    (void)&lengthen;", "test": "ioring_open_test", "filter": "makes a file of that many blocks", "why": "the made file has no size"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  if (g.block_count == 0)\n", "to": "  if (g.block_count == 0 && false)\n", "test": "ioring_open_test", "filter": "a refusal says whether", "why": "a file smaller than a block is refused without the reason"},
+ {"file": "hal/windows/ioring/src/block.cpp", "preset": "windows-clang", "from": "  (void)bytes_of(options.blocks, options.block_size); // refused before there is a file", "to": "  // refused later, or not at all", "test": "ioring_open_test", "filter": "what cannot be made leaves no file", "why": "create with or_open and without a size opens the file that is there"}
 ]
