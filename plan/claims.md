@@ -332,11 +332,11 @@ Claude's reading, the protocol both leads follow:
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
-  decision 0266 first; a password with a limit on guesses, a short way to trust the
-  device's own certificate, a limit on connections that comes with
-  `web::from_everywhere`. `libraries/net/web-server`, its examples, and at most a new
-  component for the password. Nothing in your `web`, `http` or `tls`: what they lack goes
-  into the notes to you.
+  decision 0266. Now: a page at `/`, start lines that print its address, a taken port that
+  is named, a certificate that survives a rename. A password, and a short way to trust the
+  certificate, only after a trial on a phone. No limit that nobody configured.
+  `libraries/net/web-server` and its examples. Nothing in your `web`, `http` or `tls`: what
+  they lack goes into the notes to you.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
