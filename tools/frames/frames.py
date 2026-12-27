@@ -7,14 +7,15 @@ GCC describes each coroutine's frame as a structure named `<mangled>.Frame`, Cla
 per instantiation; a budget holds for the largest.
 
 usage:
-  frames.py list BINARY [REGEX] [--members N] [--instances] [--nested]
+  frames.py list BINARY [REGEX] [--members N] [--instances] [--nested [--depth N]]
       one line per coroutine whose demangled name matches REGEX: the largest frame's size
       and the name with template arguments shortened to <>; --members N adds the N
       largest members of that frame (bytes up to the next member); --instances a line
       (`=`) per instantiation, with its template arguments, for a coroutine that has
       several;
       --nested the tree of callee frames elided into it (`+bytes name`, `xN` when one
-      callee is nested N times, a frame per call site).
+      callee is nested N times, a frame per call site); --depth N its first N levels: 1
+      says what the frame itself is made of.
   frames.py elided BINARY [REGEX]
       each coroutine (REGEX matching its demangled name) whose frame was elided into a
       caller's (Clang's HALO), the number of callers and their names, then a count.
@@ -26,8 +27,9 @@ usage:
       (exit 1) when a coroutine matching the pattern is over its budget, has no budget,
       or a budgeted coroutine is not in the binary (renamed or gone); one line each.
       With "exclude": REGEX, a frame is measured without the elided frames of the
-      coroutines whose short name REGEX matches, at any depth (a test's handlers, which Clang places in
-      the budgeted frames when they are awaited at once): what the budgeted code holds.
+      coroutines whose short name REGEX matches, at any depth (a test's handlers, which Clang
+      places in the budgeted frames when they are awaited at once): what the budgeted code
+      holds.
   frames.py check SPEC BINARY KEY --propose
       prints, in place of the verdict, a JSON object of budgets for KEY (which the spec
       need not have yet): each matching
@@ -40,8 +42,9 @@ usage:
   frames.py try TARGET --copy FILE[=HEADER] [--copy ...] [-p PRESET] [REGEX]
       the same between the program TARGET of PRESET (linux-clang) and the one that it is with
       FILE, a changed copy, in place of the tree's header of that name (HEADER, the end of its
-      path, when there are several). It is linked in build/frames/; the tree and the preset's
-      build stay as they are (try_copy.py).
+      path, when there are several). A header that the tree does not have, which another copy
+      includes, has the name that #include has: --copy mine/new.hpp=vtr/x/new.hpp. It is linked
+      in build/frames/; the tree and the preset's build stay as they are (try_copy.py).
 
 Needs llvm-dwarfdump-20 and llvm-cxxfilt-20 (c++filt cannot demangle Clang's constrained
 templates): exit 77 (a skip) when they are missing; exit 2 for a usage error, a spec with
@@ -120,8 +123,8 @@ def short_name(demangled):
 
 def excluded_bytes(frame, by_name, demangled, exclude, depth=0):
     """The bytes of `frame` that hold elided frames of coroutines whose short name
-    `exclude` matches, at any depth: such a member counts to the next member (or the frame's end), and any
-    other elided frame counts its own excluded bytes."""
+    `exclude` matches, at any depth: such a member counts to the next member (or the frame's
+    end), and any other elided frame counts its own excluded bytes."""
     ms = sorted((m for m in frame['members'] if m['offset'] is not None),
                 key=lambda m: m['offset'])
     total = 0
@@ -262,10 +265,10 @@ def elided_members(frame, by_name):
     return out
 
 
-def nested(frame, by_name, demangled, depth=1):
-    """Lines of the tree of elided callee frames in `frame`: indented by depth, each with
-    its bytes and short name, and `xN` when the same callee is nested N times in one
-    frame (a frame per call site)."""
+def nested(frame, by_name, demangled, deepest=32, depth=1):
+    """Lines of the tree of elided callee frames in `frame`, `deepest` levels of it: indented by
+    depth, each with its bytes (what is nested in it among them) and short name, and `xN` when
+    the same callee is nested N times in one frame (a frame per call site)."""
     lines, seen = [], {}
     for span, typ in elided_members(frame, by_name):
         seen.setdefault(typ, []).append(span)
@@ -273,8 +276,8 @@ def nested(frame, by_name, demangled, depth=1):
         times = f'  x{len(spans)}' if len(spans) > 1 else ''
         lines.append(f'{"  " * depth}{"":6s}  {"+%d" % sum(spans):<6s}  '
                      f'{short_name(demangled[typ])}{times}')
-        if depth < 32:
-            lines += nested(by_name[typ], by_name, demangled, depth + 1)
+        if depth < deepest:
+            lines += nested(by_name[typ], by_name, demangled, deepest, depth + 1)
     return lines
 
 
@@ -344,12 +347,18 @@ def demangle(names):
 
 
 def cmd_list(args):
-    count = 0
-    if '--members' in args:
-        i = args.index('--members')
-        count = int(args[i + 1])
-        del args[i:i + 2]
-    flags = {a for a in args if a in ('--instances', '--nested')}
+    counts = {'--members': 0, '--depth': 0}
+    for option in counts:
+        if option in args:
+            i = args.index(option)
+            if not args[i + 1:] or not args[i + 1].isdigit():
+                print(f'frames list: {option} takes a number', file=sys.stderr)
+                return 2
+            counts[option] = int(args[i + 1])
+            del args[i:i + 2]
+    count, deepest = counts.values()
+    flags = {a for a in args if a in ('--instances', '--nested')} | (
+        {'--nested'} if deepest else set())
     args = [a for a in args if a not in flags]
     if len(args) not in (1, 2):
         print(__doc__, file=sys.stderr)
@@ -368,7 +377,7 @@ def cmd_list(args):
             for size, dem in every[name]:
                 print(f'        = {size:6d}  {instance_name(dem)[:110]}')
         if '--nested' in flags:
-            for line in nested(f, by_name, demangled):
+            for line in nested(f, by_name, demangled, deepest or 32):
                 print(line)
     return 0
 

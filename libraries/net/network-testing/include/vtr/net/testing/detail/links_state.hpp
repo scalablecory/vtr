@@ -23,11 +23,24 @@ struct group_datagram {
   std::vector<std::byte> bytes;
 };
 
-// Another machine on a link. It has IPv4 alone.
+// Another machine on a link. An address that it does not have is unspecified.
 struct station {
   made_up_link on;
-  io::ipv4_address address;
-  std::function<void(const group_datagram&)> hears; // once for each datagram that reaches it
+  io::ipv4_address address{};
+  io::ipv6_address link_local{}, wide{};
+  bool off = false;                                   // it neither hears nor says anything
+  std::function<void(const group_datagram&)> hears{}; // once for each datagram that reaches it
+
+  [[nodiscard]] bool has(const io::ipv6_address& at) const noexcept {
+    return !at.is_any() && (at == link_local || at == wide ||
+                            (!address.is_any() && at == io::ipv6_address::mapped(address)));
+  }
+  // What it says comes from here; unspecified when it cannot say anything there.
+  [[nodiscard]] io::ipv6_address source_for(const io::ipv6_address& to) const noexcept {
+    if (to.is_v4_mapped())
+      return address.is_any() ? io::ipv6_address{} : io::ipv6_address::mapped(address);
+    return link_local;
+  }
 };
 
 // It belongs to the backend and stays there once closed.
@@ -62,8 +75,8 @@ struct links_state {
   // Port 0: a free one.
   made_up_group_socket open(made_up_link on, const station* of, std::uint16_t port);
   void send(const group_port& from, const io::ipv6_endpoint& to, std::span<const std::byte> bytes);
-  // A machine that the test makes there gets its next address. It stays until it is taken off.
-  [[nodiscard]] io::ipv4_address next_address(made_up_link on) noexcept;
+  // A machine that the test makes there, with its next addresses. It stays until it is taken off.
+  [[nodiscard]] station next_station(made_up_link on) noexcept;
 
   network_state* net;
   std::array<place, 2> places{};
@@ -77,8 +90,13 @@ struct links_state {
   std::uint16_t next_port = 40000;     // of who asks once
   std::vector<group_port*> ports;      // the open ones, in the order they came
   std::vector<const station*> stations;
+  std::array<made_up_radio, 2> radios{}; // how each link carries what is sent
 
 private:
+  // `what` on its way to one machine: once, or as the link's radio has it.
+  void carry(made_up_link on, const station* to, bool to_sender, const group_datagram& what);
+  // True so many times in a hundred; takes no random number for zero.
+  [[nodiscard]] bool happens(unsigned percent) noexcept;
   void arrive(made_up_link on, const station* at, const group_datagram& what);
   [[nodiscard]] bool hears(const group_port& at, made_up_link sent_on) const noexcept;
 };

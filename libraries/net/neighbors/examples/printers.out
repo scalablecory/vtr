@@ -1,0 +1,6 @@
+$ printers
+Hall printer, a LaserWriter 400, at 192.0.2.20:631
+$ printers
+no printer answered
+$ printers
+this machine is in no network with neighbors: no cable is plugged in, or it has no address there

@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The gate asks for the branch's mutants, and `probe.py` answers more** (2026-12-27,
+  tools batch 21). `check.py gate` without `--only` stops before its first step while a
+  mutation entry that the branch added or changed has no verdict that proves it, and
+  prints the one command that runs those; with `--only` it stays a note. `probe.py FILE`
+  finds the libraries to link by itself; `--against REV` says whether the machine code is
+  the same, and compares sizes, frames and instructions with those of REV; `-p` takes
+  several presets, and is refused beside `--cxx`. `insn.py` builds the program before it
+  counts. `commit_checks.py` refuses a subject that the branch's last commit has.
 - **`web::found_as` answers only to names that a network at home can have** (2026-12-27,
   decision 0261, `web-server`). A website can point its name at a machine at home, and a
   visitor's browser then reads and uses the server as that website's. So a server with a

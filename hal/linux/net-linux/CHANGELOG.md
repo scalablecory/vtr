@@ -23,7 +23,8 @@ Usage guide unchanged: `web::kept_in` is how a program uses them.
   end the program.
 - `system_network::neighborhood`: the links on which neighbors are, and sockets for
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
-  beside the system's responder.
+  beside the system's responder. A program without a descriptor left is told that, not
+  that the link has gone.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
 - `system_neighborhood::called`: the host name up to its first dot, by which
   `net::machine_name` knows the computer's own name.

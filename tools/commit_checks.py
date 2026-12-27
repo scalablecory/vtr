@@ -7,9 +7,11 @@
     tools/commit_checks.py --since REV      the branch's change since it left REV
     tools/commit_checks.py --all            every check, whatever changed
 
-With --message the message is looked at first, and nothing runs when git would not take the file
-or it does not end with a Co-Authored-By line. --commit does that too, and commits when every
-check passed: the changes of the PATHs (files or directories, new and deleted files included)
+With --message the message is looked at first, and nothing runs when git would not take the file,
+when it does not end with a Co-Authored-By line, or when it has the subject of the branch's last
+commit (merges aside): the text of that one, most likely, as the new one was not written. To
+amend that commit, leave --message out. --commit looks at it too, and commits when every check
+passed: the changes of the PATHs (files or directories, new and deleted files included)
 and nothing else, or without one what is staged. The mutation specs are then checked as the
 commit will hold them, in a checkout of that (4 s more), so an unfinished item's entries do not
 refuse a finished one's commit. The other checks still read the whole tree: two commits can come
@@ -234,17 +236,23 @@ def tell(name, cmd, status, out, seconds):
     sys.stdout.flush()
 
 
-def bad_message(path):
-    """Why `git commit -F path` would fail or make a commit without its attribution, or None."""
+def bad_message(path, root):
+    """Why `git commit -F path` would fail, make a commit without its attribution or repeat the
+    last commit's subject, or None."""
     try:
         with open(path, encoding='utf-8') as f:
-            lines = [line.strip() for line in f if line.strip()]
+            text = f.read().strip()
     except (OSError, ValueError) as e:
         return 'cannot be read: %s' % e
-    if not lines:
+    if not text:
         return 'is empty'
-    if not re.match(r'co-authored-by: \S', lines[-1], re.I):
+    if not re.match(r'co-authored-by: \S', text.splitlines()[-1], re.I):
         return 'does not end with a Co-Authored-By line'
+    subject = ' '.join(re.split(r'\n\s*\n', text)[0].split())  # its first paragraph, as git has it
+    last = (git(root, 'log', '-1', '--first-parent', '--no-merges', '--format=%h %s') or '').split()
+    if last[1:] == subject.split():
+        return 'has the subject of the commit before, %s: write the new one\'s text into it' % (
+            ' '.join(last))
     return None
 
 
@@ -324,7 +332,7 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     if a.commit is not None and (a.message is not None or a.since != 'HEAD'):
         ap.error('--commit takes neither --message nor --since')
     message = a.message if a.commit is None else a.commit
-    why = message is not None and bad_message(message)
+    why = message is not None and bad_message(message, root)
     if why:
         print('[FAIL] the message file %s %s; nothing was checked' % (message, why))
         return 2

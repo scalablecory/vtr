@@ -1,8 +1,7 @@
 // Power cuts during fat::format, on a card in memory that holds old bytes. It flushes everything
 // before it writes the boot sector's signature, so what mounts afterwards is whole.
 //
-//   python3 tools/probe.py research/fat-torn-sector/cut_format.cpp --link coro
-//       --flags=hal/linux/allocators-hosted/src/system_chunks.cpp
+//   tools/probe.py research/fat-torn-sector/cut_format.cpp
 //
 // 500 draws (seed = draw * 1000 + write) for each of its writes, 2026-12-24:
 //   old bytes 0x00   5000 cuts   233 mount afterwards   0 of them not clean

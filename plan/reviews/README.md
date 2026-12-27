@@ -92,6 +92,7 @@ phase 13h by backlog item).
 | [2026-12-26-field-coding-qpack-http3.md](2026-12-26-field-coding-qpack-http3.md) | `libraries/net/field-coding`, `libraries/net/qpack` and `libraries/net/http3`: prefix integers and Huffman, QPACK's table, encoder and decoder, the HTTP/3 server connection and server | 2026-12-26 | 8 (FQ3-) | 0 |
 | [2026-12-26-http2.md](2026-12-26-http2.md) | `libraries/net/http2`: HPACK, the connection core, the server and client adapters | 2026-12-26 | 7 (H2R-) | 0 |
 | [2026-12-26-tls-stream-out-of-memory.md](2026-12-26-tls-stream-out-of-memory.md) | `libraries/security/tls-stream`: a stream whose sender gets no | 2026-12-26 | 1 (TSM-) | 1: TSM-1 (phase 12m) |
+| [2026-12-27-ipv6-endpoint-zone.md](2026-12-27-ipv6-endpoint-zone.md) | `io::ipv6_endpoint` and link-local IPv6 addresses | 2026-12-27 | 1 (EPZ-) | 1: EPZ-01 (phase 12m) |
 <!-- end generated -->
 
 ## How the open findings are counted

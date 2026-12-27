@@ -27,8 +27,7 @@ struct ticket_machine {
     const auto now = address.now();
     std::string shown =
         now.address.is_any() ? describe(now.trouble) : io::text(now.address).c_str();
-    printers.each(
-        [&](const vtr::mdns::service_news& one) { shown += ", " + std::string(one.name); });
+    printers.each([&](const net::service& one) { shown += ", " + std::string(one.name); });
     return shown;
   }
 };

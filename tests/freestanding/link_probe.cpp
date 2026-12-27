@@ -197,10 +197,17 @@ int network_calls() {
   return port.poll(now) || port.trouble() != phy::error::absent ? 26 : 0;
 }
 
-// One place, so that the table asks nobody for memory.
-struct one_block {
-  alignas(16) std::byte room[640];
-  void* allocate(std::size_t n, std::size_t) noexcept { return n <= sizeof room ? room : nullptr; }
+// Room for one service and who announces it, so that the table asks nobody for memory.
+struct few_blocks {
+  alignas(16) std::byte room[1024];
+  std::size_t used;
+  void* allocate(std::size_t n, std::size_t) noexcept {
+    n = (n + 15) / 16 * 16;
+    if (n > sizeof room - used)
+      return nullptr;
+    used += n;
+    return room + used - n;
+  }
   void deallocate(void*, std::size_t, std::size_t) noexcept {}
 };
 
@@ -208,8 +215,8 @@ struct one_block {
 int browsing_calls() {
   using namespace vtr;
   static std::array<std::byte, 512> message;
-  static one_block memory;
-  mdns::browse_table<alloc::allocator_ref<one_block>> table(
+  static few_blocks memory;
+  mdns::browse_table<alloc::allocator_ref<few_blocks>> table(
       {.seed = random::key{1, 2}, .type = "_ipp._tcp"}, time::instant{}, memory);
   dns::name type, name;
   type.assign("_ipp._tcp.local");

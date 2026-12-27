@@ -225,7 +225,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   inventory retained-cost getters, source affinity and ownership promises as well as
   constructors. Compare the fields and sizes of every retained record on both pointer
   widths before migrating callers; writable capacity and retained backing cost can differ.
-  A Python test helper other tests import is an interface: grep its importers. To remove
+  A Python module that others import, a tool's too, is an interface: grep its importers
+  (`git grep -nE '^\s*(import|from) .*\bNAME\b' -- '*.py'`) as well as the documents that
+  name it and the scripts that run it. To remove
   an overload, delete it and let `tools/check.py build --all -k` list its callers. When
   you remove or rename an API, grep the tree for the old name (agent, skill and rule
   files, READMEs, `USAGE.md` guides and their examples, which the same commit keeps the
@@ -335,7 +337,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A new core whose answer a slow and plain way can give too (a count, a model, the old
   code) has that way as its first commit, with random inputs through both; the core comes
   after it. A model that has to be made milder to pass says what it now forgives, and a
-  test bounds that.
+  test bounds that. What keeps the sayings of many others and tells their sum has such a
+  model before its first reader, who gets it too.
+- After a merge of main, build the users of each interface that your branch changed
+  (`check.py list --users`): main may hold a new one.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.

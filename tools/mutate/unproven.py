@@ -1,9 +1,11 @@
-"""The mutation entries that a branch added and that no run has judged: what `check.py gate` names
-at its end, since an entry that never ran proves nothing and looks like one that did.
+"""The mutation entries that a branch added and that no run has judged: `check.py gate` fails with
+them, and names them at its end with `--only`, since an entry that never ran proves nothing and
+looks like one that did.
 
 A verdict is one of the last runs' (verdicts.py) or a kept record (proven.py), in this checkout or
 in another worktree of the repository. One of older code counts: `mutate.py --skip-proven` says
-which are proven at this one. An entry whose last verdict is no pass is named with it."""
+which are proven at this one. An entry whose last verdict is no pass is named with it. One whose
+oracle skipped when it was run here can have no verdict on this machine: a note says so."""
 import json
 import os
 
@@ -15,6 +17,7 @@ from . import verdicts
 from .apply import Tree
 
 GOOD = ('killed', 'expected')
+SKIPS = 'its oracle skips on this machine'
 
 
 def branch_entries(root, base):
@@ -44,13 +47,13 @@ def last_verdicts(entries, tree):
             found[i] = record['verdict']
     for path in verdicts.files(tree):
         try:
-            judged = verdicts.read(path)[1]
+            judged, skipped = verdicts.read(path)[1], verdicts.read(path, 'skips')[1]
         except (OSError, ValueError):
             continue
-        for one in judged:
+        for one in judged + skipped:
             i = wanted.get(json.dumps(one['entry'], sort_keys=True))
-            if i is not None:
-                found[i] = one['verdict']
+            if i is not None and ('verdict' in one or i not in found):
+                found[i] = one.get('verdict', SKIPS)
     return found
 
 
@@ -73,20 +76,26 @@ def unproven(root, base, save=None):
             if last.get(i) not in GOOD], len(entries)
 
 
-def lines(root, base, save=None):
-    """What a gate says of them: nothing when every entry of the branch has passed once."""
-    without, count = unproven(root, base, save)
+def lines(root, base, save=None, mark='[note]'):
+    """What a gate says of them, `mark` first: nothing when every entry of the branch has passed
+    once."""
+    all_, count = unproven(root, base, save)
+    without = [one for one in all_ if one[2] != SKIPS]
+    skipping = [] if len(without) == len(all_) else [
+        '[note] %d of the branch\'s %d mutation entries ran nowhere: %s' % (
+            len(all_) - len(without), count, SKIPS)]
     if not without:
-        return []
+        return skipping
     by, run = {}, {}
     for spec, index, verdict in without:
         by.setdefault((spec, verdict), []).append(index)
         run.setdefault(spec, []).append(index)
-    return ['[note] %d of the branch\'s %d mutation entries have no verdict that proves them:' % (
-        len(without), count)] + [
+    return skipping + [
+        '%s %d of the branch\'s %d mutation entries have no verdict that proves them:' % (
+            mark, len(without), count)] + [
         '    %s: %s: %s' % (spec, specs.ranges(indices), verdict or 'never ran')
         for (spec, verdict), indices in by.items()] + [
         # Not `--only branch --skip-proven`, which also takes what a later change can affect: a
         # run started for two entries took 62.
-        '    tools/mutate.py --spec %s --only %s' % (spec, specs.ranges(indices))
-        for spec, indices in run.items()]
+        '    ' + '; '.join('tools/mutate.py --spec %s --only %s' % (spec, specs.ranges(indices))
+                          for spec, indices in run.items())]

@@ -65,7 +65,7 @@
    "from": "        times = f'  x{len(spans)}' if len(spans) > 1 else ''", "to": "        times = ''",
    "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
   {"file": "tools/frames/frames.py", "why": "the nested tree stops at the first level",
-   "from": "            lines += nested(by_name[typ], by_name, demangled, depth + 1)", "to": "            pass",
+   "from": "            lines += nested(by_name[typ], by_name, demangled, deepest, depth + 1)", "to": "            pass",
    "cmd": "python3 -m unittest -q tools/tests/test_frames.py"},
   {"file": "tools/frames/frames.py", "why": "an elided frame spans to the frame's end",
    "from": "            end = ms[i + 1]['offset'] if i + 1 < len(ms) else frame['size']\n            out.append", "to": "            end = frame['size']\n            out.append",
@@ -93,5 +93,10 @@
  {"file": "tools/frames/try_copy.py", "why": "a program that the header is not in says that nothing changes", "from": "        if not with_it:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
  {"file": "tools/linked.py", "why": "the sources of its libraries keep the tree's header", "from": "        for text in ninja(self.dir, 'query', *sorted(libraries)).split('  input: ')[1:] \\\n                if libraries else ():", "to": "        for text in ():", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
  {"file": "tools/frames/try_copy.py", "why": "one of several headers of a name is taken", "from": "    if len(found) != 1:", "to": "    if not found:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
- {"file": "tools/frames/try_copy.py", "why": "a program without a coroutine that matches passes", "from": "    if not before and not after:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"}
+ {"file": "tools/frames/try_copy.py", "why": "a program without a coroutine that matches passes", "from": "    if not before and not after:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/frames.py", "why": "--depth is ignored and the whole tree is shown", "from": "        if depth < deepest:", "to": "        if depth < 32:", "cmd": "python3 -m unittest -q -f tools/tests/test_frames.py"},
+ {"file": "tools/frames/frames.py", "why": "--depth shows a level too few", "from": "nested(f, by_name, demangled, deepest or 32)", "to": "nested(f, by_name, demangled, (deepest or 32) - 1)", "cmd": "python3 -m unittest -q -f tools/tests/test_frames.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a header that the tree does not have is refused", "from": "    if meant and not found:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a new header that nobody reads gives the frames of the tree as those with it", "from": "    if unread:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"},
+ {"file": "tools/frames/try_copy.py", "why": "a mutant in the tree is built as the tree", "from": "    why = held.refusal(ROOT)", "to": "    why = None", "cmd": "python3 -m unittest -q -f tools/tests/test_try_copy.py"}
 ]

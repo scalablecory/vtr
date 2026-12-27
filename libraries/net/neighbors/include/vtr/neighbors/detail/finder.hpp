@@ -23,16 +23,17 @@
 #include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/neighbors/name_state.hpp>
+#include <vtr/neighbors/neighbor_address.hpp>
 #include <vtr/net/neighborhood.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::net::detail {
 
-// The groups to which a link's messages go, by family.
-constexpr io::ipv6_endpoint group_of(const link_info& link) noexcept {
-  return link.ipv4.is_any() ? io::ipv6_endpoint(mdns::group6, mdns::port)
-                            : io::ipv6_endpoint(io::ipv6_address::mapped(mdns::group), mdns::port);
+// The group to which a message goes.
+constexpr io::ipv6_endpoint group_of(bool ipv6) noexcept {
+  return ipv6 ? io::ipv6_endpoint(mdns::group6, mdns::port)
+              : io::ipv6_endpoint(io::ipv6_address::mapped(mdns::group), mdns::port);
 }
 
 // One search. It lives in the frame of find_neighbor, whose tasks it starts.
@@ -42,7 +43,11 @@ public:
   search(Network& net, neighborhood_of<Network>& around, const dns::name& wanted, Pages pages)
       : loop_(&net.loop()), around_(&around), wanted_(wanted), pool_(2048, pages) {}
 
-  [[nodiscard]] const std::optional<io::ipv4_address>& found() const noexcept { return found_; }
+  // After the first answer that has only a link-local address, another is waited for so long:
+  // answers come within 120 ms (RFC 6762 6), and a machine's families answer by themselves.
+  static constexpr time::duration better_within = time::milliseconds(250);
+
+  [[nodiscard]] const std::optional<neighbor_address>& found() const noexcept { return found_; }
 
   // Asks on the links that there are now, until somebody answers or they are others.
   task<void> on_these_links(exec::open_scope& scope) {
@@ -63,16 +68,24 @@ private:
     try {
       auto socket = around_->ask(link.number);
       while (!stop.requested()) {
-        const time::instant end = loop_->now() + pause;
-        if (vtr::lease question = pool_.try_acquire(); !question.empty()) {
+        time::instant end = loop_->now() + pause;
+        bool any_sent = false;
+        for (const bool ipv6 : {false, true}) { // two conversations (RFC 6762 20)
+          if (ipv6 ? link.ipv6_count == 0 : link.ipv4.is_any())
+            continue;
+          vtr::lease question = pool_.try_acquire();
+          if (question.empty())
+            break;
           dns::writer w(question.spare());
-          w.write_header({.qdcount = 1});
+          w.write_header({.qdcount = 2});
           w.write_question(wanted_, dns::type_a, dns::class_in);
+          w.write_question(wanted_, dns::type_aaaa, dns::class_in);
           question.commit(static_cast<std::uint32_t>(w.size()));
-          const auto sent = co_await socket.send_to(std::move(question), group_of(link), stop);
-          if (sent.status)
-            pause = std::min(pause * 2, time::seconds(3600));
+          const auto sent = co_await socket.send_to(std::move(question), group_of(ipv6), stop);
+          any_sent = any_sent || sent.status.has_value();
         }
+        if (any_sent)
+          pause = std::min(pause * 2, time::seconds(3600));
         while (loop_->now() < end && !stop.requested()) {
           vtr::lease buffer = pool_.try_acquire();
           if (buffer.empty())
@@ -85,14 +98,26 @@ private:
           const io::ipv6_endpoint from = got.status->source;
           if (from.port() != mdns::port || !link.reaches(from.address())) // (11)
             continue;
-          if (const auto address = mdns::address_in(got.buffer.bytes(), wanted_)) {
-            found_ = found_ ? found_ : address;
+          const mdns::answered_addresses here = mdns::addresses_in(got.buffer.bytes(), wanted_);
+          if (here.four || here.six) {
+            const io::ipv6_address address =
+                here.four ? io::ipv6_address::mapped(*here.four) : *here.six;
+            if (!found_ || found_->address().is_link_local())
+              found_ = neighbor_address(address, link.number);
             scope.cancel();
             co_return;
+          }
+          if (here.link_local && is_plain_link_local(*here.link_local) && !found_) {
+            found_ = neighbor_address(*here.link_local, link.number);
+            end = std::min(end, loop_->now() + better_within);
           }
         }
         // The pause is over; or a receive fails, and that is waited out.
         (void)co_await loop_->sleep_until(end, stop);
+        if (found_) {
+          scope.cancel();
+          co_return;
+        }
       }
     } catch (const vtr::failure&) {
       // No socket there, or it broke: the other links go on, and a change starts all anew.
@@ -102,13 +127,13 @@ private:
   exec::executor* loop_;
   neighborhood_of<Network>* around_;
   dns::name wanted_;
-  std::optional<io::ipv4_address> found_;
+  std::optional<neighbor_address> found_;
   paged_buffer_pool<Pages> pool_;
 };
 
 // The address of `wanted` from whoever answers first, on any link, until `stop`; then `canceled`.
 template <class Network, alloc::allocator Pages>
-task<io::outcome<io::ipv4_address>> find_neighbor(Network& net, link_choice choice, Pages pages,
+task<io::outcome<neighbor_address>> find_neighbor(Network& net, link_choice choice, Pages pages,
                                                   dns::name wanted, io::cancel_token stop) {
   auto around = net.neighborhood(choice);
   search<Network, Pages> looking(net, around, wanted, pages);

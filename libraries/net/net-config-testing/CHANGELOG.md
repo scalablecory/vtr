@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `laptop_finds` over `machine_name::find`'s new answer; the guide's programs take a
+  `net::service` from their browser.
 - `dhcp_server::client`: the hardware address of who asked last.
 Usage guide unchanged: only a test of a card that is replaced needs it.
 - `dhcp6_server::clients`: the DUIDs of all who asked.
