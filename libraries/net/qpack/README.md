@@ -16,8 +16,9 @@ sections, and closes the connection with the error codes it returns. It depends 
 - A decoder: encoder instructions applied whole, a partial one left for the caller and
   one that cannot fit refused as soon as its length is read; field sections decoded
   into caller spans, a section ahead of the table reported `blocked` without consuming
-  it; Section Acknowledgment, Stream Cancellation and Insert Count Increment written on
-  request.
+  it, each literal's never-indexed bit reported where the caller asks
+  (`decode_output::never_indexed`, for an intermediary to forward it); Section
+  Acknowledgment, Stream Cancellation and Insert Count Increment written on request.
 - An encoder: inserts within a share of the capacity, never evicting an entry whose
   insertion is unacknowledged or that an unacknowledged section references, references
   unacknowledged entries only while the stream may block, and writes static references and
@@ -120,9 +121,10 @@ the caller must do:
 
 ## Verification
 
-- `qpack_test` (18 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
+- `qpack_test` (19 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
   byte; every prefix, index and literal error, evicted entries, a lowered capacity's
-  evictions, a post-base name reference; the table's lowercasing;
+  evictions, a post-base name reference, each literal form's never-indexed bit reported;
+  the table's lowercasing;
   encoder- and decoder-stream errors; partial
   instructions; blocked sections; lines past the output; the encoder's policy (never
   indexed, the insert share, the blocked-stream limit, pinned and unacknowledged entries,

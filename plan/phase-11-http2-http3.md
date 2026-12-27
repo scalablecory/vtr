@@ -439,7 +439,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           and respond_head panic on a status outside 200 to 599, a 1xx included, and
           answer 200 and 599". Matrix rfc9114 #50; the README's Not supported names
           interim responses from the caller.
-    - [ ] FQ3-7: the QPACK decoder drops the never-indexed bit (RFC 9204 4.5.4).
+    - [x] FQ3-7: the QPACK decoder reports each kept line's never-indexed bit where the
+          caller gives room (`decode_output::never_indexed`, caller storage, empty by
+          default), false for an indexed line, so an intermediary can forward it as a
+          literal (RFC 9204 4.5.4). `qpack_test` "qpack decoder: each literal form's
+          never-indexed bit is reported, an indexed line's as false, and only where the
+          caller gave room". Matrix rfc9204 #30. `http3` terminates requests and does not
+          ask for it.
     - [x] FQ3-8: a blocked stream is decoded again only once the decoder's insert count
           reached its Required Insert Count (kept in its record, read from the prefix by
           `qpack::decoder::required_insert_count` before any scratch is taken), so one

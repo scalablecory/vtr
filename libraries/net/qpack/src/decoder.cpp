@@ -240,15 +240,18 @@ std::expected<field_line, error> static_entry(u64 index) noexcept {
   return static_table[index];
 }
 
-// Counts a line of `size` (name, value and 32) and keeps it while the output has room;
-// true when kept.
-bool emit(section_state& st, std::string_view name, std::string_view value, u64 size) noexcept {
+// Counts a line of `size` (name, value and 32) and keeps it while the output has room,
+// with its N bit (`never`) where out.never_indexed has room; true when kept.
+bool emit(section_state& st, std::string_view name, std::string_view value, u64 size,
+          bool never) noexcept {
   decoded& d = st.result;
   d.list_size += size;
   if (d.overflow || d.list_size > st.out.max_list_size || d.count == st.out.fields.size()) {
     d.overflow = true;
     return false;
   }
+  if (d.count < st.out.never_indexed.size())
+    st.out.never_indexed[d.count] = never;
   st.out.fields[d.count++] = {name, value};
   return true;
 }
@@ -278,9 +281,10 @@ std::expected<literal, error> read_literal(section_state& st, std::span<const st
   return literal{.length = *len, .fits = true, .text = {room.data(), *len}};
 }
 
-// A line with a referenced name and a literal value (4.5.4, 4.5.6).
+// A line with a referenced name and a literal value (4.5.4, 4.5.6), `never` its N bit.
 std::expected<void, error> name_and_value(section_state& st, std::span<const std::byte> in,
-                                          std::size_t& at, std::string_view name) noexcept {
+                                          std::size_t& at, std::string_view name,
+                                          bool never) noexcept {
   const auto value = read_literal<7>(st, in, at, st.pos);
   if (!value)
     return std::unexpected(value.error());
@@ -290,7 +294,7 @@ std::expected<void, error> name_and_value(section_state& st, std::span<const std
     st.result.list_size += size;
     return {};
   }
-  if (emit(st, name, value->text, size))
+  if (emit(st, name, value->text, size, never))
     st.pos += value->length;
   return {};
 }
@@ -298,6 +302,7 @@ std::expected<void, error> name_and_value(section_state& st, std::span<const std
 // A line with a literal name and a literal value (4.5.6).
 std::expected<void, error> literal_line(section_state& st, std::span<const std::byte> in,
                                         std::size_t& at) noexcept {
+  const std::size_t start = at; // the line's first octet: 001NH
   const auto name = read_literal<3>(st, in, at, st.pos);
   if (!name)
     return std::unexpected(name.error());
@@ -311,7 +316,7 @@ std::expected<void, error> literal_line(section_state& st, std::span<const std::
     st.result.list_size += size;
     return {};
   }
-  if (emit(st, name->text, value->text, size))
+  if (emit(st, name->text, value->text, size, (octet(in[start]) & 0x10) != 0)) // 001N
     st.pos += name->length + value->length;
   return {};
 }
@@ -321,7 +326,7 @@ std::expected<void, error> entry_line(section_state& st,
                                       const std::expected<field_line, error>& f) noexcept {
   if (!f)
     return std::unexpected(f.error());
-  emit(st, f->name, f->value, f->name.size() + f->value.size() + entry_overhead);
+  emit(st, f->name, f->value, f->name.size() + f->value.size() + entry_overhead, false);
   return {};
 }
 
@@ -347,7 +352,8 @@ std::expected<void, error> field_line_at(section_state& st, std::span<const std:
                      : dynamic_entry(st, st.base + v->value);
   if (!f)
     return std::unexpected(f.error());
-  return name_and_value(st, in, at, f->name);
+  const bool never = (first & 0xc0) == 0x40 ? (first & 0x20) != 0 : (first & 0x08) != 0;
+  return name_and_value(st, in, at, f->name, never); // N: 01N or 0000N
 }
 
 } // namespace

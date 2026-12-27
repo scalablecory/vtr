@@ -38,6 +38,11 @@ struct decode_output {
   std::span<char> bytes;
   std::span<field_line> fields;
   std::uint64_t max_list_size; // sum of name + value + 32 over the lines kept
+  // Optional, for an intermediary: never_indexed[i] is set to whether fields[i]'s line was
+  // a literal with the N bit (4.5.4 to 4.5.6), one a forwarder MUST send as a literal again
+  // with the bit set; an indexed line's is false. Written for each kept line below its
+  // size; empty (the default) reports none.
+  std::span<bool> never_indexed = {};
 };
 
 // One decode()'s result.
