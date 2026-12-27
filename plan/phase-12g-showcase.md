@@ -2636,9 +2636,21 @@ line), each part's absence still proven by a footprint gate.
               as a `qr::modules` view and its caption), which `zoned_sink::scan_code`
               takes by pointer, so a sink without `scan_code` holds 8 bytes of it:
               `zoned_sink` 36,856 to 36,744 bytes on x86-64 (GCC).
-          - [ ] A sink without `scan_code` still holds the corner's 8-byte pointer;
-                strict pay-for-use would put it behind `[[no_unique_address]]` and the
-                feature (no shipped image builds such a sink today).
+          - [x] The sink holds no pointer to the corner: the host gives its `scan_corner`
+                to each paint (`zoned_sink::paint(now, corner)`, `dirty(corner)`,
+                `canvas::paint`'s last argument), and `zoned_sink::scan_code` is gone.
+                `zoned_sink` is 36,744 to 36,736 bytes on x86-64 (GCC and Clang,
+                `probe.py --sizeof` against origin/main) with or without `scan_code`, and
+                36,688 both ways on Cortex-M (the pointer lay in padding). A
+                `[[no_unique_address]]` member chosen by the feature, the alternative,
+                would need the sink to be a template over `scan_code`, a run-time field of
+                its config today. hello_web, which shows the code, .text -208 on
+                kvm-x86_64 (`draw_code` -16, `draw_frame` +0, the paint task +16 among 21
+                names; symbols -214) and +0 on qemu-aarch64 (symbols -316); hello_minimal
+                and web_app_uefi link no canvas. A sink without `scan_code` reads no
+                corner it is given (`canvas_scan_test`'s "a config without scan_code"),
+                and the paint task draws a corner changed after a frame before the status
+                is due (a new case); five mutation entries killed.
         - [x] A symbol type bounded below version 7 links no `draw_version` (`if
               constexpr` on the bound): hello_web -446 bytes of it on kvm-x86_64, -396 on
               qemu-aarch64.

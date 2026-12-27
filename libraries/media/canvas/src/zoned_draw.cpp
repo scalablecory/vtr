@@ -194,7 +194,7 @@ zoned_places place_zones(const zoned_config& config, std::int32_t wide, std::int
 void zoned_sink::lay_out() noexcept {
   const auto wide = static_cast<std::int32_t>(canvas_.width());
   const auto high = static_cast<std::int32_t>(canvas_.height());
-  const std::int32_t modules = code_modules();
+  const std::int32_t modules = code_modules(nullptr); // the first paint's corner may grow it
   const detail::zoned_places places = detail::place_zones(config_, wide, high, modules);
   const std::int32_t scale = places.scale;
   layout_t& at = layout_;
@@ -220,13 +220,13 @@ void zoned_sink::lay_out() noexcept {
     lay_out_zone(z, places.zones[z]);
 }
 
-std::int32_t zoned_sink::code_modules() const noexcept {
+std::int32_t zoned_sink::code_modules(const scan_corner* corner) noexcept {
   const std::int32_t base = qr::size_of(scan_base_version);
-  return corner_ != nullptr ? std::max<std::int32_t>(base, corner_->shown().size()) : base;
+  return corner != nullptr ? std::max<std::int32_t>(base, corner->shown().size()) : base;
 }
 
-void zoned_sink::lay_out_code() noexcept {
-  const std::int32_t modules = code_modules();
+void zoned_sink::lay_out_code(const scan_corner& corner) noexcept {
+  const std::int32_t modules = code_modules(&corner);
   if (modules == layout_.code_modules)
     return;
   const detail::zoned_places places =
@@ -326,7 +326,7 @@ void zoned_sink::flush_presents() noexcept {
   pending_used_ = 0;
 }
 
-void zoned_sink::draw_frame() noexcept {
+void zoned_sink::draw_frame(scan_corner* corner) noexcept {
   const zoned_palette& colors = config_.palette;
   const std::int32_t scale = layout_.scale;
   fill(canvas_, canvas_.bounds(), colors.ground);
@@ -345,8 +345,8 @@ void zoned_sink::draw_frame() noexcept {
             layout_.waterfall.width - margin * scale -
                 static_cast<std::int32_t>(text_width(note, scale)),
             caption_y, note, colors.text_faint, scale);
-  if (corner_ != nullptr) // the corner drawn again over the frame's ground or its zone's band
-    corner_->redraw();
+  if (corner != nullptr) // the corner drawn again over the frame's ground or its zone's band
+    corner->redraw();
   // The zones' bands: an outline, then the band inside it. (The lanes' names move with their
   // lanes: draw_lane draws them.)
   for (std::size_t z = 0; z < config_.zones.size(); ++z) {
@@ -394,11 +394,11 @@ void zoned_sink::draw_status() noexcept {
   present(area);
 }
 
-void zoned_sink::draw_code() noexcept {
+void zoned_sink::draw_code(scan_corner* scan) noexcept {
   const rect& corner = layout_.code;
-  if (corner.empty() || corner_ == nullptr || !corner_->take_dirty())
+  if (corner.empty() || scan == nullptr || !scan->take_dirty())
     return;
-  const qr::modules code = corner_->shown();
+  const qr::modules code = scan->shown();
   const zoned_palette& colors = config_.palette;
   const std::int32_t scale = layout_.scale;
   fill(canvas_, corner, layout_.code_on_panel ? colors.panel : colors.ground);
@@ -422,7 +422,7 @@ void zoned_sink::draw_code() noexcept {
           fill(canvas_, {left + inset + x * module, top + inset + y * module, module, module},
                colors.ground);
   }
-  const std::string_view caption = corner_->caption();
+  const std::string_view caption = scan->caption();
   const auto width =
       static_cast<std::int32_t>(std::min<std::int64_t>(text_width(caption, scale), corner.width));
   // Centred under the square, kept inside the corner.
@@ -811,19 +811,21 @@ void zoned_sink::draw_zone(std::size_t zone, time::instant now) noexcept {
              z.pinned[row], now);
 }
 
-bool zoned_sink::paint(time::instant now) noexcept {
+bool zoned_sink::paint(time::instant now, scan_corner* corner) noexcept {
   if (!drawable_)
     return false;
+  if (!config_.scan_code)
+    corner = nullptr;
   const std::uint64_t rows_before = stats_.rows_drawn;
   const std::uint64_t pixels_before = stats_.pixels_presented;
-  if (corner_ != nullptr)
-    lay_out_code(); // a larger code than the corner holds, or back to the usual one
+  if (corner != nullptr)
+    lay_out_code(*corner); // a larger code than the corner holds, or back to the usual one
   if (!painted_) {
-    draw_frame();
+    draw_frame(corner);
     painted_ = true;
   }
   draw_status();
-  draw_code();
+  draw_code(corner);
   if (changed_ || bars_shown_)
     bars_shown_ = draw_waterfall(now);
   for (std::size_t z = 0; z < config_.zones.size(); ++z)

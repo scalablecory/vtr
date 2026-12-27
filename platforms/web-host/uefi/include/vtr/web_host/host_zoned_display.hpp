@@ -83,7 +83,6 @@ public:
     const std::span<canvas::color> back(reinterpret_cast<canvas::color*>(memory->data()), pixels);
     sink_ = ::new (static_cast<void*>(room->data()))
         sink_type(canvas::surface(back, view->width, view->height, view->width), *view, config);
-    sink_->scan_code(&corner_); // with the config's scan_code, the corner show_code fills
     // The layout's inputs, which tools/test-runner/screen_text.py's zoned_shape reads: the
     // lanes' count and the zones' weights, a zone beside the one before it after "|"
     // instead of ":".
@@ -199,10 +198,11 @@ public:
     }
     corner_.caption(text.text());
   }
-  // The paint task over the sink (with a display), its status from `status`.
+  // The paint task over the sink (with a display), its status from `status`; with the
+  // config's scan_code it draws the corner show_code fills.
   template <class Status>
   vtr::task<void> paint(exec::executor& ex, Status& status, io::cancel_token stop) {
-    return canvas::paint(*sink_, ex, status, stop);
+    return canvas::paint(*sink_, ex, status, stop, &corner_);
   }
 
 private:
@@ -225,7 +225,7 @@ private:
   };
   // With scan_code: the addresses the code holds and the code (none without an address),
   // set by show_code (first_: not yet set), which gives the corner its modules; the name's
-  // source, set once by name_from. The corner outlives the sink, which holds it.
+  // source, set once by name_from. The corner outlives the paint task, which draws it.
   io::ipv4_address code_address_{};
   [[no_unique_address]] std::conditional_t<V6, io::ipv6_address, no_code6> code6_{};
   bool first_ = true;
