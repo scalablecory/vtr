@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `quiet_timer` (`quiet_timer.hpp`), for whoever writes a library that gives memory
+  back after a pause: `run` waits for every other timer, and not for this one.
 - Changed: `executor_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES`
   (on in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Fixed: `run(task, sources...)` ends when its task has ended also with Clang at `-O2`,

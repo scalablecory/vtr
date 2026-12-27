@@ -90,7 +90,8 @@ coroutines, no frames, no allocation.
 - `time_test`: duration and instant arithmetic and saturation, and whole numbers of any
   type taken where floating ones are refused; the heap's order, erase and expiry, 100,000
   nodes with no recursion, and random operation sequences against a sorted reference model
-  (`tests/heap_model.hpp`); nodes that cannot be copied or moved; the panics on misuse.
+  (`tests/heap_model.hpp`); a node left out of the count; nodes that cannot be copied or
+  moved; the panics on misuse.
 - `time_queue_test` (11 cases): the queue's first, its order after a move, the turns of a
   timer that repeats, and the type it gives back; a duration's text on both sides of each
   unit and at the ends of time.
