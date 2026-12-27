@@ -11,8 +11,13 @@ when the page says so.
 - Colors of sRGB, of Display P3 or of Rec. 2020, as far as the person wants to go: the
   field shows where each narrower gamut ends, and the theme holds the color that was
   picked. The previews can be seen as on a screen with fewer colors. A color is typed as
-  six digits, also of P3 or Rec. 2020, or as a style sheet writes it.
-- The theme worn by a form, a page of text and a chart, light and dark side by side. A
+  six digits, also of P3 or Rec. 2020, or as a style sheet writes it: its name, `rgb()`,
+  or a whole line such as `--accent: #6d28d9;`. What is not a color yet is said beside the
+  field, with an example.
+- It can start from a gray: other colors that go with it are there at once, and the page
+  says how to give the gray itself a color.
+- The theme worn by a form, an article, a chart and a dashboard, light and dark side by
+  side. A
   click on a part gives it a color of its own, in one form or in both, and what depends on
   it follows.
 - What the library finds stands at the part that it is about, in a person's words, with
@@ -30,14 +35,14 @@ when the page says so.
 ## Build and open it
 
 ```sh
-tools/check.py build -p wasm theme_studio_site
+tools/check.py build -p wasm theme_studio
 python3 -m http.server --directory build/wasm/vtr/theme-studio/site
 ```
 
 The folder `site` is the whole page (580 KB, 120 when a server compresses it). A browser
 does not load a module from `file:`, so it needs a server, and any server of plain files
-will do. After every change, build `theme_studio_site` again: the target `theme_studio` is
-the module alone, and leaves the page in `site` as it was.
+will do. After every change, build `theme_studio` again. The module alone is the target
+`theme_studio_module`, which leaves `site` as it was.
 
 ## How it is made
 
@@ -115,8 +120,11 @@ sees it has P3.
   tenth does little or nothing.
 - What a screen reader gets of the page is tested, in one browser. How a certain one reads
   it aloud is not: nobody has used the page with one yet.
-- Not there yet (`plan/phase-12o-theme-studio.md`): light above white, and hello-web's
-  display.
+- The dashboard has the chart's colors as squares and bars, and its words in the theme's
+  text colors: a chart's colors are held apart from each other, not to a contrast for
+  small text. It is as high as the highest of the other previews, and shows the lines that
+  fit.
+- Not there yet (`plan/phase-12o-theme-studio.md`): light above white.
 - The first picture of the field is a coarse one, without its lines, and the fine one
   follows. The module works a field out in rows, each when it is needed, and the page has
   it do the rest between its frames, 10 ms at a time, or 4 while a slider moves. A load
@@ -151,7 +159,9 @@ sees it has P3.
 - `studio_refused_1` and `studio_refused_2`: the compiler refuses each of the others for
   as many reasons as the page gives.
 - `theme_studio_page_test` (preset `wasm`, in a headless browser): the page as a person
-  uses it, with the keyboard too; that every snippet of `tests/snippets.txt` is what
+  uses it, with the keyboard too; what people type for a color, and what they are told; a
+  gray, white and black, and that the knob covers nothing outside the field; that every
+  snippet of `tests/snippets.txt` is what
   "Copy" gives; that 20 moves within a frame draw once; addresses that a stranger wrote;
   that nothing moves when the page outgrows the window, a fault appears, another second
   color is chosen, or "Copy" answers; the third color brought by each choice, taken away,
@@ -160,7 +170,8 @@ sees it has P3.
   3840 pixel screen's: that the field is the largest thing on it, that there are three
   columns at most, that the title and the work have the same edges, that nothing pressed
   moves the rest, and that "Copy" is in the first window from 1280 by 800 on and the whole
-  snippet at 1920 by 950, but for one row where the letters are wider than Windows'.
+  snippet at 1920 by 950, but for one row where the letters are wider than Windows'. That
+  every word of the page can be read, and of the dashboard at both contrast levels.
 - `theme_studio_page_test_runner`, and so the others: the same with the letters of
   GitHub's runner, which are a fifth wider than Windows'.
 - `theme_studio_screen_test` (the same way, in a browser told that its screen has Display
@@ -168,7 +179,7 @@ sees it has P3.
   sheet and its switches, and a window that moves to a screen without P3, to one with
   Rec. 2020, and back.
 - `theme_studio_keys_test` (the same way): the page with real keys alone, and what the
-  browser tells a screen reader (its accessibility tree) of every control in nine states
+  browser tells a screen reader (its accessibility tree) of every control in ten states
   of the page: that none is missing, or without a name or a state. That each stop of the
   Tab key is seen, and where the focus goes after each step.
 - The first two have `tests/sliders.js`: each slider alone from end to end, and that the

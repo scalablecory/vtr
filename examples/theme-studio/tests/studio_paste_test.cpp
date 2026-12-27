@@ -204,14 +204,14 @@ TEST_CASE("paste: what is no snippet is refused with its line and why") {
        "line 13: The studio adds one set, series, that is declared above the theme."},
       {"0x1234abcd);", "0x1234abcd)",
        "line 18: Here should be a call like .with(...), or ';', not 'constexpr'."},
-      {"constexpr auto look", "auto look", "line 8: The studio writes no 'auto'."},
+      {"constexpr auto look", "auto look", "line 8: The studio's C++ has no 'auto' here."},
       {"checked<look>", "checked<other>", "line 18: Here should be 'look', not 'other'."},
       {"#include <vtr/theme/checked.hpp>", "#define accent 1",
        "line 1: No snippet has '#define accent 1'."},
       {"constexpr theme::checked<look> colors;", "constexpr auto two = theme::from(0x112233);",
        "line 18: This is a second theme: the studio takes one."},
       {"constexpr theme::checked<look> colors;", "int main() { return 0; }",
-       "line 18: The studio writes no 'int'."},
+       "line 18: The studio's C++ has no 'int' here."},
       {"\"series\", 5", "\"series, 5", "line 6: Here should be '\"series\"', not '\"'."},
   };
   for (const auto& each : cases)
@@ -279,7 +279,8 @@ TEST_CASE("paste: bytes that no snippet has are not repeated, and a long word is
   CHECK_EQ(link_of(paste("constexpr auto look = theme::from(\xff\x01\x80);")),
            "line 1: Here should be a color like 0x6d28d9, not a character that no snippet has.");
   const std::string word(5000, 'x');
-  CHECK_EQ(link_of(paste(word)), "line 1: The studio writes no '" + word.substr(0, 32) + "...'.");
+  CHECK_EQ(link_of(paste(word)),
+           "line 1: The studio's C++ has no '" + word.substr(0, 32) + "...' here.");
   CHECK_EQ(link_of(paste("/* " + word)),
            "line 1: There is no theme here: it begins with theme::from(...).");
   CHECK(check_paste(std::string_view("\0\0{", 3)).empty());

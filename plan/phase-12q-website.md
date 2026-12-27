@@ -166,8 +166,8 @@ Claude's reading:
       stand-in"; Contour's "as strong at 60 Hz" does not say as what. The first page's
       curve has thin lines that its legend does not name. On a telephone Contour's "29 Hz"
       covers the red dot, and its table of numbers is cut without a sign that it scrolls.
-    - [ ] The same for the theme studio's controls: with its new look (another worker,
-      from 2026-12-26).
+    - [x] The same for the theme studio's controls, a wrong color code and the dashboard
+      included (`theme_studio_steady_test`, with `pushes`; 2026-12-26).
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.

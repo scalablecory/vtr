@@ -61,8 +61,16 @@ OPERATIONS = ('info +3.000 I http > #41 GET /now from 192.168.100.31',
               'info +3.020 I ntp  > #43 query 192.168.100.3',
               'warning +3.040 W ntp  x #43 (20 ms) no reply',
               'info +3.050 I mdns vtr.local announced')
-# The pixel at the middle of LANE's first sub-row: at X, or at the start of its first bar
-# plus 3 (OPS_X is waterfall.js's own scale, read in the same turn that draws).
+# The pixel at the middle of LANE's first sub-row (of another, SUB 5 pixels a row below):
+# at X, or at the start of a bar plus 3 (px is waterfall.js's own scale, read in the same
+# turn that draws). OPS_PIXEL % (LANE, X) or OPS_SUB % (LANE, SUB, X).
+OPS_SUB = '''(() => {
+wfBars(); const cv = document.getElementById('wc'), now = wfNow(), from = now - 4,
+ x0 = 60, x1 = cv.width - 70, px = t => x0 + (t - from) / 4 * (x1 - x0),
+ y = 6 + %d * 22 + 2 + %d * 5;
+const x = %s;
+return [...cv.getContext('2d').getImageData(Math.floor(x), y, 1, 1).data];
+})()'''
 OPS_PIXEL = '''(() => {
 wfBars(); const cv = document.getElementById('wc'), now = wfNow(), from = now - 4,
  x0 = 60, x1 = cv.width - 70, px = t => x0 + (t - from) / 4 * (x1 - x0), y = 6 + %d * 22 + 2;
@@ -284,8 +292,10 @@ class DashboardTest(unittest.TestCase):
                 zones = [page.evaluate("document.getElementById('z%d').textContent" % z)
                          .split('\n') for z in range(3)]
                 live = page.evaluate(OPS_PIXEL % (0, 'x1 - 20'))
-                ended = page.evaluate(OPS_PIXEL % (2, 'px(3.001) + 3'))
-                quiet = page.evaluate(OPS_PIXEL % (3, 'x1 - 20'))
+                ended = page.evaluate(OPS_PIXEL % (3, 'px(3.001) + 3'))
+                failed = page.evaluate(OPS_SUB % (3, 1, 'px(3.020) + 3'))
+                quiet = page.evaluate(OPS_PIXEL % (2, 'x1 - 20'))
+                names = page.evaluate('[WL.map(n => n.toUpperCase()), WC]')
         words = [[row.split() for row in zone] for zone in zones]
         # Each zone's header counts its live rows; a row is its state's mark, the lane, the
         # message, what the end said (the start's text left out), and the time taken.
@@ -300,11 +310,32 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(words[2], [['Time', 'idle'],
                                     ['✗', 'NTP', 'query', '192.168.100.3', 'no', 'reply',
                                      '20', 'ms']])
-        # The live request's bar runs to now in its lane's ink, whole; the ended lookup's
-        # is that ink at 0.3 over the track; DHCP's lane, with nothing, is the track.
+        # Four lanes, the last holding the other five categories.
+        self.assertEqual(names, [['HTTP', 'TLS', 'NET', 'OTHER'],
+                                 ['http', 'tls', 'net', 'dns dhcp mdns ntp boot']])
+        # The live request's bar runs to now in its category's ink, whole; in OTHER, the
+        # ended lookup's is DNS's ink at 0.3 over the track, and the failed query's on the
+        # next sub-row NTP's (#ff8000); NET's lane, with nothing, is the track.
         self.assertEqual(live, [255, 0, 0, 255])
         self.assertTrue(80 <= ended[1] <= 120 and ended[0] < 40 and ended[2] < 40, ended)
+        self.assertTrue(80 <= failed[0] <= 120 and 50 <= failed[1] <= 70 and failed[2] < 40,
+                        failed)
         self.assertEqual(quiet, [32, 32, 32, 255])
+
+    def test_four_lanes_leave_their_height_to_the_zones_lines(self):
+        # The canvas is four lanes tall, 6 + 4 * 22 (eight would be 182); each zone keeps 13
+        # ended lines (9 and one for each of the four lanes the merge saves), against 9.
+        lines = tuple('info +3.%03d I dns  > #%d lookup n%d.test' % (n, 50 + n, n)
+                      for n in range(16)) + \
+            tuple('info +3.%03d I dns  < #%d (1 ms) %s' % (100 + n, 50 + n,
+                                                           'last' if n == 15 else 'done')
+                  for n in range(16))
+        height, rows = self.operations(
+            lines, 'last',
+            "[document.getElementById('wc').height,"
+            " document.getElementById('z1').textContent.split('\\n').length]")
+        self.assertEqual(height, 94)
+        self.assertEqual(rows, 1 + 13)  # the header and the zone's lines
 
     def operations(self, lines, until, expression):
         """EXPRESSION evaluated on the dashboard once /log has sent LINES and the zones' text
@@ -428,14 +459,19 @@ class DashboardTest(unittest.TestCase):
             with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
                 page.attach()
                 page.navigate(image.url)
+                # The zones are drawn on the waterfall's timer, after the log's line.
                 page.wait_until("({log: document.getElementById('l').textContent"
-                                ".includes('announced')})", 10)
+                                ".includes('announced'), zones: document.getElementById('z0')"
+                                ".textContent.includes('BOOT')})", 10)
                 web = page.evaluate("document.getElementById('z0').textContent")
                 log = page.evaluate("[...document.querySelectorAll('#l div')]"
                                     ".map(d => d.textContent)")
                 ticks = page.evaluate("bars[0].filter(b => b.tick).map(b => b.s)")
+                other = page.evaluate("bars[3].filter(b => b.tick).map(b => [b.s, b.i])")
         self.assertIn('• BOOT platform ready, 208 MiB', web)  # the row cut at 800 px
         self.assertEqual(ticks, [3.09])
+        # The boot step and the announcement, ticks in OTHER, each in its own colour.
+        self.assertEqual(other, [[1.192, 7], [3.1, 4]])
         self.assertTrue(log == ['+1.300 I dns  > #4 lookup a.test',
                                 '+3.000 I http > #41 GET / HTTP/1.1',
                                 '+3.002 I http < #41 (2 ms) 10.0.0.4 GET / HTTP/1.1 200',
@@ -509,7 +545,7 @@ class DashboardTest(unittest.TestCase):
                                 'info +3.001 I dns  < #1 (1 ms) 192.168.100.1',
                                 'info +3.010 I dns  > #2 lookup b.test',
                                 'info +4.010 I dns  > #3 lookup c.test'),
-                               'c.test', 'bars[2].map(b => b.row)')
+                               'c.test', 'bars[3].map(b => b.row)')  # OTHER's
         self.assertEqual(rows, [0, 1, 0])
 
     def test_an_ended_requests_acknowledgment_is_a_tick_in_its_lane_at_its_time(self):
@@ -533,7 +569,7 @@ class DashboardTest(unittest.TestCase):
              'info +3.100 I dns  > #3 lookup c.test',
              'info 10:20:30.50 I dns  < #1 (40 ms) 192.168.100.1',
              'info 10:20:30.60 I dns  > #2 lookup b.test'),
-            'b.test', '[bars[2][0].e - bars[2][0].s, bars[2][2].s - bars[2][0].s, '
+            'b.test', '[bars[3][0].e - bars[3][0].s, bars[3][2].s - bars[3][0].s, '
             'wfNow() - ops[3].s]')
         self.assertTrue(0 <= span < 5, span)
         self.assertTrue(0 < later < 5, later)

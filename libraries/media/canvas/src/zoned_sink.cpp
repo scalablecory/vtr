@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 #include <string_view>
+#include <vtr/canvas/detail/zoned_places.hpp>
+#include <vtr/canvas/zoned_layout.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/log/text.hpp>
 
@@ -78,15 +80,21 @@ bool zoned_config::valid() const noexcept {
   if (lanes.empty() || lanes.size() > max_lanes || zones.empty() || zones.size() > max_zones ||
       window.ns <= 0)
     return false;
-  for (const lane_spec& lane : lanes)
-    if (lane.zone >= zones.size())
+  for (const lane_spec& lane : lanes) {
+    if (lane.categories.size() > max_lane_categories)
       return false;
+    if (lane.categories.empty() && lane.zone >= zones.size())
+      return false;
+    for (const lane_category& member : lane.categories)
+      if (member.zone >= zones.size())
+        return false;
+  }
   for (const zone_spec& zone : zones)
     if (zone.weight == 0)
       return false;
-  if (scan_code && lanes.size() < scan_code_lanes)
+  if (zones.front().beside)
     return false;
-  return !zones.front().beside;
+  return !scan_code || detail::code_fits(*this, layout::scale_width, layout::scale_height);
 }
 
 void zoned_sink::scan_code(const scan_symbol* code, std::string_view caption) noexcept {
@@ -122,11 +130,30 @@ zoned_sink::zoned_sink(surface canvas, text_grid::framebuffer_view screen,
     lay_out();
 }
 
-int zoned_sink::lane_of(std::uint16_t category) const noexcept {
-  for (std::size_t i = 0; i < config_.lanes.size(); ++i)
-    if (config_.lanes[i].category == category)
-      return static_cast<int>(i);
-  return -1;
+zoned_sink::lane_place zoned_sink::lane_of(std::uint16_t category) const noexcept {
+  for (std::size_t i = 0; i < config_.lanes.size(); ++i) {
+    const lane_spec& lane = config_.lanes[i];
+    if (lane.categories.empty()) {
+      if (lane.category == category)
+        return {.lane = static_cast<int>(i)};
+      continue;
+    }
+    for (std::size_t m = 0; m < lane.categories.size(); ++m)
+      if (lane.categories[m].category == category)
+        return {.lane = static_cast<int>(i), .member = static_cast<std::uint8_t>(m)};
+  }
+  return {};
+}
+
+lane_category zoned_sink::kind(std::size_t lane, std::uint8_t member) const noexcept {
+  const lane_spec& spec = config_.lanes[lane];
+  if (!spec.categories.empty())
+    return spec.categories[member];
+  return {.category = spec.category,
+          .name = spec.name,
+          .ink = spec.ink,
+          .zone = spec.zone,
+          .served = spec.served};
 }
 
 const zoned_sink::line* zoned_sink::find(std::uint32_t id) const noexcept {
@@ -247,18 +274,21 @@ zoned_sink::line* zoned_sink::take(std::size_t zone) noexcept {
   return oldest;
 }
 
-void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state state) noexcept {
+void zoned_sink::begin(const log::record& rec, lane_place where, line_state state) noexcept {
   const bool live = state == line_state::live;
   const std::uint32_t id = live ? rec.op_id() : 0;
+  const auto lane = static_cast<std::size_t>(where.lane);
+  const lane_category own = kind(lane, where.member);
   // Its bar: the lane's next slot, whatever it held (the oldest in the lane).
   bar& b = bars_[lane][next_bar_[lane]];
   next_bar_[lane] = static_cast<std::uint8_t>((next_bar_[lane] + 1) % lane_bars);
   b = bar{.id = id == 0 ? 0xffffffffu : id, .started = rec.at, .ended = rec.at, .state = state};
+  b.member = where.member;
   // A one-shot event is a tick across the track and takes no sub-row (lane_slots).
   b.tick = state == line_state::event;
   b.sub_row = b.tick ? lane_slots : free_sub_row(lane, rec.at, b);
   changed_ = true;
-  line* entry = take(config_.lanes[lane].zone);
+  line* entry = take(own.zone);
   if (entry == nullptr) { // every line of the zone is live: counted, not shown
     ++stats_.untracked;
     if (live)
@@ -273,6 +303,7 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
   entry->ended = rec.at;
   entry->state = state;
   entry->lane = static_cast<std::uint8_t>(lane);
+  entry->member = where.member;
   entry->label_used = message_into(entry->label, rec);
   log::buffer_out at(std::span<char>(entry->start, sizeof entry->start));
   clock_.write(at, rec.at, config_.uptime_origin);
@@ -281,26 +312,26 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
     ++live_;
   // The chain's root: a request (a served lane's start) whose parent is no request, so a
   // fetch a request starts is in its chain and does not take its place.
-  if (config_.chain && live && config_.lanes[lane].served) {
+  if (config_.chain && live && own.served) {
     const line* parent = find(entry->parent);
-    if (parent == nullptr || !config_.lanes[parent->lane].served)
+    if (parent == nullptr || !kind(parent->lane, parent->member).served)
       chain_root_ = id;
   }
-  if (!config_.visitor_key.empty() && live && config_.lanes[lane].served)
+  if (!config_.visitor_key.empty() && live && own.served)
     take_visitor({entry->label, entry->label_used});
 }
 
 void zoned_sink::end(const log::record& rec, line_state state) noexcept {
-  const int lane = lane_of(rec.cat().id);
-  if (lane < 0)
+  const lane_place where = lane_of(rec.cat().id);
+  if (where.lane < 0)
     return;
   changed_ = true;
-  if (bar* b = find_bar(static_cast<std::size_t>(lane), rec.op_id())) {
+  const auto lane = static_cast<std::size_t>(where.lane);
+  if (bar* b = find_bar(lane, rec.op_id())) {
     b->state = state;
     b->ended = rec.at;
   }
-  const bool served =
-      state == line_state::done && config_.lanes[static_cast<std::size_t>(lane)].served;
+  const bool served = state == line_state::done && kind(lane, where.member).served;
   line* entry = find(rec.op_id());
   if (entry == nullptr) {
     if (untracked_live_ != 0) {
@@ -347,11 +378,10 @@ void zoned_sink::write(const log::record& rec) noexcept {
   if (what == log::kind::drops) {
     lose_open(rec.at);
   } else if (what == log::kind::event || what == log::kind::start) {
-    const int lane = lane_of(rec.cat().id);
-    if (lane < 0)
+    const lane_place where = lane_of(rec.cat().id);
+    if (where.lane < 0)
       return;
-    begin(rec, static_cast<std::size_t>(lane),
-          what == log::kind::start ? line_state::live : line_state::event);
+    begin(rec, where, what == log::kind::start ? line_state::live : line_state::event);
   } else if (what == log::kind::progress) {
     line* entry = find(rec.op_id());
     if (entry == nullptr) {
@@ -412,7 +442,7 @@ zoned_sink::row_view zoned_sink::shown(std::size_t zone, std::size_t row) const 
           .chain = z.chain[row],
           .you = z.you[row],
           .start = {entry.start, entry.start_used},
-          .category = config_.lanes[entry.lane].name,
+          .category = kind(entry.lane, entry.member).name,
           .label = {entry.label, entry.label_used},
           .text = {entry.text, entry.text_used}};
 }
