@@ -5,7 +5,7 @@
 **Hardware: 6 emulated, 1 modeled, 3 not needed.** Libraries: 5 emulated, 7 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
-The constrained profile on RV32 with the instruction set of the RP2350's Hazard3 cores, no firmware, no MMU and no network. The board exists only in QEMU; the RP2350 is the chip it stands for, with another timer and interrupt controller. Emulator: QEMU's riscv32 `virt`. It is the board itself, not a stand-in.
+The constrained profile on RV32 with the instruction set of the RP2350's Hazard3 cores, no firmware, no MMU and no network. This board exists only in QEMU. The RP2350 itself has another timer and interrupt controller. Emulator: QEMU's riscv32 `virt`.
 
 See [the board's README](../../platforms/riscv32-virt/README.md), [what the levels mean](README.md#the-levels).
 

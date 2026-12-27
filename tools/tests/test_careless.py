@@ -575,7 +575,8 @@ class Careless(unittest.TestCase):
         self.inputs.assert_called_once_with('linux-gcc', ['makes'])
         status, said = self.whole(['silent', 'unknown'])
         self.assertEqual(status, 1)
-        self.assertIn('not tried:\n  unknown: no test unknown_runs in linux-gcc\n', said)
+        self.assertIn('not tried:\n  unknown: no test unknown_runs in linux-gcc, nor a component '
+                      'of that name with an example\n', said)
         with mock.patch.object(careless, 'left_running', return_value=['sleep']):
             status, said = self.whole(['copy'], failed=['makes'])
         self.assertEqual(status, 1)
@@ -584,16 +585,22 @@ class Careless(unittest.TestCase):
 
         # What cannot be tried fails a run that names it, and no run of a component.
         failing = '  none: its test runs no program of that name\n'
-        for words, expected in ((['none'], 1), (['--component', 'b'], 0)):
+        for words, expected in ((['none'], 1), (['none', 'copy'], 1), (['b'], 0),
+                                (['--component', 'b'], 0)):
             status, said = self.whole(words)
             self.assertEqual(status, expected)
+            if words == ['b']:
+                self.build.assert_called_once_with('linux-gcc', {'none', 'silent'})
+                self.assertTrue(said.startswith(
+                    'careless: b is a component: its 2 example(s), none silent\n'))
             self.assertIn(failing, said)
             if words == ['none']:
                 self.assertRegex(said, r'\ncareless: nothing was tried: none of 1 example\(s\), '
                                  r'for the reasons above, in \d+ s\n\Z')
         self.assertTrue(said.startswith('not tried:\n'))
         self.assertRegex(said, r'  1 command line\(s\), each one that takes no word and no input, '
-                         r'and writes no file: .*\ncareless: 0 bad; 1 of 2 example\(s\) tried')
+                         r'and writes no file: .*\ncareless: nothing was tried: none of 2 '
+                         r'example\(s\), for the reasons above; 1 take\(s\) no word and no input, ')
         self.build.assert_called_once_with('linux-gcc', {'none', 'silent'})
         status, said = self.whole(['--component', 'b', '--since', 'then'])
         self.assertEqual(status, 0)
@@ -602,7 +609,7 @@ class Careless(unittest.TestCase):
         self.changed.assert_called_once_with('then')
         status, said = self.whole(['--all'])
         self.assertIn('  board other: no test runs these 2 in linux-gcc\n', said)
-        self.assertIn('2 of 3 example(s) tried', said)
+        self.assertIn('1 of 3 example(s) tried; 1 take(s) no word and no input, in ', said)
         self.assertEqual(self.whole(['silent'])[0], 0)
         self.build.side_effect = careless_examples.Unready('a mutation run')
         with contextlib.redirect_stdout(io.StringIO()) as out:

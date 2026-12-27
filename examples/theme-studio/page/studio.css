@@ -352,6 +352,17 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 .event [data-roles="danger-text"] { color: var(--danger-text); }
 
 #part-done { display: none; }
+#take-back::before { content: "\21ba\00a0" / ""; } /* the sign at the part's chip, which does the same */
+
+/* In one column the previews begin below the first window: a glance at both stands over the field,
+   where the hand that drags does not cover it. */
+.glance { display: none; grid-template-columns: 1fr 1fr; margin-bottom: 0.5rem; cursor: pointer; }
+.glance div { display: flex; align-items: center; gap: 0.35rem; min-width: 0; padding: 0.4rem 0.5rem; background: var(--ground); color: var(--text); border: 2px solid var(--border); }
+.glance span { flex: 1; font-weight: 600; font-size: 0.8125rem; line-height: 1.25; }
+.glance small { display: block; font-weight: 400; font-size: 0.75rem; color: var(--text-soft); }
+.glance i { padding: 0.5rem; border-radius: 7px; background: var(--accent); color: var(--on-accent); font: 600 0.8125rem/1 var(--plain); }
+.glance i + i { background: var(--second); color: var(--on-second); }
+#views { scroll-margin-top: 0.75rem; } /* a press on it leads there */
 
 /* A low window: the title, what to do and what is about the page in one line. */
 @media (min-width: 1081px) and (max-height: 1100px) {
@@ -448,6 +459,7 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
   .output { flex: none; height: 22em; }
   .mover .role-row { margin: 9px 0 0; }
   .mover:not(.stays) .role-row { display: none; }
+  .mover:not(.stays) .glance { display: grid; }
   .previews > .hint { margin-bottom: 0.5rem; } /* over what it speaks of */
   .mover.stays { position: sticky; top: 0; z-index: 3; margin: 0 calc(-1 * var(--tool)); padding: 10px var(--tool); background: var(--ground); border-bottom: 2px solid var(--outline); }
   .stays .chips { display: none; }
@@ -459,6 +471,8 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
   .stays .shades button { flex: none; }
   .stays #part-done { display: block; margin-left: auto; }
 }
+/* The bar of a finger's screen takes no room. */
+@media (max-width: 1080px) and (pointer: coarse) { .chips { min-height: 0; margin-bottom: 0.5rem; } }
 /* A telephone on its side. */
 @media (max-width: 1080px) and (max-height: 500px) {
   .mover.stays { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
@@ -474,6 +488,9 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 }
 /* The narrowest telephones. */
 @media (max-width: 400px) {
+  .glance div { gap: 0.2rem; padding-inline: 0.25rem; }
+  .glance i { padding-inline: 0.3rem; font-size: clamp(0.6875rem, 3.4vw, 0.8125rem); }
+  .glance :is(span, small) { font-size: clamp(0.6875rem, 3.2vw, 0.8125rem); }
   .tune { gap: 0.6rem; }
   .hex textarea { width: 5.8rem; padding-inline: 6px; }
   .sliders label { gap: 0.3rem; }

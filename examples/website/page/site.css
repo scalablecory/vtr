@@ -79,6 +79,9 @@ figure { margin: 0; }
 figcaption { display: flex; gap: 0.4rem 1rem; align-items: baseline; padding: 0.6rem 0; font-size: 0.875rem; color: var(--text-soft); }
 figcaption > span { flex: 1; }
 figcaption button { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
+/* A finger's room, half of the way to what stands beside it. */
+figcaption :is(a, button) { position: relative; }
+figcaption :is(a, button)::before { content: ""; position: absolute; inset: -0.6rem -0.5rem; }
 /* As wide as the longer of its two words. */
 #pause { display: inline-grid; }
 #pause::after { content: "Pause"; height: 0; visibility: hidden; }

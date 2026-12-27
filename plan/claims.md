@@ -368,10 +368,20 @@ Claude's reading, the protocol both leads follow:
       passes. Fix: skip the slot after a 64-bit BAR (`if (b.is64) ++i;`), as `read_bar`
       pairs them, with a case for a 64-bit BAR whose upper dword is below 0x10. Yours to
       make.
+    - The PC (2026-12-27): made as you say, with the case and its mutant. Thank you: every
+      virtio disk and card was refused on such a processor. `guides_virtio_qemu` should
+      pass on your machine now; tell us here if it does not.
   - Linux lead's note (2026-12-27): `website_curves_test` (wasm) fails 4 of 4 on the T3
     worker's tree merged with main (its one website edit, a caption, reverted in one run;
     VTR_ASYNC_FRAMES is off on wasm): "a scale of 0.8: told as 0.800000011920929, canvas,
     1 places wrong: not 1.05 beside 374 220", where "canvas, true" is expected. Yours.
+    It fails at main too (09a9e5662), run by the T3 worker in a scratch worktree.
+  - Linux lead's note (2026-12-27): tools/tests/test_words.py's
+    `test_the_runners_wider_letters_and_each_width_are_looked_at` (ea6d3b3df) fails here,
+    alone and in `commit_checks`' tool-tests, so it blocks any commit that brings it: got
+    `/a.html  380: cut off: "nnnn…" by #b`, expected `380, letters of the runner: cut off:`.
+    The reading: it depends on the fonts; here the system's letters also cut the line at
+    380, so the report names no runner. Yours.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -423,12 +433,13 @@ Claude's reading, the protocol both leads follow:
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
-- **PC lead, tools batch 20** (2026-12-27): N137, N138, N139, N136's two lines on
-  `mutate.py`, N93, and the page tools' N89, N91, N100 and N111: `tools/usage/careless.py`,
-  `tools/check.py`, `tools/footprint/`, `tools/perf/`, `tools/netns/`, `tools/browser/`,
-  `tools/commit_checks.py`, and in `tools/mutate/` the choosing and the warnings only.
-- **PC lead, the site on a telephone and for a newcomer** (2026-12-27, open items of 12q
-  and 12o): `examples/website/` and `examples/theme-studio/`.
+- **PC lead, tools batches 20 and 21** (2026-12-27): 20 has landed; what stays is
+  corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`, and in
+  `tools/mutate/` the choosing and the warnings. 21 is N142 and what `probe.py` was asked
+  for (N1 to N6, N62, N65, N66, N90's second half, N127, N141): `tools/probe.py`,
+  `tools/frames/`, `tools/perf/insn.py`, `tools/commit_checks.py`, `tools/plan.py`.
+- **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
+  drive"): `libraries/storage/drive`, and in `fat` and `exfat` what a format reads.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):
   decision 0266. Both parts have landed: `/` leads to the first page, the lines print that
   page's address, a taken port is named, the certificate has lamp-2 to lamp-9; and

@@ -43,6 +43,10 @@
   footprint.py diff --symbols ... --match REGEX  totals and changes of the names REGEX finds
                                                  alone (demangled, with their template
                                                  arguments). Exits 2 when it finds none
+  footprint.py diff --symbols ... --by-function  a coroutine's body, start and clean-up as one
+                                                 line, and what bodies, starts, clean-ups,
+                                                 other functions and data take in all
+                                                 (by_function.py)
   footprint.py diff --symbols ... --disasm REGEX [--lines N]
                                                  also what changed in the functions REGEX
                                                  matches (`full_client::handle`: template
@@ -71,7 +75,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_at  # noqa: E402  a past revision's binaries
+import by_function  # noqa: E402  a coroutine's pieces as one
 import disasm_diff  # noqa: E402  what changed inside a function
 import merge_base  # noqa: E402  what a branch is compared with
 
@@ -146,10 +152,10 @@ def atomic_functions(binary):
     return found
 
 
-def sized_symbols(binary):
-    """[(name, size)] of the defined symbols nm gives a size."""
+def sized_symbols(binary, types=None):
+    """[(name, size)] of the defined symbols nm gives a size; `types`: as parse_sized."""
     return parse_sized(subprocess.run([NM, '-C', '-S', '--defined-only', binary],
-                                      capture_output=True, text=True, check=True).stdout)
+                                      capture_output=True, text=True, check=True).stdout, types)
 
 
 CODE_TYPES = frozenset('tTwW')  # nm's types of code symbols (local, global, weak)
@@ -490,6 +496,19 @@ def section_line(a, b):
                                     for g in SECTION_GROUPS)
 
 
+def function_diff(a, b, top=20, ignore=None, out=print, show_all=False, match=None):
+    """symbol_diff with a coroutine's pieces as one line, and the bytes of each kind of piece
+    (by_function.py)."""
+    out(section_line(a, b))
+    before, after = (by_function.folded(
+        by_function.functions(sized_symbols(x), {n for n, _ in sized_symbols(x, CODE_TYPES)}),
+        fold, ignore, match) for x in (a, b))
+    if match and not before and not after:
+        out('functions: --match %r finds none in either build' % match)
+        return None
+    return by_function.show(before, after, top, out, show_all)
+
+
 def symbol_diff(a, b, top=20, ignore=None, out=print, show_all=False, match=None):
     """Prints the per-symbol size delta of two builds of one program (names demangled and
     folded): the section sizes, the totals, then the `top` largest changes. A change of
@@ -556,10 +575,10 @@ def base_files(sha, targets, preset, workdir, root):
 
 
 def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROOT,
-              show_all=False, disasm=None, match=None):
-    """symbol_diff of each target and preset built at `rev` (None: the merge base with main;
-    a base is built once and kept, in a temporary git worktree in `workdir`, made when it
-    does not exist) against the target built in `root`. Returns the changed rows of all, or
+              show_all=False, disasm=None, match=None, compare=None):
+    """symbol_diff, or `compare`, of each target and preset built at `rev` (None: the merge base
+    with main; a base is built once and kept, in a temporary git worktree in `workdir`, made when
+    it does not exist) against the target built in `root`. Returns the changed rows of all, or
     None when a build failed; the other diffs are still shown. `disasm(BASE, HEAD, NAME)`,
     when given, prints more of each and says whether it found anything: None too when it
     found nothing in any, or `match` no name in any. What was compared is recorded, for
@@ -590,7 +609,8 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
             if len(targets) * len(presets) > 1:
                 print('\n== %s %s' % (target, preset))
                 summary.append('%s %s: %s' % (target, preset, section_line(base, head)))
-            rows = symbol_diff(base, head, top, ignore, show_all=show_all, match=match)
+            rows = (compare or symbol_diff)(base, head, top, ignore, show_all=show_all,
+                                            match=match)
             shown.append(target)
             changed += rows or []
             named = named or rows is not None
@@ -644,6 +664,9 @@ def main(argv=None):
     d.add_argument('--ignore', metavar='REGEX', help='with --symbols: names left out')
     d.add_argument('--match', metavar='REGEX',
                    help='with --symbols: only the names it finds, template arguments included')
+    d.add_argument('--by-function', action='store_true',
+                   help='with --symbols: a coroutine\'s body, start and clean-up as one line, and '
+                        'the bytes of each kind in all')
     d.add_argument('--all', action='store_true',
                    help='with --symbols: list the zero-byte changes too (only a count differs)')
     d.add_argument('--same', action='store_true',
@@ -697,14 +720,17 @@ def main(argv=None):
         def disasm(a, b, name):
             return disasm_diff.show(a, b, args.disasm, fold,
                                     os.path.join(ROOT, 'build', 'disasm', name), args.lines)
+    if args.by_function and not args.symbols:
+        ap.error('--by-function goes with --symbols')
     if args.symbols:
+        compare = function_diff if args.by_function else symbol_diff
         if args.b is None:
             rows = base_diff(args.base, args.a.split(','), args.preset.split(','), args.workdir,
-                             args.top, args.ignore, disasm=disasm,
+                             args.top, args.ignore, disasm=disasm, compare=compare,
                              root=ROOT, match=args.match, show_all=args.all)
         else:
-            rows = symbol_diff(args.a, args.b, args.top, args.ignore, match=args.match,
-                               show_all=args.all)
+            rows = compare(args.a, args.b, args.top, args.ignore, match=args.match,
+                           show_all=args.all)
         if rows is None:
             return 2
         if args.b and disasm and not disasm(args.a, args.b, os.path.basename(args.b)):

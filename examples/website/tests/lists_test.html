@@ -91,6 +91,16 @@ say("  signs", `"std::array<" finds: ${(await search("std::array<")).length > 0}
 say("  nothing", `shown: ${(await search("qwertzuiop")).length}, says: ${find("#found").textContent}`);
 await search("");
 say("  again without words", `all are shown: ${shown().length === whole}, in the first order: ${String(shown()) === String([...new DOMParser().parseFromString(await (await fetch("/vtr/libraries.html")).text(), "text/html").querySelectorAll("details b")].map((each) => each.textContent))}`);
+frame.style.width = "390px";
+await drawn();
+find(".areas").scrollIntoView({ block: "center" });
+const missed = all(".areas a").filter((each) => {
+  const { left, right, top, bottom } = each.getBoundingClientRect(), at = (y) => doc.elementFromPoint((left + right) / 2, (top + bottom) / 2 + y);
+  return ![-15, 15].every((y) => at(y) === each);
+});
+say("  the areas for a finger", `at least 10: ${all(".areas a").length >= 10}, missed: ${missed.map((each) => each.textContent).join(" ") || "none"}`);
+frame.style.width = "1280px";
+await drawn();
 find("#ready").click();
 await drawn();
 const polished = all("details").filter((each) => each.checkVisibility());

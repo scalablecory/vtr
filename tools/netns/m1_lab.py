@@ -206,7 +206,8 @@ def main():
             cap.terminate()
             cap.wait()
             with open(os.path.join(out, 'capture.txt'), 'w') as f:
-                subprocess.run(['tcpdump', '-Z', 'root', '-n', '-tt', '-r', os.path.join(out, 'capture.pcap')],
+                subprocess.run(['tcpdump', '-Z', 'root', '-n', '-tt', '-r',
+                                os.path.join(out, 'capture.pcap')],
                                stdout=f, stderr=subprocess.DEVNULL)
         if dns:
             with open(os.path.join(out, 'dnsmasq.log'), 'w') as f:

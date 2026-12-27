@@ -1,4 +1,4 @@
-# allocators: put each thing in the memory it belongs in
+# allocators: choose where a container takes its memory
 
 A small board has 32 KiB of memory that is always fast, and some megabytes that are not.
 The sounds that a drum machine plays now belong in the first, and there is no room for all

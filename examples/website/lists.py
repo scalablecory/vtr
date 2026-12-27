@@ -84,12 +84,12 @@ def board(name, path, counts, page):
     about, = tree.one(r'\n\n([^\n|#*<][^\n|]*)\n\nSee \[', page, 'what %s is' % name)
     squares = ''.join('<i class="square %s"></i>' % level * have[level] for level in LEVELS)
     listed = ''.join('<li><i class="dot %s"></i>%s: <span>%s</span></li>' % (
-        level, tree.prose(what), level + ', its code changed since' * changed)
+        level, tree.prose(what), level + ', but its code has changed since that run' * changed)
         for what, level, changed in sorted(rows, key=lambda row: LEVELS.index(row[1])))
     said = ', '.join('%d %s' % (have[level], level) for level in LEVELS if have[level])
     later = sum(changed for _, _, changed in rows)
     if later:
-        said += '; of those tested, %d changed since' % later
+        said += '; the code of %d has changed since the tested run' % later
     return ('<details class="board"><summary><b>%s</b> <span><span aria-hidden="true">%s</span> '
             '%s</span></summary>\n<p>%s</p>\n<ul>%s</ul>\n<p>%s</p></details>' % (
                 re.sub(r'(\(\S+\))', r'<i class="one">\1</i>', html.escape(name)), squares, said,

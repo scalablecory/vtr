@@ -65,8 +65,8 @@ to save: Saved as My song-contour.wav, 176.4 KB, 16 bits, as loud as you hear it
   no bass and no treble: the file as it was: true. Saved as Soft-contour.wav, 176.4 KB, 16 bits.
   downloads: Cymbals-contour.wav, My song-contour.wav, My song-simple-boost.wav, My song-contour.wav, My song-contour.wav, Soft-contour.wav
   no room for it: No room. A player: true, at work: false
-  beside it: or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
-  no demo song: Soft.wav is still there: true; or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
+  beside it: Use another WAV file, the credits: none, the demo's button: none, the other's: Play the demo song instead
+  no demo song: Soft.wav is still there: true; Use another WAV file, the credits: none, the demo's button: none, the other's: Play the demo song instead
 a long one at work: how far: true, the key is on Stop: true
   stopped: at work: false, the key is on Save: true, saved: false
 64 bits: Your browser does not play this kind of WAV file. You can still save it. A player: false

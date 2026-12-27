@@ -321,9 +321,10 @@ stack) go together.
             both orders. By hand, up to 1.2 s apart: none of 39 starts renamed the
             computer; 14 of 18 did with a program that did not know the name for its
             computer's, and so took it at once.
-        - [ ] In the second in which the program takes the name, seven seconds after its
-              start, a responder that starts just then is still renamed (11 of 36 runs
-              from 6.8 to 9.2 s). RFC 6762 leaves no way that was found: 6.2 demands every
+        - [ ] While the program takes the name, from seven seconds after its start, a
+              responder that starts just then still renames the computer (11 of 36 runs
+              from 6.8 to 9.2 s; by `tools/netns/sweep.py` 13 of 55 from 8.4 to 10.4 s, none
+              of 25 later). RFC 6762 leaves no way that was found: 6.2 demands every
               address, 8.2 the records in the probe, 8.3 the second announcement. An idea,
               not tried: a program on a machine that was itself started a moment ago
               waits longer, past the time in which its services start.

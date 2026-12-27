@@ -1,8 +1,8 @@
 [
   {
     "file": "tools/perf/insn.py",
-    "from": " or None)\n            except",
-    "to": ")\n            except",
+    "from": " or None)\n        except",
+    "to": ")\n        except",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
     "why": "--base-rev without a revision is the merge base"
   },
@@ -15,8 +15,8 @@
   },
   {
     "file": "tools/perf/insn.py",
-    "from": "    if a.base_rev is not None and (at[0]",
-    "to": "    if a.base_rev and (at[0]",
+    "from": "    if (a.base_headers or a.base_rev is not None) and (at[0]",
+    "to": "    if (a.base_headers or a.base_rev) and (at[0]",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
     "why": "--base-rev without a revision also refuses a binary outside the build tree"
   },
@@ -43,15 +43,15 @@
   },
   {
     "file": "tools/perf/insn.py",
-    "from": "                print(f'  {rest:9.1f}  (the rest)')",
-    "to": "                pass",
+    "from": "            print(f'  {rest:9.1f}  (the rest)')",
+    "to": "            pass",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
     "why": "--by-function ends with a line for the functions it did not name"
   },
   {
     "file": "tools/perf/insn.py",
-    "from": "            a.base = build_at.program(",
-    "to": "            build_at.program(",
+    "from": "        a.base = build_at.program(",
+    "to": "        build_at.program(",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py -k Parsing",
     "why": "--base-rev compares with the binary it built"
   },
@@ -67,9 +67,9 @@
  {"file": "tools/perf/insn.py", "why": "--exact prints every benchmark that holds the name", "from": "        selected = [a.exact]\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
  {"file": "tools/perf/insn.py", "why": "--exact takes a name that is only a part", "from": "        if a.exact not in selected:", "to": "        if not selected:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
  {"file": "tools/perf/insn.py", "why": "--exact with an empty name lists every benchmark", "from": "if a.exact and selected else", "to": "if selected else", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
- {"file": "tools/perf/insn.py", "why": "a benchmark that the base lacks ends the run", "from": "            if a.base and not old_cost:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "a benchmark that the base lacks ends the run", "from": "        if a.base and not old_cost:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
  {"file": "tools/perf/insn.py", "why": "two benchmarks of one name are said to be none", "from": "        if ran.count(name):", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
- {"file": "tools/perf/insn.py", "why": "an option of a benchmark is ignored beside --image", "from": "        if a.filter or a.exact or a.base or a.base_rev is not None:", "to": "        if a.filter or a.exact or a.base:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
+ {"file": "tools/perf/insn.py", "why": "an option of a benchmark is ignored beside --image", "from": "        if a.filter or a.exact or a.base or a.base_headers or a.base_rev is not None:", "to": "        if a.filter or a.exact or a.base or a.base_headers:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
  {"file": "tools/perf/insn.py", "why": "a binary and an image are taken together", "from": "    if bool(a.binary) == bool(a.image):", "to": "    if not a.binary and not a.image:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
  {"file": "tools/perf/image_insn.py", "why": "a block counts its runs, not its instructions", "from": "int(m.group(2)) * int(m.group(3))", "to": "int(m.group(3))", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
  {"file": "tools/perf/image_insn.py", "why": "the Thumb bit of a symbol puts a function's first block in the one before", "from": "found[int(at, 16) & ~1]", "to": "found[int(at, 16)]", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
@@ -80,5 +80,9 @@
  {"file": "tools/perf/image_insn.py", "why": "a 64-bit RISC-V image is run as a 32-bit one", "from": "b'\\x7fELF\\x01'", "to": "head[:5]", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
  {"file": "tools/perf/image_insn.py", "why": "VTR_QEMU_SRC is not read", "from": "    source = os.environ.get('VTR_QEMU_SRC') or", "to": "    source =", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
  {"file": "tools/perf/image_insn.py", "why": "an installed plugin is not found", "from": "              *glob.glob(os.path.join(prefix, 'lib', '**', 'plugins'), recursive=True)]", "to": "              ]", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
- {"file": "tools/perf/image_insn.py", "why": "the rest is not said", "from": "if rest else []", "to": "if False else []", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"}
+ {"file": "tools/perf/image_insn.py", "why": "the rest is not said", "from": "if rest else []", "to": "if False else []", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Image"},
+ {"file": "tools/perf/insn.py", "why": "--base-headers builds the variant and compares with nothing", "from": "        a.base = with_headers(", "to": "        with_headers(", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Headers"},
+ {"file": "tools/perf/insn.py", "why": "a file is found by its name alone, and not by its place in the folder", "from": "{os.path.join(folder, f)}={f}", "to": "{os.path.join(folder, f)}", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Headers"},
+ {"file": "tools/perf/insn.py", "why": "--base-headers with an empty folder compares the program with itself", "from": "    if not files:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Headers"},
+ {"file": "tools/perf/insn.py", "why": "a program that does not build is compared as it was built before", "from": "stdout=sys.stderr).returncode:", "to": "stdout=sys.stderr).returncode and False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Headers"}
 ]

@@ -6,6 +6,9 @@ nav .told { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.2
 nav .told:hover { text-decoration: underline; }
 .told svg { height: 1rem; fill: currentColor; }
 nav [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
+/* A finger's room, up to the next line's. */
+nav a:not(.home, .told) { position: relative; }
+nav a:not(.home, .told)::after { content: ""; position: absolute; inset: -0.375rem -0.25rem; }
 
 @media (max-width: 76rem) {
   /* Two lines: the wordmark, the notice and the source, then the pages. */

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>How far Contour's curves in two builds of the site, /old and /vtr, are apart (curves_tool.py)</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 1400px }</style>
+<script type="module">
+import { report, until } from "/_test/page.js";
+const quick = new URLSearchParams(location.search).has("quick");
+const lines = [], SITES = ["/old/", "/vtr/"];
+const sum = { count: 0, others: 0, most: 0, over: 0, far: 0, pixels: 0 };
+
+function compare(name, [was, is]) {
+  const { width, height } = was;
+  if (is.width !== width || is.height !== height) throw new Error(`${name}: ${is.width}x${is.height}, not ${width}x${height}`);
+  const [a, b] = [was, is].map((each) => each.getContext("2d").getImageData(0, 0, width, height).data);
+  let most = 0, other = 0, over = 0, at = 0, covered = 0;
+  // What a clear pixel shows is the page's ground.
+  let ground = [];
+  for (let each = was; each && ground.length !== 3; each = each.parentElement)
+    ground = was.ownerDocument.defaultView.getComputedStyle(each).backgroundColor.match(/[\d.]+/g).map(Number);
+  if (ground.length !== 3) throw new Error(`the ground is ${ground}`);
+  for (const each of [a, b]) for (let i = 0; i < each.length; i += 4) if (!each[i + 3]) { each.set(ground, i); each[i + 3] = 254; }
+  for (let i = 0; i < a.length; i += 4) {
+    covered += a[i + 3] === 255;
+    const far = Math.max(...[0, 1, 2].map((part) => Math.abs(a[i + part] - b[i + part])));
+    if (!far) continue;
+    other += 1;
+    sum.far += far;
+    over += far > 1;
+    if (far > most) { most = far; at = i / 4; }
+  }
+  if (!covered) throw new Error(`${name}: nothing is drawn`);
+  sum.count += 1;
+  sum.others += other > 0;
+  sum.over += over;
+  sum.pixels += covered;
+  sum.most = Math.max(sum.most, most);
+  const color = (of) => of.slice(4 * at, 4 * at + 3).join();
+  if (other) lines.push(`${name}: ${other} of ${covered} pixels other, ${over} by more than 1, at most ${most} at ${at % width}, ${Math.floor(at / width)}: ${color(a)}, now ${color(b)}`);
+}
+
+const drawing = (page) => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(() => setTimeout(done))));
+const light = (await (await fetch("/vtr/colors.css")).text()).split("\n")[0];
+// Both pages at each of KNOBS, in light and dark and at four sizes of a pixel; MORE looks further.
+async function look(name, frames, knobs, more) {
+  const pages = frames.map((frame) => frame.contentWindow);
+  const all = (run) => Promise.all(pages.map(run));
+  const canvases = () => pages.map((page) => page.document.querySelector("canvas.ink"));
+  const turn = (id, value) => all((page) => {
+    const knob = page.document.getElementById(id);
+    knob.value = value;
+    knob.dispatchEvent(new page.Event("input", { bubbles: true }));
+    return drawing(page);
+  });
+  for (const scheme of quick ? ["light"] : ["light", "dark"]) {
+    for (const page of pages) {
+      const root = page.document.documentElement;
+      root.style.colorScheme = scheme;
+      const dark = [...page.document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule.media?.mediaText.includes("dark"));
+      const adopted = new page.CSSStyleSheet();
+      adopted.replaceSync(scheme === "light" ? light : dark.flatMap((rule) => [...rule.cssRules]).map((rule) => rule.cssText).join("\n"));
+      page.document.adoptedStyleSheets = [adopted];
+      root.classList.toggle("dark-now"); // the page looks for its colors again
+    }
+    for (const zoom of quick ? [1] : [1, 1.5, 2, 1.25]) {
+      for (const frame of frames) frame.style.zoom = zoom;
+      for (let i = 0; i < 3; ++i) await all(drawing);
+      for (const [id, value] of knobs) {
+        await turn(id, value);
+        compare(`${name} ${scheme} ${zoom} ${id}=${value}`, canvases());
+      }
+      if (more) await more(`${name} ${scheme} ${zoom}`, canvases, all, turn);
+    }
+  }
+}
+const both = (html, inside) => SITES.map((base) => {
+  const frame = document.createElement("iframe");
+  frame.srcdoc = html.replace("<head>", `<head><base href="${base}">${inside}`);
+  document.body.append(frame);
+  return frame;
+});
+const steps = (id, count) => Array.from({ length: count + 1 }, (_, i) => [id, i / count]);
+{
+  const frames = both(await (await fetch("/vtr/contour.html")).text(), `<script type="module">
+    import { Chart } from "./contour_chart.js";
+    const load = Chart.load;
+    Chart.load = async (turn) => window.chart = await load.call(Chart, turn);
+    <\/script>`);
+  for (const frame of frames) await until(() => frame.contentWindow.chart && frame.contentDocument.querySelector("canvas.ink"), "the picture");
+  const knobs = quick ? steps("bass", 2) : [...steps("bass", 10), ...steps("treble", 4), ["bass", 0.63], ["movement", 1]];
+  await look("contour", frames, knobs, async (what, canvases, all, turn) => {
+    for (const place of quick ? [0.9, 0] : [0.9, 1, 1.1, 1.15, 1.02, 0.97, 0.5, 0.2, 0]) {
+      await all((page) => { page.chart.move(place); return drawing(page); });
+      compare(`${what} move ${place}`, canvases());
+    }
+    await all((page) => { page.chart.show("boost"); return drawing(page); });
+    compare(`${what} boost`, canvases());
+    await all((page) => { page.chart.show("contour"); return drawing(page); });
+    await turn("movement", 0);
+  });
+  for (const frame of frames) frame.remove();
+}
+if (!quick) {
+  const frames = both(await (await fetch("/vtr/index.html")).text(), "");
+  for (const frame of frames) await until(() => frame.contentDocument?.querySelector("canvas.ink"), "the first page's picture");
+  await look("first", frames, steps("bass", 20));
+}
+lines.push(`${sum.count} pictures, ${sum.others} of them other; of ${sum.pixels} pixels ${sum.over} by more than 1, at most by ${sum.most}, ${(sum.far / sum.pixels).toFixed(6)} on average`);
+await report(true, lines.join("\n") + "\n");
+</script>

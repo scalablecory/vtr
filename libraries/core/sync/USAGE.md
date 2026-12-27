@@ -1,4 +1,4 @@
-# sync: tasks that wait for one another
+# sync: locks, limits and queues for coroutines that wait for one another
 
 Your program does many things at once in coroutines, all on one thread. Sooner or later
 two of them must agree: no more than two downloads at a time, one document on the printer,

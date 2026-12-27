@@ -1,4 +1,4 @@
-# linklocal: an address when nobody gives one
+# linklocal: an IP address when no router gives one
 
 You connect a laptop to your machine with one cable, to set it up. There is no router, so
 no DHCP server gives either of them an address. A laptop with Windows or macOS helps

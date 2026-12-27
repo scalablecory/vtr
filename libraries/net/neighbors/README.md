@@ -80,9 +80,9 @@ them one for the others.
   meanwhile would take it for a conflict and rename the computer. It is so after each
   start, after a sleep, when a link comes back and when the system's responder ends.
   `now()` says why (`own_name`).
-- **The second in which that name is taken.** When avahi starts 7 to 9 s after such a
+- **The moment in which that name is taken.** When avahi starts 7 to 10 s after such a
   program, just as the program takes the name, it can still call the computer `coffee-2`
-  (11 of 36 runs). Give the program a name of its own, or start it after the responder.
+  (in a quarter of the runs). Give the program a name of its own, or start it after the responder.
 - **What the computer is called is looked at once, as `run` begins.** A program that
   already runs when the computer is given its name leaves the addresses to the system's
   responder too, but asks for the name with an address of ours whenever one changes,

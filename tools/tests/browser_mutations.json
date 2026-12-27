@@ -143,5 +143,8 @@
  {"file": "tools/browser/look.py", "from": "        self.source = None  # the", "to": "        # the", "why": "the first page of a site is not shown as it is", "cmd": "python3 -m unittest -q tools.tests.test_look"},
  {"file": "tools/browser/page.js", "from": "responseStatus === 0 || responseStatus >= 400", "to": "responseStatus >= 400", "why": "a file whose connection was lost is not named after a wait in vain", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"},
  {"file": "tools/browser/page.js", "from": "      ...lacks(frame),\n", "to": "", "why": "a frame in a frame is not asked what it did not get", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"},
- {"file": "tools/browser/page.js", "from": "frame.document.readyState === \"complete\" ? []", "to": "true ? []", "why": "a page that is still loading is not told from one that did nothing", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"}
+ {"file": "tools/browser/page.js", "from": "frame.document.readyState === \"complete\" ? []", "to": "true ? []", "why": "a page that is still loading is not told from one that did nothing", "cmd": "python3 -m unittest -q tools.tests.test_browser.SaidTest"},
+ {"file": "tools/browser/page.js", "from": "  if (!passed) text = [text, ...lacks(window)].join(\"\\n\");\n", "to": "", "why": "a page that reports a failure does not say what did not arrive", "cmd": "python3 -m unittest -q -f tools/tests/test_browser.py -k of_any_kind"},
+ {"file": "tools/browser/said.js", "from": "(there) => { lacks = there.lacks; }", "to": "() => {}", "why": "an error that nobody caught does not say what did not arrive", "cmd": "python3 -m unittest -q -f tools/tests/test_browser.py -k of_any_kind"},
+ {"file": "tools/browser/said.js", "from": ".filter((each) => !text.includes(each))", "to": "", "why": "a wait in vain says twice what did not arrive", "cmd": "python3 -m unittest -q -f tools/tests/test_browser.py -k wait_in_vain"}
 ]

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>What a step of Contour's page costs, and where the time goes (curves_tool.py)</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 1400px }</style>
+<script type="module">
+import { report, until } from "/_test/page.js";
+const asked = new URLSearchParams(location.search), quick = asked.has("quick"), parts = asked.has("parts");
+// The first steps are not counted: the browser still compiles.
+const FIRST = quick ? 2 : 30, STEPS = quick ? 6 : 150;
+const lines = [];
+const text = (await (await fetch("/vtr/contour.html")).text()).replace("<head>", `<head><base href="/vtr/"><script type="module">
+  import { Chart } from "./contour_chart.js";
+  import { Ink } from "./curve_ink.js";
+  import { Module } from "./contour/module.js";
+  window.spent = {};
+  const add = (key, begin) => { window.spent[key] = (window.spent[key] ?? 0) + performance.now() - begin; };
+  const timed = (of, name, as = () => name) => {
+    const was = of[name];
+    of[name] = function (...given) {
+      const begin = performance.now(), out = was.apply(this, given);
+      add(as(given), begin);
+      return out;
+    };
+  };
+  if (${parts}) {
+    timed(Module.prototype, "call", ([name]) => "module " + name);
+    timed(CanvasRenderingContext2D.prototype, "putImageData");
+    timed(CanvasRenderingContext2D.prototype, "getImageData");
+    timed(Element.prototype, "setAttribute");
+    timed(window, "getComputedStyle");
+    timed(Chart.prototype, "set", () => "all of Chart.set");
+    timed(Ink.prototype, "show", () => "all of Ink.show");
+    timed(Ink.prototype, "move", () => "all of Ink.move");
+    for (const name of ["stroke", "strokeDasharray", "backgroundColor", "strokeWidth"]) {
+      const { get } = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, name) ?? {};
+      if (get) Object.defineProperty(CSSStyleDeclaration.prototype, name, { get() {
+        const begin = performance.now(), out = get.call(this);
+        add("style " + name, begin);
+        return out;
+      } });
+    }
+  }
+  const load = Chart.load;
+  Chart.load = async (turn) => window.chart = await load.call(Chart, turn);
+  <\/script>`);
+const frame = document.createElement("iframe");
+frame.srcdoc = text;
+document.body.append(frame);
+await until(() => frame.contentDocument?.querySelector("#summit text")?.textContent, "the picture");
+const page = frame.contentWindow, get = (id) => page.document.getElementById(id);
+const ask = page.requestAnimationFrame;
+const drawing = () => new Promise((done) => ask.call(page, () => ask.call(page, () => setTimeout(done))));
+const median = (all) => all.toSorted((a, b) => a - b)[all.length >> 1];
+// STEP(i) does a step and gives what it cost, once its frame is drawn.
+async function measure(name, step) {
+  const costs = [], frames = [];
+  for (let i = 0; i < STEPS; ++i) {
+    if (i === FIRST) page.spent = {};
+    const begin = performance.now(), cost = await step(i);
+    if (i < FIRST) continue;
+    costs.push(cost());
+    frames.push(performance.now() - begin);
+  }
+  lines.push(`${name}: ${median(costs).toFixed(2)} ms in script (of ${costs.length}; ${Math.min(...costs).toFixed(2)} at least), ${median(frames).toFixed(2)} ms from one to the next frame`);
+  for (const [part, ms] of Object.entries(page.spent).sort((a, b) => b[1] - a[1]))
+    if (ms / costs.length > 0.02) lines.push(`    ${part.padEnd(24)} ${(ms / costs.length).toFixed(2)}`);
+}
+const shown = () => new Promise((done) => ask.call(page, () => setTimeout(done)));
+for (const zoom of [1, 2]) {
+  frame.style.zoom = zoom;
+  for (let i = 0; i < 3; ++i) await drawing();
+  const { width, height } = page.document.querySelector("canvas.ink"), size = `${width} x ${height}`;
+  for (const movement of [0, 1]) {
+    get("movement").value = movement;
+    get("movement").dispatchEvent(new page.Event("input", { bubbles: true }));
+    await drawing();
+    await measure(`${size}, bass knob${movement ? ", with movement" : ""}`, async (i) => {
+      get("bass").value = 0.6 + 0.01 * (i % 20);
+      const begin = performance.now();
+      get("bass").dispatchEvent(new page.Event("input", { bubbles: true }));
+      const cost = performance.now() - begin;
+      await shown();
+      return () => cost;
+    });
+  }
+  // The moving line: the script of the frame that Chart.move asks for.
+  let last = 0;
+  page.requestAnimationFrame = (run) => ask.call(page, (at) => {
+    const begin = performance.now();
+    run(at);
+    last = performance.now() - begin;
+  });
+  await measure(`${size}, moving line`, async (i) => {
+    page.chart.move(1 + 0.1 * Math.sin(i / 3));
+    await shown();
+    return () => last;
+  });
+  page.requestAnimationFrame = ask;
+  page.chart.move(0);
+}
+await report(true, lines.join("\n") + "\n");
+</script>

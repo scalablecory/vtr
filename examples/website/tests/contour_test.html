@@ -151,7 +151,7 @@ say("  still again", `${movement()}; ${table()}`);
 
 // The demo songs: one press, and the first plays; another, and it is the other one.
 const songs = () => page.performance.getEntriesByType("resource").map(({ name }) => /\/vtr\/song\/(.*)/.exec(name)?.[1]).filter(Boolean).join(" ") || "none";
-const credits = () => [...doc.querySelectorAll(".credit")].filter((each) => each.checkVisibility()).map((each) => each.querySelector("a").textContent).join(" and ") || "none";
+const credits = () => [...doc.querySelectorAll(".credit")].filter((each) => each.checkVisibility({ visibilityProperty: true })).map((each) => each.querySelector("a").textContent).join(" and ") || "none";
 say("the demo songs", `asked for before the press: ${songs()}, the credits: ${credits()}; ${words("other")}`);
 const { fetch: get } = page;
 page.fetch = async (address, ...more) => address.startsWith("song/") ? new page.Response("", { status: 404 }) : get(address, ...more);

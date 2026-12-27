@@ -87,7 +87,7 @@ function quiet(words) {
   silence();
   starts = false;
   demo.there(false);
-  $("player").hidden = true;
+  for (const id of ["player", "refused"]) $(id).hidden = true;
   $("silent").textContent = `${words} You can still save it.`;
   $("silent").hidden = false;
 }
@@ -245,7 +245,7 @@ function broken(why) {
 }
 function known(found) {
   form = found;
-  const channels = { 1: "mono", 2: "stereo" }[form.channels] ?? `${form.channels} channels, heard here as two`;
+  const channels = { 1: "mono", 2: "stereo" }[form.channels] ?? `${form.channels} channels, played as 2`;
   $("form").textContent = `${clock(form.seconds)}, ${channels}, ${form.rate.toLocaleString("en")} Hz`;
   label();
   $("save").disabled = voice() === "original";

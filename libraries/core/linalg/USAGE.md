@@ -1,4 +1,4 @@
-# linalg: fit a line on a chip that has no memory to spare
+# linalg: solve small equations and fit curves, without a heap
 
 Calibrating a sensor, drawing a trend through measurements, finding out what a mixture is
 made of: with this library each is one call, and the answer says itself when it is none.

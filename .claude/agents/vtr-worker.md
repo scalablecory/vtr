@@ -471,7 +471,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   --changed`, which a gate runs too); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
   `tools/lint/rewrap.py --fix FILE...` before each commit: it rewraps the paragraphs you
-  changed and leaves the others. Before writing a rule or claim, grep for the text it
+  changed and leaves the others. Before building a tool or an option, grep `tools/` for
+  the job it does (`changed copy`), not only for the name of the tool you were given; it
+  may exist. Before writing a rule or claim, grep for the text it
   replaces or contradicts; run `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits
   it too: for a change of documents alone it skips the configure and the tool tests that
   read no document. A file that does not exist yet (a proposal) is written as plain text,
@@ -607,7 +609,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never put a
   pipe between a check and `&&`: the status is then the last command's. A Write, a
   `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
-  its result first: a refused step does not stop the commit after it.
+  its result first: a refused step does not stop the commit after it. After a summary of
+  your context every file counts as unread, scratch files too: Read before the first
+  Write.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. In a sweep over components each component is a unit: commit it when its tests are
   green. A script that commits several stops at the first refusal and never merges.

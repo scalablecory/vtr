@@ -3,6 +3,7 @@
 file, half of one, and with a disk that is full.
 
     tools/usage/careless.py filter_hum json_first
+    tools/usage/careless.py drive   (a component: as --component drive)
     tools/usage/careless.py --all
     tools/usage/careless.py --component wav,flash [--since origin/main]
                                     (their examples, or those whose source or test changed)
@@ -43,7 +44,7 @@ stays, and the commit that repairs one takes it out. --bad prints the bad lines 
 `check.py gate` runs it over a component's changed examples, with --seconds, which count from the
 end of the build; a run that took 10 s more than that says how long each of its parts took. A
 program that tells a story, and takes no word and no input and writes no file, is run once: nothing
-depends on its output, so it needs no vtr::end_of_output.
+depends on its output, so it needs no vtr::end_of_output. The last line counts it as not tried.
 
 Not tried: a path inside a word (--in=FILE), a directory as an input, files in directories below
 its own that the example finds by itself, a line of input that answers what the example said, and
@@ -52,8 +53,9 @@ the test itself is as free as any run of it.
 
 Exits 1 when a line is `bad`, when a known one no longer is, when an example that was named is not
 tried, or when something still ran at the end; 2 when nothing could be run: the examples do not
-build, or a mutation run is changing the sources. With --component, what cannot be tried here is
-listed and no failure, nor is a component without an example that changed."""
+build, or a mutation run is changing the sources. An example of a component that cannot be tried
+here is listed and no failure, nor is a component without an example that changed, nor an example
+that takes nothing."""
 import argparse
 import contextlib
 import ctypes
@@ -323,7 +325,6 @@ def example(name, command, where, prefix, known=None):
                 continue
             line, good, why = good_line(noted, prefix, directory, shown)
             if why:
-                tried |= why == SILENT
                 untried.append((shown, why))
             for trial in trials(line, good, prefix) if line else ():
                 tried = True
@@ -436,9 +437,17 @@ def list_untried(untried):
 
 
 def choose(options, known):
-    """The names of the examples to try, and [(what is left out, why)]."""
+    """The names of the examples to try, and [(what is left out, why)]. A name that is no example
+    but a component stands for the component's examples."""
     if options.names:
-        return options.names, []
+        chosen = []
+        for name in options.names:
+            its = [] if name in known else sorted(careless_examples.of_components(known, [name]))
+            if its:
+                print('careless: %s is a component: its %d example(s), %s' % (
+                    name, len(its), ' '.join(its)))
+            chosen += its or [name]
+        return list(dict.fromkeys(chosen)), []
     if options.component:
         changed = careless_examples.changed_since(options.since) if options.since else None
         return sorted(careless_examples.of_components(
@@ -453,7 +462,7 @@ def main(argv):
     if argv[:1] == ['--stand-in']:
         return stand_in(argv[1], argv[2], argv[3:])
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
-    parser.add_argument('names', nargs='*', metavar='NAME')
+    parser.add_argument('names', nargs='*', metavar='NAME', help='an example, or a component')
     parser.add_argument('--all', action='store_true', help='every example')
     parser.add_argument('--component', metavar='NAME[,NAME]', help='the examples of components')
     parser.add_argument('--since', metavar='REV', help='with --component: only those that differ')
@@ -488,10 +497,11 @@ def main(argv):
         print('careless: no namespaces here; the examples see the real network and the files')
     os.environ[MARK] = str(os.getpid())
     unknown = [n for n in names if n not in known]
-    untried += [(n, 'no test %s_runs in %s' % (n, options.preset)) for n in unknown]
+    untried += [(n, 'no test %s_runs in %s, nor a component of that name with an example' % (
+        n, options.preset)) for n in unknown]
     untried += [(n, '%s fails, which makes its input' % t) for n in names if n in known
                 for t in known[n].needs if t in failed]
-    bad, tried, faults, repaired = 0, 0, 0, []
+    bad, tried, silent, faults, repaired, wanted = 0, 0, 0, 0, [], unknown[:]
     jobs = [(n, known[n].command, known[n].where, prefix, open_faults.get(n, {}))
             for n in names if n in known]
     for job, text, (count, without_trial, still) in in_time(jobs, options.jobs, options.seconds,
@@ -499,6 +509,11 @@ def main(argv):
         print(careless_report.only_bad(text) if options.bad else text, end='', flush=True)
         bad += count or 0
         tried += count is not None
+        if count is None:
+            if without_trial and all(why == SILENT for _, why in without_trial):
+                silent += 1
+            elif job[0] in options.names:
+                wanted.append(job[0])
         untried += without_trial
         faults += len(still)
         if count is not None:
@@ -518,16 +533,17 @@ def main(argv):
     seconds = parts.seconds()
     if options.seconds and seconds > options.seconds + OVER:
         print(parts.line())
+    nothing = '; %d take(s) no word and no input' % silent if silent else ''
     if tried:
-        print('careless: %d bad%s; %d of %d example(s) tried, in %.0f s' % (
+        print('careless: %d bad%s; %d of %d example(s) tried%s, in %.0f s' % (
             bad, ', and %d known (careless_known.json)' % faults if faults else '',
-            tried, len(names), seconds))
+            tried, len(names), nothing, seconds))
     else:  # "0 bad" was read as a pass
         print('careless: nothing was tried: %s, in %.0f s' % (
-            'none of %d example(s), for the reasons above' % len(names) if names else
+            'none of %d example(s), for the reasons above%s' % (len(names), nothing) if names else
             'no example was chosen', seconds))
     # A name that was asked for and could not be tried is no pass.
-    return 1 if bad or left or repaired or (options.names and tried < len(names)) else 0
+    return 1 if bad or left or repaired or wanted else 0
 
 
 if __name__ == '__main__':
