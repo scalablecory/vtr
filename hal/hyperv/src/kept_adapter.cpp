@@ -250,7 +250,6 @@ io::completion<std::size_t> kept_adapter::receive_awaiter::await_resume() {
 kept_adapter::frame_awaiter kept_adapter::receive(io::cancel_token stop) {
   if (page_.capacity() == 0)
     page_ = vm_->pages(1); // more than a frame: this layer asks for an MTU of 1500
-  page_.clear();
   return {*this, std::move(page_), stop};
 }
 

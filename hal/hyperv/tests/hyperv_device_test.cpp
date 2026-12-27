@@ -2,6 +2,7 @@
 // (device.hpp), on the simulated host.
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -197,4 +198,21 @@ TEST_CASE("device: the frames of a last stop are taken as a controller starts") 
   vm.run(make(vm, kept));
   CHECK_EQ(vm.pages_out(), 0);
   CHECK(vm.trouble() == nullptr);
+
+  // A program that fails has only that one.
+  kept.reset();
+  pc.host.mute.clear();
+  const auto fail = [&](hv::guest& at) -> vtr::task<void> {
+    co_await make(at, kept);
+    throw std::runtime_error("the program's own");
+  };
+  bool failed = false;
+  try {
+    vm.run(fail(vm));
+  } catch (const std::runtime_error&) {
+    failed = true;
+  }
+  CHECK(failed);
+  CHECK(!kept->running());
+  CHECK_EQ(vm.pages_out(), 0);
 }

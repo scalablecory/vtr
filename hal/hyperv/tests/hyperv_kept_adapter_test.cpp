@@ -558,17 +558,36 @@ TEST_CASE("kept_adapter: one that is made after run() has begun says so") {
 }
 
 TEST_CASE("kept_adapter: one that is destroyed while run() keeps it says so") {
-  CHECK(vtr::testing::panics([] {
+  const auto [ended, sentence] = vtr::testing::panics_with([] {
     bare_net on;
+    on.host.add(on.first.device); // so the card has a driver at work, which also ends here
     std::optional<hv::kept_adapter> card(on.vm);
     on.at(1, [&] { card.reset(); });
     on.vm.run(wait(on, seconds(2)));
-  }));
+  });
+  CHECK(ended);
+  CHECK(sentence.contains("a device is destroyed while run() works with it"));
+  // After a run it may go, also when that failed and the host let nothing go.
   bare_net on;
-  std::optional<hv::kept_adapter> card(on.vm);
-  on.vm.run(wait(on, seconds(2)));
-  card.reset();
-  on.vm.run(wait(on, seconds(2))); // the machine has forgotten it
+  const auto fails = [](bare_net& at) -> vtr::task<void> {
+    co_await wait(at, seconds(2));
+    throw std::runtime_error("the program's own");
+  };
+  for (const bool well : {true, false}) {
+    std::optional<hv::kept_adapter> card(on.vm);
+    if (!well)
+      on.host.mute.insert(channel_message_type::unload);
+    bool returned = false;
+    try {
+      on.vm.run(well ? wait(on, seconds(2)) : fails(on));
+      returned = true;
+    } catch (const std::runtime_error&) { // its own
+    }
+    CHECK_EQ(returned, well);
+    card.reset();
+    if (well)
+      on.vm.run(wait(on, seconds(2))); // the machine has forgotten it
+  }
 }
 
 namespace {
@@ -602,6 +621,7 @@ TEST_CASE("kept_adapter: a program without buffers sees each frame in the card's
   auto one = sim::frame_bytes(60), two = sim::frame_bytes(1514), three = sim::frame_bytes(61);
   one.back() = std::byte{1}, two.back() = std::byte{2}, three.back() = std::byte{3};
   // Nobody asked the host for a frame that is longer than a page: it is dropped.
+  on.first.section_bytes = 8192; // or it does not come at all
   on.at(1, [&] { on.first.arrive({one, sim::frame_bytes(4097), two}); });
   on.at(5, [&] { on.host.rescind(on.first.device); });
   on.at(20, [&] { on.host.add(on.second.device); });
@@ -610,7 +630,8 @@ TEST_CASE("kept_adapter: a program without buffers sees each frame in the card's
   on.vm.run(look_for(on, seconds(30), seen));
   CHECK(seen.sizes == std::vector<std::size_t>({60, 1514, 61}));
   CHECK(seen.last == std::vector<int>({1, 2, 3}));
-  CHECK(seen.ended); // and it says when it was stopped
+  CHECK_EQ(on.first.no_section, 0); // the long one did come
+  CHECK(seen.ended);                // and it says when it was stopped
   CHECK(on.now() >= 30);
   CHECK(on.now() < 30.1);
   CHECK_EQ(on.vm.pages_out(), 1); // which the card has until it ends
@@ -620,7 +641,8 @@ TEST_CASE("kept_adapter: without memory for its page a receive throws, and the n
           "again") {
   net on;
   on.host.add(on.first.device);
-  on.at(4, [&] { on.first.arrive(sim::frame_bytes(60)); });
+  for (const double when : {4, 6})
+    on.at(when, [&] { on.first.arrive(sim::frame_bytes(60)); });
   const auto both = [](net& at) -> vtr::task<int> {
     int refused = 0;
     (void)co_await at.vm.loop().sleep_for(seconds(2));
@@ -634,6 +656,10 @@ TEST_CASE("kept_adapter: without memory for its page a receive throws, and the n
     at.vm.no_memory = false;
     co_await look(at, 1, {}, seen);
     CHECK_EQ(seen.sizes.size(), std::size_t{1});
+    at.vm.no_memory = true; // the page that it has is enough for the next
+    co_await look(at, 2, {}, seen);
+    at.vm.no_memory = false;
+    CHECK_EQ(seen.sizes.size(), std::size_t{2});
     co_return refused;
   };
   CHECK_EQ(on.vm.run(both(on)), 1);
