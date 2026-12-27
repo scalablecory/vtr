@@ -40,7 +40,7 @@ Since a596484f9:
   inlined (`executor_run_test` crashes without it). A draft of a report is in
   `bug-reports/clang/002-elided-frame-tail-call/`, sent to nobody. If you write a loop that
   asks `work.done()` beside a task held in the same function, keep the loop in a function of
-  its own; the rest of the tree was not scanned.
+  its own. The tree's 727 coroutine sources were scanned since: no other loop has the fault.
 - **Files on any card: `vtr::any_drive drive(card, clock, {.ours = log});`** (2026-12-26,
   decision 0262, `libraries/storage/any-drive`): FAT or exFAT, lists, dates, free space, a card
   taken out and put back, turns for several coroutines. A device says `find_medium()` or

@@ -34,7 +34,6 @@ struct drive_system {
   using error = exfat::error;
   using file = exfat::file;
   using entry_info = exfat::entry_info;
-  using open_mode = exfat::open_mode;
   using repair_report = exfat::repair_report;
   using format_options = exfat::format_options;
 

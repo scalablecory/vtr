@@ -34,6 +34,9 @@ unlicensed (decision 0001).
   false. With a `/` in it, `remove("/" + name)` removed another file.
 - Fixed: beside a partition that cannot be read, another one was taken, and erased. It is
   taken only when it has the file named by `options::ours`; else `which_partition`.
+- Changed: a program whose calls only read (`load`, `read`, `list`, `holds`,
+  `free_bytes`) links no code that writes.
+  Usage guide unchanged: the calls are the same.
 - Changed: `keep()` and `remove()` refuse a file marked read-only, with the volume's
   `read_only`. Cameras protect a picture so.
 - Changed: a drive that is destroyed while a call runs or waits, `changed()` included,

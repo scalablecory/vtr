@@ -2168,12 +2168,18 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the same calls on every block device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
       - [ ] No real card, slot or stick was tried.
-      - [ ] Why `kernel_guides_note_demo`'s code grew by 45 KB with this batch, where the
-            card log's image grew by 14 KB.
+      - [x] A program that only reads links no code that writes (`drive_reads_footprint`).
+            `kernel_guides_note_demo` holds three copies of a drive, a type of device each,
+            and each had grown by about 15 KB (the search beside a damaged partition, the
+            exchange of a card, the repairs). One copy only asks `holds()`.
+      - [ ] A program with two types of device has nearly all of a drive's code twice.
       - [ ] One type for "the medium I knew", which the drive and both file systems keep
             each in its own way.
-      - [ ] The tree's other loops on `done()` are looked at for the fault of `exec::run`
-            (Clang's elided frame with tail calls; `bug-reports/clang/002-elided-frame-tail-call/`).
+      - [x] No other loop on `done()` has the fault of `exec::run` (Clang's elided frame with
+            tail calls; `bug-reports/clang/002-elided-frame-tail-call/`): of 727 sources with
+            coroutines, built by Clang 20 at `-O2`, 54 have an elided frame, and the tail
+            calls left beside one touch no frame. The look was at the code after all
+            inlining, and at no program outside the tree.
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.

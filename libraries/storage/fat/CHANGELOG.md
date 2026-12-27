@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   which a format that was cut short is known. It takes a flush more, and a write at most.
 - New: `volume<D, sectors, all_letters>` finds a name in capitals or small letters of any
   alphabet, as other systems do: `Été.txt` is `éTÉ.txt`. The default knows A to Z.
+- New: `volume::open_existing(path, write)`, `open()` without the code that makes and cuts
+  files.
+  Usage guide unchanged: it is for a library that has to stay small, not for a first use.
 - New: `volume::free_bytes()`, the free space, counted.
 - New: `next(cursor, entry)`, into an object of the caller's.
 - `open`, `mkdir` and `remove` need 5 KB of coroutine frames at most, where they took up

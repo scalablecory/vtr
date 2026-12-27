@@ -335,6 +335,42 @@ TEST_CASE("fat: a file marked read-only is not written, cut or emptied") {
   REQUIRE(f.unmount());
 }
 
+TEST_CASE("fat: open_existing opens what is there, for reading or for writing") {
+  disk d(fat12_blocks, false);
+  REQUIRE(format(d));
+  fs f(d);
+  REQUIRE(f.mount());
+  REQUIRE(f.put("/a.txt", text("old")));
+  REQUIRE(f.put("/keep", text("old")));
+  REQUIRE(f.mkdir("/dir"));
+  const auto at = f.stat("/keep")->where();
+  REQUIRE(f.unmount());
+  d.media[at.lba * 512 + at.offset + 11] |= std::byte{fat::attr::read_only};
+  REQUIRE(f.mount());
+  const auto open = [&](std::string_view path, bool write) {
+    return wait(d.dev, f.vol.open_existing(path, write));
+  };
+  auto reading = open("/a.txt", false);
+  REQUIRE(reading);
+  CHECK(same(f.read(*reading, 0, 16), text("old")));
+  CHECK(f.write(*reading, 0, text("new")).error() == fat::error::read_only);
+  auto writing = open("/a.txt", true);
+  REQUIRE(writing);
+  CHECK(f.write(*writing, 0, text("new")));
+  CHECK(same(f.get("/a.txt"), text("new")));
+  auto kept = open("/keep", true);
+  REQUIRE(kept);
+  CHECK(f.write(*kept, 0, text("new")).error() == fat::error::read_only);
+  CHECK(open("/missing", true).error() == fat::error::not_found);
+  CHECK(f.stat("/missing").error() == fat::error::not_found);
+  for (const std::string_view path : {"/", "/dir"}) {
+    const auto dir = open(path, false);
+    REQUIRE(dir);
+    CHECK(dir->is_dir());
+  }
+  REQUIRE(f.unmount());
+}
+
 TEST_CASE("fat: a list of a file says that it is no directory") {
   disk d(fat12_blocks);
   REQUIRE(format(d));
