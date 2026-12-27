@@ -445,9 +445,10 @@ Claude's reading, the protocol both leads follow:
   you have it.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): has landed,
   `net::service_browser` over any `net::network` and `net::find_services`. What stays: a
-  trial with a real printer, which waits for the owner; its size (75 KB of code in an
-  image), a new piece of work of 2026-12-27; and corrections: `libraries/net/neighbors`,
-  `mdns`' browser, and `examples/fridge`.
+  trial with a real printer, which waits for the owner, and corrections:
+  `libraries/net/neighbors`, `mdns`' browser, and `examples/fridge`, whose new
+  `fridge_home_uefi` finds by itself where to report. A search has 66 KB of code in an
+  image now, 16 KB less than before.
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.

@@ -288,6 +288,30 @@ TEST_CASE("mdns-browse: a host's 16,000 addresses cost each message a step for e
   CHECK_EQ(count, 16000u);
 }
 
+TEST_CASE("mdns-browse: names are one in every case of their letters, and no others are") {
+  const random::key key{1, 2};
+  const auto lower = [](int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; };
+  bool compared = true, hashed = true;
+  // Every byte against every other, at the first and the last place in a word, and past it.
+  for (const std::size_t at : {std::size_t{0}, std::size_t{7}, std::size_t{8}})
+    for (int a = 0; a < 256; ++a)
+      for (int b = 0; b < 256; ++b) {
+        std::array<std::uint8_t, 9> one{'L', 'a', 0xff, 'e', 'R', 0x80, 'x', '-', '2'}, two = one;
+        one[at] = static_cast<std::uint8_t>(a);
+        two[at] = static_cast<std::uint8_t>(b);
+        const bool same = lower(a) == lower(b);
+        compared = compared && mdns::same_name(one, two) == same;
+        hashed = hashed && (mdns::name_hash(key, one) == mdns::name_hash(key, two)) == same;
+      }
+  CHECK(compared);
+  CHECK(hashed);
+  const std::array<std::uint8_t, 255> longest{};
+  for (std::size_t size = 0; size < longest.size(); ++size) {
+    CHECK(!mdns::same_name(std::span(longest).first(size), longest));
+    CHECK(mdns::name_hash(key, std::span(longest).first(size)) != mdns::name_hash(key, longest));
+  }
+}
+
 TEST_CASE("mdns-browse: senders whose addresses differ in one bit have different hashes") {
   const random::key key{1, 2};
   io::ipv6_address a = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x41), b = a;
