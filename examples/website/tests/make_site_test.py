@@ -85,11 +85,18 @@ def finale_rows():
                 rows[name].append('HTTP CLIENT %s %s %s: %s' % (
                     method, path, version, 'threw: 500' if status == 500 else status))
                 done[name] += 1
-    # The open connection's row; one of QUIC has none.
+    # The open connection's row; QUIC's is closed by the last picture, and is a row of its own.
     for name, version in (('web::https{}', 'HTTP/1.1'), ('web::h2{}', 'HTTP/2')):
         rows[name].append('NET HTTPS client CLIENT: %s · %d request%s…' % (
             version, done[name], '' if done[name] == 1 else 's'))
+    quic = done['web::h3{}']
+    rows['web::h3{}'].append('NET QUIC client CLIENT: closed after %d request%s' % (
+        quic, '' if quic == 1 else 's'))
     return rows
+
+
+# A QUIC connection of the traffic before FINALE that the Network zone still shows: web::h3's too.
+EARLIER_QUIC = re.compile(r'NET QUIC client CLIENT: closed after \d+ requests?')
 
 
 class FromTheTree(unittest.TestCase):
@@ -220,8 +227,18 @@ class FromTheTree(unittest.TestCase):
             with self.subTest(name):
                 found = [acked.sub('', text.replace(client, 'CLIENT'))
                          for text, _ in screen.matching(lines[name])]
-                self.assertEqual(sorted(found), sorted(wanted))
-                self.assertEqual(len(screen.places(lines[name])), len(wanted))  # and no lane
+                rest = list(found)
+                missing = []
+                for text in wanted:
+                    if text in rest:
+                        rest.remove(text)
+                    else:
+                        missing.append(text)
+                self.assertEqual(missing, [])
+                others = [text for text in rest
+                          if not (name == 'web::h3{}' and EARLIER_QUIC.fullmatch(text))]
+                self.assertEqual(others, [])
+                self.assertEqual(len(screen.places(lines[name])), len(found))  # and no lane
         # HTTP/1.1 without TLS is on the screen (its open connection), and is no protocol's row
         # above.
         plain = 'NET HTTP client %s: HTTP/1.1 · 1 request…' % client
