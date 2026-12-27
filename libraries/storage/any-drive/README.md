@@ -115,4 +115,8 @@ told.
 
 ## Benchmarks
 
-`any_drive_bench` measures what the look costs beside the medium.
+`any_drive_bench` measures what the look costs beside the medium: the disk is in memory,
+and takes no time. On 2026-12-27, preset linux-clang (Clang 20), a Ryzen 9 5950X (32
+threads) under WSL2, quiet at a load of 1.5 at most, `any_drive_bench --cpu 6`, the median
+of five runs: 64 bytes over FAT take 0.58 us to load on an open drive and 1.64 us on a
+closed one, where `fat::drive` takes 0.53 us and 1.19 us.
