@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""make_corpus.py chain|rate DIR writes the seeds of audio_chain_fuzz or audio_rate_fuzz into
-DIR, their corpus. The layout of an input is at the top of each .cpp file."""
+"""make_corpus.py chain|rate|room DIR writes the seeds of audio_chain_fuzz, audio_rate_fuzz or
+audio_room_fuzz into DIR, their corpus. The layout of an input is at the top of each .cpp file."""
 import math
 import pathlib
 import struct
@@ -53,5 +53,22 @@ CHAIN = {
                    sound(9, 1, 1),
 }
 
-for name, content in {'chain': CHAIN, 'rate': RATE}[sys.argv[1]].items():
+
+def noise(loud, times=1):
+    """Steps of 4081 frames each, about four seconds."""
+    return bytes([5, 255, 37, loud]) * times
+
+
+ROOM = {
+    'full': bytes([0, 0, 144]) + noise(235, 3) + bytes([0, 60]) + noise(235, 3),
+    'remembers': bytes([1, 0, 144]) + noise(190, 17) + noise(0) + noise(190) + noise(225, 2),
+    'kept': bytes([1, 40, 144]) + noise(150, 2) + noise(230, 3) + bytes([0, 200]) + noise(230),
+    'sinks': bytes([2, 0, 144]) + noise(235, 4) + noise(0) + noise(200) + bytes([2]) + noise(235),
+    'gives_way': bytes([3, 0, 144]) + noise(235, 3) + bytes([0, 90]) + noise(235, 2) + noise(0) +
+                 noise(200),
+    'chosen': bytes([0, 0, 200]) + b''.join(
+        noise(240, 2) + bytes([1, way, 0]) for way in (1, 2, 3, 4, 3, 0)) + noise(99),
+}
+
+for name, content in {'chain': CHAIN, 'rate': RATE, 'room': ROOM}[sys.argv[1]].items():
     (pathlib.Path(sys.argv[2]) / name).write_bytes(content)

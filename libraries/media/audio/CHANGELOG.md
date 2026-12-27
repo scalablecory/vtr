@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `with_room`, in a header of its own: an effect that makes something louder gets the room
+  that it can need, or what the music needs (`remembers`, `sinks`, `gives_way`, `chosen`,
+  or a way of the program's own). `room` and `with_less` of a filter, and `needed_by` for
+  a whole sound (decision 0264). Its hazard: a way that learns is late.
+- `chain::running<0>()`: by its place too.
 - `chain::turned`: how far a band that is held back is down now, for a display.
 - `chain::running`: what runs for an effect, to read more of it than that.
 - `changing_sections::changing`: whether filters that were asked for are still on their way,

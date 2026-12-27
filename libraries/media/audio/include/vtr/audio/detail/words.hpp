@@ -60,6 +60,8 @@ inline refusal refuse(error why, form like, unsigned room) noexcept {
 // Why it cannot have this effect.
 template <class Effect>
 refusal refuse(error why, form like, const Effect& how, unsigned place) noexcept {
+  if constexpr (requires { how.held(); }) // an effect around another one, which is refused
+    return refuse(why, like, how.held(), place);
   refusal made{.why = why, .place = place};
   words say(made.text);
   if constexpr (requires { how.rates(); }) { // an effect that does not run at every rate

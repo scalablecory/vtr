@@ -17,6 +17,7 @@ vtr_test(NAME audio_player_test SOURCES tests/audio_player_test.cpp DEPS audio a
 vtr_test(NAME audio_player_rate_test SOURCES tests/audio_player_rate_test.cpp DEPS audio audio-sample)
 vtr_test(NAME audio_rate_test SOURCES tests/audio_rate_test.cpp DEPS audio audio-sample)
 vtr_test(NAME audio_limiter_test SOURCES tests/audio_limiter_test.cpp DEPS audio audio-sample)
+vtr_test(NAME audio_room_test SOURCES tests/audio_room_test.cpp DEPS audio audio-sample)
 # What must not compile, and what the compiler says (tests/audio_refused.cpp). The include
 # directories are those of a test of this library, in a response file.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
@@ -26,8 +27,11 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(audio_refused_expect "compiles" "give it that sound too"
     "no effect of this chain listens to another sound" "give it two blocks"
     "cannot be mixed with the one that came" "a chain keeps its rate" "only one to_rate in a chain"
-    "needs a chain without to_rate" "the sound needs a std::vector")
-  foreach(n RANGE 8)
+    "needs a chain without to_rate" "the sound needs a std::vector" "put a limiter{} behind it"
+    "put a limiter{} behind it" "put a limiter{} behind it" "put a limiter{} behind it"
+    "give it a function `audio::decibels room" "gives_way makes the effect weaker"
+    "stands beside with_room")
+  foreach(n RANGE 15)
     add_test(NAME audio_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${audio_refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio_refused.cpp)
@@ -45,6 +49,8 @@ vtr_fuzz(NAME audio_player_fuzz SOURCES fuzz/audio_player_fuzz.cpp DEPS audio au
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_player_fuzz_corpus)
 vtr_fuzz(NAME audio_rate_fuzz SOURCES fuzz/audio_rate_fuzz.cpp DEPS audio
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_rate_fuzz_corpus)
+vtr_fuzz(NAME audio_room_fuzz SOURCES fuzz/audio_room_fuzz.cpp DEPS audio
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_room_fuzz_corpus)
 vtr_example(NAME audio_voice SOURCES examples/audio_voice.cpp DEPS audio wav
   OUTPUT examples/audio_voice.out DRIVER examples/audio_files.py)
 vtr_example(NAME audio_concert SOURCES examples/audio_concert.cpp DEPS audio wav
@@ -53,6 +59,8 @@ vtr_example(NAME audio_fade SOURCES examples/audio_fade.cpp DEPS audio wav
   OUTPUT examples/audio_fade.out DRIVER examples/audio_garden.py)
 vtr_example(NAME audio_master SOURCES examples/audio_master.cpp DEPS audio audio-sample
   OUTPUT examples/audio_master.out)
+vtr_example(NAME audio_evening SOURCES examples/audio_evening.cpp DEPS audio audio-sample
+  OUTPUT examples/audio_evening.out)
 vtr_example(NAME audio_call SOURCES examples/audio_call.cpp DEPS audio
   OUTPUT examples/audio_call.out)
 vtr_example(NAME audio_doorbell SOURCES examples/audio_doorbell.cpp DEPS audio

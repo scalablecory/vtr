@@ -90,8 +90,25 @@ out by `apply`.
 
 ## audio_refused
 
-`tests/audio_refused.cpp`, compiled by nine tests: what a chain takes, and eight programs
-that must not compile, each with a sentence that says why.
+`tests/audio_refused.cpp`, compiled by sixteen tests: what a chain takes, and fifteen
+programs that must not compile, each with a sentence that says why.
+
+## audio_room_test
+
+`tests/audio_room_test.cpp`, 21 cases, at 8000 samples a second, so that an hour of sound
+is played in a moment. Tones far below a shelf, which need as much room as their size
+says: where each way begins, how fast it makes room and where it stops, what a pause is
+and what is too short for one, the hour that is forgotten, knobs turned there and back,
+ways that change while it plays, and a way of the test's own. The room of a filter against
+tones through it. That no way gets louder while something plays is checked on every
+sample, with `fuzz/room_check.hpp` and an effect that is the same for each pitch; a case
+shows that this check sees a level that comes up.
+
+## audio_room_fuzz
+
+`fuzz/audio_room_fuzz.cpp`: any ways, knobs, kept numbers, sounds and pauses, with the
+same check, against a second chain that gets the sound in other pieces. Its seeds found
+that `gives_way` took more than the full room when both of its halves met the end at once.
 
 ## audio_rate_fuzz
 
