@@ -166,6 +166,22 @@ BENCHMARK("log: the same operation with its level compiled out", n) {
   }
 }
 
+// A wait (decision 0244 amendment A4): what one hook call costs a host that turns it into a
+// record, its start and its end on an open operation; the drain runs every 16 waits.
+BENCHMARK("log: a wait with a deadline and a field, and its end, drained to a null sink", n) {
+  static bench_clock clock;
+  static kept lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
+  auto op = lg.start<vtr::log::cat::dns, "lookup {addr}">(addr);
+  for (std::uint64_t i = 0; i < n; ++i) {
+    op.wait<"answer from {server}">(vtr::time::instant{static_cast<std::int64_t>(i)}, addr);
+    op.waited();
+    if ((i & 15) == 15)
+      lg.drain_some(32);
+  }
+  op.done<"found">();
+  lg.drain_some(64);
+}
+
 BENCHMARK("log: an enabled call through a logger with run-time levels, drained to a null sink", n) {
   static bench_clock clock;
   static slotted_logger lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));

@@ -106,13 +106,16 @@ constexpr bool parse_template(std::string_view text, site& out, const char** why
   return true;
 }
 
-template <level L, category C, message_text S, kind K, bool Quiet, bool Aside>
+template <level L, category C, message_text S, kind K, bool Quiet, bool Aside, wait_mark W>
 consteval site make_site() noexcept {
   static_assert(!(Quiet && Aside), "a site is a status or an aside, not both");
+  static_assert(W == wait_mark::none || (K == kind::progress && Aside),
+                "a wait is an aside of an operation");
   site s;
   s.lvl = L;
   s.quiet = Quiet;
   s.aside = Aside;
+  s.wait = W;
   s.cat = &C; // C is a template parameter object: static storage
   s.kind = K;
   const char* why = nullptr;
@@ -121,16 +124,20 @@ consteval site make_site() noexcept {
   // An operation's record keeps its link in the last field slot (decision 0244 item 2).
   if (of_operation(K) && s.field_count > record::link_slot)
     malformed_message_template("an operation's message has at most log::max_fields - 1 fields");
+  // A deadline's time left takes the slot after the message's fields (record::wait_left).
+  if (W == wait_mark::until && s.field_count >= record::link_slot)
+    malformed_message_template("a wait with a deadline has at most log::max_fields - 2 fields");
   return s;
 }
 
 } // namespace detail
 
 // The static site of one (level, category, template, kind, quiet: a status's,
-// site::quiet; aside: an aside's, site::aside): records point at it.
+// site::quiet; aside: an aside's, site::aside; wait: a wait's, site::wait): records point
+// at it.
 template <level L, category C, message_text S, kind K = kind::event, bool Quiet = false,
-          bool Aside = false>
-inline constexpr site site_of = detail::make_site<L, C, S, K, Quiet, Aside>();
+          bool Aside = false, wait_mark W = wait_mark::none>
+inline constexpr site site_of = detail::make_site<L, C, S, K, Quiet, Aside, W>();
 
 // The types a field may be passed as (see the header comment).
 template <class T>

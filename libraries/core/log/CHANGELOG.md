@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: waits (decision 0244 amendment A4). `operation::wait<"...">(until, args...)`
+  writes what an open operation waits on with a deadline on the logger's clock, carried
+  as the time left at the record's instant (`record::wait_left`); `wait<"...">(args...)`
+  one whose message names an amount; `waited()` its end. Each is an aside whose site has
+  the new `site::wait` (`wait_mark`); the console prints none, a feed prints `= #N text, T
+  left` (`, due` once past) and `= #N resumed`. `log_bench` has a case for a wait and its
+  end.
+  Usage guide unchanged: its examples show operations and their progress; a wait is a
+  host's display breadcrumb, which the web host's README shows.
+
 - Added: `logger::aside_at`, an event that is an aside, stamped with the instant given
   rather than now, for a step taken before the logger could record it; and the category
   `cat::boot`, a host's steps from power-on to serving.
