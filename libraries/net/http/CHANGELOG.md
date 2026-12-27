@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `detail::same_authority` (`parser.hpp`, body in `src/authority.cpp`): the Host against
+  `:authority` comparison after RFC 3986 6.2 that http2 and http3 each held a copy of,
+  now one copy both link (hello_web 2,624 bytes smaller on kvm-x86_64).
+  Usage guide unchanged: the declaration is in `detail` and for http2 and http3 only.
 - Tests: `http_accept_integration_test` drives the accept loop through EMFILE with a
   connection whose descriptor closes after the connection's end (the loop wakes at the
   listener's `descriptor_freed()`), and over a listener without that token (it wakes at

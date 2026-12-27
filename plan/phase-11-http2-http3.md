@@ -60,8 +60,8 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `http2` too, and both compare Host with `:authority` after RFC 3986 6.2's
           normalization (RFC 9113 8.3.1): the host in any case, percent-encoded unreserved
           octets decoded, the port without leading zeros and the scheme's default the same
-          as none, userinfo in its case (`detail::same_authority`, mirrored in both
-          `detail/fields.hpp`). `http2_edges_test` "h2 requests: Host and :authority are
+          as none, userinfo in its case (http's `detail::same_authority`, one copy for
+          both). `http2_edges_test` "h2 requests: Host and :authority are
           compared after RFC 3986 6.2's normalization, and an http or https :path is
           path-absolute or *" and its twin in `http3_streams_test`. Matrix rfc9113 #57 and
           #58, rfc9114 #16.
@@ -117,10 +117,15 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           the PING's ACK"; "h2 stop: a client that never acknowledges the PING gets the
           final GOAWAY after linger". Matrix rfc9113 #69. The report's six wrong comments
           and README lines are corrected (with H2R-1, H2R-2, H2R-3 and H2R-5).
-    - [ ] `same_authority` and `same_normalized` (Host against `:authority` after RFC 3986
-          6.2) are mirrored in `http2/src/connection_headers.cpp` and http3's
-          `src/request.cpp`, 1,335 and 687 bytes each in hello_web on kvm-x86_64: one copy
-          in `http`, which neither library's other users then pay twice.
+    - [x] `same_authority` and `same_normalized` (Host against `:authority` after RFC 3986
+          6.2), which http2 and http3 each held in `detail/fields.hpp` (1,335 and 687
+          bytes each in hello_web on kvm-x86_64), are one copy in `http`:
+          `http::detail::same_authority` in `parser.hpp`, its body in `src/authority.cpp`.
+          The two copies were the same code, so no difference needed a case. hello_web's
+          .text 1,430,289 -> 1,427,665 (-2,624) on kvm-x86_64; hello_minimal and
+          web_app_uefi +0. `http_date_test` "http: Host and :authority name one entity
+          after RFC 3986 6.2's normalization", 13 mutants killed; both callers' cases
+          stay.
     - [x] `http2/include/vtr/http2/detail/server_impl.hpp` was at the 1,000-line file
           limit: split as a move along its seams, the loop (with its reads, writes, stop
           and GOAWAY, 343 lines) left in it, the stream events and the handler's call in

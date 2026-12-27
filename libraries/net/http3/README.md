@@ -72,7 +72,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   hosted HTTP/3 client for tests and twins.
 - `include/vtr/http3/detail/bytes.hpp`: `byte_queue`, a growing octet queue on the heap.
 - `include/vtr/http3/detail/fields.hpp`: field name and value checks (mirrored in
-  `libraries/net/http2/include/vtr/http2/detail/fields.hpp`).
+  `libraries/net/http2/include/vtr/http2/detail/fields.hpp`); Host against `:authority`
+  is http's `detail::same_authority`, which http2 shares.
 - `include/vtr/http3/detail/stream_record.hpp`: the per-stream record the sources share.
 - `src/frame.cpp`: the frame codecs and reader.
 - `src/connection.cpp`: start, stream records, events, the control and QPACK streams.

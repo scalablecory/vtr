@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Host is compared with `:authority` by http's `detail::same_authority`, one copy that
+  http3 links too, in place of this library's own (no change on the wire).
 - `detail/server_impl.hpp`, at the file-size limit, split along its seams: the stream
   events and the handler's call moved to `detail/server_dispatch.hpp`, `serve` and its
   admission to `detail/server_serve.hpp`; the connection loop stays. Nothing changes in

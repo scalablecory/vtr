@@ -133,7 +133,8 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
   `response_stream`, and the loop's side (DATA stored for the reader, parked when it does
   not fit, the writer's pieces taken and sent).
 - `include/vtr/http2/detail/fields.hpp`: the field checks applied to field sections
-  received and sent.
+  received and sent (Host against `:authority` is http's `detail::same_authority`, which
+  http3 shares).
 - `src/connection.cpp`: construction, the stream table and errors.
 - `src/connection_receive.cpp`: input: the preface, framing and every frame type but the
   field blocks.

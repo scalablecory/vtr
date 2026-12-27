@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Host is compared with `:authority` by http's `detail::same_authority`, one copy that
+  http2 links too, in place of this library's own (no change on the wire).
 - With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) the server's own
   coroutines enter the running frame when they start and leave it when they end.
 - Usage guide unchanged: nothing a server does or sends changes.
