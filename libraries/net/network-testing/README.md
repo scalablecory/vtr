@@ -26,8 +26,9 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 - Time is a number, so an hour takes none, and the same seed gives the same run.
 - A program that waits for what never comes is told for what.
 - The test presses Ctrl-C, and reads what the program told its user.
-- A cable and a wireless link that come and go, with neighbors that have names under
-  `.local`, for a program over [`neighbors`](../neighbors/README.md).
+- A cable and a wireless link that come and go, lose and double, with neighbors that have
+  names under `.local` and offer services, for a program over
+  [`neighbors`](../neighbors/README.md).
 
 API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/datagram_server.hpp`
@@ -104,9 +105,10 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   datagram servers, and the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
-- `network_testing_links_test` (6 cases): the contract suite of a neighborhood
-  (`network`'s `neighborhood_contract.hpp`), who hears what, a machine that slept, and two
-  machines with one name.
+- `network_testing_links_test` (12 cases): the contract suite of a neighborhood
+  (`network`'s `neighborhood_contract.hpp`), who hears what, a machine that slept, two
+  machines with one name, what a neighbor offers, its addresses, its plug, and a link that
+  loses and doubles.
   `neighbors`' tests are over these links too.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s

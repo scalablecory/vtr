@@ -25,6 +25,12 @@ namespace vtr::net::testing {
 // 198.51.100.2. Its IPv6 addresses there are link-local ones.
 enum class made_up_link : std::uint8_t { cable, wireless };
 
+// How badly a link carries what is sent to a group, to each machine by itself. In a hundred.
+struct made_up_radio {
+  unsigned lost = 0;
+  unsigned twice = 0; // of what arrives; the second one a little later
+};
+
 namespace detail {
 
 struct network_state;

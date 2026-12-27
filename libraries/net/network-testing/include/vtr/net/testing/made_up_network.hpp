@@ -150,6 +150,10 @@ public:
   [[nodiscard]] io::ipv4_address address_on(made_up_link which) const noexcept;
   // The router of that link gives this machine another address there.
   void give_address(made_up_link which, io::ipv4_address address) noexcept;
+  // The router gives it an IPv6 address too, beside its link-local one, in a network of 64 bits.
+  void give_address(made_up_link which, const io::ipv6_address& address) noexcept;
+  // From now on that link carries what is sent to a group this badly.
+  void radio(made_up_link which, made_up_radio how) noexcept;
   // Cable and wireless are one network from now on, as with the router at home: what is sent on
   // one is heard on the other, and the machine's address on the wireless is 192.0.2.3.
   void bridge() noexcept;

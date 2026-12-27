@@ -40,16 +40,50 @@ struct made_up_neighbor::state {
     bool flush = false; // every other address of that name is old (RFC 6762 10.2)
   };
 
-  state(made_up_network& on, made_up_link where, const char* called)
-      : net(on.state()), hostname(called), here{where, net.links.next_address(where), {}},
-        socket(net.links.open(where, &here, mdns::port)),
-        responder(socket, net.server_loop, pool, &address_of, mdns::ipv6_options{}, this,
+  state(made_up_network& on, made_up_link where, const char* called, made_up_neighbor_config&& how)
+      : net(on.state()), hostname(called), offers(std::move(how.offers)),
+        here(net.links.next_station(where)), socket(net.links.open(where, &here, mdns::port)),
+        responder(socket, net.server_loop, pool, &address_of, {.addresses = &addresses_of}, this,
                   {.seed = random::make_key(net.chance), .hostname = hostname.c_str()}) {
+    const made_up_addresses which = how.addresses;
+    if (which == made_up_addresses::ipv6 || which == made_up_addresses::link_local)
+      here.address = {};
+    if (which == made_up_addresses::ipv4)
+      here.link_local = {};
+    if (which == made_up_addresses::ipv4 || which == made_up_addresses::link_local)
+      here.wide = {};
     here.hears = [this](const detail::group_datagram& what) { hear(what.bytes); };
+  }
+
+  // Gives the responder what is offered. False for what none can offer.
+  bool offer() {
+    texts.reserve(offers.size());
+    for (const made_up_service& each : offers) {
+      std::string& text = texts.emplace_back();
+      for (const std::string& entry : each.text) {
+        if (entry.size() > 255)
+          return false;
+        text += static_cast<char>(entry.size());
+        text += entry;
+      }
+      list.push_back({.instance = each.name.c_str(),
+                      .type = each.type.c_str(),
+                      .port = each.port,
+                      .txt = std::as_bytes(std::span(text))});
+    }
+    return list.empty() || responder.set_services(list);
   }
 
   static io::ipv4_address address_of(void* self) noexcept {
     return static_cast<const state*>(self)->here.address;
+  }
+  static std::size_t addresses_of(void* self, std::span<io::ipv6_address> out) noexcept {
+    std::size_t count = 0;
+    for (const io::ipv6_address& each : {static_cast<const state*>(self)->here.link_local,
+                                         static_cast<const state*>(self)->here.wide})
+      if (!each.is_any() && count < out.size())
+        out[count++] = each;
+    return count;
   }
   static task<void> serve(state& self) {
     co_await self.responder.run(self.over.token());
@@ -67,8 +101,8 @@ struct made_up_neighbor::state {
       if (!message.read_question(asked))
         return;
       // A probe brings the records that it proposes (RFC 6762 8.1, 8.2).
-      if (!head->is_response() && head->nscount != 0)
-        probes.push_back({.at = now, .name = asked.qname});
+      if (!head->is_response())
+        (head->nscount != 0 ? probes : questions).push_back({.at = now, .name = asked.qname});
     }
     if (!head->is_response())
       return;
@@ -87,19 +121,29 @@ struct made_up_neighbor::state {
 
   detail::network_state& net;
   std::string hostname;
+  std::vector<made_up_service> offers;
+  // Of each offer, as TXT data, and as the responder has them, which looks at all three.
+  std::vector<std::string> texts{};
+  std::vector<mdns::service> list{};
   detail::station here;
   made_up_group_socket socket;
   fixed_buffer_pool<2048, 16> pool;
-  mdns::responder<made_up_group_socket, exec::executor> responder;
-  std::vector<heard> records, probes; // in the order they came
+  mdns::responder<made_up_group_socket, exec::executor, mdns::no_observer, alloc::default_pool, 8>
+      responder;
+  std::vector<heard> records, probes, questions; // in the order they came
   io::cancel_source over;
   bool running = false;
 };
 
-made_up_neighbor::made_up_neighbor(made_up_network& net, made_up_link where, const char* name) {
+made_up_neighbor::made_up_neighbor(made_up_network& net, made_up_link where, const char* name,
+                                   made_up_neighbor_config how) {
   if (!mdns::valid_hostname(name))
     vtr::raise<vtr::invalid_argument>();
-  state_ = new state(net, where, name);
+  state_ = new state(net, where, name, std::move(how));
+  if (!state_->offer()) {
+    delete state_;
+    vtr::raise<vtr::invalid_argument>();
+  }
   detail::network_state& on = state_->net;
   on.links.stations.push_back(&state_->here);
   state_->running = true;
@@ -114,7 +158,22 @@ made_up_neighbor::~made_up_neighbor() {
 }
 
 io::ipv4_address made_up_neighbor::address() const noexcept { return state_->here.address; }
+io::ipv6_address made_up_neighbor::link_local() const noexcept { return state_->here.link_local; }
+io::ipv6_address made_up_neighbor::address6() const noexcept { return state_->here.wide; }
 const char* made_up_neighbor::name() const noexcept { return state_->responder.hostname(); }
+const char* made_up_neighbor::offer_name(std::size_t which) const noexcept {
+  return state_->responder.instance_name(which);
+}
+
+void made_up_neighbor::unplug() noexcept { state_->here.off = true; }
+void made_up_neighbor::plug_in() noexcept {
+  state_->here.off = false;
+  state_->responder.link_changed(true);
+}
+void made_up_neighbor::give_address(io::ipv4_address address) noexcept {
+  state_->here.address = address;
+  state_->responder.address_changed();
+}
 
 task<io::ipv4_address> made_up_neighbor::finds(const char* wanted) {
   detail::network_state& on = state_->net;
@@ -179,6 +238,12 @@ unsigned made_up_neighbor::probes_heard(const char* wanted, time::instant from) 
   const dns::name name = read(wanted);
   return static_cast<unsigned>(std::ranges::count_if(
       state_->probes, [&](const auto& each) { return each.at >= from && equal(each.name, name); }));
+}
+unsigned made_up_neighbor::questions_heard(const char* wanted, time::instant from) const {
+  const dns::name name = read(wanted);
+  return static_cast<unsigned>(std::ranges::count_if(state_->questions, [&](const auto& each) {
+    return each.at >= from && equal(each.name, name);
+  }));
 }
 
 } // namespace vtr::net::testing

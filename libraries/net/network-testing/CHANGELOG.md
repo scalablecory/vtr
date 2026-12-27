@@ -16,6 +16,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `made_up_network` has links, `cable` and `wireless` (`made_up_links.hpp`): `join`,
   `leave`, `give_address`, `bridge`, `keep_mdns_port` and `has_slept`; and
   `made_up_neighbor`, another machine on one of them with a name under `.local`.
+- A `made_up_neighbor` offers services (`made_up_neighbor_config`), has IPv4 addresses, IPv6
+  ones or both, gets another address, and can be unplugged without a goodbye.
+  `made_up_network::radio` loses and doubles what is sent to a link's group.
 Usage guide unchanged: it is `net-linux`'s, and gets them with the first program with a name.
 - `datagram_server`: a server on another machine that speaks UDP. A datagram to a machine
   without one is lost, as before.
