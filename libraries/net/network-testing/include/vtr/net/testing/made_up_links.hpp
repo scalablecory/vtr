@@ -120,6 +120,7 @@ public:
   [[nodiscard]] std::uint32_t sleeps() noexcept;
   [[nodiscard]] made_up_group_socket join(unsigned number);
   [[nodiscard]] made_up_group_socket ask(unsigned number);
+  [[nodiscard]] own_name called() const noexcept;
 
 private:
   detail::network_state* net_;

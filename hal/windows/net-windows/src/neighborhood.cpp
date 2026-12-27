@@ -245,6 +245,15 @@ std::uint32_t system_neighborhood::sleeps() noexcept {
   return sleeps_ = asleep_.sleeps(read_clocks());
 }
 
+own_name system_neighborhood::called() const noexcept {
+  // In the program's code page: a name with other letters than ASCII's is none that a program can
+  // ask for here.
+  char name[256]{};
+  ::DWORD size = sizeof name;
+  const bool known = ::GetComputerNameExA(::ComputerNameDnsHostname, name, &size) != 0;
+  return known ? own_name({name, size}) : own_name();
+}
+
 task<bool> system_neighborhood::changed(io::cancel_token stop) {
   bool rung = true;
   while (!stop.requested()) {

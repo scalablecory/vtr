@@ -91,14 +91,21 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::judge_other(
   case holder::stranger: // another machine's address: a conflict as any other
     break;
   case holder::same: // two that say the same are no conflict (9): each answers (6.6)
-    if (guest()) {
+    // But the computer's own name is the other's, so that no address that only one of us knows yet
+    // makes a conflict later. Two that probe at once both go on, or nobody would have it.
+    if (is_computers() && (guest() || (!is_response(msg) && state_ != state::probing))) {
+      become_guest(is_response(msg) ? held.ttl : 0);
+    } else if (guest()) {
       leave_guest();
       ++stats_.reprobes;
       next = probe_after({});
     }
     break;
   case holder::leaves:
-    if (guest()) { // believed after a second, as every goodbye (10.1)
+    if (guest() && is_computers()) { // the system's responder may be starting anew
+      begin_host();
+      observer_.state_changed(state_, label_);
+    } else if (guest()) { // believed after a second, as every goodbye (10.1)
       guest_.asks = last_ask();
       guest_.due = timers_->now() + time::seconds(1);
     }
@@ -140,6 +147,24 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::become_guest(
   guest_.since = timers_->now();
   guest_.asks = 0;
   plan_ask();
+  if (ttl != 0 && std::exchange(guest_.unanswered, false))
+    observer_.state_changed(state_, label_);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+void responder<Socket, Timers, Observer, Frames, MaxServices>::begin_host() noexcept {
+  leave_guest();
+  if constexpr (shares_computer) {
+    if (address_.empty() || !is_computers())
+      return;
+    become_guest(0);
+    guest_.unanswered = true;
+    // One question more than who hears another one probe: at once, not in step with others (5.2).
+    guest_.asks = -1;
+    guest_.since += time::milliseconds(static_cast<std::int64_t>(rng_.between(20, 120)));
+    guest_.due = guest_.since;
+  }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,

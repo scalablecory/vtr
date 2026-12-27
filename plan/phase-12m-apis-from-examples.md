@@ -312,19 +312,24 @@ stack) go together.
             its carrier does not count, and the change is told when it comes, which a case
             shows. With 16 programs that hold the kernel's lock of links, the old test
             failed 2 of 5 runs and the new one none of 5.
-      - [ ] A program can rename the computer. When `net::machine_name` has the computer's
-            own name and avahi starts 0.45 to 0.8 s after it, our second announcement (RFC
-            6762 8.3) reaches avahi before its first probe. It holds the link-local
-            address, which avahi's own records lack, so avahi sees a conflict and calls
-            the computer `coffee-2`; `coffee.local` then had no answer for at least 3 s in
-            some runs. Measured with 3 runs for each start time in steps of 0.05 s
-            (2026-12-27): 15 of 15 from 0.60 to 0.80 s, 4 of 9 from 0.45 to 0.55 s, none
-            of 60 at the other times up to 1.35 s. `net_linux_beside_avahi_same-later`
-            found it, as a failure "under load"; it now starts avahi after both
-            announcements and does not show it. A second window: when the program starts
-            up to 0.7 s after avahi registers its addresses, both probe, and 16 of 24 runs
-            renamed the computer; none of 18 later. A program with a name of its own is
-            not concerned.
+      - [x] A program with the computer's own name does not have the computer renamed when
+            both start within a second (2026-12-27; numbers and reasons in the record's
+            G). It says no address for seven seconds and asks who has the name; `now()`
+            says so. `net_linux_beside_avahi_same-second` starts them up to 0.6 s apart in
+            both orders. By hand, up to 1.2 s apart: none of 39 starts renamed the
+            computer; 14 of 18 did with a program that did not know the name for its
+            computer's, and so took it at once.
+        - [ ] In the second in which the program takes the name, seven seconds after its
+              start, a responder that starts just then is still renamed (11 of 36 runs
+              from 6.8 to 9.2 s). RFC 6762 leaves no way that was found: 6.2 demands every
+              address, 8.2 the records in the probe, 8.3 the second announcement.
+        - [ ] Avahi with a `host-name` of its own in its configuration is not known to be
+              the computer's responder for that name.
+        - [ ] What Windows' own responder does in the same second is not tried.
+      - [ ] The name that `wait_for_name` and `name()` give lies in the link's frame, and
+            is gone when the link is: a program that prints it later reads freed memory
+            (found by a reader of the guide, seen on linux-asan). A copy, as `now().name`
+            is, would end it.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by

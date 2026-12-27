@@ -23,7 +23,7 @@ Usage guide unchanged: `web::kept_in` is how a program uses them.
   end the program.
 - `system_network::neighborhood`: the links on which neighbors are, and sockets for
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
-  beside the system's responder.
+  beside the system's responder. `called()` is the host name, up to its first dot.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
 - A machine without IPv6 runs the same programs over IPv4: `system_stream`,
   `system_listener` and `system_socket` (`system_sockets.hpp`) are what the network's
