@@ -310,8 +310,8 @@ TEST_CASE("net-config: with memory again and no address, a name waits for the ad
 
 TEST_CASE("net-config: what stands in the way of a name, for each state") {
   using mdns::state;
-  using net::detail::judge_name;
-  using net::detail::unsent;
+  using net::judge_name;
+  using net::unsent;
   CHECK(judge_name(state::waiting_address, false, unsent::no) == trouble::no_address);
   CHECK(judge_name(state::waiting_address, true, unsent::refused) == trouble::no_address);
   CHECK(judge_name(state::waiting_address, false, unsent::no_buffer) == trouble::no_buffer);
@@ -321,7 +321,7 @@ TEST_CASE("net-config: what stands in the way of a name, for each state") {
   CHECK(judge_name(state::announcing, true, unsent::no) == trouble::none);
   CHECK(judge_name(state::serving, false, unsent::no) == trouble::none);
   CHECK(judge_name(state::serving, false, unsent::refused) == trouble::not_sent);
-  for (int i = 0; i <= static_cast<int>(trouble::not_sent); ++i)
+  for (int i = 0; i <= static_cast<int>(trouble::all_taken); ++i)
     for (int j = 0; j < i; ++j)
       CHECK(std::strcmp(describe(static_cast<trouble>(i)), describe(static_cast<trouble>(j))) != 0);
 }

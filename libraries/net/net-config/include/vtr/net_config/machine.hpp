@@ -127,6 +127,9 @@ public:
   [[nodiscard]] std::optional<connect_error> trouble() const noexcept;
   // The address that others reach this machine at now, an IPv4 one mapped, if it has one.
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept;
+  // Whether the cable is in, and since when it is, or is not.
+  [[nodiscard]] bool has_cable() const noexcept { return cable_; }
+  [[nodiscard]] time::instant cable_since() const noexcept { return cable_moved_; }
   // A line for the person at the machine: goes where the board puts it, or nowhere.
   void tell(std::string_view line) noexcept {
     if (tell_ != nullptr)

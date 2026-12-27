@@ -16,11 +16,15 @@ puts together the io_uring sockets (`uring`), the executor, the system's names
 - Says why there are no sockets: a kernel without io_uring, an old one, a rule that
   forbids it, or no memory.
 - Reaches IPv4 addresses on a machine without IPv6.
+- `neighborhood()`: the links on which neighbors are, and sockets for multicast DNS there,
+  beside the system's own responder. With it `net::machine_name` (`neighbors`) gives a
+  program a name such as `coffee.local`.
 - `ctrl_c` waits for the person at the console to end the program, so that it can end in
   order (`web::serve` does); `tell` prints a line for them.
 
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
-`system_time`). In CMake `net-system` stands for it.
+`system_time`), `vtr/net/system_neighborhood.hpp` (`system_neighborhood`,
+`system_group_socket`). In CMake `net-system` stands for it.
 
 Examples: `examples/net_linux_first.cpp` (a door bell on a TCP port),
 `examples/whos_there.cpp` (many connections at the same time), `examples/net_app_test.cpp`
@@ -33,6 +37,11 @@ Footprint gate: `net-linux_footprint`
 ## Files
 
 - `include/vtr/net/system_network.hpp`: the object, its errors and `run`.
+- `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
+  `system_network::neighborhood` gives.
+- `src/neighborhood.cpp`: the links and their addresses, from rtnetlink, and when they
+  change; which of them are real, from `/sys/class/net`.
+- `src/group_socket.cpp`: the sockets on port 5353 of one link, one of each family.
 - `src/system_network.cpp`: making the ring and saying why there is none; IPv4 connections
   where there is no IPv6.
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
@@ -59,16 +68,30 @@ machine without IPv6 throws `connection_failure` (`network_unreachable`). `resol
 throws when the system's files of names cannot be read, `authorities()` when it has no
 list of authorities.
 
+`neighborhood()` throws `io_failure` (`neighborhood_error::not_allowed`) when the system
+does not show its links, and `out_of_space`. Its `join` and `ask` throw `state_conflict`
+with `not_found` for a link that went, and with `address_in_use` when another program
+keeps port 5353 to itself. Sending where there is no address of that family, or no link
+any more, is a value: `network_unreachable`.
+
 ## Limits and frames
 
 A ring of 256 submissions and 1024 operations, `uring`'s defaults, which grows its table
 of operations. `connect` waits in one frame. Nagle's algorithm is off on every stream,
 connected or accepted: a program that writes a byte at a time sends as many packets.
 
+A neighborhood has two descriptors, and three for each socket. It looks at the first 64
+links that work, and gives `net::max_links` of those that count. Who waits for a change
+wakes each five seconds for three readings of the clock: a sleep of the computer is told
+by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
+
 ## Known hazards
 
 - **Two networks in one program are two loops.** What is made from one cannot be awaited
   on the other.
+- **A container's link does not count by itself.** It has no device, as those of a VPN
+  have none: name it with `link_choice::only`, or say `virtual_links`. Where a container
+  sees the `/sys` of its computer, a link is judged by the computer's of the same name.
 
 ## Not supported
 
@@ -89,11 +112,19 @@ connected or accepted: a program that writes a byte at a time sends as many pack
 - `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock between threads and programs,
   what an interrupted write leaves, and what cannot be done.
+- `net_linux_links_netns` (`net_linux_links_test`, 13 cases), in a network namespace: the
+  contract suite of a neighborhood; links, cables and addresses that come and go; a sleep,
+  by a clock that the test sets on; which links and addresses count; that a link's socket
+  hears that link alone, leaves to the system's responder what is sent to the computer,
+  and sends with a TTL of 255; a name.
+- `net_linux_beside_avahi_same-first`, `_same-later` and `_other`: a program beside avahi
+  on two links, by what a neighbor is told before, meanwhile and after.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.
 - Mutations: `tests/mutations.json`.
-- **Not tested**: a real kernel from before Linux 5.11.
+- **Not tested**: a real kernel from before Linux 5.11; names beside systemd-resolved; a
+  datagram whose checksum is wrong; the order of addresses that RFC 8981 makes.
 
 ## Benchmarks
 

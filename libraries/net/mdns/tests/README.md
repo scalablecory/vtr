@@ -71,6 +71,15 @@ moved, silent, cut at each byte. Strangers fill the places, from one address and
 `tests/mdns_heard_test.cpp` puts the table behind a responder's observer, on one socket of
 the native stack, beside a second responder and a host that sends from another port.
 
+## mdns_shared_test
+
+`tests/shared_cable.hpp` has cables on virtual time whose computers run several programs
+on port 5353, as a system lets them: a group's message reaches each, the sender too, a
+unicast one the last that came. The other program is played by the messages that Avahi 0.8
+was seen to send: the IPv4 address alone, as a defence and as a probe. One name on two links
+is two responders whose observers agree; the test ends when they rename each other without
+end, which would otherwise take all memory.
+
 ## Compositions and interop
 
 The web-app twin (`m1_sim`) browses `_http._tcp` after each resolve through its faults.

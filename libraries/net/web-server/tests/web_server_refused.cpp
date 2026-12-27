@@ -2,6 +2,7 @@
 // (web_server_refused_N in CMakeLists.txt, which has the texts).
 #include <string_view>
 #include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/web/found_as.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -32,5 +33,10 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   const auto one = web::tells{[](std::string_view) noexcept {}};
   const auto other = web::tells{[](std::string_view) noexcept {}};
   co_await web::serve<api>(net, home, one, other);
+#elif VTR_CASE == 7
+  co_await web::serve<api>(net, home, web::found_as{"lamp"});
+#elif VTR_CASE == 8
+  co_await web::serve<api>(net, home, web::from_everywhere{}, web::found_as{"lamp"},
+                           web::found_as{"light"});
 #endif
 }

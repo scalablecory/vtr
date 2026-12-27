@@ -73,23 +73,22 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
   const std::uint32_t rx_headroom = rx.headroom();
   // One block for the frame of every step below, one at a time (decision 0040).
   step_frames frames(frames_.get());
-  const run_end at_end{this};
-  if constexpr (with_services)
-    svc_.running = true;
+  const run_end at_end(*this);
   set_hops();
-  // Nothing of an earlier run counts: the name may be another host's by now, so an address
-  // that has not changed is probed for and announced as a new one is. (An answer planned in
-  // it goes with the first address, and without one none is sent.)
+  // Nothing of an earlier run counts: the name may be another host's by now, so the address is
+  // probed for and announced as a new one is. (An answer planned in it goes with the first.)
   address_ = {};
   set_state(state::waiting_address);
   while (!stop.requested() && label_[0] != '\0') { // no label: an invalid hostname
+    if constexpr (agrees_names)
+      if (const moved_names moved = names_moved(); moved.any) {
+        if (announced_)
+          co_await own_frame(goodbye(std::allocator_arg, frames, moved.records, moved.services));
+        next = take_names(moved, next);
+      }
     const address_set a = read_addresses();
-    if (relink_ && a == address_ && !a.empty()) {
-      relink_ = false;
-      ++stats_.reprobes;
-      next = probe_after(first_probe_delay());
-    }
-    relink_ = false;
+    if (std::exchange(relink_, false) && a == address_ && !a.empty())
+      next = ask_again();
     if (a != address_) {
       if constexpr (observes_addresses)
         report_addresses(address_, a);
@@ -104,6 +103,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
       }
       deferred_.active = false;
       address_ = a;
+      leave_guest(); // whether it is one comes out as it probes
       set_state(a.empty() ? state::waiting_address : state::probing);
       step_ = 0;
       next = timers_->now() + first_probe_delay();
@@ -115,29 +115,32 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     }
     if (now >= next) {
       next = act(now);
-      if (state_ == state::probing || state_ == state::announcing)
+      if (pending_ != pending::none)
         co_await own_frame(send_pending(std::allocator_arg, frames));
       continue;
     }
+    if constexpr (shares_computer)
+      if (guest_asks(now, next)) {
+        co_await own_frame(ask_holder(std::allocator_arg, frames));
+        continue;
+      }
     // Wait for a packet, the next action, address_changed(), or a periodic address check.
-    time::instant until = next;
-    if (cfg_.address_poll > time::duration::zero())
-      until = std::min(until, now + cfg_.address_poll);
-    if (deferred_.active)
-      until = std::min(until, deferred_.at);
+    const time::instant until = wake_time(next, now);
     io::linked_cancel_source src(stop);
     std::optional<typename Timers::deadline> dl;
     if (until != time::instant::max())
       dl.emplace(*timers_, src.source(), until);
     rx.clear(rx_headroom);
     wake_ = &src.source();
-    auto c = co_await sock_->receive_from(std::move(rx), src.token());
+    auto got = co_await sock_->receive_from(std::move(rx), src.token());
     wake_ = nullptr;
-    rx = std::move(c.buffer);
-    if (!c.status) {
+    rx = std::move(got.buffer);
+    if (awoke() && got.status)
+      continue;
+    if (!got.status) {
       // The deadline or stop cancels the receive; any other failure is not a timeout and
       // waits out the same time, so a broken socket cannot spin the loop.
-      if (c.status.error() != io::error::canceled) {
+      if (got.status.error() != io::error::canceled) {
         ++stats_.receive_errors;
         co_await io::pause_until(*timers_, until, stop);
       }
@@ -155,15 +158,23 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     }
     VTR_ASSERT(!rx.empty()); // a completed receive gives its lease back (completion.hpp)
     ++stats_.received;
-    if (from_self(c.status->source))
+    if constexpr (shares_computer) {
+      if (own_message(rx.bytes(), got.status->source, next))
+        continue;
+    } else if (from_self(got.status->source)) {
       continue; // our own multicast looped back (a local querier uses another port)
+    }
     if constexpr (observes_messages)
-      if (is_for_querier(rx.bytes(), c.status->source, c.status->destination))
-        observer_.heard(rx.bytes(), c.status->source);
-    switch (co_await own_frame(
-        handle(std::allocator_arg, frames, rx.bytes(), c.status->source, c.status->destination))) {
-    case verdict::none:
-      break;
+      if (is_for_querier(rx.bytes(), got.status->source, got.status->destination))
+        observer_.heard(rx.bytes(), got.status->source);
+    const verdict means = co_await own_frame(handle(std::allocator_arg, frames, rx.bytes(),
+                                                    got.status->source, got.status->destination));
+    // No conflict is judged with old addresses: another program of this computer may know a new
+    // one before we do. The next turn starts anew with it.
+    if constexpr (shares_computer)
+      if (means != verdict::none && read_addresses() != address_)
+        continue;
+    switch (means) {
     case verdict::rename: // a response defends the name while we probe it
       ++stats_.conflicts;
       if (announced_)
@@ -185,14 +196,8 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
       }
       next = probe_after(cfg_.conflict_wait);
       break;
-    case verdict::reprobe: // conflict after probing: probe the same names again (9)
-      ++stats_.conflicts;
-      ++stats_.reprobes;
-      next = probe_after({});
-      break;
-    case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
-      ++stats_.tiebreaks_lost;
-      next = probe_after(cfg_.tiebreak_wait);
+    default:
+      next = keep_names(means, next);
       break;
     }
   }
@@ -200,6 +205,48 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
   if (announced_)
     co_await own_frame(
         goodbye(std::allocator_arg, frames, records_of(announced_set_), announced_services_));
+  if constexpr (shares_computer)
+    announced_ = false; // also when a guest took only its services back
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+time::instant responder<Socket, Timers, Observer, Frames, MaxServices>::wake_time(
+    time::instant next, time::instant now) const noexcept {
+  time::instant until = next;
+  if constexpr (shares_computer)
+    if (guest())
+      until = std::min(until, guest_.due);
+  if (cfg_.address_poll > time::duration::zero())
+    until = std::min(until, now + cfg_.address_poll);
+  if (deferred_.active)
+    until = std::min(until, deferred_.at);
+  return until;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+time::instant
+responder<Socket, Timers, Observer, Frames, MaxServices>::keep_names(verdict means,
+                                                                     time::instant next) noexcept {
+  switch (means) {
+  case verdict::reprobe: // conflict after probing: probe the same names again (9)
+    ++stats_.conflicts;
+    ++stats_.reprobes;
+    return probe_after({});
+  case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
+    ++stats_.tiebreaks_lost;
+    return probe_after(cfg_.tiebreak_wait);
+  case verdict::announce: // caches would drop a record of ours early (6.6)
+    ++stats_.refreshed;
+    announcements_owed_ = 2;
+    return std::min(next, timers_->now()); // act() waits for the second since the last one
+  case verdict::none:
+  case verdict::rename: // these two are run()'s: they send
+  case verdict::rename_service:
+    break;
+  }
+  return next;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
@@ -380,10 +427,10 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::set_label(unsigne
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
 std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::message_size(
-    std::span<const service> list) const noexcept
+    const dns::name& hostname, std::span<const service> list) noexcept
   requires(with_services)
 {
-  const std::size_t host = name_.size + 8; // a rename adds "-N"
+  const std::size_t host = hostname.size + 8; // a rename adds "-N"
   std::size_t need = host_probe_size(host, true, dual_stack ? max_ipv6_addresses : 0);
   for (const service& s : list) {
     const std::size_t type = s.type ? std::strlen(s.type) + 8 : 0; // with .local, as sent
@@ -455,12 +502,51 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::rename_service(
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::names_moved() noexcept -> moved_names
+  requires(agrees_names)
+{
+  moved_names moved{.any = observer_.agree(0, rename_) > rename_, .records = 0, .services = 0};
+  if (moved.any)
+    moved = {.any = true, .records = records_of(announced_set_), .services = announced_services_};
+  else if constexpr (with_services)
+    for (std::size_t s = 0; s < svc_.n; ++s)
+      if (observer_.agree(s + 1, svc_.s[s].renames) > svc_.s[s].renames) {
+        moved.any = true;
+        moved.services |= service_bits(s) & announced_services_;
+      }
+  return moved;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+time::instant
+responder<Socket, Timers, Observer, Frames, MaxServices>::take_names(const moved_names& moved,
+                                                                     time::instant next) noexcept
+  requires(agrees_names)
+{
+  if (const unsigned all = observer_.agree(0, rename_); all > rename_) {
+    rename_ = all;
+    set_label(all);
+    leave_guest(); // that was for the old name
+  }
+  if constexpr (with_services)
+    for (std::size_t s = 0; s < svc_.n; ++s)
+      if (const unsigned all = observer_.agree(s + 1, svc_.s[s].renames); all > svc_.s[s].renames) {
+        svc_.s[s].renames = all - 1; // rename_service counts one
+        rename_service(svc_.s[s]);
+      }
+  announced_services_ &= ~moved.services;
+  deferred_.active = false;
+  return state_ == state::waiting_address ? next : probe_after({});
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
 time::instant
 responder<Socket, Timers, Observer, Frames, MaxServices>::act(time::instant now) noexcept {
   pending_ = pending::none;
   switch (state_) {
   case state::waiting_address:
-  case state::serving:
     return time::instant::max();
   case state::probing:
     if (step_ < cfg_.probes) {
@@ -472,13 +558,20 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::act(time::instant now)
     step_ = 0;
     [[fallthrough]];
   case state::announcing:
-    if (step_ < cfg_.announcements) {
-      pending_ = pending::announce;
+    if (step_ >= cfg_.announcements)
+      set_state(state::serving);
+    [[fallthrough]];
+  case state::serving:
+    if (state_ == state::serving && announcements_owed_ == 0)
+      break;
+    // A second after our last multicast (6), which may have been an answer in between. The
+    // first announcement of a name follows its probes at once.
+    if (step_ > 0 && last_multicast_ + time::seconds(1) > now)
+      return last_multicast_ + time::seconds(1);
+    if (state_ == state::announcing)
       ++step_;
-      return now + cfg_.announce_interval;
-    }
-    set_state(state::serving);
-    return time::instant::max();
+    pending_ = pending::announce;
+    return now + cfg_.announce_interval;
   }
   return time::instant::max();
 }
@@ -600,24 +693,27 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Observer, 
 vtr::task<void>
 responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allocator_arg_t,
                                                                        step_frames&) {
-  const mask all = records_of(address_);
+  const mask all = host_records();
   const svc_mask svcs = all_services();
   const unsigned fams = families_of(address_);
   if (pending_ == pending::probe) {
-    if (step_ == 1)
+    // QU on the first probe (RFC 6762 8.1), but not where the answer may reach another program,
+    // and a name would seem free that is not (15.1).
+    const bool unicast_wanted = step_ == 1 && !shares_computer;
+    if (unicast_wanted)
       last_qu_ = timers_->now();
     // The names that one message asks for: all without services. A name's question and all
-    // the records that we propose for it are in one message, for the tie-break (8.2).
-    std::size_t from = 0, until = 1;
+    // the records that we propose for it are in one message, for the tie-break (8.2). A guest
+    // asks for its services alone.
+    std::size_t from = guest() ? 1 : 0, until = 1;
     auto fill = [&](message_writer& w) {
       const bool host = from == 0;
       const auto questions = static_cast<std::uint16_t>(until - from);
       const auto proposed_records =
           static_cast<std::uint16_t>((host ? count(all) : 0) + 2 * (questions - (host ? 1 : 0)));
       w.write_header({0, 0, questions, 0, proposed_records, 0});
-      // QU on the first probe (RFC 6762 8.1).
       const auto qc =
-          static_cast<std::uint16_t>(dns::class_in | (step_ == 1 ? unicast_response : 0));
+          static_cast<std::uint16_t>(dns::class_in | (unicast_wanted ? unicast_response : 0));
       if (host)
         w.write_question(name_, dns::type_any, qc);
       svc_mask its = 0;
@@ -630,17 +726,18 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
         write_records(w, name_, address_, all, dns::class_in, cfg_.ttl);
       write_services(w, its, false, ~std::uint32_t{0}, false);
     };
-    bool sent = false;
-    do {
+    bool sent = true;
+    while (sent && from <= service_count()) {
       if constexpr (with_services)
         until = probe_until(from);
       sent = co_await emit_groups(fams, fill);
       from = until;
-    } while (sent && from <= service_count());
+    }
     if (sent) {
       ++stats_.probes;
       if constexpr (observes_probes)
-        observer_.probe_sent(step_, cfg_.probes, label_);
+        if (!guest())
+          observer_.probe_sent(step_, cfg_.probes, label_);
     } else {
       --step_;
     }
@@ -651,7 +748,10 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
       write_records(w, name_, address_, all, dns::class_in | cache_flush, cfg_.ttl);
       write_services(w, svcs, true, ~std::uint32_t{0}, false);
     };
-    if (co_await emit_groups(fams, fill)) {
+    bool sent = true;
+    if (!guest() || an != 0) // a guest without services has nothing to say
+      sent = co_await emit_groups(fams, fill);
+    if (sent) {
       ++stats_.announcements;
       const time::instant now = timers_->now();
       svc_plan sp{};
@@ -662,13 +762,15 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
           mark_multicast(f, all, false, sp, now);
       announced_ = true;
       announced_name_ = name_;
-      announced_set_ = address_;
+      announced_set_ = guest() ? address_set{} : address_;
       announced_fams_ = static_cast<std::uint8_t>(fams);
       announced_services_ = svcs;
       if constexpr (with_services)
         for (std::size_t s = 0; s < svc_.n; ++s)
           svc_.s[s].announced_instance = svc_.s[s].instance;
-    } else {
+      if (announcements_owed_ > 0)
+        --announcements_owed_;
+    } else if (state_ == state::announcing) {
       --step_;
     }
   }
@@ -696,7 +798,8 @@ vtr::task<bool> responder<Socket, Timers, Observer, Frames, MaxServices>::emit_t
       if constexpr (with_services) {
         message_writer w(l.spare().first(std::min(l.spare().size(), message_room())), first);
         fill.write(fill.context, w);
-        size = w.finish() ? w.size() : 0;
+        // Only a guest sends a question alone (ask_holder).
+        size = w.finish() || (shares_computer && w.asks_only()) ? w.size() : 0;
         first = w.next();
       } else {
         message_writer w(l.spare());
@@ -708,6 +811,8 @@ vtr::task<bool> responder<Socket, Timers, Observer, Frames, MaxServices>::emit_t
         break;
       }
       l.commit(static_cast<std::uint32_t>(size));
+      if constexpr (shares_computer)
+        observer_.sent(l.bytes());
       auto r = co_await sock_->send_to(std::move(l), fams == 0 ? to : group_of(f));
       if (!r.status) {
         ++stats_.send_failures;

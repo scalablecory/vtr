@@ -92,6 +92,67 @@ Link `vtr::web-server` and `vtr::net-system`, the network of the system you buil
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Open it as lamp.local
+
+Nobody wants to look up the address of a lamp. With one word more everybody at home opens
+it by its name:
+
+<!-- example: examples/porch_lamp_name.cpp -->
+```cpp
+// The lamp on the porch, which everybody at home opens as http://lamp.local:8080/porch.
+#include "porch.hpp"
+
+#include <print>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/found_as.hpp>
+#include <vtr/web/serve.hpp>
+
+int main() try {
+  house home;
+  net::run([&](auto& net) {
+    return web::serve<lamp_api>(net, home, web::from_everywhere{}, web::found_as{"lamp"});
+  });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/porch_lamp_name.out -->
+```text
+$ ./porch_lamp_name &
+serving on http://127.0.0.1:8080/ and for other machines
+serving on http://lamp.local:8080/
+$ curl http://lamp.local:8080/porch
+off
+$ curl -X PUT http://lamp.local:8080/porch/on
+$ curl http://lamp.local:8080/porch
+on
+$ fg
+./porch_lamp_name
+^C
+```
+
+Phones and computers find such a name by themselves: nothing is installed on them, and no
+router is set up. Programs that list the web servers around show "lamp" too.
+
+- **Another computer is called lamp?** Then this one is found as `lamp-2.local`, and says
+  so: `serving on http://lamp-2.local:8080/ (another machine is called lamp)`.
+- **No name to be had?** The server says why, with an address that works meanwhile, and
+  goes on serving and trying: `no name lamp.local: another program on this machine keeps
+  UDP port 5353 for itself. Open http://192.168.1.5:8080/`.
+- **The computer keeps its own name.** This one is the server's, and goes with it.
+- **Some networks keep their devices apart,** as those for guests often do, and a firewall
+  may ask or refuse. The name is told there too, and nobody gets through. Windows asks when
+  the program is first started: allow it on private networks.
+- **On a computer with a VPN or containers** the name is on the cable and the wireless
+  alone. `web::found_as{"lamp", {.only = "eth0"}}` names one link, whatever it is.
+
+It is http, without a password: everybody on your network can read along and switch the
+lamp. The next section has it encrypted, and works with a name as well: the certificate is
+then for `lamp.local` too, but not for `lamp-2.local`, at which browsers warn; the
+server's line says so then.
+
 ## Let the phones in the house use it, over https
 
 `web::from_everywhere` lets other machines in. Then nobody should read along, so

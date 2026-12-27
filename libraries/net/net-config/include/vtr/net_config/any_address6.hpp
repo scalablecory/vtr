@@ -124,7 +124,7 @@ public:
     host_.configure(dhcp6::other_config{});
     router_servers_.forget();
     client_.start_over();
-    detail::wake_all(this->changed());
+    wake_all(this->changed());
   }
   // As leased_address::cable_back (RFC 8415 18.2.3), and keeps the name servers.
   void cable_back() noexcept {
@@ -137,11 +137,11 @@ public:
     const dhcp6::state now = client_.current();
     log_.question(client_.stats(), now,
                   now != dhcp6::state::returning && now != dhcp6::state::information);
-    detail::wake_all(this->changed());
+    wake_all(this->changed());
   }
   void out_of_pages() noexcept {
     log_.no_buffer();
-    detail::wake_all(this->changed());
+    wake_all(this->changed());
   }
 
 private:
@@ -156,17 +156,17 @@ private:
       dhcp6_host_adapter::bind(lease);
       leased_ = lease.address;
       self_->log_.given();
-      detail::wake_all(self_->changed());
+      wake_all(self_->changed());
     }
     void unbind(const dhcp6::lease& lease) noexcept {
       dhcp6_host_adapter::unbind(lease);
       leased_ = {};
       self_->log_.gone(self_->client_.stats());
-      detail::wake_all(self_->changed());
+      wake_all(self_->changed());
     }
     void configure(const dhcp6::other_config& other) noexcept {
       dhcp6_host_adapter::configure(other);
-      detail::wake_all(self_->changed());
+      wake_all(self_->changed());
     }
     // The server's address, checked or not; any() without one.
     [[nodiscard]] const io::ipv6_address& leased() const noexcept { return leased_; }
@@ -181,7 +181,7 @@ private:
     basic_any_address6* self;
     void mode_changed() noexcept {
       self->client_.mode_changed();
-      detail::wake_all(self->changed());
+      wake_all(self->changed());
     }
   };
   // The stack's set_ipv6_events, taken back when this goes.
@@ -191,7 +191,7 @@ private:
       static constexpr ipv6_events tell{
           .addresses_changed =
               [](void* ctx) noexcept {
-                detail::wake_all(static_cast<basic_any_address6*>(ctx)->changed());
+                wake_all(static_cast<basic_any_address6*>(ctx)->changed());
               },
           .name_servers =
               [](void* ctx, const io::ipv6_address&, std::span<const io::ipv6_address> servers,

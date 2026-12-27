@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
@@ -11,8 +12,11 @@
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net_config/machine.hpp>
+#include <vtr/net_config/name_on_machine.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web/found_as.hpp>
+#include <vtr/web/serve.hpp>
 
 #if __STDC_HOSTED__
 #error "machine_probe must be compiled freestanding"
@@ -55,7 +59,23 @@ task<bool> visit(machine_type& on) {
   co_return guest.has_value() && sent.status.has_value() && came.status.has_value();
 }
 
+// A web server with a name under .local.
+struct lamp {
+  bool on = false;
+};
+std::string_view porch(const lamp& at) { return at.on ? "on" : "off"; }
+struct lamp_api : web::routes<web::get<"/porch", porch>> {};
+task<void> serve(machine_type& on, lamp& home) {
+  return web::serve<lamp_api>(on, home, web::port{80}, web::found_as{"lamp"});
+}
+
 } // namespace machine_freestanding
+
+void machine_serve_probe(machine_freestanding::machine_type& net, machine_freestanding::lamp& home);
+void machine_serve_probe(machine_freestanding::machine_type& net,
+                         machine_freestanding::lamp& home) {
+  vtr::net::run(net, [&](auto& on) { return machine_freestanding::serve(on, home); });
+}
 
 bool machine_probe(machine_freestanding::bare_board& board);
 bool machine_probe(machine_freestanding::bare_board& board) {

@@ -314,6 +314,8 @@ public:
   void set_ttl(std::uint8_t ttl);
   void close() noexcept { socket_.close(); }
   [[nodiscard]] native_socket socket() const noexcept { return socket_.socket(); }
+  // For a policy of another component's (io::slot_awaiter) that is made of the ones above.
+  [[nodiscard]] socket_handle& handle() noexcept { return socket_; }
 
 private:
   socket_handle socket_;

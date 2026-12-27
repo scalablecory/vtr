@@ -4,6 +4,33 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: another responder's goodbye for a record of ours is answered by announcing it
+  again, twice, and so is any record of ours that it gives less than half of its time (RFC
+  6762 6.6, a MUST). It was so for the host's addresses alone, not for a goodbye nor for a
+  service, and not within a second of our own last message, when it was dropped.
+  `responder_stats::refreshed` counts the messages that caused it.
+- Added: a responder beside other programs of its computer on port 5353 (RFC 6762 14, 15).
+  An observer with `echo_of`, `sent` and `is_own` says so; `own_messages`
+  (`own_messages.hpp`) tells our own messages from the others'. When another program, such
+  as the system's responder, gives the computer's name other addresses than we do, the
+  responder is its guest (`guest()`): it keeps its services and leaves the name's
+  addresses to it, until nobody answers for them. An observer without these costs nothing.
+  Usage guide unchanged: its programs have the port for themselves.
+- Added: the responders of one program on several links keep one name on all of them. An
+  observer with `agree(which, renames)` says how often the host's name or a service's has been
+  changed on any link; the others give their old name up with a goodbye and probe for the new
+  one. An observer without it costs nothing.
+  Usage guide unchanged: its programs have one link; `net::machine_name` does it for several.
+- Added: an observer with `look_for_sleep()` is asked after each wait whether the computer
+  slept meanwhile; then the name is asked for again, and a question that came first gets
+  no answer (RFC 6762 8). An observer without it costs nothing.
+  Usage guide unchanged: its programs run on machines that do not sleep.
+- Added: `responder::message_size(hostname, list)`, before there is a responder, and
+  `trouble::port_taken`, `not_allowed` and `all_taken`, for a program on a system.
+  Usage guide unchanged: its programs make their responder first, and have the port.
+- Fixed: after a probe is answered, the next announcement waits a second from that answer
+  (RFC 6762 6, a MUST NOT).
+  Usage guide unchanged: a program does nothing for either.
 - The usage guide's first program is found by Avahi, through a TAP device (`mdns_first`; its
   test is skipped where a program for it is missing). The simulated one is `mdns_house`.
 - `responder` has the member type `lives_on_network`, by which `net::run` refuses a

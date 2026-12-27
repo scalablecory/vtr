@@ -4,13 +4,17 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
-    web crypto tls tls-stream x509 x509-crypto
-  SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/own_identity.cpp)
+    web crypto tls tls-stream x509 x509-crypto mdns neighbors
+  SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/own_identity.cpp src/found_as.cpp)
 foreach(t web_server_test web_server_end_test web_server_clients_test web_server_caller_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
+  DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp
+  DEPS web-server net-config net-config-testing simulation)
 # Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
 # flags are web_server_https_test's, in a response file.
 if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
@@ -22,8 +26,9 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
   set(refused_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_server_refused.cpp)
   set(refused_texts "compiles" "no handler takes this object" "no handler takes this object"
     "an option is there twice" "an option is there twice" "an option is there twice"
+    "an option is there twice" "a name for a server that refuses them"
     "an option is there twice")
-  foreach(n RANGE 6)
+  foreach(n RANGE 8)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -61,6 +66,14 @@ vtr_example(NAME porch_lamp SOURCES examples/porch_lamp.cpp examples/porch.hpp e
 vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples/porch.hpp
   DEPS web-server net-linux uring
   OUTPUT examples/porch_lamp_https.out DRIVER examples/porch_lamp_https.py)
+if(WIN32) # built and not run: it lets others in, which no test may do there
+  vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
+    DEPS web-server net-system)
+else()
+  vtr_example(NAME porch_lamp_name SOURCES examples/porch_lamp_name.cpp examples/porch.hpp
+    DEPS web-server net-linux uring
+    OUTPUT examples/porch_lamp_name.out DRIVER examples/porch_lamp_name.py)
+endif()
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
 vtr_example(NAME porch_lamp_test SOURCES examples/porch_lamp_test.cpp examples/porch.hpp
@@ -79,4 +92,16 @@ if(TARGET porch_lamp AND VTR_BUILD_TESTS)
     LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
   set_tests_properties(web_server_https_footprint PROPERTIES
     LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
+  # The same of web::found_as and multicast DNS.
+  set(of_name "vtr::mdns::" "neighborhood" "server_name")
+  list(TRANSFORM of_name PREPEND "--forbid;" OUTPUT_VARIABLE without)
+  list(TRANSFORM of_name PREPEND "--require;" OUTPUT_VARIABLE with)
+  add_test(NAME web_server_nameless_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp> ${without})
+  add_test(NAME web_server_name_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_name> ${with})
+  set_tests_properties(web_server_nameless_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
+  set_tests_properties(web_server_name_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_name" TIMEOUT 60)
 endif()
