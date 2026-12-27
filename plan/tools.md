@@ -2868,9 +2868,14 @@ Done:
     `vtr/net/system_network.hpp` finds Linux's header first.
   - [x] `check.py precheck` notes a changed library that images link when no footprint diff
     was made since (`tools/footprint_due.py`; a diff of an image without it does not count).
-  - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
-    `else`, in front of another await: both are in the program, and Clang keeps a frame for
-    each.
+  - [x] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
+    `else`, in front of another await. Closed without a check, as Clang does not keep a
+    frame for each: a coroutine of that form takes 1,120 bytes with the `else` and without
+    it, at `-O1`, `-Og`, `-Os` and `-O2` (linux-clang). GCC keeps the locals of the part
+    that is never reached (608 bytes for 88, of which 500 are one array). In the tree nine
+    blocks end so before an await; in seven the `co_return` is under an `if` of its own,
+    and an `else` would be wrong. The other two are in `dns`' `resolver_impl.hpp`
+    (`resolve`, with an order) and `drive`'s `open_impl.hpp` (`Other`).
   - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
     reads. (Self-review of tools batch 18, 2026-12-26.)
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
