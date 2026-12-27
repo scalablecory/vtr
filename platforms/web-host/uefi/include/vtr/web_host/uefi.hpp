@@ -24,9 +24,10 @@
 //
 //   template <auto Edit> void device::attach_to(net::stack& st) noexcept;
 //       attaches what it found, as net::attach_device (Edit null) or attach_device<Edit> does
-//   template <class M> static void run(M& m, vtr::task<void> serving,
-//                                      io::cancel_source& stop) noexcept;
-//       the run loop of `m`, a nic_machine, on what it found, in place of detail::main_task's
+//   template <bool Timed, class M> static void run(M& m, vtr::task<void> serving,
+//                                                  io::cancel_source& stop) noexcept;
+//       the run loop of `m`, a nic_machine, on what it found, in place of detail::main_task's;
+//       with `Timed`, its idle waits timed into web_host::host_busy_meter as run_loop's are
 //
 // A service set `S` is what an image runs on the machine:
 //
@@ -403,13 +404,13 @@ nic_machine<Nic, Host>* start(const net::stack_limits& limits) noexcept {
 
 // Runs `serving` with the receive loop, the DHCP client and the link watch until it ends,
 // calling `hooks` on address and link changes; with `Timed`, its idle waits timed into
-// web_host::host_busy_meter (a NIC with its own run loop leaves the meter unstarted).
+// web_host::host_busy_meter (a NIC with its own run loop times its own: the header comment).
 template <bool Timed = false, class Nic, class Host>
 void run_loop(nic_machine<Nic, Host>& running, vtr::task<void> serving, io::cancel_source& stop,
               const service_hooks& hooks) noexcept {
   detail::use_hooks(hooks);
-  if constexpr (requires { Nic::run(running, std::move(serving), stop); }) {
-    Nic::run(running, std::move(serving), stop);
+  if constexpr (requires { Nic::template run<Timed>(running, std::move(serving), stop); }) {
+    Nic::template run<Timed>(running, std::move(serving), stop);
   } else if constexpr (Timed) {
     web_host::timed_idle<platform::idle_source> idle({}, web_host::host_busy_meter(),
                                                      detail::stack_clock());

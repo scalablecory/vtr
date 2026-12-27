@@ -6,6 +6,20 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Changed: a zone row from 700 to 900 pixels wide at scale 1 (an 800-wide screen's whole
+  row) shows its start time, to the second (`layout::short_start_width`,
+  `short_start_glyphs`), with the narrow state; only a row under 700
+  (`layout::narrow_row_width`, which was 900) has none.
+- Changed: the scan code is the host's `scan_corner` (the code as `qr::modules`, a view
+  that knows no version bound, and its caption), which `zoned_sink::scan_code(corner)`
+  takes; the sink holds a pointer to it, so a sink without `scan_code` holds no code
+  (`zoned_sink` 36,744 bytes on x86-64 with GCC, 112 fewer than 36,856). `scan_symbol` is
+  gone: `scan_base_version` (2) is the corner's usual size, and a code up to
+  `scan_max_version` (3, an IPv6 address's) grows the corner while it is shown, laid out
+  and drawn again, then shrinks it back. Whether a code changed is the host's to know: the
+  sink no longer compares modules.
+  Usage guide unchanged: the guide's example draws no code; the image that does is
+  hello-web's.
 - Added: `lane_spec::categories` (`lane_category`, at most `max_lane_categories`): a lane
   of several categories, each bar in its own category's colour, each line in its own
   category's zone and with its own name, the live count and "+N" over all of them. A lane

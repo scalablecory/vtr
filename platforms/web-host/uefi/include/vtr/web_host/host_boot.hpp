@@ -31,21 +31,33 @@ inline void note_nic(time::instant at, bool link_up) noexcept {
 }
 
 // When the platform finished its setup (the memory map taken, the "boot:" line's total), on
-// the host's clock: the platform's stage counter converted as its clock converts it. None
-// where the host's clock is not the platform's (decision 0208's found machine, whose clock
-// may be Hyper-V's reference clock).
-inline std::optional<time::instant> platform_ready() noexcept {
-  if constexpr (!std::is_same_v<machine_clock, platform::clock>) {
-    return std::nullopt;
-  } else {
+// the platform's clock: its stage counter converted as that clock converts it.
+inline std::optional<time::instant> platform_ready_own() noexcept {
 #if defined(__x86_64__)
-    return time::instant{static_cast<std::int64_t>(x86_64::tsc_to_ns(platform::info().tsc_ready))};
+  return time::instant{static_cast<std::int64_t>(x86_64::tsc_to_ns(platform::info().tsc_ready))};
 #elif defined(__aarch64__)
-    return time::instant{
-        static_cast<std::int64_t>(aarch64::counter_to_ns(platform::info().counter_ready))};
+  return time::instant{
+      static_cast<std::int64_t>(aarch64::counter_to_ns(platform::info().counter_ready))};
 #else
-    return std::nullopt;
+  return std::nullopt;
 #endif
+}
+
+// The same instant on `host`, the host's clock (stack_clock). Where that is not the platform's
+// (decision 0208's found machine, whose clock may be Hyper-V's reference clock), the two are
+// read one after the other and the step is put as long before the host's reading as it was
+// before the platform's: the instant it happened, not the one it was read at.
+inline std::optional<time::instant> platform_ready(time::clock_ref host) noexcept {
+  const std::optional<time::instant> own = platform_ready_own();
+  if constexpr (std::is_same_v<machine_clock, platform::clock>) {
+    (void)host;
+    return own;
+  } else {
+    if (!own)
+      return std::nullopt;
+    const platform::clock cpu;
+    const time::duration since = cpu.now() - *own;
+    return host.now() - since;
   }
 }
 

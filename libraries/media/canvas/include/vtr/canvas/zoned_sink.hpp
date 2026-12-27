@@ -40,6 +40,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/canvas/surface.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
@@ -172,10 +173,13 @@ struct zoned_config {
   [[nodiscard]] bool valid() const noexcept;
 };
 
-// The QR code a zoned sink draws (zoned_config::scan_code): at most version 2, which holds
-// `http://` and any IPv4 address at level M. Drawn a layout::code_module square a module,
-// dark on the palette's text colour, with its quiet zone.
-using scan_symbol = qr::symbol<2>;
+// The QR codes a zoned sink draws (zoned_config::scan_code): versions up to scan_max_version
+// (3: `http://[` and any IPv6 address `]/` at level L), the corner laid out for one of
+// scan_base_version (2: `http://` and any IPv4 address at level M) and growing to hold a
+// larger one while it is shown. Drawn a layout::code_module square a module, dark on the
+// palette's text colour, with its quiet zone.
+inline constexpr int scan_base_version = 2;
+inline constexpr int scan_max_version = 3;
 // How many parents the chain (zoned_config::chain) follows from a line, so a cycle of ids
 // (one reused while its old line is still shown) ends: more than a connection, its request
 // and what the request starts take.
@@ -184,6 +188,41 @@ inline constexpr int chain_depth = 8;
 inline constexpr std::size_t visitor_tag_bytes = 16;
 // The bytes of the code's caption kept; a longer one is cut with an ellipsis.
 inline constexpr std::size_t code_caption_bytes = 48;
+
+// The scan code's corner (zoned_config::scan_code): the code and the caption it shows, which
+// the host keeps and gives the sink (zoned_sink::scan_code), so that a sink without the
+// corner holds none of it. One core: the host's calls and the sink's paint run on the
+// sink's.
+class scan_corner {
+public:
+  // The code to draw from now on: `code`'s modules (an empty view: the corner blank; one past
+  // scan_max_version: likewise), whose symbol must stay as it is, and alive, until the next
+  // call or the sink's end. The corner is drawn again.
+  void code(qr::modules code) noexcept {
+    code_ = code;
+    dirty_ = true;
+  }
+  // The caption under the code (at most code_caption_bytes kept: a longer one is cut at a
+  // character's boundary with an ellipsis); drawn again only when it differs.
+  void caption(std::string_view text) noexcept;
+
+  // For zoned_sink: the code to draw (empty when there is none, or it is too large), the
+  // caption, and whether either changed since the sink last drew them (taken, and set
+  // again by `redraw`).
+  [[nodiscard]] qr::modules shown() const noexcept {
+    return code_.size() <= qr::size_of(scan_max_version) ? code_ : qr::modules{};
+  }
+  [[nodiscard]] std::string_view caption() const noexcept { return {caption_, caption_used_}; }
+  [[nodiscard]] bool dirty() const noexcept { return dirty_; }
+  [[nodiscard]] bool take_dirty() noexcept { return std::exchange(dirty_, false); }
+  void redraw() noexcept { dirty_ = true; }
+
+private:
+  qr::modules code_{};               // set by code
+  char caption_[code_caption_bytes]; // set by caption
+  std::uint8_t caption_used_ = 0;
+  bool dirty_ = true; // a new code or caption, or a frame drawn over the corner
+};
 
 // What a line is in now.
 enum class line_state : std::uint8_t {
@@ -233,10 +272,9 @@ public:
   // 100, a larger value taken as 100), drawn beside the operations in flight; a sink never
   // given one draws none (a host that cannot measure it shows nothing, never 0).
   void busy(std::uint8_t percent) noexcept;
-  // With zoned_config::scan_code: draws `code` in the corner (copied; null: the corner
-  // blank) and `caption` under it (at most code_caption_bytes kept). Without, it does
-  // nothing.
-  void scan_code(const scan_symbol* code, std::string_view caption) noexcept;
+  // With zoned_config::scan_code: draws `corner`'s code and caption in the corner (null: none),
+  // as they change; `corner` must outlive the sink. Without, it does nothing.
+  void scan_code(scan_corner* corner) noexcept;
   // From `since` on, start times show UTC, as log_sink::set_utc_offset.
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     clock_.set(utc_minus_monotonic, false, since);
@@ -249,8 +287,11 @@ public:
   // From `since` on, back to uptime.
   void clear_utc_offset(time::instant since) noexcept { clock_.set(std::nullopt, false, since); }
 
-  // Whether paint(now) would draw anything: something changed, or something moves.
-  [[nodiscard]] bool dirty() const noexcept { return changed_ || moving(); }
+  // Whether paint(now) would draw anything: something changed (the scan code's corner too),
+  // or something moves.
+  [[nodiscard]] bool dirty() const noexcept {
+    return changed_ || moving() || (corner_ != nullptr && corner_->dirty());
+  }
   // Whether something on the screen moves with time: a live line, or a bar in the window
   // of the last frame drawn.
   [[nodiscard]] bool moving() const noexcept { return live_ != 0 || bars_shown_; }
@@ -331,9 +372,10 @@ private:
   struct layout_t {
     std::int32_t scale = 1;
     rect status{}, waterfall{}, tracks{};
-    rect code{};                // the scan code's corner (empty without scan_code)
-    bool code_whole = false;    // the corner holds the code, not its caption alone
-    bool code_on_panel = false; // the corner is in a zone's band, not on the ground
+    rect code{};                   // the scan code's corner (empty without scan_code)
+    std::int32_t code_modules = 0; // the side of the code it is laid out for (lay_out)
+    bool code_whole = false;       // the corner holds the code, not its caption alone
+    bool code_on_panel = false;    // the corner is in a zone's band, not on the ground
     std::int32_t lane_top = 0, lane_pitch = 0;
     std::int32_t row_height = 0;
   };
@@ -360,6 +402,10 @@ private:
   void wake() noexcept;
   void lay_out() noexcept;
   void lay_out_zone(std::size_t zone, const rect& area) noexcept;
+  // The side of the code the corner is to hold: scan_base_version's, or the shown code's when
+  // larger; and the corner laid out again (and the frame drawn again) when that changed.
+  [[nodiscard]] std::int32_t code_modules() const noexcept;
+  void lay_out_code() noexcept;
   void select_rows(std::size_t zone, std::array<std::int16_t, zone_lines>& slots,
                    std::array<bool, zone_lines>& pinned) const noexcept;
   void draw_frame() noexcept;
@@ -416,15 +462,11 @@ private:
   char visitor_[visitor_tag_bytes];  // with visitor_key: the visitor's tag (take_visitor)
   std::uint8_t visitor_used_ = 0;    // its bytes; 0: no visitor
   std::uint64_t served_ = 0;
-  std::uint64_t status_sig_ = 0;                      // the status bar as last drawn
-  scan_symbol code_{scan_symbol(1, qr::ecc::medium)}; // the scan code, while has_code_
-  bool has_code_ = false;                             // scan_code gave one
-  char code_caption_[code_caption_bytes];
-  std::uint8_t code_caption_used_ = 0;
-  bool code_dirty_ = true;  // the corner to draw: a new code or caption, or a new frame
-  bool changed_ = true;     // something to draw: set by the model, cleared by paint
-  bool painted_ = false;    // the frame (backgrounds, labels) is drawn
-  bool bars_shown_ = false; // the last frame showed a bar in the window
+  std::uint64_t status_sig_ = 0;  // the status bar as last drawn
+  scan_corner* corner_ = nullptr; // with scan_code, the host's corner (scan_code)
+  bool changed_ = true;           // something to draw: set by the model, cleared by paint
+  bool painted_ = false;          // the frame (backgrounds, labels) is drawn
+  bool bars_shown_ = false;       // the last frame showed a bar in the window
   zoned_stats stats_{};
   io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
 };
