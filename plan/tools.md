@@ -2831,11 +2831,14 @@ Done:
 - [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
   price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
   of tools batch 16; the open sub-items of N109.)
-- [ ] **N129.** `merge.py tests` and the gate know the tests that read a changed file of
-  another directory: hello-web's pictures were retaken, `website_hello_test` reads their
-  rows, and nothing named it, so that it failed on main. And a preset in which no changed
-  component has a test is no failure of `merge.py tests --run` when the others ran. (The
-  PC's lead, 2026-12-26.)
+- [x] **N129.** `merge.py tests` runs, and the gate names, the tests of a component whose
+  script, page or CMake file names a changed file of another (`tools/named_files.py`):
+  hello-web's pictures were retaken, `website_hello_test` reads their rows, and nothing
+  had named it. `merge.py tests` also runs the page tests, which only wasm has and no
+  merge ran. And a preset in which no changed component has a test is no failure of
+  `merge.py tests --run` when the others ran. (The PC's lead, 2026-12-26; tools batch 17.)
+  - [ ] A name that a script puts together from parts, as `DOCS + 'README.md'`, is not
+        found.
 - [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
   the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
   a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was

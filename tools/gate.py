@@ -24,6 +24,7 @@ import gate_record  # noqa: E402  the steps that passed on these files, and thei
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
+import named_files  # noqa: E402  which components name a file of another
 import own_tests  # noqa: E402  which tests are a component's
 import registry  # noqa: E402  cmake/registry.json
 from browser import browser  # noqa: E402  the headless browser of page tests
@@ -505,6 +506,8 @@ def cmd_gate(args):
         if ok and 'tests' in steps else None
     if note:
         print(note)
+    for line in named_elsewhere(names, dirs) if 'tests' in steps and not progress.stopped else ():
+        print(line)
     for line in () if progress.stopped else unjudged_entries():
         print(line)
     if progress.not_run():
@@ -528,6 +531,18 @@ def cmd_gate(args):
                            'plan/rules.md "What implemented means")' if ok else verdict) +
           but(sum(counts.values())) + changed)
     return 0 if ok else 1
+
+
+def named_elsewhere(names, dirs):
+    """The lines that name the components whose scripts or pages name a changed file of those
+    gated, with the command of their tests: hello-web's new pictures failed a test of the
+    website."""
+    own = tuple(dirs[n] + '/' for n in names)
+    files = [f for f in changed_since_main(ROOT) or () if f.startswith(own)]
+    known = own_tests.components(ROOT)
+    return ['[note] %s, changed: tools/check.py gate %s --only tests' % (
+        named_files.said(n, named), n) for n, named in sorted(named_files.readers(
+            ROOT, files, known).items()) if n not in names] if files else []
 
 
 def unjudged_entries():
