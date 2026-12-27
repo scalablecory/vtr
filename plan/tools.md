@@ -2330,11 +2330,11 @@ Done:
   largest differences, the time. And `precheck` compiles the changed `.cpp` files with
   Clang (`-fsyntax-only`): a gate of 12 minutes failed on a warning that GCC lacks. (From
   the 12o wide-themes self-review, 2026-12-25.)
-- [x] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
-  prints each benchmark as it is counted. At the limit it stops valgrind and names the case
-  it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
-  `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000 times.
-  (From the 12l usage-formats self-review, 2026-12-24; tools batch 22, 2026-12-27.)
+- [x] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise,
+  and prints each benchmark as it is counted. At the limit it stops valgrind and names the
+  case it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a
+  filter, `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000
+  times. (From the 12l usage-formats self-review, 2026-12-24; tools batch 22, 2026-12-27.)
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
@@ -3099,8 +3099,8 @@ Done:
   has is not reported: entries keep what was true at their release. (Self-review of
   `service_browser`, 2026-12-27.)
 - [ ] **N145.** From the self-review of tools batch 21 (2026-12-27).
-  - [x] `commit_checks.py --commit FILE --amend [PATH...]` makes the last commit again: its
-    own subject is no longer refused, all that it then holds is checked, and one that
+  - [x] `commit_checks.py --commit FILE --amend [PATH...]` makes the last commit again:
+    its own subject is no longer refused, all that it then holds is checked, and one that
     `origin/main` has is refused.
   - [ ] It runs the tests of the direct importers of a changed Python tool too, or names
     them when they are many (`check.py`, `gate.py`): splitting `probe.py` broke
@@ -3480,13 +3480,13 @@ Done:
   go does (its pictures of the studio show Undo disabled after a change, which a reader
   took for a fault); a `click=` whose selector finds nothing fails; and a tall page is cut
   into columns that fit one picture. (From the site on a telephone, 2026-12-27.)
-- [x] **N-new.** A page's report that lost its connection is sent again, up to five times
-  (`send` in `tools/browser/page.js`, for `run_page.py`, `look.py` and `words.py`; `said.js`
-  for errors), and of two that arrive the first counts. On a loaded machine a gate had
-  failed with "TypeError: Failed to fetch" in place of what the page said; a server that
-  drops the first connections shows it each time. A page that reports success while its
-  own error is still being sent waits for that. `look.py` took a page that never reported
-  for a good picture, and says so now. (Tools batch 22, 2026-12-27.)
+- [x] **N151.** A page's report that lost its connection is sent again, up to five times
+  (`send` in `tools/browser/page.js`, for `run_page.py`, `look.py` and `words.py`;
+  `said.js` for errors), and of two that arrive the first counts. On a loaded machine a
+  gate had failed with "TypeError: Failed to fetch" in place of what the page said; a
+  server that drops the first connections shows it each time. A page that reports success
+  while its own error is still being sent waits for that. `look.py` took a page that never
+  reported for a good picture, and says so now. (Tools batch 22, 2026-12-27.)
 - [x] **N143.** One form of what page tests ask, from that self-review (2026-12-27; tools
   batch 22).
   - [x] `tools/browser/page.js` has `inSight`, `isSeen` and `reached` (does a finger 14
@@ -3494,8 +3494,8 @@ Done:
     wrote for themselves.
   - [x] `check_site.py audit`: per page, width and letters, what is wider than the window,
     under 24 pixels high or under 12 pixels of type; `words.py --sizes` has it. What it
-    found at its first run is `N-new` below.
-- [ ] **N-new.** What `check_site.py audit` found on 5 of the site's 7 pages. (Tools batch
+    found at its first run is N152 below.
+- [ ] **N152.** What `check_site.py audit` found on 5 of the site's 7 pages. (Tools batch
   22, 2026-12-27.)
   - [ ] Under 24 pixels high: the 139 links to a guide on the page of the libraries and
     the 12 to the tests on that of the boards (22, on lines of their own), the lines of
