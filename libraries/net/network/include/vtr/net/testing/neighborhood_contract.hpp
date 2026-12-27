@@ -52,6 +52,10 @@ vtr::task<void> lists_links(Fixture& fixture, io::testing::report& results) {
       VTR_CONTRACT(results, links[j].number != link.number);
   }
   VTR_CONTRACT(results, around.links({}) == count);
+  // The machine's own name is one label, and the same each time.
+  const own_name mine = around.called();
+  VTR_CONTRACT(results, !std::string_view(mine.text()).contains('.'));
+  VTR_CONTRACT(results, around.called().is(mine.text()) == (mine.text()[0] != '\0'));
   co_return;
 }
 

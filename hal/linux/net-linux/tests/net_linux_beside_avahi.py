@@ -3,21 +3,25 @@
 computer with two links, and a neighbor on each of them who asks. All in network namespaces
 without a way out. What a user of the system must not notice is that the program runs:
 
-  same-first  the computer is called coffee, and then the program comes and wants coffee
-  same-later  the program is coffee, and then the computer's responder comes, called coffee too
-  other       the computer is called kitchen, the program coffee
+  same-first   the computer is called coffee, and then the program comes and wants coffee; later
+               avahi is started anew
+  same-later   the program is coffee, and then the computer's responder comes, called coffee too
+  same-second  they come within a second of each other, in both orders
+  other        the computer is called kitchen, the program coffee
 
 In each the computer keeps its name, both names have this computer's IPv4 and IPv6 addresses of
 the link that asks (avahi leaves out the link-local one, also without the program), and the
 program's service is found on coffee.local. After the program has ended the computer's name is
 as before. Exits 77 where avahi-daemon is not installed.
 
-In same-later avahi starts when the neighbors have heard the name announced twice. Between the
-two it can take the second for a conflict, and call the computer coffee-2: avahi compares with
-the records that it has not asked for yet, and has no link-local address among them. That is an
-open fault of the program (plan, 12m, slice 7), which this test does not show.
+Avahi compares an address that it hears with those that it has not asked for yet, has no
+link-local one among them, and renames the computer. So a program that wants the computer's own
+name says no address for seven seconds, which same-later sees. It takes the name then, and avahi
+starts when the neighbors have heard it announced twice: in the second before, the conflict is
+still there (README of neighbors, known hazards), which this test does not show.
 
-usage: net_linux_beside_avahi.py PROGRAM same-first|same-later|other"""
+usage: net_linux_beside_avahi.py PROGRAM same-first|same-later|same-second|other"""
+import ctypes
 import json
 import os
 import shutil
@@ -35,6 +39,8 @@ import run_dir  # noqa: E402
 
 LINKS = {'a': 1, 'b': 2}
 PATIENCE = 10  # seconds for one answer, on a busy computer too
+SILENCE = 7  # seconds in which a program says nothing of the computer's own name
+WAITS = 'this computer has that name; waiting whether it answers for it itself'
 
 
 def ask_here(name, link):
@@ -44,8 +50,10 @@ def ask_here(name, link):
 
 
 def listen_here(address):
-    """Says so when it listens on the link of `address`, and when coffee.local has been announced
-    twice there: the second time comes a second after the first (RFC 6762 8.3)."""
+    """Says so when it listens on the link of `address`; then, when coffee.local has been announced
+    twice there, the time at which the first message with an address of the other computer came.
+    The second announcement comes a second after the first (RFC 6762 8.3)."""
+    other = socket.inet_aton(address[:-1] + '1')
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(('224.0.0.251', 5353))
@@ -55,15 +63,18 @@ def listen_here(address):
     s.setsockopt(socket.IPPROTO_IP, 49, 0)  # IP_MULTICAST_ALL
     s.settimeout(30)
     print('listens', flush=True)
-    first = None
+    said = first = None
     while True:
         data = s.recv(9000)
-        if not data[2] & 0x80 or b'\x06coffee\x05local' not in data:
+        if other not in data:
+            continue
+        said = said or time.monotonic()
+        if not data[2] & 0x80:
             continue
         if first is not None and time.monotonic() - first >= 0.9:
             break
         first = first or time.monotonic()
-    print('twice', flush=True)
+    print(said, flush=True)
 
 
 def name_at(data, at):
@@ -152,7 +163,7 @@ class Neighbors:
 
 
 class Avahi:
-    def __init__(self, called):
+    def __init__(self, called, waits=True):
         self.dir = run_dir.make('beside-avahi')
         with open(self.dir + '/conf', 'w') as f:
             f.write(f'[server]\nhost-name={called}\nallow-interfaces=a0,b0\nenable-dbus=no\n'
@@ -162,7 +173,15 @@ class Avahi:
                 ['avahi-daemon', '--no-drop-root', '--no-chroot', '--no-rlimits', '-f',
                  self.dir + '/conf'], stdout=log, stderr=log,
                 env=dict(os.environ, LD_PRELOAD=netns._shim(self.dir, 'avahi_shim')))
+        if waits:
+            self.wait_for_name()
+
+    def wait_for_name(self):
         until('avahi has a name', lambda: 'Host name is' in self.log())
+
+    def end(self):
+        self.process.terminate()
+        self.process.wait(10)
 
     def log(self):
         with open(self.dir + '/log') as f:
@@ -174,10 +193,15 @@ class Avahi:
 
 
 class Program:
-    def __init__(self, path):
+    def __init__(self, path, waits=True):
         self.log = run_dir.make('coffee') + '/log'
+        self.began = time.monotonic()
         with open(self.log, 'w') as f:
             self.process = subprocess.Popen([path, 'coffee'], stdout=f, stderr=f)
+        if waits:
+            self.wait_for_name()
+
+    def wait_for_name(self):
         until('the program is coffee on both links',
               lambda: 'name coffee links 2 without 0' in self.said()[-1])
 
@@ -211,6 +235,38 @@ def check_names(neighbors, holders, when):
                   addresses(link, link_local=holder == 'program'))
 
 
+def check_no_conflict(avahi, called):
+    check("the computer's names", set(avahi.names()), {called})
+    check('a conflict that avahi saw', 'conflict' in avahi.log().lower(), False)
+
+
+def start_together(neighbors, program_path):
+    """The program and avahi, each up to 0.6 s before the other. Without the silence 14 of 18 such
+    starts had the computer renamed."""
+    for lead in (-0.5, -0.2, 0.3, 0.6):  # how much later avahi starts
+        program = avahi = None
+        try:
+            if lead < 0:
+                avahi = Avahi('coffee', waits=False)
+                time.sleep(-lead)
+            program = Program(program_path, waits=False)
+            if lead > 0:
+                time.sleep(lead)
+                avahi = Avahi('coffee', waits=False)
+            avahi.wait_for_name()
+            program.wait_for_name()
+            time.sleep(2)  # both have announced twice
+            check_names(neighbors, {'coffee': 'avahi'}, 'avahi %.1f s later' % lead)
+            check_no_conflict(avahi, 'coffee')
+            program.end()
+            avahi.end()
+        finally:
+            for each in (program, avahi):
+                if each is not None:
+                    each.process.kill()
+                    print(avahi.log() if each is avahi else '\n'.join(program.said()), flush=True)
+
+
 def main():
     if sys.argv[1] == '--listen':
         return listen_here(sys.argv[2])
@@ -224,14 +280,23 @@ def main():
     sh('ip link set lo up; mount -t tmpfs none /run; mkdir /run/avahi-daemon')
     neighbors = Neighbors()
     called = 'kitchen' if manner == 'other' else 'coffee'
+    if ctypes.CDLL(None).unshare(0x04000000) != 0:  # CLONE_NEWUTS: a host name of its own
+        sys.exit('no namespace for a host name')
+    # As systems have it: with a domain, and in the case that somebody typed.
+    socket.sethostname(called.capitalize() + '.example.net')
     program = avahi = None
     try:
+        if manner == 'same-second':
+            start_together(neighbors, program_path)
+            return
         if manner == 'same-later':
             heard = neighbors.listen()
             program = Program(program_path)
             for each in heard:
-                check('announcements', each.stdout.readline(), 'twice\n')
+                silent = float(each.stdout.readline()) - program.began
+                check('silent for %.2f s' % silent, silent >= SILENCE, True)
                 each.wait(PATIENCE)
+            check('why it is silent', WAITS in program.said()[0] + program.said()[1], True)
             check_names(neighbors, {'coffee': 'program'}, 'the program alone')
         avahi = Avahi(called)
         if program is None:
@@ -242,15 +307,21 @@ def main():
         for link in LINKS:
             check('the service on link ' + link, neighbors.ask(link),
                   ['Coffee machine', 'coffee.local', 8080])
-        check("the computer's names", set(avahi.names()), {called})
-        check('a conflict that avahi saw', 'conflict' in avahi.log().lower(), False)
+        check_no_conflict(avahi, called)
+        if manner == 'same-first':
+            avahi.end()
+            print(avahi.log(), flush=True)
+            avahi = Avahi(called)
+            program.wait_for_name()
+            time.sleep(2)
+            check_names(neighbors, {called: 'avahi'}, 'avahi started anew')
+            check_no_conflict(avahi, called)
         check("the program's names", {line.split()[1] for line in program.said()} - {'-'},
               {'coffee'})
         program.end()
         check_names(neighbors, {called: 'avahi'}, 'after the program')
         check("the computer's names afterwards", set(avahi.names()), {called})
-        avahi.process.terminate()
-        avahi.process.wait(10)
+        avahi.end()
     finally:
         if program is not None:
             print('\n'.join(program.said()))

@@ -21,9 +21,9 @@ API:
 
 - `vtr/mdns/responder.hpp`:
   `mdns::responder<Socket, Timers, Observer, Frames, MaxServices>`: `set_services`,
-  `message_size`, `run`, `hostname`, `instance_name`, `current`, `guest`, `stats`,
-  `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`, `state`,
-  `address_change`, `responder_stats`.
+  `message_size`, `run`, `hostname`, `instance_name`, `current`, `guest`, `awaits_holder`,
+  `stats`, `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`,
+  `state`, `address_change`, `responder_stats`.
 - `vtr/mdns/own_messages.hpp`: `own_messages`, which of the messages heard are our own.
 - `vtr/mdns/browse.hpp`: `mdns::browse_table<Memory>`: `heard`, `write_question`,
   `take_news`, `next_due`, `each`, `stats`; `browse_config`, `service_news`,
@@ -136,6 +136,11 @@ them, and hears its own messages. Its observer says so with `echo_of`, `sent` an
   conflict as always.
 - A guest asks for the name at 80, 85, 90 and 95 % of the life of the other's records, and
   takes it when nobody answers, or a second after a goodbye.
+- When the name is the computer's own (`is_computers`), the responder begins as a guest
+  and says no address, for the system's responder may be starting too and take one for a
+  conflict. It asks at once, after 1 and after 3 s, and takes the name after 7 s; a
+  goodbye, a sleep and a link that comes back begin that anew. `awaits_holder()` is true
+  until somebody has answered.
 - No probe asks for a unicast answer, and a program of this computer that asks for one
   gets it by the group (15.1).
 - When two links turn out to be one cable, each link's addresses are announced again
@@ -282,8 +287,8 @@ constructor and `set_services` do not throw.
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that
-  are one: own messages, equals, guests, when a guest takes the name, and one name on two
-  links (31 cases).
+  are one: own messages, equals, guests, when a guest takes the name, the computer's own
+  name, and one name on two links (40 cases).
 - `mdns_first_runs`: Avahi finds the guide's first program, its service, and nobody after
   its goodbye, over a TAP device. The other examples run on the simulated network.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi

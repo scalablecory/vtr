@@ -11,11 +11,13 @@
 // vtr/net/testing/neighborhood_contract.hpp is what each of them has to pass.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -85,6 +87,30 @@ struct link_info {
   constexpr bool operator==(const link_info&) const = default;
 };
 
+// The name that this machine's system has for it, up to the first dot: "coffee" for
+// "coffee.example.net". Empty when there is none.
+class own_name {
+public:
+  constexpr own_name() noexcept = default;
+  // One of more than 63 characters is none.
+  constexpr explicit own_name(std::string_view whole) noexcept {
+    const std::string_view first = whole.substr(0, whole.find('.'));
+    if (first.size() < sizeof text_)
+      std::copy_n(first.data(), first.size(), text_);
+  }
+  [[nodiscard]] constexpr const char* text() const noexcept { return text_; }
+  // Whether it is `other`, without case, as names are compared (RFC 6762 16).
+  [[nodiscard]] constexpr bool is(std::string_view other) const noexcept {
+    const auto small = [](char c) {
+      return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    };
+    return !other.empty() && std::ranges::equal(std::string_view(text_), other, {}, small, small);
+  }
+
+private:
+  char text_[64]{};
+};
+
 // What `net.neighborhood(choice)` gives. It belongs to the network's loop, which it does not
 // outlive.
 //
@@ -107,6 +133,8 @@ struct link_info {
 // - `ask(number)`: a socket with a port of its own, for who asks once: what it sends to a group
 //   goes out on that link, and the answers come to it alone (RFC 6762 5.1, 6.7). Throws as join
 //   does, but for a port that is taken.
+// - `called()`: the machine's own name now. Its system may have a responder that answers for it,
+//   and that would take another's word on it for a conflict.
 // - `hears_itself`: whether what a socket sends to a group comes to it too, and to the other
 //   programs of this machine.
 template <class H>
@@ -119,6 +147,7 @@ concept neighborhood =
       { around.sleeps() } noexcept -> std::same_as<std::uint32_t>;
       { around.join(number) } -> std::same_as<typename H::socket_type>;
       { around.ask(number) } -> std::same_as<typename H::socket_type>;
+      { around.called() } noexcept -> std::same_as<own_name>;
       { H::hears_itself } -> std::convertible_to<bool>;
     };
 

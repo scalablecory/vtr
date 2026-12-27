@@ -12,5 +12,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `name_state`, `judge_name` and the waits (`run_waits.hpp`) come from `net-config`, whose
   `machine_name` is this class template on the native stack.
 - Known hazards: "Two programs with one name are one computer", "What the system gives
-  names is the system's", "The computer's own name, just before the system's responder
-  starts".
+  names is the system's", "The computer's own name comes seven seconds later", "The second
+  in which that name is taken", "What the computer is called is looked at once, as `run`
+  begins", "Avahi with a `host-name` of its own".
+- A program that wants the computer's own name says no address for seven seconds, in which
+  it asks who has the name, and takes it when nobody answers (`trouble::own_name`
+  meanwhile). It had the system's own responder rename the computer when both started
+  within a second.
+- Fixed: a `run` that begins right after another has ended has its name again at once,
+  not after ten seconds.

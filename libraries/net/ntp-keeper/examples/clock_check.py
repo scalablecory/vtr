@@ -2,6 +2,7 @@
 small name server and the time servers on its loopback. No packet leaves it."""
 import pathlib
 import socket
+import subprocess
 import sys
 import threading
 
@@ -29,4 +30,7 @@ serve('127.0.0.3', 'deny')
 small_network.run('time.lab.example')
 small_network.run('private.example', status=1)
 small_network.run('nowhere.example', status=1)
+# The system refuses what is sent there, with EACCES; a firewall's rule does it with EPERM.
+subprocess.run(['ip', 'route', 'add', 'prohibit', '192.0.2.1'], check=True)
+small_network.run('192.0.2.1', status=1)
 small_network.loses('time.lab.example')

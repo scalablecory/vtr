@@ -37,6 +37,7 @@ struct machine {
   void (*throws)() = nullptr;              // what a call about `server` ends with
   bool binding = false, receiving = false; // that call is bind or a receive, not a send
   std::vector<io::ipv6_address> asked{};
+  io::error fails = io::error::network_unreachable; // each send that does not throw
 };
 
 struct failing_socket {
@@ -55,7 +56,7 @@ struct failing_socket {
     of->asked.push_back(to.address());
     if (of->throws && !of->binding && !of->receiving && to.address() == of->server)
       of->throws();
-    return {{std::unexpected(io::error::network_unreachable), std::move(buffer)}};
+    return {{std::unexpected(of->fails), std::move(buffer)}};
   }
   [[nodiscard]] endpoint_type local_endpoint() const noexcept { return {}; }
   machine* of = nullptr;
@@ -149,26 +150,32 @@ TEST_CASE("ntp-keeper trouble: a server on this computer is asked from the loopb
 }
 
 TEST_CASE("ntp-keeper trouble: an address that the system throws for does not end the call") {
-  constexpr void (*kinds[])() = {[] { raise<connection_failure>(errc::host_unreachable); },
-                                 [] { raise<invalid_argument>(errc::invalid_argument); },
-                                 [] { raise<io_failure>(errc::io_failure); }};
+  // What is thrown, what the caller is told of an address alone, and how often that is asked.
+  constexpr struct {
+    void (*throws)();
+    ask_error told;
+    unsigned sends;
+  } kinds[] = {
+      {[] { raise<connection_failure>(errc::host_unreachable); }, ask_error::no_way, 10},
+      {[] { raise<invalid_argument>(errc::invalid_argument); }, ask_error::no_way, 2},
+      {[] { raise<io_failure>(errc::io_failure); }, ask_error::held_back, 2}}; // as a firewall
   const io::ipv6_address other = v4(192, 0, 2, 7);
-  for (void (*const throws)() : kinds) {
+  for (const auto& [throws, told, sends] : kinds) {
     for (const bool binding : {false, true}) {
       machine at{.server = io::ipv6_address::loopback(), // has a socket of its own
                  .also = other,
                  .throws = throws,
                  .binding = binding};
       const auto [code, took] = why(at, "lab.example");
-      CHECK(code == ask_error::no_way);
+      CHECK(code == told);
       CHECK_EQ(took.ns, (10_s).ns);
       CHECK_EQ(std::ranges::count(at.asked, other), 10); // each second, as if it were alone
     }
-    machine mute{.throws = throws}; // the next try may go
+    machine mute{.throws = throws};
     const auto [code, took] = why(mute, "lab.example");
-    CHECK(code == ask_error::no_way);
-    CHECK_EQ(took.ns, (10_s).ns);
-    CHECK_EQ(mute.sends, 10u);
+    CHECK(code == told);
+    CHECK_EQ(took.ns, sends == 2 ? (1_s).ns : (10_s).ns);
+    CHECK_EQ(mute.sends, sends);
     machine deaf{.throws = throws, .receiving = true};
     CHECK(why(deaf, "lab.example").first == ask_error::no_way);
     CHECK(deaf.receives > 900 && deaf.receives < 1002);
@@ -212,6 +219,10 @@ TEST_CASE("ntp-keeper trouble: a machine out of memory says so, whatever the add
     }
     CHECK(thrown);
   }
+  machine full{.fails = io::error::no_buffer_space}; // which may pass, so it is tried on
+  const auto [code, took] = why(full, "lab.example");
+  CHECK(code == ask_error::no_memory);
+  CHECK_EQ(took.ns, (10_s).ns);
 }
 
 TEST_CASE("ntp-keeper trouble: a lookup that fails says why") {
