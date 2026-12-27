@@ -1,7 +1,8 @@
 """Why a change may alter an entry's verdict: `--since`'s rules. Each old entry gets every
-reason that applies, and is run when one of them is in RUN:
+reason that applies, and is run when one of them is in RUN, or is one that `--reason` asks
+for (`entry` is a new entry, or one whose own text changed):
 
-  function        its quoted text, or the function around it, changed
+  function       its quoted text, or the function around it, changed
   file scope      code outside functions changed in its file (a macro, a type, an include)
   unknown         a change that cannot be placed: a file that cannot be split, or was renamed
   build           a CMake file, preset or toolchain its test is built with changed, and not
@@ -73,6 +74,7 @@ class Change:
         self.code = {p for p in changed if not NO_INPUT.search(p) and self.differs(p)
                      and not (ignore_added and self.old_text[p] is None)}
         self.deltas, self.cmake, self.closures, self.graph = {}, {}, {}, None
+        self.places = {}  # {id(entry): {reason: the first changed file that gives it}}
 
     def differs(self, p):
         a, b = self.old_text[p], self.new_text[p]
@@ -144,28 +146,32 @@ class Change:
         return out
 
     def reasons(self, m):
-        """Every reason of the old entry `m`."""
-        out = set()
+        """Every reason of the old entry `m`; `places` gets the file of each, but the entry's
+        own."""
+        out, place = set(), self.places.setdefault(id(m), {})
         own = since.relative(m['file'], self.root)
         if own in self.code:
             out.add(self.own(m, own))
         tests, dirs_of = self.tables, getattr(self.tables, 'dirs', None)
         files, dirs, trees = since.oracle_inputs(m, self.root, tests, dirs_of)
-        for p in self.code:
+        for p in sorted(self.code):
             beside = not p.endswith(since.SOURCE_EXTENSIONS) and under(p, dirs)
             if p == own or not (p in files or beside or under(p, trees)):
                 continue
-            if '/tests/' in p or p.startswith('tests/'):
-                out |= self.of_test_file(m, p, p in files)
-            else:
-                out.add('program')
+            tested = '/tests/' in p or p.startswith('tests/')
+            why = self.of_test_file(m, p, p in files) if tested else {'program'}
+            out |= why
+            for reason in why:
+                place.setdefault(reason, p)
         if 'new cases' in out and m.get('expect') == 'survives':
             out.add('survivor')
         if any(name not in table for names, preset in self.oracle_tests(m)
                for table in [tests(preset) if tests else None] if table for name in names):
             out.add('unknown')  # its test is gone
-        if self.built_differently(m):
+        how = self.built_differently(m)
+        if how:
             out.add('build')
+            place['build'] = how
         if self.elsewhere(m, own, files, trees):
             out.add('elsewhere')
         return out
@@ -181,10 +187,12 @@ class Change:
                  m.get('preset') or 'linux-gcc')]
 
     def built_differently(self, m):
-        touched = [p for p in self.code if p.endswith(('CMakeLists.txt', '.cmake'))
+        """The changed CMake file, preset or toolchain that builds its test in another way, or
+        None."""
+        touched = [p for p in sorted(self.code) if p.endswith(('CMakeLists.txt', '.cmake'))
                    or p == 'CMakePresets.json']
         if not touched:
-            return False
+            return None
         for names, preset in self.oracle_tests(m):
             where = (self.tables.dirs(preset) if self.tables else None) or {}
             for name in names:
@@ -202,8 +210,8 @@ class Change:
                         hit = (not d or here == d or here.startswith(d + '/')) \
                             and self.cmake_differs(p, about)
                     if hit:
-                        return True
-        return False
+                        return p
+        return None
 
     def wrapped(self, preset, name):
         table = self.tables.targets(preset) if hasattr(self.tables, 'targets') else None
@@ -345,6 +353,14 @@ def only_gained_sources(old, new):
     extra = units.additions(old, new)
     return extra is not None and all(re.search(r'\.(?:cpp|cc|c|S|hpp|h|py)$', w)
                                      for w in extra)
+
+
+def told(why, places=None):
+    """An entry's reasons in words, in their order: `function, program (tools/x.py)`. Those that
+    alone would leave it out only when it has no other."""
+    order = RUN if any(r in RUN for r in why) else LEFT_OUT
+    return ', '.join(r + (' (%s)' % places[r] if places and r in places else '')
+                     for r in order if r in why)
 
 
 def main_reason(reasons):

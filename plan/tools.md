@@ -2940,10 +2940,11 @@ Done:
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
 - [ ] **N136.** Choosing and probing by command. (Self-review of the web server at home,
   2026-12-26.)
-  - [ ] `mutate.py --list` names the reason for which each entry was selected (its own
-    lines, its function, its file, a build input), and `--reason entry,function` selects by
-    it: the rule "those whose code or killing test changed" has no command today. Asked for
-    again by the self-review of Contour's loud level.
+  - [x] `mutate.py --since REV --list` names the reasons for which each entry was selected,
+    with the changed file (`because: function, helper (lib/a/tests/a_test.cpp)`), and
+    `--reason entry,function,case` selects by them: the rule "those whose code or killing
+    test changed" is a command now. Asked for again by the self-review of Contour's loud
+    level. (Tools batch 20, 2026-12-27.)
   - [x] `campaign.py` answers "too few inputs" as its result, not "clean", after a run
     that tried 77: under 1,000 beside its seeds, or under 10 a second. (The same.)
   - [x] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
@@ -2959,8 +2960,9 @@ Done:
     blocks end so before an await; in seven the `co_return` is under an `if` of its own,
     and an `else` would be wrong. The other two are in `dns`' `resolver_impl.hpp`
     (`resolve`, with an order) and `drive`'s `open_impl.hpp` (`Other`).
-  - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
-    reads. (Self-review of tools batch 18, 2026-12-26.)
+  - [x] `mutate.py`'s warning about changed files names only those that an oracle of the run
+    reads (`tools/mutate/changed.py`), and counts the others. What cannot be told, a test that
+    is not built, is still named. (Self-review of tools batch 18, 2026-12-26; tools batch 20.)
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
     while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
     and keep the pass when the merge base is the same. (The same.)
@@ -3362,9 +3364,10 @@ Done:
   lines and every "dropped N records"; and `screenshots.py` prints the room left under the
   recording's size limit, with a warning under 10 %. (From the self-review of the
   recording, 2026-12-26.)
-- [ ] **N93.** `mutate.py`, stopped by a signal, names `--skip-proven` for the rest (the
-  gate that ran two of the website's tests is C72, done). `tools/browser/look.py` builds a
-  page and takes it at given sizes. (From the self-review of the demo songs, 2026-12-25.)
+- [x] **N93.** `mutate.py`, stopped by a signal, prints the command that goes on with the
+  rest, with `--skip-proven`, when it proved something (the gate that ran two of the
+  website's tests is C72, done). `tools/browser/look.py` builds a page and takes it at given
+  sizes. (From the self-review of the demo songs, 2026-12-25; tools batch 20, 2026-12-27.)
 - [ ] **N92.** `ci.sh outer` ends at `linux-gcc-dependents` with "the changed components' own
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
