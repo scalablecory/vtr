@@ -178,6 +178,11 @@ Claude's reading:
     - [ ] at the ends of lightness the knob covers a part of the colors above the field;
     - [ ] a gray has no hue to turn, so its partners are the same gray (the library's);
     - [ ] "Take back" and "Split" are not clear to everybody.
+  - [ ] `theme`'s compile-only tests (`theme_refused_*`, `theme_wide_refused_*`) run where
+    they can say something new: once with Clang and once with GCC. linux-asan and
+    windows-clang repeat the same compiler's reading of the same text, 20 to 60 s a case,
+    and a loaded machine takes the largest (127 billion instructions) near their limit.
+    Look at the other components' compile-only tests for the same waste.
 
   Claude's reading of the wish for oklch: the colors are written as derived, before any
   rounding to 8 bits, and the checks run on the values as written. Of the one before it:
