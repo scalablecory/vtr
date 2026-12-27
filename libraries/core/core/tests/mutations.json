@@ -385,5 +385,7 @@
   "test": "core_test",
   "filter": "a UTF-8 text is read as UTF-16",
   "why": "a malformed text has a size"
- }
+ },
+ {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "\"assertion failed: \" #__VA_ARGS__))", "to": "\"assertion failed: \" #__VA_ARGS__, __PRETTY_FUNCTION__))", "test": "core_test", "filter": "core: a program holds no name", "why": "an assertion keeps its function's name in the program"},
+ {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "unsigned line = __builtin_LINE()", "to": "unsigned line = __LINE__", "test": "core_test", "filter": "core: a panic prints its message", "why": "a panic names its own line, not its caller's"}
 ]

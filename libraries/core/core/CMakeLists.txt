@@ -31,6 +31,8 @@ if(TARGET core_bytes_test AND VTR_COMPILE_TESTS)
     "could not convert|excess elements" "this kind has no usual code"
     "this kind has no usual code" "give the enum 16 bits at most"
     "is_listed.*error::dry" "is_listed.*error::wet")
+  core_refuses(core_panic_refused "vtr::panic|non-constexpr function 'panic'"
+    "vtr::panic|non-constexpr function 'panic'")
   foreach(environment IN ITEMS hosted freestanding)
     set(source ${CMAKE_CURRENT_SOURCE_DIR}/tests/core_output_refused.cpp)
     add_test(NAME core_output_${environment} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23

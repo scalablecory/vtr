@@ -1,5 +1,8 @@
 #include <array>
 #include <ctime>
+#include <fstream>
+#include <iterator>
+#include <source_location>
 #include <span>
 #include <string>
 #include <string_view>
@@ -106,6 +109,64 @@ TEST_CASE("core: intrusive queue knows its members and removes any of them") {
   CHECK(q.empty());
   CHECK(!d.queued());
 }
+
+namespace {
+volatile int none_yet = 0;
+struct in_an_assertion {};
+struct in_a_source_location {};
+template <class Named>
+struct members {
+  static constexpr unsigned line = __LINE__ + 1;
+  [[gnu::noinline]] static void asserts(int n) { VTR_ASSERT(n != 0); }
+  [[gnu::noinline]] static const char* own_name() {
+    return std::source_location::current().function_name();
+  }
+};
+constexpr unsigned inline_line = __LINE__ + 1;
+inline void panics_inline() { vtr::panic("inline"); }
+int takes(int n = (vtr::panic("no number"), 1)) { return n; }
+
+// The line on stderr for this message at this line of this file.
+std::string panic_line(const char* message, unsigned line) {
+#ifdef _WIN32
+  constexpr const char* end = "\r\n";
+#else
+  constexpr const char* end = "\n";
+#endif
+  return std::string("vtr panic: ") + message + " (" + __FILE__ + ":" + std::to_string(line) + ")" +
+         end;
+}
+} // namespace
+
+TEST_CASE("core: a panic prints its message, and the file and line of whoever panics") {
+  using vtr::testing::panics_with;
+  // All before the first check, as a child on Windows runs what comes before it again.
+  constexpr unsigned first = __LINE__ + 1;
+  const std::string asserted = panics_with([] { VTR_ASSERT(none_yet != 0); }).second;
+  const std::string direct = panics_with([] { vtr::panic("direct"); }).second;
+  const std::string by_default = panics_with([] { (void)takes(); }).second;
+  const std::string member =
+      panics_with([] { members<in_an_assertion>::asserts(none_yet); }).second;
+  const std::string by_inline = panics_with([] { panics_inline(); }).second;
+  CHECK_EQ(asserted, panic_line("assertion failed: none_yet != 0", first));
+  CHECK_EQ(direct, panic_line("direct", first + 1));
+  CHECK_EQ(by_default, panic_line("no number", first + 2)); // evaluated where the call stands
+  CHECK_EQ(member, panic_line("assertion failed: n != 0", members<in_an_assertion>::line));
+  CHECK_EQ(by_inline, panic_line("inline", inline_line));
+}
+
+#ifdef __linux__
+TEST_CASE("core: a program holds no name of a function for its assertions") {
+  members<in_an_assertion>::asserts(1);
+  const std::string other = members<in_a_source_location>::own_name(); // "... [Named = ...]"
+  std::ifstream own("/proc/self/exe", std::ios::binary);
+  const std::string program((std::istreambuf_iterator<char>(own)), {});
+  CHECK(program.contains(other)); // so a name would be found
+  const std::size_t from = other.rfind("Named"), at = other.rfind("in_a_source_location");
+  REQUIRE(from < at);
+  CHECK(!program.contains(other.substr(from, at - from) + "in_an" + "_assertion"));
+}
+#endif
 
 #ifdef _WIN32
 TEST_CASE("core: a panic asks its hook whether to print, and aborts either way") {
