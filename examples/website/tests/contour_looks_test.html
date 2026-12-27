@@ -103,7 +103,9 @@ const spilt = () => all(".switch label").filter((each) => each.scrollWidth > eac
 for (const each of all("details")) each.open = true;
 // Whatever is turned or chosen, everything stays where it is.
 const parts = all(".knob > *, .tool > *, .positions label, .level label, .key, #chart, .curve summary, #numbers, .own li, figure");
-const places = () => parts.map((each) => [box(each).top + page.scrollY, box(each).height].map(Math.round).join("+"));
+// The table's width too: at some width of the window, which depends on the letters, a wider one no
+// longer fits and gets a scroll bar, which pushes what is below it.
+const places = () => parts.map((each) => [box(each).top + page.scrollY, box(each).height, each.id === "numbers" ? box(each).width : 0].map(Math.round).join("+"));
 const shifts = new Set(), tight = [];
 for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
   frame.style.width = `${wide}px`;

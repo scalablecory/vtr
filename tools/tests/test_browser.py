@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import stat
 import sys
 import tempfile
@@ -305,6 +306,30 @@ class SaidTest(Tree):
                          'await letters(document.querySelector("iframe").contentWindow);',
                          '?runner')
         self.assertRegex(said, r'the style sheet http://127\.0\.0\.1:\d+/x\.css cannot be read')
+
+    def test_a_wait_in_vain_names_what_the_frames_of_the_page_did_not_get(self):
+        # The picture comes with the report; no.js is not there; the connection of lost.js ends.
+        self.file('in.html', '<!DOCTYPE html><iframe src="deep.html"></iframe>'
+                             '<link rel="stylesheet" href="x.css"><img src="/_test/hold">')
+        self.file('deep.html', '<!DOCTYPE html><script src="no.js"></script>'
+                               '<script src="lost.js"></script>')
+        self.file('x.css', 'p { color: red }')
+        answers = run_page.Request.do_GET
+
+        def loses(request):
+            if request.path != '/lost.js':
+                answers(request)
+                return
+            request.close_connection = True
+            request.connection.shutdown(socket.SHUT_RDWR)
+
+        with mock.patch.object(run_page.Request, 'do_GET', loses):
+            said = self.says('<!DOCTYPE html><iframe src="in.html"></iframe><script type="module">'
+                             'import { until } from "/_test/page.js";'
+                             'await until(() => false, "a sign", 1500);</script>')
+        self.assertRegex(said, r'Error: waited in vain for a sign; /in\.html was still loading; '
+                               r'/no\.js did not arrive \(404\); '
+                               r'/lost\.js did not arrive \(no answer\)(\n| \()')
 
     def test_an_error_on_the_console_is_shown_when_no_report_comes(self):
         said = self.says('<!DOCTYPE html><script>console.error(new TypeError("bad"), 3)</script>',

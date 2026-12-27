@@ -1,0 +1,23 @@
+[
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "browser[name] / one) if one",
+    "to": "one / browser[name]) if one",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "the ratio says how much longer the browser takes"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "sorted(set(native) ^ set(browser))",
+    "to": "sorted(set(native) - set(browser))",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "a benchmark that only the browser has is told"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "    if not native and not browser:\n        return 'no benchmark has that name'\n",
+    "to": "",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "a filter that no benchmark has is no empty table"
+  }
+]

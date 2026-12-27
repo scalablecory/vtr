@@ -280,8 +280,7 @@
   "platforms/x86_64-uefi/smoke/boot_smoke.cpp": ["comment: phase 0"],
   "platforms/x86_64-uefi/src/entry.cpp": ["comment: P9D-12"],
   "platforms/x86_64-uefi/tests/alloc_config_mismatch.cpp": ["comment: CA-3"],
-  "tests/interoperability/tcp_differential.cpp": ["comment: phase 6c", "comment: phase 9", "comment: phase 9"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["comment: C-G6", "comment: review 2026"]
+  "tests/interoperability/tcp_differential.cpp": ["comment: phase 6c", "comment: phase 9", "comment: phase 9"]
  },
  "header-comment": {
   "libraries/core/core/include/vtr/core/memory.hpp": ["no header comment"]
@@ -566,7 +565,6 @@
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/outputs.hpp": ["outputs_controller", "outputs_input", "outputs_report"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/receiver.hpp": ["receiver_counters", "receiver_link", "receiver_state"],
   "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp": ["rp2350_board"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["entry", "registrar"],
   "tools/testing/include/vtr/testing/testing.hpp": ["registrar", "test_case"]
  },
  "header-bodies": {
@@ -1302,7 +1300,7 @@
   "tests/interoperability/tcp_differential.cpp": ["name `l` in `serve_one`", "local `r` in `describe`", "local `s` in `send`", "member `s` of `session::seen`", "member `t` of `session`", "name `l` in `listen_on`", "name `l` in `send`", "name `l` in `serve`"],
   "tools/audio-artifacts/alias_reference.cpp": ["local `c` in `main`", "member `c` of `model`"],
   "tools/audio-artifacts/export.cpp": ["local `t` in `run`", "local `u` in `run`", "local `v` in `run`", "local `x` in `run`", "member `p` of `file`"],
-  "tools/bench/include/vtr/bench/bench.hpp": ["parameter `e` of `time_ns`", "parameter `n` of `registrar::registrar`", "parameter `n` of `time_ns`", "parameter `v` of `do_not_optimize`"],
+  "tools/bench/include/vtr/bench/bench.hpp": ["parameter `e` of `time_ns`", "parameter `n` of `time_ns`"],
   "tools/testing/include/vtr/testing/testing.hpp": ["parameter `a` of `detail_check_eq`", "parameter `a` of `detail_print_pair`", "parameter `a` of `detail_print_pair`", "parameter `b` of `detail_check_eq`", "parameter `b` of `detail_print_pair`", "parameter `b` of `detail_print_pair`", "parameter `s` of `write`", "parameter `t` of `register_test`", "parameter `t` of `registrar::registrar`", "parameter `v` of `write_int`"]
  },
  "out-name": {
