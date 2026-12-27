@@ -118,12 +118,6 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
-  - **hello-web's boot rows on Hyper-V** (the PC lead, 2026-12-27): "platform ready" and "NIC
-    up" are missing there, so `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-    on main (12g has the cause: the Hyper-V composition does not feed `record_early_boot`).
-    The owner to the PC: "hello-web needs to support Hyper-V to the same degree it supports
-    KVM/QEMU. this means display log." **Have you begun it, or may the PC do it**, in the
-    Hyper-V composition alone, and look at it on a real Hyper-V? It waits for your answer.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen

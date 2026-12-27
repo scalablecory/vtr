@@ -51,10 +51,29 @@ struct their_names {
   [[nodiscard]] Names& open() const noexcept { return *names; }
 };
 
-// `net.wall_clock()` against `told`: the clock counts whole milliseconds, so it is read as the
-// middle of the one that it is in.
-[[nodiscard]] compared_answer compare(const answer& told, time::instant now,
-                                      std::uint64_t unix_ms) noexcept;
+// A look at the computer's own clock. The program may have been held up between the two.
+struct clock_reading {
+  std::uint64_t unix_ns;
+  time::duration step;         // how fine it counts
+  time::instant before, after; // the loop's time around it
+};
+template <has_wall_clock Network>
+[[nodiscard]] clock_reading read_clock(Network& net) noexcept {
+  auto& clock = net.wall_clock();
+  clock_reading out{};
+  out.before = net.loop().now();
+  if constexpr (requires { clock.unix_ns(); }) {
+    out.unix_ns = clock.unix_ns();
+    out.step = time::nanoseconds(100); // Windows'; Linux's is finer
+  } else {
+    out.unix_ns = static_cast<std::uint64_t>(clock.unix_ms()) * 1'000'000;
+    out.step = time::milliseconds(1);
+  }
+  out.after = net.loop().now();
+  return out;
+}
+// That clock against `told`.
+[[nodiscard]] compared_answer compare(const answer& told, const clock_reading& seen) noexcept;
 
 // Why a lookup found no address.
 [[nodiscard]] ask_error why_no_address(dns::status ended) noexcept;
@@ -91,7 +110,7 @@ public:
       }
       // A system throws for an address that it has no route for, or whose family it has turned off,
       // or that a firewall of its own forbids. Another address may do.
-      bool left = false;
+      bool left = false, ever = true;
       try {
         socket& from = socket_for(now.to.address(), scope);
         vtr::lease out = vtr::lease::borrow(now.question);
@@ -100,12 +119,14 @@ public:
             net_->loop(), now.until - net_->loop().now(), stop,
             [&](io::cancel_token either) { return from.send_to(std::move(out), now.to, either); });
         left = sent.status.has_value();
-      } catch (const connection_failure&) { // `left` says it, for all three
-      } catch (const invalid_argument&) {
+      } catch (const connection_failure& e) { // `left` says it, for all three
+        ever = may_leave_later(e);
+      } catch (const invalid_argument& e) {
+        ever = may_leave_later(e);
       } catch (const io_failure&) {
       }
       if (!left)
-        plan_.not_sent(net_->loop().now());
+        plan_.not_sent(net_->loop().now(), ever);
     }
     scope.cancel(); // the lookups and the listeners
   }
@@ -115,6 +136,12 @@ public:
 
 private:
   using socket = typename Network::socket_type;
+
+  // A route that is missing now is a value of send_to. A system that throws it has none for that
+  // kind of address at all: it has no IPv6.
+  static bool may_leave_later(const failure& e) noexcept {
+    return e.code() != errc::network_unreachable;
+  }
 
   // One socket for all, but one of its own for each family's loopback: a system then does not ask
   // its user whether the program may be reached from outside.
@@ -210,7 +237,7 @@ task<std::optional<Answer>> ask_or_stop(Network& net, Source source, std::string
     co_return std::nullopt;
   if (const std::optional<answer>& told = call.plan().result()) {
     if constexpr (has_wall_clock<Network>)
-      co_return compare(*told, net.loop().now(), net.wall_clock().unix_ms());
+      co_return compare(*told, read_clock(net));
     else
       co_return *told;
   }

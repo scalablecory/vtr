@@ -77,13 +77,11 @@ private:
     for (unsigned i = 0; i < how.times; ++i)
       port.says(got, bytes, late);
   }
-  // The network's clock counts milliseconds; its loop has the rest.
   [[nodiscard]] timestamp clock(time::duration more) const {
-    const std::int64_t ns =
-        static_cast<std::int64_t>(net_->wall_clock().unix_ms() % 1000) * 1'000'000 +
-        net_->loop().now().ns % 1'000'000 + more.ns;
+    const std::uint64_t now = net_->wall_clock().unix_ns();
+    const std::int64_t ns = static_cast<std::int64_t>(now % a_second) + more.ns;
     const std::int64_t whole = ns >= 0 ? ns / a_second : -((a_second - 1 - ns) / a_second);
-    const auto seconds = static_cast<std::int64_t>(net_->wall_clock().unix_ms() / 1000) + whole;
+    const auto seconds = static_cast<std::int64_t>(now / a_second) + whole;
     const auto rest = static_cast<std::uint64_t>(ns - whole * a_second);
     return {static_cast<std::uint32_t>(seconds + unix_epoch),
             static_cast<std::uint32_t>((rest << 32) / a_second)};

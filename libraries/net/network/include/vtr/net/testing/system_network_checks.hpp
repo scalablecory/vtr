@@ -136,4 +136,21 @@ bool has_the_time() {
   return seen - now >= -1000 && seen - now < 60'000;
 }
 
+// Whether its nanoseconds are of the same time as its milliseconds, and finer than a microsecond.
+// Not while the system's clock is set back.
+template <network Network>
+bool has_fine_time() {
+  Network net;
+  bool fine = false;
+  for (int i = 0; i < 100; ++i) {
+    const std::uint64_t before = net.wall_clock().unix_ms();
+    const std::uint64_t ns = net.wall_clock().unix_ns();
+    const std::uint64_t after = net.wall_clock().unix_ms();
+    if (ns / 1'000'000 < before || ns / 1'000'000 > after)
+      return false;
+    fine |= ns % 1000 != 0;
+  }
+  return fine;
+}
+
 } // namespace vtr::net::testing
