@@ -20,7 +20,8 @@ vtr_test(NAME raster_input_test SOURCES tests/raster_input_test.cpp DEPS raster)
 vtr_fuzz(NAME raster_fuzz SOURCES fuzz/raster_fuzz.cpp DEPS raster
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 
-vtr_benchmark(NAME raster_bench SOURCES benchmarks/raster_bench.cpp DEPS raster canvas fmath)
+vtr_benchmark(NAME raster_bench SOURCES benchmarks/raster_bench.cpp DEPS raster canvas fmath
+  COUNTS benchmarks/counts.json)
 
 vtr_example(NAME raster_first SOURCES examples/raster_first.cpp DEPS raster
   OUTPUT examples/raster_first.out FOOTPRINT raster)

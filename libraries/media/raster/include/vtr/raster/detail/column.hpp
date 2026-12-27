@@ -39,7 +39,7 @@ public:
       return;
     if (count > most_of_two || !two_sides(x, first)) {
       start();
-      slices(x, first, count > many ? evenly / 2 : evenly);
+      slices(x, first, slices_for(count));
       if (!filled_ || whole_ >= whole_end_)
         whole_ = whole_end_ = high_ + 1;
       sign_ = 1;
@@ -64,11 +64,7 @@ public:
 private:
   static constexpr int most_of_two = 12; // edges in a column that can be two sides
   static constexpr int most_beside = 32; // edges in a slice that are put in order beside the list
-  // The cuts of a column where edges begin or end, and those more where they cross; and the slices
-  // of one width when there would be more of the first.
-  static constexpr int most_cuts = 31, most_crossings = 16, evenly = 32;
-  // With more edges than this in a column nobody can tell its lines apart, and half as many do.
-  static constexpr int many = 64;
+  static constexpr int most_slices = 32; // but for those that end where edges cross
   static constexpr float hair = 1.0f / 1024; // nobody sees what is nowhere higher than this
 
   [[nodiscard]] edge& at(std::int32_t i) const noexcept {
@@ -147,20 +143,25 @@ private:
     return good && bottom - top < hair; // one lies on the other, and nothing is between them
   }
 
-  // Cuts the column into slices, `even` of one width if there would be too many, and adds the areas
-  // of each.
-  void slices(int x, std::int32_t& first, int even) noexcept {
+  // Into how many slices a column is cut at most. Nobody can tell the lines of one with many edges
+  // apart, and each slice goes through all of them: a hostile shape has hundreds of thousands.
+  static constexpr int slices_for(int edges) noexcept {
+    return edges <= 64 ? most_slices : edges <= 512 ? 16 : edges <= 2048 ? 8 : 4;
+  }
+  // Cuts the column where edges begin or end, or into `most` slices of one width if there would be
+  // more, and up to half as often again where edges cross; adds the areas of each slice.
+  void slices(int x, std::int32_t& first, int most) noexcept {
     const float left = std::max(static_cast<float>(x), inside_.left);
     const float right = std::min(static_cast<float>(x) + 1, inside_.right);
     filled_ = right - left == 1;
     if (!(left < right))
       return;
-    float cuts[1 + most_cuts + most_crossings]; // those to come, the next one last
+    float cuts[most_slices + most_slices / 2]; // those to come, the next one last
     int count = 1;
-    int crossings = most_crossings;
-    if (!where_edges_end(first, left, right, cuts, count)) {
-      for (count = 0; count < even; ++count)
-        cuts[count] = right - (right - left) * static_cast<float>(count) / static_cast<float>(even);
+    int crossings = most / 2;
+    if (!where_edges_end(first, left, right, most, cuts, count)) {
+      for (count = 0; count < most; ++count)
+        cuts[count] = right - (right - left) * static_cast<float>(count) / static_cast<float>(most);
       crossings = 0;
     }
     for (float from = left; count > 0;) {
@@ -176,8 +177,8 @@ private:
     }
   }
   // The places from `right` down to `left` at which slices end: where an edge begins or ends. False
-  // when these are too many: then the slices are of one width.
-  bool where_edges_end(std::int32_t first, float left, float right, float* cuts,
+  // when these are more than `most`.
+  bool where_edges_end(std::int32_t first, float left, float right, int most, float* cuts,
                        int& out_count) const noexcept {
     int count = 1;
     cuts[0] = right;
@@ -190,7 +191,7 @@ private:
           --place;
         if (cuts[place - 1] == each)
           continue;
-        if (count == most_cuts + 1)
+        if (count == most)
           return false;
         std::copy_backward(cuts + place, cuts + count, cuts + count + 1);
         cuts[place] = each;
@@ -276,16 +277,22 @@ private:
         pass(down, cross(each, from, to), to - from);
     filled_ = filled_ && down.any;
   }
-  // Sorts the list by the heights at `middle`, merging runs of 1, 2, 4 and so on.
+  // Sorts the list by the heights at `middle`: merges each two parts that are in order already,
+  // until the whole is. From one slice to the next few edges change their places.
   void sort(std::int32_t& first, float middle) noexcept {
-    for (std::size_t size = 1;; size *= 2) {
+    // Half as many parts are left each time, but not with heights that are no numbers.
+    for (int times = 0; times < 32; ++times) {
       std::int32_t rest = first;
       std::int32_t* link = &first;
       int merges = 0;
       while (rest != no_edge) {
         ++merges;
-        std::int32_t one = rest, other = cut(one, size);
-        rest = cut(other, size);
+        std::int32_t one = rest, other = cut_where_falling(one, middle);
+        if (other == no_edge) {
+          *link = one;
+          break;
+        }
+        rest = cut_where_falling(other, middle);
         while (one != no_edge && other != no_edge) {
           std::int32_t& lower =
               height_at(at(other), middle) < height_at(at(one), middle) ? other : one;
@@ -301,11 +308,16 @@ private:
         return;
     }
   }
-  // Ends a list after `size` edges, and gives the rest of it.
-  std::int32_t cut(std::int32_t list, std::size_t size) noexcept {
-    for (; list != no_edge; list = at(list).next)
-      if (--size == 0)
+  // Ends the list where the heights at `middle` begin to fall, and gives the rest of it.
+  std::int32_t cut_where_falling(std::int32_t list, float middle) noexcept {
+    float height = height_at(at(list), middle);
+    for (std::int32_t next = at(list).next; next != no_edge; next = at(next).next) {
+      const float down = height_at(at(next), middle);
+      if (down < height)
         return std::exchange(at(list).next, no_edge);
+      height = down;
+      list = next;
+    }
     return no_edge;
   }
 

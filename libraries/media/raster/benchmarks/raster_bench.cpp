@@ -6,6 +6,9 @@
 //   shares     a sweep to its end: how much of each pixel is covered
 //   mixed      the same, and the color mixed into the picture by each share
 //
+// And what a program meets that takes places from somebody it does not know: a line that goes back
+// and forth across the whole picture, so that each column has hundreds of edges.
+//
 // The program and the module for a browser are of this source.
 #include <algorithm>
 #include <array>
@@ -70,6 +73,18 @@ void area(raster::shape& of) {
   of.between(chart_of<Scale>.top, chart_of<Scale>.bottom);
 }
 
+template <int Scale>
+void back_and_forth(raster::shape& of) {
+  static const auto line = [] {
+    std::array<raster::place, 100> out;
+    for (std::size_t i = 0; i < out.size(); ++i)
+      out[i] = {static_cast<float>(i % 2 * chart<Scale>::wide),
+                static_cast<float>(i * 37 % 100 * chart<Scale>::high / 100)};
+    return out;
+  }();
+  of.stroke(line, 2);
+}
+
 enum class part { edges, shares, mixed };
 
 template <int Scale, part Of>
@@ -118,6 +133,8 @@ PART(dashed_line, "dashed line", 1, "1163 x 432", mixed)
 PART(area, "area", 1, "1163 x 432", edges)
 PART(area, "area", 1, "1163 x 432", shares)
 PART(area, "area", 1, "1163 x 432", mixed)
+PART(back_and_forth, "back and forth 100 times", 1, "1163 x 432", edges)
+PART(back_and_forth, "back and forth 100 times", 1, "1163 x 432", shares)
 PART(thick_line, "thick line", 2, "2326 x 864", edges)
 PART(thick_line, "thick line", 2, "2326 x 864", shares)
 PART(thick_line, "thick line", 2, "2326 x 864", mixed)
