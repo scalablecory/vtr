@@ -2,6 +2,7 @@
 // address, and words for why there is none.
 #pragma once
 
+#include <cstdio>
 #include <vtr/coro/task.hpp>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/exec/executor.hpp>
@@ -105,4 +106,35 @@ private:
   vtr::time::instant since_;
   const char* last_ = "no server has answered yet";
 };
+// guide: end
+
+// guide: report
+// Tells of each address that comes or goes, and without one, why: after 10 s, and then every
+// ten minutes.
+template <class Client>
+vtr::task<void> report(const Client& client, vtr::exec::executor& loop,
+                       vtr::io::cancel_token stop) {
+  using vtr::time::seconds;
+  const auto say = [&loop, began = loop.now()](const char* what, const char* which = "") {
+    std::printf("%6.0f s: %s%s\n", static_cast<double>((loop.now() - began).ns) * 1e-9, what,
+                which);
+    std::fflush(stdout);
+  };
+  while (!stop.requested()) {
+    trouble_log trouble(client, loop);
+    vtr::time::duration patience = seconds(10);
+    while (!co_await wait_for_address(client, loop, patience, stop)) {
+      if (stop.requested())
+        co_return;
+      say(trouble.why());
+      patience = seconds(600);
+    }
+    say("the address is ", vtr::io::text(client.current_lease().address).c_str());
+
+    while (has_address(client) && !stop.requested())
+      (void)co_await wait_for_address(client, loop, seconds(3600), stop, false);
+    if (!stop.requested())
+      say("the address is gone");
+  }
+}
 // guide: end

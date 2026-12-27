@@ -1,146 +1,49 @@
-// Waits for an address, and says why there is none: once for each way in which a network can
-// withhold one.
+// Waits for an IPv6 address, says why there is none, and asks again at once when the cable is
+// back: until Ctrl-C. The network is Linux, at the other end of the TAP device tap0.
 #include "address_watch6.hpp"
-#include "small_office6.hpp"
+#include "tap_machine.hpp"
 
-#include <array>
 #include <cstdio>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/exec/when_all.hpp>
+#include <vtr/io/link_change.hpp>
 #include <vtr/net/legacy.hpp>
-#include <vtr/pools/buffer_pool.hpp>
 
 namespace dhcp6 = vtr::dhcp6;
 namespace io = vtr::io;
 
-namespace {
+// guide: life
+// Tells the client when the cable is pulled out or put in: it sees neither by itself.
+template <class Client, class Cable>
+vtr::task<void> watch_cable(Client& client, Cable& cable, vtr::exec::executor& loop,
+                            io::cancel_token stop) {
+  while (const auto in = co_await io::link_change(cable, loop, stop))
+    client.link_changed(*in);
+}
 
-// guide: report
-// Tells of each address that comes or goes, and without one, why: after 15 s, and then every
-// ten minutes.
-template <class Client>
-vtr::task<void> report(const Client& client, vtr::exec::executor& loop, io::cancel_token stop) {
-  using vtr::time::seconds;
-  const auto say = [&loop](const char* what, const char* which = "") {
-    std::printf("%6.0f s: %s%s\n", static_cast<double>(loop.now().ns) * 1e-9, what, which);
-  };
-  while (!stop.requested()) {
-    trouble_log trouble(client, loop);
-    vtr::time::duration patience = seconds(15);
-    while (!co_await wait_for_address(client, loop, patience, stop)) {
-      if (stop.requested())
-        co_return;
-      say(trouble.why());
-      patience = seconds(600);
-    }
-    char text[48] = {};
-    io::format(client.current_lease().address, text);
-    say("the address is ", text);
-
-    while (has_address(client) && !stop.requested())
-      (void)co_await wait_for_address(client, loop, seconds(3600), stop, false);
-    if (!stop.requested())
-      say("the address is gone");
+vtr::task<int> machine_life(vtr::net::stack& machine, auto& cable, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
+  auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);
+  if (!socket) {
+    std::puts("the network stack has no IPv6, or another part of the program has the port");
+    co_return 1;
   }
+  vtr::paged_buffer_pool<> buffers{2048};
+  tidy_host host(machine);
+  dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
+  vtr::net::report_router_flags(machine, client);
+
+  io::linked_cancel_source all(stop); // or when one of the three ends by an exception
+  co_await vtr::exec::when_all(all.source(), client.run(all.token()),
+                               report(client, loop, all.token()),
+                               watch_cable(client, cable, loop, all.token()));
+  co_return 0;
 }
 // guide: end
 
-// Ends the program, long after the last trouble.
-vtr::task<void> switch_off(small_office6& office, io::cancel_source& stop) {
-  (void)co_await office.loop.sleep_for(vtr::time::seconds(16'000), stop.token());
-  stop.request_cancel();
-}
-
-// What goes wrong, and when it is put right.
-vtr::task<void> nothing(small_office6&, vtr::buffer_pool&) { co_return; }
-
-vtr::task<void> router_is_silent(small_office6& office, vtr::buffer_pool&) {
-  office.managed = false;
-  co_await office.loop.sleep_for(vtr::time::seconds(100));
-  office.router_says(true, false);
-}
-
-vtr::task<void> only_names(small_office6& office, vtr::buffer_pool&) {
-  office.managed = false;
-  office.other = true;
-  co_await office.loop.sleep_for(vtr::time::seconds(100));
-  office.router_says(true, true);
-}
-
-template <manner Bad>
-vtr::task<void> server_is_bad(small_office6& office, vtr::buffer_pool&) {
-  office.server.now = Bad;
-  co_await office.loop.sleep_for(vtr::time::seconds(100));
-  office.server.now = manner::honest;
-}
-
-vtr::task<void> server_is_empty_and_dies(small_office6& office, vtr::buffer_pool&) {
-  office.server.now = manner::has_none;
-  co_await office.loop.sleep_for(vtr::time::seconds(100));
-  office.server.now = manner::silent;
-  co_await office.loop.sleep_for(vtr::time::seconds(5000));
-  office.server.now = manner::honest;
-}
-
-vtr::task<void> address_is_taken(small_office6& office, vtr::buffer_pool&) {
-  const auto address = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x50);
-  (void)office.net.add_host(50).net.set_ipv6_address(address, 64, vtr::time::instant::max(),
-                                                     vtr::time::instant::max()); // typed in by hand
-  co_return;
-}
-
-vtr::task<void> buffers_are_taken(small_office6& office, vtr::buffer_pool& buffers) {
-  std::array<vtr::lease, 4> others;
-  for (vtr::lease& each : others)
-    each = buffers.try_acquire();
-  co_await office.loop.sleep_for(vtr::time::seconds(100));
-}
-
-vtr::task<void> server_dies(small_office6& office, vtr::buffer_pool&) {
-  office.server.valid_seconds = 3600;
-  co_await office.loop.sleep_for(vtr::time::seconds(60));
-  office.server.now = manner::silent;
-  co_await office.loop.sleep_for(vtr::time::seconds(4000));
-  office.server.now = manner::honest;
-}
-
-using trouble = vtr::task<void> (*)(small_office6&, vtr::buffer_pool&);
-
-vtr::task<void> machine_life(small_office6& office, trouble happens) {
-  auto socket = vtr::net::legacy::udp6_bind(office.machine, dhcp6::client_port);
-  if (!socket)
-    co_return;
-  vtr::fixed_buffer_pool<2048, 4> buffers; // no more than four, so that they can run out
-  tidy_host host(office.machine);
-  dhcp6::client client(*socket, office.loop, host, office.machine.mac(), buffers,
-                       {.seed = vtr::random::key{1, 2}});
-  vtr::net::report_router_flags(office.machine, client);
-
-  io::cancel_source stop;
-  // The trouble comes first in the list, so that it is there when the client begins.
-  co_await vtr::exec::when_all(stop, happens(office, buffers), client.run(stop.token()),
-                               report(client, office.loop, stop.token()), switch_off(office, stop));
-}
-
-bool run(const char* what, trouble happens) {
-  std::printf("%s\n", what);
-  small_office6 office;
-  return office.run(machine_life(office, happens));
-}
-
-} // namespace
-
 int main() {
-  bool ran = run("an honest server", nothing);
-  ran &= run("a router that does not speak of DHCPv6", router_is_silent);
-  ran &= run("a router that speaks of the name servers alone", only_names);
-  ran &= run("a silent server", server_is_bad<manner::silent>);
-  ran &= run("a server without addresses", server_is_bad<manner::has_none>);
-  ran &= run("a server that stops after its offer", server_is_bad<manner::stops_short>);
-  ran &= run("an address in use already", address_is_taken);
-  ran &= run("no buffer free on this machine", buffers_are_taken);
-  ran &= run("a server that dies after a minute, for 4000 s", server_dies);
-  ran &=
-      run("a server without addresses, and after 100 s silent for 5000", server_is_empty_and_dies);
-  return ran ? 0 : 1;
+  tap_machine machine("tap0", {{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}});
+  io::cancel_source stop;
+  return machine.run(
+      machine_life(machine.net, machine.cable, machine.loop, machine.secret(), stop.token()), stop);
 }

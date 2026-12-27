@@ -127,7 +127,7 @@ For a program without an operating system, start from a
 - [linklocal](net/linklocal/USAGE.md): an IP address when no router gives one. **informed demo**
 - [mdns](net/mdns/USAGE.md): give this machine a name. **informed demo**
 - [neighbors](net/neighbors/USAGE.md): find the printer, and be found. **informed demo**
-- [net-config](net/net-config/USAGE.md): the network of a device without an operating system. **informed demo**
+- [net-config](net/net-config/USAGE.md): set up the network of a device without an operating system. **informed demo**
 - [net-config-testing](net/net-config-testing/USAGE.md): a whole office network in a test. **informed demo**
 - [netstack](net/netstack/USAGE.md): sockets for a machine with no operating system. **informed demo**
 - [ntp](net/ntp/USAGE.md): know the time, keep a clock right, serve it. **informed demo**

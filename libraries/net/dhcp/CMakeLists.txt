@@ -27,11 +27,20 @@ endif()
 vtr_fuzz(NAME dhcp_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME dhcp_example SOURCES examples/dhcp_example.cpp DEPS dhcp
   OUTPUT examples/dhcp_example.out FOOTPRINT dhcp)
-foreach(example dhcp_first dhcp_losses)
-  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/small_office.hpp
-    DEPS dhcp netstack executor simulation OUTPUT examples/${example}.out)
-endforeach()
-foreach(example dhcp_watch dhcp_restart dhcp_app_test)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device, with dnsmasq at its other end
+  foreach(example dhcp_first dhcp_watch)
+    vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/tap_machine.hpp
+      examples/address_watch.hpp
+      DEPS dhcp netstack executor sync uring random-linux
+      OUTPUT examples/${example}.out DRIVER examples/${example}.py)
+    if(TEST ${example}_runs) # tools/netns/example_net.py skips it where Linux gives no such
+      set_tests_properties(${example}_runs PROPERTIES SKIP_RETURN_CODE 77) # network
+    endif()
+  endforeach()
+endif()
+vtr_example(NAME dhcp_losses SOURCES examples/dhcp_losses.cpp examples/small_office.hpp
+  DEPS dhcp netstack executor simulation OUTPUT examples/dhcp_losses.out)
+foreach(example dhcp_manners dhcp_restart dhcp_app_test)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch.hpp
     examples/small_office.hpp
     DEPS dhcp netstack executor sync simulation OUTPUT examples/${example}.out)

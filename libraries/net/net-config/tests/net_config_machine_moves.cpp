@@ -429,6 +429,35 @@ TEST_CASE("machine: a resolver that is kept forgets the names of the last networ
 }
 
 namespace {
+task<void> plugs_in(machine_type& net, time::duration after) {
+  co_await pause(net, after);
+  net.card().plug_in();
+}
+// Looks a name up just before the machine gives the network up, whose name server cannot hear.
+task<ending> asks_while_out(machine_type& net, time::duration back_after) {
+  CHECK(!(co_await try_name(net, "lab.example")).error);
+  net.card().unplug();
+  co_await pause(net, 9_s);
+  if (back_after > 0_s)
+    net.loop().spawn(plugs_in(net, back_after));
+  co_return co_await try_name(net, "lab.example");
+}
+} // namespace
+
+TEST_CASE("machine: a name asked for in the last network is asked for again in the next") {
+  for (const auto back_after : {2_s, 3_s, 5_s}) {
+    office_with_lab in;
+    const ending made = net::run(in.net, [&](auto& on) { return asks_while_out(on, back_after); });
+    CHECK(!made.error);
+    CHECK(made.seconds < 20);
+  }
+  office_with_lab in; // and the cable stays out
+  const ending none = net::run(in.net, [&](auto& on) { return asks_while_out(on, 0_s); });
+  CHECK(none.error == net::connect_error::no_cable);
+  CHECK(none.seconds < 12);
+}
+
+namespace {
 task<void> advertises(office_with_lab& in, time::duration each, io::cancel_token stop) {
   while (!stop.requested()) {
     in.office.advertise_now();

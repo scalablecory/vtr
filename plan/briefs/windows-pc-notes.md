@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`uring`'s `tap_device` sends nothing for the rest of its life once its interface was
+  down for a moment** (2026-12-27, found with the new first programs of `dhcp`; yours, not
+  repaired). `interface_gone` in `hal/linux/uring/src/tap.cpp` takes `EIO` for a deleted
+  interface, and Linux gives it for a write to one that is only down, too. To see it:
+  `dhcp_watch` on `tap0`, then `ip link set tap0 down; sleep 1; ip link set tap0 up`: the
+  server never hears it again, and no call says so. `open` also makes an interface that
+  does not exist where the program may. The open item is under `uring` in phase 12m.
+- **The first programs of `dhcp`, `dhcp6` and `net-config` meet a real DHCP server**
+  (2026-12-27), dnsmasq in a network namespace. The simulated ones are the guides' part on
+  testing. `net-config`'s lookup begins again when the machine changed its network while
+  it waited, and `neighbor::ask` in `net-config-testing` is a visitor in one call.
 - **The gate asks for the branch's mutants, and `probe.py` answers more** (2026-12-27,
   tools batch 21). `check.py gate` without `--only` stops before its first step while a
   mutation entry that the branch added or changed has no verdict that proves it, and

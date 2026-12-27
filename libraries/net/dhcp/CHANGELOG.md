@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program gets its address from dnsmasq on a TAP device
+  (`dhcp_first`), and the second says there what it meets (`dhcp_watch`): a server that
+  comes late, one without an address left, and one that changes its mind. The servers with
+  bad manners are `dhcp_manners`, under "Testing your program".
+
 - Changed: `dhcp_cost` and its usage guide give the frame bytes with `VTR_ASYNC_FRAMES` (on
   in Linux's presets, `cmake/vtr.cmake`): each frame's header is 16 bytes larger.
 - Added: a host may follow the exchange (`state_host`: an optional

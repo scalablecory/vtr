@@ -439,10 +439,10 @@ Claude's reading, the protocol both leads follow:
   the real Hyper-V answers ("Shut Down", two clients), the open items in 12m, corrections.
   `platforms/` and hello-web are as they were; the notes to you say what they could use.
 - **PC lead, a device that joins a real network, in the guides** (2026-12-27, 12l "First
-  programs that meet something real", 12m's `hv::run_machine`): examples and guides of
-  `net-config`, `dhcp` and `dhcp6` (no source of `dhcp`'s), a visitor in
-  `libraries/net/net-config-testing`, `hal/hyperv-board` and `examples/clipboard`,
-  `tools/netns/`.
+  programs that meet something real", 12m's `hv::run_machine`): has landed. What stays:
+  corrections in the examples and guides of `net-config`, `dhcp` and `dhcp6`, and one TAP
+  machine for the three. A fault in your `tap_device` was found on the way: the notes to
+  you have it.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): has landed,
   `net::service_browser` over any `net::network` and `net::find_services`. What stays: a
   trial with a real printer, which waits for the owner; its size (75 KB of code in an
@@ -479,7 +479,9 @@ Claude's reading, the protocol both leads follow:
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
   their examples and guides. Nothing in your `tls-stream`, `tls`, `http` or `web`: what
-  they lack comes as a note.
+  they lack comes as a note. And `exec::quiet_timer`, a timer that nobody waits for, in
+  `libraries/io/executor` with a few lines in `libraries/core/time` and `net::run`: only
+  additions, and nothing in a program that has none.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.

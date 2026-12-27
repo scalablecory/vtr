@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The guide's clipboard is visited by two neighbors of the office, with `neighbor::ask`
+  of `net-config-testing`, in place of a class of the example's own.
+
 - Experimental: `hv::board`, a virtual machine on Hyper-V as `net::machine` takes it, and
   `hv::testing::board`, the same on a simulated host in a simulated office (decision
   0269). The usage guide has a clipboard for a network, which `examples/clipboard` boots.
