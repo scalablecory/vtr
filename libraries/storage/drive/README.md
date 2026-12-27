@@ -178,9 +178,9 @@ What a program links, in bytes, over the same program with the device alone (Cla
 | and calls `list()` | +6,080 | +160 |
 | or calls `keep()` | +9,232 | +192 |
 | calls `load()` alone, and so has no code that writes | 106,720 | 13,436 |
-| the first line's, and calls `erase_and_format()` | +38,240 | +1,004 |
-| or calls `erase_whole_disk()` | +24,992 | +732 |
-| or calls `partition_to_erase()` and `erase_partition()` | +44,000 | +1,180 |
+| the first line's, and calls `erase_and_format()` | +42,032 | +1,004 |
+| or calls `erase_whole_disk()` | +27,312 | +732 |
+| or calls `partition_to_erase()` and `erase_partition()` | +48,912 | +1,180 |
 
 Each further type of device has nearly all of this code once more. Of the first line about
 75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in

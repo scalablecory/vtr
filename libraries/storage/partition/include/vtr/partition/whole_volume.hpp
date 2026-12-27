@@ -51,7 +51,9 @@ struct volume_proof {
 constexpr std::optional<volume_proof> fat_proof(std::span<const std::byte> s,
                                                 std::uint64_t disk_bytes) noexcept {
   const std::uint64_t sector = load_le16(s.data() + 11);
-  if (sector == 0) // another card's block than the one that was judged a volume's
+  // Those of is_volume_boot_record(). Another card's block 0 than the one that was judged a
+  // volume's can name any size, and then a place that is no multiple of 512 bytes.
+  if (sector < 512 || sector > 4096 || !std::has_single_bit(sector))
     return std::nullopt;
   const std::uint64_t reserved = load_le16(s.data() + 14);
   const std::uint64_t fats = std::to_integer<std::uint8_t>(s[16]);
