@@ -9,8 +9,11 @@ unlicensed (decision 0001).
 - Fixed: `read()` past the valid data of a file whose damaged length needs more clusters
   than the volume has gives `corrupt`. It gave zeros to that length, up to 2^64 bytes, so
   a program that read to the end did not come back.
-- Changed: during `format` the first sector names an exFAT volume without its signature,
-  by which a format that was cut short is known. It takes a flush more.
+- Changed: during `format` the first sector has a mark behind the fields of the volume,
+  and no signature, by which a format that was cut at any byte is known (decision 0267).
+  What another system could find its data by is ended first. That takes some writes, reads
+  and flushes more.
+  Usage guide unchanged: `format` is called as before, and erases as before.
 - New: `volume::open_existing(path, write)`, `open()` without the code that makes and cuts
   files.
   Usage guide unchanged: it is for a library that has to stay small, not for a first use.

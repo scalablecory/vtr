@@ -58,6 +58,8 @@ public:
     known_ = false;
   }
   void put(card& one) noexcept { put(&one); }
+  // Another card, with which the next requests go on as if nothing had been.
+  void swap_unnoticed(card& one) noexcept { in_ = &one; }
 
   io::error look_fails{}; // what find_medium() says; none
   bool has_failure = false;

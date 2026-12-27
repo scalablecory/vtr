@@ -44,6 +44,7 @@ struct dhcp_server {
   // machines (RFC 2131 4.1). This server always answers so.
   unsigned discovers = 0, requests = 0, declines = 0, releases = 0;
   bool wants_broadcast = false;
+  io::mac_address client{}; // the hardware address that the last message named as its sender's
 
   // Serves on `machine`, which has an address, until `stop`.
   task<void> run(stack& machine, io::cancel_token stop) {
@@ -58,6 +59,7 @@ struct dhcp_server {
       if (!asked || !asked->type)
         continue;
       wants_broadcast = (got.buffer.bytes()[10] & std::byte{0x80}) != std::byte{0};
+      client = asked->chaddr;
       const std::optional<message_type> answer = hear(*asked);
       if (!answer || now == manner::silent)
         continue;

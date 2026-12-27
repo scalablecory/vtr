@@ -1,0 +1,7 @@
+-- a new disk
+ready
+-- a Linux disk
+not erased: this disk is divided into partitions, and none of them holds files that this program can use
+partition 1, 1024 KiB: this disk holds something that this program does not know. Erase it? no
+partition 1, 1024 KiB: this disk holds something that this program does not know. Erase it? yes
+ready

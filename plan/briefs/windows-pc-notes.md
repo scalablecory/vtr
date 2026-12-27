@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A drive erases only what is blank or its own** (2026-12-27, decision 0267): `drive`,
+  `any-drive` and `partition`. Changed for who calls them: `erase_and_format()` refuses what
+  bears another system's mark and says where; `table::primary_ok` and `backup_ok` became
+  `table::primary` and `table::backup` (sound, damaged, unreadable, of another disk);
+  `build_mbr` refuses a fifth entry and bad ones. Every caller in the tree is converted,
+  `examples/storage-demo` and `tests/interoperability/whose_disk.cpp` among them. No image
+  of yours links the new look, `hello_web` is the same to the byte.
 - **`ntp::ask(net, name)` has landed** (2026-12-27, `libraries/net/ntp-keeper`, decision
   0261's F). It calls your `ntp` and changed nothing there. What it found, for you:
   - `ntp::client::sample` leaves out the server's root delay and root dispersion, so that

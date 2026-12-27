@@ -20,7 +20,7 @@ vtr::task<void> look(bench<>& on) {
   }
 }
 
-void partition(drive& chip) {
+bool partition(drive& chip) {
   namespace pt = vtr::partition;
   const auto usable = pt::layout_for(chip.media().size() / 512, 512);
   const std::array<pt::gpt_spec, 2> parts{
@@ -28,17 +28,16 @@ void partition(drive& chip) {
         67583, 0, "boot"},
        {pt::type_guid::linux_data, pt::guid::parse("FEDCBA98-7654-3210-FEDC-BA9876543210"), 67584,
         usable.last_usable, 0, "root"}}};
-  pt::build_gpt(chip.media(), 512, pt::guid::parse("00000000-0000-0000-0000-0000000000AB"), parts);
+  const auto disk = pt::guid::parse("00000000-0000-0000-0000-0000000000AB");
+  return pt::build_gpt(chip.media(), 512, disk, parts);
 }
 
 } // namespace
 
 int main() {
   drive chip({.blocks = 524288});
-  partition(chip);
-
   bench<> on{.chip = chip};
-  if (!on.start()) {
+  if (!partition(chip) || !on.start()) {
     std::puts("the drive does not start");
     return 1;
   }

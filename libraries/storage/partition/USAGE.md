@@ -126,8 +126,12 @@ vtr::task<void> show(Disk& disk) {
   }
   if (table->dropped != 0)
     std::printf("and %zu more\n", table->dropped);
-  if (table->k == partition::kind::gpt && !(table->primary_ok && table->backup_ok))
-    std::printf("the %s copy of the table is not good\n", table->primary_ok ? "second" : "first");
+  const auto tell = [](const char* which, partition::copy_state copy) {
+    if (copy != partition::copy_state::sound && copy != partition::copy_state::absent)
+      std::printf("the %s copy of the table %s\n", which, partition::describe(copy));
+  };
+  tell("first", table->primary);
+  tell("second", table->backup);
 }
 
 } // namespace listing
@@ -159,7 +163,10 @@ NTFS on a disk without a table, a table without partitions, and what is left of 
 
 **"Nothing known" does not mean "empty".** `identify` reads at most 68 blocks: the first
 ones, the last ones and one in between. So never format a disk because of what it says.
-Ask a person.
+Ask a person. `find_data`, in a header of its own, looks for any byte that is not blank,
+and reads up to 39 MiB for it. Even that misses what lies only between the places it
+reads. A program that wants a card made usable takes [drive](../drive/USAGE.md), which
+has these checks in it.
 
 An image of a disk with blocks of 4096 bytes needs `.block_size = 4096` beside
 `.read_only`, since a file does not say so itself. With the wrong size, the numbers may be
@@ -193,7 +200,7 @@ vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view na
   const auto table = (co_await partition::read_table<32>(disk, buffer)).value();
   if (table.k == partition::kind::none)
     throw std::runtime_error("no table is found");
-  if (table.k == partition::kind::gpt && !table.primary_ok)
+  if (table.k == partition::kind::gpt && table.primary != partition::copy_state::sound)
     throw std::runtime_error("the second copy of the table may be an old one");
   if (table.dropped != 0)
     throw std::runtime_error("more than 32 partitions");
@@ -305,7 +312,7 @@ type          first      blocks  name
 EFI            2048        2048  start
 Linux          4096       10240  system
 Windows       14336        2015  photos
-the first copy of the table is not good
+the first copy of the table is damaged
 ```
 
 **`build_gpt` returns `false`, and writes nothing, for partitions that no reader would
@@ -314,7 +321,8 @@ mistyped number becomes. `layout_for(blocks, 512)` says which blocks may be used
 
 The numbers with the dashes tell one disk from another. Make new ones for each disk, with
 `uuidgen` for example. `build_mbr` makes the old kind, in the first block, for up to four
-partitions.
+partitions, and refuses the same mistakes. Tell it how many blocks the disk has, or it
+cannot see that a partition ends behind it.
 
 It writes to memory only. Writing the image to a disk replaces what is there, so let
 somebody confirm the disk's name first.
@@ -331,7 +339,7 @@ kind. This is what the list shows for a disk that was damaged or copied:
 -- a bit changed in the first copy
 type          first      blocks  name
 Linux            64         960  data
-the first copy of the table is not good
+the first copy of the table is damaged
 -- and one in the second
 the partition table is damaged: its checksum does not match
 -- copied to a larger disk
@@ -345,18 +353,23 @@ the partition table does not fit this disk: it may be a copy of a larger one
 this disk was divided into partitions, and a part of the list of them is gone: a tool that repairs partition tables may bring it back
 -- a blank disk
 nothing known is on this disk
--- a disk that fails once
+-- block 0 cannot be read
 the disk could not be read: check it and its connection
+-- the first copy cannot be read
+type          first      blocks  name
+Linux            64         960  data
+the first copy of the table could not be read, and may be sound
 ```
 
-- **One copy is not good**: you still get the partitions, and `primary_ok` or `backup_ok`
-  is false. The copy is damaged, does not belong to the other, or only could not be read
-  this time, so read once more. Nothing repairs it here. On Linux, `sgdisk -e` does, or
-  `sfdisk` with the command `write`.
+- **One copy is not good**: you still get the partitions, and `primary` or `backup` says
+  what is with it. `damaged` needs a tool that repairs partition tables, since nothing
+  does here: on Linux `sgdisk -e`, or `sfdisk` with the command `write`. `unreadable`
+  says nothing about the copy: read it once more. `foreign` is a second copy that is
+  sound and not the first one's, but another disk's or another size's.
 - **The second copy may be old.** A program that died while it changed the table leaves
   two different ones. While both can be read, you get the first one's partitions, and
-  `copies_differ` is true. With `primary_ok` false nothing can compare them: show the
-  partitions, and do not write by them. `find` above refuses.
+  `copies_differ` is true. When `primary` is not `sound`, nothing can compare them: show
+  the partitions, and do not write by them. `find` above refuses.
 - **Copied to a larger disk**: the second copy is then in the middle. The list does not
   show that, because the first copy says where the second one is. Once the first one is
   damaged, you get an error, or the table that the larger disk had before.
@@ -367,7 +380,7 @@ the disk could not be read: check it and its connection
   take this, or any error, for an empty disk.
 
 A table that passes has been checked: of the partitions that you get, each lies inside the
-disk, and no two overlap. That is not a promise about what is in them.
+disk, and none overlaps another of the table. That is not a promise about what is in them.
 
 ## What it costs
 

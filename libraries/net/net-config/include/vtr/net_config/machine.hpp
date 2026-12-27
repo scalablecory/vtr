@@ -18,7 +18,8 @@
 // back, as long as the DHCP server, or with IPv6 alone a router, says that it is the same network.
 // Otherwise all ends as after a longer time. A cable that is out for longer ends what is open, with
 // connection_aborted, and connects fail at once until it is back; then the machine asks for its
-// addresses as at the start, since it may be in another network.
+// addresses as at the start, since it may be in another network. So it does at once when the card
+// has another hardware address (changing_card).
 #pragma once
 
 #include <concepts>
@@ -62,6 +63,12 @@ template <class C>
 concept machine_card = io::packet_device<C> && io::link_device<C> && requires(const C& card) {
   { card.link_up() } -> std::convertible_to<bool>;
 };
+
+// One whose mac() is another when the adapter behind it has been replaced: it says so with
+// `static constexpr bool mac_may_change = true`. The machine takes the new address then, and is a
+// new one to the DHCP server. mac() may be zero until there is an adapter, the cable being out.
+template <class C>
+concept changing_card = machine_card<C> && C::mac_may_change;
 
 // What a machine is made from, below its network: the events, with the executor on them, random
 // numbers, and the network card. `make_card` gives a card that takes its buffers from `frames`;
@@ -127,7 +134,8 @@ public:
   [[nodiscard]] std::optional<connect_error> trouble() const noexcept;
   // The address that others reach this machine at now, an IPv4 one mapped, if it has one.
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept;
-  // Whether the cable is in, and since when it is, or is not.
+  // Whether the cable is in, and since when it is, or is not. A card with another hardware address
+  // counts as a cable that has just been put in.
   [[nodiscard]] bool has_cable() const noexcept { return cable_; }
   [[nodiscard]] time::instant cable_since() const noexcept { return cable_moved_; }
   // A line for the person at the machine: goes where the board puts it, or nowhere.
@@ -170,6 +178,14 @@ private:
   void look_at_confirmation() noexcept;
   void look_at_routers() noexcept;
   void forget_network() noexcept;
+  // Whether the card has another hardware address than the stack; and takes it.
+  [[nodiscard]] bool has_new_mac() const noexcept {
+    if constexpr (changing_card<Card>)
+      return card_.mac() != stack_.mac();
+    else
+      return false;
+  }
+  void take_new_mac() noexcept;
   [[nodiscard]] bool still_sending() const noexcept;
 
   // The cable has been out for so long that nobody waits for it.

@@ -2942,6 +2942,21 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N137.** Three that answer another question than was asked. (Self-review of what a
+  drive may erase, 2026-12-27.)
+  - [ ] `careless.py drive` says "no test drive_runs" and tries nothing: `drive` is a
+    component, and the words are names of examples. It should take a component's name as
+    `--component` does, or name that command.
+  - [ ] `careless.py --component drive` ends "0 bad; 4 of 4 example(s) tried", and above
+    it says that all four command lines were not tried, as they take no input. The last
+    line should count those as not tried.
+  - [ ] `check.py test NAME "CASE"` finds the shard that has the case when `NAME` is
+    divided (`drive_erase_test` is `drive_erase_test_1` to `_4`): now it lists the names,
+    and the number is counted by hand.
+  - [ ] `footprint.py diff --symbols --by-function`: a coroutine's body, start and clean-up
+    as one line, sorted by the sum, and the total by part. It took a script to see that
+    27.0 of 38.9 KB were coroutines and 1.3 KB the table that was suspected. Next user: the
+    drives' "An image that erases with a drive" in 12m.
 - [ ] **N131.** `careless.py` says in its last line when it tried nothing, and
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)

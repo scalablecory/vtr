@@ -1,6 +1,6 @@
 # any-drive
 
-Status: experimental (0.1.0). Decision 0262.
+Status: experimental (0.1.0). Decisions 0262 and 0267.
 
 Names: target `vtr::any-drive`, include `<vtr/any_drive/...>`, namespace `vtr`.
 
@@ -83,7 +83,8 @@ with neither kind throws what `fat::drive` says of it. `holds()` is false for it
   for a full exFAT card: compare `e.code()`, or catch the kind.
 - The hazards of [drive](../drive/README.md#known-hazards) hold for the volume that is
   taken: a power cut during an `append()` can cost FAT lines that were safe, and leave
-  exFAT with bytes that are not the file's.
+  exFAT with bytes that are not the file's. So does what `erase_and_format()` takes: a
+  disk out of a Windows computer too, and what a Raspberry Pi's card starts from.
 
 ## Not supported
 
@@ -97,14 +98,15 @@ told.
 
 - `any_drive_reader_test` (2 cases): a card that is exchanged in a simulated USB reader,
   which says so, says only that it was reset, or whose answer is lost.
-- `any_drive_away_test` (9 cases): the simulated SD card, in a slot with the wire, without
-  it, and with one that is tied to ground, goes to a PC between two calls and at each
-  command of a call, and comes back with the PC's files: they stay, and each line that a
-  call said was safe is there. The same for the user of `fat::drive`'s `volume()`.
-- `any_drive_test` (25 cases): every call on both kinds, open and closed, on the whole
+- `any_drive_away_test` (11 cases): the simulated SD card, in a slot with the wire,
+  without it, and with one that is tied to ground, goes to a PC between two calls and at
+  each command of a call, and comes back with the PC's files: they stay, and each line
+  that a call said was safe is there. The same for the user of `fat::drive`'s `volume()`.
+- `any_drive_test` (31 cases): every call on both kinds, open and closed, on the whole
   disk and in a partition; one volume of each kind, and two of one; a disk with neither;
   the next card of the other kind, told and not told; a device that fails at each request;
-  repair; the kind of a new volume at its borders; dates; turns; the reads counted.
+  repair; what is erased, and what is refused or stopped; the kind of a new volume at its
+  borders; dates; turns; the reads counted.
 - What the calls do on one volume, and their power cuts: `drive`'s tests, on the same
   code.
 - `any_drive_fuzz`: a sound disk of each kind, or with both, whose table and first blocks

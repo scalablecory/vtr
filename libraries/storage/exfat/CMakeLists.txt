@@ -12,7 +12,7 @@ vtr_test(NAME exfat_check_test SOURCES tests/exfat_check_test.cpp DEPS exfat blo
 vtr_test(NAME exfat_cache_test SOURCES tests/exfat_cache_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_run_test SOURCES tests/exfat_run_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_mend_test SOURCES tests/exfat_mend_test.cpp DEPS exfat block)
-vtr_test(NAME exfat_torn_test SOURCES tests/exfat_torn_test.cpp DEPS exfat block)
+vtr_test(NAME exfat_torn_test SOURCES tests/exfat_torn_test.cpp DEPS exfat block SHARDS 3)
 vtr_test(NAME exfat_lookup_test SOURCES tests/exfat_lookup_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_space_test SOURCES tests/exfat_space_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_repair_check_test SOURCES tests/exfat_repair_check_test.cpp DEPS exfat block)

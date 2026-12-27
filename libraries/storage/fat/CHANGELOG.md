@@ -9,8 +9,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   takes 1,349. A name gets the first free number up to `~16`, and then the one behind the
   largest.
 - Changed: `mkdir` takes a write and a flush less.
-- Changed: during `format` the first sector is a FAT boot sector without its signature, by
-  which a format that was cut short is known. It takes a flush more, and a write at most.
+- Changed: during `format` the first sector has a mark behind the fields of the volume,
+  and no signature, by which a format that was cut at any byte is known (decision 0267).
+  What another system could find its data by is ended first. That takes some writes, reads
+  and flushes more.
+  Usage guide unchanged: `format` is called as before, and erases as before.
 - New: `volume<D, sectors, all_letters>` finds a name in capitals or small letters of any
   alphabet, as other systems do: `Été.txt` is `éTÉ.txt`. The default knows A to Z.
   Usage guide unchanged: which names are one is the same, and is found with less work.

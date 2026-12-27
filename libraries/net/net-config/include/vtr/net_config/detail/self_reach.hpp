@@ -41,6 +41,8 @@ public:
     card_.bytes[0] = static_cast<std::uint8_t>((card_.bytes[0] | 0x02) & 0xfe);
     card_.bytes[5] ^= 0x80;
   }
+  // The stack has another hardware address, and so has the neighbor.
+  void new_mac() noexcept { card_ = self_reach(*machine_).card_; }
 
   // The neighbor's address; any() while the machine has no link-local one.
   [[nodiscard]] io::ipv6_address neighbor() const noexcept {

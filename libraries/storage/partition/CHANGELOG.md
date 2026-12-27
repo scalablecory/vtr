@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New (decision 0267), for a program that is about to write over a disk:
+  `find_data.hpp`, whether one is blank; `whole_volume.hpp`, whether the volume that block
+  0 names is there; `foreign_marks.hpp`, the marks of other systems; `begin_format.hpp`,
+  the first writes of a format, which can be cut at any byte. Hazards named: "`find_data`
+  can call a disk blank that is not", "No foreign mark is no proof".
+- Changed: `table::primary` and `table::backup` say what is with each copy of a GPT
+  (`copy_state`: absent, sound, damaged, unreadable, foreign), in place of `primary_ok`
+  and `backup_ok`.
+- Changed: `build_mbr` refuses, as `build_gpt` does, what the reader would refuse or not
+  see, and takes the size of the disk.
+- Changed: `first_block_says()` calls a block with 55AAh and a used entry a table, also a
+  damaged one, unless it names exFAT or NTFS: `is_whole_volume()` looks at such an entry.
+- Of the partitions past `MaxPartitions` each is compared with the kept ones, and not with
+  one another. That is written down now.
 - New: `volume_in(block)`, which of FAT, exFAT and NTFS a volume's first block says it is;
   `first_block_says(block, blocks)`, what the first block of a disk was, also without the
   mark at its end.
