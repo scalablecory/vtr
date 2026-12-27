@@ -27,6 +27,11 @@ One line per target goes to stdout, in the table format of tools/fuzz/campaigns.
 go to stderr: a target that ran under FEW inputs a second, whose clean result means little,
 an earlier reproducer, what was not merged, and how many files a merge added and deleted: 30 s of
 a target with 158 seeds added 477 and deleted 36, so look at `git status` before the commit.
+
+A run is "clean" only when it tried enough inputs beside the seeds that it loaded: LEAST in all,
+and LEAST_A_SECOND. Else its result is "too few inputs": the exit status is 1, nothing is merged
+(with a broken fixture the merge would delete the seeds that no longer cover anything), and a
+line on stderr says what to do.
 """
 import argparse
 import concurrent.futures
@@ -49,6 +54,12 @@ BUILD = ROOT / "build" / "linux-fuzz"
 WORK = ROOT / "build" / "fuzz-campaigns"
 SMOKE_SECONDS = 10
 FEW = 100  # inputs a second: audio_rate_fuzz ran 16, 1,887 in two minutes
+# Under either of these a run says nothing. 1,000 tries hit a fault that one input in 300 shows
+# with 96 % (1 - e^-3.3), and miss most rarer ones. Under 10 a second an input takes a tenth of a
+# second, which no parser needs: it waits for something. The slowest sound target on record ran 16
+# a second and 1,887 in all; one with a broken fixture 110 in 60 s, as many as the repaired one
+# loads as seeds, and that one then 974,492.
+LEAST, LEAST_A_SECOND = 1000, 10
 MAX_LEN = "-max_len=8192"
 GENERATED = re.compile(r"[0-9a-f]{40}")  # the name libFuzzer gives an input it writes
 ARTIFACTS = ("crash-*", "timeout-*", "leak-*", "oom-*")
@@ -111,8 +122,8 @@ def set_aside(work):
 
 def fuzz(binary, seconds, log, corpora_read, work):
     """One libFuzzer run, writing new inputs to the first of `corpora_read`: its exit
-    status, the inputs run, and the coverage as (edges, features) after loading the
-    corpora and at the end (None when the log has none)."""
+    status, the inputs run, those of them that it tried after loading the corpora, and the
+    coverage as (edges, features) after loading and at the end (None when the log has none)."""
     with open(log, "w") as out:
         rc = subprocess.run([str(binary), f"-max_total_time={seconds}", "-print_final_stats=1",
                              f"-artifact_prefix={work}/", MAX_LEN] + list(map(str, corpora_read)),
@@ -120,10 +131,32 @@ def fuzz(binary, seconds, log, corpora_read, work):
     text = log.read_text(errors="replace")
     runs = re.findall(r"stat::number_of_executed_units:\s*(\d+)", text)
     loaded = re.search(r"INITED\s+cov: (\d+) ft: (\d+)", text)
+    seeds = re.search(r"^#(\d+)\s+INITED", text, re.M)  # none: the time ended while loading
     cov = re.findall(r"cov: (\d+) ft: (\d+)", text)
-    return {"rc": rc, "runs": int(runs[-1]) if runs else 0, "seconds": seconds, "log": log,
+    ran = int(runs[-1]) if runs else 0
+    return {"rc": rc, "runs": ran, "tried": max(0, ran - int(seeds.group(1))) if seeds else 0,
+            "seconds": seconds, "log": log,
             "loaded": tuple(map(int, loaded.groups())) if loaded else None,
             "cov": tuple(map(int, cov[-1])) if cov else None}
+
+
+def too_few(r):
+    """Whether the run `r` tried so few inputs that finding nothing says nothing."""
+    return r["tried"] < max(LEAST, LEAST_A_SECOND * r["seconds"])
+
+
+def what_to_do(r, binary):
+    """The line for a run with too few inputs."""
+    slow = r["tried"] < LEAST_A_SECOND * r["seconds"]
+    line = "[TOO FEW] %s tried %s inputs in %d s beside its seeds, under %s: " % (
+        r["name"], format(r["tried"], ","), r["seconds"],
+        "%d a second" % LEAST_A_SECOND if slow else format(LEAST, ","))
+    if not slow:
+        return line + "run it for longer, %d s at this speed" % (
+            -(-LEAST * r["seconds"] // r["tried"]))
+    return line + ("an input waits for something, or does far too much. Look where the time goes, "
+                   "`%s -runs=1 ONE_SEED` in a debugger, and repair the target; then run this "
+                   "again" % binary)
 
 
 def merge_corpus(binary, seeds, extra, shared, work):
@@ -155,7 +188,7 @@ def merge_corpus(binary, seeds, extra, shared, work):
 
 def run(binary, seconds, merge, smoke=False, shared=False):
     """One target's campaign: the smoke run when asked for, the long run unless that one
-    failed, and the merge unless either did."""
+    failed, and the merge unless either did or too few inputs were tried."""
     name = binary.name
     seeds = pathlib.Path((binary.parent / (name + ".corpus")).read_text().strip())
     work = WORK / name
@@ -182,7 +215,7 @@ def run(binary, seconds, merge, smoke=False, shared=False):
     if not failure:
         r = fuzz(binary, seconds, work / "fuzz.log", [corpus, seeds] + extra[1:], work)
         failure = failed(r)
-        if merge and not failure:
+        if merge and not failure and not too_few(r):
             merged = merge_corpus(binary, seeds, extra, shared, work)
             if merged is None:
                 failure = f"the merge, which changed nothing; {work / 'merge.log'}"
@@ -191,7 +224,8 @@ def run(binary, seconds, merge, smoke=False, shared=False):
             for found in files_in(directory):
                 shutil.copy(directory / found, corpus / found)
     return dict(r, name=name, base=base, seeds=count, merged=merged, failure=failure,
-                earlier=earlier, work=work, found=len(files_in(corpus) - files_in(seeds)))
+                few=not failure and too_few(r), binary=binary, earlier=earlier, work=work,
+                found=len(files_in(corpus) - files_in(seeds)))
 
 
 def notes(r, merge):
@@ -200,15 +234,17 @@ def notes(r, merge):
     if r["earlier"]:
         out.append("[note] %s: %d reproducer(s) of an earlier run are kept in %s: %s" % (
             r["name"], len(r["earlier"]), r["work"] / "previous", ", ".join(r["earlier"])))
-    if not r["failure"] and r["runs"] < FEW * r["seconds"]:
-        out.append("[WARNING] %s: %s inputs in %d s are too few to mean much (under %d a "
+    if r["few"]:
+        out.append(what_to_do(r, r["binary"]))
+    elif not r["failure"] and r["runs"] < FEW * r["seconds"]:
+        out.append("[WARNING] %s: %s inputs in %d s are few, so clean means little (under %d a "
                    "second): make one input cheaper, with a lower bound on its size or steps" % (
                        r["name"], format(r["runs"], ","), r["seconds"], FEW))
     if r["merged"]:
         out.append("[note] %s: the merge added %d and deleted %d of the files that libFuzzer names "
                    "(40 hexadecimal digits); the %d with other names stay" % (
                        r["name"], *r["merged"][1:]))
-    if not merge and not r["failure"] and r["found"]:
+    if not merge and not r["failure"] and not r["few"] and r["found"]:
         out.append("[note] %s: %s input(s) found stay in %s; --merge adds those that cover "
                    "more to the committed corpus" % (
                        r["name"], format(r["found"], ","), r["work"] / "corpus"))
@@ -221,7 +257,7 @@ def gained(r):
     if r["cov"] and r["base"]:
         line += "; coverage %d / %d, %+d / %+d over the %d committed seeds" % (
             *r["cov"], *(a - b for a, b in zip(r["cov"], r["base"])), r["seeds"])
-    return line + ("; FAILED" if r["failure"] else "")
+    return line + ("; FAILED" if r["failure"] else "; TOO FEW INPUTS" if r["few"] else "")
 
 
 def main(argv=None):
@@ -267,7 +303,8 @@ def main(argv=None):
         for r in ex.map(lambda t: run(t, a.seconds, a.merge, a.smoke,
                                       users.count(of[t.name]) > 1), todo):
             done.append(r)
-            result = f"FAILED ({r['failure']})" if r["failure"] else "clean"
+            result = f"FAILED ({r['failure']})" if r["failure"] else \
+                "too few inputs" if r["few"] else "clean"
             cov, ft = r["cov"] or ("?", "?")
             print(f"| `{r['name']}` | {day} | {r['seconds']} | {r['runs']:,} | {cov} / {ft} | "
                   f"{r['merged'][0] if r['merged'] else '-'} | {result} |", flush=True)
@@ -275,7 +312,7 @@ def main(argv=None):
                 print(line, file=sys.stderr, flush=True)
     if a.smoke:
         print("\n" + "\n".join(map(gained, done)))
-    sys.exit(1 if any(r["failure"] for r in done) else 0)
+    sys.exit(1 if any(r["failure"] or r["few"] for r in done) else 0)
 
 
 if __name__ == "__main__":

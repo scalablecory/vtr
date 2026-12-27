@@ -2861,8 +2861,8 @@ Done:
     lines, its function, its file, a build input), and `--reason entry,function` selects by
     it: the rule "those whose code or killing test changed" has no command today. Asked for
     again by the self-review of Contour's loud level.
-  - [ ] `campaign.py` answers "too few inputs" as its result, not "clean", after a run that
-    tried 77. (The same.)
+  - [x] `campaign.py` answers "too few inputs" as its result, not "clean", after a run
+    that tried 77: under 1,000 beside its seeds, or under 10 a second. (The same.)
   - [ ] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
     existing program of that preset is: on windows-clang a probe of
     `vtr/net/system_network.hpp` finds Linux's header first.

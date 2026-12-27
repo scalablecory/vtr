@@ -21,6 +21,7 @@ _spec.loader.exec_module(campaign)
 # A letter is a feature. A run finds "n" ("s" when it is short, as a smoke run is) and stops
 # on a corpus with "!"; a merge copies to the first directory each input with a letter that
 # directory lacks, and fails on "?".
+RUNS = 123400  # with its two seeds: enough for the default hour
 FUZZER = '''#!%s
 import hashlib, json, pathlib, sys
 flags = [a for a in sys.argv[1:] if a[0] == '-']
@@ -49,8 +50,9 @@ new = 's' if int(value['max_total_time']) == 10 else 'n'
 add(new)
 loaded.add(new)
 print('#9 DONE cov: %%d ft: %%d corp: 1/1b' %% (len(loaded), 2 * len(loaded)), file=sys.stderr)
-print('stat::number_of_executed_units: 1234', file=sys.stderr)
-''' % sys.executable
+ran = [int(t[1:]) for d in dirs for t in texts(d) if t[:1] == '~']  # "~77" is a seed that says so
+print('stat::number_of_executed_units: %%d' %% (ran or [%d])[0], file=sys.stderr)
+''' % (sys.executable, RUNS)
 
 
 def generated(text):
@@ -160,7 +162,7 @@ class Merging(Campaign):
         self.assertEqual(self.corpus(seeds), {
             'hand': 'ab', 'twin.bin': 'ab', 'f' * 39: 'a', generated('bc'): 'bc',
             generated('n'): 'n'})
-        self.assertIn('| 1,234 | 4 / 8 | 5 | clean |', lines[-1])
+        self.assertIn('| 123,400 | 4 / 8 | 5 | clean |', lines[-1])
         self.assertIn(
             '[note] a_fuzz: the merge added 1 and deleted 1 of the files that libFuzzer names (40 '
             'hexadecimal digits); the 3 with other names stay', self.notes)
@@ -209,7 +211,7 @@ class Smoke(Campaign):
         self.assertEqual(long[1][1][0], str(seeds))
         self.assertIn('merge', merge[0])
         # Coverage gained over the seeds, though the long run loaded "n" and "s" at once.
-        self.assertEqual(lines[-1], 'a_fuzz: 1,234 runs in 60 s; coverage 4 / 8, +2 / +4 '
+        self.assertEqual(lines[-1], 'a_fuzz: 123,400 runs in 60 s; coverage 4 / 8, +2 / +4 '
                                     'over the 1 committed seeds')
         # What only the smoke run found is merged too.
         self.assertEqual(set(self.corpus(seeds).values()), {'ab', 'n', 's'})
@@ -259,13 +261,45 @@ class Artifacts(Campaign):
         self.main('a_fuzz')
         self.assertNotIn('earlier run', '\n'.join(self.notes))
 
-    def test_too_few_inputs_are_a_warning(self):
-        self.target('a_fuzz', {'hand': 'a'})  # which runs 1,234 inputs
-        self.assertEqual(self.main('--seconds', '13', 'a_fuzz')[0], 0)
-        self.assertRegex('\n'.join(self.notes), r'\[WARNING\] a_fuzz: 1,234 inputs in 13 s are '
-                         r'too few to mean much \(under 100 a second\)')
-        self.main('--seconds', '12', 'a_fuzz')
+    def test_few_inputs_are_a_warning(self):
+        self.target('a_fuzz', {'hand': 'a'})
+        self.assertEqual(self.main('--seconds', '1235', 'a_fuzz')[0], 0)
+        self.assertRegex('\n'.join(self.notes), r'\[WARNING\] a_fuzz: 123,400 inputs in 1235 s '
+                         r'are few, so clean means little \(under 100 a second\)')
+        self.main('--seconds', '1234', 'a_fuzz')
         self.assertNotIn('WARNING', '\n'.join(self.notes))
+
+    def test_too_few_inputs_are_not_clean_and_nothing_is_merged(self):
+        # (inputs run, two of them seeds; seconds; what the note asks for, None for clean)
+        for n, (ran, seconds, asks) in enumerate((
+                (112, 60, 'tried 110 inputs in 60 s beside its seeds, under 10 a second: an input '
+                          'waits for something'),
+                (1001, 60, 'tried 999 inputs in 60 s beside its seeds, under 1,000: run it for '
+                           'longer, 61 s at this speed'),
+                (1002, 60, None), (2001, 200, 'under 10 a second'), (2002, 200, None),
+                (2, 60, 'tried 0 inputs'))):
+            name = 'a%d_fuzz' % n
+            seeds = self.target(name, {'hand': '~%d' % ran, generated('a'): 'a'})
+            status, lines = self.main('--merge', '--smoke', '--seconds', str(seconds), name)
+            row = next(line for line in lines if line.startswith('| `'))
+            said = '\n'.join(self.notes)
+            with self.subTest(ran=ran, seconds=seconds):
+                self.assertEqual(status, 1 if asks else 0)
+                self.assertTrue(row.endswith('| - | too few inputs |' if asks else '| clean |'))
+                self.assertEqual('[TOO FEW]' in said, bool(asks), said)
+                self.assertIn(asks or '', said)
+                self.assertFalse(asks and '[WARNING]' in said)
+                self.assertEqual(lines[-1].endswith('; TOO FEW INPUTS'), bool(asks))
+                merged = any('merge' in flags for flags, _ in self.calls(name))
+                self.assertEqual(merged, not asks)
+                self.assertEqual(len(self.corpus(seeds)) == 2, bool(asks))
+
+    def test_a_run_that_ends_while_it_loads_its_seeds_tried_nothing(self):
+        self.target('a_fuzz', {'hand': 'a'})
+        fuzzer = self.build / 'vtr/a_fuzz/a_fuzz'
+        fuzzer.write_text(FUZZER.replace('#2 INITED', '#2 pulse '))
+        self.assertEqual(self.main('--seconds', '60', 'a_fuzz')[0], 1)
+        self.assertIn('[TOO FEW] a_fuzz tried 0 inputs', '\n'.join(self.notes))
 
     def test_a_crash_fails_the_run_and_nothing_is_merged(self):
         seeds = self.target('a_fuzz', {'hand': '!', generated('a'): 'a'})
