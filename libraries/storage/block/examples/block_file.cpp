@@ -16,10 +16,10 @@
 #include <vtr/uring/block.hpp>
 
 // An exception must not leave the task that a loop runs, so it is reported here.
-vtr::task<int> install(vtr::io::block_device auto& disk, std::span<std::byte> image) {
+vtr::task<int> install(vtr::io::block_device auto& disk, std::span<const std::byte> image) {
   try {
     co_await write_image(disk, image);
-    const std::uint64_t same = co_await same_blocks(disk, 0, image);
+    const std::uint64_t same = co_await same_blocks(disk, image);
     std::printf("written, and %llu blocks are right\n", static_cast<unsigned long long>(same));
     co_return same == image.size() / disk.geometry().block_size ? 0 : 1;
   } catch (const std::exception& e) {
@@ -45,20 +45,18 @@ int main(int argc, char** argv) try {
     return 1;
   }
   const std::string text = all.str();
-  std::vector<std::byte> image(text.size());
-  std::ranges::copy(std::as_bytes(std::span(text)), image.begin());
+  const std::span<const std::byte> image = std::as_bytes(std::span(text));
 
   vtr::uring::monotonic_clock clock;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   // guide: part
   auto file = vtr::uring::block_file::open(ring, argv[1]);
-  const std::uint64_t blocks = file.geometry().block_count;
-  const std::uint64_t count = image.size() / file.geometry().block_size;
-  if (file.is_device() || first > blocks || count > blocks - first || count == 0) {
-    std::puts("the image does not fit there, or this is a real disk");
+  if (file.is_device()) {
+    std::puts("this is a real disk");
     return 1;
   }
-  vtr::block::slice part(file, first, count); // its block 0 is the file's `first`
+  const std::uint64_t count = image.size() / file.geometry().block_size;
+  auto part = vtr::block::slice_of(file, first, count); // its block 0 is the file's `first`
   return vtr::exec::run(loop, install(part, image), ring);
   // guide: end
 } catch (const std::exception& e) {

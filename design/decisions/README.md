@@ -212,6 +212,7 @@ record needs only its file; the record holds the full status.
 | [0268](0268-raster-says-how-much-of-a-pixel.md) | How much of each pixel a shape covers, as a library of its own | auto-accepted |
 | [0269](0269-a-network-program-on-hyper-v.md) | A network program on Hyper-V in one object | auto-accepted |
 | [0271](0271-a-devices-program-on-a-desk.md) | A device's program on a computer with Linux | auto-accepted |
+| [0272](0272-a-table-made-by-a-device.md) | A partition table that a device makes and repairs by itself | auto-accepted |
 
 Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md).
 <!-- end generated -->

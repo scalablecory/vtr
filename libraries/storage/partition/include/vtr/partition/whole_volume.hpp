@@ -46,15 +46,19 @@ struct volume_proof {
   std::uint32_t size = 0;
 };
 
-// What has to be where on a disk of so many bytes, by a FAT volume's block 0; nothing when its
-// parts do not fit.
+// The volume that seems to begin with this block, as volume_in() says it. It gets the 55AAh if it
+// has none, as in first_block_says().
+constexpr std::optional<contents> volume_named_by(std::span<std::byte> block) noexcept {
+  block[510] = std::byte{0x55};
+  block[511] = std::byte{0xaa};
+  return volume_in(block);
+}
+
+// What has to be where on a disk of so many bytes, by a FAT volume's block 0 (volume_named_by());
+// nothing when its parts do not fit.
 constexpr std::optional<volume_proof> fat_proof(std::span<const std::byte> s,
                                                 std::uint64_t disk_bytes) noexcept {
   const std::uint64_t sector = load_le16(s.data() + 11);
-  // Those of is_volume_boot_record(). Another card's block 0 than the one that was judged a
-  // volume's can name any size, and then a place that is no multiple of 512 bytes.
-  if (sector < 512 || sector > 4096 || !std::has_single_bit(sector))
-    return std::nullopt;
   const std::uint64_t reserved = load_le16(s.data() + 14);
   const std::uint64_t fats = std::to_integer<std::uint8_t>(s[16]);
   const std::uint64_t root = (load_le16(s.data() + 17) * std::uint64_t{32} + sector - 1) / sector;
@@ -114,13 +118,10 @@ constexpr std::uint32_t add_boot_bytes(std::uint32_t sum, std::span<const std::b
   return sum;
 }
 
-// Whether the first 512 bytes of a boot region name an exFAT volume of such sectors that fits. They
-// get the 55AAh if they have none, as in first_block_says().
+// Whether the first 512 bytes of a boot region name an exFAT volume of such sectors that fits.
 constexpr bool names_exfat_volume(std::span<std::byte> s, std::uint64_t sector,
                                   std::uint64_t disk_bytes) noexcept {
-  s[510] = std::byte{0x55};
-  s[511] = std::byte{0xaa};
-  return volume_in(s) == contents::exfat &&
+  return volume_named_by(s) == contents::exfat &&
          std::to_integer<unsigned>(s[108]) == static_cast<unsigned>(std::countr_zero(sector)) &&
          load_le64(s.data() + 72) <= disk_bytes / sector;
 }
@@ -144,6 +145,9 @@ public:
       return judge_proof(read);
     if (sector_ != 0)
       return judge_region(read);
+    // Another card's block 0 than the one that was judged can be here, with any fields.
+    if (what_ != contents::exfat && detail::volume_named_by(read) != what_)
+      return {};
     if (what_ != contents::exfat)
       return prove(what_ == contents::fat ? detail::fat_proof(read, bytes_)
                                           : detail::ntfs_proof(read, bytes_));

@@ -1,4 +1,2 @@
-with flush     1000 power cuts; it starts, and half of it is missing:   0
-               it said "done" 100 times, and was not:   0
-without flush  1000 power cuts; it starts, and half of it is missing: 404
-               it said "done" 100 times, and was not: 100
+with flush     400 power cuts, and the disk was wrong after 0 of them
+without flush  400 power cuts, and the disk was wrong after 155 of them

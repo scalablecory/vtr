@@ -509,11 +509,10 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.
-- **PC lead, a disk in one line** (2026-12-27, 12m's items `block` and `partition`): a
-  partition found by its name and opened, a table made on a card, a block written, and a
-  program tried against a power cut at each write, without buffers or wrappers:
-  `libraries/storage/block` and `partition`, and their users in `libraries/storage/`.
-  Nothing in `hal/linux/uring`.
+- **PC lead, a disk in one line** (2026-12-27, 12m's items `block` and `partition`): has
+  landed, decision 0272: `partition::make_table`, `open` and `repair`, `block::write` and
+  `read`, and `block::at_every_cut` with a disk for tests. What stays: corrections and the
+  open sub-items, in `libraries/storage/`. Nothing in `hal/linux/uring`.
 - **PC lead, a device's program on your own Linux computer** (2026-12-27, 12m's
   `net-config` item "The PC as a board on a TAP device"): has landed, decision 0271. What
   stays: corrections and open sub-items of `hal/linux/desk-board` and

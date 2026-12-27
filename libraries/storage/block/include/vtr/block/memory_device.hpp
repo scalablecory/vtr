@@ -13,8 +13,8 @@
 //          every unflushed write back to the media first, as a cache may at any time. A
 //          write larger than the whole log (any write, when the log is empty) is still
 //          unflushed: its record points at the cache, which holds its data until a later
-//          write overlaps it (that later write first writes every unflushed write back; so
-//          does one that overlaps a write in flight).
+//          write overlaps it (that later write first writes it back, as one does that
+//          overlaps a write in flight, with the older ones that share a block with that).
 //
 // Durability model (the contract's, decision 0051): a flush writes back every write that had
 // completed when it was submitted, and none in flight; a FUA write does that when it
@@ -45,6 +45,9 @@
 // device, io_failure (io_failure) for an injected failure, a failing range and a device
 // whose power is off. Values: the bytes moved, canceled, and no_buffer_space when all
 // QueueDepth slots are in flight. vtr/block/legacy.hpp has the old form.
+//
+// simulated_disk.hpp is this device with memory of its own and no limit on requests or writes: what
+// a program's test wants. This one is for code that has its own memory, as an image has.
 #pragma once
 
 #include <algorithm>
@@ -127,13 +130,46 @@ struct mem_payload {
   op_kind kind = op_kind::read;
   bool cancel_requested = false;
 };
+struct done_entry {
+  io::op_id id;
+  std::int64_t result;
+};
+// Where a record's data is: in the log at its offset; in the cache's blocks (a write too
+// large for the log); in the lease of the operation, which holds it until it completes (a
+// device without a cache).
+enum class place : std::uint8_t { log, cache, lease };
+// A write that the media does not have yet. `completed` and `through` are of the operation
+// `id`: whether it has completed, and whether it is durable from then on.
+struct pending_write {
+  std::uint64_t lba;
+  std::uint32_t count;
+  place where;
+  bool completed, through;
+  bool lands = false; // for land_before() alone
+  std::size_t log_offset;
+  const std::byte* lent;
+  io::op_id id;
+};
+
+// What a device keeps its requests and its unflushed writes in: arrays of the sizes that its type
+// names. simulated_disk.hpp has the one for the sizes 0 and 0, which grows.
+template <std::size_t QueueDepth, std::size_t MaxPending>
+struct device_tables {
+  static_assert(QueueDepth >= 1 && QueueDepth <= 4096);
+  static_assert(MaxPending >= 1);
+  static constexpr bool grows = false;
+  static constexpr std::uint32_t queue_depth = QueueDepth;
+  using table_type = io::op_table<mem_payload, QueueDepth>;
+  using done_type = std::array<done_entry, QueueDepth>;
+  using records_type = std::array<pending_write, MaxPending>;
+  static table_type make_table() noexcept { return table_type(); }
+};
 } // namespace detail
 
 template <std::size_t QueueDepth = 8, std::size_t MaxPending = 64>
 class memory_device {
-  static_assert(QueueDepth >= 1 && QueueDepth <= 4096);
-  static_assert(MaxPending >= 1);
-  using table_type = io::op_table<detail::mem_payload, QueueDepth>;
+  using tables = detail::device_tables<QueueDepth, MaxPending>;
+  using table_type = typename tables::table_type;
   using slot = typename table_type::slot;
 
   struct read_params {
@@ -217,7 +253,7 @@ public:
     geometry_.block_count = media.size() / o.block_size;
     geometry_.max_transfer_blocks = o.max_transfer_blocks;
     geometry_.buffer_alignment = o.buffer_alignment;
-    geometry_.queue_depth = QueueDepth;
+    geometry_.queue_depth = tables::queue_depth;
     geometry_.read_only = o.read_only;
     geometry_.volatile_cache = o.volatile_cache;
     geometry_.native_fua = false;
@@ -351,25 +387,9 @@ private:
       return lba >= first ? lba - first < count : first - lba < n;
     }
   };
-  // Where a record's data is: in the log at its offset; in the cache's blocks (a write too
-  // large for the log); in the lease of the operation, which holds it until it completes (a
-  // device without a cache).
-  enum class place : std::uint8_t { log, cache, lease };
-  // A write that the media does not have yet. `completed` and `through` are of the operation
-  // `id`: whether it has completed, and whether it is durable from then on.
-  struct record {
-    std::uint64_t lba;
-    std::uint32_t count;
-    place where;
-    bool completed, through;
-    std::size_t log_offset;
-    const std::byte* lent;
-    io::op_id id;
-  };
-  struct done_entry {
-    io::op_id id;
-    std::int64_t result;
-  };
+  using place = detail::place;
+  using record = detail::pending_write;
+  using done_entry = detail::done_entry;
 
   std::span<std::byte> view() noexcept { return opts_.volatile_cache ? cache_ : media_; }
   std::span<std::byte> at(std::span<std::byte> image, std::uint64_t lba,
@@ -378,7 +398,7 @@ private:
                          std::size_t{count} * opts_.block_size);
   }
   void finish_later(slot& s, std::int64_t result) noexcept {
-    VTR_ASSERT(done_count_ < QueueDepth);
+    VTR_ASSERT(done_count_ < done_.size());
     done_[done_count_++] = {table_.id_of(s), result};
   }
   static constexpr std::int64_t err(io::error e) noexcept { return -static_cast<std::int64_t>(e); }
@@ -396,7 +416,18 @@ private:
     return false;
   }
 
+  // Whether there is room for one more request, which logs `bytes`: a device that grows takes the
+  // memory here. Without it the request is refused (no_buffer_space), and nothing has changed.
+  bool has_room(std::size_t bytes) noexcept {
+    if constexpr (tables::grows)
+      return tables::make_room(done_, done_count_, records_, record_count_, log_,
+                               log_used_ + bytes);
+    return true;
+  }
+
   io::result<bool> submit_read(slot& s, const read_params& p) noexcept {
+    if (!has_room(0))
+      return std::unexpected(io::error::no_buffer_space);
     s.payload.kind = detail::op_kind::read;
     auto bytes = io::check_block_read(geometry_, p.lba, p.count, s.buffer);
     if (!bytes)
@@ -412,6 +443,8 @@ private:
   }
 
   io::result<bool> submit_write(slot& s, const write_params& p) noexcept {
+    if (!has_room(opts_.volatile_cache ? s.buffer.size() : 0))
+      return std::unexpected(io::error::no_buffer_space);
     s.payload.kind = detail::op_kind::write;
     auto count = io::check_block_write(geometry_, p.lba, s.buffer);
     if (!count)
@@ -426,9 +459,8 @@ private:
     if (fua)
       ++stats_.fua_writes;
     // A record whose data is the cache's must not see its blocks change, and of two writes in
-    // flight to one block the later one stays: write back first, as a cache may at any time.
-    if (must_land_before(p.lba, *count))
-      destage_all();
+    // flight to one block the later one stays: write these back first, as a cache may at any time.
+    land_before(p.lba, *count);
     if (opts_.volatile_cache)
       std::memcpy(at(cache_, p.lba, *count).data(), data.data(), data.size());
     if (!health_.empty())
@@ -450,6 +482,8 @@ private:
   }
 
   io::result<bool> submit_flush(slot& s) noexcept {
+    if (!has_room(0))
+      return std::unexpected(io::error::no_buffer_space);
     s.payload.kind = detail::op_kind::flush;
     ++stats_.flushes;
     if (injected_failure()) {
@@ -464,14 +498,23 @@ private:
     return false;
   }
 
-  // Whether a write to these blocks waits for the records there (submit_write()).
-  [[nodiscard]] bool must_land_before(std::uint64_t lba, std::uint32_t count) const noexcept {
-    for (std::size_t i = 0; i < record_count_; ++i) {
-      const record& r = records_[i];
-      if ((r.where == place::cache || !r.completed) && r.lba < lba + count && lba < r.lba + r.count)
-        return true;
+  // Writes back the records that a write to these blocks waits for (submit_write()), with every
+  // older one that shares a block with one of them, which would else land over it later. No other:
+  // that would make safe what nobody flushed.
+  void land_before(std::uint64_t lba, std::uint32_t count) noexcept {
+    const auto meet = [](std::uint64_t a, std::uint64_t a_count, const record& r) {
+      return r.lba < a + a_count && a < r.lba + r.count;
+    };
+    bool any = false;
+    for (std::size_t i = record_count_; i-- > 0;) {
+      record& r = records_[i];
+      r.lands = (r.where == place::cache || !r.completed) && meet(lba, count, r);
+      for (std::size_t later = i + 1; any && !r.lands && later < record_count_; ++later)
+        r.lands = records_[later].lands && meet(records_[later].lba, records_[later].count, r);
+      any |= r.lands;
     }
-    return false;
+    if (any)
+      settle([](const record& r) { return r.lands; }, [](const record&) { return true; });
   }
   const std::byte* data_of(const record& r) const noexcept {
     switch (r.where) {
@@ -487,7 +530,7 @@ private:
   // Adds the record of a write, with a copy of its data in the log where it goes there.
   void keep_record(record r, std::span<const std::byte> data) noexcept {
     const bool logged = r.where == place::log && log_.size() >= data.size();
-    if (record_count_ == MaxPending || (logged && log_.size() - log_used_ < data.size()))
+    if (record_count_ == records_.size() || (logged && log_.size() - log_used_ < data.size()))
       destage_all();
     if (logged) {
       std::memcpy(log_.data() + log_used_, data.data(), data.size());
@@ -563,19 +606,12 @@ private:
   // The power-cut outcome of the unflushed writes.
   void replay_pending(const power_faults& f) noexcept {
     detail::fault_rng rng{f.seed};
-    std::array<std::size_t, MaxPending> order{};
-    for (std::size_t i = 0; i < record_count_; ++i)
-      order[i] = i;
     if (f.reorder)
-      for (std::size_t i = record_count_; i > 1; --i) {
-        const std::size_t j = static_cast<std::size_t>(rng.below(i));
-        const std::size_t t = order[i - 1];
-        order[i - 1] = order[j];
-        order[j] = t;
-      }
+      for (std::size_t i = record_count_; i > 1; --i)
+        std::swap(records_[i - 1], records_[static_cast<std::size_t>(rng.below(i))]);
     const std::uint32_t bs = opts_.block_size;
     for (std::size_t k = 0; k < record_count_; ++k) {
-      const record& r = records_[order[k]];
+      const record& r = records_[k];
       const std::byte* src = data_of(r);
       // 0: kept whole; 1: lost; 2: torn. Each fate only when enabled; one not enabled is
       // kept (or, when keeping is not enabled either, lost or torn).
@@ -647,10 +683,10 @@ private:
   memory_options opts_;
   io::block_geometry geometry_{};
   std::span<std::byte> media_, cache_, log_;
-  table_type table_;
-  std::array<done_entry, QueueDepth> done_{};
+  table_type table_ = tables::make_table();
+  typename tables::done_type done_{};
   std::size_t done_count_ = 0;
-  std::array<record, MaxPending> records_{};
+  typename tables::records_type records_{};
   std::size_t record_count_ = 0;
   std::size_t log_used_ = 0;
   detail::fault_rng rng_;

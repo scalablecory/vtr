@@ -3,6 +3,7 @@
 // 4 KiB write with its log copy; and a power cut replaying 64 unflushed writes.
 #include <vtr/bench/bench.hpp>
 #include <vtr/block/memory_device.hpp>
+#include <vtr/block/read_write.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 
@@ -42,6 +43,42 @@ BENCHMARK("block: 4 KiB read on the simulated device (submit, poll, resume)", n)
 BENCHMARK("block: unflushed 4 KiB write on the simulated device (with its log copy)", n) {
   device d({.block_size = 4096}, media, cache, log_bytes);
   drive(d, writes(d, n));
+}
+
+// The same bytes by block::write(), which copies them into pages of its own, and with a lease: what
+// the one line costs over the request itself.
+namespace {
+alignas(4096) std::byte large[64 * 1024];
+
+task<void> leased(device& d, std::span<std::byte> bytes, std::uint64_t n) {
+  for (std::uint64_t i = 0; i < n; ++i) {
+    lease data = lease::borrow(bytes);
+    data.commit(static_cast<std::uint32_t>(bytes.size()));
+    auto c = co_await d.write_blocks(0, std::move(data));
+    bench::do_not_optimize(c);
+  }
+}
+task<void> in_one_line(device& d, std::span<const std::byte> bytes, std::uint64_t n) {
+  for (std::uint64_t i = 0; i < n; ++i)
+    co_await block::write(d, 0, bytes);
+}
+} // namespace
+
+BENCHMARK("block: write 4 KiB with a lease", n) {
+  device d({.block_size = 4096, .volatile_cache = false}, media, {}, {});
+  drive(d, leased(d, std::span(large).first(4096), n));
+}
+BENCHMARK("block: write 4 KiB by block::write", n) {
+  device d({.block_size = 4096, .volatile_cache = false}, media, {}, {});
+  drive(d, in_one_line(d, std::span(large).first(4096), n));
+}
+BENCHMARK("block: write 64 KiB with a lease", n) {
+  device d({.block_size = 4096, .volatile_cache = false}, media, {}, {});
+  drive(d, leased(d, large, n));
+}
+BENCHMARK("block: write 64 KiB by block::write", n) {
+  device d({.block_size = 4096, .volatile_cache = false}, media, {}, {});
+  drive(d, in_one_line(d, large, n));
 }
 
 BENCHMARK("block: power cut replaying 64 unflushed 4 KiB writes", n) {

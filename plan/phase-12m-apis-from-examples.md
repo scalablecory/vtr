@@ -2398,14 +2398,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
                 dropped: 0.4 KB less, for 1.3 KB of frame held during the whole call.
           - [ ] A program with an `any_drive` still links all three ways of erasing, since
                 `erase_with()` chooses at run time. No image has one.
-          - [ ] `is_whole_volume()` asks for the size of the disk once, where it asked again
-                for each boot region of exFAT. Called on a device itself, during an exchange
-                for a card of another size, it can answer otherwise than before, wrongly in
-                both. A drive keeps one size for the whole look and is not affected.
-          - [ ] `fat_proof()` judges block 0 as it was read a second time, and takes 0
-                reserved sectors or 0 FATs, which `is_volume_boot_record()` refuses. On a
-                device that does not tell of an exchange, another card's block could count
-                as a whole FAT volume. Judge that block by the same function again.
+          - [x] A disk that has another size after `look()` than before was exchanged, and
+                the answer of `is_whole_volume()`, `find_foreign_mark()` and `find_data()` is
+                `error::io`: nothing is known. A drive keeps one size for the whole look and
+                was never affected. An exchange for a card of the same size only the device
+                can tell.
+          - [x] `is_whole_volume()` judges block 0 by `volume_in()` again when it is read a
+                second time, so that another card's block with 0 reserved sectors, 0 FATs or
+                no jump at its beginning is no whole FAT volume (`partition_format_test`).
           - [ ] `drive_exfat_fuzz` tried 4,553 inputs in 60 s, too few for its "clean" to
                 mean much (`drive_fuzz` 18,989, `partition_fuzz` 483,333).
       - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
@@ -2487,54 +2487,59 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             calls left beside one touch no frame. The look was at the code after all
             inlining, and at no program outside the tree.
 
-- [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
-      cut at each of its writes in three lines, and write a block in one.
-      Target example: examples/block_target.cpp (new): the system image, written through every
-      cut of a run, with no buffer, lease, loop or count of writes.
-      - `vtr::lease data = vtr::lease::borrow(bytes);` breaks 1: wanted
-        `co_await disk.write(block, bytes);`.
-      - `std::vector<std::byte> media = old_one, cache(8 * 512), log(16 * 512);` breaks 1:
-        wanted `block::simulated_disk disk({.blocks = 8});`.
-      - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
-        no compile-time size that load can reach, and no wait for room), and a result that
-        the compiler does not let a program drop.
+- [x] `block` ([guide](../libraries/storage/block/USAGE.md)): graded shippable (2026-12-27):
+      a program tried against a power cut at each of its writes in three lines, and blocks
+      written in one. Target example: `examples/block_first.cpp`, the system image, written
+      through every cut of a run, with no buffer, lease, loop or count of writes.
+      - [x] `block::write(disk, block, bytes)`, `read` and `flush` on any
+            `io::block_device`, not members: the disk gets a copy in pages, never the
+            caller's bytes, so a task can be destroyed. The price is in the guide.
+      - [x] `block::simulated_disk disk({.blocks = 8})`, whose queue and log grow.
+      - [x] A failure of the one-line calls is thrown, a full queue too, so there is no
+            result to drop. The lease calls still return one.
       - [x] The loop that runs the disk is `vtr::exec::run(task, disk)`.
-      - `for (unsigned number = 1; number <= 10; ++number, ++cuts) { // it writes 9 times`
-        breaks 4: wanted `block::at_every_cut(write, look)`, which counts the writes, checks
-        that there was a cut and that the task ended, and refuses a log that ran full.
-      - `if (file.is_device() || first > blocks || count > blocks - first || count == 0) {`
-        breaks 2: wanted `block::slice::of(file, first, count)`, which throws.
+      - [x] `block::at_every_cut(before, write, look)` counts the writes, and `ok()` is false
+            when there were none. A task that waits for something else panics.
+      - [x] `block::slice_of(file, first, count)` throws.
       - [x] A place on a disk that knows its owner by name is `vtr::kept`'s.
-      - "multiple queues, latency models" breaks 4: wanted a time for each request.
+      - [x] A time for each request was not built (the lead agreed, 2026-12-27): nobody in
+            the tree waits for one, a made-up time says nothing of a real disk, and the
+            guide sends the reader to the real one.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
             (`memory_options::failed_flush_loses`), and a cut tears the write on its way also
             without a write cache (`block_power_test`).
       - Holds 3: the disk under the code can be a file, a card or a drive.
       - Holds 5: no example reaches inside the library or works around a defect of it.
-- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
-      name and open it in one line each, and make a card's table on the card.
-      Target example: examples/partition_target.cpp (new): the device's settings partition,
-      found, opened and made, with no buffer or wrapper.
+- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by
+      its name and open it in one line each, and make a card's table on the card. Target
+      example: `examples/partition_first.cpp` with `door.hpp`: the device's settings
+      partition, found, opened and made, with no buffer or wrapper. Decision 0272.
       - [x] `partition::describe(error)` has a text for each error, by the shared item on
             errors; the guide's list uses it in place of a function of its own.
       - [x] `partition::identify(disk, buffer)` has another answer for a blank disk, a file
             system without a table, a GPT without its mark and an MBR without partitions
             (decision 0245 item 11). It took the guide's list from one answer to these.
-      - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: wanted
-        `co_await partition::read_table(disk)`.
-      - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
-        `partition::read_table(file)`. Without the wrapper the program compiles, and a
-        failed read of the first copy leaves by an exception before the second is tried; it
-        goes with 13j's E9.
-      - `bool is_called(const partition::partition_info& part, std::u16string_view name) {`
-        breaks 4: wanted `table.find(u8"settings")`.
-      - `found.emplace(disk, part.first, part.count);` breaks 4: wanted `part.on(disk)`.
-      - `inline const char* type_of(const partition::partition_info& part) {` breaks 4: wanted
-        `part.type_name()`.
-      - "Writing tables to a device" breaks 4: wanted
-        `co_await partition::write_gpt(disk, parts)`.
-      - "repairing a damaged header" breaks 4: wanted `co_await partition::repair(disk)`.
+      - [x] `partition::read_table(disk)` and `identify(disk)` take any disk, with no
+            buffer and no wrapper; a disk that throws is read by its second copy too. The
+            forms with a buffer stay for `drive` and the images, which answer with codes
+            until 13j's E9.
+      - [x] `table.find("settings")`, `part.on(disk)`, `part.name_text()` and
+            `part.type_name()`; `partition::open(disk, "settings")` is the first two with
+            the refusals that a program needs that writes there.
+      - [x] `partition::make_table(disk, parts, chance, prepare)` in place of a
+            `write_gpt`: it writes on a blank disk only, does nothing where just this
+            table is, and the same call finishes after a power cut. `erase_whole_disk` is
+            a person's word.
+      - [x] `partition::repair(disk)` writes a damaged copy anew from the sound one.
+      - [ ] `make_table` and `repair` heal a first sector of 4096 bytes that cannot be read
+            also on a drive with blocks of 512 that refuses to write a part of it: they
+            write blocks 2 to 7 before block 0. `simulated_disk` takes such a write, so
+            nothing shows it; it wants an option of `torn_blocks_fail` first.
+      - `.unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D01"),` breaks 1: wanted
+        `build_gpt(image, 512, chance, parts)`.
+      - "Changing a table that is there" breaks 4: wanted
+        `partition::add(card, {.name = "photos"})`, where there is room.
       - [x] Two sound copies of a GPT with other partitions are reported:
             `table::copies_differ`.
       - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
@@ -2554,16 +2559,15 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
       and go, without knowing what a controller wants.
-      Target example: [`sd_log.cpp`](../libraries/storage/sd/examples/sd_log.cpp): the
-      weather station, which writes to whatever card is in the slot, with one kind of error.
+      Target example: examples/sd_log.cpp: the weather station, which writes to whatever
+      card is in the slot, with one kind of error.
       - [x] A program that writes now and then needs no wait for a card and no memory of the
             last one: a `fat::drive` looks at the card in each call (`find_medium()`, which
             is `init()`).
       - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
         `co_await card.init();`, which throws.
-      - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
-        buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
-        plain way to write it fails there only.
+      - [x] A card's block is read into any memory, in one line: `block::read(card, 0, bytes)`,
+            where a program needed a type with `alignas(4)` before.
       - [x] `sd::card` in its usual form is under a file system, and the partition is found by
             the drive.
       - [x] A drive waits for a card: `drive.changed()`, over `card.medium_sign()`.
@@ -2577,6 +2581,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] A locked card is `read_only` where the slot's owner says that it has the wire:
             `sd::obeys_lock`, over `sdhci::host::write_protected()`. The SDHOST controller
             has no register for it.
+      - Holds 1: a block is one call with its number and any memory.
       - Holds 3: the controller is the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio chip

@@ -1,57 +1,45 @@
-// What reading a disk's table costs: the memory of its coroutine frames, and its requests to
+// What the calls cost on a disk of 8 MiB: the memory of their coroutine frames, and the requests to
 // the disk.
-#include <array>
 #include <cstddef>
 #include <cstdio>
-#include <span>
-#include <vector>
 #include <vtr/allocators/testing/free_blocks.hpp>
-#include <vtr/block/legacy.hpp>
+#include <vtr/block/simulated_disk.hpp>
 #include <vtr/coro/detached.hpp>
-#include <vtr/partition/build.hpp>
-#include <vtr/partition/partition.hpp>
+#include <vtr/partition/disk.hpp>
 
 namespace partition = vtr::partition;
 using vtr::alloc::testing::take_free_blocks;
-using disk_type = vtr::block::legacy::memory_device<>;
+using vtr::block::simulated_disk;
 
-vtr::task<void> read(disk_type& disk) {
-  std::array<std::byte, 512> memory;
-  vtr::lease buffer = vtr::lease::borrow(memory);
-  const auto table = co_await partition::read_table(disk, buffer);
-  if (!table || table->count == 0)
-    std::puts("this failed:");
+template <class T>
+vtr::task<void> wait_for(vtr::task<T> work) {
+  (void)co_await std::move(work);
 }
 
-void measure(const char* what, std::span<std::byte> image) {
-  disk_type disk({.volatile_cache = false}, image, {}, {});
-  take_free_blocks();
-  vtr::start_detached(read(disk));
+template <class T>
+void measure(const char* what, simulated_disk& disk, vtr::task<T> work) {
+  const auto before = disk.stats();
+  vtr::start_detached(wait_for(std::move(work)));
   while (disk.poll()) {
   }
-  std::printf("%-20s %6zu %8zu\n", what, take_free_blocks(),
-              static_cast<std::size_t>(disk.stats().reads));
+  const auto after = disk.stats();
+  std::printf("%-22s %6zu %7d %7d\n", what, take_free_blocks(),
+              static_cast<int>(after.reads - before.reads),
+              static_cast<int>(after.writes - before.writes));
 }
 
 int main() {
-  std::vector<std::byte> image(8 << 20);
-  std::puts("                     bytes of   reads");
-  std::puts("                     frames");
-
-  const partition::mbr_entry mbr{.type = 0x0c, .first = 2048, .count = 8192};
-  if (!partition::build_mbr(std::span(image).first(512), {&mbr, 1}, /*disk_signature=*/1))
-    return 1;
-  measure("an MBR", image);
-
-  using partition::guid;
-  const partition::gpt_spec gpt{.type = partition::type_guid::linux_data,
-                                .unique = guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D02"),
-                                .first = 2048,
-                                .last = 10239,
-                                .name = "data"};
-  if (!partition::build_gpt(image, 512, guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D00"),
-                            {&gpt, 1}))
-    return 1;
-  measure("a GPT", image);
-  std::printf("a table: %zu bytes\n", sizeof(partition::table<>));
+  constexpr partition::new_partition parts[] = {{.name = "settings", .bytes = 1 << 20},
+                                                {.name = "log"}};
+  vtr::random::seeded_source chance(1);
+  simulated_disk disk({.blocks = 16384});
+  std::puts("                     bytes of   reads  writes");
+  std::puts("                       frames");
+  take_free_blocks();
+  measure("make_table, blank", disk, partition::make_table(disk, parts, chance));
+  measure("make_table, there", disk, partition::make_table(disk, parts, chance));
+  measure("repair, not needed", disk, partition::repair(disk));
+  measure("open", disk, partition::open(disk, "settings"));
+  measure("read_table", disk, partition::read_table(disk));
+  measure("read_table<4>", disk, partition::read_table<4>(disk));
 }

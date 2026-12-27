@@ -32,13 +32,20 @@
 // buffer; the result is a fixed table. No allocation; frames: read_table's and one child
 // per GPT header read (see the README).
 //
+// This is for code that has its own buffers and looks at each error. A program that wants its
+// partition by its name, or a table on a new card, takes disk.hpp.
+//
 // The bodies of the parsers and of read_table are in detail/partition_impl.hpp.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <span>
+#include <string_view>
+#include <vtr/block/slice.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -92,6 +99,9 @@ namespace type_guid {
 inline constexpr guid efi_system = guid::parse("C12A7328-F81F-11D2-BA4B-00A0C93EC93B");
 inline constexpr guid basic_data = guid::parse("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7");
 inline constexpr guid linux_data = guid::parse("0FC63DAF-8483-4772-8E79-3D69D8477DE4");
+// Of this project, for bytes that only one program understands. Systems that do not know a type
+// leave its partition alone, where Windows offers to format a `basic_data` one that it cannot read.
+inline constexpr guid program_data = guid::parse("92EC014F-2CF7-4272-AA7C-B2D9AD91DEB0");
 } // namespace type_guid
 
 enum class error : std::uint8_t {
@@ -270,6 +280,31 @@ enum class copy_state : std::uint8_t {
   return "is in an unknown state";
 }
 
+// The name of a partition as UTF-8, to print.
+class small_text {
+public:
+  [[nodiscard]] constexpr const char* c_str() const noexcept { return bytes_.data(); }
+  constexpr operator std::string_view() const noexcept { return {bytes_.data(), size_}; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  // Adds a character below 110000h, and nothing when it does not fit.
+  constexpr void append(char32_t one) noexcept {
+    const std::size_t more = one < 0x80 ? 1 : one < 0x800 ? 2 : one < 0x10000 ? 3 : 4;
+    if (more >= bytes_.size() - size_)
+      return;
+    if (more == 1) {
+      bytes_[size_++] = static_cast<char>(one);
+      return;
+    }
+    bytes_[size_++] = static_cast<char>((0xf00u >> more & 0xffu) | (one >> (6 * (more - 1))));
+    for (std::size_t left = more - 1; left-- > 0;)
+      bytes_[size_++] = static_cast<char>(0x80u | (one >> (6 * left) & 0x3fu));
+  }
+
+private:
+  std::array<char, 36 * 3 + 1> bytes_{}; // a unit of UTF-16 is at most three bytes
+  std::size_t size_ = 0;
+};
+
 struct partition_info {
   std::uint64_t first = 0, count = 0; // LBA and length in blocks
   std::uint8_t mbr_type = 0;          // MBR: the type byte; GPT: 0
@@ -281,6 +316,18 @@ struct partition_info {
   guid type{}, unique{};           // GPT
   std::uint64_t attributes = 0;    // GPT
   std::array<char16_t, 36> name{}; // GPT
+
+  // The name for a person; empty in an MBR, which has none. A stranger wrote it: a control
+  // character, or half of a pair, is shown as U+FFFD.
+  [[nodiscard]] constexpr small_text name_text() const noexcept;
+  // What the type says that it is for ("EFI system", "Linux data"), or "unknown". No promise about
+  // what is in it.
+  [[nodiscard]] constexpr const char* type_name() const noexcept;
+  // The partition as a disk of its own, with its blocks counted from 0. `disk`, which outlives it,
+  // is the one that the table was read from.
+  // Throws: `invalid_argument` (out_of_range) when the disk does not have these blocks.
+  template <io::block_device D>
+  [[nodiscard]] block::slice<D> on(D& disk) const;
 };
 
 template <std::size_t MaxPartitions = 16>
@@ -300,6 +347,9 @@ struct table {
   [[nodiscard]] std::span<const partition_info> partitions() const noexcept {
     return {parts.data(), count};
   }
+  // The first partition with that name, in UTF-8, among those that were kept. Large and small
+  // letters are different ones.
+  [[nodiscard]] constexpr std::optional<partition_info> find(std::string_view name) const noexcept;
 };
 
 inline constexpr unsigned max_logical = 64;
@@ -335,4 +385,5 @@ task<std::expected<table<MaxPartitions>, error>> read_table(D& d, vtr::lease& sc
 
 } // namespace vtr::partition
 
+#include <vtr/partition/detail/names.hpp>          // IWYU pragma: export
 #include <vtr/partition/detail/partition_impl.hpp> // IWYU pragma: export
