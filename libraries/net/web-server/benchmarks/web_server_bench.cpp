@@ -22,7 +22,7 @@ struct page_api : web::routes<web::get<"/porch", page>> {};
 
 constexpr std::string_view asked = "GET /porch HTTP/1.1\r\nHost: localhost\r\n\r\n";
 
-// The port that the server's line names: "serving on http://127.0.0.1:PORT/".
+// The port that the server's line names: "serving on http://127.0.0.1:PORT/porch".
 std::uint16_t port_in(std::string_view line) {
   unsigned port = 0;
   for (const char c : line.substr(line.rfind(':') + 1)) {

@@ -12,6 +12,7 @@ Windows, on a network that a test makes up, and compiles for boards.
 [USAGE.md](USAGE.md) shows it in use.
 
 - Port 8080, or `web::port`; for other machines with `web::from_everywhere`.
+- Who types the address alone sees the first page of the table.
 - An orderly end, by Ctrl-C, `kill` or the program's token: nobody new, then the requests
   that are open, then the program.
 - Limits at run time: connections, requests, the sizes of a request, and every wait.
@@ -55,6 +56,8 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
   `.local`, that name while the server runs, and its lines.
 - `include/vtr/web/testing/caller.hpp`: calls an API in a test.
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
+- `include/vtr/web/detail/front_page.hpp`: a table's first page, and the route that leads
+  there from `/`.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
   connections, whom it refuses, its lines.
 - `include/vtr/web/detail/called.hpp`, `src/called.cpp`: what `web::called` takes, and
@@ -92,14 +95,14 @@ a place of `kept::value` copies in its own frames is not.
 
 ### Errors
 
-`serve` throws before it serves: `state_conflict` for a port that is taken or not
-allowed, `invalid_argument` for `limits` or `times` that make no sense, and what the
-network's `listen` throws. With `web::https` also `https_error`: a kept key that is
-damaged, a file that is something else, a name that no certificate can have; and what
-reading or writing the file throws. Nothing that was kept is written over then. Afterwards
-nothing that a client does is a failure. What a handler throws is a 500 to its client,
-without the text, and a line for the user: one a second, the last failure of a second with
-the number of those before it.
+`serve` throws before it serves: `state_conflict` for a port that is taken or not allowed,
+whose number a line for the user has said before, `invalid_argument` for `limits` or
+`times` that make no sense, and what the network's `listen` throws. With `web::https` also
+`https_error`: a kept key that is damaged, a file that is something else, a name that no
+certificate can have; and what reading or writing the file throws. Nothing that was kept
+is written over then. Afterwards nothing that a client does is a failure. What a handler
+throws is a 500 to its client, without the text, and a line for the user: one a second,
+the last failure of a second with the number of those before it.
 
 An accept that fails for want of a descriptor is tried again each tenth of a second.
 
@@ -142,9 +145,11 @@ the ones after that are closed.
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
-- **After a rename the certificate has the first name.** A server that became
-  `lamp-2.local`, since another machine is called lamp, is one that browsers warn about at
-  that name; the line with the name says so. Give each server a name of its own.
+- **Two servers that ask for one name can swap it.** The one that starts second is
+  `lamp-2.local`, and after a power cut that may be the other one: a bookmark then opens
+  the wrong lamp, which only `web::https` notices. The certificate is for `lamp-2.local`
+  to `lamp-9.local` too; from `lamp-10.local` on browsers warn, and the line with the name
+  says so. Give each server a name of its own.
 - **A handler that computes holds up everybody.** All connections share one thread.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, and the server warns when others can read or change it, or own it. On Windows it
@@ -155,6 +160,7 @@ the ones after that are closed.
   seconds, each may write the file once, and one that was not the last serves a
   certificate that no file has: at its next start browsers ask again. No start waits
   longer.
+
 ## Not supported
 
 - HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
@@ -165,14 +171,17 @@ the ones after that are closed.
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (22 cases), on a network that the test makes up: who is served, names
+- `web_server_test` (23 cases), on a network that the test makes up: who is served, names
   that only point here, pages of other websites and ports, each limit, failures, lines, a
-  machine without other programs, one without descriptors for a while.
+  port that is not to be had, a machine without other programs, one without descriptors
+  for a while.
+- `web_server_front_page_test` (7 cases): what `/` answers for tables with and without a
+  front page, a page, groups, parameters, streams.
 - `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, and by both ways at once.
-- `web_server_https_test` (22 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (24 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
-  others, made by two at once; what stays of the key on the stack (21 cases where that
+  others, made by two at once; what stays of the key on the stack (23 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
 - `web_server_name_test` (14 cases): a neighbor who opens the server by its name and finds
   it in the list, a name that is taken, once or again and again, a port or a network that

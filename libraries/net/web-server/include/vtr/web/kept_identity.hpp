@@ -16,7 +16,8 @@ namespace vtr::web {
 // the server its own.
 struct kept_identity {
   // As much as fits in one erase unit of 4 KiB beside what kept::value writes there; with it
-  // the names of web::called may have about a thousand characters.
+  // the names of web::called may have about a thousand characters, and with web::found_as, whose
+  // name is there nine times, about half as many.
   static constexpr std::size_t most_certificate = 1536;
 
   std::uint32_t certificate_size = 0;

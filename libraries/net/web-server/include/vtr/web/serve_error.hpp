@@ -7,7 +7,8 @@
 
 namespace vtr::web {
 
-// Each has its text below, for the person who started the program.
+// Each has its text below, for the person who started the program. Which port it is stands in a
+// line on the console before it.
 enum class serve_error : std::uint8_t {
   port_taken,   // state_conflict
   port_refused, // state_conflict: the system keeps it for others, as Linux does those under 1024
@@ -20,8 +21,8 @@ constexpr error_list<serve_error, 5> errors_of(serve_error) noexcept {
   using enum serve_error;
   return {
       "web server",
-      {{port_taken, "another program serves on this port already: end that one, or take "
-                    "another port with web::port"},
+      {{port_taken, "the port is taken: end the program that has it. To change this program "
+                    "instead, give it another port in its source: web::port{8081}"},
        {port_refused, "this system does not let the program serve on this port: ports under "
                       "1024 are often kept for programs with more rights, 8080 is not"},
        {bad_limits, "a limit in web::limits is zero, or a size there is too large (1 GiB is the "
