@@ -378,6 +378,11 @@ stack) go together.
         - [ ] Copies of the password and of the cookie stay in `http`'s receive buffer,
           its arena and its response, and in the system's console buffer: nobody wipes
           them (`http`, the Linux lead's).
+        - [ ] With a password a connection's frame has 13,448 bytes with Clang, against
+          7,520 over https alone. Two changes in `http` bring it to 7,712 (decision 0266,
+          item 19): `stream_request` stays out of the connection's frame, and `mixed`
+          takes a handler that is not awaited; then `guarded_handler`'s call returns
+          nothing for a table of plain functions.
       - [ ] The longest silent connection gives way to a newcomer when the places of
         `web::limits{.connections = ...}` are taken. Today one client can hold them all,
         for 30 s and again.
