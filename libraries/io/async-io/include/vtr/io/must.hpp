@@ -95,7 +95,7 @@ private:
 template <class Request>
   requires(!std::is_reference_v<Request>)
 [[nodiscard]] detail::insisted<Request> must(Request&& request) noexcept {
-  return detail::insisted<Request>(std::move(request));
+  return detail::insisted<Request>(std::forward<Request>(request));
 }
 
 } // namespace vtr::io

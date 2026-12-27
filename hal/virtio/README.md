@@ -314,12 +314,12 @@ they return `std::expected`, with `init_error` or `blk_init_error`.
 - **Parked receive buffers wait for the next poll.** When every receive buffer is parked
   (the domain refused them all), nothing interrupts: reception resumes at the next
   `poll()`, which another event (a timer, a send) must bring.
-- **A disk that gives up tells nobody, below `disk`.** DEVICE_NEEDS_RESET on virtio-blk is
-  seen only by `check_device()`. `disk` calls it when the disk's interrupt for a changed
-  configuration comes, and once more within a second after the program last ran.
-  `timed_disk` calls it once a second while requests are out; over a bare `blk_device` the
-  composition does.
-- **A device that was pulled out is started again only where it was.** Nobody gives it
+- **A disk that gives up tells nobody.** So it is with the drivers below `disk`:
+  DEVICE_NEEDS_RESET on virtio-blk is seen only by `check_device()`. `disk` calls it when
+  the disk's interrupt for a changed configuration comes, and once more within a second
+  after the program last ran. `timed_disk` calls it once a second while requests are out;
+  over a bare `blk_device` the composition does.
+- **A device that is put back starts only where it was.** Nobody gives it
   addresses for its registers but the firmware at boot. `disk` and `card` restore those
   that they saw at their last start; at another place, or by another object, it is refused
   (`no_registers`).

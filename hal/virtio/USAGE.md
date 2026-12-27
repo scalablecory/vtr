@@ -220,7 +220,7 @@ start number 2
 A real program wants files, not blocks. [`fat`](../../libraries/storage/fat/README.md)
 stands on a disk like this one.
 
-## What it costs
+### What it costs
 
 | | the object | memory from the page heap, from `start` to `shutdown` | allocations for each request or frame |
 | --- | --- | --- | --- |
