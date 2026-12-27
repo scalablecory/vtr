@@ -108,6 +108,19 @@ TEST_CASE("ink: a steep stroke, and one with round ends, are what the definition
   ink::shape<most> line;
   line.stroke(steep, 6, ink::ends::round);
   CHECK(farthest(covered(line), near_to(steep, 6)) < 0.05);
+  // One for which each column still has four slices, a row and a half below each other.
+  const places slope{{25, 8}, {29, 32}};
+  line.clear();
+  line.stroke(slope, 9, ink::ends::round);
+  CHECK(farthest(covered(line), near_to(slope, 9)) < 0.03);
+}
+
+TEST_CASE("ink: a shape that begins within a column covers a part of it") {
+  ink::shape<most> line;
+  line.stroke(places{{20.5f, 20}, {40, 20}}, 10);
+  const auto out = covered(line);
+  CHECK_EQ(out[20 * wide + 20], 0.5f);
+  CHECK_EQ(out[20 * wide + 21], 1.0f);
 }
 
 TEST_CASE("ink: a level line is as wide as told, wherever it lies in the pixels") {
@@ -364,6 +377,16 @@ TEST_CASE("ink: a picture that moves, drawn where it changed, is the one drawn a
     REQUIRE(inside);
   }
   CHECK(partly > 250);
+}
+
+TEST_CASE("ink: what is taken out of the middle goes away, also where nothing moved") {
+  drawing it;
+  it.lay(level_30, 4, {0x221410, 1});
+  it.draw(level_10, level_10);
+  CHECK_EQ(it.at(10, 30), 0xff221410u);
+  it.of->clear_middle();
+  it.draw(level_10, level_10, 0, 0);
+  CHECK_EQ(it.at(10, 30), 0u);
 }
 
 TEST_CASE("ink: another ground takes all shapes away, and a new size begins anew") {

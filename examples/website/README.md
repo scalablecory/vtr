@@ -210,7 +210,7 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   dark, that no word is cut off or on another from 320 to 1280 pixels wide, that no knob,
   button or switch moves anything on the page, nor the demo song when it comes and is
   saved, its links, each stop of the Tab key, and what a screen reader gets.
-- `website_ink_test` (16 cases): what a stroke covers of each pixel against a count of 40
+- `website_ink_test` (18 cases): what a stroke covers of each pixel against a count of 40
   x 40 places in it, steep and round-ended ones, dashes, crossings, the area between two
   curves, the mixing of what is covered in part, and a picture that moves for 300 steps
   against one drawn at once.

@@ -487,7 +487,8 @@ Claude's reading:
   white is 127 to 129, where light gives 188. With a graphics card (Edge, D3D11) the edge
   of a line has 5 grays, and its middle wanders by up to 0.28 of a pixel. Now vtr draws
   them (`examples/website/ink/`): 213 to 215 grays, 0.005 of a pixel, 187 to 188. The
-  curve goes through the computed values unrounded, as smooth pieces, in the SVG too.
+  curve goes through the computed values unrounded, as smooth pieces, in the SVG too. The
+  owner, on seeing it (2026-12-26): "the new curve rendering looks fantastic".
   - Claude's reading: only what an edge covers in part is mixed as light. Inside, the
     translucent shapes keep the browser's color, or the area would be brighter in the dark
     and pink in the light, and another than its name in the legend. The lines have the
