@@ -105,7 +105,8 @@ public:
   search_for_data(const io::block_geometry& shape, std::uint32_t capacity, std::uint64_t from = 0,
                   io::cancel_token stop = {}) noexcept
       : shape_(shape),
-        at_once_(std::max(std::min(capacity / shape.block_size, shape.max_transfer_blocks), 1u)),
+        at_once_(std::max<std::uint32_t>(
+            std::min<std::uint32_t>(capacity / shape.block_size, shape.max_transfer_blocks), 1)),
         from_(from), stop_(std::move(stop)) {}
 
   // The answer; `stopped` until there is one. `blank` only when all the places were read.

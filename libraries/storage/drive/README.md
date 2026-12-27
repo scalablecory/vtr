@@ -178,12 +178,16 @@ What a program links, in bytes, over the same program with the device alone (Cla
 | and calls `list()` | +5,360 | +160 |
 | or calls `keep()` | +7,648 | +192 |
 | calls `load()` alone, and so has no code that writes | 96,464 | 13,436 |
+| the first line's, and calls `erase_and_format()` | +38,192 | +1,004 |
+| or calls `erase_whole_disk()` | +24,992 | +732 |
+| or calls `partition_to_erase()` and `erase_partition()` | +43,952 | +1,180 |
 
 Each further type of device has nearly all of this code once more. Of the first line about
 75,000 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
 each line: a program with one coroutine has them too, as its calls go through the same
 code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
-calls them.
+calls them. Each erasing call links its own steps alone: `erase_whole_disk()`, which asks
+nothing of the disk, has none of the code that looks whose it is.
 
 ## Known hazards
 

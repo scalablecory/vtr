@@ -6,6 +6,10 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Changed: a call that erases links only the steps that it takes. `erase_whole_disk()` had
+  50 KB of code and has 25, `erase_and_format()` 38, `partition_to_erase()` with
+  `erase_partition()` had 56 KB and has 44. What each does is the same.
+  Usage guide unchanged: the calls are the same.
 - Fixed (decision 0267): `erase_and_format()` erased a disk of Linux, of a RAID or of any
   system that it did not know when the first block was blank, or was left from an old
   volume. A blank medium is looked at now, up to 39 MiB of it. A volume has to hold

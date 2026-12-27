@@ -12,6 +12,7 @@
 // that judges once in all.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>

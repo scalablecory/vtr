@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `look.hpp`, one reader for `is_whole_volume()`, `find_foreign_mark()` and
+  `find_data()`, which are smaller for it and answer as before. `look()` takes any
+  `search`: `search_for_volume`, `search_for_mark`, `search_for_data` or a program's own.
+  Usage guide unchanged: a program goes on with the three calls.
 - New (decision 0267), for a program that is about to write over a disk:
   `find_data.hpp`, whether one is blank; `whole_volume.hpp`, whether the volume that block
   0 names is there; `foreign_marks.hpp`, the marks of other systems; `begin_format.hpp`,

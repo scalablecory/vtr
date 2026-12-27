@@ -120,7 +120,8 @@ auto basic_drive<D, System, Clock>::make_volume(typename System::format_options 
   for (int left = tries;;) {
     const auto before = detail::medium_number(window_.device());
     seen_.opened(window_.device());
-    unclear = co_await (this->*now.choose)(now);
+    task<cause> choosing = (this->*now.choose)(now); // in two steps, as in begin()
+    unclear = co_await std::move(choosing);
     if ((unclear && !says_other_contents(unclear)) ||
         detail::medium_number(window_.device()) == before)
       break;
@@ -134,8 +135,10 @@ auto basic_drive<D, System, Clock>::make_volume(typename System::format_options 
   if (!unclear) {
     detail::page_memory large(look_bytes);
     const std::span<std::byte> memory = large.bytes().empty() ? sectors() : large.bytes();
-    if (now.what == takes::volume)
-      unclear = co_await (this->*now.is_free)(now, memory);
+    if (now.what == takes::volume) {
+      task<cause> looking = (this->*now.is_free)(now, memory);
+      unclear = co_await std::move(looking);
+    }
     // What was looked at is what is written over.
     if (!unclear && !now.stopped)
       unclear = co_await same_medium(now.what != takes::volume);
