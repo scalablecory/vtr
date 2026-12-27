@@ -13,14 +13,15 @@ In an image, without a call to this library:
 - **An exception gets to its handler,** and the destructors on the way run.
   [cxxabi](../cxxabi/USAGE.md) is the other half of that, and says what you can throw.
 - **A crash or a panic tells how it came to that,** on the boards that start with UEFI and
-  on the Raspberry Pi: below its message, on the same console, it prints the address of
-  each function that was running. A crash's trace goes on from the handler into the
-  function that failed. On the microcontroller boards the message comes alone.
+  on the Raspberry Pi: below its message, on the same console, it prints the address and
+  the name of each function that was running. A crash's trace goes on from the handler
+  into the function that failed. On the microcontroller boards the message comes alone.
 - **`vtr::platform::print_trace()` prints the same trace anywhere,** on every board, and
   the program goes on. Call it from an interrupt too: it shows what the program was doing
   just then, which is how you find a loop that never ends.
 
-The addresses become names, files and lines on your desk. Save what the board printed as
+The names come from a table in the image (an x86-64 image of a few routes carries 22 KB of
+it). The full names, files and lines come on your desk. Save what the board printed as
 `serial.log`, and run `tools/symbolize/symbolize.py coffee.elf serial.log`, with the
 `.elf` file that lies next to the image. The log says which build it is from, and the tool
 refuses the `.elf` file of another.
@@ -66,20 +67,23 @@ int vtr::platform::app_main() noexcept {
 }
 ```
 
-After `symbolize.py` the output has these parts, which a test holds:
+The image names each function itself. After `symbolize.py` the output has these parts,
+which a test holds:
 
 <!-- expected: ../../../platforms/x86_64-uefi/CMakeLists.txt#guides_panic_qemu -->
 ```text
+vtr::platform::app_main()+0x
 fill(tank&)
 vtr: null pointer dereference
-(interrupted)    make_coffee(tank const*)
-app_main()
+(interrupted) vtr::platform::app_main()+0x
+make_coffee(tank const*)
 ```
 
-Each function stands in a line with its number, its address, its file and its line. What
-is `(interrupted)` was running when the fault or the interrupt came, and the lines after
-it are its callers. The compiler may build a function into its caller: `symbolize.py` then
-prints both in one line, as `inlined into`.
+Each function stands in a line with its number, its address and the name the image gives
+it, then what `symbolize.py` adds: its full name, file and line. What is `(interrupted)`
+was running when the fault or the interrupt came, and the lines after it are its callers.
+The compiler may build a function into its caller: the image then names the caller, and
+`symbolize.py` prints both in one line, as `inlined into`.
 
 **On 32-bit and 64-bit Arm** the lines after `(interrupted)` can be wrong, when that
 function was in its first or last instructions. The trace says so there. On x86-64 and

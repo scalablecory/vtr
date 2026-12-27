@@ -7,14 +7,15 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 # the description devicetree (board.hpp), the BCM2835-family and Cadence blocks the
 # drivers in hal/bcm2835 and hal/cadence. QEMU's raspi3b, raspi4b, virt and xlnx-zcu102.
 set(kernel_deps core random time coro executor allocators buffer pci machine devicetree regs
-  aarch64 bcm2835 cadence phy unwind)
+  aarch64 bcm2835 cadence phy unwind throw-trace)
 if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(VTR_KERNEL_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/kernel.ld CACHE INTERNAL "")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-kernel KIND platform DEPS ${kernel_deps}
     SOURCES src/entry.cpp src/board.cpp src/smp.cpp src/pci.cpp ${runtime}
-            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/frame_names.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
 
   # The QEMU machines' trees (QEMU makes none for raspi3b, raspi4b or xlnx-zcu102).
@@ -33,7 +34,9 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
   # tree and the firmware. The same image on every machine.
   vtr_kernel_image(NAME kernel_validate SOURCES demo/validate.cpp DEPS aarch64-kernel)
   set(validated "vtr: AArch64 kernel-image platform" "MIDR_EL1 0x" "ID_AA64PFR0_EL1 0x"
-    "CNTFRQ_EL0 [0-9]+ Hz" "memory: 0x" "validation ok")
+    "CNTFRQ_EL0 [0-9]+ Hz" "memory: 0x" "validation ok"
+    # The name table that kernel_names.py appends lies in the image's pages (entry.cpp).
+    "its name table 0x[0-9a-f]+ to 0x[0-9a-f]+: inside the image")
   vtr_qemu_test(NAME kernel_validate_raspi3b_qemu IMAGE kernel_validate TIMEOUT 60
     ARGS ${raspi3b} EXPECT ${validated} "entered at EL2, running at EL1"
     "compatible: raspberrypi,3-model-b" "interrupts: BCM2836 local .0x40000000. and BCM2835 .0x3f00b200."

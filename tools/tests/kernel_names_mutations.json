@@ -1,0 +1,58 @@
+[
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "an image without __trace_names is left as it is",
+  "from": "    if names_at is None:",
+  "to": "    if False:",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "a file without the arm64 Image header is refused",
+  "from": "    if image[MAGIC_AT:MAGIC_AT + len(MAGIC)] != MAGIC:",
+  "to": "    if False:",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "a table off a page boundary is refused",
+  "from": "    if offset % PAGE or offset < len(image):",
+  "to": "    if offset < len(image):",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "a table whose place the file's bytes already hold is refused",
+  "from": "    if offset % PAGE or offset < len(image):",
+  "to": "    if offset % PAGE:",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "the file is padded up to the table's place (the bss), so the table lies at __trace_names",
+  "from": "    padded = bytearray(image) + bytes(offset - len(image)) + names",
+  "to": "    padded = bytearray(image) + names",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "the header's image size covers the table, rounded up to a page",
+  "from": "    struct.pack_into('<Q', padded, IMAGE_SIZE_AT, end)",
+  "to": "    struct.pack_into('<Q', padded, IMAGE_SIZE_AT, len(padded))",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "the header's image size is written at all",
+  "from": "    struct.pack_into('<Q', padded, IMAGE_SIZE_AT, end)",
+  "to": "    (void := end)",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ },
+ {
+  "file": "tools/image-builder/kernel_names.py",
+  "why": "the command writes the image with its table",
+  "from": "    if out is not image:",
+  "to": "    if False:",
+  "cmd": "python3 -m unittest -q tools/tests/test_kernel_names.py"
+ }
+]

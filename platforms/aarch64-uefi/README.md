@@ -30,6 +30,10 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
   pools, the panic handler.
 - `../uefi-common/src/trace.cpp` (shared): `print_trace()` and the crash's trace through
   the exception entry, as on `x86_64-uefi`.
+- `../uefi-common/src/frame_names.cpp` (shared): each frame's name from the image's table
+  (decision 0107 item 10), as on `x86_64-uefi`, unless the image says `NO_TRACE_NAMES`.
+  The table's bytes (`.vtrn`): `hello_minimal` 22,283, `web_app_uefi` 27,253, `hello_web`
+  79,834 (its source lines included).
 - `../uefi-common/src/display.cpp` (shared with `x86_64-uefi`): `display()` and the
   opt-in entry `vtr_display_efi_main` (link `vtr::platform-display`), as on x86-64; the
   framebuffer is mapped Normal Non-cacheable (`hal/aarch64`'s `map_write_combining`),

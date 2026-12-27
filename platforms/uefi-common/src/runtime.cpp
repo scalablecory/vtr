@@ -72,6 +72,9 @@ int _Unwind_Backtrace(int (*step)(_Unwind_Context*, void*), void* argument);
 std::uintptr_t _Unwind_GetIP(_Unwind_Context* frame);
 }
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
+// A frame's name, from the image's table (frame_names.cpp); null in an image without it.
+extern "C" [[gnu::weak]] std::size_t vtr_frame_name(std::uintptr_t pc, bool exact, char* out,
+                                                    std::size_t size) noexcept;
 
 extern "C" {
 
@@ -252,7 +255,13 @@ int panic_step(_Unwind_Context* frame, void* argument) {
   const std::uintptr_t pc = _Unwind_GetIP(frame);
   if (pc == 0 || walk.frame == panic_frames)
     return urc_end_of_stack;
-  vtr::platform::print("  #%u 0x%lx\n", walk.frame++, static_cast<unsigned long>(pc));
+  // The frame's name, from the image's table (frame_names.cpp). Mirrored in trace.cpp:
+  // change both.
+  char name[160];
+  name[0] = '\0';
+  const bool named = vtr_frame_name != nullptr && vtr_frame_name(pc, false, name, sizeof name) != 0;
+  vtr::platform::print("  #%u 0x%lx%s%s\n", walk.frame++, static_cast<unsigned long>(pc),
+                       named ? " " : "", name);
   return urc_no_reason;
 }
 // Set once a panic has begun: a fault while walking the stack panics again, which then

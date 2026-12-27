@@ -330,11 +330,15 @@ if(VTR_FREESTANDING)
       target_link_libraries(coro_exceptions_${name} PRIVATE vtr::throw-trace-capture)
       target_compile_definitions(coro_exceptions_${name} PRIVATE
         VTR_CORO_EXCEPTIONS_FATAL=${number} VTR_CORO_EXCEPTIONS_IMAGE_LINE=${coro_ex_image_line})
-      # On the VM images the panic prints the image line and its frames, which the
-      # offline symbolizer names from the ELF (decision 0107 item 10).
+      # On the VM images the panic prints the image line and its frames, each with the name
+      # the image's table gives it, read here with no tool, and which the offline symbolizer
+      # names again from the ELF with files and lines (decision 0107 item 10).
       set(panic_names "")
       if(NOT VTR_MCU_IMAGES AND name STREQUAL "detached")
-        set(panic_names SYMBOLIZED "#0 0x[0-9a-f]+ +vtr_panic_handler at "
+        set(panic_names
+          "#0 0x[0-9a-f]+ vtr_panic_handler\\+0x[0-9a-f]+"
+          "#[0-9]+ 0x[0-9a-f]+ \\(anonymous namespace\\)::spawns_failing\\(\\.\\.\\.\\)\\+0x[0-9a-f]+"
+          SYMBOLIZED "#0 0x[0-9a-f]+ vtr_panic_handler\\+0x[0-9a-f]+ +vtr_panic_handler at "
           "0x[0-9a-f]+ +.*spawns_failing\\(vtr::exec::executor&\\).* at tests/freestanding/coro_exceptions.cpp:"
           "fatal_case\\(int\\)")
       endif()

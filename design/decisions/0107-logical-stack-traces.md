@@ -12,8 +12,10 @@
   `cmake/`, `CMakeLists.txt`, `examples/hello-web/`, `tests/hello-minimal/`,
   `tests/freestanding/throw_causes.cpp`, `tests/freestanding/throw_lifetime.cpp`,
   `tests/freestanding/coro_exceptions.cpp`,
-  `platforms/uefi-common/src/runtime.cpp`, `platforms/web-host/`,
-  `platforms/aarch64-kernel/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
+  `platforms/uefi-common/src/runtime.cpp`, `platforms/uefi-common/src/frame_names.cpp`,
+  `platforms/web-host/`, `platforms/aarch64-kernel/`, `platforms/aarch64-uefi/`,
+  `platforms/x86_64-uefi/`, `platforms/hyperv-x86_64/`, `platforms/rpi-3b/`,
+  `platforms/rpi-zero-2w/`, `platforms/mps2-an505/`, `platforms/riscv32-virt/`,
   `platforms/rp2350-gpsdo-hat/`
 
 ## Context

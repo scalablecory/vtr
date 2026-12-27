@@ -39,7 +39,9 @@ Where they differ:
 
 `web_app_hyperv` is the shipped image, `web_app_hyperv_test` the one with the test
 services (TCP discard, chargen, echo, `/stats`). The application's part is
-`examples/web-app/hyperv.cpp`.
+`examples/web-app/hyperv.cpp`. Each image carries its function-name table (decision 0107
+item 10, as `x86_64-uefi` says), so a panic names its frames: 35,514 bytes in
+`web_app_hyperv`, 88,319 in `hello_web_hyperv` (its source lines included).
 
 Build and run with the `kvm-x86_64` preset
 (`tools/check.py test -p kvm-x86_64 m1_hyperv`). For Hyper-V,
