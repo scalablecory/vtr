@@ -93,10 +93,11 @@ nobody knows whether it was done.
 
 A server that answers before it has all of a body over 16 KiB, or of one in pieces, is
 heard. After a status of 400 or more nothing further is sent to it and the connection is
-closed (RFC 9112 9.5); the answer is a value as any other. What a body's `read`, `size` or
-`rewind` throws passes through as it is, and a `web::file` throws `web::file_error`. One
-that ends before the size it gave is `body_too_short`, an `io_failure`. After these the
-server has only a part, and can tell.
+closed (RFC 9112 9.5); the answer is a value as any other. A yes from a server that then
+does not take the rest is `maybe_done`, as it may have kept a part for the whole. What a
+body's `read`, `size` or `rewind` throws passes through as it is, and a `web::file` throws
+`web::file_error`. One that ends before the size it gave is `body_too_short`, an
+`io_failure`. After these the server has only a part, and can tell.
 
 ## Limits and frames
 
@@ -112,9 +113,9 @@ the time in the server's `Keep-Alive` field less a second when that is shorter, 
 minutes in all, and no longer than its certificate is good. What is sent once goes over it
 only within a second, or within the time of that field. The time that the machine slept
 counts, by the time of day. A connection is not kept after an answer that ends with it or
-came over HTTP/1.0, one with more behind it than it said, one that came before the server
-had the whole request, or a body left unread that is chunked or over 16 KiB. The rest of
-shorter ones is waited for 100 ms.
+came over HTTP/1.0, one with more behind it than it said, one after which the server did
+not take the whole request, a 204 that names a body, or a body left unread that is chunked
+or over 16 KiB. The rest of shorter ones is waited for 100 ms.
 
 ## Known hazards
 
@@ -123,26 +124,30 @@ shorter ones is waited for 100 ms.
   addresses for others checks them first, with a resolver of its own.
 - **A kept connection trusts its server a little.** Before one is used again the client
   looks whether the server said something unasked. What arrives in the moment between that
-  look and the request is taken for the answer: HTTP/1.1 cannot tell them apart, but for a
-  408. With https only the server that sent the earlier answer can do it; with plain http
-  also whoever can write into its connection.
+  look and the request is taken for the answer: HTTP/1.1 cannot tell them apart, but for
+  a 408. With https only the server that sent the earlier answer can do it; with plain
+  http also whoever can write into its connection. A server that wrongly sends a body
+  behind its answer to a HEAD, a moment later than the head, spoils a request that follows
+  at once: `.keep_for = 0` for that one.
 
 ## Not supported
 
 - HTTP/2, proxies, cookies, compressed answers, the headers of a body in several parts.
+- A server that sends a long answer while it still reads a long request, as one that
+  converts a file: both wait for each other, until a limit ends it.
 - On Windows, https to a site whose authority Windows would have to fetch.
 
 ## Verification
 
-- `web_client_test` (26 cases), against a server on the loopback interface: requests as
+- `web_client_test` (27 cases), against a server on the loopback interface: requests as
   they go out, that an answer does not outlive its network, addresses, methods and fields
   that are refused, bodies in each framing, limits, each failure and its text, a stop and
   the time limit at each step.
 - `web_client_kept_test` (25 cases), plain and secure: which request goes over which
   connection, for how long one is kept, how it ends, and what is never sent twice.
-- `web_client_body_test` (14 cases), plain and secure: bodies in pieces with and without a
+- `web_client_body_test` (18 cases), plain and secure: bodies in pieces with and without a
   size, their limits and failures, and a server that answers in the middle of one.
-- `web_client_file_test` (5 cases): files of the disk, one that is cut off meanwhile, and
+- `web_client_file_test` (7 cases): files of the disk, one that is cut off meanwhile, and
   on Linux a pipe.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
   another origin.

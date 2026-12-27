@@ -249,6 +249,7 @@ private:
     w.secure_port = safe_door.local_endpoint().port();
     Names names(on.loop(), {{"lab.example", loopback, dns::status::ok, w.lookup_hangs},
                             {"other.example", loopback},
+                            {"hanging.example", loopback, dns::status::ok, true},
                             {"server.test", loopback},
                             {"a.wild.test", loopback},
                             {"::1", loopback},

@@ -36,5 +36,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A server that says no before it has all of a large body is heard, and is sent no more; a
   413 was a connection that broke.
 - The connection of an answer without a body, to a HEAD or a DELETE, is kept too.
+- `options.extra = {{"Accept", "text/plain"}}` no longer compiles: the list was gone after
+  its line. Write it in the call, or keep an array; none is `web::fields()`.
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

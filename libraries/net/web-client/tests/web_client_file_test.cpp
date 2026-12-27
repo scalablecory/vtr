@@ -9,6 +9,7 @@
 #ifdef __linux__
 #include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 #endif
 
 using namespace fixture;
@@ -133,7 +134,36 @@ TEST_CASE("web file: a redirect that wants it again gets all of it") {
   CHECK(w.body() == photo(50'000));
 }
 
+TEST_CASE("web file: one that is posted twice is sent whole twice") {
+  const folder here;
+  uploader w;
+  w.name = here / "garden.jpg";
+  write(w.name, photo(50'000));
+  const std::string end = w.run([](fixture::world& on, test_client& web) -> task<std::string> {
+    web::file open(static_cast<uploader&>(on).name);
+    for (int times = 0; times != 2; ++times)
+      (void)co_await web.post(on.at("/photos"), open);
+    co_return "done";
+  });
+  CHECK_EQ(end, "done");
+  CHECK_EQ(w.heard.size(), std::size_t{2});
+  CHECK(w.body() == photo(50'000));
+}
+
 #ifdef __linux__
+TEST_CASE("web file: one that may not be looked for is not called missing") {
+  if (::geteuid() == 0)
+    SKIP("root may look everywhere");
+  const folder here;
+  uploader w;
+  std::filesystem::create_directory(here / "closed");
+  std::filesystem::permissions(here / "closed", std::filesystem::perms::none);
+  CHECK_EQ(w.send(here / "closed/garden.jpg"),
+           "io_failure: the file cannot be read: it may be a directory, or somebody else's, or "
+           "its disk fails");
+  std::filesystem::permissions(here / "closed", std::filesystem::perms::owner_all);
+}
+
 TEST_CASE("web file: a pipe is sent once, and a file of /proc whole though it says 0") {
   const folder here;
   uploader w;

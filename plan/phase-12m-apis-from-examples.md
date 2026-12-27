@@ -439,6 +439,15 @@ stack) go together.
       - [x] `web.post(address, web::file(name))`, or any source of pieces.
       - [ ] Both workarounds in `detail/` go when `http::client` has what
         `plan/briefs/windows-pc-notes.md` proposes ("Known gaps").
+      - [ ] A POST that may be repeated (it carries a number of its own, an
+        `Idempotency-Key`) has no way to say so. With one, `{.may_repeat = true}`, it would
+        go over any kept connection and be asked again as a GET is. Without it a POST goes
+        over a kept connection within a second only: on the made-up network, 20 ms there
+        and back, one sent in the 20 ms around the server's own limit is lost, and never
+        one outside them; a program with a fixed period of 5, 60 or 75 s meets such a limit
+        each time, as servers have just these.
+      - [ ] `web::testing::server` answers a path with the same each time: a test of a
+        program that asks until a job is done wants `answers(path, {"running", "done"})`.
       - [ ] A `web::file` blocks the loop while the disk gives a piece: the tree has no
         file that is read beside the loop, by io_uring and IOCP.
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that

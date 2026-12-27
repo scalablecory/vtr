@@ -36,9 +36,11 @@ constexpr errc to_errc(file_error code) noexcept {
   return code == file_error::not_found ? errc::not_found : errc::io_failure;
 }
 
-// A file that is open until this goes. It is sent as long as it was when the request began: what
-// others write behind its end meanwhile is left out, and one that got shorter throws
-// web::error::body_too_short. A pipe has no size and is sent once.
+// A file that is open until this goes, and that each request sends from its beginning. It is sent
+// as long as it was when the request began: what others write behind its end meanwhile is left
+// out, and one that got shorter throws web::error::body_too_short. So does one that never had as
+// many bytes as the system says, as those under /sys, and on Windows one whose disk fails. A pipe
+// has no size and is sent once.
 class file {
 public:
   // Throws: state_conflict (not_found), io_failure (cannot_read).
@@ -46,9 +48,10 @@ public:
     std::error_code ignored;
     if (std::filesystem::is_directory(name, ignored) || // Linux opens one, and gives no byte
         from_.open(name, std::ios::in | std::ios::binary) == nullptr) {
-      if (std::filesystem::exists(name, ignored))
-        raise<io_failure>(file_error::cannot_read);
-      raise<state_conflict>(file_error::not_found);
+      // One in a directory that nobody may look into is neither there nor not.
+      if (std::filesystem::status(name, ignored).type() == std::filesystem::file_type::not_found)
+        raise<state_conflict>(file_error::not_found);
+      raise<io_failure>(file_error::cannot_read);
     }
   }
 

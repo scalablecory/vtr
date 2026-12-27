@@ -202,6 +202,10 @@ TEST_CASE("web client kept: an answer without a body keeps it when nothing came 
     for (const char* const behind :
          {"x", "\r\n", "\r\n\r\n", "hello\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"})
       CHECK(!twice("GET", none + behind));
+    // What a 204 says of a body may come later.
+    CHECK(twice("GET", "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"));
+    CHECK(!twice("GET", "HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\n"));
+    CHECK(!twice("GET", "HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n"));
     CHECK(!twice("GET", "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"));
     CHECK(!twice("GET", "HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\n\r\n"));
   });
@@ -514,7 +518,7 @@ TEST_CASE("web client kept: nothing of a request stays for the next one") {
     v.options.extra = std::span<const http::field>(secrets);
     v.before = [&v](std::size_t number) {
       if (number == 1)
-        v.options.extra = {};
+        v.options.extra = web::fields();
     };
     CHECK(v.goes({{.method = "POST", .body = "one"}, {}}) == order{1, 1});
     REQUIRE(v.heard.size() == 2);

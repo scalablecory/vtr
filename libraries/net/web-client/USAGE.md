@@ -324,9 +324,11 @@ and ten minutes in all. That is a socket for each, and the 64 KiB for a secure o
 all the same.
 
 These end their connection, and the next request makes one: a body that you did not read
-to its end, unless it is short; a server that says so, or that answered before it had all
-of what you sent. A POST goes only over a connection whose last request is less than a
-second old, or that the server has said it keeps for longer.
+to its end, unless it is short; a server that says so, or that did not take all of what
+you sent. A POST goes only over a connection whose last request is less than a
+second old, or that the server has said it keeps for longer: a server may hang up while
+the report is on its way, and nobody would know whether it came. So a program that posts
+every ten seconds makes a connection each time, 80 ms above in place of 20.
 
 ## When it goes wrong
 

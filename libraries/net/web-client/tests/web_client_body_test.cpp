@@ -63,6 +63,25 @@ struct slow_source : plain_source {
     co_return slept.has_value() ? plain_source::read(room) : 0;
   }
 };
+// Has one piece, and nothing more for two hours. It says that it was stopped, or throws.
+struct stuck_source : plain_source {
+  exec::executor* loop = nullptr;
+  bool throws = false;
+  task<std::size_t> read(std::span<std::byte> room, io::cancel_token stop) {
+    if (given != 0) {
+      const auto slept = co_await loop->sleep_for(time::minutes(120), stop);
+      if (!slept && throws)
+        raise<state_conflict>(errc::canceled);
+      if (!slept)
+        co_return 0;
+    }
+    co_return plain_source::read(room);
+  }
+};
+// Has nothing, and is not changed by being asked.
+struct const_source {
+  std::size_t read(std::span<std::byte>) const { return 0; }
+};
 struct later_source : plain_source {
   task<std::size_t> read(std::span<std::byte> room) { co_return plain_source::read(room); }
 };
@@ -153,6 +172,9 @@ void both_ways(void (*one)(sender&)) {
   }
 }
 
+constexpr std::string_view nobody_knows =
+    "connection_failure: there is no answer, and it may have done what was asked, or not: look "
+    "there before you send it again";
 constexpr std::string_view no_room =
     "HTTP/1.1 413 Content Too Large\r\nContent-Length: 9\r\n\r\ntoo large";
 
@@ -252,7 +274,7 @@ TEST_CASE("web client body: what its read throws ends the request and passes thr
     struct once_only {
       int rounds = 0;
       std::size_t read(std::span<std::byte> room) {
-        if (rounds == 1)
+        if (rounds == 2)
           raise<state_conflict>(errc::closed);
         room[0] = std::byte{'x'};
         return 1;
@@ -431,14 +453,91 @@ TEST_CASE("web client body: a yes that comes before the end does not end the sen
   });
 }
 
+TEST_CASE("web client body: a yes from a server that does not take the rest is none") {
+  both_ways([](sender& s) {
+    for (const then after : {then::sleeps, then::hangs_up}) {
+      s.impatient_after = 1'000;
+      s.answer = [&s, after](const std::string&) {
+        s.impatient_after = 0;
+        return reply{ok("got it").bytes, after};
+      };
+      plain_source endless{.total = std::size_t{1} << 40};
+      CHECK_EQ(s.post(endless, {.silence = 3_s}), std::string(nobody_knows));
+      CHECK(s.took < 4_s);
+      CHECK_EQ(s.next, "next");
+    }
+  });
+}
+
+TEST_CASE("web client body: one that waits is not waited for when the server has gone or says no") {
+  both_ways([](sender& s) {
+    for (const bool throws : {false, true}) {
+      for (const bool says_no : {false, true}) {
+        s.impatient_after = 1;
+        s.answer = [&s, says_no](const std::string&) {
+          s.impatient_after = 0;
+          return reply{says_no ? std::string(no_room) : "", then::hangs_up};
+        };
+        stuck_source stuck;
+        stuck.total = 100;
+        stuck.most = 10;
+        stuck.throws = throws;
+        s.posts = [&stuck](sender& self, poster& web, const std::string& where) {
+          stuck.loop = &self.net->loop();
+          return web.post(where, stuck);
+        };
+        CHECK_EQ(s.run(sender::go),
+                 says_no ? "413 Content Too Large: too large" : std::string(nobody_knows));
+        CHECK(s.took < 1_s);
+        CHECK_EQ(stuck.given, std::size_t{10});
+      }
+    }
+  });
+}
+
+TEST_CASE("web client body: what follows a redirect has a limit, though the body had none") {
+  both_ways([](sender& s) {
+    const std::string slow_words = "HTTP/1.1 303 See Other\r\nContent-Length: 16000\r\nLocation: ";
+    s.answer = [&](const std::string& request) {
+      return first_line(request).contains(" / ")
+                 ? reply{slow_words + "/second\r\n\r\n", then::drips}
+                 : ok("hello");
+    };
+    plain_source some{.total = 100};
+    CHECK_EQ(s.post(some, {.within = 2_s, .silence = 2_s}), "200 OK: hello");
+    CHECK(s.took >= 2_s);
+    CHECK(s.took < 3_s);
+
+    if (s.secure) // from there it goes to no http
+      return;
+    s.answer = [&s](const std::string&) { return moved(303, s.at("/", "hanging.example")); };
+    plain_source more{.total = 100};
+    CHECK_EQ(s.post(more, {.within = 2_s}), "connection_failure: it took too long");
+    CHECK(s.took >= 2_s);
+    CHECK(s.took < 3_s);
+  });
+}
+
+TEST_CASE("web client body: one that is posted again begins anew, and a const one is one") {
+  both_ways([](sender& s) {
+    source_again again;
+    again.total = 40'000;
+    for (int times = 0; times != 2; ++times) {
+      CHECK_EQ(s.post(again), "200 OK: hello");
+      CHECK(body_of(s.sent()) == text_of(40'000));
+    }
+    const const_source none;
+    CHECK_EQ(s.post(none), "200 OK: hello");
+    CHECK_EQ(body_of(s.sent()), "");
+  });
+}
+
 TEST_CASE("web client body: a server that hangs up without a word may have done it") {
   both_ways([](sender& s) {
     s.impatient_after = 1'000;
     s.answer = [](const std::string&) { return reply{"", then::hangs_up}; };
     plain_source endless{.total = std::size_t{1} << 40};
-    CHECK_EQ(s.post(endless),
-             "connection_failure: there is no answer, and it may have done what was asked, or "
-             "not: look there before you send it again");
+    CHECK_EQ(s.post(endless), std::string(nobody_knows));
     CHECK_EQ(s.next, "next");
   });
 }

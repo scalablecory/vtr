@@ -215,6 +215,17 @@ TEST_CASE("web client: a field's value may hold tabs, spaces and more than ASCII
   CHECK(w.heard[0].contains("X-A: a\tb \xc3\xa9\r\n"));
 }
 
+TEST_CASE("web client: a list of fields that would be gone after its line is refused") {
+  const auto takes_a_list = [](auto options) {
+    return requires { options.extra = {{"Accept", "text/plain"}}; };
+  };
+  CHECK(!takes_a_list(web::request_options()));
+  const auto takes_an_array = [](auto options, std::span<const http::field> all) {
+    return requires { options.extra = all; };
+  };
+  CHECK(takes_an_array(web::request_options(), {}));
+}
+
 TEST_CASE("web client: what is no web address or method is refused before anything is sent") {
   world w;
   constexpr std::string_view refused =

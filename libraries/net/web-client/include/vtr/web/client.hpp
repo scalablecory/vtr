@@ -62,6 +62,10 @@ public:
   fields() noexcept = default;
   fields(std::initializer_list<http::field> list) noexcept : all_(list.begin(), list.size()) {}
   fields(std::span<const http::field> list) noexcept : all_(list) {}
+  // Not `options.extra = {{"Accept", "text/plain"}}`: such a list is gone after its line. It is
+  // written out in the call, or stands in an array that lives as long as the options. `{}` is such
+  // a list too: for none, `web::fields()`.
+  fields& operator=(std::initializer_list<http::field> list) = delete;
   [[nodiscard]] std::span<const http::field> all() const noexcept { return all_; }
 
 private:
@@ -147,7 +151,8 @@ public:
   // and timed_out says that no server has got it. After these two and a protocol_failure nobody
   // here knows whether the server did what it says; nor after a failure at another host(), to
   // which it has sent the client on. A server that says no before it has all of a large body is
-  // sent no more of it, and that is its answer.
+  // sent no more of it, and that is its answer. One that says yes and then does not take the rest
+  // is a maybe_done.
   // Throws, beside the client's: io_failure (body_too_short), and what the source throws.
   task<answer> post(std::string_view address, body with, request_options options = {}) {
     return request("POST", address, with, options);

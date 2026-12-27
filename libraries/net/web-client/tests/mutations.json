@@ -97,7 +97,7 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "        co_await skip_body(stop);",
+  "from": "        co_await skip_in_time(stop);",
   "to": "        (void)0;",
   "test": "web_client_redirect_test",
   "filter": "ten redirects are followed",
@@ -250,8 +250,8 @@
  },
  {
   "file": "libraries/net/web-client/include/vtr/web/detail/exchange.hpp",
-  "from": "      end_well(nothing_behind_);",
-  "to": "      end_well(nothing_behind_ || true);",
+  "from": "      end_well(nothing_behind_ && !promises_too_much());",
+  "to": "      end_well(!promises_too_much());",
   "test": "web_client_kept_test",
   "filter": "nothing came behind its head",
   "why": "the rest of a wrong body is the next answer"

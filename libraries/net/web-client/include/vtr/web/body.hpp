@@ -20,9 +20,10 @@
 //
 // With a size the server hears it first, and no byte after that many is asked for; fewer throw
 // web::error::body_too_short. Without one the body goes out in chunks (RFC 9112 7.1), which a few
-// servers refuse. Without `rewind` a redirect that wants the body once more (307, 308) is the
-// answer that the program gets. What one of these throws ends the request and passes through; the
-// server then knows that it has only a part.
+// servers refuse. `rewind` comes first in each request, so that a source can be sent again; one
+// without it goes on where it stands, and a redirect that wants the body once more (307, 308) is
+// the answer that the program gets. What one of these throws ends the request and passes through;
+// the server then knows that it has only a part.
 #pragma once
 
 #include <concepts>
@@ -70,7 +71,7 @@ public:
     requires(!std::same_as<std::remove_cvref_t<Source>, body> &&
              piece_source<std::remove_reference_t<Source>>)
   body(Source&& source) noexcept // NOLINT(google-explicit-constructor)
-      : source_(__builtin_addressof(source)),
+      : source_(const_cast<void*>(static_cast<const void*>(__builtin_addressof(source)))),
         acts_(&acts_of<std::remove_reference_t<Source>>::own) {}
 
   // Whether it comes in pieces; `text` is all of it if not.
@@ -118,7 +119,7 @@ private:
   };
 
   std::string_view text_;
-  void* source_ = nullptr;
+  void* source_ = nullptr; // `acts_` knows its type, and whether it is const
   const acts* acts_ = nullptr;
 };
 

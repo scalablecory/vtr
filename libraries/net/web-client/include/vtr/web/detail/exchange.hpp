@@ -134,6 +134,10 @@ public:
     address = *copied;
     shared_->host.clear();
     going_along fields;
+    // Before the address of a file that was sent before; one that cannot goes on where it stands.
+    in_steps_ = what.body.in_pieces();
+    if (in_steps_)
+      (void)from_program(what, [&] { return what.body.rewind(); });
     for (int redirects = 0;; ++redirects) {
       const auto image = image_of(what.fields, fields, words);
       const auto found = where(what.method, image);
@@ -169,7 +173,7 @@ public:
       fields.same_origin = fields.same_origin && next->same_origin; // it never comes back
       address = next->address;
       if (!finished && is_short())
-        co_await skip_body(stop);
+        co_await skip_in_time(stop);
       hang_up();
     }
   }
@@ -283,6 +287,17 @@ private:
     time_.stop = {};
   }
 
+  // `skip_body` for a redirect, which has a limit of its own where the call has none.
+  task<void> skip_in_time(io::cancel_token stop) {
+    if (!in_steps_)
+      return skip_body(stop);
+    return skip_within(stop);
+  }
+  [[gnu::noinline]] task<void> skip_within(io::cancel_token stop) {
+    co_await io::within(*loop, within, stop,
+                        [this](io::cancel_token end) { return skip_body(end); });
+  }
+
   // One request to one server, over a connection that was kept if there is one. False when
   // `stop` came first.
   task<bool> ask_there(const http::prepared_request& request, const asked_for& what,
@@ -296,7 +311,7 @@ private:
     while (true) {
       if (!wire_.is_open()) {
         bool open = false;
-        if (what.body.in_pieces())
+        if (in_steps_)
           open = co_await reach_in_time(stop);
         else
           open = co_await reach(stop);
@@ -324,8 +339,15 @@ private:
     // http drops what came behind such a head and does not say so: the rest of it would be the
     // next answer.
     if (head.body == http::response_framing::none)
-      end_well(nothing_behind_);
+      end_well(nothing_behind_ && !promises_too_much());
     co_return true;
+  }
+  // Whether a 204, which has no body, names one (RFC 9112 6.3): a server that is wrong there may
+  // send it a moment later.
+  [[nodiscard]] bool promises_too_much() const noexcept {
+    const std::string_view length = head.find("Content-Length");
+    return head.status == 204 &&
+           ((!length.empty() && length != "0") || !head.find("Transfer-Encoding").empty());
   }
 
   // Opens the wire with a connection that was kept, if there is one on which the server waits.
@@ -472,6 +494,9 @@ private:
     nothing_behind_ = wire_.marks.heads.only(stats_.interim - interim + 1);
     head_room.lift();
     keep_head(**came);
+    // A yes to a part of what was sent: it may have kept that for the whole.
+    if (cut_short_ && head.status / 100 == 2)
+      co_return error::cut_off;
     unless_answered.on = nullptr;
     config_.read_timeout = silence_;
     co_return std::nullopt;
@@ -535,7 +560,13 @@ private:
           static_cast<std::size_t>(std::min<std::uint64_t>(left, piece.tailroom() - chunk_tail));
       const progress so_far = *what.so_far;
       *what.so_far = {.maybe_done = false, .in_the_body = true};
-      const std::size_t count = co_await what.body.read(piece.spare().first(room), time_.stop);
+      std::size_t count = 0;
+      try {
+        count = co_await what.body.read(piece.spare().first(room), time_.stop);
+      } catch (...) { // that it was told to stop is no failure of its own
+        if (!time_.stop.requested())
+          throw;
+      }
       *what.so_far = so_far;
       if (time_.stop.requested()) // not the end of the body, whatever it says
         co_return false;
@@ -586,6 +617,7 @@ private:
       if (!ended)
         co_return false;
     }
+    wire_.marks.failure.reset(); // of the sending
     wire_.hear_first(std::move(early));
     co_return true;
   }
@@ -604,19 +636,26 @@ private:
     if (!sent && !time_.stop.requested())
       (void)co_await loop->sleep_for(rest_within, heard);
   }
-  // The one who listens, until there is the status of an answer. A no ends the `sending`.
+  // The one who listens, until there is the status of an answer. A no ends the `sending`, and so
+  // does a server that is gone.
   task<void> listen(vtr::lease& early, io::cancel_token listening, io::cancel_source& sending,
                     io::cancel_source& heard) {
     int status = 0;
-    while (status == 0 && early.tailroom() != 0) {
+    bool gone = false;
+    while (status == 0 && !gone && early.tailroom() != 0) {
       auto more = co_await wire_.listen(std::move(early), listening);
       early = std::move(more.buffer);
-      if (!more.status || *more.status == 0)
+      if (listening.requested())
         break;
+      gone = !more.status || *more.status == 0;
+      if (gone) {
+        wire_.marks.failure = more.status ? errc::connection_reset : more.status.error();
+        break;
+      }
       const auto all = early.bytes();
       status = early_status({reinterpret_cast<const char*>(all.data()), all.size()});
     }
-    if (status >= 400)
+    if (status >= 400 || gone)
       sending.request_cancel();
     heard.request_cancel();
   }
@@ -659,7 +698,8 @@ private:
   moment born_;                 // the connection in `wire_`
   moment asked_;                // when its last request began to go out
   bool nothing_behind_ = false; // when the answer's head was read nothing had come behind it
-  bool cut_short_ = false;      // the server answered before it had the request whole
+  bool cut_short_ = false;      // the server answered, and did not take the request whole
+  bool in_steps_ = false;       // the call has no limit as a whole, so each of its steps has one
   std::optional<http_type> http_;
 };
 
