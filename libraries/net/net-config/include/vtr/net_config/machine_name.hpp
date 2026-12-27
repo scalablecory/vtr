@@ -168,8 +168,12 @@ public:
 
   // The machine's address may have changed: looks at once.
   void address_changed() noexcept { responder_.address_changed(); }
-  // The machine may have been carried to another network: asks there whether one has the name.
-  void cable_in() noexcept { responder_.link_changed(true); }
+  // The machine may have been carried to another network: asks there whether one has the name, and
+  // its browsers ask who is there.
+  void cable_in() noexcept {
+    responder_.link_changed(true);
+    this->tell_returned();
+  }
 
   [[nodiscard]] const mdns::responder_stats& stats() const noexcept { return responder_.stats(); }
 

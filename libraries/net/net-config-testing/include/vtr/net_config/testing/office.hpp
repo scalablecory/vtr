@@ -245,7 +245,7 @@ private:
     try {
       const auto answer = co_await laptop_->find(name, time::seconds(3));
       if (answer)
-        it.found = *answer;
+        it.found = answer->v4();
     } catch (...) {
       it.failure = std::current_exception(); // for the caller of laptop_finds
     }

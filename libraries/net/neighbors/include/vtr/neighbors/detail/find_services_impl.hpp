@@ -49,12 +49,37 @@ namespace detail {
   }
 }
 
-// Looks for so long, puts what is there in `out`, and ends the scope.
-inline task<void> look_and_stop(exec::executor& loop, time::duration within, service_browser& found,
-                                service_list& out, mdns::trouble& why, exec::open_scope& scope) {
-  scope.start(found.run(scope.token()));
-  (void)co_await loop.sleep_for(within, scope.token());
-  if (scope.token().requested())
+// A computer that asks for its own address when the program starts gets it so late at the most.
+inline constexpr time::duration first_address_within = time::seconds(30);
+
+// Whether the network may still get its first address: false where that is somebody else's work,
+// and done before the program begins.
+template <class Source>
+bool address_may_come(Source& net) {
+  if constexpr (requires { service_source<Source>::address_may_come(net); })
+    return service_source<Source>::address_may_come(net);
+  else
+    return false;
+}
+
+// Looks for so long, from when it hears on a link, puts what is there in `out`, and ends the scope.
+template <class Source>
+task<void> look_and_stop(Source& net, time::duration within, service_browser& found,
+                         service_list& out, mdns::trouble& why, exec::open_scope& scope) {
+  exec::executor& loop = service_source<Source>::loop(net);
+  const io::cancel_token stop = scope.token();
+  scope.start(found.run(stop));
+  const time::instant began = loop.now();
+  while (found.trouble() != mdns::trouble::none && !stop.requested()) {
+    const time::duration passed = loop.now() - began;
+    if (passed >= within && (found.trouble() != mdns::trouble::no_address ||
+                             passed >= first_address_within || !address_may_come(net)))
+      break;
+    (void)co_await loop.sleep_for(time::milliseconds(50), stop);
+  }
+  if (found.trouble() == mdns::trouble::none)
+    (void)co_await loop.sleep_for(within, stop);
+  if (stop.requested())
     co_return;
   found.each([&](const service& one) { out.add(one); });
   why = found.trouble();
@@ -67,11 +92,10 @@ task<std::optional<service_list>> look_once(Source& net, service_kind kind, look
   if (how.within <= time::duration::zero() || how.most == 0)
     vtr::raise<vtr::invalid_argument>(look_error::bad_options);
   service_browser found(net, kind, {.most = how.most, .links = how.links});
-  exec::executor& loop = service_source<Source>::loop(net);
   service_list out;
   mdns::trouble why = mdns::trouble::none;
   co_await exec::with_scope(stop, [&](exec::open_scope& scope) {
-    return look_and_stop(loop, how.within, found, out, why, scope);
+    return look_and_stop(net, how.within, found, out, why, scope);
   });
   if (stop.requested())
     co_return std::nullopt;

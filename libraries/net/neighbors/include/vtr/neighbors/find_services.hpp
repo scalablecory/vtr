@@ -34,9 +34,11 @@ namespace vtr::net {
 
 // How find_services goes about it.
 struct look_options {
-  time::duration within = time::seconds(2); // for so long, and never shorter
-  std::uint32_t most = mdns::no_limit;      // services in the list
-  link_choice links{};                      // as browser_options::links
+  // For so long, and never shorter, from when this computer is in a network. One without an
+  // operating system waits for its first address before, as net.connect does.
+  time::duration within = time::seconds(2);
+  std::uint32_t most = mdns::no_limit; // services in the list
+  link_choice links{};                 // as browser_options::links
 };
 
 // The services that find_services found, by their names in the order of their letters' bytes. It

@@ -57,7 +57,8 @@ struct browser_options {
 //   static random::key key(Source&);             // from entropy
 //   static task<void> listen(auto& browser, Source&, link_choice, io::cancel_token stop);
 // where listen() goes on until `stop`, whatever fails, and works through browser.book(),
-// browser.has_news() and browser.trouble_is().
+// browser.has_news() and browser.trouble_is(). It may have
+//   static bool address_may_come(Source&);       // the machine asks for its first address itself
 template <class Source>
 struct service_source;
 
@@ -140,6 +141,8 @@ public:
   // For a service_source alone.
   [[nodiscard]] detail::service_book<Memory>& book() noexcept { return book_; }
   void has_news() noexcept { wake_all(changed()); }
+  // Until the next has_news().
+  auto news(io::cancel_token stop) noexcept { return changed().wait(stop); }
   void trouble_is(mdns::trouble now) noexcept { trouble_ = now; }
 
 private:

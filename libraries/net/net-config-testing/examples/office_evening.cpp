@@ -47,9 +47,9 @@ private:
     }
   }
   vtr::task<void> follow(net::service_browser& printers, io::cancel_token stop) {
-    while (co_await printers.next(stop)) { // one came, moved or went
+    while (co_await printers.next(stop)) { // one was found, changed or went
       printer.clear();
-      printers.each([this](const vtr::mdns::service_news& one) {
+      printers.each([this](const net::service& one) {
         if (printer.empty()) // any will do
           printer = std::string(one.name) + " at " + io::text(one.address).c_str();
       });

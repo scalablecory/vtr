@@ -12,7 +12,6 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using mdns::service_change;
 using net::lone_service_browser;
 using net::machine_name;
 using net::service_browser;
@@ -27,7 +26,7 @@ constexpr mdns::service laser{.instance = "Laser", .type = "_ipp._tcp", .port = 
 constexpr mdns::service inkjet{.instance = "Inkjet", .type = "_ipp._tcp", .port = 631};
 constexpr mdns::service beans{.instance = "Beans", .type = "_beans._tcp", .port = 7000};
 
-// What a program was told, a line for each piece of news: "came Laser 631".
+// What a program was told, a line for each piece of news: "found Laser 631".
 struct diary {
   std::vector<std::string> lines;
   std::vector<time::instant> at;
@@ -41,7 +40,7 @@ task<void> keep(auto& browser, exec::executor& loop, diary& out, io::cancel_toke
       co_return;
     }
     out.lines.push_back(std::string(describe(news->what)) + " " + news->name + " " +
-                        std::to_string(news->port));
+                        std::to_string(news->address.port()));
     out.at.push_back(loop.now());
   }
 }
@@ -50,9 +49,9 @@ task<void> next_within(auto& browser, time::duration limit, std::optional<io::er
   if (!news)
     out = news.error();
 }
-std::vector<std::string> listed(const auto& browser) {
+std::vector<std::string> listed(auto& browser) {
   std::vector<std::string> out;
-  browser.each([&](const mdns::service_news& s) { out.emplace_back(s.name); });
+  browser.each([&](const net::service& s) { out.emplace_back(s.name); });
   return out;
 }
 using lines = std::vector<std::string>;
@@ -99,12 +98,12 @@ TEST_CASE("net-config: two browsers of one name each hear of their own type") {
   t.place.loop.spawn(keep(t.printers, t.place.loop, printed));
   t.place.loop.spawn(keep(t.shops, t.place.loop, bought));
   t.place.run_for(seconds(5));
-  CHECK(printed.lines == lines{"came Laser 631"});
-  CHECK(bought.lines == lines{"came Beans 7000"});
+  CHECK(printed.lines == lines{"found Laser 631"});
+  CHECK(bought.lines == lines{"found Beans 7000"});
   CHECK(listed(t.printers) == lines{"Laser"});
   auto& second = t.place.add_neighbor("other", inkjet);
   t.place.run_for(seconds(5));
-  CHECK(printed.lines == lines{"came Laser 631", "came Inkjet 631"});
+  CHECK(printed.lines == lines{"found Laser 631", "found Inkjet 631"});
   second.switch_off();
   t.place.run_for(seconds(5));
   CHECK_EQ(printed.lines.back(), "gone Inkjet 631");
@@ -124,7 +123,7 @@ TEST_CASE("net-config: a service whose machine has lost its power goes when its 
   printer.pull_plug();
   const time::instant pulled = t.place.loop.now();
   t.place.run_for(seconds(200));
-  REQUIRE(told.lines == (lines{"came Laser 631", "gone Laser 631"}));
+  REQUIRE(told.lines == (lines{"found Laser 631", "gone Laser 631"}));
   CHECK(told.at.back() - pulled <= seconds(120));
   CHECK(told.at.back() - pulled > seconds(100));
   CHECK(listed(t.printers).empty());
@@ -154,7 +153,7 @@ TEST_CASE("net-config: next ends with its limit, its token or the run, and tells
   t.place.run_for(seconds(1));
   t.place.loop.spawn(keep(t.printers, t.place.loop, ended));
   t.place.run_for(seconds(1));
-  CHECK(ended.lines == lines{"came Laser 631"});
+  CHECK(ended.lines == lines{"found Laser 631"});
   CHECK(ended.end == io::error::canceled);
   CHECK(t.end());
 }
@@ -232,7 +231,7 @@ TEST_CASE("net-config: a lone browser needs no name, and gets an address meanwhi
     CHECK_EQ(printers.stats().questions, 0u);
     o.give_addresses();
     o.run_for(seconds(3));
-    CHECK(told.lines == lines{"came Laser 631"});
+    CHECK(told.lines == lines{"found Laser 631"});
     CHECK(printers.stats().questions > 0u);
     stop.request_cancel();
     CHECK(o.run_to_the_end());
@@ -324,8 +323,8 @@ TEST_CASE("net-config: a neighbor's name that would steer a display does not rea
   std::string raw;
   t.place.loop.spawn(keep(t.printers, t.place.loop, heard));
   t.place.run_for(seconds(5));
-  CHECK(heard.lines == lines{"came La?2Jser? 631"});
-  t.printers.each([&](const mdns::service_news& s) { raw = s.label(); });
+  CHECK(heard.lines == lines{"found La?2Jser? 631"});
+  t.printers.each([&](const net::service& s) { raw = s.label(); });
   CHECK_EQ(raw, std::string(label));
   CHECK(t.end());
 }
