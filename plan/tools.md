@@ -2836,7 +2836,7 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
+- [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
   - [x] A gate that runs `ci.sh deps` again although a pass is on record says why
@@ -2854,7 +2854,10 @@ Done:
   - [x] `merge.py tests -p PRESET --run` of a preset that has no test of what changed says
     "NOTHING RAN" and passes; a name that is no preset is refused, and a default run of
     nothing is still a failure.
-  - [ ] What `check.py warm` saves on a cold tree: one run with ccache off.
+  - [x] What `check.py warm` saves on a cold tree: nothing with 3 jobs. The eight builds of
+    `arena`'s gate without ccache took 13 min 15 s side by side (3 presets, a job each) and 13
+    min 22 s one after another with all 3 jobs. What it brings then is that it runs while
+    something else is done.
 - [ ] **N133.** The windows-clang tidy of a source that embeds a build product
   (`audio_effect_windows_night_install.cpp`, `night.dll`) builds it first: it failed the
   lint step of a tree in which the DLL was never built. (The drives' follow-up,
@@ -2866,7 +2869,13 @@ Done:
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)
   - [x] `careless.py`: "nothing was tried", and why, in place of "0 bad".
-  - [ ] `check.py test`.
+  - [x] `check.py test`: each test gets a temporary directory of its own (`tools/test_tmp.py`,
+    TMPDIR, on Windows TMP and TEMP), and a `[note]` names what it left there. A failed
+    test's stays until the next run. All tests of `ioring`, `net-windows`, `net-linux`, `wav`
+    and `web-server` left nothing; the folders in Windows' own were `vtr-browser-*`, of page
+    tests that were stopped, and one of an old `net_windows_secret_file_test`.
+  - [ ] The gate, whose tests of a preset are one run of ctest, and `test --repeat` do not
+    look.
 - [x] **N134.** A limit on counted instructions, as `frames.json` is one on frames: a
   `counts.json` beside a component's benches (case, iterations, instructions on
   linux-clang), and `vtr_benchmark(... COUNTS ...)`, whose test `NAME_counts` compares it
@@ -2904,8 +2913,12 @@ Done:
   of tools batch 16; the open sub-items of N109.)
   - [x] The load and the jobs are kept (`build/gate/beside.json`), and the gate says when it
     has passed 20 minutes, with how many steps are left (`tools/gate_watch.py`).
-  - [ ] The price uses neither yet: no record of a time with its load existed to fit a
-    formula to.
+  - [x] The price uses both (tools batch 18): a first time goes by its jobs, as eight cold
+    builds with 1 job took 1.9 to 3 times as long as with 3, and every time by a load over
+    the number of processors.
+  - [ ] Only 21 times had been kept with their load, in two checkouts, none of them over the
+    number of processors and none a first one with other jobs. So how near the new price is
+    has not been measured, nor the load's half of it; count again after some twenty gates.
 - [x] **N129.** `merge.py tests` runs, and the gate names, the tests of a component whose
   script, page or CMake file names a changed file of another (`tools/named_files.py`):
   hello-web's pictures were retaken, `website_hello_test` reads their rows, and nothing

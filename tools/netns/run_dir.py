@@ -16,6 +16,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OWNER = '.vtr-owner'
 held = []  # the locks' files, open until the process ends
+kept = set()
 
 
 def make(name, root=ROOT, base=None):
@@ -35,8 +36,13 @@ def make(name, root=ROOT, base=None):
     return path
 
 
+def keep(path):
+    """`path`, which make() gave, stays when this process ends, until the next make()."""
+    kept.add(path)
+
+
 def remove(path, pid):
-    if os.getpid() == pid:  # not a child that was forked and ends as Python does
+    if os.getpid() == pid and path not in kept:  # not a forked child that ends as Python does
         shutil.rmtree(path, ignore_errors=True)
 
 
