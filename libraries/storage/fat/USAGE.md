@@ -24,9 +24,11 @@ it, and the program saves that as `card.img` at the end.
 #include <cstdint>
 #include <cstdio>
 #include <expected>
+#include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include <vtr/block/legacy.hpp>
@@ -78,8 +80,18 @@ int main() {
   while (card.poll()) { // brings each answer of the card to the coroutine that waits for it
   }
 
-  std::ofstream image("card.img", std::ios::binary);
+  // The file gets its name when it is whole, so a full disk leaves no half card.
+  std::ofstream image("card.img.part", std::ios::binary);
   image.write(reinterpret_cast<const char*>(memory.data()), std::ssize(memory));
+  image.close();
+  std::error_code no;
+  if (image)
+    std::filesystem::rename("card.img.part", "card.img", no);
+  if (!image || no) {
+    std::remove("card.img.part");
+    std::fputs("card.img cannot be written: is the disk full?\n", stderr);
+    return 1;
+  }
 }
 ```
 
@@ -431,30 +443,34 @@ vtr::task<bool> show(vtr::block::slice<disk_type> part, std::string path) {
   const auto found = mounted ? co_await volume.open(path, {.write = false})
                              : fat::result<fat::file>(std::unexpected(mounted.error()));
   if (!found)
-    std::printf("%s: error %d\n", path.c_str(), static_cast<int>(found.error()));
-  else if (found->is_dir())
+    throw std::runtime_error(path + ": " + describe(found.error()));
+  if (found->is_dir())
     co_await show_directory(volume, *found);
   else
     co_await show_file(volume, *found);
   co_return true;
 }
 
-vtr::task<void> show_card(disk_type& disk, std::string path) {
+// Returns the program's status.
+vtr::task<int> show_card(disk_type& disk, std::string path) {
   const vtr::io::block_geometry shape = disk.geometry();
   std::vector<std::byte> memory(shape.block_size);
   vtr::lease buffer = vtr::lease::borrow(memory);
-  const auto table = co_await partition::read_table(disk, buffer);
-  if (!table) {
-    std::printf("the partition table: error %d\n", static_cast<int>(table.error()));
-    co_return;
+  try {
+    const auto table = co_await partition::read_table(disk, buffer);
+    if (!table)
+      throw std::runtime_error(describe(table.error()));
+    if (table->k == partition::kind::none && // no table: the disk is one file system
+        co_await show({disk, 0, shape.block_count}, path))
+      co_return 0;
+    for (const partition::partition_info& part : table->partitions())
+      if (co_await show({disk, part.first, part.count}, path))
+        co_return 0;
+    std::fputs("no FAT file system on it\n", stderr);
+  } catch (const std::runtime_error& e) {
+    std::fprintf(stderr, "%s\n", e.what());
   }
-  if (table->k == partition::kind::none && // no table: the disk is one file system
-      co_await show({disk, 0, shape.block_count}, path))
-    co_return;
-  for (const partition::partition_info& part : table->partitions())
-    if (co_await show({disk, part.first, part.count}, path))
-      co_return;
-  std::puts("no FAT file system on it");
+  co_return 1;
 }
 ```
 
@@ -482,17 +498,19 @@ day,celsius
 3,6
 (and so on)
 $ fat_card disk.img /2027
-/2027: error 5
+/2027: there is no file or directory of that name
 $ fat_card holiday.jpg
 no FAT file system on it
 $ fat_card nowhere.img
 nowhere.img: I/O failure
 ```
 
-Errors are numbers here, and 5 is `not_found`. Names are found in capitals or small
-letters alike, for the letters A to Z. When your program's names have other letters, make
-the volume a `fat::volume<disk_type, 8, fat::all_letters>`, so that `Été.txt` and
-`éTÉ.txt` are one file, as on a PC. The table for it takes 0.7 KB of the program.
+What went wrong goes to stderr, and the program ends with 1, so a script that takes a file
+out with `fat_card card.img /note.txt > note.txt` knows whether it has all of it. Names
+are found in capitals or small letters alike, for the letters A to Z. When your program's
+names have other letters, make the volume a `fat::volume<disk_type, 8, fat::all_letters>`,
+so that `Été.txt` and `éTÉ.txt` are one file, as on a PC. The table for it takes 0.7 KB of
+the program.
 
 For another device, change `disk_type`. Any `io::block_device` in the form that returns
 its errors will do: for an SD card on a board that is `vtr::sd::legacy::card` over the

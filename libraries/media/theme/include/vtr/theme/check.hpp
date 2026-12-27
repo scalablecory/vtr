@@ -50,19 +50,9 @@ template <class Color>
   compare_fingerprint(out, from, fingerprint(from));
 }
 
-// Whether two fills would be taken for one another: Oklab with half the lightness, which a
-// shadow or a pressed button changes too.
-template <class Color>
-constexpr bool close(const Color& first, const Color& second) noexcept {
-  constexpr double near = 0.1;
-  auto here = first.template as<color::oklab>(), there = second.template as<color::oklab>();
-  here.c[0] /= 2;
-  there.c[0] /= 2;
-  return color::delta_e_ok(here, there) < near;
-}
-
-// Whether two fills would be, or one of them for `danger` by somebody who is color blind, to
-// whom a dark green brand is that red.
+// Whether two fills would be taken for one another (`close`), or one of them for `danger` by
+// somebody who is color blind, to whom a dark green brand is that red. The third color of a theme
+// is compared with each of the others so.
 template <class Color>
 constexpr void remark_close(basic_report<Color>& out, role one, const Color& first, role other,
                             const Color& second) noexcept {
@@ -75,7 +65,7 @@ constexpr void remark_close(basic_report<Color>& out, role one, const Color& fir
              .second_color = second});
     return;
   }
-  if (other != roles::danger)
+  if (other != roles::danger && one != roles::third)
     return;
   const sights here(first), there(second);
   finding worst{.what = finding::kind::alike,
@@ -118,6 +108,7 @@ constexpr void remark_blends(basic_report<Color>& out, const recipe& from,
   using finding = basic_finding<Color>;
   const auto given = colors.find(fill);
   const bool chosen = fill == roles::accent || (fill == roles::second && from.has_second) ||
+                      (fill == roles::third && from.third_from == third_color::given) ||
                       from.replacement_of(fill, colors.shown) != nullptr;
   if (!given || !chosen)
     return;
@@ -285,6 +276,10 @@ constexpr void remark_steps(basic_report<Color>& out, const recipe& from,
   for (const core_rule& each : core_rules)
     if (each.how.how == rule::kind::step)
       remark_still(out, from, colors, each.who, each.how.from);
+  if (from.has_third())
+    for (const core_rule& each : third_rules)
+      if (each.how.how == rule::kind::step)
+        remark_still(out, from, colors, each.who, each.how.from);
   for (const addition& each : from.additions)
     if (each.how.how == rule::kind::step)
       for (int i = 0; i < each.who.count; ++i) {
@@ -314,11 +309,12 @@ template <class Color>
 }
 
 // What someone who chose these colors would want to know, though nothing is wrong:
-// - `accent` moved away from the brand color, or `second` from a second color that was given;
+// - `accent` moved away from the brand color, or `second` or `third` from the color given for it;
 // - a fill that the program chose, as a seed or an override, has less contrast on a surface than
 //   a mark needs, so that its button wants an outline;
 // - two of `accent`, `second` and `danger` are nearly one color, or one of the first two is
 //   `danger` to somebody who is color blind;
+// - `third` is nearly the color of one of those three, or is it to somebody who is color blind;
 // - two of a set, or one of it and a color it keeps clear of, look alike to some vision. What
 //   the library chose is only this, and a finding where two of a set are one color;
 // - a member of a set is close to a status color that the set was not told to keep clear of;
@@ -335,13 +331,20 @@ template <class Color>
   for (const role& fill :
        {roles::accent, roles::second, roles::success, roles::warning, roles::danger, roles::info})
     detail::remark_blends(out, from, colors, fill);
-  constexpr role pairs[][2] = {{roles::accent, roles::danger},
-                               {roles::second, roles::danger},
-                               {roles::second, roles::accent}};
-  for (const auto& pair : pairs) {
-    const auto first = colors.find(pair[0]), second = colors.find(pair[1]);
-    if (first && second && !from.exempts(pair[0], pair[1]))
-      detail::remark_close(out, pair[0], *first, pair[1], *second);
+  const auto compare = [&](const role& one, const role& other) {
+    const auto first = colors.find(one), second = colors.find(other);
+    if (first && second && !from.exempts(one, other))
+      detail::remark_close(out, one, *first, other, *second);
+  };
+  compare(roles::accent, roles::danger);
+  compare(roles::second, roles::danger);
+  compare(roles::second, roles::accent);
+  if (from.has_third()) {
+    if (from.third_from == third_color::given)
+      detail::remark_moved(out, from, colors, roles::third, roles::other_partner);
+    detail::remark_blends(out, from, colors, roles::third);
+    for (const role& other : {roles::danger, roles::accent, roles::second})
+      compare(roles::third, other);
   }
   for (const addition& each : from.additions) {
     detail::remark_alike(out, from, colors, each);

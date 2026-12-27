@@ -286,10 +286,10 @@ Claude's reading, the protocol both leads follow:
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
   `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
-  page of Contour too; what stays is the open items, and **now** a new look of the studio,
-  which the owner asked for on 2026-12-26, with a third color in `libraries/media/theme`
-  (a theme that does not ask for it stays the same to the bit). It reads and never changes your
-  guides, hello-web's source and the README. The next free decision number is 0260.
+  page of Contour too, and the studio's new look with a third color in
+  `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
+  stays is the open items. It reads and never changes your guides, hello-web's source and
+  the README. The PC's next free decision number is 0264.
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -315,6 +315,11 @@ Claude's reading, the protocol both leads follow:
   `hal/windows/ioring`, `iphelper`, `log-windows` and `random-windows`, `hal/linux/log-linux`
   and `random-linux`, and `from(source)` in `libraries/core/random`. `libraries/core/log`,
   `iocp`, `uring` and `async-io` are called as they are.
+- **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
+  `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
+  `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new
+  tool that repeats a command, and where compile-only tests are registered. Not `tools/ci/`,
+  `tools/hooks/`, `tools/interop/` or `tools/screenshots/`, yours.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

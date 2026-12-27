@@ -230,6 +230,41 @@ TEST_CASE("paste: what is no snippet is refused with its line and why") {
            "line 2: A pair names series, and the theme has no such colors.");
 }
 
+TEST_CASE("paste: a third color is read as it is written, and refused where there can be none") {
+  const std::string first = "constexpr auto look = theme::from(0x6d28d9)\n";
+  constexpr struct {
+    std::string_view calls, answer;
+  } cases[] = {
+      {".third();", "seed=6d28d9&third=found&made=00000000"},
+      {".third(0x00c26e);", "seed=6d28d9&third=00c26e&made=00000000"},
+      {".third(theme::p3(0x00c26e));",
+       "seed=6d28d9&third=oklch-0.70165-0.22602-158.12&made=00000000"},
+      // The order is the person's: the harmony may come after.
+      {".third()\n.partner(theme::harmony::triad)\n.with(third, 0x112233)\n"
+       ".exempt(third, other_partner);",
+       "seed=6d28d9&harmony=triad&third=found&both.third=112233&leave=third.other-partner"
+       "&made=00000000"},
+      {".partner(theme::harmony::complement)\n.third(0x00c26e);",
+       "seed=6d28d9&harmony=opposite&third=00c26e&made=00000000"},
+      {".partner(0x0ea5e9)\n.third();", "seed=6d28d9&second=0ea5e9&third=found&made=00000000"},
+      {".third()\n.third(0x00c26e);", "line 3: This theme has its third color already."},
+      {".third(0x00c26e)\n.third();", "line 3: This theme has its third color already."},
+      {".third(0x00c26);", "line 2: Here should be a color like 0x6d28d9, not '0x00c26'."},
+      {".third(;", "line 2: Here should be a color like 0x6d28d9, not ';'."},
+      {".third()\n.partner(theme::harmony::complement);",
+       "line 3: This harmony, complement, has no third color to find: .third(0x...) gives one."},
+      {".with(third_text, 0x112233);",
+       "line 2: A line names the third color, and the theme has none: it needs .third()."},
+      {".exempt(accent, third);",
+       "line 2: A line names the third color, and the theme has none: it needs .third()."},
+  };
+  for (const auto& each : cases) {
+    const std::string text = first + std::string(each.calls);
+    CHECK_EQ(link_of(paste(text)), each.answer);
+    CHECK(check_paste(text).empty());
+  }
+}
+
 TEST_CASE("paste: a snippet that is cut off is refused, unless what is left is a theme") {
   const std::size_t enough = whole.find("0x1234abcd);") + 12; // the theme's own end
   for (std::size_t length = 0; length < whole.size(); ++length) {
@@ -251,7 +286,7 @@ TEST_CASE("paste: bytes that no snippet has are not repeated, and a long word is
 }
 
 TEST_CASE("paste: a theme takes as many colors as a recipe holds, and no more") {
-  std::string text = "constexpr auto look = theme::from(0x6d28d9)\n";
+  std::string text = "constexpr auto look = theme::from(0x6d28d9).third()\n";
   int taken = 0;
   for (const char* form : {"", "theme::light, ", "theme::dark, "})
     for (const studio::named_role& each : studio::named_roles) {

@@ -6,6 +6,7 @@
 #include <print>
 #include <string>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 #include <vtr/x509-crypto/chain.hpp>
 #include <vtr/x509/pem.hpp>
 #include <vtr/x509/system_anchors.hpp> // vtr::x509-system: Linux or Windows
@@ -37,11 +38,11 @@ int main(int argc, char** argv) try {
   if (!answer) { // which one, counted as the server sent them, and why
     std::println("{}: certificate {}: {}", argv[1], answer.error().at + 1,
                  x509::to_string(answer.error().why));
-    return 1;
+    return vtr::end_of_output(1, 2);
   }
   std::println("{}: believed", argv[1]);
-  return 0;
-} catch (const vtr::failure& e) { // this machine has no list of whom it trusts
+  return vtr::end_of_output(0, 2); // 2 when the answer cannot be written
+} catch (const vtr::failure& e) {  // this machine has no list of whom it trusts
   std::println(stderr, "{}", e.what());
   return 2;
 }

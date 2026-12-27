@@ -69,6 +69,11 @@ const height = (hz) => {
   return 20 * Math.log10(2 * Math.hypot(a, b) / all.length);
 };
 const rest = (ms) => new Promise((done) => setTimeout(done, ms));
+// While something plays: so long by the sound's own clock, which stands when the computer is busy.
+const hears = (ms) => {
+  const { context } = listener, end = context.currentTime + ms / 1000;
+  return until(() => context.currentTime >= end, "the sound to go on");
+};
 
 const file = (name, form) => new page.File([form instanceof Uint8Array ? form : wav(form)], name);
 const holding = (one) => {
@@ -255,7 +260,7 @@ say("the switch", follows());
 doc.querySelector("#switch :checked").focus();
 const flip = async (key) => {
   await browser.press(key);
-  await rest(1000);
+  await hears(1000);
 };
 await flip("ArrowLeft");
 const boost = tell();
@@ -267,7 +272,7 @@ say("  louder than off", `at 30, 60, 1000 and 10,000 Hz, the simple boost by ${c
 await flip("ArrowLeft"); // around the end
 say("  and around", `${doc.querySelector("#switch :checked").value}, louder by ${change(tell(), original)} dB`);
 const heard = async (what) => {
-  await rest(1100); // 0.75 s of them are what `tell` looks at
+  await hears(1100); // 0.75 s of them are what `tell` looks at
   say(what, `${knobs()}; heard ${change(tell(), original)} dB`);
 };
 $("red").click();
@@ -286,27 +291,27 @@ await stands("Deeper as it rings");
 const { matches } = Object.getOwnPropertyDescriptors(page.MediaQueryList.prototype);
 Object.defineProperty(page.MediaQueryList.prototype, "matches", { get: () => true, configurable: true });
 $("hits").click(); // or no other place would be told
-await rest(300);
+await hears(300);
 $("rings").click();
 await stands("  for who wants no motion");
 Object.defineProperty(page.MediaQueryList.prototype, "matches", matches);
 $("hits").click();
-await rest(300);
+await hears(300);
 $("rings").click();
-await rest(600);
+await hears(600);
 const deep = top("summit").says;
 await press("play", "Space");
 await until(() => played.paused, "a pause");
 await rest(100);
 say("  a pause", `the top was at ${deep}, and is at ${top("summit").says}`);
 await press("play", "Space");
-await rest(1000);
+await hears(1000);
 doc.querySelector('[value="boost"]').click();
 // The player keeps Contour ready beside it, whose knob goes on moving.
 turn("movement", 0);
-await rest(300);
+await hears(300);
 turn("movement", 1);
-await rest(1000);
+await hears(1000);
 say("  the simple boost", `Contour's top at ${top("summit").says}; ${words("movement-says")}`);
 doc.querySelector('[value="contour"]').click();
 $("hits").click();
@@ -316,7 +321,7 @@ turn("bass", 0.2);
 await heard("  a little bass");
 $("volume").value = 0.5;
 $("volume").dispatchEvent(new page.Event("input", { bubbles: true }));
-await rest(1000);
+await hears(1000);
 say("half the volume", `1000 Hz ${(tell()[2] - original[2]).toFixed(0)} dB`);
 $("place").value = 20;
 $("place").dispatchEvent(new page.Event("input", { bubbles: true }));
@@ -328,7 +333,7 @@ say("Space on it", `the button now says ${words("play")}`);
 $("orange").click();
 turn("movement", 1);
 await press("play", "Space");
-await rest(1500);
+await hears(1500);
 const ringing = top("summit").says;
 choose(file("None.wav", new Uint8Array(100)));
 await until(() => seen("refused"), "a sentence");
@@ -437,16 +442,18 @@ await until(() => /44,100/.test(words("form")), "the next one");
 say("  one of a higher rate", words("treble-says"));
 turn("treble", 0);
 
-// A computer that is too slow: the audio thread's clock says that each block took so long.
-const { addModule } = page.AudioWorklet.prototype, rates = [];
-let took = 0.5;
+// A computer that is too slow: the audio thread's clock says that each block took so long. It is fast
+// until the song is heard at a place far from its beginning, so what is seen here does not depend on
+// how fast this computer is.
+const { addModule } = page.AudioWorklet.prototype, rates = [], contexts = [];
+let took = 0;
 page.AudioWorklet.prototype.addModule = async function (address) {
   await addModule.call(this, new URL(`slow_clock.js?${took}`, location.href).href);
   return addModule.call(this, new URL(address, page.location).href);
 };
 const Context = page.AudioContext;
 page.AudioContext = class extends Context {
-  constructor(how) { super(how); rates.push(this.sampleRate); }
+  constructor(how) { super(how); rates.push(this.sampleRate); contexts.push(this); }
 };
 const fast = { format: "s16", rate: 192000, channels: 1, frames: 192000 * 12 };
 choose(file("fast.wav", fast));
@@ -455,12 +462,15 @@ played = null;
 await press("play", "Enter");
 await until(() => played, "the fast song");
 const old = played;
+$("place").value = 5;
+$("place").dispatchEvent(new page.Event("input", { bubbles: true }));
+await until(() => old.currentTime > 5, "the song at its place");
+took = 0.5;
+new page.AudioWorkletNode(contexts.at(-1), "slow-clock").port.postMessage(took);
 await until(() => played !== old && !played.paused, "the song at a lower rate");
 const goesOnAt = played.currentTime;
 await until(() => played.currentTime > goesOnAt + 1, "the song going on");
-// The player knows after 0.6 s of its thread, which begins with the file and not with the song. The
-// wait for the level is a part of it: were that longer, less than 0.3 s would have been heard.
-say("a slow computer", `played at ${rates.join(", then ")} Hz; from where it was: ${old.currentTime > 0.3 && goesOnAt > old.currentTime - 0.01}, playing: ${words("play") === "Pause"}, the first one is quiet: ${old.paused}`);
+say("a slow computer", `played at ${rates.join(", then ")} Hz; from where it was: ${goesOnAt > 4}, playing: ${words("play") === "Pause"}, the first one is quiet: ${old.paused}`);
 took = 2;
 choose(file("fast.wav", fast));
 await settled();

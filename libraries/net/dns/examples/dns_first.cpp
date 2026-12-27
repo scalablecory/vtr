@@ -6,6 +6,7 @@
 #include <iterator>
 #include <span>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/dns/resolv_conf.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -52,4 +53,5 @@ int main(int argc, char** argv) {
   dns::resolver resolver(sockets, loop, buffers, {.seed = secret});
   resolver.set_servers(std::span(servers).first(count));
   vtr::exec::run(loop, look_up(resolver, std::span(argv, argc).subspan(1)), ring);
+  return vtr::end_of_output(); // 1 when a full disk did not take all of it
 }

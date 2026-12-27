@@ -6,6 +6,7 @@
 
 #include <vtr/theme/core_rules.hpp>
 #include <vtr/theme/detail/demands.hpp>
+#include <vtr/theme/detail/partners.hpp>
 #include <vtr/theme/detail/set_placement.hpp>
 #include <vtr/theme/detail/surfaces.hpp>
 #include <vtr/theme/harmony.hpp>
@@ -45,6 +46,8 @@ public:
   // another.
   static constexpr bool is_wide = is_wide_color<Color>;
   static constexpr int rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
+  // The two colors that a recipe gives, and the role of each rule: `other_partner` comes next.
+  static constexpr int core_roles = 2 + rules;
   static constexpr int core_parts = [] {
     if constexpr (!is_wide)
       return 12;
@@ -55,15 +58,19 @@ public:
     return out;
   }();
 
+  // The library's own parts: those of a third color come after the others, when there is one.
+  static constexpr int library_parts(const recipe& from) noexcept {
+    return core_parts + (from.has_third() ? third_parts : 0);
+  }
   static constexpr int parts(const recipe& from) noexcept {
-    return core_parts + from.additions.count;
+    return library_parts(from) + from.additions.count;
   }
   // The addition that a part derives, when it is a set of categories: that part needs both
   // modes, and is place_sets followed by take. Null for the other parts, which are run's.
   static constexpr const addition* set_of(const recipe& from, int part) noexcept {
-    if (is_wide || part < core_parts)
+    if (is_wide || part < library_parts(from))
       return nullptr;
-    const addition& each = from.additions.items[part - core_parts];
+    const addition& each = from.additions.items[part - library_parts(from)];
     return each.how.how == rule::kind::categories ? &each : nullptr;
   }
 
@@ -76,8 +83,12 @@ public:
       : recipe_(from), out_(out), narrower_(&narrower) {}
 
   constexpr void run(int part) noexcept {
+    if (const int own = part - library_parts(recipe_); own >= 0) {
+      add(recipe_.additions.items[own]);
+      return;
+    }
     if (part >= core_parts) {
-      add(recipe_.additions.items[part - core_parts]);
+      run_third(part - core_parts);
       return;
     }
     if (part == 0) {
@@ -95,6 +106,13 @@ public:
         tell_apart_everywhere(core_rules[first - 1]);
   }
 
+  // Puts the color that the third starts from in the theme. Part 0 is all that it needs.
+  constexpr void put_other_partner() noexcept {
+    put(roles::other_partner, recipe_.third_from == third_color::given
+                                  ? taken(recipe_.third_seed, roles::other_partner)
+                                  : found_other_partner());
+  }
+
   // Puts the colors of a set in the theme.
   template <class Placed>
   constexpr void take(const addition& set, const basic_both_sets<Placed>& placed) noexcept {
@@ -104,6 +122,69 @@ public:
   }
 
 private:
+  static constexpr int rules_of_third =
+      static_cast<int>(sizeof third_rules / sizeof third_rules[0]);
+  // Each rule alone, and after the first the step aside.
+  static constexpr int third_parts = rules_of_third + 1;
+
+  constexpr void run_third(int part) noexcept {
+    if (part == 0)
+      put_other_partner();
+    if (part == 1) {
+      if (recipe_.third_from == third_color::found &&
+          recipe_.replacement_of(roles::third, out_.shown) == nullptr)
+        step_aside(out_.value[out_.index(roles::third)]);
+      return;
+    }
+    const core_rule& each = third_rules[part == 0 ? 0 : part - 1];
+    put_by(each.how, each.who, role::single);
+  }
+
+  // Moves the third color to the nearest shade that nobody takes for `accent`, `second` or
+  // `danger`: one that is no near color of theirs either, or when that is far off, one that every
+  // vision can tell from them. When that is farther still it stays: a green that has to go nearly
+  // black for it is no third color, and the remark says who takes it for what.
+  constexpr void step_aside(Color& now) const noexcept {
+    constexpr double step = 0.01;
+    constexpr int near_enough = 12, too_far = 25; // steps of lightness
+    const Color others[] = {read(roles::accent, role::single), read(roles::second, role::single),
+                            read(roles::danger, role::single)};
+    Color later[decltype(rule::needs)::most]{};
+    demands<Color, is_wide ? 2 : 1> asked(now, out_.wanted, out_.shown);
+    ask(asked, third_rules[0].how, third_rules[0].how.needs.count, role::single, later);
+    for (const Color& each : others)
+      asked.add({need::kind::apart, {}, {third_apart, third_apart}}, {&each, 1});
+    const auto is_far = [&](const Color& value) {
+      for (const Color& each : others)
+        if (close(value, each))
+          return false;
+      return true;
+    };
+    const tone from = tone_of(now);
+    for (const bool far : {true, false}) {
+      const auto good = [&](const Color& value) {
+        return (!far || is_far(value)) && asked.holds(value);
+      };
+      if (good(now))
+        return;
+      // As light as in the narrower theme, where that will do: not brighter here and darker there.
+      if constexpr (is_wide)
+        if (const Color same =
+                Color::fitted(shaded(from, tone_of(narrower_->value[out_.index(roles::third)])[0]));
+            good(same)) {
+          now = same;
+          return;
+        }
+      for (int i = 1; i <= (far ? near_enough : too_far); ++i)
+        for (const double way : {step, -step})
+          if (const double lightness = from[0] + way * i; lightness > 0 && lightness < 1)
+            if (const Color value = Color::fitted(shaded(from, lightness)); good(value)) {
+              now = value;
+              return;
+            }
+    }
+  }
+
   // The rule that a part begins with. A part without a rule is the second look at the last one.
   static constexpr int first_rule(int part) noexcept {
     static_assert(is_wide || rules / core_parts >= surface_count, "part 0 has the surfaces");
@@ -213,9 +294,6 @@ private:
       for (int i = 0; i < each.who.count && !out_.dropped; ++i)
         put_by(each.how, each.who[i], i);
   }
-
-  // The two colors that a recipe gives, and the role of each rule of the library.
-  static constexpr int core_roles = 2 + static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
 
   // The color of a role that a rule names; for member `member` of a set, its own member of
   // the named set. A name that no color has yet is black, and the check reports it.
@@ -341,29 +419,34 @@ private:
   constexpr Color partner() const noexcept {
     tone from = tone_of(recipe_.seed.template in<Color>());
     double hue = clear_of_danger(from[2] + degrees_of(recipe_.turn), from[2] + 180);
-    constexpr double grey = 0.03, trace = 0.003, full = 0.12, blue = 250;
-    if (from[1] < grey) {
-      hue = from[1] < trace ? blue : clear_of_danger(from[2], from[2]);
-      from[1] = full;
+    if (from[1] < nearly_grey) {
+      hue = from[1] < no_hue ? lent_hue : clear_of_danger(from[2], from[2]);
+      from[1] = lent_chroma;
     }
     // A wider theme has it as light as the narrower, whose second color it is, and stronger.
     if constexpr (is_wide)
       return Color::fitted({tone_of(narrower_->value[1])[0], from[1], hue});
-    double strongest = 0.5, chroma = 0;
-    for (double lightness = 0.5; lightness < 0.86; lightness += 0.05)
-      if (const double now = color::max_chroma<color::srgb>(lightness, hue); now > chroma)
-        chroma = now, strongest = lightness;
-    constexpr double kept = 0.35; // of the brand's own lightness
-    return Color::fitted({strongest + (from[0] - strongest) * kept, from[1], hue});
+    return Color::fitted({lightness_of_partner(from[0], hue), from[1], hue});
+  }
+  // The other partner, made in the same way. A wider theme has the hue of the narrower too: found
+  // again, it could go to the other side of a color that it keeps clear of.
+  constexpr Color found_other_partner() const noexcept {
+    const tone from = tone_of(recipe_.seed.template in<Color>());
+    const double chroma = from[1] < nearly_grey ? lent_quietly : from[1];
+    if constexpr (is_wide) {
+      const tone before = tone_of(narrower_->value[core_roles]);
+      return Color::fitted({before[0], chroma, before[2]});
+    }
+    const double hue = other_hue(recipe_, from, tone_of(out_.value[1]));
+    return Color::fitted({lightness_of_partner(from[0], hue), chroma, hue});
   }
 
   // A hue that is too near the red of `danger`, moved to the edge of what is not: the edge
   // nearer to `opposite`, which contrasts more with the brand.
   static constexpr double clear_of_danger(double hue, double opposite) noexcept {
-    constexpr double kept = 32;
-    if (hue_distance(hue, danger_hue) >= kept)
+    if (hue_distance(hue, danger_hue) >= kept_from_danger)
       return hue;
-    const double up = danger_hue + kept, down = danger_hue - kept;
+    const double up = danger_hue + kept_from_danger, down = danger_hue - kept_from_danger;
     return hue_distance(up, opposite) <= hue_distance(down, opposite) ? up : down;
   }
 

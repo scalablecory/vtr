@@ -1,10 +1,11 @@
-"""What an example that reads standard input has to refuse, for its driver (a script of
+"""What an example has to refuse, on its input and on a full disk, for its driver (a script of
 `vtr_example(... DRIVER x.py)`). Prints nothing, and ends the driver when the example is wrong.
 
     example_trouble.refuses([sys.argv[1]], b'', b'12.5\\nx\\n')   # with a word on stderr
     example_trouble.reports_lost_output([sys.argv[1]], b'12.5\\n')
 
-Users: libraries/time/{hatproto,oscillator,robust,stability}, each in examples/."""
+Its users are the drivers that import it, dns's small_network.py for the examples with a network
+among them."""
 import os
 import subprocess
 import sys

@@ -31,12 +31,13 @@ struct finding_kinds {
     bad_name,     // the name of `first` has more than lower-case letters, digits and '-'
     too_long,     // the rule of `first`, or the recipe (then no role), has more than fits
     changed,      // the seeds give other colors than when the recipe was saved
+    no_third,     // the recipe asks for a third color, `first`, of a harmony that has none
     // From remarks, which never stop a theme:
     close,     // the fills `first` and `second` are nearly one color
     faint,     // `first` is not `second`, the color given, which would not stand out
     wordless,  // the same, because no text would be readable on it
     alike,     // `first`, of a set, and `second`, of it or avoided by it, look alike to `who`;
-               // or a fill and `danger`
+               // or a fill and `danger`, or `third` and another fill
     blends,    // the fill `first` has a contrast on `second`, `got`, below that of a mark
     meaning,   // `first`, of a set, is close to the status `second`, which has a meaning
     unchecked, // nothing says what `first`, a role of the recipe, is for
@@ -138,6 +139,14 @@ constexpr line& name(line& out, const role& who, const Color& value) noexcept {
 }
 // As C++ gives the color to a recipe.
 constexpr line& add_given(line& out, hex value) noexcept { return out.add_code(value.code); }
+
+constexpr bool is_of_third(const role& who) noexcept {
+  for (const role& each : {roles::other_partner, roles::third, roles::on_third, roles::third_hover,
+                           roles::third_active, roles::third_text, roles::third_tint})
+    if (who == each)
+      return true;
+  return false;
+}
 
 constexpr std::string_view to_vision(vision who) noexcept {
   switch (who) {
@@ -261,8 +270,18 @@ template <class Color>
     out.add_role(found.first).add(": no screen has this color, not even one of Rec. 2020; ");
     out.add("the nearest here is ").add(found.suggestion.css());
     break;
+  case kind::no_third:
+    out.add(
+        "a complement is one color, so there is no third to find: .third(0x...) gives one, and ");
+    out.add(".partner(theme::harmony::triad) or another harmony has one");
+    break;
   case kind::unknown_role:
-    out.add("no role \"").add_role(found.first).add("\" at the place where it is named; add it ");
+    out.add("no role \"").add_role(found.first).add("\" at the place where it is named; ");
+    if (detail::is_of_third(found.first)) {
+      out.add(".third() gives the theme a third color with its roles");
+      break;
+    }
+    out.add("add it ");
     out.add("before that: .add(").add_role(found.first).add(", ...)");
     break;
   case kind::given_twice:

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdio>
 #include <exception>
+#include <vtr/core/output.hpp>
 #include <vtr/iphelper/network.hpp>
 
 namespace io = vtr::io;
@@ -41,7 +42,7 @@ int show(const char* name) {
 
 int main(int argc, char** argv) {
   try {
-    return show(argc > 1 ? argv[1] : nullptr);
+    return vtr::end_of_output(show(argc > 1 ? argv[1] : nullptr));
   } catch (const std::exception& e) { // Windows refused the question
     std::printf("%s\n", e.what());
     return 1;

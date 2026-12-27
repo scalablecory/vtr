@@ -77,14 +77,30 @@ TEST_CASE("the snippets are those of snippets.txt, which compilers and the page 
 
 TEST_CASE("the snippets that are compiled have every kind of line, and some have faults") {
   const std::string text = file_text(STUDIO_SNIPPETS);
-  for (const char* line :
-       {".partner(theme::harmony::analogous)", ".partner(theme::harmony::triad)",
-        ".partner(theme::harmony::complement)", ".partner(0x", ".contrast(theme::level::high)",
-        ".with(theme::light, ", ".with(theme::dark, ", ".with(on_accent, 0x", ".add(series, ",
-        ".clear_of({success, warning, danger, info})", ".readable_on(surface, ", ".exempt(accent, ",
-        ".exempt(series, danger)", ".expect(0x", "using namespace theme::roles;",
-        "from(theme::oklch(", ".partner(theme::oklch(", ".with(danger, theme::oklch(",
-        ".with(theme::dark, accent, theme::oklch("})
+  for (const char* line : {".partner(theme::harmony::analogous)",
+                           ".partner(theme::harmony::triad)",
+                           ".partner(theme::harmony::complement)",
+                           ".partner(0x",
+                           ".contrast(theme::level::high)",
+                           ".with(theme::light, ",
+                           ".with(theme::dark, ",
+                           ".with(on_accent, 0x",
+                           ".add(series, ",
+                           ".clear_of({success, warning, danger, info})",
+                           ".readable_on(surface, ",
+                           ".exempt(accent, ",
+                           ".exempt(series, danger)",
+                           ".expect(0x",
+                           "using namespace theme::roles;",
+                           "from(theme::oklch(",
+                           ".partner(theme::oklch(",
+                           ".with(danger, theme::oklch(",
+                           ".with(theme::dark, accent, theme::oklch(",
+                           ".third()",
+                           ".third(0x",
+                           ".third(theme::oklch(",
+                           ".with(theme::dark, third, 0x",
+                           ".exempt(third, accent)"})
     if (!text.contains(line))
       CHECK_EQ(std::string_view(), line);
   for (int size = studio::fewest_series; size <= studio::most_series; ++size)
@@ -95,7 +111,8 @@ TEST_CASE("the snippets that are compiled have every kind of line, and some have
 }
 
 TEST_CASE("each line of a snippet names the part that takes it back") {
-  auto read = studio::read_link("seed=6d28d9&harmony=triad&contrast=high&dark.accent=8044f2"
+  auto read = studio::read_link("seed=6d28d9&harmony=triad&third=found&contrast=high"
+                                "&dark.accent=8044f2"
                                 "&both.danger=c2185b&series=3&leave=accent.danger&pin=1");
   REQUIRE(read.has_value());
   const auto marked = studio::write_snippet(read->what, 1, true);
@@ -120,6 +137,6 @@ TEST_CASE("each line of a snippet names the part that takes it back") {
       CHECK(!studio::undo_part(without, part));
     }
   }
-  CHECK_EQ(parts, 10); // the chart has four lines
+  CHECK_EQ(parts, 11); // the chart has four lines
   CHECK_EQ(std::string_view(bare), studio::write_snippet(read->what, 1, false).view());
 }

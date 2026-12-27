@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/system_resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -39,10 +40,11 @@ int main(int argc, char** argv) try {
     vtr::exec::run(
         loop, knock(port, loop, names, argv[1], static_cast<std::uint16_t>(std::atoi(argv[2]))),
         port);
-    return 0;
+    return vtr::end_of_output();
   }
   const auto door = iocp::tcp6_listener::listen(port, {io::ipv6_address::loopback(), 0});
   vtr::exec::run(loop, knock(port, loop, names, "localhost", door.local_endpoint().port()), port);
+  return vtr::end_of_output();
 } catch (const vtr::failure& e) { // Windows did not say its servers, or no sockets
   return std::puts(e.what()), 1;
 }
