@@ -289,7 +289,7 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0264.
+  the README. The PC's next free decision number is 0266 (0265: the drivers below).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -316,6 +316,15 @@ Claude's reading, the protocol both leads follow:
   and `random-linux`, `dns-windows`' use of the watch, and `from(source)` in
   `libraries/core/random`: has landed; what stays is the open items and later corrections.
   `libraries/core/log`, `iocp`, `uring` and `async-io` are called as they are.
+- **PC lead, 12m: firmware and hypervisor drivers** (2026-12-26): `hal/virtio`, `hal/hyperv`
+  and `hal/uefi`, for the calls that their guides ask for: a disk, a card or a machine that
+  starts in one call, a file read from the boot stick, `hv::shutdown_requested`. New calls
+  beside the ones that your platforms use, which stay as they are; hello-web grows by
+  nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
+- **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
+  composing some libraries together. in a UI it can be configurable probably."): decision
+  0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
+  `examples/contour-windows`.
 - **PC lead, tools batch 17** (2026-12-26): N111 to N115, N121 to N126, N128 and N129 in
   `plan/tools.md`: `tools/check.py`, `gate.py`, `gate_price.py`, `merge.py`,
   `commit_checks.py`, `mutate.py`, `tools/fuzz/campaign.py`, `tools/browser/`, a new
