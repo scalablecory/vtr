@@ -8,6 +8,7 @@
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <termios.h>
 #include <thread>
 #include <unistd.h>
 
@@ -241,6 +242,51 @@ TEST_CASE("log-linux: a console_logger's end writes what was logged, and its tim
     CHECK_EQ(pipes.read_lines(), std::string());
   }
   CHECK_EQ(pipes.read_lines(), std::string("W http GET /old 404\n"));
+}
+
+namespace {
+// Logs to `fd`, which takes nothing, and ends the logger; whether a line was lost by its end.
+bool ends_with_nothing_taken(int fd) {
+  std::uint64_t dropped = 0;
+  ::alarm(10); // ends the test, should the end wait
+  {
+    log::console_logger lg(lx::fd_out::never_blocking(fd));
+    lg.info<log::cat::http, "GET {path} {status}">("/", 200u);
+    lg.flush();
+    dropped = lg.console().out().dropped_lines();
+    lg.info<log::cat::http, "GET {path} {status}">("/last", 200u); // the end's own
+  }
+  ::alarm(0);
+  return dropped == 1;
+}
+} // namespace
+
+TEST_CASE("log-linux: a console_logger's end waits for no full pipe") {
+  pipe_pair pipes;
+  const int flags = ::fcntl(pipes.write_fd, F_GETFL);
+  ::fcntl(pipes.write_fd, F_SETFL, flags | O_NONBLOCK);
+  const std::string page(4096, 'x');
+  while (::write(pipes.write_fd, page.data(), page.size()) > 0) {
+  }
+  ::fcntl(pipes.write_fd, F_SETFL, flags);
+  CHECK(ends_with_nothing_taken(pipes.write_fd));
+  REQUIRE(::fchmod(pipes.write_fd, 0) == 0); // as another user's: not opened again
+  CHECK(ends_with_nothing_taken(pipes.write_fd));
+}
+
+TEST_CASE("log-linux: a console_logger's end waits for no stopped terminal") {
+  const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+  if (master < 0 || ::grantpt(master) != 0 || ::unlockpt(master) != 0)
+    SKIP("no pseudo-terminal here");
+  const int pty = ::open(::ptsname(master), O_RDWR | O_NOCTTY);
+  REQUIRE(pty >= 0);
+  REQUIRE(::tcflow(pty, TCOOFF) == 0); // as Ctrl+S does
+  CHECK(ends_with_nothing_taken(pty));
+  REQUIRE(::fchmod(pty, 0) == 0); // as another user's: not opened again
+  CHECK(ends_with_nothing_taken(pty));
+  ::tcflow(pty, TCOON);
+  ::close(pty);
+  ::close(master);
 }
 
 namespace {
