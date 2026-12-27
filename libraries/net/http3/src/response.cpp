@@ -65,8 +65,10 @@ void server_connection::flush_all() noexcept {
 }
 
 // A request whose response is all with QUIC, whose input is read (or refused) and which
-// the caller has released needs no record. A pulled body not read to its end is refused
-// then (STOP_SENDING H3_NO_ERROR, 4.1.2).
+// the caller has released needs no record; once the stall deadline is watched, not until
+// the peer has acknowledged the response either (expire_stalled times it, and retires the
+// record then). A pulled body not read to its end is refused then (STOP_SENDING
+// H3_NO_ERROR, 4.1.2).
 void server_connection::maybe_retire(stream_record& s) noexcept {
   if (s.at == stream_record::phase::answered && !s.claimed && s.pulled && !s.fin_read &&
       !s.stopped && !s.gone) {
@@ -74,7 +76,7 @@ void server_connection::maybe_retire(stream_record& s) noexcept {
     s.stopped = true;
   }
   if (s.at == stream_record::phase::answered && !s.claimed && s.out.empty() &&
-      (s.fin_read || s.stopped))
+      (s.fin_read || s.stopped) && (!stall_watched_ || quic_->unacknowledged(s.id) == 0))
     remove(&s);
 }
 
@@ -331,12 +333,22 @@ stall_sweep server_connection::expire_stalled(time::instant now, time::duration 
   stall_sweep sweep;
   if (closed_)
     return sweep;
+  stall_watched_ = true;
   for (stream_record* s = streams_; s != nullptr;) {
     stream_record* const next = s->next;
-    if (s->kind != stream_record::role::request || s->out.empty() || s->gone) {
-      s->stall_until = {}; // nothing waits on QUIC: no deadline
-    } else if (s->stall_until == time::instant{} || s->out_taken != s->stall_mark) {
+    const bool request = s->kind == stream_record::role::request && !s->gone;
+    const std::uint64_t unacked = request ? quic_->unacknowledged(s->id) : 0;
+    if (!request || (s->out.empty() && unacked == 0)) {
+      s->stall_until = {}; // nothing waits on QUIC or the peer: no deadline
+      if (request && s->at == stream_record::phase::answered && !s->claimed)
+        maybe_retire(*s); // kept for its acknowledgment, which came
+      s = next;
+      continue;
+    }
+    if (s->stall_until == time::instant{} || s->out_taken != s->stall_mark ||
+        unacked != s->stall_unacked) {
       s->stall_mark = s->out_taken; // started, or restarted by progress
+      s->stall_unacked = unacked;
       s->stall_until = now + limit;
     } else if (now >= s->stall_until) {
       ++sweep.expired;

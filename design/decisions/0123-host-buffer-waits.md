@@ -4,7 +4,7 @@
 - Date: 2026-12-21
 - Phase: 11b
 - Governs: `platforms/web-host/`, `examples/hello-web/`, `examples/web-app/`,
-  `tests/hello-minimal/`, `plan/phase-11b-io-model.md`, `plan/adhoc/m5-app-source-cost.md`
+  `tests/hello-minimal/`, `plan/done/phase-11b-io-model.md`, `plan/adhoc/m5-app-source-cost.md`
 
 ## Context
 

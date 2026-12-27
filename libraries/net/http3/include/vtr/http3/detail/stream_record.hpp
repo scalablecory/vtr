@@ -57,8 +57,9 @@ struct server_connection::stream_record {
   bool stalled = false;
   bool no_content = false; // respond_head's response carries no content (DATA dropped)
   // The stall deadline (expire_stalled): octets of `out` QUIC has taken (flush_out), their
-  // count when the deadline last started, and the deadline ({}: none running).
-  std::uint64_t out_taken = 0, stall_mark = 0;
+  // count and QUIC's unacknowledged octets of the stream when the deadline last started,
+  // and the deadline ({}: none running).
+  std::uint64_t out_taken = 0, stall_mark = 0, stall_unacked = 0;
   time::instant stall_until{};
   bool has_content_length = false;
   std::uint64_t content_length = 0;

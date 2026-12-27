@@ -5,11 +5,11 @@ hello-web (M5) takes from it: the prototype, its verdict and the contract's adop
 across the simulator, `uring` and the native stack before phase 11's HTTP/3, and IPv6
 on the hosted sockets. Buffer rings on by default, multishot receive and "Later"
 moved to 12h (M6). This follows the owner's 2026-12-17 ordering recorded in
-[the milestone definitions](milestones.md) and "The contract, before HTTP/3" below.
+[the milestone definitions](../milestones.md) and "The contract, before HTTP/3" below.
 
 From the gap review (`plan/reviews/2026-12-11-gaps/`, files 03 to 08). Placed by Claude
 under the delegation, 2026-12-11. Split on 2026-12-13 (the owner): the epoll backend is
-[phase 11c](phase-11c-io-backends.md), the Windows backends 13g (since 2026-12-17).
+[phase 11c](../phase-11c-io-backends.md), the Windows backends 13g (since 2026-12-17).
 
 The owner's direction (2026-12-11):
 - buffer rings in the io_uring backend are required;
@@ -47,7 +47,7 @@ Historical continuation scope (2026-12-19, decided by Codex under the active M5 
 direction (tokenless operations and `cancel_link`) using main's newer arenas and
 implementation base. The experiment was evaluated and rejected for adoption by decision
 0119; frozen sources remain off main. Current local-token APIs and append helper stay.
-The resolution is recorded in [decisions and risks](decisions-and-risks.md).
+The resolution is recorded in [decisions and risks](../decisions-and-risks.md).
 
 On its own ad-hoc branch, measured against main with `tools/perf/ab.py` on a quiet
 machine. The steps are file 08's, "The I/O prototype".
@@ -73,9 +73,9 @@ machine. The steps are file 08's, "The I/O prototype".
     - [x] Prove successful data-drop/release/reader reuse with queued successful data:
       queue-stream regression plus the shared selected adapter suite over actual
       Linux/native/sim byte streams, each with fixed and paged sources. Pending and
-      completed-but-unresumed guards remain. See [source wait proof](adhoc/m5-source-wait-cost.md).
+      completed-but-unresumed guards remain. See [source wait proof](../adhoc/m5-source-wait-cost.md).
   - [x] Correct the current-main adapter paths corresponding to PRV-01 and PRV-04 from the
-        [fresh prototype review](reviews/2026-12-20-m5-prototype.md): retain the
+        [fresh prototype review](../reviews/2026-12-20-m5-prototype.md): retain the
         shutdown adapter's native operation through terminal completion; define
         shutdown failure observation; cover an issued pending read dropped before
         awaiting. Stable state retains native handles/awaiters through close, abort,
@@ -84,7 +84,7 @@ machine. The steps are file 08's, "The I/O prototype".
         failed on main before its guard repair. GCC/Clang/ASan pass 88 ordinary cases
         and 2 isolated allocation cases; simulation's 20 cases and HTTP interop pass.
         The complete async-io gate passes. Evidence and selected correction costs:
-        [repair results](adhoc/m5-adapter-repair-results.md). Completed-read policy is
+        [repair results](../adhoc/m5-adapter-repair-results.md). Completed-read policy is
         decided above; successful-drop verification remains open.
     - [x] Conditional off-main terminal-ownership/pending-read carry-over is inapplicable:
       decision 0119 imports no frozen adapters; repaired current-main source stays.
@@ -107,7 +107,7 @@ machine. The steps are file 08's, "The I/O prototype".
         instruction means improve with pointer lookahead but remain well above
         matched existing decoders; completed evidence does not imply adoption.
   - [x] Independent functional review of `parse` and `request_parser` at the final
-        off-main checkpoint: [report](reviews/2026-12-20-m5-prototype.md) and its
+        off-main checkpoint: [report](../reviews/2026-12-20-m5-prototype.md) and its
         full-read inventory. No parser finding; measured acceptance gaps remain open.
 - [x] `uring::tcp_stream` on the contract with a buffer ring, then the `http` server on
       it: through the adapter first, then natively, with each refill policy. Measure the
@@ -133,18 +133,18 @@ machine. The steps are file 08's, "The I/O prototype".
   - [x] Reject adoption of the completed off-main `seam_iterator` pointer experiment:
         HTTP mean instructions rise slightly, several cuts regress and selected
         code grows. The HTTP objective remains unsatisfied. Evidence and process:
-        [parser self-review](self-reviews/2026-12-20-11b-parser-experiments.md),
+        [parser self-review](../self-reviews/2026-12-20-11b-parser-experiments.md),
         with the full report retained on `codex/m5-parser` c914740a.
   - [x] Independent functional review of `tcp_exchange_stream`, buffer rings and
         adjacent/native integration at the final off-main checkpoint:
-        [report](reviews/2026-12-20-m5-prototype.md). This is review completion,
+        [report](../reviews/2026-12-20-m5-prototype.md). This is review completion,
         not source adoption or a passing acceptance verdict.
     - [x] Correct current-main PRV-02 ordinary SEND length/progress boundaries:
           signed-length chunks, zero completion failing the current write and queued
           followers, and adapter lease-width chunks retaining full logical progress
           and final shutdown options. Bounded actual-path regressions, GCC/Clang/ASan,
           shared suites and both complete component gates pass. See
-          [repair results](adhoc/m5-exchange-bounds-results.md) for proof provenance,
+          [repair results](../adhoc/m5-exchange-bounds-results.md) for proof provenance,
           selected costs and the distinction from large-payload execution.
       - [x] Conditional off-main SEND/chunk/progress carry-over is inapplicable:
         decision 0119 imports no frozen adapters; current-main corrections stay.
@@ -170,7 +170,7 @@ machine. The steps are file 08's, "The I/O prototype".
       Existing APIs and WRITE requirements stay; source/parts implementation stays open.
 - [x] A uring descriptor's operations are listed per descriptor, not found by a table
       scan (from the
-      [M5 host HTTPS self-review](self-reviews/2026-12-21-12g-host-https-handshake.md)):
+      [M5 host HTTPS self-review](../self-reviews/2026-12-21-12g-host-https-handshake.md)):
       `prep` links each operation into its descriptor's intrusive list (a table indexed
       by descriptor number, doubled from 64 from the page source), the terminal
       completion unlinks it after its handler, and `close_fd` cancels only that list's
@@ -302,17 +302,21 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
           native stack and the simulator keep the connection's end). Tests:
           uring_descriptor_test "descriptor_freed fires when a deferred close closes the
           descriptor, not at close()", async_io_test's accept-gate case for a wake token.
-      - [ ] No loop-level case: no test drives `accept_loop` through EMFILE with a
-            connection whose close is deferred, so `descriptor_wake`'s choice of the
-            listener's token is not proven by a mutant; and with uring's listeners now
-            waking on `descriptor_freed()`, http's `connection_ended()` call has no
-            oracle (`libraries/net/http/tests/mutations.json`, an expected survivor).
-            Suggested, in `http_accept_integration_test`: a short `idle_timeout` and a
-            descriptor limit of served connections plus one; client A stays idle (its
-            read in the kernel), B's accept fails EMFILE, A's timeout closes it with the
-            read in flight; B is served with `accept_errors == 1` (the mutant waking on
-            the connection's end gives 2). A test listener without `descriptor_freed()`
-            gives `connection_ended()` its oracle back.
+      - [x] Loop-level cases in `http_accept_integration_test`: "a connection whose close
+            waits for its read wakes the loop at the descriptor's close, not at the
+            connection's end" (an idle connection ended by a 50 ms `idle_timeout`, its
+            stream's close held past the connection's end by a test stream whose close
+            the case releases, so a loop woken at the connection's end fails its accept a
+            second time) kills `descriptor_wake` returning `gate.connection_ends()`; "over
+            a listener without descriptor_freed the loop wakes at a connection's end" (a
+            listener wrapper without the token) kills http's `connection_ended()` call,
+            no longer an expected survivor. The suggested idle client alone does not
+            defer the close: over uring's legacy and exchange streams the server's read
+            ends at its cancellation's completion, so nothing of the descriptor is in the
+            kernel at the close, and the mutant survived it (measured: the descriptor was
+            free when the connection's end was first seen). The held close stands for an
+            operation still in the kernel at the close, which uring's own
+            `uring_descriptor_test` cases make.
 - [x] L3. A coroutine frame that cannot be allocated fails its spawn, not the process:
       `frame_allocate` throws `out_of_space` (`no_space`) from the coroutine's call; the
       detached starter's frame is taken without a throw, and `executor::spawn`,
@@ -360,7 +364,7 @@ stands (the owner, 2026-12-17).
       no timed retry/spin/exhaustion refusal, local cancellation and terminal ownership.
       Shared actual Linux/native/sim fixed+paged lifecycle proofs pass GCC/Clang/ASan;
       strict unselected fixed/paged witnesses have zero measured allocated/symbol delta.
-      Full pools/async-io gates pass. [Evidence and selected costs](adhoc/m5-source-wait-cost.md).
+      Full pools/async-io gates pass. [Evidence and selected costs](../adhoc/m5-source-wait-cost.md).
     - [x] Bind sources at composition roots and migrate actual source-bound callers:
       superseded by decision 0124 (the owner, 2026-12-21); the waiting sources are
       removed by L1 ("Resources grow; exhaustion fails at once"), not bound further.
@@ -370,7 +374,7 @@ stands (the owner, 2026-12-17).
         share release/recovery, cancellation, close, multiple-waiter and successful
         data-drop/reuse proof on GCC/Clang/ASan. Strict default allocated/symbol cost
         remains zero; all three changed component gates pass. This selects typed
-        fixture callers, not production HTTP/application roots. [Evidence and costs](adhoc/m5-exchange-source-cost.md).
+        fixture callers, not production HTTP/application roots. [Evidence and costs](../adhoc/m5-exchange-source-cost.md).
       - [x] Bind native operation-slot/SQE availability to selected blocking-source
         observation without idle source polling (decision 0121). Actual TCP/NOP
         slot/SQE pressure, both buffer/capacity orderings, active progress, cancel/close,
@@ -378,7 +382,7 @@ stands (the owner, 2026-12-17).
         native waiters pass GCC/Clang/ASan. Eight focused mutation proofs and the
         complete uring gate pass. No additional inactive allocated cost: headline
         sections/symbol bytes unchanged; Clang HTTP unwind shrinks four bytes with
-        two zero-size label renames. [Proof and costs](adhoc/m5-native-capacity-cost.md).
+        two zero-size label renames. [Proof and costs](../adhoc/m5-native-capacity-cost.md).
       - [x] The HTTP server waits for its request and response buffers when its stream
         carries their sources (decision 0122): `serve_sources`, with `http_hello_exchange`
         as its Linux root. Recovery, deadlines, stop, detached bodies and reuse pass over
@@ -386,7 +390,7 @@ stands (the owner, 2026-12-17).
         pools; pulling and mixed handlers, a held pipelined response's own time, the 503
         over the connection limit and bytes accepted at the deadline over simulated and
         scripted streams. The ordinary server's symbols and frames are unchanged.
-        [Costs and tests](adhoc/m5-http-source-cost.md).
+        [Costs and tests](../adhoc/m5-http-source-cost.md).
       - [x] A response held for the next pipelined request goes out on every end of that
         request on the ordinary server: before the close when a mixed handler's streamed
         response calls `abort()`, or finds no response buffer, before its head; and in
@@ -418,7 +422,7 @@ stands (the owner, 2026-12-17).
         TLS (decision 0123). `web_app_linux` and `web_app_linux_tls` select it. Recovery
         for both pools, a request's wait run out and the stalled upload's 408 pass in the
         twin, on Linux and in a UEFI image under QEMU. An image without the option is
-        unchanged. [Costs and tests](adhoc/m5-app-source-cost.md).
+        unchanged. [Costs and tests](../adhoc/m5-app-source-cost.md).
         - [x] The other compositions selecting waiting, and a release hook on the page
           heap to wake waiters: superseded, no composition waits (L1, decision 0124);
           answering with a 503 at once is the rule.
@@ -459,4 +463,4 @@ Exit criteria: the verdict is recorded, the contract as accepted is implemented 
 the simulator, `uring` and the native stack before HTTP/3, and IPv6 on the hosted
 sockets is implemented. Buffer rings on by default and multishot receive are 12h's
 (M6); the other backends are
-[phase 11c](phase-11c-io-backends.md) (epoll) and 13g (the Windows backends).
+[phase 11c](../phase-11c-io-backends.md) (epoll) and 13g (the Windows backends).

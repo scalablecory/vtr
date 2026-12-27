@@ -337,7 +337,7 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
       s.has_content_length = true;
       s.content_length = v;
     } else if (x.name == "host") {
-      if (has_host && !detail::same_authority(host, x.value, scheme))
+      if (has_host && !http::detail::same_authority(host, x.value, scheme))
         return head_result::malformed;
       has_host = true;
       host = x.value;
@@ -350,7 +350,7 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
     fields[count++] = {x.name, x.value};
   }
   // 8.3.1 of RFC 9113, as 4.3.1 here: they name one entity, after RFC 3986 6.2.
-  if (has_authority && has_host && !detail::same_authority(host, authority, scheme))
+  if (has_authority && has_host && !http::detail::same_authority(host, authority, scheme))
     return head_result::malformed;
   // 4.3.1: a scheme whose authority is mandatory (http, https) names it by :authority or
   // Host, and whichever is present is not empty.

@@ -807,3 +807,74 @@ TEST_CASE("http3 server: Host and :authority are compared after RFC 3986 6.2's n
       CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
   }
 }
+
+TEST_CASE("http3 server: answers_acknowledged is false before the GOAWAY, and true only once "
+          "the client has every response and every control and encoder octet") {
+  // Under loss both ways, responses whose fields go into the dynamic table: at the first
+  // step answers_acknowledged is true, the client has already read all it will ever get
+  // of the control and encoder streams and of every response. Each insert is near a
+  // packet's size, so the encoder stream's octets travel in packets of their own, and
+  // some runs see every response acknowledged while an insert is not yet.
+  std::size_t lossy_runs = 0, inserts_behind = 0;
+  for (std::uint64_t seed = 1; seed <= 16; ++seed) {
+    // A table for every insert, on both sides.
+    fixture fx({.encoder_table_capacity = 65536}, seed, {}, 65536);
+    REQUIRE(fx.start());         // the client's SETTINGS give the server's encoder a table
+    fx.net.opts.link.loss = 0.3; // after the handshake, which this much loss may outlast
+    std::size_t n = 0;
+    fx.handler = [&](stream_id id) {
+      const std::string value = std::to_string(n++) + std::string(900, 'v');
+      const vtr::http::field extra[] = {{"x-n", value}};
+      CHECK(fx.server->respond(id, 200, extra, text("b")));
+    };
+    std::vector<stream_id> ids;
+    for (int i = 0; i < 4; ++i)
+      ids.push_back(fx.get("/"));
+    const bool answered = fx.run(
+        [&] {
+          for (const stream_id id : ids)
+            if (!fx.fin[id])
+              return false;
+          return true;
+        },
+        vtr::time::seconds(30));
+    CHECK(!fx.net.stalled);
+    CHECK_EQ(fx.offered.size(), 4u);
+    CHECK(!fx.server->closed());
+    REQUIRE(answered);
+    fx.settle(vtr::time::seconds(1));          // every answer acknowledged
+    CHECK(!fx.server->answers_acknowledged()); // no GOAWAY yet
+    const auto control = fx.server_stream(h3::stream_type::control);
+    const auto encoder = fx.server_stream(h3::stream_type::qpack_encoder);
+    REQUIRE(control.has_value());
+    REQUIRE(encoder.has_value());
+    // Another round, then the GOAWAY at once: what it said and inserted may be lost.
+    for (int i = 0; i < 4; ++i)
+      ids.push_back(fx.get("/"));
+    REQUIRE(fx.run([&] { return fx.offered.size() == ids.size(); }));
+    fx.server->shutdown();
+    std::size_t control_then = 0, encoder_then = 0;
+    bool behind = false;
+    REQUIRE(fx.run([&] {
+      bool all = true;
+      for (const stream_id id : ids)
+        all = all && fx.net.server.send_acknowledged(id);
+      behind = behind || (all && fx.net.server.unacknowledged(*encoder) > 0);
+      if (!fx.server->answers_acknowledged())
+        return false;
+      control_then = fx.received[*control].size();
+      encoder_then = fx.received[*encoder].size();
+      for (const stream_id id : ids)
+        CHECK(fx.fin[id]);
+      return true;
+    }));
+    lossy_runs += fx.net.server.statistics().lost_packets > 0;
+    inserts_behind += behind;
+    fx.settle(vtr::time::seconds(2));
+    CHECK_EQ(fx.received[*control].size(), control_then); // nothing came after
+    CHECK_EQ(fx.received[*encoder].size(), encoder_then);
+    CHECK(fx.server->qpack_encoder().stats().inserts >= 8u); // each response's x-n
+  }
+  CHECK(lossy_runs > 0u);     // the loss came
+  CHECK(inserts_behind > 0u); // and once left an insert behind every response
+}
