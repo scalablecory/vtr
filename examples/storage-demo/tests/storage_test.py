@@ -68,7 +68,7 @@ def run_unmarked(args, disk, nvme):
     ok = status == qemu_run.SUCCESS
     if not ok:
         print('storage_test: guest exit status %s (expected %d)' % (status, qemu_run.SUCCESS))
-    for want in ('partition: GPT, primary valid, backup valid',
+    for want in ('partition: GPT, primary is sound, backup is sound',
                  "the test disk's partition 2 does not carry the mark: the disk was only read",
                  'the NVMe namespace does not carry the mark: the disk was only read',
                  'storage demo: ok'):
@@ -137,7 +137,7 @@ def main():
         if status != qemu_run.SUCCESS:
             print('storage_test: guest exit status %s (expected %d)' % (status, qemu_run.SUCCESS))
             ok = False
-        for want in ('esp: FAT.*a PE image', 'partition: GPT, primary valid, backup valid',
+        for want in ('esp: FAT.*a PE image', 'partition: GPT, primary is sound, backup is sound',
                      'contract: every block case passed',
                      'fat: HELLO.TXT says "hello from the host"',
                      'clean', r'nvme: namespace 1, \d+ blocks of 512 bytes',

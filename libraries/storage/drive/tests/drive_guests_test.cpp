@@ -175,7 +175,7 @@ TEST_CASE("a volume beside a damaged one is taken only with the program's file o
     const pt::mbr_entry entries[] = {
         {.type = is_first ? other : type, .first = 2048, .count = 4096},
         {.type = is_first ? type : other, .first = 2048 + 4096, .count = 4096}};
-    pt::build_mbr(std::span(bytes).first(512), entries, 7);
+    REQUIRE(pt::build_mbr(std::span(bytes).first(512), entries, 7));
     return bytes;
   };
   for (const bool is_first : {false, true}) {
@@ -226,7 +226,7 @@ std::vector<std::byte> with_partitions(std::span<const std::uint8_t> types) {
   for (std::size_t i = 0; i < types.size(); ++i)
     entries[i] = {
         .type = types[i], .first = static_cast<std::uint32_t>(2048 + i * 4096), .count = 4096};
-  pt::build_mbr(std::span(bytes).first(512), std::span(entries).first(types.size()), 7);
+  REQUIRE(pt::build_mbr(std::span(bytes).first(512), std::span(entries).first(types.size()), 7));
   return bytes;
 }
 
@@ -235,7 +235,8 @@ TEST_CASE("erase_and_format() takes the only partition for files, and leaves all
   for (const int way : {0, 1, 2, 3}) {
     const bool is_first = way % 2 == 1, has_gpt = way > 1;
     const std::uint8_t types[] = {is_first ? mine : linux, is_first ? linux : mine};
-    auto before = with_partitions(types); // as a cut in an erase leaves it
+    auto before = with_partitions(types);
+    std::fill_n(before.begin() + (2048 + (is_first ? 0 : 4096)) * 512, 4096 * 512, std::byte{0});
     if (has_gpt) {
       const pt::guid files = pt::type_guid::basic_data, other{.bytes = {0xaf, 0x3d}};
       const pt::gpt_spec parts[] = {
@@ -252,10 +253,14 @@ TEST_CASE("erase_and_format() takes the only partition for files, and leaves all
     CHECK(std::equal(before.begin() + to, before.end(), after.begin() + to));
     CHECK(r.append(ours, "one\n").ok());
     CHECK_EQ(loaded(one, ours, {.ours = ours}), "one\n");
-    // And cut again, in the first write of the next one.
-    auto cut = one.bytes();
-    std::fill_n(cut.begin() + from, 512, std::byte{0});
-    card again(cut);
+    // And cut off, in one of the first writes of the next one.
+    card again(one.bytes());
+    {
+      rig s(again);
+      again.dev.cut_power_after_writes(3, {.seed = 1});
+      CHECK(!run(s.in, s.on.erase_and_format()).ok());
+      again.dev.power_on();
+    }
     rig s(again);
     REQUIRE(run(s.in, s.on.erase_and_format()).ok());
     CHECK(std::equal(before.begin(), before.begin() + from, again.bytes().begin()));
@@ -283,7 +288,7 @@ TEST_CASE("erase_and_format() erases nothing when it is not clear what is meant"
 }
 
 using disk_bytes = std::vector<std::byte>;
-constexpr std::size_t disk_blocks = 40000; // behind the last place where a volume is looked for
+constexpr std::size_t disk_blocks = 40000;
 
 void put_at(disk_bytes& disk, std::size_t lba, const disk_bytes& block) {
   std::copy_n(block.begin(), 512, disk.begin() + static_cast<std::ptrdiff_t>(lba * 512));
@@ -292,7 +297,7 @@ void put_at(disk_bytes& disk, std::size_t lba, const disk_bytes& block) {
 void lose_mark(disk_bytes& disk) { disk[510] = disk[511] = std::byte{0}; }
 void put_table(disk_bytes& disk, std::uint8_t type) {
   const pt::mbr_entry entry{.type = type, .first = 2048, .count = 4096};
-  pt::build_mbr(std::span(disk).first(512), std::span(&entry, type != 0), 7);
+  REQUIRE(pt::build_mbr(std::span(disk).first(512), std::span(&entry, type != 0), 7));
 }
 
 TEST_CASE("erase_and_format() takes a disk without a table only when nothing speaks against it") {
@@ -316,7 +321,7 @@ TEST_CASE("erase_and_format() takes a disk without a table only when nothing spe
   constexpr auto files = drive_error::may_hold_files;
   add("blank", {}, [](disk_bytes&) {});
   add("erased flash", {}, [](disk_bytes& d) { std::ranges::fill(d, std::byte{0xff}); });
-  add("old bytes behind a blank block", {},
+  add("bytes behind a blank block", files,
       [](disk_bytes& d) { std::fill(d.begin() + 512, d.end(), std::byte{0x5a}); });
   add("a program and no partition", {}, [](disk_bytes& d) {
     put_table(d, 0);
@@ -343,15 +348,23 @@ TEST_CASE("erase_and_format() takes a disk without a table only when nothing spe
         put_at(d, at, *block);
       });
     }
-  // A volume begins in block 0: what is behind it is old.
-  for (const bool cut : {false, true})
+  // A volume begins in block 0: what is behind it is old. With nothing but its first block, that
+  // block is the old one.
+  for (const bool cut : {false, true}) {
+    add("a volume on the whole disk", {}, [&](disk_bytes& d) {
+      std::ranges::copy(volume, d.begin());
+      put_at(d, 8192, volume);
+      if (cut)
+        lose_mark(d);
+    });
     for (const disk_bytes* block : both)
-      add("a volume on the whole disk", {}, [&](disk_bytes& d) {
+      add("the first block of a volume", files, [&](disk_bytes& d) {
         put_at(d, 0, *block);
         put_at(d, 2048, volume);
         if (cut)
           lose_mark(d);
       });
+  }
   for (const auto& [what, disk, want] : trials) {
     card one(disk);
     rig r(one);
@@ -382,8 +395,8 @@ TEST_CASE("a format of a whole disk that a power cut broke off is done again wit
     } else if (start == 2) {
       REQUIRE(pt::build_gpt(disk, 512, name, {}));
     } else if (start == 3) { // on the whole disk, over an old partition
-      put_at(disk, 0, volume);
-      put_at(disk, 2048, volume);
+      std::ranges::copy(volume, disk.begin());
+      put_at(disk, 8192, volume);
     } else if (start == 4) { // for erase_whole_disk()
       put_table(disk, 0x83);
       put_at(disk, 8192, volume);
@@ -393,6 +406,7 @@ TEST_CASE("a format of a whole disk that a power cut broke off is done again wit
     }
     unsigned again = 0, untouched = 0;
     for (unsigned at = 1;; ++at) {
+      REQUIRE(at < 200); // else it never comes to its end
       card one(disk);
       {
         rig r(one);
@@ -404,10 +418,12 @@ TEST_CASE("a format of a whole disk that a power cut broke off is done again wit
         if (done)
           break;
       }
-      const bool begun = !std::equal(disk.begin(), disk.begin() + 512, one.media.begin());
+      // The mark that a format leaves first is beside the table, whose entries end at byte 510.
+      const bool begun =
+          !std::equal(disk.begin() + 446, disk.begin() + 512, one.media.begin() + 446);
       rig r(one);
       const auto next = run(r.in, r.on.erase_and_format());
-      // With partitions it is refused until something of the format is on the disk.
+      // With partitions it is refused until the table is gone.
       CHECK_EQ(next.ok(), start < 4 || begun);
       if (!next.ok()) {
         ++untouched;
@@ -421,7 +437,7 @@ TEST_CASE("a format of a whole disk that a power cut broke off is done again wit
       CHECK_EQ(v.faults(), 0u);
     }
     CHECK(again > 5);
-    CHECK(untouched <= 1);
+    CHECK(untouched <= 2);
   }
 }
 

@@ -292,6 +292,12 @@ must preserve the production operation and completion rules it claims to model.
 - A brief that moves or resizes something on a display names the screen sizes it must
   hold at (1280x800 on x86-64, 800x600 on qemu-aarch64's ramfb, the 640x400 minimum) and
   lists every test that reads the pictures, the wasm `website_hello_test` among them.
+  It asks the worker to list each preset's screen width and the layout band it falls in
+  before the change, so a side effect on a size not named is seen.
+- A brief that retimes a lab test (a bound, a start point) gives the whole test a time
+  budget, not only its bound, and names the defaults the worker may change for it.
+- A brief that states a selection or scheduling rule (which item runs next) asks for its
+  worst-case wait under churn, not only its average.
 - For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
   the wire must not change for the observer; any per-write state behind a static knob
   (pay-for-use); and which libraries outside the batch's list it may change for it. A
@@ -484,6 +490,10 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   run, not one to resume: its last line and `status outer` say over budget, and the next
   run redoes its work, so the fix is to the tier (what it builds or runs), never a second
   run.
+- After an outer tier that passed, and while no build-heavy worker runs, `tools/ci.sh
+  sample 5m` (tests and mutation entries chosen by their history, `plan/tools.md` E30);
+  `sample 20m` when the machine is otherwise idle. A failure in a sample is handled like
+  main's: explained, filed with its owner, and not a reason to hold the merge.
 - **The hello-web showcase** (the owner, 2026-12-15): after a merge that changes
   `examples/hello-web/hello.cpp`, its CMake line, its options or anything the image links,
   update `showcases/hello-web.md` in the same turn: its code block is the file verbatim

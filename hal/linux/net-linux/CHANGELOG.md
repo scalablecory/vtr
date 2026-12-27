@@ -25,5 +25,10 @@ Usage guide unchanged: `web::kept_in` is how a program uses them.
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
   beside the system's responder.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
+- A machine without IPv6 runs the same programs over IPv4: `system_stream`,
+  `system_listener` and `system_socket` (`system_sockets.hpp`) are what the network's
+  connections, listeners and UDP sockets are now. What needs an IPv6 address there throws
+  `system_error::no_ipv6`.
+- `system_time::unix_ns`: the time of day as fine as the system tells it.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A container's link does not count by itself.

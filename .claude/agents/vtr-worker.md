@@ -40,7 +40,7 @@ the lead's messages are lost with it. This file stays.
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web`, and for a web page `check_site.py` (two minutes,
+  and the footprint diff of `hello_web` and of an image that links the change, and for a web page `check_site.py` (two minutes,
   both letters); the composition twins and the other users of a library that behaves
   differently or changed a public header (their footprint tests too), which its own gate
   does not run (`check.py list --users NAME` prints the commands); then fuzzing, in a job
@@ -71,6 +71,9 @@ the lead's messages are lost with it. This file stays.
   and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
   change. Run it once before the first item too: a failure there is main's, and the report
   says so.
+- **The component's whole set on linux-gcc** (`check.py test --component-set NAME`, a
+  minute or two) runs after the first commit that changes what a library does, and after
+  the last: it has the benchmarks and examples that no chosen test names.
 - **A finished item is committed** before the next one begins, its tests green, also when
   one gate comes at the end for all: until then only the working tree holds it.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
@@ -235,30 +238,33 @@ On the Windows PC (`uname -r` says `microsoft`):
   takes about 4 minutes, and a loop of calls repeats it), before any long gate: main
   brings new guide and page rules. After each commit that changes a library, run
   `check.py precheck` (it builds the 32-bit presets in seconds; a call that many examples
-  will use is built and checked in one of them first), and for a web-host change
-  build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
-  After a change of a type, a name or a signature in a header, `tools/mutate.py --touched`
-  names the mutation entries that it broke (exit 3: it could not try them all). After a
-  changed default or a new refusal of a library, grep `platforms/` and `examples/` for its
-  callers and boot their images: no component's gate does. A repair found on the way in a
-  component outside the brief gets a branch of its own when it can be merged alone.
-  Gate netstack and quic each alone. `check.py gate` prints its price first and, over 20
+  will use is built and checked in one of them first), and for a web-host change build
+  `vtr/web-app/all` too, before going on: a defect found at the gate costs hours. After a
+  change of a type, a name or a signature in a header, `tools/mutate.py --touched` names
+  the mutation entries that it broke (exit 3: it could not try them all). After a changed
+  default or a new refusal of a library, grep `platforms/` and `examples/` for its callers
+  and boot their images: no component's gate does. A repair found on the way in a
+  component outside the brief gets a branch of its own when it can be merged alone. Gate
+  netstack and quic each alone. `check.py gate` prints its price first and, over 20
   minutes, runs nothing: take the part that it names, not `--yes`; a cold or busy machine
-  takes two to three times as long as priced. When no component's own code changed (a batch
-  of tools), the closing gate takes one that is already built on all three compilers.
-  netstack took 11.5 minutes (21 with a cold linux-asan: keep
-  it built in the background while developing; after the last merge of main build the
-  gate's presets side by side again before the gate), quic 23 (its interop
-  cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
-  writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
-  gate. A retake of screenshots or a GIF that you will commit comes after trial frames
-  read with `screen_text` show what the item claims, and after every item of the batch
-  that draws into the pictures (a page, a status bar, a caption's subject, a source file
-  whose line numbers they show): a retake taken earlier is taken again. The pictures'
-  readers are the showcase, the showcases' index and the website (`examples/website`'s
-  `make_site.py`, its `lines.toml` rows and caption checks): a retake updates and tests
-  each. Before the first trial, a GIF's byte budget is worked out from the last GIF's
-  bytes per frame and the frames the run needs. After changing a guide's example,
+  takes two to three times as long as priced. When no component's own code changed (a
+  batch of tools), the closing gate takes one that is already built on all three
+  compilers. netstack took 11.5 minutes (21 with a cold linux-asan: keep it built in the
+  background while developing; after the last merge of main build the gate's presets side
+  by side again before the gate), quic 23 (its interop cases 11 of linux-gcc's step). Run
+  `check.py gate NAME --only release,lint` right after writing a README, CHANGELOG or
+  guide: its failures otherwise surface only at the full gate. A retake of screenshots or
+  a GIF that you will commit comes after trial frames read with `screen_text` show what
+  the item claims, and after every item of the batch that draws into the pictures (a page,
+  a status bar, a caption's subject, a source file whose line numbers they show): a retake
+  taken earlier is taken again. The pictures' readers are the showcase, the showcases'
+  index and the website (`examples/website`'s `make_site.py`, its `lines.toml` rows and
+  caption checks): a retake updates and tests each. A change to the showcase's numbers
+  (`readme_image.py measure`) runs `make_site_test` and `website_hello_test` too:
+  `make_site.py` reads them. A change to code the 32-bit presets build (canvas, qr,
+  web-host) builds their freestanding probe at the first build, not first at `warm`.
+  Before the first trial, a GIF's byte budget is worked out from the last GIF's bytes per
+  frame and the frames the run needs. After changing a guide's example,
   `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the
   `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
@@ -585,6 +591,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   progress stays visible. Capture aggregate duration with a stopwatch at launch;
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
+- Never `git commit --no-verify`, a merge commit included: a merge is where main's new
+  checks first meet the branch.
 - Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
   commits what is staged, or the changes of the paths alone, when all its checks pass.
   (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)

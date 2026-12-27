@@ -75,6 +75,29 @@ struct options {
   }
 };
 
+// A symbol's modules seen apart from its version bound, for whoever draws symbols of several
+// bounds: a view of the symbol (symbol::view), valid while it lives and as it changes; a
+// default one is no symbol (size 0).
+class modules {
+public:
+  constexpr modules() noexcept = default;
+  // For symbol::view only.
+  constexpr modules(const std::uint8_t* bits, int size) noexcept : bits_(bits), size_(size) {}
+
+  // Modules along a side; 0 for no symbol.
+  [[nodiscard]] constexpr int size() const noexcept { return size_; }
+  // Whether the module at `column`, `row` (0 to size() - 1, from the top left) is dark.
+  [[nodiscard]] constexpr bool dark(int column, int row) const noexcept {
+    const std::size_t at = static_cast<std::size_t>(row) * static_cast<std::size_t>(size_) +
+                           static_cast<std::size_t>(column);
+    return ((bits_[at / 8] >> (at % 8)) & 1u) != 0;
+  }
+
+private:
+  const std::uint8_t* bits_ = nullptr; // the symbol's, row-major from the top left, bit 0 first
+  int size_ = 0;
+};
+
 // A symbol of at most version MaxVersion: its version, level, mask and modules.
 template <int MaxVersion = max_version>
 class symbol {
@@ -96,6 +119,8 @@ public:
     const std::size_t at = index(column, row);
     return ((bits_[at / 8] >> (at % 8)) & 1u) != 0;
   }
+  // Its modules, as a view that knows no bound (modules): valid while this symbol lives.
+  [[nodiscard]] constexpr qr::modules view() const noexcept { return {bits_.data(), size()}; }
 
   // For encode only: a symbol of `version` with every module light.
   constexpr symbol(int version, ecc level) noexcept

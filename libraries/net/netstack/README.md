@@ -134,9 +134,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_streams.cpp`: binding and listening, `tcp_stream`, `tcp_listener` and
   connect.
 - `src/stack_udp.cpp`: UDP send (one body, `send_as`, that `send_to` and `send_from`
-  share), receive and close.
-- `src/stack_udp_from.cpp`: `udp_socket::send_from`'s check of the source, linked only by
-  a program that calls it (a DHCP client over the native stack).
+  share; `send_from`'s check of the source, linked only by a program that calls it, a
+  DHCP client over the native stack), receive and close.
 - `src/stack_echo.cpp`: `stack::ping` and its replies, linked only by a composition that
   pings.
 - `src/stack_ipv6.cpp`: the IPv6 interface, addresses and their duplicate address

@@ -7,6 +7,12 @@
 #   last-line             under 60 minutes, before a milestone: linux-gcc's whole tree,
 #                         every compiler and preset, ASan, TSan, fuzz, the full tidy
 #   status [tier]         what a tier has left at this tree, and its last run's time
+#   sample LENGTH [--preset P] [--tests-only|--mutations-only] [--seed N] [--dry-run]
+#                         [--unreached] [--under DIR,...]
+#                         a budgeted run (5m, 1h; builds included) of the tests and
+#                         mutation entries the history says are most worth running:
+#                         those not run at their current code, failed and changed since,
+#                         flaky, longest unrun (tools/ci/history/history.py; its `stats`)
 #   --scope full|m5       explicit scope for tiers/status or build-test (default full)
 # Outer and last line run only what changed since it last passed. A run that its budget
 # stops fails, and the next run redoes its work. The GitHub workflow runs single stages
@@ -385,6 +391,7 @@ fi
 case "$1" in
   -h|--help|help) usage; exit 0 ;;
   inner|outer|last-line|status) ;;
+  sample) ;;
   *)
     for arg in "$@"; do
       case "$arg" in -h|--help) usage; exit 0 ;; esac
@@ -399,6 +406,7 @@ esac
 # check.py ask the same).
 case "$1" in
   build-test|standalone|packages|tidy|fuzz) python3 tools/mutate/held.py || exit 2 ;;
+  sample) python3 "$ROOT/tools/mutate/held.py" || exit 2 ;;
 esac
 
 case "$1" in
@@ -415,6 +423,7 @@ case "$1" in
   fuzz) run_stage fuzz stage_fuzz ;;
   boot-netns) run_stage boot-netns stage_boot_netns ;;
   inner|outer|last-line|status) exec python3 tools/ci/run.py "$@" ;;
+  sample) exec python3 tools/ci/history/history.py "$@" ;;
   all) echo "ci: 'all' is gone (2026-12-12): use outer (20 min) or last-line (60 min)"; exit 2 ;;
   *) echo "unknown stage $1"; exit 2 ;;
 esac

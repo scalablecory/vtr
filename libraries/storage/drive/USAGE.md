@@ -94,12 +94,13 @@ throws for anything else.
   repair without a question. On any other card the write may have been somebody's film, so
   the drive throws, and a person has to say `repair()`. Take a name that no other program
   gives a file, and write that file first.
-- **`erase_and_format`** erases, and no other call does. It stands here because the two
-  cards are new. In your program put it behind a button, and say there what goes: the one
-  partition that this drive would take, or else the only one that is meant for files, or a
-  card that is not divided. It refuses a card that may have been divided once, and says
-  so. Afterwards the `.ours` file is there, and empty. For **the whole card with all of
-  its partitions** there is `erase_whole_disk`.
+- **`erase_and_format`** erases a blank card, or a card or disk whose one partition for
+  files is FAT, exFAT or NTFS, with everything on it. **A disk out of a Windows computer
+  in a USB adapter is such a one, and so is a Raspberry Pi's card**, which then no longer
+  starts the Pi. It stands here because the two cards are new; in your program put it
+  behind a button. Everything else it refuses, and says so. Afterwards the
+  `.ours` file is there, and empty. [Before you erase](#before-you-erase) has how to ask
+  first.
 
 Each call here looks for the card, uses it and lets go of it, so the card may be another
 one the next time. For a program that writes often, `drive.open()` and `drive.close()`
@@ -310,6 +311,77 @@ the second day
 false for your own disk too when its volume or partition table is damaged. **So false does
 not mean that a disk is free.** `drive.open({.read_only = true})` throws, and says why. When
 a disk fails or no card is in the slot, `holds` throws, and the program goes on to the next.
+
+## Before you erase
+
+`erase_and_format` takes a blank card, or a card or disk whose one partition for files is
+FAT, exFAT or NTFS, with everything on it: a Windows disk in a USB adapter too, and a
+Raspberry Pi's card, where the start-up partition is that one. So the button says that the
+disk will be erased, and nothing else in the program calls it, least of all a failure. For
+a disk that it refuses, show the person what is there and ask:
+
+<!-- example: examples/drive_erase.cpp#button -->
+```cpp
+// Whoever pressed the button has read that the disk will be erased.
+vtr::task<bool> make_usable(drive_type& drive) {
+  try {
+    co_await drive.erase_and_format();
+    std::puts("ready");
+    co_return true;
+  } catch (const vtr::failure& e) {
+    std::printf("not erased: %s\n", e.what());
+    co_return false;
+  }
+}
+
+// For a disk that was refused. `ask` shows its text to the person, and waits for yes or no.
+vtr::task<void> ask_and_erase(drive_type& drive, auto ask) {
+  try {
+    const vtr::drive::partition_there there = co_await drive.partition_to_erase();
+    std::array<char, 200> text;
+    std::snprintf(text.data(), text.size(), "partition %u, %llu KiB: %s. Erase it?",
+                  unsigned{there.part.number}, static_cast<unsigned long long>(there.bytes / 1024),
+                  vtr::partition::describe(there.holds));
+    const bool yes = co_await ask(text.data());
+    if (!yes)
+      co_return;
+    co_await drive.erase_partition(there); // throws when it is another one by now
+    std::puts("ready");
+  } catch (const vtr::failure& e) {
+    std::printf("not erased: %s\n", e.what());
+  }
+}
+```
+
+A new disk, and one that a Linux computer used, which the person first keeps and then
+gives away:
+
+<!-- output: examples/drive_erase.out -->
+```text
+-- a new disk
+ready
+-- a Linux disk
+not erased: this disk is divided into partitions, and none of them holds files that this program can use
+partition 1, 1024 KiB: this disk holds something that this program does not know. Erase it? no
+partition 1, 1024 KiB: this disk holds something that this program does not know. Erase it? yes
+ready
+```
+
+- **Do you want to ask every time?** Begin with `partition_to_erase`, and leave
+  `erase_and_format` out. It is for a disk with partitions: it throws for a blank one.
+- **`erase_partition`** takes the partition that was shown, whatever is in it, and writes
+  nothing outside of it. When another disk is there by now, or something else is in the
+  partition, it throws.
+- **`erase_whole_disk`** takes **all partitions with everything in them**, and asks
+  nothing. Give it a button of its own. When the power fails at its beginning, somebody
+  has to press that button again.
+- **A blank disk takes a while**: up to 39 MiB are read before the first write, half a
+  second on a fast card and 15 s over a slow SPI.
+  `erase_and_format(how, {.stop = token, .out_found = &place})` can be stopped, and tells
+  where it met something.
+- **It cannot see everything.** What lies only between the places that it reads, or
+  belongs to a system that it does not know and hides behind an old, whole volume, is
+  erased. The [README](README.md#known-hazards) has the places.
 
 ## When it goes wrong
 

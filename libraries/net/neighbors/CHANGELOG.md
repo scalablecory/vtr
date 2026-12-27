@@ -11,5 +11,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   says anything (RFC 6762 8).
 - `name_state`, `judge_name` and the waits (`run_waits.hpp`) come from `net-config`, whose
   `machine_name` is this class template on the native stack.
-- Known hazards: "Two programs with one name are one computer", "What the system gives names
-  is the system's".
+- Known hazards: "Two programs with one name are one computer", "What the system gives
+  names is the system's", "The computer's own name, just before the system's responder
+  starts".

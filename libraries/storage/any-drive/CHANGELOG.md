@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- New: `erase_and_format(how, look)`, `partition_to_erase()` and `erase_partition(shown)`,
+  as `drive` has them, and what `erase_and_format()` takes is decided as there (decision
+  0267).
 - New: `any_drive`, one object with the calls of a drive (`vtr/drive/drive.hpp`) for a
   card with FAT or with exFAT: each call looks which of the two is there (decision 0262).
   `erase_and_format()` and `erase_whole_disk()` make FAT up to 32 GB and exFAT above, and

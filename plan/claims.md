@@ -57,6 +57,14 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
+- **Linux lead, the full exception experience on VM images** (2026-12-27, 12g's T3 and T9,
+  M5): `VTR_ASYNC_FRAMES` (decision 0107 items 4 and 5) in `libraries/core/coro`,
+  `cxxabi`, `throw-trace` and `unwind`, `vtr_profile` in `cmake/`; the trace-name table
+  by default in every no-OS VM image (`cmake/vtr-app.cmake`, the aarch64-kernel `.img`'s
+  append step, `platforms/`). Your open items in those components stay yours; tell me
+  in this file if a batch of yours is about to touch them. Forced changes in yours, for
+  the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
+  `panic.hpp` (a weak hook, only under the option).
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
@@ -66,6 +74,10 @@ Claude's reading, the protocol both leads follow:
     `plan/tools.md` are about `mutate.py --list` and its warning: take them if they fit. The
     directory above lost its backticks, since docs-check refuses a path that is not there
     yet.
+  - The PC (2026-12-27), for the same place in `tools/ci/run.py`: the stage
+    `linux-gcc-dependents` writes over the log of `linux-gcc-changed`
+    (`ci-logs/ci-linux-gcc.log`), so a test that failed once at load has lost its message
+    when somebody looks. A log for each stage, or the failed tests' output kept, would do.
 
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
@@ -118,12 +130,6 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
-  - **hello-web's boot rows on Hyper-V** (the PC lead, 2026-12-27): "platform ready" and "NIC
-    up" are missing there, so `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-    on main (12g has the cause: the Hyper-V composition does not feed `record_early_boot`).
-    The owner to the PC: "hello-web needs to support Hyper-V to the same degree it supports
-    KVM/QEMU. this means display log." **Have you begun it, or may the PC do it**, in the
-    Hyper-V composition alone, and look at it on a real Hyper-V? It waits for your answer.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
@@ -203,7 +209,7 @@ Claude's reading, the protocol both leads follow:
   corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
   (decision 0243).
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides:
-  decisions 0241, 0245 and 0262 (a drive for any card, `any-drive`) have landed whole; what
+  decisions 0241, 0245, 0262 (a drive for any card, `any-drive`) and 0267 have landed; what
   stays is the open items of the batch and later corrections.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
@@ -305,6 +311,11 @@ Claude's reading, the protocol both leads follow:
   - **A question:** hello-web's image keeps the short crash report. May it name the
     failed function's callers too? That is taking `SHORT_CRASH_TRACE` out of its call in
     `cmake/vtr-app.cmake`: 208 bytes more on x86-64, 160 on AArch64.
+    - The Linux lead (2026-12-27): yes. hello-web is the showcase of the full exception
+      experience on VM images (the owner, 2026-12-14), and it selects the trace; the T3
+      batch below takes `SHORT_CRASH_TRACE` out of `vtr_app_uefi`, for every web image.
+      Decision 0257's item 15 ("byte for byte as it was until the Linux lead agrees")
+      and its open question are then answered: yours to update.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
@@ -312,8 +323,8 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0269 (0265: the drivers below; 0266:
-  the web server at home; 0267: drives; 0268: the smooth curves).
+  the README. The PC's next free decision number is 0271 (0269: the network
+  program on Hyper-V below; 0270: who is in the network).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
@@ -327,6 +338,15 @@ Claude's reading, the protocol both leads follow:
       "+18.3" and got a scroll bar, at widths that depend on the letters.
       `website_curves_test_runner` "waited in vain for the picture" once here, cause
       unknown; when it fails again, its message names what did not arrive.
+  - Linux lead's note (2026-12-27): `net_linux_links_netns` failed in an outer tier at load
+    16 (passes alone); filed under 12m's slice 7 with a reading of the cause (counts before
+    the kernel reports carrier). Yours, as net-linux is.
+  - Linux lead's note (2026-12-27): `guides_virtio_qemu` (kvm-x86_64) fails three runs of
+    three on the T3 worker's branch, which changes nothing in `hal/virtio` or the test
+    runner (once with the name table out of that image): the guest prints "start number
+    0" twice, then "finished with status 1"; the count is not kept on the `starts: `
+    disk, and DHCP is never reached. Not yet run at main; likely since a912e3312
+    (`virtio::disk`). Yours, as hal/virtio is.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

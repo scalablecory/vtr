@@ -28,6 +28,8 @@ other side is a stranger to a client too.
 - For each loop on input: what ends it when the peer never does, and what may it pile up?
 - What if the clock, the authorities, the name servers or the entropy are wrong?
 - For each header, method and value that a caller may give: who acts on it, we or the peer?
+- When two honest peers are asked and their answers differ or cross: which counts, and can
+  the second throw away what the first gave?
 - For each error: who reads it, and can they do what it says?
 - Is each number in the documents the bound of the whole, or of one step?
 - Where does each secret lie after its last use?

@@ -1,7 +1,7 @@
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     208       0      0       0
-format a card of 8 MiB     2944       2     46       3
+format a card of 8 MiB     2624      56     47       5
 mount                      3440      28      1       1
 unmount                    1472       0      1       1
 make a directory           5888       2      2       0

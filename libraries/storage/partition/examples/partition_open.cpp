@@ -35,7 +35,7 @@ vtr::task<std::optional<part_type>> find(disk_type& disk, std::u16string_view na
   const auto table = (co_await partition::read_table<32>(disk, buffer)).value();
   if (table.k == partition::kind::none)
     throw std::runtime_error("no table is found");
-  if (table.k == partition::kind::gpt && !table.primary_ok)
+  if (table.k == partition::kind::gpt && table.primary != partition::copy_state::sound)
     throw std::runtime_error("the second copy of the table may be an old one");
   if (table.dropped != 0)
     throw std::runtime_error("more than 32 partitions");

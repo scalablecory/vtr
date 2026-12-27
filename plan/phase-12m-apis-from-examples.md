@@ -68,8 +68,10 @@ stack) go together.
     - [x] Slice 1: the concept `net::network` (`libraries/net/network/`) with a contract
           test that each network runs; `net::system_network` and `net::run` on Linux
           (`hal/linux/net-linux/`), throwing why there are no sockets.
-      - [ ] Listeners and UDP sockets on a machine without IPv6: `uring`'s IPv6 types
-            cannot open there. The Linux lead's file.
+      - [x] A machine without IPv6 notices nothing (2026-12-27): connections, listeners and
+            UDP sockets are IPv4 ones there (`net_linux_without_ipv6_test`: a filter that
+            refuses the family, and a namespace with IPv6 switched off).
+        - [ ] A kernel built without IPv6 was not at hand: the filter stands for it.
       - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
             network for another system, or a library over the concept, has the headers.
     - [x] Slice 2: the same on Windows, over `iocp` (`hal/windows/net-windows/`):
@@ -276,11 +278,14 @@ stack) go together.
       - [ ] `ntp::client::sample` lacks the server's root delay and dispersion, so no
             caller can say how good it is; with both, `ask` could stand on `query`. `ntp`
             is the Linux lead's.
-      - [ ] A wall clock finer than a millisecond in `net::network` (`unix_ms`): 0.5 ms of
-            each `compared_answer::error` are the clock's reading.
-      - [ ] On a Linux without IPv6 a UDP socket cannot be bound (`net-linux` binds the
-            IPv6 one for both families), so `ask` ends there with `no_way` after `within`.
-            Read in the code, not run on such a machine.
+      - [x] The computer's clock is read in nanoseconds (`unix_ns` beside `unix_ms`, on
+            Linux, Windows and the made-up network): 0.5 ms less in each
+            `compared_answer::error` (`ntp_keeper_trouble_test`).
+      - [x] On a Linux without IPv6 `ask` reaches a server on IPv4, and says at once when
+            it has IPv6 alone (`only_ipv6`; `net_linux_without_ipv6_test`).
+        - [ ] On a Windows with IPv6 disabled such a server ends in `no_way` after
+              `within`, as read in the code: `net-windows` does not say that the machine
+              has no IPv6.
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
@@ -294,6 +299,24 @@ stack) go together.
           (`net_linux_links_netns`, and a program beside avahi:
           `net_linux_beside_avahi_*`).
       - [ ] Beside systemd-resolved it is not tested.
+      - [x] `net_linux_links_netns` waits until the kernel tells of a link's carrier
+            (2026-12-27). It counted links right after `ip link set ... up`, and failed on
+            busy machines, in the Linux lead's outer tier too; a case that failed also
+            left its link behind for the next. A program is right there: a link without
+            its carrier does not count, and the change is told when it comes, which a case
+            shows. With 16 programs that hold the kernel's lock of links, the old test
+            failed 2 of 5 runs and the new one none of 5.
+      - [ ] A program can rename the computer. When `net::machine_name` has the computer's
+            own name and avahi starts 0.45 to 0.8 s after it, our second announcement
+            (RFC 6762 8.3) reaches avahi before its first probe. It holds the link-local
+            address, which avahi's own records lack, so avahi sees a conflict and calls
+            the computer `coffee-2`; `coffee.local` then had no answer for at least 3 s in
+            some runs. Measured with 3 runs for each start time in steps of 0.05 s
+            (2026-12-27): 15 of 15 from 0.60 to 0.80 s, 4 of 9 from 0.45 to 0.55 s, none
+            of 60 at the other times up to 1.35 s. `net_linux_beside_avahi_same-later`
+            found it, as a failure "under load"; it now starts avahi after both
+            announcements and does not show it. A program with a name of its own is not
+            concerned.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
@@ -338,8 +361,6 @@ stack) go together.
       - `std::ranges::copy(std::as_bytes(std::span(coming)), words.append(coming.size()).begin());`
         breaks 1: wanted `io::write_text(*visitor, "somebody comes\n")`, of the `async-io`
         item.
-      - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
-        `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
       - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -2214,18 +2235,54 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             one (`any_drive_away_test`); a card that is exchanged in a USB reader keeps
             its files also when the reader says only "reset" or its answer is lost
             (`any_drive_reader_test`).
-      - [ ] Behind a blank first block, a disk with only another system's partition, or
-            with a volume that begins at an unusual place, is not seen and is erased.
-      - [ ] On a disk that tears a sector within itself, a cut in the first write of a
-            format can leave a first block that nobody knows: only `erase_whole_disk()`
-            takes that disk again.
-      - [ ] With a card detect that is tied to ground, the first call after an exchange
-            throws `was_away`, and one that needs no request answers for the old card.
+      - [x] `erase_and_format()` takes a blank medium that it has looked at (up to 39 MiB),
+            or one whose single partition for files holds a whole FAT, exFAT or NTFS volume
+            with no other system's mark beside it, and refuses the rest (decision 0267;
+            `drive_erase_test`, `drive_theirs_test`).
+        - [ ] Data only between the places that are looked at is erased, and so is a system
+              that is not in `foreign_marks.hpp` behind a volume that is still whole.
+        - [ ] The places of md, LVM, ZFS, btrfs, LUKS, GEOM, DRBD and Apple's marks are from
+              their documents and headers: no image of the real tools was tried (they are
+              not on the PC).
+        - [ ] A program that never erases grew by 864 bytes of code, 0.5 % (`drive_size_1`
+              against main at 6fa764adf): most of it tells a first copy of a table that
+              cannot be read from a damaged one, and notes the type of the partition.
+        - [ ] An image that erases with a drive grew by 38.9 KB of symbols
+              (`kernel_guides_note_demo`, 1,345.4 to 1,384.3 KB), one that calls only
+              `fat::format()` by 5.0 KB (`storage_demo_uefi` on kvm-x86_64). The foreign
+              marks are a table already, of 1.3 KB (`mark_kinds`). 27.0 KB are the bodies
+              and the clean-up of coroutines. The next step, in this order, about 15 KB of
+              the 38.9 together (estimated from the image's symbols, nothing tried):
+          - [ ] `names_exfat_volume()` is 5.4 KB, as it copies 512 bytes with 523 loads of
+                a byte, to put 55AAh at their end. It needs the jump and the name, 11
+                bytes: about 5 KB less.
+          - [ ] `is_whole_volume()`, `fat_by_region()`, `find_foreign_mark()`,
+                `find_data()` and the reads of `begin_format()` are five loops that read a
+                place and judge it. One coroutine that reads, and plain functions that
+                name the next place and judge the bytes: 6 to 7 KB less.
+          - [ ] The drive's own steps of an erase are a coroutine each, with 0.8 KB or so
+                for its start and clean-up whatever it does. Four of them have one caller
+                and can go into it: 3 to 4 KB less. `tests/frames.json` says what the
+                frames pay.
+      - [x] `partition_to_erase()` and `erase_partition(shown)`: a person sees what would go,
+            and just that goes (`examples/drive_erase.cpp`).
+      - [x] A format that is cut at any byte of any write is known as begun, or the medium is
+            as it was (decision 0267 items 7 and 8; `partition_format_test`,
+            `drive_erase_test`).
+        - [ ] An exFAT volume with a damaged second boot region, cut within the first write
+              of its format, asks a person again.
+      - [ ] `open()`, `append()` and `keep()` mount an old FAT volume that holds together,
+            also when another system uses the disk now: a file goes into clusters that the
+            FAT calls free. Every system does so (the lead, 2026-12-26: it stays); the README
+            names the hazard.
+      - [x] A card detect that is tied to ground costs one call after an exchange, which
+            writes nothing to the next card (decision 0267 item 12; `any_drive_away_test`).
       - [x] A name in every alphabet costs no search for each of its letters: a `load()`
             took 10 to 29 % more instructions than on 2026-12-25, a `keep()` 19 to 22 %,
             and now 4 to 6 % fewer and up to 1 % more (`drive_bench` with
             `tools/perf/insn.py`).
-      - [ ] No test compiles a device without either and sees it refused.
+      - [x] A device with neither way to tell an exchange is refused by the compiler
+            (`drive_unusable_*`).
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile
             there.
@@ -2260,7 +2317,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `kernel_guides_note_demo` holds three copies of a drive, a type of device each,
             and each had grown by about 15 KB (the search beside a damaged partition, the
             exchange of a card, the repairs). One copy only asks `holds()`.
-      - [ ] A program with two types of device has nearly all of a drive's code twice.
+      - [ ] A program with two types of device has nearly all of a drive's code twice:
+            342.0 KB of code where one type has 191.7 (a `fat::drive` that calls `append()`,
+            Clang 20 at `-O2`, a probe of 2026-12-26). The linker's `--icf=all` takes only 11
+            of it. One device type in front of both (a virtual call and a coroutine frame for
+            each request) makes it 196.0 KB, and costs a program that does not use it nothing.
+            Proposed for `block`, as a class that a program names itself. The probe's has
+            only reads, writes and flushes: what tells that a card was exchanged
+            (`find_medium`, `medium_sign`, the counts of media) has to go through it too, or
+            a drive would write to the wrong card. `kernel_guides_note_demo` would be its
+            first user.
       - [ ] One type for "the medium I knew", which the drive and both file systems keep
             each in its own way.
       - [x] No other loop on `done()` has the fault of `exec::run` (Clang's elided frame with
@@ -2321,13 +2387,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             `table::copies_differ`.
       - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
             volume were both found (`whose_disk_test`).
-      - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable or
-            of another disk. A program should not offer a repair for a failed read.
+      - [x] `table::primary` and `table::backup` say whether a copy is sound, damaged,
+            unreadable or of another disk, so a program offers no repair for a failed read.
       - [x] `build_gpt` refuses a partition past the end of the disk, two that overlap and a
             type of zeros, with nothing written.
-      - [ ] `build_mbr` drops a fifth entry without a word, and checks none of the four
-            (tried).
-      - [ ] Between dropped partitions no overlap is looked for (the README says so).
+      - [x] `build_mbr` refuses a fifth entry, and each that the reader would refuse or not
+            see, with nothing written.
+      - [x] Each dropped partition is compared with the kept ones, so what is given overlaps
+            nothing. Two dropped ones are not compared: that would take memory for all, and
+            nobody is given them (the header and the README say so).
+      - Holds 2: each error and each state of a copy has a text, and what makes a table
+        refuses with nothing written.
       - Holds 3: how many partitions are kept is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come

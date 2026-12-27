@@ -1167,6 +1167,85 @@ Done:
   run, statistics over it, and `ci.sh sample 5m`, a budgeted run of what the history says
   is most worth running, mutation entries included. Linux lead, building it in
   `tools/ci/` and `tools/mutate/`.
+  - [x] **The record:** `tools/ci/history/` (`store.py`, `record.py`, `snapshot.py`), one
+    SQLite store (WAL) in `<git common dir>/vtr-history/history.db` for the checkout and
+    its worktrees. It records from `check.py test` (no FILTER runs), run.py's
+    `stage_preset` (its JUnit, stopped and unstarted tests as not run) and `run.py ctest`
+    (ctest's lines), and from mutate.py's `verdicts.Book` with the entry's key and its
+    proof's digest. Mutate's oracles run with `VTR_HISTORY=0`. A broken or locked store
+    is warned about once and skipped (`tools/tests/test_history.py`). Measured on the
+    recording functions: 16 to 19 ms per `check.py test` call whose build and tests take
+    0.3 s or more (the snapshot's git commands run in a thread meanwhile), 72 ms when
+    nothing comes between; 101 to 104 ms for a stage of 2,509 JUnit cases.
+  - [x] **The fingerprint** (`fingerprint.py`, `graph.py`, `pydeps.py`): from git blob
+    ids of the source inputs, computed later from each run's snapshot at the tree's
+    current input sets. A compiled test takes its targets' edges in build.ninja, the
+    headers ninja recorded, the commands' text (flags, defines) and its component's
+    tests/. A script takes its imports. A target never built takes its component's
+    include/ and is marked coarse. The misses are in the module's docstring: the compiler
+    and system files, run-time libraries, QEMU and its firmware, the environment, files
+    named at run time, and a CMake change that alters no edge. 2,509 linux-gcc tests
+    and 17,173 entries took 3.9 s with the closures cached (22 s before its two slow
+    loops were fixed).
+  - [x] **Decision, not the owner's:** a mutation result's fingerprint is this tool's,
+    which can be computed for every entry at once (about 4 s). mutate's proven.py digest
+    is kept beside it in `proven`. That digest takes minutes over all entries (ninja three
+    times per oracle), and for a "cmd" entry it covers every file of the checkout, so it
+    differs at every commit. The alternative, comparing proven digests, would leave every
+    "cmd" entry always unrun.
+  - [x] **The import** (`importer.py`): the JUnit files, `build-test` logs, verdict files,
+    proven.json and tools/mutate/history.json of every worktree, each file once.
+    times.json is read where it is, as prices. A trial into a scratch store read 18,463
+    results from 294 files.
+  - [x] **Statistics** (`history.py stats`), and **the sample** (`ci.sh sample`;
+    `score.py`, `sampler.py`, `pack.py`). The sample prices each pick with cost.py and
+    dependents.predict. Mutation entries run through mutate.py, one run per spec, and it
+    stops at the budget by SIGTERM, then SIGKILL.
+  - [x] **No starvation under churn** (the intent review, through the lead): a pending
+    item's priority grows by 120 an hour of its wait, counted from its last run at any
+    fingerprint or its first record (the store's `seen` table), so an item whose inputs
+    change before every sample keeps its clock. A sample takes the longest-waiting item
+    whenever it fits the whole budget and more in waiting order up to a fifth; a tenth
+    goes to items passed at their code, longest unrun first (what the fingerprint misses:
+    the compiler, flags, firmware); the rest by priority. `stats` counts samples by
+    running the sampler on a simulated clock (at most `--samples`, 300 by default) and
+    gives the longest wait (`tools/tests/test_history_sampler.py`).
+  - [ ] **The rotation's cost:** `stats --mutations` with 300 simulated samples (25 days
+    at 12 a day) took 47 s over 15,693 entries, fingerprints included, and says "more
+    than 300 (... 10438 still not run at their code then)"; the longest wait it found was
+    27.7 days. A ranking that is kept from sample to sample (only the picks' facts change,
+    apart from the clock and the jitter) would let it run to the end.
+  - [x] **The outer verdict** names `ci.sh sample Nm --preset linux-gcc --tests-only
+    --unreached` beside the dependents it did not reach, N the predicted minutes of
+    reaching them, at most 20. runs.json keeps them.
+  - [x] **The real sample:** `ci.sh sample 5m --preset linux-gcc --seed 42` in a worktree
+    with no linux-gcc tree picked 117 of 18,752 items, predicted 285 s: one test in the
+    waited part (aarch64_bench_smoke, 180 s predicted, 302.9 h waiting), 6 tests and 110
+    entries by priority, none settled (nothing was at its code). All 117 ran and passed
+    or were killed (one expected survivor) in 81 s of the 300; the store holds 117 rows
+    from it, each with its snapshot.
+  - [ ] **Cold prices are high:** with no tree, every target is priced at 60 s and a
+    configure at 60 s, but the configure took 5.7 s and the builds came from ccache
+    (aarch64_bench, 41 steps, 2.2 s), so the sample used 81 s of its 300. Prices taken
+    from another worktree's `.ninja_log`, or a ccache hit rate, would fill it. The
+    worker's self-review proposes the cheapest general repair: record each sample's
+    predicted and real seconds and scale later prices by their ratio. Also asked: a count
+    line per part in `sample`'s output, and `history.py runs --since T`.
+  - [ ] **A preset with no tree** has no fingerprints for its tests (they count as never
+    run at their code) and prices a configure and 60 s a target where linux-gcc's tree
+    lacks the target. A coarse fingerprint from `cmake_tests.test_sources` would let such
+    tests be told apart.
+  - [ ] **Not recorded:** `check.py test --repeat` runs, `run.py`'s "passed alone"
+    reruns of QEMU timeouts, and imported results before a snapshot existed (they count
+    as runs and times, not as runs at a known code).
+  - [x] **Wiring into the tiers** (the Linux lead, 2026-12-27): outside them. The lead
+    runs `tools/ci.sh sample 5m` after each merge whose outer tier passed, while no
+    build-heavy worker runs, and `sample 20m` when the machine is otherwise idle
+    (`merge-worker`, section 3). The alternative, a sample filling outer's leftover
+    budget, would make every outer run take its whole 20 minutes and change what outer
+    guarantees. At 5 minutes a sample, rotation through the corpus is about 74 days (the
+    E30 self-review); the price ratio above and the idle 20-minute samples are what
+    shorten it.
 
 - [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
   target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
@@ -2517,7 +2596,11 @@ Done:
   waterfall's height and the code's corner from `detail::place_zones`'s numbers, so a brief
   that moves something on the display is checked against each screen size in seconds. The
   QR code's fit on 800x600 was found by hand. And `run_page.py`'s diff prints a changed
-  line whole: its 200-character cut hid the expected text. (12g j8, 2026-12-26.)
+  line whole: its 200-character cut hid the expected text. (12g j8, 2026-12-26.) Also
+  `display_layout.py widths`: each preset's screen width and every row width band
+  (narrow, short start, full) it falls in, so a layout change sees its side effects
+  (1024-wide hosts' stacked rows changed unseen); and `screen_text`'s `zones_text`
+  printing each row's start, which took a boot to see. (12g hosts, 2026-12-27.)
 
 - [ ] **K14.** `tools/screenshots/frames.py GIF [--max live|bars]`: each frame's live
   lines, each lane's bars per sub-row and its "+N", or the best frame, through
@@ -2942,6 +3025,21 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N137.** Three that answer another question than was asked. (Self-review of what a
+  drive may erase, 2026-12-27.)
+  - [ ] `careless.py drive` says "no test drive_runs" and tries nothing: `drive` is a
+    component, and the words are names of examples. It should take a component's name as
+    `--component` does, or name that command.
+  - [ ] `careless.py --component drive` ends "0 bad; 4 of 4 example(s) tried", and above
+    it says that all four command lines were not tried, as they take no input. The last
+    line should count those as not tried.
+  - [ ] `check.py test NAME "CASE"` finds the shard that has the case when `NAME` is
+    divided (`drive_erase_test` is `drive_erase_test_1` to `_4`): now it lists the names,
+    and the number is counted by hand.
+  - [ ] `footprint.py diff --symbols --by-function`: a coroutine's body, start and clean-up
+    as one line, sorted by the sum, and the total by part. It took a script to see that
+    27.0 of 38.9 KB were coroutines and 1.3 KB the table that was suspected. Next user: the
+    drives' "An image that erases with a drive" in 12m.
 - [ ] **N131.** `careless.py` says in its last line when it tried nothing, and
   `check.py test` names what a test left in the temporary directory. (Self-review of 12m's
   desktop libraries, 2026-12-26.)

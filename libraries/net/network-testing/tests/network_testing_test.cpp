@@ -237,8 +237,9 @@ TEST_CASE("network-testing: bytes can arrive in pieces") {
 TEST_CASE("network-testing: the date is the test's, and goes on with the time") {
   made_up_network net;
   CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'200'000u); // noon on 1 July 2026
-  net::run(net, [](auto& on) { return rest(on, 90_s); });
+  net::run(net, [](auto& on) { return rest(on, 90_s + 7_us); });
   CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'290'000u);
+  CHECK_EQ(net.wall_clock().unix_ns(), 1'782'907'290'000'007'000u);
   net.set_date(2036, 2, 29);
   CHECK_EQ(net.wall_clock().unix_ms(), 2'087'899'200'000u);
 }
