@@ -57,7 +57,9 @@ constexpr error_list<system_error, 2> errors_of(system_error) noexcept {
 // The time of day as the system has it, for tls::clock_ref.
 struct system_time {
   // Milliseconds since 1970 (UTC); 0 when the clock is set to a day before that.
-  [[nodiscard]] std::uint64_t unix_ms() const noexcept;
+  [[nodiscard]] std::uint64_t unix_ms() const noexcept { return unix_ns() / 1'000'000; }
+  // The same in nanoseconds, which Windows tells in steps of 100.
+  [[nodiscard]] std::uint64_t unix_ns() const noexcept;
 };
 
 // A Windows system's network. It belongs to the thread that made it, does not move, and

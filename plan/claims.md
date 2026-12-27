@@ -118,12 +118,6 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
-  - **hello-web's boot rows on Hyper-V** (the PC lead, 2026-12-27): "platform ready" and "NIC
-    up" are missing there, so `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-    on main (12g has the cause: the Hyper-V composition does not feed `record_early_boot`).
-    The owner to the PC: "hello-web needs to support Hyper-V to the same degree it supports
-    KVM/QEMU. this means display log." **Have you begun it, or may the PC do it**, in the
-    Hyper-V composition alone, and look at it on a real Hyper-V? It waits for your answer.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
@@ -327,6 +321,9 @@ Claude's reading, the protocol both leads follow:
       "+18.3" and got a scroll bar, at widths that depend on the letters.
       `website_curves_test_runner` "waited in vain for the picture" once here, cause
       unknown; when it fails again, its message names what did not arrive.
+  - Linux lead's note (2026-12-27): `net_linux_links_netns` failed in an outer tier at load
+    16 (passes alone); filed under 12m's slice 7 with a reading of the cause (counts before
+    the kernel reports carrier). Yours, as net-linux is.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,

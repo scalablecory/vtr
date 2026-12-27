@@ -68,8 +68,10 @@ stack) go together.
     - [x] Slice 1: the concept `net::network` (`libraries/net/network/`) with a contract
           test that each network runs; `net::system_network` and `net::run` on Linux
           (`hal/linux/net-linux/`), throwing why there are no sockets.
-      - [ ] Listeners and UDP sockets on a machine without IPv6: `uring`'s IPv6 types
-            cannot open there. The Linux lead's file.
+      - [x] A machine without IPv6 notices nothing (2026-12-27): connections, listeners and
+            UDP sockets are IPv4 ones there (`net_linux_without_ipv6_test`: a filter that
+            refuses the family, and a namespace with IPv6 switched off).
+        - [ ] A kernel built without IPv6 was not at hand: the filter stands for it.
       - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
             network for another system, or a library over the concept, has the headers.
     - [x] Slice 2: the same on Windows, over `iocp` (`hal/windows/net-windows/`):
@@ -276,11 +278,14 @@ stack) go together.
       - [ ] `ntp::client::sample` lacks the server's root delay and dispersion, so no
             caller can say how good it is; with both, `ask` could stand on `query`. `ntp`
             is the Linux lead's.
-      - [ ] A wall clock finer than a millisecond in `net::network` (`unix_ms`): 0.5 ms of
-            each `compared_answer::error` are the clock's reading.
-      - [ ] On a Linux without IPv6 a UDP socket cannot be bound (`net-linux` binds the
-            IPv6 one for both families), so `ask` ends there with `no_way` after `within`.
-            Read in the code, not run on such a machine.
+      - [x] The computer's clock is read in nanoseconds (`unix_ns` beside `unix_ms`, on
+            Linux, Windows and the made-up network): 0.5 ms less in each
+            `compared_answer::error` (`ntp_keeper_trouble_test`).
+      - [x] On a Linux without IPv6 `ask` reaches a server on IPv4, and says at once when
+            it has IPv6 alone (`only_ipv6`; `net_linux_without_ipv6_test`).
+        - [ ] On a Windows with IPv6 disabled such a server ends in `no_way` after
+              `within`, as read in the code: `net-windows` does not say that the machine
+              has no IPv6.
     - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
           HTTPS on a board, with it as the client's clock.
   - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
@@ -294,6 +299,14 @@ stack) go together.
           (`net_linux_links_netns`, and a program beside avahi:
           `net_linux_beside_avahi_*`).
       - [ ] Beside systemd-resolved it is not tested.
+      - [ ] `net_linux_links_netns` failed in the Linux lead's outer tier at load 16
+            (2026-12-27; 13 of 13 alone): "a cable that was out counts as a return"
+            (line 196, `first.count == 1`) and "what is said on one link is heard there
+            alone" (line 214, `links.count == 2`). Both count links right after `ip link
+            set ... up`, before the kernel reports carrier. Claude's reading: Linux's
+            linkwatch reports a carrier change up to a second late, so the cases should
+            wait for each link's operstate (with a bound) before the first count, and
+            so should the 100 ms sleeps after down and up.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
@@ -338,8 +351,6 @@ stack) go together.
       - `std::ranges::copy(std::as_bytes(std::span(coming)), words.append(coming.size()).begin());`
         breaks 1: wanted `io::write_text(*visitor, "somebody comes\n")`, of the `async-io`
         item.
-      - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
-        `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
       - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.

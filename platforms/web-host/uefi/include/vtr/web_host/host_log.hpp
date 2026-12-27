@@ -50,6 +50,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
+#include <vtr/web_host/boot_steps.hpp>
 #include <vtr/web_host/console_queue.hpp>
 #include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
@@ -69,8 +70,8 @@ namespace vtr::web::uefi_host {
 
 // The display an event-log part draws instead of its text grid: none (`Zoned` false: the
 // grid's sink, no screen of its own), or with web::zoned_display the zoned screen, which
-// <vtr/web_host/host_zoned_display.hpp> gives.
-template <bool Zoned, class GridSink>
+// <vtr/web_host/host_zoned_display.hpp> gives (`V6`: with web::ipv6, for its scan code).
+template <bool Zoned, class GridSink, bool V6 = false>
 struct display_of {
   struct no_screen {};
   using sink_type = GridSink;
@@ -88,7 +89,7 @@ class option_part<event_log_at<Min, Slots>, Context> {
   // With web::zoned_display: the display is the zoned screen, not the text grid.
   static constexpr bool zoned = Context::template has<zoned_display>;
   using text_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
-  using zoned_of = display_of<zoned, text_sink_type>;
+  using zoned_of = display_of<zoned, text_sink_type, Context::template has<ipv6>>;
 
 public:
   // The serial console, paced: its send suspends while the UART's FIFO is full
@@ -166,9 +167,7 @@ public:
     else
       events_.address(lease_, address, running_->host.dns_server());
     if constexpr (zoned) // the boot's step: the first address bound
-      if (address != io::ipv4_address{} && !std::exchange(boot_.address, true))
-        events_.logger().template aside_at<log::level::info, log::cat::boot, "address {addr}">(
-            running_->ex.now(), address);
+      boot_.address(events_.logger(), running_->ex.now(), address);
   }
   void link_changed(bool up) noexcept { events_.link(up); }
 
@@ -210,18 +209,14 @@ public:
       marks = events_.ntp_marks_at(now, holdover_);
       // The boot's step: the clock synchronized, at its adjustment (this runs each second:
       // the first status that is synchronized names the first adjustment's instant).
-      if (const web_host::ntp_sync sync = events_.ntp_status(now);
-          sync.synchronized && !std::exchange(boot_.clock, true))
-        events_.logger()
-            .template aside_at<log::level::info, log::cat::boot,
-                               "clock synchronized by NTP, stratum {stratum}">(
-                now - sync.ago, static_cast<std::uint64_t>(sync.stratum));
+      if (const web_host::ntp_sync sync = events_.ntp_status(now); sync.synchronized)
+        boot_.clock(events_.logger(), now - sync.ago, sync.stratum);
     }
     const std::string_view line = web_host::format_status(
         text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
         events_.ntp_status(now), v6, marks, screen_.columns());
     screen_.show_busy(now);
-    screen_.show_code(running_->stack.interface().address);
+    screen_.show_code(running_->stack.interface().address, v6);
     sink.status(screen_.without_requests(text, line.size()));
   }
   // With web::zoned_display and web::mdns: the name the responder answers now, under the
@@ -260,7 +255,7 @@ private:
   // ready, with its memory, and the NIC, each at its own instant (host_boot.hpp).
   void record_early_boot() noexcept {
     auto& lg = events_.logger();
-    if (const auto ready = platform_ready())
+    if (const auto ready = platform_ready(detail::stack_clock()))
       lg.template aside_at<log::level::info, log::cat::boot,
                            "platform ready, {mib} MiB of memory in {regions} regions">(
           *ready, static_cast<std::uint64_t>(platform::memory().capacity() >> 20),
@@ -345,13 +340,10 @@ private:
   // With web::ipv6: the IPv6 part's view, set by use_ipv6.
   [[no_unique_address]] std::conditional_t<Context::template has<ipv6>, const web_host::ipv6_view*,
                                            no_view> view_{};
-  // With web::zoned_display, which boot steps have been recorded since (the header comment):
-  // the first address, the clock; set once each, by address_changed and refresh.
-  struct boot_seen {
-    bool address = false, clock = false;
-  };
+  // With web::zoned_display, which boot steps have been recorded (the header comment): the
+  // first address, the clock; given each change by address_changed and refresh.
   struct no_boot {};
-  [[no_unique_address]] std::conditional_t<zoned, boot_seen, no_boot> boot_{};
+  [[no_unique_address]] std::conditional_t<zoned, web_host::boot_steps, no_boot> boot_{};
 };
 
 } // namespace vtr::web::uefi_host

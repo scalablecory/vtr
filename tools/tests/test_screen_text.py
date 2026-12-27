@@ -520,6 +520,25 @@ SCAN_SYMBOL = [
     '#.###.#...##..####..#.#..', '#.###.#.#.#..#..#...##..#', '#.....#....#....#.#.##.#.',
     '#######.##..#...#..#...##',
 ]
+# "http://[fd00::5054:ff:fe12:3456]/" as the UEFI host encodes an IPv6 address's code
+# (qr::encode<3>(url, {.level = ecc::low, .min_version = 3})): version 3, level L.
+SCAN_SYMBOL6 = [
+    '#######...#...#...##..#######', '#.....#..#...#....##..#.....#',
+    '#.###.#.#..#...#..###.#.###.#', '#.###.#..#..##..#.#.#.#.###.#',
+    '#.###.#..#..##..#.###.#.###.#', '#.....#...###.######..#.....#',
+    '#######.#.#.#.#.#.#.#.#######', '........#..#...#.##.#........',
+    '###.#####...#...###.###...#..', '####.#.###.###.####.#.##.#..#',
+    '.###.##.#.###.###.#.#...#.###', '##...#...##.###.###.####.#.#.',
+    '#####.#.#.##..#####.#.##.#.##', '###..#.#..##..##.##.#.##.##.#',
+    '###...#..#...#...##.#...#..##', '#..#....##.#....##...###.#.#.',
+    '.######.#.#.#..#####..##...##', '...#.#..#..###....#...##..#.#',
+    '#.##..#.#.###.#..##.###.##.##', '.##.##....#.######.##....#.#.',
+    '#....###.#.#..##.##.#####....', '........##.#..#####.#...#.###',
+    '#######.#....#..#####.#.##.##', '#.....#.####....#####...#....',
+    '#.###.#.###.#....##.#######.#', '#.###.#..#####...##..#.######',
+    '#.###.#.#..##.#....###.###..#', '#.....#.###.######..##.##..#.',
+    '#######.####..#..##.#.###..##',
+]
 
 
 def scan_modules(rows=SCAN_SYMBOL):
@@ -535,16 +554,18 @@ class ScanCodeReadTest(unittest.TestCase):
     corner."""
 
     def screen(self, modules, caption, scale=1):
+        # A version 3 symbol's corner, 16 taller, from 530 at scale 1.
+        size = len(modules) if modules is not None else 25
         width, height = 1280 * scale, 720 * scale
         rgb = canvas(width, height)
-        module, whole = 4 * scale, 33 * 4 * scale
-        right, top = 1252 * scale, 546 * scale
+        module, whole = 4 * scale, (size + 8) * 4 * scale
+        right, top = 1252 * scale, 698 * scale - whole - 20 * scale
         left = right - whole
         if modules is not None:
             for y in range(top, top + whole):
                 for x in range(left, left + whole):
                     my, mx = (y - top) // module - 4, (x - left) // module - 4
-                    dark = 0 <= mx < 25 and 0 <= my < 25 and modules[my][mx]
+                    dark = 0 <= mx < size and 0 <= my < size and modules[my][mx]
                     put(rgb, width, x, y, PAPER if dark else INK)
         span = len(caption) * 8 * scale
         caption_x = min(right - span, left + (whole - span) // 2)
@@ -606,10 +627,33 @@ class ScanCodeReadTest(unittest.TestCase):
                 modules[y][x] = bool(word >> k & 1)
         self.assertIsNone(st.decode_qr(modules)[0])
 
-    def test_only_versions_1_and_2_are_read(self):
-        body, why = st.decode_qr([[False] * 29 for _ in range(29)])
+    def test_an_ipv6_code_of_version_3_reads_back_in_its_grown_corner(self):
+        for scale in (1, 2):
+            rgb, w, h = self.screen(scan_modules(SCAN_SYMBOL6), 'vtr.local', scale)
+            self.assertEqual(self.read(rgb, w, h),
+                             ('http://[fd00::5054:ff:fe12:3456]/', 'vtr.local'))
+        self.assertEqual(st.decode_qr(scan_modules(SCAN_SYMBOL6)),
+                         (b'http://[fd00::5054:ff:fe12:3456]/', 'L'))
+
+    def test_a_version_3_data_module_flipped_reads_as_other_text_or_none(self):
+        modules = scan_modules(SCAN_SYMBOL6)
+        modules[16][24] = not modules[16][24]  # a data module beside the alignment pattern
+        self.assertNotEqual(st.decode_qr(modules)[0], b'http://[fd00::5054:ff:fe12:3456]/')
+
+    def test_version_3_at_q_in_two_blocks_is_not_read(self):
+        modules = scan_modules(SCAN_SYMBOL6)
+        word = st._bch_format(0b11000) ^ st.FORMAT_XOR  # Q, mask 0
+        for place in st._format_place(29):
+            for k, (x, y) in enumerate(place):
+                modules[y][x] = bool(word >> k & 1)
+        body, why = st.decode_qr(modules)
         self.assertIsNone(body)
-        self.assertIn('not version 1 or 2', why)
+        self.assertIn('two blocks', why)
+
+    def test_only_versions_1_to_3_are_read(self):
+        body, why = st.decode_qr([[False] * 33 for _ in range(33)])
+        self.assertIsNone(body)
+        self.assertIn('not version 1, 2 or 3', why)
 
     def test_the_display_line_names_the_corners_width(self):
         serial = 'display: 1280x720, zoned, scale 1, 7 lanes, zones 9:9|3, code 160\n'
@@ -661,9 +705,9 @@ class ZonedReadTest(unittest.TestCase):
         self.assertEqual(self.mark([]), 'unknown')
 
     def test_a_narrow_zone_has_the_narrow_state_and_an_event_label_runs_on(self):
-        # The Time zone beside Network on 1280x800: under 900 wide, so draw_row gives it no
-        # start time and a state of 24 glyphs; an event's label runs on to the duration's
-        # column.
+        # The Time zone beside Network on 1280x800: under NARROW_ROW_WIDTH, so draw_row gives
+        # it no start time and a state of 24 glyphs; an event's label runs on to the
+        # duration's column.
         weights = [9, 9, 0]
         zones, _, row_h = st.zoned_layout(1280, 800, 7, weights)
         left, top, w, rows = zones[2]
@@ -688,6 +732,31 @@ class ZonedReadTest(unittest.TestCase):
                          ('done', '', 'NTP', 'query time.local', 'offset 45 us, delay 1 ms'))
         self.assertEqual((event['state'], event['label'], event['words']),
                          ('event', 'ensemble acquired: 2 sources, offset 45.713 us', ''))
+
+    def test_a_whole_row_of_an_800_wide_screen_has_the_short_start_and_narrow_state(self):
+        # The Web zone on 800x600: between NARROW_ROW_WIDTH and SHORT_START_WIDTH, so
+        # draw_row gives it the start to the second in 9 glyphs and a state of 24.
+        weights = [9, 9, 0]
+        zones, _, row_h = st.zoned_layout(800, 600, 7, weights)
+        left, top, w, rows = zones[0]
+        self.assertTrue(st.NARROW_ROW_WIDTH <= w < st.SHORT_START_WIDTH)
+        rgb = canvas(800, 600)
+        x = left + 4 + 14 + 10
+        category_x = x + 9 * 8 + 10
+        label_x = category_x + 5 * 8 + 10
+        state_left = left + w - 4 - 8 * 8 - 10 - 24 * 8
+        y0 = top + (rows - 1) * row_h
+        label = '192.168.100.1 GET /a-path HTTP/1.1 ok'  # 37 of its 38 cells
+        draw_text(rgb, 800, x, y0 + 2, '~08:07:14', 1)
+        draw_text(rgb, 800, category_x, y0 + 2, 'HTTP', 1)
+        draw_text(rgb, 800, label_x, y0 + 2, label, 1)
+        draw_text(rgb, 800, state_left, y0 + 2, '200, 1 kB in a long state', 1)  # 25: cut
+        for fx, fy in st.MARKS[1][1]:  # a check: done
+            put(rgb, 800, left + 4 + int(fx * 14), y0 + 3 + int(fy * 14), INK)
+        row = st.read_zones(bytes(rgb), 800, 600, 7, weights, FONT)[0][-1]
+        self.assertEqual((row['state'], row['start'], row['category'], row['label'],
+                          row['words']),
+                         ('done', '~08:07:14', 'HTTP', label, '200, 1 kB in a long stat'))
 
     def test_rows_print_as_the_example_prints_them(self):
         row = {'state': 'done', 'start': '+1.0', 'category': 'HTTP', 'label': 'GET /',

@@ -24,4 +24,6 @@ Usage guide unchanged: it is `net-linux`'s, and gets them with the first program
   without one is lost, as before.
 - `ntp::testing::time_server`: a time server on it, for a program that calls `ntp::ask`.
   Its guide is `ntp-keeper`'s.
+- `made_up_time::unix_ns`: the network's time of day in nanoseconds, beside `unix_ms`.
+Usage guide unchanged: `ntp::ask` reads it, and a program calls neither.
 - Hazard named: "A program that is stuck ends the whole test program".

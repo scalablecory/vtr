@@ -56,8 +56,8 @@ public:
     std::array<std::byte, packet_size> question;
   };
   [[nodiscard]] order next(time::instant now) noexcept;
-  // What the last `send` said did not leave.
-  void not_sent(time::instant now) noexcept;
+  // What the last `send` said did not leave. Not `ever`: nothing to that address will.
+  void not_sent(time::instant now, bool ever = true) noexcept;
   void heard(std::span<const std::byte> datagram, const io::ipv6_endpoint& from,
              time::instant now) noexcept;
 
@@ -93,6 +93,7 @@ private:
                time::instant now) noexcept;
   void finish() noexcept;
   void give_up() noexcept;
+  [[nodiscard]] ask_error why_no_way() const noexcept; // where nothing left this machine
   // The stopwatch's time as an instant about the middle of the years that NTP can mean here.
   [[nodiscard]] instant stopwatch(time::instant now) const noexcept;
 

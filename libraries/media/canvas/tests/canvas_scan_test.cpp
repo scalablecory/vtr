@@ -4,8 +4,9 @@
 // framebuffer module by module; its caption; in the Time zone's band with the zones side by
 // side (1280 by 800), in a column beside the stacked Network and Time (800 by 600), its
 // caption alone on a screen too short for it (640 by 400); no zone's text under it; drawn
-// again only when the code or the caption changes; none without the config's corner; the
-// config's refusal of a last row too short for it.
+// again only when the code or the caption changes; an IPv6 address's version 3 code, for
+// which the corner grows and then shrinks back, and none past scan_max_version; none
+// without the config's corner; the config's refusal of a last row too short for it.
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -43,18 +44,36 @@ constexpr zoned_config without_code{.lanes = lanes, .zones = zones};
 
 using zoned_logger = log::logger<log::config, log::sinks<zoned_sink&>>;
 
-// A screen `wide` by `high` (BGR, as QEMU's), its sink over `config` and a logger.
+// A screen `wide` by `high` (BGR, as QEMU's), its sink over `config` with the scan code's
+// corner, and a logger.
 struct screen {
   screen(const zoned_config& config, std::uint32_t w = 1280, std::uint32_t h = 800)
       : wide(w), high(h), back(std::size_t(w) * std::size_t(h)),
         front(std::size_t(w) * std::size_t(h) * 4),
-        sink{surface(back, w, h, w), {front.data(), w, h, w, text_grid::bgrx_8888}, config} {}
+        sink{surface(back, w, h, w), {front.data(), w, h, w, text_grid::bgrx_8888}, config} {
+    sink.scan_code(&corner);
+  }
   std::uint32_t wide, high;
   std::vector<std::uint32_t> back;
   std::vector<std::byte> front;
+  scan_corner corner; // before the sink, which holds it
   zoned_sink sink;
   manual_clock clock;
   zoned_logger lg{time::clock_ref(clock), log::sinks<zoned_sink&>(sink)};
+  const void* shown = nullptr; // the symbol the corner was last given (show)
+
+  // As the host does each second: the corner given `code` when it is another symbol than
+  // before (null: none), and `caption`.
+  template <class Symbol>
+  void show(const Symbol* code, std::string_view caption) {
+    if (code != shown)
+      corner.code(code != nullptr ? code->view() : qr::modules{});
+    shown = code;
+    corner.caption(caption);
+  }
+  void show(std::nullptr_t, std::string_view caption) {
+    show(static_cast<const qr::symbol<2>*>(nullptr), caption);
+  }
 
   bool paint() {
     lg.drain_some(256);
@@ -74,7 +93,7 @@ struct screen {
 // The code's square with its quiet zone at scale 1, and the corner's size: the square, the
 // caption's gap and the caption under it, layout::code_width wide.
 constexpr std::int32_t square =
-    (scan_symbol::max_size + 2 * layout::code_quiet) * layout::code_module;
+    (qr::size_of(scan_base_version) + 2 * layout::code_quiet) * layout::code_module;
 constexpr std::int32_t corner_high = square + layout::code_caption_gap + layout::caption_height;
 static_assert(square == 132 && corner_high == 152);
 
@@ -105,7 +124,8 @@ constexpr std::int32_t centre(int at) {
 
 // How many of `code`'s modules (its quiet zone's too) the screen shows wrong at `at`: each
 // dark one in the ground's colour and each light one in the text's.
-int differing(const screen& s, const scan_symbol& code, const place& at) {
+template <class Symbol>
+int differing(const screen& s, const Symbol& code, const place& at) {
   const zoned_palette colors;
   int wrong = 0;
   for (int y = -layout::code_quiet; y < code.size() + layout::code_quiet; ++y)
@@ -162,7 +182,16 @@ int foreign(const screen& s, const place& at, std::int32_t high, std::uint32_t g
   return n;
 }
 
-scan_symbol code_of(std::string_view url) { return *qr::encode<2>(url, {.min_version = 2}); }
+// The host's codes: version 2 at level M for an IPv4 address, version 3 at level L for an
+// IPv6 one in brackets.
+using symbol = qr::symbol<scan_max_version>;
+symbol code_of(std::string_view url) {
+  return *qr::encode<scan_max_version>(url, {.min_version = scan_base_version});
+}
+symbol code6_of(std::string_view url) {
+  return *qr::encode<scan_max_version>(url,
+                                       {.level = qr::ecc::low, .min_version = scan_max_version});
+}
 
 } // namespace
 
@@ -171,8 +200,8 @@ TEST_CASE("zoned display: side by side, the scan code is in the Time zone's corn
   screen s(with_code);
   REQUIRE(s.sink.drawing());
   fill_zones(s);
-  const scan_symbol code = code_of("http://192.168.100.31");
-  s.sink.scan_code(&code, "vtr.local");
+  const symbol code = code_of("http://192.168.100.31");
+  s.show(&code, "vtr.local");
   CHECK(s.paint());
   CHECK_EQ(differing(s, code, beside), 0);
   CHECK(caption_drawn(s, beside));
@@ -195,8 +224,8 @@ TEST_CASE("zoned display: Time's rows above the scan code keep the zone's whole 
   screen s(with_code);
   REQUIRE(s.sink.drawing());
   fill_zones(s);
-  const scan_symbol code = code_of("http://192.168.100.31");
-  s.sink.scan_code(&code, "vtr.local");
+  const symbol code = code_of("http://192.168.100.31");
+  s.show(&code, "vtr.local");
   CHECK(s.paint());
   // Time's 12 rows end at the body's foot (778), each 21 high: rows 0 to 3 (526 to 610) are
   // above the corner's top (626), rows 4 to 11 beside it.
@@ -224,8 +253,8 @@ TEST_CASE("zoned display: stacked, the scan code is in a column beside Network a
   screen s(with_code, 800, 600);
   REQUIRE(s.sink.drawing());
   fill_zones(s);
-  const scan_symbol code = code_of("http://192.168.100.31");
-  s.sink.scan_code(&code, "vtr.local");
+  const symbol code = code_of("http://192.168.100.31");
+  s.show(&code, "vtr.local");
   CHECK(s.paint());
   CHECK_EQ(differing(s, code, stacked), 0);
   CHECK(caption_drawn(s, stacked));
@@ -242,8 +271,8 @@ TEST_CASE("zoned display: a screen too short for the scan code draws its caption
   screen s(with_code, 640, 400);
   REQUIRE(s.sink.drawing());
   fill_zones(s);
-  const scan_symbol code = code_of("http://192.168.100.31");
-  s.sink.scan_code(&code, "vtr.local");
+  const symbol code = code_of("http://192.168.100.31");
+  s.show(&code, "vtr.local");
   s.sink.status("vtr  192.168.100.31  12:00:00 UTC");
   CHECK(s.paint());
   CHECK(caption_drawn(s, small, false));
@@ -256,8 +285,8 @@ TEST_CASE("zoned display: a screen too short for the scan code draws its caption
   CHECK(count(s, colors.text, address, 0, 13 * 8, layout::status_height) > 60);
   // One row higher holds the code: 800 by 520 does, 800 by 519 does not.
   screen tall(with_code, 800, 520), short_one(with_code, 800, 519);
-  tall.sink.scan_code(&code, "vtr.local");
-  short_one.sink.scan_code(&code, "vtr.local");
+  tall.show(&code, "vtr.local");
+  short_one.show(&code, "vtr.local");
   tall.paint();
   short_one.paint();
   CHECK_EQ(differing(tall, code, {780 - layout::code_width, 506 - corner_high}), 0);
@@ -268,51 +297,161 @@ TEST_CASE("zoned display: a screen too short for the scan code draws its caption
 TEST_CASE("zoned display: a scan code asked for again draws nothing, and a new one is drawn "
           "in its place") {
   screen s(with_code);
-  const scan_symbol first = code_of("http://192.168.100.31");
-  const scan_symbol second = code_of("http://10.0.2.15");
-  s.sink.scan_code(&first, "vtr.local");
+  const symbol first = code_of("http://192.168.100.31");
+  const symbol second = code_of("http://10.0.2.15");
+  s.show(&first, "vtr.local");
   s.paint();
   const std::uint64_t pixels = s.sink.stats().pixels_presented;
-  s.sink.scan_code(&first, "vtr.local"); // each second, the same
+  s.show(&first, "vtr.local"); // each second, the same
   CHECK(!s.sink.dirty());
-  s.sink.scan_code(&second, "vtr.local");
+  s.show(&second, "vtr.local");
   CHECK(s.sink.dirty());
   CHECK(s.paint());
   CHECK(s.sink.stats().pixels_presented > pixels);
   CHECK_EQ(differing(s, second, beside), 0);
   // A new caption alone is drawn too, of another length or of the same.
-  s.sink.scan_code(&second, "vtr-2.local");
+  s.show(&second, "vtr-2.local");
   CHECK(s.sink.dirty());
   s.paint();
-  s.sink.scan_code(&second, "vtr-3.local");
+  s.show(&second, "vtr-3.local");
   CHECK(s.sink.dirty());
   s.paint();
-  // No code, asked for twice: the second draws nothing.
-  s.sink.scan_code(nullptr, "vtr-3.local");
+  // No code, given twice: the second draws nothing.
+  s.show(nullptr, "vtr-3.local");
   CHECK(s.sink.dirty());
   s.paint();
-  s.sink.scan_code(nullptr, "vtr-3.local");
+  s.show(nullptr, "vtr-3.local");
   CHECK(!s.sink.dirty());
 }
 
 TEST_CASE("zoned display: without a code the corner is blank but for its caption") {
   screen s(with_code);
-  const scan_symbol code = code_of("http://192.168.100.31");
-  s.sink.scan_code(&code, "vtr.local");
+  const symbol code = code_of("http://192.168.100.31");
+  s.show(&code, "vtr.local");
   s.paint();
-  s.sink.scan_code(nullptr, "vtr.local"); // the lease given up
+  s.show(nullptr, "vtr.local"); // the lease given up
   CHECK(s.paint());
   const zoned_palette colors;
   CHECK_EQ(s.pixel(beside.square_left() + centre(-1), beside.top + centre(-1)), colors.panel);
   CHECK(caption_drawn(s, beside));
 }
 
+// An IPv6 address's code, version 3: the corner as tall as its square (29 modules and the
+// quiet zone) and the caption, at the same foot as the usual one.
+constexpr std::int32_t square6 =
+    (qr::size_of(scan_max_version) + 2 * layout::code_quiet) * layout::code_module;
+constexpr std::int32_t corner6_high = square6 + layout::code_caption_gap + layout::caption_height;
+static_assert(square6 == 148 && corner6_high == 168);
+// How many of `code`'s modules the screen shows wrong with its square's top left at `left`,
+// `top`.
+int differing_at(const screen& s, const symbol& code, std::int32_t left, std::int32_t top) {
+  return differing(s, code, place{left - layout::code_width + square, top});
+}
+constexpr std::string_view url6 = "http://[fd00:dead:beef:cafe:5054:ff:fe12:3456]/";
+
+TEST_CASE("zoned display: an IPv6 address's version 3 code grows the corner, side by side and "
+          "stacked, and a version 2 one shrinks it back") {
+  const symbol code6 = code6_of(url6);
+  REQUIRE(code6.version() == 3);
+  const symbol code = code_of("http://192.168.100.31");
+  REQUIRE(code.version() == 2);
+  const zoned_palette colors;
+  // 1280 by 800: Time's body ends at 778 and 1252; the square at the corner's top right.
+  screen s(with_code);
+  fill_zones(s);
+  s.sink.status("vtr  fd00:dead:beef:cafe:5054:ff:fe12:3456");
+  s.show(&code, "vtr.local");
+  CHECK(s.paint());
+  CHECK_EQ(differing(s, code, beside), 0);
+  s.show(&code6, "vtr.local"); // the lease lost, the IPv6 address's code
+  CHECK(s.paint());
+  CHECK_EQ(differing_at(s, code6, 1252 - square6, 778 - corner6_high), 0);
+  // Drawn again over the new frame: Time's rows beside the corner, and the status bar.
+  CHECK(count(s, colors.text_faint, 1252 - layout::code_width - 120, 778 - corner6_high, 120,
+              corner6_high) > 0);
+  CHECK(count(s, colors.text, layout::margin, 0, 200, layout::status_height) > 60);
+  CHECK(count(s, colors.text_soft, 1252 - layout::code_width, 778 - layout::caption_height,
+              layout::code_width, layout::caption_height) > 0);
+  // Nothing of Time's rows under the grown corner.
+  CHECK_EQ(foreign(s, {1252 - layout::code_width, 778 - corner6_high}, corner6_high, colors.panel),
+           0);
+  // Back to an IPv4 address: the usual corner, and none of the larger one's square above it.
+  s.show(&code, "vtr.local");
+  CHECK(s.paint());
+  CHECK_EQ(differing(s, code, beside), 0);
+  CHECK_EQ(count(s, colors.text, 1252 - square6, 778 - corner6_high, square6, square6 - square), 0);
+  // 800 by 600, stacked: the column's corner at the row's foot (586) and the margin (780).
+  screen narrow(with_code, 800, 600);
+  fill_zones(narrow);
+  narrow.show(&code6, "vtr.local");
+  CHECK(narrow.paint());
+  CHECK_EQ(differing_at(narrow, code6, 780 - square6, 586 - corner6_high), 0);
+  CHECK_EQ(foreign(narrow, {780 - layout::code_width, 394}, 192, colors.ground), 0);
+}
+
+TEST_CASE("zoned display: a code given before the sink's first paint is drawn at its own size") {
+  const symbol code6 = code6_of(url6);
+  screen s(with_code);
+  s.show(&code6, "vtr.local");
+  CHECK(s.paint());
+  CHECK_EQ(differing_at(s, code6, 1252 - square6, 778 - corner6_high), 0);
+  // The usual code's place reads it wrong: the check reads where the square is.
+  CHECK(differing(s, code6, beside) > 0);
+  // A code past scan_max_version, which the corner's width does not hold: none drawn.
+  const auto code4 = *qr::encode<4>(url6, {.min_version = 4});
+  REQUIRE(code4.version() == 4);
+  s.show(&code4, "vtr.local");
+  CHECK(s.paint());
+  const zoned_palette colors;
+  CHECK_EQ(count(s, colors.text, 1252 - layout::code_width, 778 - corner6_high, layout::code_width,
+                 square6),
+           0);
+}
+
+TEST_CASE("zoned display: an 800-wide screen's whole-width rows show their start times to the "
+          "second and the narrow state; rows beside the code's column or another zone none") {
+  // The start column: from the mark's right (28 + 4 + 14) and 10 on, 12 glyphs (9 when
+  // short), in the faint colour, which a zone's header summary has too ("idle", the lines all
+  // ended): each count is set against the same screen with no lines. The starts are
+  // uptimes, "+0.000" (6 glyphs), "+0" to the second.
+  constexpr std::int32_t start_left = 56, start_width = 12 * 8, second = start_left + 2 * 8;
+  const zoned_palette colors;
+  const auto drawn = [&](std::uint32_t w, std::uint32_t h, std::uint32_t ink, std::int32_t left,
+                         std::int32_t width, std::int32_t top, std::int32_t high) {
+    screen lines(with_code, w, h), none(with_code, w, h);
+    fill_zones(lines);
+    lines.paint();
+    none.paint();
+    return count(lines, ink, left, top, width, high) - count(none, ink, left, top, width, high);
+  };
+  const auto starts = [&](std::uint32_t w, std::uint32_t h, std::int32_t top, std::int32_t high) {
+    return drawn(w, h, colors.text_faint, start_left, start_width, top, high);
+  };
+  // 800 by 600: Web, the whole width (744 of row), from 193 to the second row (394), has
+  // them, to the second: nothing past "+0"; Network and Time, stacked beside the code's
+  // column (584 wide), none.
+  CHECK(starts(800, 600, 193, 394 - 193) > 0);
+  CHECK_EQ(drawn(800, 600, colors.text_faint, second, start_width - 2 * 8, 193, 394 - 193), 0);
+  CHECK_EQ(starts(800, 600, 394, 192), 0);
+  // The category ("HTTP", in its lane's ink) 10 after the short column, from 138.
+  CHECK(drawn(800, 600, lanes[0].ink, 138, 162 - 138, 193, 394 - 193) > 0);
+  // The narrow state column, from 502 (772 - 4 - 64 - 10 - 24 glyphs): the label runs to
+  // 492, and nothing in the state's colour lies between (the wide one would start at 470).
+  CHECK_EQ(drawn(800, 600, colors.text_soft, 470, 502 - 470, 193, 394 - 193), 0);
+  CHECK(drawn(800, 600, colors.text_soft, 502, 8 * 8, 193, 394 - 193) > 0);
+  // 1280 by 800: Web, whole, has them to the millisecond; Network beside Time (599 wide),
+  // none.
+  CHECK(starts(1280, 800, 193, 494 - 193) > 0);
+  CHECK(drawn(1280, 800, colors.text_faint, second, start_width - 2 * 8, 193, 494 - 193) > 0);
+  CHECK_EQ(starts(1280, 800, 494, 786 - 494), 0);
+}
+
 TEST_CASE("zoned display: a config without scan_code draws no code, and the Time zone's rows "
           "run under where it would be") {
   screen s(without_code);
   fill_zones(s);
-  const scan_symbol code = code_of("http://192.168.100.31");
-  s.sink.scan_code(&code, "vtr.local");
+  const symbol code = code_of("http://192.168.100.31");
+  s.show(&code, "vtr.local");
   s.paint();
   const zoned_palette colors;
   CHECK(differing(s, code, beside) > 0);

@@ -2,6 +2,8 @@
 // them. For a network namespace that has nothing but one link, home0 with 10.77.0.1/24 and
 // fd77::1/64 (tools/netns/run_in_netns.py): the cases change the links. `/sys` stays that of the
 // computer there, so no link has a name that a card may have.
+#include "poor_system.hpp"
+
 #include <arpa/inet.h>
 #include <array>
 #include <cstdio>
@@ -486,6 +488,21 @@ TEST_CASE("net linux links: a wait for a datagram ends with its stop and with it
 
 TEST_CASE("net linux links: a program on this system is found by its name") {
   net::run([](auto& net) { return has_a_name(net); });
+}
+
+TEST_CASE("net linux links: a program on a system without IPv6 is found by its name") {
+  sh("echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6");
+  net::run([](auto& net) { return has_a_name(net); });
+  // And without the sockets: a kernel that has none has no address for a link either.
+  CHECK_EQ(net_linux_test::said_in_child([] {
+             if (net_linux_test::no_ipv6_sockets())
+               net::run([](auto& net) { return has_a_name(net); });
+             if (testing::failures() == 0)
+               std::fputs("found", stderr);
+           }),
+           "found");
+  sh("echo 0 > /proc/sys/net/ipv6/conf/all/disable_ipv6 && "
+     "ip addr add fd77::1/64 dev home0 nodad");
 }
 
 TEST_CASE("net linux links: a link is real when it has a device, or stands on one that has") {

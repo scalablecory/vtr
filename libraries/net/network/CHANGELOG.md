@@ -8,7 +8,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   contract suite for networks and `net::testing::made_up_names` (decision 0261).
 - The concept promises that bytes which have arrived win over a cancel, and the contract
   suite has a case for it. `testing/system_network_checks.hpp` has what a system's own
-  network must pass.
+  network must pass: its time of day in nanoseconds, too (`has_fine_time`).
 - `secret_file.hpp`: the types of a system network's `read_secret` and `write_secret`. The
   concept asks for neither of them.
 Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.

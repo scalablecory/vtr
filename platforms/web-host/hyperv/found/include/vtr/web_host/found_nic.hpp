@@ -77,18 +77,32 @@ struct found_nic {
   // is neither. An adapter whose channel the host keeps resets the machine from here.
   static started_nic<device> start(const nic_wiring& wiring) noexcept;
 
-  // The run loop of `running` (a nic_machine) on what start found.
-  template <class M>
+  // The run loop of `running` (a nic_machine) on what start found; with `Timed`, its idle
+  // waits timed into web_host::host_busy_meter (uefi.hpp's run_loop).
+  template <bool Timed, class M>
   static void run(M& running, vtr::task<void> serving, io::cancel_source& stop) noexcept {
     if (running.nic.host != nullptr)
-      return run_netvsc(running, *running.nic.host, std::move(serving), stop);
+      return run_netvsc<Timed>(running, *running.nic.host, std::move(serving), stop);
     if (hyperv_core* const core = on_hyperv())
-      return run_virtio(running, core->idle, std::move(serving), stop);
+      return run_virtio<Timed>(running, core->idle, std::move(serving), stop);
     platform::idle_source idle;
-    run_virtio(running, idle, std::move(serving), stop);
+    run_virtio<Timed>(running, idle, std::move(serving), stop);
   }
 
 private:
+  // A blocking source the loop waits on, held where it lives, as web_host::timed_idle takes
+  // one.
+  template <class Idle>
+  struct idle_at {
+    Idle* idle;
+    bool poll() noexcept { return idle->poll(); }
+    void wait(time::instant deadline) noexcept { idle->wait(deadline); }
+  };
+  template <class Idle>
+  static web_host::timed_idle<idle_at<Idle>> timed(Idle& idle) noexcept {
+    return {idle_at<Idle>{&idle}, web_host::host_busy_meter(), detail::stack_clock()};
+  }
+
   // Who hears of the adapter's link: what detail::watch_link tells of virtio-net's.
   template <class M>
   struct tell_machine {
@@ -111,13 +125,19 @@ private:
                                            &platform::print, &platform::reset, stop.token()));
     co_await std::move(serving);
   }
-  template <class M>
+  template <bool Timed, class M>
   static void run_netvsc(M& m, hyperv_bus& on, vtr::task<void> serving,
                          io::cancel_source& stop) noexcept {
     hyperv_guest::link_watch<hyperv_guest::shared_pages, tell_machine<M>> watch{on.network, {&m}};
-    exec::run(m.ex, netvsc_task(m, on, std::move(serving), stop), on.core.idle,
-              detail::interrupts(), on.bus, on.interrupts, on.network.nic, on.network, m.stack,
-              watch);
+    if constexpr (Timed) {
+      auto idle = timed(on.core.idle);
+      exec::run(m.ex, netvsc_task(m, on, std::move(serving), stop), idle, detail::interrupts(),
+                on.bus, on.interrupts, on.network.nic, on.network, m.stack, watch);
+    } else {
+      exec::run(m.ex, netvsc_task(m, on, std::move(serving), stop), on.core.idle,
+                detail::interrupts(), on.bus, on.interrupts, on.network.nic, on.network, m.stack,
+                watch);
+    }
   }
 
   template <class M>
@@ -134,12 +154,18 @@ private:
       m.ex.spawn(detail::watch_link(nic, m.dhcp, stop.token()));
     co_await std::move(serving);
   }
-  template <class M, class Idle>
+  template <bool Timed, class M, class Idle>
   static void run_virtio(M& m, Idle& idle, vtr::task<void> serving,
                          io::cancel_source& stop) noexcept {
     virtio_nic::device& nic = *m.nic.virtio;
-    exec::run(m.ex, virtio_task(m, nic, std::move(serving), stop), idle, detail::interrupts(), nic,
-              m.stack);
+    if constexpr (Timed) {
+      auto timed_wait = timed(idle);
+      exec::run(m.ex, virtio_task(m, nic, std::move(serving), stop), timed_wait,
+                detail::interrupts(), nic, m.stack);
+    } else {
+      exec::run(m.ex, virtio_task(m, nic, std::move(serving), stop), idle, detail::interrupts(),
+                nic, m.stack);
+    }
   }
 };
 
