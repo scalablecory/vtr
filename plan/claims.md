@@ -474,6 +474,16 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, tools batch 22** (2026-12-27): has landed (N143, N144, N146, N147, N151, H62,
   E67, A62, A76). What stays: corrections of it. What it asks of your next merge is in
   the notes.
+- **PC lead, tools batch 23** (2026-12-27): N148, N149, N150, N153 and N154, in the files of
+  batches 18, 20 and 21 and `tools/footprint/`, `tools/frames/`,
+  `tools/usage/usage_refresh.py`, `tools/lint/rewrap.py` and
+  `examples/website/tests/mutations.json`. Not `tools/ci/` or `tools/hooks/`.
+- **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
+  `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
+  question to the firmware, a picture on the screen and a keyboard, each from the board
+  and without an address in the program. `hal/raspberry-pi`, `hal/bcm2835`, `hal/lan95xx`,
+  `hal/cadence`, `hal/dwc2`, `hal/arm`'s serial port and `libraries/platform/usb`, decision
+  0273. Nothing in `platforms/`, `canvas` or `text-grid`: it only uses them.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with

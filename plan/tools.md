@@ -3070,6 +3070,11 @@ Done:
   - [ ] `check.py test` shows the last output of a script test that timed out.
   - [ ] A worktree's `build/` goes when its self-review is merged: `merge.py` says so, or
     does it. 91 worktrees held 187 GB, and the disk ran full.
+  - [ ] No tool's search of the tree follows a link: `glob` with `**` does. A link in
+    `build/scratch` to its own worktree kept `gate.py`'s `cmake_dep_names` busy for 80
+    minutes in a commit (that one is repaired with the batch "a disk in one line").
+  - [ ] `commit_checks.py` ends a tool test that takes ten times its usual time, and names
+    it: nobody was told for those 80 minutes.
 - [ ] **N150.** From the self-review of what a search of the network costs an image
   (2026-12-27).
   - [ ] `footprint.py diff --elf OLD NEW` compares two saved images or two targets, with
