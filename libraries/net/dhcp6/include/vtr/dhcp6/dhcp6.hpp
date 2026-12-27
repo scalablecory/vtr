@@ -255,6 +255,13 @@ public:
   [[nodiscard]] const other_config& configuration() const noexcept { return other_; }
   [[nodiscard]] const client_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] const duid& client_duid() const noexcept { return duid_; }
+  // For a client that was made before its machine had a hardware address, with the zero one: the
+  // DUID is made of `mac` now. Later calls change nothing, for a DUID stays when the hardware does
+  // not (RFC 8415 11). Before the first message that somebody hears.
+  void first_mac(io::mac_address mac) noexcept {
+    if (duid_ == duid::from_mac({}))
+      duid_ = duid::from_mac(mac);
+  }
 
   // The router advertisements' flags changed (net::report_router_flags): an idle or
   // information-only client looks at them again; a bound one keeps its lease, and one that

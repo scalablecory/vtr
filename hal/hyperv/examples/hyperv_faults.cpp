@@ -14,8 +14,8 @@ void on(const char* name, simulated_pc& pc) {
   // guide: catch
   try {
     hv::testing::machine vm(pc.host);
-    hv::storvsc controller(vm);
-    const bool ours = vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller);
+    hv::disk_controller controller(vm);
+    const bool ours = vm.run(write_diary(vm, controller, {.lun = 1}, &say));
     std::fputs(ours ? "written" : "the disk is somebody else's", stdout);
   } catch (const vtr::failure& failed) {
     std::fputs(failed.what(), stdout);

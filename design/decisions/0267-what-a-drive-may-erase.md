@@ -1,6 +1,6 @@
 # 0267: What a drive may erase without a question
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-27)
 - Date: 2026-12-26
 - Phase: 12m
 - Governs: `libraries/storage/any-drive/`, `libraries/storage/drive/`,

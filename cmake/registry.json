@@ -42,7 +42,7 @@
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive",
                "raspberry-pi"],
     "hosted": ["allocators-hosted", "dns-linux", "gheap-linux", "log-linux", "malloc-shim", "net-config-testing", "net-linux", "network-testing", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring", "x509-linux"],
-    "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
+    "native": ["x86_64", "hyperv", "hyperv-board", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64", "wasm"],
     "wasm": ["core", "wide", "fmath", "charconv", "color", "theme", "wasm",
              "audio", "audio-dynamics", "audio-meter", "audio-process", "audio-sample", "contour", "filter-design", "gain-curve", "raster", "signal-envelope", "signal-filter", "signal-resample", "wav"],
@@ -63,7 +63,7 @@
     "sync_rings_test": "as sync_model_test"
   },
   "freestanding": {
-    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "hyperv-x86_64"]},
+    "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "hyperv-board", "uefi", "x86_64-uefi", "hyperv-x86_64"]},
     "aarch64": {"platform": "aarch64-uefi", "components": ["aarch64", "uefi", "aarch64-uefi"]},
     "aarch64-kernel": {"platform": "aarch64-kernel", "components": ["aarch64", "aarch64-kernel", "rpi-3b", "rpi-zero-2w"]},
     "arm": {"platform": "mps2-an505", "components": ["cortex_m", "mps2-an505", "rp2350-gpsdo-hat"]},
@@ -71,7 +71,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "neighbors": "netstack", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "net-windows": "netstack", "network": "netstack", "network-testing": "netstack", "ntp-keeper": "ntp", "random-linux": "random", "random-windows": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "hyperv-board": "hyperv", "neighbors": "netstack", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "net-windows": "netstack", "network": "netstack", "network-testing": "netstack", "ntp-keeper": "ntp", "random-linux": "random", "random-windows": "random",
                "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
                "tls-connect": "tls", "tls-stream": "tls", "web-client": "web", "web-json": "web", "web-server": "web", "wide-text": "wide","x509-linux": "x509", "x509-windows": "x509"},
     "untracked": ["any-drive", "core", "buffer", "coro", "pools", "bench", "testing"]

@@ -1,6 +1,6 @@
 # 0268: How much of each pixel a shape covers, as a library of its own
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-27)
 - Date: 2026-12-26
 - Phase: 12q
 - Governs: `libraries/media/raster/`, `tools/bench/include/vtr/bench/browser.hpp`

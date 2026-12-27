@@ -24,8 +24,8 @@ void say(std::int64_t now, std::int64_t before) {
 
 void switch_on(simulated_pc& pc) {
   hv::testing::machine vm(pc.host);
-  hv::storvsc controller(vm);
-  if (!vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller))
+  hv::disk_controller controller(vm);
+  if (!vm.run(write_diary(vm, controller, {.lun = 1}, &say)))
     std::puts("the disk is somebody else's, left alone");
 }
 

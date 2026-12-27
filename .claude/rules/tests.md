@@ -451,9 +451,16 @@ event comes first.
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
 
-A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
-its margin there, so what loads "when near" gets `root: document` and a test at the margin's
-edge; and one frame shows one page for the whole test (after a second one Tab stops working).
+A page test that holds its page in a frame: an `IntersectionObserver` without a `root`
+ignores its margin there, so what loads "when near" gets `root: document` and a test at
+the margin's edge; and one frame shows one page for the whole test (after a second one Tab
+stops working). Whether the frame has loaded is noted by its `onload` attribute, never by
+a listener that a module sets: on a busy machine the frame is there first, and the test
+waits in vain.
+
+A check that an element is in sight also asks whether it is drawn: one that is not has a
+box of zeros, which lies inside every window. A check of pixels says its margins in pixels
+of the screen, and is tried at scales below 1 and over a sweep of widths.
 
 What installs itself is removed in a test after every setting has been changed, and what is
 left is read as names and values. A setting whose meaning or unit changes gets a new place in

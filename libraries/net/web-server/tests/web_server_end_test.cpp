@@ -38,6 +38,20 @@ TEST_CASE("web server end: a request under way is answered, and nobody new is le
   CHECK_EQ(at.net.told()[1], "ending: 1 request still gets its answer (Ctrl-C again ends at once)");
 }
 
+TEST_CASE("web server end: who reads that it serves can press Ctrl-C at once") {
+  scene at;
+  std::vector<std::string> lines;
+  play(
+      at, [](scene& on) -> task<void> { co_await on.sleep(1_s); },
+      web::tells{[&](std::string_view line) noexcept {
+        lines.emplace_back(line);
+        if (line.starts_with("serving on"))
+          at.net.press_ctrl_c(); // panics when the program does not listen for it
+      }});
+  CHECK_EQ(lines.size(), 1u);
+  CHECK(at.ended < time::instant{} + 100_ms);
+}
+
 TEST_CASE("web server end: connections that wait for nothing are closed at once") {
   scene at;
   play(at, [](scene& on) -> task<void> {

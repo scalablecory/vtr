@@ -58,7 +58,8 @@
 namespace vtr::net {
 
 // A network card that knows whether its cable is in: `link_up()` as of the last look. It may have
-// `poll()` and `next_deadline()`, which the machine calls then.
+// `poll()` and `next_deadline()`, which the machine calls then. A driver whose timers do not end
+// has them on a loop of its own: net::run takes each on the board's for a coroutine that sleeps.
 template <class C>
 concept machine_card = io::packet_device<C> && io::link_device<C> && requires(const C& card) {
   { card.link_up() } -> std::convertible_to<bool>;

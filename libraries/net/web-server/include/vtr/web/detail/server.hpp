@@ -73,6 +73,7 @@ public:
       rs.status = no->status;
       if (no->status == 503)
         (void)rs.add_field("Retry-After", "1");
+      rs.content_type = no->type;
       (void)rs.write(no->text);
       return answer();
     }
@@ -177,6 +178,10 @@ public:
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
         name_(net, named, at_), guard_(guarding) {
     all_.for_everybody = everybody || !has_loopback<Network>();
+    if constexpr (has_name)
+      all_.hosts = &name_.hosts(this, [](void* self, std::string_view text) noexcept {
+        static_cast<server*>(self)->tell(text);
+      });
   }
   server(const server&) = delete;
   server& operator=(const server&) = delete;
@@ -198,8 +203,6 @@ public:
     if constexpr (has_password)
       co_await guard_.begin(*net_, at_.port, in_secret, all_.for_everybody,
                             [this](std::string_view text) noexcept { tell(text); });
-    if constexpr (has_loopback<Network>())
-      tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
     co_await exec::with_scope(
         stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
     if (all_.untold != 0) // there was no memory for the task that tells it
@@ -252,6 +255,9 @@ private:
     scope_ = &scope;
     if constexpr (requires(io::cancel_token stop) { net_->ctrl_c(stop); })
       scope.start(watch_ctrl_c(scope, all_.ending.token()));
+    // Only now: who reads the line may press Ctrl-C at once.
+    if constexpr (has_loopback<Network>())
+      tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
     if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
       scope.start(tell_address(all_.ending.token()));
     if constexpr (has_name) {

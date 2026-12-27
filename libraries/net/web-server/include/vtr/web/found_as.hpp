@@ -11,6 +11,12 @@
 // never ends a server. What it cannot see is a guest network that keeps its devices apart, and a
 // firewall.
 //
+// A server that has a name of its own refuses requests for a website's (421): a website can point
+// its name here to read and use the server (DNS rebinding). It answers to addresses, `localhost`,
+// names under .local, .lan, .home.arpa and .internal, names without a dot, and those in
+// web::called. One that people reach by another name, as `lamp.fritz.box`, is told it there: the
+// server says so in a line when somebody comes by one, whom it leads to an address that works.
+//
 // With web::https the certificate is for this name too, and for lamp-2.local to lamp-9.local. After
 // that it has no such name, and the line says that browsers warn.
 //
@@ -31,6 +37,7 @@
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/mdns/responder.hpp>
@@ -67,6 +74,35 @@ struct found_as {
 };
 
 namespace detail {
+
+// The requests for a name that a website can have. Who sent one is a person as often as not, who
+// typed what a router calls this machine: the answer is a page with a link to an address that
+// works, and a line for the program's user says how to allow the name.
+struct foreign_names : host_check {
+  using tell_line = void (*)(void* server, std::string_view line) noexcept;
+  // Between two of these lines, so that who sends many does not fill a log.
+  static constexpr time::duration between_lines = time::seconds(60);
+
+  explicit foreign_names(exec::executor& loop) noexcept;
+  foreign_names(const foreign_names&) = delete;
+  foreign_names& operator=(const foreign_names&) = delete;
+
+  // Where the page leads from now on: to `name` ("lamp-2"), without one to `host`, and without
+  // either nowhere.
+  void lead_to(const place_served& at, std::string_view name,
+               const std::optional<io::ipv6_address>& host) noexcept;
+
+  void* server = nullptr; // whose `tell` it is
+  tell_line tell = nullptr;
+
+private:
+  static const refusal* look_at(host_check& self, std::string_view host) noexcept;
+
+  exec::executor* loop_;
+  time::instant quiet_until_{};
+  line page_;
+  refusal no_; // over `page_`
+};
 
 // The names that the certificate of a server with web::https is for: "lamp.local", which was
 // asked for, and those that it may get when others are called lamp, "lamp-2.local" to
@@ -132,16 +168,23 @@ public:
   // The option outlives it. Throws: as net::machine_name's constructor, but not for a port that is
   // taken.
   server_name(Network& net, const found_as& option, const place_served& at)
-      : net_(&net), option_(&option), at_(at), hostname_(option.whole()) {
+      : net_(&net), option_(&option), at_(at), hostname_(option.whole()), foreign_(net.loop()) {
     (void)make();
   }
 
   using certified = local_names;
+  // For serving::hosts. `tell` takes the lines about them, with `server`.
+  host_check& hosts(void* server, foreign_names::tell_line tell) noexcept {
+    foreign_.server = server;
+    foreign_.tell = tell;
+    return foreign_;
+  }
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>
   task<void> run(io::cancel_token stop, Tell tell) {
     bool told = false;
+    foreign_.lead_to(at_, {}, address()); // until the name is there
     while (!stop.requested()) {
       const char* why = nullptr;
       try {
@@ -154,8 +197,11 @@ public:
       } catch (const std::bad_alloc&) {
         why = "there is no memory for it";
       }
-      if (why != nullptr && !std::exchange(told, true))
-        tell(no_name_line(at_, option_->whole(), why, address()).view());
+      if (why != nullptr && !std::exchange(told, true)) {
+        const auto host = address();
+        foreign_.lead_to(at_, {}, host);
+        tell(no_name_line(at_, option_->whole(), why, host).view());
+      }
       (void)co_await net_->loop().sleep_for(time::seconds(10), stop);
     }
   }
@@ -188,10 +234,12 @@ public:
           continue;
       }
       told = state;
+      const auto host = address();
+      foreign_.lead_to(at_, state.name, host);
       if (state.name[0] != '\0')
         tell(name_line(at_, option_->whole(), state.name).view());
       else
-        tell(no_name_line(at_, option_->whole(), state.trouble, address()).view());
+        tell(no_name_line(at_, option_->whole(), state.trouble, host).view());
       (void)co_await net_->loop().sleep_for(between_lines, stop);
     }
   }
@@ -225,7 +273,7 @@ private:
 
   // Two states that a person would be told the same of.
   static bool same_news(const state_type& a, const state_type& b) noexcept {
-    return std::strcmp(a.name, b.name) == 0 && (a.name[0] != '\0' || a.trouble == b.trouble);
+    return std::string_view(a.name) == b.name && (a.name[0] != '\0' || a.trouble == b.trouble);
   }
   static bool is_news(const state_type& state, const state_type& told) noexcept {
     using enum mdns::trouble;
@@ -247,6 +295,7 @@ private:
   const found_as* option_;
   place_served at_;
   own_hostname hostname_;
+  foreign_names foreign_;
   std::optional<name_type> name_; // empty until make() had the port
 };
 

@@ -270,12 +270,14 @@ void machine<Card>::forget_network() noexcept {
 
 // The adapter was replaced, perhaps between two looks at the cable. To the DHCP server the machine
 // is another client now (RFC 2131 2), to a DHCPv6 server and in its own IPv6 addresses the same: a
-// DUID stays when the network hardware changes (RFC 8415 11). A name is asked for again, as after
-// any cable that is put in, which tells the others of the new address (RFC 6762 8.4).
+// DUID, made of the first adapter's address, stays when the network hardware changes (RFC 8415 11).
+// A name is asked for again, as after any cable that is put in, which tells the others of the new
+// address (RFC 6762 8.4).
 template <machine_card Card>
 void machine<Card>::take_new_mac() noexcept {
-  forget_network(); // with not a frame from the old address
   const io::mac_address mac = card_.mac();
+  six_.new_mac(mac);
+  forget_network(); // with not a frame from the old address
   four_.new_mac(mac);
   stack_.set_mac(mac);
   self_.new_mac();
