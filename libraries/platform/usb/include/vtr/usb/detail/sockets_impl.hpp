@@ -485,6 +485,28 @@ task<void> sockets<H, T, Takers...>::watch_root(vtr::lease& scratch) {
 }
 
 template <watched_controller H, io::timer_service T, device_taker... Takers>
+template <std::size_t Index>
+task<void> sockets<H, T, Takers...>::run_taker() {
+  try {
+    task<void> all = std::get<Index>(takers_).run(over_->token());
+    co_await std::move(all);
+    co_return; // it had nothing more to do
+  } catch (...) {
+    keep(std::current_exception());
+  }
+  over_->source().request_cancel();
+}
+
+template <watched_controller H, io::timer_service T, device_taker... Takers>
+template <std::size_t Index>
+auto sockets<H, T, Takers...>::taker_tasks() {
+  if constexpr (sockets_runner<std::tuple_element_t<Index, std::tuple<Takers...>>>)
+    return std::tuple<task<void>>(run_taker<Index>());
+  else
+    return std::tuple<>();
+}
+
+template <watched_controller H, io::timer_service T, device_taker... Takers>
 task<void> sockets<H, T, Takers...>::run(io::cancel_token stop) {
   check_begin();
   vtr::lease scratch = buffers_.try_acquire();
@@ -498,7 +520,19 @@ task<void> sockets<H, T, Takers...>::run(io::cancel_token stop) {
     running& operator=(const running&) = delete;
     ~running() { all->over_ = nullptr; }
   } const now(*this, over);
-  co_await when_all(watch_root(scratch), look_after_offers());
+  if constexpr ((sockets_runner<Takers> || ...)) {
+    auto beside = [&]<std::size_t... Index>(std::index_sequence<Index...>) {
+      return std::tuple_cat(taker_tasks<Index>()...);
+    }(std::index_sequence_for<Takers...>{});
+    auto all = std::apply(
+        [&](auto&... each) {
+          return when_all(watch_root(scratch), look_after_offers(), std::move(each)...);
+        },
+        beside);
+    co_await std::move(all);
+  } else {
+    co_await when_all(watch_root(scratch), look_after_offers());
+  }
   while (tasks_.running != 0)
     co_await io::pause_until(*timers_, timers_->now() + bus_poll, {});
   ended_ = stop.requested() || failure_ != nullptr;

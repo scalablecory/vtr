@@ -51,7 +51,6 @@ extern "C" bool vtr_freestanding_network_socket(vtr::exec::executor& time,
   static vtr::usb::sockets sockets(usb, time, buffers, own, adapter);
   own.start();
   adapter.start();
-  return time.spawn(sockets.run({})) && time.spawn(own.run({})) && time.spawn(adapter.run({})) &&
-         time.spawn(first_frame(own, time, buffers)) &&
+  return time.spawn(sockets.run({})) && time.spawn(first_frame(own, time, buffers)) &&
          time.spawn(first_frame(adapter, time, buffers));
 }

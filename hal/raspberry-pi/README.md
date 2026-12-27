@@ -83,8 +83,8 @@ x86-64 and 1,240 with GCC 14. A start adds up to 4.4 and 2.7 KB. The driver keep
 buffer of the pool while the chip runs, and a start borrows one more. A frame that is
 refused is one start that failed. Sending and receiving allocate nothing, and own their
 buffers as [lan95xx](../lan95xx/README.md) and
-[usb](../../libraries/platform/usb/README.md) say. To end, stop `run()` and
-`sockets.run()`, wait for both, and shut the port down.
+[usb](../../libraries/platform/usb/README.md) say. `sockets.run()` awaits it, in one frame
+more. To end, stop that, wait for it, and shut the port down.
 
 Every device of this chip holds its interrupt until it was served. So a part is polled
 through `exec::on_line`, which opens the line again after the poll, and the platform's
@@ -159,7 +159,7 @@ throws. A full send queue is a value, `no_buffer_space`.
 - `raspberry_pi_usb_port_test`: 8 cases: a slow keyboard and a stick behind the hub, a
   dead line, nobody plugged in, the hub pulled out and back, a shutdown, no power, a
   controller that does not start.
-- `raspberry_pi_network_socket_test`: 16 cases: frames both ways beside a keyboard on one
+- `raspberry_pi_network_socket_test`: 17 cases: frames both ways beside a keyboard on one
   interrupt, a dead line, a start that breaks at each request, a socket that is reset, a
   cable and a chip that are pulled, a send that is cut, a shutdown, a stop, no address, no
   memory, and adapters with CDC-ECM.

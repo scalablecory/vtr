@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::sockets` runs a taker that asks for it (`runs_in_sockets`) beside itself, so a
+  program with such a one awaits `sockets.run()` alone.
+  Usage guide unchanged: none of its takers has work of its own.
 - Changed: on a unit whose medium can be taken out, as INQUIRY says and most sticks say,
   `msc::disk` ends the use of the medium when the unit reports a reset, and when a command
   broke off for a fault or its limit: another card may be in the reader, and it need not

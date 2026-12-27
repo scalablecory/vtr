@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
@@ -19,6 +21,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/raspberry_pi/network_socket.hpp>
 #include <vtr/raspberry_pi/usb_port.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/usb/keyboards.hpp>
 #include <vtr/usb/sockets.hpp>
 #include <vtr/usb/testing/next_port.hpp>
@@ -71,11 +74,6 @@ struct bench_of : bench<pi::usb_port> {
     co_await sockets.run(stop.token());
     --running;
   }
-  task<void> serve() {
-    ++running;
-    co_await network.run(stop.token());
-    --running;
-  }
   // Receives until `stop`, as a network stack does.
   task<void> listen() {
     ++running;
@@ -101,7 +99,6 @@ struct bench_of : bench<pi::usb_port> {
   }
   void begin() {
     start_detached(watch());
-    start_detached(serve());
     start_detached(listen());
   }
   task<void> end() {
@@ -360,7 +357,6 @@ TEST_CASE("pi network socket: a shutdown of the port, and the next start") {
   bench_type b;
   b.run([](bench_type& on) -> task<void> {
     on.network.start();
-    start_detached(on.serve());
     start_detached(on.listen());
     for (std::uint8_t round = 1; round <= 3; ++round) {
       CHECK_EQ(on.start().words, "");
@@ -372,7 +368,7 @@ TEST_CASE("pi network socket: a shutdown of the port, and the next start") {
       co_await on.talk(round);
       on.part.shutdown();
       co_await on.sleep(seconds(2)); // the sockets say that it is gone, and end
-      CHECK_EQ(on.running, 2);
+      CHECK_EQ(on.running, 1); // listen()
       CHECK(!on.network.at() && !on.network.running());
     }
     co_await on.end();
@@ -423,7 +419,6 @@ TEST_CASE("pi network socket: without memory it waits for some, and resets nothi
     CHECK_EQ(on.start().words, "");
     on.network.start();
     start_detached(on.watch());
-    start_detached(on.serve());
     while (!on.network.at())
       co_await on.sleep(milliseconds(1));
     {
@@ -571,7 +566,6 @@ TEST_CASE("pi network socket: an adapter's word of its cable is heard, after a s
   bench.hub.speed = usb::speed::full;
   bench.hub.plug(1, &adapter);
   bench.run([](auto& on, ecm_model& mine) -> task<void> {
-    start_detached(on.serve());
     for (int round = 0; round < 3; ++round) {
       CHECK_EQ(on.start().words, "");
       start_detached(on.watch());
@@ -586,6 +580,49 @@ TEST_CASE("pi network socket: an adapter's word of its cable is heard, after a s
   }(bench, adapter));
 }
 
+namespace {
+
+// The network socket as a taker whose run() is the test's.
+template <class Network>
+struct by_hand {
+  Network* it;
+  bool connected(usb::socket at, const usb::device& found, std::span<const std::byte> all) {
+    return it->connected(at, found, all);
+  }
+  task<void> disconnected(usb::socket at) { return it->disconnected(at); }
+};
+task<void> watch_by_hand(auto& on) {
+  ++on.running;
+  by_hand one{&on.network};
+  usb::sockets sockets(on.part, on.time, on.buffers, one);
+  co_await sockets.run(on.stop.token());
+  --on.running;
+}
+task<void> serve_by_hand(auto& on, io::cancel_token stop) {
+  ++on.running;
+  co_await on.network.run(stop);
+  --on.running;
+}
+
+} // namespace
+
+TEST_CASE("pi network socket: a program that runs it beside the sockets, which do, panics") {
+  const auto [died, words] = testing::panics_with([] {
+    bench_type b;
+    b.run([](bench_type& on) -> task<void> {
+      CHECK_EQ(on.start().words, "");
+      start_detached(on.watch());
+      co_await on.sleep(milliseconds(10));
+      io::cancel_source over;
+      over.request_cancel(); // it would end at once
+      co_await serve_by_hand(on, over.token());
+      co_await on.end();
+    }(b));
+  });
+  CHECK(died);
+  CHECK(std::string_view(words).find("usb::sockets does it") != std::string_view::npos);
+}
+
 TEST_CASE("pi network socket: a cable is followed after an adapter that said nothing of its own") {
   bench_of<pi::ecm_adapter> bench;
   ecm_model silent{usb::testing::ecm_options{.notify_endpoint = false}};
@@ -594,14 +631,15 @@ TEST_CASE("pi network socket: a cable is followed after an adapter that said not
   bench.hub.plug(1, &silent);
   bench.run([](auto& on, ecm_model& next) -> task<void> {
     CHECK_EQ(on.start().words, "");
-    start_detached(on.watch());
+    start_detached(watch_by_hand(on));
     io::cancel_source first;
-    start_detached(on.network.run(first.token()));
+    start_detached(serve_by_hand(on, first.token()));
     const bool up = co_await on.up();
     REQUIRE(up);
     first.request_cancel();
     co_await on.sleep(seconds(1));
-    start_detached(on.serve()); // which finds an adapter that runs, and has no such words
+    // This one finds an adapter that runs, and has no such words.
+    start_detached(serve_by_hand(on, on.stop.token()));
     co_await on.sleep(seconds(1));
     CHECK(on.network.running() && on.network.link_up());
     on.hub.unplug(1);

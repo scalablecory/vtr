@@ -30,6 +30,9 @@
 //     that says so (`static constexpr bool may_wish_reset = true;`): its device then goes, with a
 //     disconnected(), and is met anew behind a reset of its socket, as if somebody had pulled it
 //     out and put it back. A hub that does not carry that out has its device stay: wish again.
+// One that has work of its own beside its devices (`static constexpr bool runs_in_sockets = true;`
+// and `vtr::task<void> run(vtr::io::cancel_token stop);`) is run by run(), as long as that runs. If
+// it ends early the sockets go on without it; what it throws ends them as below.
 // One whose connected() returns nothing takes nothing: it is told of each device once, wherever it
 // stands in the list, and its disconnected(), optional and not a task, of each that is gone.
 //
@@ -53,8 +56,8 @@
 // Class drivers use the controller beside it. run() panics if it finds a port that somebody else
 // has enabled before it; later it does not see that.
 //
-// It is a boundary for exceptions: the first one that a taker's connected(), failed() or wish()
-// throws is kept while everything ends, and leaves through run().
+// It is a boundary for exceptions: the first one that a taker's connected(), failed(), wish() or
+// run() throws is kept while everything ends, and leaves through run().
 #pragma once
 
 #include <array>
@@ -100,6 +103,12 @@ enum class wish : std::uint8_t {
 template <class Taker>
 concept reset_wisher = requires { requires Taker::may_wish_reset; };
 
+// A taker that is run beside the sockets (above): one that is not costs a program nothing.
+template <class Taker>
+concept sockets_runner = requires(Taker& t, io::cancel_token stop) {
+  requires Taker::runs_in_sockets;
+  { t.run(stop) } -> std::same_as<task<void>>;
+};
 // Told of each device, and takes none (above).
 template <class Taker>
 concept device_teller =
@@ -306,6 +315,11 @@ private:
   // --- run()'s two halves ---
   task<void> watch_root(vtr::lease& scratch);
   task<void> look_after_offers();
+  // And the takers that are run beside them: none or one task of each.
+  template <std::size_t Index>
+  task<void> run_taker();
+  template <std::size_t Index>
+  auto taker_tasks();
   [[nodiscard]] bool wished();
   void mark_offers();
 

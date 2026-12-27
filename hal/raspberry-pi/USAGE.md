@@ -365,7 +365,7 @@ vtr::task<void> run_desk(auto& sockets, auto& network, auto& keys, net::stack& m
   vtr::io::cancel_source closed; // the first task that ends stops the others
   const auto until = closed.token();
   co_await vtr::exec::when_any(
-      closed, sockets.run(until), network.run(until),
+      closed, sockets.run(until),
       open_desk(keys, network, machine, time, buffers, secret, server, print, until));
   co_await keys.close(); // every keyboard has a task of its own
 }
