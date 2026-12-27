@@ -19,9 +19,14 @@
 // worst-case bus times of 5.11.3 after the packets already sent to that TT in this frame, comes
 // before its last complete split. Otherwise it waits for a later microframe or for the next
 // frame. Six low-speed packets of 8 bytes fit a frame. There is no schedule from frame to
-// frame: with more endpoints than fit, the channels with the lower numbers go first. A
-// complete split that this driver was too late for is counted (`late`); the data the device
-// had sent is lost then.
+// frame: with more endpoints than fit, the channels with the lower numbers go first.
+//
+// An interrupt IN packet that is lost is told, and never tried again in silence: the TT has taken
+// it from the device by then, and keeps it only until the frame ends. The transfer ends with
+// io_failure when a complete split came too late (more than 250 us after it could: counted as
+// `late`) or got no answer, and when the packet had the wrong data PID, as the one after a lost
+// one has. So whoever reads such an endpoint may take what comes without an error for complete.
+// A cancellation may lose a packet too, and says canceled.
 //
 // Waiting: for the start of a (micro)frame the driver unmasks the core's SOF interrupt, eight
 // a millisecond, for as long as a channel waits. A packet that the TT or the device refuses
@@ -56,7 +61,8 @@ namespace vtr::dwc2 {
 inline constexpr unsigned split_drain_microframes = 80;
 // Microframes a hub has for one Clear_TT_Buffer (50 ms, a request without data: 9.2.6.4).
 inline constexpr unsigned split_clear_microframes = 400;
-// Failures of one packet in a row that end its transfer (USB 2.0 8.6 and 11.17.1).
+// Failures of one packet in a row that end its transfer (USB 2.0 8.6 and 11.17.1), but for an
+// interrupt IN's, whose first one does (above).
 inline constexpr unsigned split_tries = 3;
 // Refusals and NYETs of one packet that are asked again at once.
 inline constexpr unsigned split_quick_tries = 3;

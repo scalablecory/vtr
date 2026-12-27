@@ -490,11 +490,9 @@ task<void> sockets<H, T, Takers...>::run_taker() {
   try {
     task<void> all = std::get<Index>(takers_).run(over_->token());
     co_await std::move(all);
-    co_return; // it had nothing more to do
-  } catch (...) {
+  } catch (...) { // look_after_offers() ends the rest
     keep(std::current_exception());
   }
-  over_->source().request_cancel();
 }
 
 template <watched_controller H, io::timer_service T, device_taker... Takers>

@@ -512,33 +512,106 @@ TEST_CASE("dwc2 splits: an interrupt endpoint with no report ends its read with 
   CHECK(!f.in.toggle);
 }
 
-TEST_CASE("dwc2 splits: a report fetched too late is lost, and the next one arrives") {
+TEST_CASE("dwc2 splits: a report fetched too late ends its read, and so does the one after it") {
   keys_fixture f;
-  for (std::uint8_t key = 4; key < 8; ++key)
+  for (std::uint8_t key = 4; key < 7; ++key)
     f.kbd.press(0, {key});
   waiter t(f.in, f.report());
   f.drv.submit(t);
   while (f.dev.tt.frames.empty())
     f.turn();
   f.deaf = 20;
-  REQUIRE(f.settle(t, 200));
-  // The first report went with the late answer. The next came with the data PID of a packet
-  // the driver had not seen lost, and the one after that is in step again.
-  REQUIRE(t.status.has_value());
-  CHECK_EQ(std::to_integer<unsigned>(t.buffer.bytes()[2]), 6u);
+  REQUIRE(f.settle(t, 24)); // the first report went with the late answer
+  REQUIRE(!t.status);
+  CHECK(t.error() == io::error::io_failure);
   CHECK_EQ(f.drv.split_counts().late, 1u);
+  CHECK_EQ(f.drv.stats().frame_overruns, 1u);
+  // The second comes with the data PID of a packet that this driver never saw, and is thrown away
+  // by the core. The third is in step again.
+  waiter second(f.in, f.report());
+  REQUIRE(f.finish(second, 24));
+  REQUIRE(!second.status);
+  CHECK(second.error() == io::error::io_failure);
   CHECK_EQ(f.dev.repeats, 1u);
-  waiter next(f.in, f.report());
-  REQUIRE(f.finish(next, 24));
-  REQUIRE(next.status.has_value());
-  CHECK_EQ(std::to_integer<unsigned>(next.buffer.bytes()[2]), 7u);
+  CHECK_EQ(f.drv.stats().toggle_errors, 1u);
+  waiter third(f.in, f.report());
+  REQUIRE(f.finish(third, 24));
+  REQUIRE(third.status.has_value());
+  CHECK_EQ(std::to_integer<unsigned>(third.buffer.bytes()[2]), 6u);
 }
 
-TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt read up") {
+// What goes wrong once, at one turn of a run of reads.
+enum class fault : std::uint8_t { deaf_shortly, deaf_long, start_lost, ack_lost, complete_lost };
+
+TEST_CASE("dwc2 splits: whenever something is lost, no report is missing between two good reads") {
+  constexpr std::uint8_t first = 4, count = 12;
+  for (const fault what : {fault::deaf_shortly, fault::deaf_long, fault::start_lost,
+                           fault::ack_lost, fault::complete_lost}) {
+    unsigned lost = 0;
+    for (unsigned at = 0; at < 60; ++at) {
+      keys_fixture f;
+      for (std::uint8_t n = 0; n < count; ++n)
+        f.kbd.press(0, {static_cast<std::uint8_t>(first + n)});
+      unsigned turn = 0, expected = first;
+      bool told = false, over = false;
+      for (int reads = 0; reads < 40 && !over; ++reads) {
+        waiter t(f.in, f.report());
+        f.drv.submit(t);
+        for (unsigned waited = 0; !t.done; ++waited, ++turn) {
+          REQUIRE(waited < 60u);
+          if (turn == at) {
+            if (what == fault::deaf_shortly || what == fault::deaf_long)
+              f.deaf = what == fault::deaf_shortly ? 4 : 17;
+            else
+              (what == fault::start_lost ? f.dev.tt.lose_starts
+               : what == fault::ack_lost ? f.dev.tt.lose_acks
+                                         : f.dev.tt.lose_completes) = 1;
+          }
+          f.turn();
+        }
+        if (!t.status) {
+          told = told || t.error() == io::error::io_failure;
+          over = t.error() == io::error::timed_out && f.kbd.reports.empty();
+          continue;
+        }
+        const unsigned got = std::to_integer<unsigned>(t.buffer.bytes()[2]);
+        CHECK(got == expected || told);
+        lost += got - expected;
+        expected = got + 1;
+        told = false;
+      }
+      CHECK(over);
+      CHECK(expected == first + count || told);
+    }
+    CHECK((lost != 0) == (what != fault::start_lost)); // else this has shown nothing
+  }
+}
+
+TEST_CASE("dwc2 splits: a start split that the core did not send has lost nothing") {
   keys_fixture f;
-  for (std::uint8_t key = 4; key < 20; ++key)
-    f.kbd.press(0, {key});
+  f.kbd.press(0, {4});
+  f.dev.tt.skip_starts = dwc2::split_tries - 1; // it is sent again
   waiter t(f.in, f.report());
+  REQUIRE(f.finish(t, 40));
+  REQUIRE(t.status.has_value());
+  CHECK_EQ(std::to_integer<unsigned>(t.buffer.bytes()[2]), 4u);
+  f.kbd.press(0, {5});
+  f.dev.tt.skip_starts = dwc2::split_tries;
+  waiter none(f.in, f.report());
+  REQUIRE(f.finish(none, 40));
+  REQUIRE(!none.status);
+  CHECK(none.error() == io::error::timed_out);
+  waiter later(f.in, f.report());
+  REQUIRE(f.finish(later, 24));
+  REQUIRE(later.status.has_value());
+  CHECK_EQ(std::to_integer<unsigned>(later.buffer.bytes()[2]), 5u);
+}
+
+TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt write up") {
+  bulk_fixture f;
+  usb::pipe out = f.out;
+  out.type = usb::transfer_type::interrupt;
+  waiter t(out, f.filled(8));
   f.drv.submit(t);
   for (int i = 0; i < 60 && !t.done; ++i) {
     f.deaf = 6;
@@ -549,16 +622,19 @@ TEST_CASE("dwc2 splits: a driver that is always too late gives an interrupt read
   CHECK(t.error() == io::error::io_failure);
   CHECK_EQ(f.drv.split_counts().late, 3u);
   CHECK_EQ(f.drv.stats().frame_overruns, 1u);
+  // The packet had arrived, and a repeat of it is one that a device takes and drops (8.6.4).
+  CHECK_EQ(f.dev.toggle_mismatches, 1u);
+  f.dev.toggle_mismatches = 0;
 }
 
-TEST_CASE("dwc2 splits: an interrupt read the TT never answers fails after three frames") {
+TEST_CASE("dwc2 splits: an interrupt read the TT never answers fails with its frame") {
   keys_fixture f;
   f.dev.tt.never = true;
   waiter t(f.in, f.report());
-  REQUIRE(f.finish(t, 40));
+  REQUIRE(f.finish(t, 16));
   REQUIRE(!t.status);
   CHECK(t.error() == io::error::io_failure);
-  CHECK_EQ(f.drv.split_counts().late, 3u);
+  CHECK_EQ(f.drv.split_counts().late, 1u);
   f.turns(12);
   CHECK_EQ(f.drv.split_counts().abandoned, 0u); // the TT drops it with the frame
   CHECK(f.hub.tt_clears.empty());

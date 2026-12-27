@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: with splits, an interrupt IN packet that was lost between the hub and the
+  controller was passed over in silence, and the read gave the one after the next. A key
+  or a digit of a scanned number was missing with no error. The read ends with
+  `io_failure` now, and so does the next one, whose packet the core throws away.
 - `describe(init_error)`: why the controller does not start, in words for the person who
   runs the program. Its codes can be thrown (`to_errc`, `domain_of`), which
   `raspberry-pi`'s `usb_port` does.
