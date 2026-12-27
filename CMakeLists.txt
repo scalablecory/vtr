@@ -351,7 +351,8 @@ if(VTR_FREESTANDING)
 
     # throw_trace::print on a board's console (decision 0257), and what print_uncaught adds to
     # the panic of a detached task and of a noexcept function. A UEFI image names its frames,
-    # with files and lines; the others print addresses.
+    # with files and lines, a kernel image names them alone (its table holds no lines), and the
+    # others print addresses.
     foreach(fatal detached terminate)
       set(number 1)
       set(panic "exception escaped the detached task night_shift")
@@ -366,6 +367,10 @@ if(VTR_FREESTANDING)
       if(VTR_PLATFORM MATCHES "-uefi$")
         set(at_shelf "#[0-9] shop::read_shelf\\(\\) at throw_print.cpp:30")
         set(at_count "#[0-9] shop::count\\(...\\) at throw_print.cpp:38")
+        set(waits "  task shop::night_shift\\(\\)")
+      elseif(VTR_PLATFORM STREQUAL "aarch64-kernel")
+        set(at_shelf "#[0-9] shop::read_shelf\\(\\)\\r?\\n")
+        set(at_count "\\nint\\r?\\n  #0 shop::count\\(...\\)\\r?\\n")
         set(waits "  task shop::night_shift\\(\\)")
       else()
         set(at_shelf "#0 0x[0-9a-f]+")
