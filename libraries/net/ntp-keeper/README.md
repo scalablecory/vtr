@@ -131,5 +131,7 @@ one.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-`ntp_keeper_bench`: a question and its answer without the network, and `answer::at`. No
-numbers from a quiet machine yet.
+`tools/check.py build -p linux-clang ntp_keeper_bench`, then
+`tools/perf/lock.py run -- build/linux-clang/vtr/ntp-keeper/ntp_keeper_bench`. On an AMD
+Ryzen 9 5950X with Clang 20 (2026-12-27, load 0.96, median of 5): a question and its
+answer without the network 242 ns, `answer::at` 69 ns.

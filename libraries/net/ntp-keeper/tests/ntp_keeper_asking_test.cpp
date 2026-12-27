@@ -267,14 +267,19 @@ TEST_CASE(
     mixed.plan.not_sent(mixed.now, refused ? ask_error::held_back : ask_error::no_way, refused);
   CHECK_EQ(mixed.asked.size(), 10u);
 
-  // A server that has answered is not given up.
-  talk half({.exchanges = 3});
+  // A server that has answered is not given up: what it still has to say is heard, and ends the
+  // call when nothing else is to come.
+  talk half({.exchanges = 4});
   half.exchange();
+  const auto slow = half.next_question();
+  REQUIRE(slow.has_value());
   for (int i = 0; i < 2; ++i) {
     REQUIRE(half.next_question().has_value());
     half.plan.not_sent(half.now, ask_error::held_back, true);
   }
-  CHECK(!half.next_question());
+  CHECK(!half.over());
+  half.hear(half.honest(*slow), slow->to);
+  CHECK(half.over());
   CHECK(half.plan.result().has_value());
 }
 

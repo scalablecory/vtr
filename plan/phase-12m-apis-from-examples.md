@@ -274,7 +274,9 @@ stack) go together.
           Windows, a machine without an operating system and a made-up network.
       - [ ] An image that asks on QEMU: it is compiled for the no-OS presets, and run on
             simulated cables (`door_diary_runs`).
-      - [ ] First numbers of `ntp_keeper_bench`, on a quiet machine.
+      - [x] First numbers of `ntp_keeper_bench`, on a quiet machine: 242 and 69 ns, of the
+            build before `held_back`. The two builds run in turn at a load of 2.5 gave
+            241 and 248 ns, 67 and 68 ns, the best of four each.
       - [ ] `ntp::client::sample` lacks the server's root delay and dispersion, so no
             caller can say how good it is; with both, `ask` could stand on `query`. `ntp`
             is the Linux lead's.
@@ -322,7 +324,9 @@ stack) go together.
         - [ ] In the second in which the program takes the name, seven seconds after its
               start, a responder that starts just then is still renamed (11 of 36 runs
               from 6.8 to 9.2 s). RFC 6762 leaves no way that was found: 6.2 demands every
-              address, 8.2 the records in the probe, 8.3 the second announcement.
+              address, 8.2 the records in the probe, 8.3 the second announcement. An idea,
+              not tried: a program on a machine that was itself started a moment ago
+              waits longer, past the time in which its services start.
         - [ ] Avahi with a `host-name` of its own in its configuration is not known to be
               the computer's responder for that name.
         - [ ] What Windows' own responder does in the same second is not tried.
