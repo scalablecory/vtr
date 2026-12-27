@@ -512,14 +512,14 @@ Claude's reading:
 
       | | native | browser |
       |---|---|---|
-      | knob, 2326 x 864 | 7.71, 1.40 | 5.43, 1.91 |
-      | knob, 1163 x 432 | 1.59, 0.64 | 1.94, 0.96 |
-      | moving line, 2326 x 864 | 0.54, 0.21 | 0.55, 0.29 |
-      | moving line, 1163 x 432 | 0.19, 0.12 | 0.23, 0.17 |
+      | knob, 2326 x 864 | 8.19, 1.54 | 6.54, 2.03 |
+      | knob, 1163 x 432 | 1.60, 0.69 | 2.12, 0.98 |
+      | moving line, 2326 x 864 | 0.55, 0.23 | 0.56, 0.30 |
+      | moving line, 1163 x 432 | 0.19, 0.13 | 0.25, 0.18 |
 
       The aim was a third for the knob and half for the line (Claude's, not the owner's).
-      The large picture is there or nearly; the small one is at 40 and 50 % for the knob and
-      66 and 76 % for the line, where the call and the mixing of what changed are most of
+      The large picture is there or nearly; the small one is at 43 and 46 % for the knob and
+      69 and 71 % for the line, where the call and the mixing of what changed are most of
       what is left, and a quarter of a millisecond is nothing that a person feels. The
       changes: only the rows that change are drawn anew, colors are mixed by table, and a
       column between two sides is worked out at once and not by slices. The module has 40.2
@@ -528,6 +528,11 @@ Claude's reading:
         a dense wave off by up to 0.24 of a pixel); a coarser look at crossings (0.4 %);
         keeping the page's computed styles (0.2 to 0.3 ms, but old colors can stay); an
         edge's heights kept from one look to the next (nothing in the browser).
+      - [ ] Ten thin lines in one shape are only as fast as before within a few per cent
+        at 1163 x 432: 1.60 ms before and 1.66 now native, 2.15 and 2.20 in the browser.
+        At 2326 x 864 they are faster (3.87 and 3.13, 4.60 and 4.12). The time goes where
+        the lines lie almost on each other: a column there is cut where its edges end, and
+        each slice looks at all of them.
       - [ ] SIMD was not tried. Of a knob's step at 2343 wide, 2.6 ms with its parts
         timed, the module's drawing is 1.1, laying the picture in place 0.4 and
         `putImageData` 0.3. So it would bring a few tenths of a millisecond, for bytes

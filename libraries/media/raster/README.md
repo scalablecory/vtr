@@ -163,34 +163,25 @@ The mutation spec is `tests/mutations.json`; `tests/README.md` has more.
 ## Benchmarks
 
 `raster_bench`, as a program and as WebAssembly in a browser, side by side:
-`tools/perf/browser_bench.py raster_bench`. First numbers, 2026-12-26, **not from a quiet
-machine** (load 20; a run before it differed by up to a factor of two): Ryzen 9 5950X,
-linux-clang, and headless Edge on the same machine; microseconds for the whole picture.
-Each column holds the work of the one before it.
+`tools/perf/browser_bench.py raster_bench`. On a quiet machine (2026-12-27, load 1): Ryzen
+9 5950X, linux-clang, and headless Edge on the same machine; microseconds for the whole
+picture. The edges are the shape made; the rest is its shares worked out and the color
+mixed into each pixel.
 
-| Shape, 1163 x 432 | | edges | slices | shares | mixed |
+| Shape | | edges, 1163 x 432 | the rest | edges, 2326 x 864 | the rest |
 |---|---|---|---|---|---|
-| thick line | native | 24 | 165 | 195 | 309 |
-| | browser | 17 | 151 | 159 | 253 |
-| ten thin lines | native | 218 | 1375 | 1601 | 1687 |
-| | browser | 153 | 1395 | 1700 | 2786 |
-| dashed line | native | 25 | 118 | 126 | 169 |
-| | browser | 30 | 159 | 137 | 209 |
-| area | native | 12 | 148 | 168 | 605 |
-| | browser | 13 | 171 | 167 | 559 |
+| thick line | native | 12 | 116 | 16 | 242 |
+| | browser | 14 | 154 | 16 | 330 |
+| ten thin lines | native | 96 | 1661 | 119 | 3132 |
+| | browser | 103 | 2202 | 123 | 4123 |
+| dashed line | native | 17 | 99 | 21 | 185 |
+| | browser | 18 | 132 | 21 | 240 |
+| area | native | 9 | 272 | 10 | 859 |
+| | browser | 10 | 448 | 11 | 1536 |
 
-| Shape, 2326 x 864 | | edges | slices | shares | mixed |
-|---|---|---|---|---|---|
-| thick line | native | 34 | 283 | 291 | 516 |
-| | browser | 28 | 311 | 331 | 538 |
-| ten thin lines | native | 260 | 2467 | 2945 | 4400 |
-| | browser | 268 | 2738 | 3191 | 4523 |
-| dashed line | native | 35 | 191 | 233 | 427 |
-| | browser | 42 | 235 | 251 | 389 |
-| area | native | 19 | 282 | 340 | 1210 |
-| | browser | 21 | 366 | 429 | 1792 |
+Lines that lie almost on each other, as the ten do in a third of the picture, take most.
 
-What the website's page does (`website_ink_bench`, load 13), in milliseconds, native and
-in the browser: a step of a knob, for which only the thin gray lines stay, 2.3 and 3.4 at
-1163 x 432, 11.8 and 9.9 at 2326 x 864; a step of the line that moves with the song 0.23
-and 0.30, 1.6 and 0.71.
+What the website's page does (`website_ink_bench`), in milliseconds, native and in the
+browser: a step of a knob, for which only the thin gray lines stay, 0.69 and 0.98 at 1163
+x 432, 1.54 and 2.03 at 2326 x 864; a step of the line that moves with the song 0.13 and
+0.18, 0.23 and 0.30.
