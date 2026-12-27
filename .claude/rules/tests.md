@@ -432,3 +432,10 @@ is left out in silence.
 A contract suite for a memory provider also runs over one whose chunk is larger than its
 page, and on linux-asan at its first build. A tool test never depends on an outside
 server, nor sends one anything (a child process's environment included).
+
+A new measure of a recording (sound, a capture, a trace) first runs over one whose value is
+known, also shifted and with pieces lost, before any run that takes minutes. A script
+deletes a recording only when its verdict is good.
+
+A benchmark is run once at full length before it is committed, not only with `--quick`: a
+server's limit of requests on a connection, or the range of a clock, shows only there.

@@ -18,7 +18,7 @@ task<void> connect(auto& net) {
 task<void> shake_hands(auto& net) {
   const auto lab = co_await tls::connect(net, "lab.example", 443);
 }
-// Not an hour: the made-up clock counts 292 years, which 2.6 million hours pass.
+// Not an hour: the made-up clock counts 292 years, and 2.6 million hours are more.
 task<void> wait_a_minute(auto& net) { co_await net.loop().sleep_for(time::seconds(60)); }
 
 } // namespace

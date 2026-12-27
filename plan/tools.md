@@ -2823,6 +2823,12 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N130.** `winvm.py run`: `--again PART` also for a part that has no result yet; a line
+  with the minutes when each start of the machine ends; `--short`, the 20 minutes that a
+  batch needs (installed and removed, the card taken out, one place of the movement). And
+  a program in the tree that plays a WAV file through `contour_effect` and prints the
+  levels that `installer.py` expects, which a scratch program computed. (Self-review of
+  Contour's movement for Windows, 2026-12-26.)
 - [ ] **N121.** `tools/repeat.py TEST_FILE`: one test file eight at a time for N rounds, with
   the first failures printed: how a test that fails 4 times of 200 is found and proven
   repaired. (Self-review of tools batch 16, 2026-12-26.) `tools/repeat.py N -- COMMAND`
