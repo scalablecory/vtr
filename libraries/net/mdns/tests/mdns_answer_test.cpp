@@ -47,6 +47,24 @@ TEST_CASE("mdns-answer: the address of the host that was asked for, wherever it 
   }
 }
 
+TEST_CASE("mdns-answer: a host's addresses, the first of each kind") {
+  constexpr auto wide = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x11);
+  constexpr auto near_by = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x11);
+  message m;
+  m.aaaa("grinder.local", near_by)
+      .aaaa("grinder.local", io::ipv6_address::loopback())
+      .aaaa("grinder.local", wide)
+      .aaaa("grinder.local", io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x12))
+      .a("grinder.local", grinder)
+      .a("grinder.local", other);
+  const auto all = mdns::addresses_in(m.bytes(), named("grinder.local"));
+  CHECK(all.four == grinder);
+  CHECK(all.six == wide);
+  CHECK(all.link_local == near_by);
+  const auto none = mdns::addresses_in(m.bytes(), named("kettle.local"));
+  CHECK(!none.four && !none.six && !none.link_local);
+}
+
 TEST_CASE("mdns-answer: what is no answer gives none") {
   CHECK(!asked_in(message().a("kettle.local", other)));
   CHECK(!asked_in(message(0).a("grinder.local", grinder)));        // a question, with known answers

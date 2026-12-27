@@ -5,10 +5,12 @@
 // message too.
 //
 // Input: byte 0: bits 0-2 the places (1 to 8), bit 3 a question has 512 bytes of room, else
-// 1,472; bit 4 every fourth block of memory is refused. Then messages, each
+// 1,472; bit 4 every fourth block of memory is refused; bit 5 IPv6 addresses and texts are
+// followed too. Then messages, each
 //   [delay: 1 byte, x100 ms, from 200 on x1 min] [flags: 1 byte] [length: 2 bytes, big-endian]
 //   [message]
-// flags: bits 0-2 the source; bit 3 the program looks at the news after it.
+// flags: bits 0-2 the source; bit 3 the program looks at the news after it; bit 4 the computer
+// was away before it.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -62,7 +64,9 @@ struct program {
   void look(time::instant now) {
     while (const auto news = table.take_news(now)) {
       require(clean(news->name) && clean(news->host));
-      require(std::strlen(news->name) <= news->label_size && !news->address.is_any());
+      require(std::strlen(news->name) <= news->label_size);
+      require(!news->address.is_any() || !news->address6.is_any() || !news->link_local.is_any());
+      require(news->link_local.is_any() || news->link_local.is_link_local());
       int& known = there[std::string(news->label())];
       require(known == (news->what == mdns::service_change::came ? 0 : 1));
       known = news->what == mdns::service_change::gone ? 0 : 1;
@@ -104,8 +108,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   unsigned asked = 0;
   {
     time::instant now = time::instant{} + time::seconds(1000);
-    table_type table({.seed = {1, 2}, .type = "_ipp._tcp", .most = most}, now,
-                     limited_memory{&blocks, (mode & 16) != 0, &asked});
+    const bool all = (mode & 32) != 0;
+    table_type table({.seed = {1, 2}, .type = "_ipp._tcp", .most = most, .ipv6 = all, .texts = all},
+                     now, limited_memory{&blocks, (mode & 16) != 0, &asked});
     program someone{table, {}};
     while (in.size() >= 4) {
       const time::instant until =
@@ -124,16 +129,27 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         require(table.next_due(now) > now);
       }
       now = until;
+      if ((flags & 16) != 0) {
+        table.doubt(now, time::seconds(10));
+        table.ask_anew(now);
+      }
       const auto message = std::make_unique<std::byte[]>(length);
       if (length != 0)
         std::memcpy(message.get(), in.data() + 4, length);
       table.heard({message.get(), length},
                   io::ipv6_address::mapped(io::ipv4_address{0x0a000000u + (flags & 7u)}), now);
-      require(table.known() <= most && blocks == table.known());
+      require(table.known() <= most && blocks >= table.known());
+      require(blocks <= table.known() * (all ? 2u : 1u)); // a service, and its text
+      table.each_view(now, [&](const mdns::service_view& s) {
+        require(s.port != 0 && s.label.size() == s.label.size_bytes() && !s.label.empty());
+        require(all || s.text.empty());
+      });
       dns::name host;
       require(host.assign("printer.local"));
-      if (const auto address = mdns::address_in({message.get(), length}, host))
-        require(!address->is_any() && !address->is_multicast());
+      const auto answer = mdns::addresses_in({message.get(), length}, host);
+      require(!answer.four || (!answer.four->is_any() && !answer.four->is_multicast()));
+      require(!answer.six || (!answer.six->is_any() && !answer.six->is_multicast()));
+      require(!answer.link_local || answer.link_local->is_link_local());
       if ((flags & 8) != 0)
         someone.look(now);
       in = in.subspan(4 + length);

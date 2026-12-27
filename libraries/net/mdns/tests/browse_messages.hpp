@@ -75,6 +75,11 @@ public:
                 std::uint16_t cls = unique) {
     return record(named(host), dns::type_aaaa, cls, ttl, std::as_bytes(std::span(address.bytes)));
   }
+  // TXT data as it is on the wire: each string after its length.
+  message& txt(const dns::name& instance_name, std::string_view data, std::uint32_t ttl = 4500,
+               std::uint16_t cls = unique) {
+    return record(instance_name, dns::type_txt, cls, ttl, std::as_bytes(std::span(data)));
+  }
   // Everything that a printer says about itself.
   message& printer(std::string_view label, const char* host, io::ipv4_address address,
                    std::uint16_t port = 631) {

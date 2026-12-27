@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: `browse_config::most` is no bound unless a program sets one (it was 32): the
+  table grows while there is memory. `write_question` needs room for 600 bytes, not 512.
+- Added: `browse_table` follows IPv6 addresses (`browse_config::ipv6`) and what services
+  say about themselves (`browse_config::texts`); `doubt()` for a computer that slept or
+  lost its cable; `take_all_news`, `each_view` and `clear_mark` for a driver of several
+  tables. Without the two options a table sends what it sent.
+- Added: `text_entries.hpp` reads a service's text by name (RFC 6763 6.4), `addresses_in`
+  (`answer.hpp`) reads IPv6 addresses too, and `shown_text.hpp` is public.
+- Fixed: a service at port 0 is none (RFC 6763 8): a printer without LPR was told of
+  twice.
+  Usage guide unchanged: it is the responder's, and sends who looks for others to
+  `neighbors`.
+
 - Fixed: another responder's goodbye for a record of ours is answered by announcing it
   again, twice, and so is any record of ours that it gives less than half of its time (RFC
   6762 6.6, a MUST). It was so for the host's addresses alone, not for a goodbye nor for a

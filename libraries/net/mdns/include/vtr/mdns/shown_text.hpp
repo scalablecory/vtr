@@ -1,12 +1,15 @@
-// A stranger's name as text that a display, a log or a terminal can show.
+// A stranger's name or text as one that a display, a log or a terminal can show. For a web page
+// it is text like any other: what writes the page escapes it, `<` before all.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vtr/dns/message.hpp>
 
-namespace vtr::mdns::detail {
+namespace vtr::mdns {
 
+namespace detail {
 // The bytes of the UTF-8 character at the start of `raw` (not empty) and its number; size 0
 // for bytes that are none (RFC 3629 4: nothing overlong, no surrogate, at most U+10FFFF).
 struct utf8_character {
@@ -31,6 +34,7 @@ constexpr utf8_character utf8_at(std::span<const std::uint8_t> raw) noexcept {
     return {};
   return {size, code};
 }
+} // namespace detail
 
 // Whether a character does something to a display other than to show itself: a control
 // character, the end of a line or paragraph, or a change of the direction of writing.
@@ -44,7 +48,7 @@ constexpr bool steers_display(std::uint32_t code) noexcept {
 constexpr std::size_t shown_text(std::span<const std::uint8_t> raw, char* out) noexcept {
   std::size_t n = 0;
   while (!raw.empty()) {
-    const utf8_character c = utf8_at(raw);
+    const detail::utf8_character c = detail::utf8_at(raw);
     if (c.size == 0 || steers_display(c.code))
       out[n++] = '?';
     else
@@ -55,4 +59,16 @@ constexpr std::size_t shown_text(std::span<const std::uint8_t> raw, char* out) n
   return n;
 }
 
-} // namespace vtr::mdns::detail
+// The same for a name of the DNS, "printer.local", with a NUL at its end. `out` has room for
+// dns::max_name + 1 characters.
+constexpr void shown_name(const dns::name& name, char* out) noexcept {
+  std::size_t n = 0;
+  for (std::size_t at = 0; at < name.size && name.bytes[at] != 0; at += 1u + name.bytes[at]) {
+    if (n != 0)
+      out[n++] = '.';
+    n += shown_text({name.bytes + at + 1, name.bytes[at]}, out + n);
+  }
+  out[n] = '\0';
+}
+
+} // namespace vtr::mdns

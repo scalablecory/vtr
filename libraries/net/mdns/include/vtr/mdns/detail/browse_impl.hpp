@@ -10,7 +10,7 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/browse.hpp> // IWYU pragma: keep
-#include <vtr/mdns/detail/shown_text.hpp>
+#include <vtr/mdns/shown_text.hpp>
 
 namespace vtr::mdns {
 
@@ -33,7 +33,7 @@ inline bool name_in_data(std::span<const std::byte> message, std::span<const std
 
 template <alloc::allocator Memory>
 browse_table<Memory>::browse_table(const browse_config& c, time::instant now, Memory memory)
-    : most_(c.most), ask_type_(now), rng_(c.seed), memory_(memory) {
+    : most_(c.most), ipv6_(c.ipv6), texts_(c.texts), ask_type_(now), rng_(c.seed), memory_(memory) {
   if (!c.valid()) {
     if (c.most != 0)
       vtr::raise<vtr::invalid_argument>(text_error::service_type);
@@ -65,12 +65,27 @@ void browse_table<Memory>::believe(record_life& life, std::uint32_t ttl,
   life.heard = now;
   life.until = now + time::seconds(life.ttl);
   life.asked = 0;
+  life.doubted = false;
   plan_refresh(life);
 }
 
 template <alloc::allocator Memory>
+void browse_table<Memory>::doubt(time::instant now, time::duration rest) noexcept {
+  // What the answers to the question for the type do not bring by themselves is asked for once,
+  // after the time that they take; that question is for the pointer.
+  const time::instant ask = now + time::seconds(1) + between_ms(20, 120);
+  for (place* p = first_; p != nullptr; p = p->next)
+    for (record_life* life : {&p->ptr, &p->srv, &p->addr, &p->addr6, &p->addr_local, &p->said}) {
+      life->until = std::min(life->until, now + rest);
+      life->asked = most_refreshes;
+      life->ask_at = life == &p->ptr ? time::instant::max() : ask;
+      life->doubted = true;
+    }
+}
+
+template <alloc::allocator Memory>
 void browse_table<Memory>::plan_refresh(record_life& life) noexcept {
-  const unsigned times = life.ttl >= 60 ? 4 : life.ttl >= 10 ? 1 : 0;
+  const unsigned times = life.ttl >= 60 ? most_refreshes : life.ttl >= 10 ? 1 : 0;
   if (life.asked >= times) {
     life.ask_at = time::instant::max();
     return;
@@ -83,7 +98,7 @@ void browse_table<Memory>::plan_refresh(record_life& life) noexcept {
 
 template <alloc::allocator Memory>
 void browse_table<Memory>::look_at(place& p, time::instant now) noexcept {
-  if (p.whole(now) || !p.ptr.alive(now)) {
+  if ((p.whole(now) && !lacks_text(p, now)) || !p.ptr.alive(now)) {
     p.ask_missing = time::instant::max();
   } else if (p.ask_missing == time::instant::max()) {
     p.lacking_since = now;
@@ -111,6 +126,8 @@ void browse_table<Memory>::drop(place* p) noexcept {
     at = &(*at)->next;
   *at = p->next;
   --count_;
+  if (p->text_data != nullptr)
+    memory_.deallocate(p->text_data, p->text_size, 1);
   p->~place();
   memory_.deallocate(p, sizeof(place), alignof(place));
 }
@@ -148,10 +165,11 @@ template <alloc::allocator Memory>
 auto browse_table<Memory>::new_place(const io::ipv6_address& from, time::instant now) noexcept
     -> place* {
   std::size_t theirs = 0;
-  for (const place* p = first_; p != nullptr; p = p->next)
-    theirs += p->from == from ? 1u : 0u;
+  if (most_ != no_limit)
+    for (const place* p = first_; p != nullptr; p = p->next)
+      theirs += p->from == from ? 1u : 0u;
   // A source that has its share gets only a place that it has already.
-  const bool share_used = theirs >= (most_ + 1u) / 2;
+  const bool share_used = theirs >= (std::size_t{most_} + 1u) / 2;
   if (share_used || count_ >= most_) {
     place* oldest = nullptr;
     for (place* p = first_; p != nullptr; p = p->next)
@@ -173,6 +191,7 @@ auto browse_table<Memory>::new_place(const io::ipv6_address& from, time::instant
   }
   auto* const p = ::new (block) place{};
   p->from = from;
+  p->text_by = texts_ ? time::instant::max() : time::instant{};
   p->serial = ++last_serial_;
   place** at = &first_;
   while (*at != nullptr)
@@ -233,8 +252,12 @@ void browse_table<Memory>::heard_response(dns::reader r, const dns::header& h,
         on_pointer(message, rr, from, now);
       else if (pass == services && rr.type == dns::type_srv)
         on_service(message, rr, now);
+      else if (pass == services && rr.type == dns::type_txt && texts_)
+        on_text(rr, now);
       else if (pass >= known_addresses && rr.type == dns::type_a)
         on_address(rr, pass == new_addresses, now);
+      else if (pass >= known_addresses && rr.type == dns::type_aaaa && ipv6_)
+        on_address6(rr, pass == new_addresses, now);
     }
   }
 }
@@ -269,6 +292,8 @@ void browse_table<Memory>::on_service(std::span<const std::byte> message,
   if (p == nullptr || !detail::name_in_data(message, rr.rdata, 6, host) || host.size <= 1)
     return;
   const std::uint16_t offered_at = load_be16(rr.rdata.data() + 4); // its port
+  if (offered_at == 0) // it keeps the name for a service that it does not offer (RFC 6763 8)
+    return;
   const bool same_host = equal(host, p->host);
   if (same_host && offered_at == p->port) {
     believe(p->srv, rr.ttl, now);
@@ -286,13 +311,76 @@ void browse_table<Memory>::on_service(std::span<const std::byte> message,
     return;
   p->host = host;
   p->host_new = true;
-  p->addr = {};
+  take_addresses(*p, now);
+}
+
+template <alloc::allocator Memory>
+void browse_table<Memory>::take_addresses(place& p, time::instant now) noexcept {
+  p.addr = p.addr6 = p.addr_local = {};
   for (const place* other = first_; other != nullptr; other = other->next)
-    if (other != p && other->addr.alive(now) && equal(other->host, host)) {
-      p->addr = other->addr;
-      p->address = other->address;
+    if (other != &p && other->located(now) && equal(other->host, p.host)) {
+      p.addr = other->addr;
+      p.address = other->address;
+      p.addr6 = other->addr6;
+      p.address6 = other->address6;
+      p.addr_local = other->addr_local;
+      p.link_local = other->link_local;
       return;
     }
+}
+
+template <alloc::allocator Memory>
+void browse_table<Memory>::on_text(const dns::reader::record& rr, time::instant now) noexcept {
+  if (!is_instance(rr.rname))
+    return;
+  place* const p = find(rr.rname);
+  if (p == nullptr)
+    return;
+  const bool heard_before = p->said.ttl != 0;
+  if (heard_before && std::ranges::equal(rr.rdata, std::span(p->text_data, p->text_size))) {
+    believe(p->said, rr.ttl, now);
+    return;
+  }
+  const bool replaces =
+      (rr.rclass & detail::flush_bit) != 0 && now - p->said.heard > time::seconds(1);
+  if (rr.ttl == 0 || (p->said.alive(now) && !replaces))
+    return;
+  std::byte* data = nullptr;
+  if (!rr.rdata.empty()) {
+    data = static_cast<std::byte*>(memory_.allocate(rr.rdata.size(), 1));
+    if (data == nullptr) { // it is asked for again
+      ++stats_.no_memory;
+      return;
+    }
+    std::memcpy(data, rr.rdata.data(), rr.rdata.size());
+  }
+  if (p->text_data != nullptr)
+    memory_.deallocate(p->text_data, p->text_size, 1);
+  p->text_data = data;
+  p->text_size = static_cast<std::uint16_t>(rr.rdata.size());
+  p->text_by = {};
+  p->text_new = true;
+  believe(p->said, rr.ttl, now);
+}
+
+template <alloc::allocator Memory>
+template <class Address>
+void browse_table<Memory>::on_address_of(const Address& address, Address& held, record_life& life,
+                                         const dns::reader::record& rr, bool replace,
+                                         time::instant now) noexcept {
+  const bool known = life.alive(now) && held == address;
+  if (!replace) {
+    if (known)
+      believe(life, rr.ttl, now);
+    return;
+  }
+  const bool may_replace =
+      (rr.rclass & detail::flush_bit) != 0 && now - life.heard > time::seconds(1);
+  if (known || rr.ttl == 0 || !detail::reachable_address(address) ||
+      (life.alive(now) && !may_replace))
+    return;
+  held = address;
+  believe(life, rr.ttl, now);
 }
 
 template <alloc::allocator Memory>
@@ -301,23 +389,25 @@ void browse_table<Memory>::on_address(const dns::reader::record& rr, bool replac
   if (rr.rdata.size() != 4)
     return;
   const io::ipv4_address address{load_be32(rr.rdata.data())};
-  for (place* p = first_; p != nullptr; p = p->next) {
-    if (!equal(rr.rname, p->host))
-      continue;
-    const bool known = p->addr.alive(now) && p->address == address;
-    if (!replace) {
-      if (known)
-        believe(p->addr, rr.ttl, now);
-      continue;
+  for (place* p = first_; p != nullptr; p = p->next)
+    if (equal(rr.rname, p->host))
+      on_address_of(address, p->address, p->addr, rr, replace, now);
+}
+
+template <alloc::allocator Memory>
+void browse_table<Memory>::on_address6(const dns::reader::record& rr, bool replace,
+                                       time::instant now) noexcept {
+  io::ipv6_address address;
+  if (rr.rdata.size() != address.bytes.size())
+    return;
+  std::memcpy(address.bytes.data(), rr.rdata.data(), address.bytes.size());
+  for (place* p = first_; p != nullptr; p = p->next)
+    if (equal(rr.rname, p->host)) {
+      if (address.is_link_local())
+        on_address_of(address, p->link_local, p->addr_local, rr, replace, now);
+      else
+        on_address_of(address, p->address6, p->addr6, rr, replace, now);
     }
-    const bool may_replace =
-        (rr.rclass & detail::flush_bit) != 0 && now - p->addr.heard > time::seconds(1);
-    if (known || rr.ttl == 0 || !detail::reachable_address(address) ||
-        (p->addr.alive(now) && !may_replace))
-      continue;
-    p->address = address;
-    believe(p->addr, rr.ttl, now);
-  }
 }
 
 template <alloc::allocator Memory>
@@ -385,7 +475,7 @@ void browse_table<Memory>::type_asked(time::instant now, time::instant by) noexc
 
 template <alloc::allocator Memory>
 bool browse_table<Memory>::known_answer(const place& p, time::instant now) noexcept {
-  return p.ptr.alive(now) && (p.ptr.until - now) * 2 >= time::seconds(p.ptr.ttl);
+  return p.ptr.alive(now) && !p.ptr.doubted && (p.ptr.until - now) * 2 >= time::seconds(p.ptr.ttl);
 }
 
 template <alloc::allocator Memory>
@@ -411,6 +501,26 @@ std::uint16_t browse_table<Memory>::write_known(dns::writer& w, std::size_t room
 }
 
 template <alloc::allocator Memory>
+template <class Ask>
+bool browse_table<Memory>::ask_missing_parts(place& p, Ask ask, time::instant now) noexcept {
+  bool asked = false;
+  if (!p.srv.alive(now)) {
+    asked = ask(instance_name(p), dns::type_srv);
+  } else if (!p.located(now)) {
+    asked = ask(p.host, dns::type_a);
+    if (ipv6_)
+      asked = ask(p.host, dns::type_aaaa) || asked;
+  }
+  if (lacks_text(p, now) && ask(instance_name(p), dns::type_txt)) {
+    asked = true;
+    // Who does not answer the second question either has none (RFC 6763 6.1).
+    if (p.text_by == time::instant::max() && ++p.text_asked == 2)
+      p.text_by = now + time::milliseconds(250); // twice the time that an answer may take (6)
+  }
+  return asked;
+}
+
+template <alloc::allocator Memory>
 std::size_t browse_table<Memory>::write_question(std::span<std::byte> out,
                                                  time::instant now) noexcept {
   sweep(now);
@@ -433,16 +543,18 @@ std::size_t browse_table<Memory>::write_question(std::span<std::byte> out,
     if (type)
       type_asked(now, now);
     for (place* p = first_; p != nullptr; p = p->next) {
-      if (p->srv.alive(now) && p->srv.ask_at <= now && ask(instance_name(*p), dns::type_srv)) {
-        ++p->srv.asked;
-        plan_refresh(p->srv);
-      }
-      if (p->addr.alive(now) && p->addr.ask_at <= now && ask(p->host, dns::type_a)) {
-        ++p->addr.asked;
-        plan_refresh(p->addr);
-      }
-      if (p->ask_missing <= now && missing_allowed() <= now &&
-          (p->srv.alive(now) ? ask(p->host, dns::type_a) : ask(instance_name(*p), dns::type_srv))) {
+      if (refresh_due(p->srv, now) && ask(instance_name(*p), dns::type_srv))
+        refreshed(p->srv);
+      if (refresh_due(p->said, now) && ask(instance_name(*p), dns::type_txt))
+        refreshed(p->said);
+      if (refresh_due(p->addr, now) && ask(p->host, dns::type_a))
+        refreshed(p->addr);
+      if ((refresh_due(p->addr6, now) || refresh_due(p->addr_local, now)) &&
+          ask(p->host, dns::type_aaaa))
+        for (record_life* life : {&p->addr6, &p->addr_local})
+          if (refresh_due(*life, now))
+            refreshed(*life);
+      if (p->ask_missing <= now && missing_allowed() <= now && ask_missing_parts(*p, ask, now)) {
         missing_paid_ = std::max(missing_paid_, now) + question_gap;
         p->ask_missing = now + p->missing_wait;
         p->missing_wait = std::min(p->missing_wait * 2, time::seconds(3600));
@@ -463,24 +575,41 @@ std::size_t browse_table<Memory>::write_question(std::span<std::byte> out,
 }
 
 template <alloc::allocator Memory>
+void browse_table<Memory>::tell(place& p, time::instant now) noexcept {
+  p.told = p.whole(now);
+  if (!p.told)
+    return;
+  p.host_new = p.text_new = false;
+  p.told_at = p.addresses(now);
+  p.told_port = p.port;
+}
+
+template <alloc::allocator Memory>
 std::optional<service_news> browse_table<Memory>::take_news(time::instant now) noexcept {
   sweep(now);
   for (place* p = first_; p != nullptr; p = p->next) {
     if (!has_news(*p, now))
       continue;
-    if (!p->whole(now)) {
-      const service_news gone = news_of(*p, service_change::gone);
-      p->told = false;
-      return gone;
-    }
-    const service_change what = p->told ? service_change::moved : service_change::came;
-    p->told = true;
-    p->host_new = false;
-    p->told_address = p->address;
-    p->told_port = p->port;
-    return news_of(*p, what);
+    const service_change what = !p->whole(now) ? service_change::gone
+                                : p->told      ? service_change::moved
+                                               : service_change::came;
+    const service_news news = news_of(*p, what, now);
+    tell(*p, now);
+    return news;
   }
   return std::nullopt;
+}
+
+template <alloc::allocator Memory>
+bool browse_table<Memory>::take_all_news(time::instant now) noexcept {
+  sweep(now);
+  bool any = false;
+  for (place* p = first_; p != nullptr; p = p->next)
+    if (has_news(*p, now)) {
+      any = true;
+      tell(*p, now);
+    }
+  return any;
 }
 
 template <alloc::allocator Memory>
@@ -490,10 +619,11 @@ time::instant browse_table<Memory>::next_question(time::instant now) const noexc
   time::instant due = ask_type_;
   for (const place* p = first_; p != nullptr; p = p->next) {
     due = std::min(due, p->ptr.ask_at);
-    if (p->srv.alive(now))
-      due = std::min(due, p->srv.ask_at);
-    if (p->addr.alive(now))
-      due = std::min(due, p->addr.ask_at);
+    if (p->text_by > now)
+      due = std::min(due, p->text_by);
+    for (const record_life* life : {&p->srv, &p->said, &p->addr, &p->addr6, &p->addr_local})
+      if (life->alive(now))
+        due = std::min(due, life->ask_at);
     if (p->ask_missing != time::instant::max())
       due = std::min(due, std::max(p->ask_missing, missing_allowed()));
   }
@@ -506,28 +636,32 @@ time::instant browse_table<Memory>::next_news(time::instant now) const noexcept 
   for (const place* p = first_; p != nullptr; p = p->next) {
     if (has_news(*p, now))
       return now;
-    if (p->told) // then it is whole: when it stops to be
-      due = std::min({due, p->ptr.until, p->srv.until, p->addr.until});
+    if (!p->told)
+      continue;
+    // Then it is whole: when it stops to be, or loses one of its addresses.
+    due = std::min({due, p->ptr.until, p->srv.until});
+    for (const record_life* life : {&p->addr, &p->addr6, &p->addr_local})
+      if (life->alive(now))
+        due = std::min(due, life->until);
   }
   return due;
 }
 
 template <alloc::allocator Memory>
-service_news browse_table<Memory>::news_of(const place& p, service_change what) noexcept {
+service_news browse_table<Memory>::news_of(const place& p, service_change what,
+                                           time::instant now) noexcept {
   service_news out;
   const bool gone = what == service_change::gone;
+  const host_addresses at = gone ? p.told_at : p.addresses(now);
   out.what = what;
   out.port = gone ? p.told_port : p.port;
-  out.address = gone ? p.told_address : p.address;
+  out.address = at.four;
+  out.address6 = at.six;
+  out.link_local = at.link_local;
   out.label_size = p.label[0];
   std::memcpy(out.label_bytes.data(), p.label + 1, p.label[0]);
-  detail::shown_text({p.label + 1, p.label[0]}, out.name);
-  std::size_t n = 0;
-  for (std::size_t at = 0; p.host.bytes[at] != 0; at += 1u + p.host.bytes[at]) {
-    if (n != 0)
-      out.host[n++] = '.';
-    n += detail::shown_text({p.host.bytes + at + 1, p.host.bytes[at]}, out.host + n);
-  }
+  shown_text({p.label + 1, p.label[0]}, out.name);
+  shown_name(p.host, out.host);
   return out;
 }
 
