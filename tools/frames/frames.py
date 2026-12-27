@@ -26,8 +26,9 @@ usage:
       (exit 1) when a coroutine matching the pattern is over its budget, has no budget,
       or a budgeted coroutine is not in the binary (renamed or gone); one line each.
       With "exclude": REGEX, a frame is measured without the elided frames of the
-      coroutines whose short name REGEX matches, at any depth (a test's handlers, which Clang places in
-      the budgeted frames when they are awaited at once): what the budgeted code holds.
+      coroutines whose short name REGEX matches, at any depth (a test's handlers, which
+      Clang places in the budgeted frames when they are awaited at once): what the
+      budgeted code holds.
   frames.py check SPEC BINARY KEY --propose
       prints, in place of the verdict, a JSON object of budgets for KEY (which the spec
       need not have yet): each matching
@@ -120,8 +121,8 @@ def short_name(demangled):
 
 def excluded_bytes(frame, by_name, demangled, exclude, depth=0):
     """The bytes of `frame` that hold elided frames of coroutines whose short name
-    `exclude` matches, at any depth: such a member counts to the next member (or the frame's end), and any
-    other elided frame counts its own excluded bytes."""
+    `exclude` matches, at any depth: such a member counts to the next member (or the
+    frame's end), and any other elided frame counts its own excluded bytes."""
     ms = sorted((m for m in frame['members'] if m['offset'] is not None),
                 key=lambda m: m['offset'])
     total = 0
