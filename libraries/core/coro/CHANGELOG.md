@@ -7,7 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - With `VTR_ASYNC_FRAMES`, the promise's wrapper around an awaiter whose `await_suspend`
   may throw keeps the awaiting frame current while it runs and gives the core back after
   it returns, so a throw there walks from that frame; one that cannot throw leaves first,
-  as before. Usage guide unchanged: no call or output a guide shows changed.
+  as before.
+  Usage guide unchanged: no call or output a guide shows changed.
 
 - New: the full tier of the async frame chain (decision 0107 items 4 and 5), with the
   build-wide option `VTR_ASYNC_FRAMES` (`cmake/vtr.cmake`): on by default for the 64-bit
