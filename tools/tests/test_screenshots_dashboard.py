@@ -459,8 +459,10 @@ class DashboardTest(unittest.TestCase):
             with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
                 page.attach()
                 page.navigate(image.url)
+                # The zones are drawn on the waterfall's timer, after the log's line.
                 page.wait_until("({log: document.getElementById('l').textContent"
-                                ".includes('announced')})", 10)
+                                ".includes('announced'), zones: document.getElementById('z0')"
+                                ".textContent.includes('BOOT')})", 10)
                 web = page.evaluate("document.getElementById('z0').textContent")
                 log = page.evaluate("[...document.querySelectorAll('#l div')]"
                                     ".map(d => d.textContent)")
