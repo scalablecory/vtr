@@ -6,7 +6,9 @@ What each test checks; the README's Verification is the summary.
 
 - `http2_hpack_test`: RFC 7541 Appendix C.1 to C.6, each example decoded and encoded byte
   for byte (the integers and Huffman alone are `field_coding_test`'s); table eviction,
-  compaction and the self-evicting name of 4.4; size update rules; an HPACK bomb counted,
+  compaction and the self-evicting name of 4.4; a growing table's storage taken as entries
+  need it, given back, and refused; an entry that does not fit the decode buffer inserted
+  from a heap block, and that block refused; size update rules; an HPACK bomb counted,
   not stored; the hpack-test-case corpus (decision 0048: stories 00 to 03 of each encoder
   vendored in `hpack-test-case`, MIT; the whole corpus when installed under the user's
   `.local/opt/hpack-test-case`), each story decoded, re-encoded by ours and decoded again.
@@ -25,12 +27,17 @@ What each test checks; the README's Verification is the summary.
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
-- `http2_edges_test` (10 cases): survey rows other suites test: HEADERS too short for its
+- `http2_edges_test` (16 cases): survey rows other suites test: HEADERS too short for its
   pad length or priority fields, an unknown frame inside a field block, a zero-length
-  Huffman value, a RST_STREAM never answered with one, 16 owed RST_STREAM frames held and
-  the 17th ending the connection; in the client role a server's SETTINGS_ENABLE_PUSH of 1,
-  a response over CONTINUATION frames, HEADERS after a response ended, DATA after a 1xx,
-  and frames read after the client's GOAWAY.
+  Huffman value, a RST_STREAM never answered with one; in the client role a server's
+  SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames, HEADERS after a response
+  ended, DATA after a 1xx, and frames read after the client's GOAWAY. The owed answers:
+  `receive()` stopping before the frame past each bound, once, and a caller that never
+  writes ended when the reset ring holds only owed resets. Resets remembered: DATA in
+  flight on 40 streams reset at once ignored, and a reset remembered for the ring's size
+  of later resets and no more. The decoder's table: a peer filling a `header_table_size`
+  of 8192 decoded, a refused growth a COMPRESSION_ERROR; a view with too few resets
+  refused.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image
@@ -45,7 +52,10 @@ What each test checks; the README's Verification is the summary.
   frees the arena it took: a HEAD answered without content, in a forked child; a throw
   giving `on_failure` an empty head; a pulling handler's trailers after an early take),
   with request and response trailers sent by a peer driven frame by frame; a connection
-  whose task's frame is refused closed and counted, the next one served.
+  whose task's frame is refused closed and counted, the next one served. Bursts in one
+  write past the owed-answer bounds to a peer that reads: five PINGs, 21 uploads of which
+  17 are refused, 200 PINGs with 100 uploads, each answered and the connection kept; and a
+  server's 50 PINGs and 12 SETTINGS to the client, each acknowledged.
 - `http2_awaited_test`: the awaited kind (handlers running at once, capped at the
   streams setting, past `read_timeout`, stopped by a reset, a close and the server's
   stop, a reset stream's slot refusing the next), both kinds' failure boundary, and

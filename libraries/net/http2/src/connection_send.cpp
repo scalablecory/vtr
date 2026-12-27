@@ -18,7 +18,15 @@ bool connection::wants_control() const noexcept {
          (!failed_ && conn_unacked_ >= std::max<std::uint32_t>(1, cfg_->connection_window / 2));
 }
 
+bool connection::control_due() const noexcept {
+  return pings_owed_ >=
+             std::min(cfg_->max_pending_pings, static_cast<std::uint32_t>(pings_.size())) ||
+         settings_acks_owed_ >= cfg_->max_pending_settings_acks ||
+         resets_owed_ >= resets_owed_bound;
+}
+
 std::size_t connection::write_control(std::span<std::byte> out) noexcept {
+  held_ = false; // the caller writes: receive() stops again at a bound
   std::size_t n = 0;
   const auto room = [&](std::size_t k) { return out.size() - n >= k; };
   if (settings_owed_) {
@@ -67,13 +75,12 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
       pings_[i - 1] = pings_[i];
     --pings_owed_;
   }
-  while (resets_owed_) {
+  const auto ring = static_cast<std::uint32_t>(st_.resets.size());
+  for (; resets_owed_; --resets_owed_) { // the oldest owed first
     if (!room(13))
       return n;
-    n += write_rst_stream(out.data() + n, resets_[0].first, resets_[0].second);
-    for (std::uint32_t i = 1; i < resets_owed_; ++i)
-      resets_[i - 1] = resets_[i];
-    --resets_owed_;
+    const reset_record& r = st_.resets[(reset_next_ + ring - resets_owed_) % ring];
+    n += write_rst_stream(out.data() + n, r.stream, r.code);
   }
   if (!failed_) {
     if (conn_unacked_ >= std::max<std::uint32_t>(1, cfg_->connection_window / 2)) {
@@ -280,7 +287,6 @@ void connection::reset(std::uint32_t stream, error_code code) noexcept {
       s->response_done = true;
     close(*s);
   }
-  remember_reset(stream);
   if (!queue_reset(stream, code)) {
     ++stats_->reset_floods;
     (void)fail(error_code::enhance_your_calm);

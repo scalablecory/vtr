@@ -141,6 +141,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       const bool full = in_.headroom() == 0 && in_.tailroom() == 0;
       const receive_result r = c.receive(in_.bytes(), full);
       if (r.ev.kind == event_kind::none) {
+        // Nothing complete, or owed answers at a bound (control_due): those are written and
+        // flushed below, and the loop then reads on from in_.
         in_.trim_front(static_cast<std::uint32_t>(r.consumed));
         break;
       }

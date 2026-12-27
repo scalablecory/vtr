@@ -768,7 +768,7 @@ TEST_CASE("h2 settings: ours take effect when acknowledged, the peer's at once")
 }
 
 TEST_CASE("h2 settings: an encoder table is resized by the peer and announced") {
-  using big = endpoint<connection_storage<8, 4096, 4096>>;
+  using big = endpoint<connection_storage<8, 4096>>;
   big s;
   peer p;
   p.preface();
@@ -818,7 +818,7 @@ TEST_CASE("h2 continuation: floods and blocks over the storage end the connectio
   {
     // The block storage is 64 octets here: more is COMPRESSION_ERROR (it cannot be decoded,
     // so the table would fall out of step), counted.
-    using small = endpoint<connection_storage<8, 4096, 0, 64>>;
+    using small = endpoint<connection_storage<8, 0, 64>>;
     small s;
     peer p;
     p.preface();
@@ -1271,7 +1271,7 @@ TEST_CASE("h2 headers: a block over the peer's frame size goes out as CONTINUATI
   n += *w;
   config c = server::make(role::server);
   c.max_header_list_size = 65536;
-  using roomy = endpoint<connection_storage<8, 4096, 0, 65536, 65536>>;
+  using roomy = endpoint<connection_storage<8, 0, 65536, 65536>>;
   roomy s2(c);
   auto& ev = s2.feed(std::span(b).first(n));
   REQUIRE(ev.size() == 1u);

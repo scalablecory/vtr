@@ -4,6 +4,29 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: the bounds on owed answers (4 PING and 4 SETTINGS acknowledgements, 16 RST_STREAM
+  frames) counted the answers one read caused, so a healthy burst (five PINGs, or 21
+  uploads of which 17 are refused) ended the connection with ENHANCE_YOUR_CALM. At a bound
+  `receive()` now stops before the next frame (`receive_result::control_due`,
+  `connection::control_due()`) and the server and client write the answers before they
+  read on; a caller that reads on without writing is ended as before.
+- Fixed: a `header_table_size` larger than the decoder's storage was advertised and then
+  capped silently, so a peer that used it got COMPRESSION_ERROR. The decoder's dynamic
+  table now grows from the heap (`storage_view::memory`, the general heap by default) as
+  the peer fills it, up to the size advertised; a refused growth ends the connection with
+  COMPRESSION_ERROR, counted in `stats::table_refusals`. `connection_storage` loses its
+  `DecoderTable` argument, `storage_view` its `decoder_table` and `decoder_slots`, and the
+  decode buffer the table's capacity it held as scratch (an entry that does not fit is
+  decoded again into a heap block). `hpack::dynamic_table` gains a growing constructor;
+  `insert` returns whether it could; `hpack::error::no_memory` is new.
+- Fixed: frames in flight on a stream we reset were ignored only for the last 32 resets,
+  fewer than the 100 streams a peer may open, so late DATA ended the connection. The
+  resets are kept in a ring in `connection_storage` (`storage_view::resets`) of the stream
+  table's size plus `resets_owed_bound`, which also holds the owed RST_STREAM frames; a
+  view with fewer starts failed.
+- Usage guide: a connection's state is 107,936 bytes (GCC 14, the station over TCP; it was
+  115,576), its HPACK table on the heap beside it.
+
 - Changed: a told handler (`response_written`) is told every stream that ended before a
   flush after that flush, however many: the held ids are a table from the connection's
   memory, grown as needed, where eight were held and the rest told a flush early. Only a

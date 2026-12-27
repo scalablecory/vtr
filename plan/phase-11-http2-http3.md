@@ -66,13 +66,30 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         with its repro cases in `2026-12-26-http2.patch`. The library stays `partial`
         until H2R-1 to H2R-3 are fixed. The matrix rows the report names (rfc9113 #14 and
         #67, rfc7541 #5 and #8, and 9.1's SHOULD under #64) change with the fixes.
-    - [ ] H2R-1: the limits on unanswered PINGs and SETTINGS and on unsent resets count
-          the answers one read caused, so a healthy burst ends the connection with
-          ENHANCE_YOUR_CALM, taking the accepted streams with it.
-    - [ ] H2R-2: a `header_table_size` larger than the decoder's storage is accepted, and
-          the table caps itself silently, so a conforming peer gets COMPRESSION_ERROR.
-    - [ ] H2R-3: only the last 32 reset streams are remembered against 100 concurrent, so
-          late DATA on an older reset stream ends the connection (RFC 9113 5.1).
+    - [x] H2R-1: the owed-answer bounds count answers the peer has not read: at a bound
+          `receive()` stops before the next frame (`control_due`, once per write), and the
+          server's loop and the client's `exchange` write the answers, flushing when full,
+          before reading on. The report's two repros pass; `http2_adapter_test` "h2 twin:
+          one write of 200 PINGs and 100 uploads, past every owed-answer bound, ..." and
+          "h2 client: a server's PINGs and SETTINGS in one write past their bounds are
+          each answered, ..."; `http2_edges_test` "h2 abuse: receive stops before the
+          frame past an owed answer's bound, once"; the CVE-2023-44487 and CVE-2025-8671
+          cases and the core's flood cases (a caller that never writes) still end the
+          connection. Matrix rfc9113 #67.
+    - [x] H2R-2: the decoder's dynamic table grows from the heap (`storage_view::memory`,
+          the general heap by default) as the peer fills it, up to `header_table_size`; a
+          refused growth is COMPRESSION_ERROR, counted in `table_refusals`. The decoder
+          storage and its two checks (under 4096, too few slots) went with the fixed
+          storage. The report's repro passes ("h2 hpack: a peer that fills a
+          header_table_size past 4096, ..."); four `http2_hpack_test` and
+          `http2_edges_test` cases on growth, refusal and the decode buffer's overflow.
+          Matrix rfc7541 #5, #8.
+    - [x] H2R-3: the resets we sent are a ring in `connection_storage` of the stream
+          table's size plus `resets_owed_bound` (which also holds the owed RST_STREAM
+          frames), checked at construction; frames in flight on any stream the peer may
+          still count as open are ignored. The report's repro (40 streams) passes, and
+          "h2 streams: a stream we reset is remembered until streams + resets_owed_bound
+          later resets, then its DATA is STREAM_CLOSED". Matrix rfc9113 #14.
     - [ ] H2R-4: 431, 413 and 503 answers to a request still arriving skip the room check
           and become RST_STREAM INTERNAL_ERROR when the output is nearly full.
     - [ ] H2R-5: `max_request_buffers` bounds only bodies handed over whole; pulled bodies

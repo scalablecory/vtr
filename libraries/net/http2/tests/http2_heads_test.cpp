@@ -107,7 +107,7 @@ task<void> headers_block(raw_peer& p, std::string_view path, io::cancel_token st
 
 // Storage whose encoder has a dynamic table: a field encoded at run time is then indexed
 // (RFC 7541 6.2.1), so it differs from a prepared image's literal without indexing.
-using indexing_storage = http2::connection_storage<100, 4096, 4096>;
+using indexing_storage = http2::connection_storage<100, 4096>;
 
 // The block for `path` from a handler of type H, on a connection of its own with `Storage`
 // (the default's encoder has no dynamic table).

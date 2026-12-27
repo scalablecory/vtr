@@ -1,6 +1,8 @@
 // HPACK (RFC 7541): the static and dynamic tables, and a decoder and an encoder over
-// caller storage. No allocation. Its integers, string literals and Huffman code are
-// `field_coding`'s (decision 0125 item 1), which QPACK shares.
+// caller storage. Only a growing dynamic table allocates (its storage, from a page
+// supply's heap); a decoder may take one block of the heap for an entry its output has no
+// room for. Its integers, string literals and Huffman code are `field_coding`'s (decision
+// 0125 item 1), which QPACK shares.
 //
 // The static table was generated from RFC 7541 Appendix A (decision 0048), not typed.
 // Everything an encoder needs at compile time (field_coding's integers and Huffman
@@ -18,6 +20,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <vtr/arena/arena.hpp>
 #include <vtr/field_coding/huffman.hpp>
 #include <vtr/field_coding/integer.hpp>
 #include <vtr/http/parser.hpp>
@@ -32,6 +35,7 @@ enum class error : std::uint8_t {
   huffman,          // EOS inside a string, padding over 7 bits or not EOS's leading ones
   bad_index,        // index 0, or past the static and dynamic tables
   size_update,      // a table size update after a field, above the limit, or one missing
+  no_memory,        // the heap refused an entry's storage: the table is no longer the peer's
 };
 
 // RFC 7541 4.1: an entry's size is its name and value lengths plus 32.
@@ -129,10 +133,16 @@ constexpr table_match find_static(std::string_view name, std::string_view value)
 
 // --- the dynamic table (2.3.2, 4) -------------------------------------------------------------
 
-// A FIFO of entries over caller storage: `bytes` holds the names and values contiguously
-// (compacted to the front when the end is reached, at most capacity() octets moved), and
-// `slots` one record per entry. capacity() is bytes.size(): no maximum size above it is
-// accepted, and slots must hold capacity() / 32 records.
+// A FIFO of entries: `bytes` holds the names and values contiguously (compacted to the
+// front when the end is reached, at most capacity() octets moved), and `slots` one record
+// per entry. No maximum size above capacity() is accepted.
+//
+// Over caller storage, capacity() is bytes.size() and slots must hold capacity() / 32
+// records. Growing (the second constructor), the table starts with no storage and takes
+// it from `memory`'s heap (`take` and `give`) as entries need it, up to capacity(): bytes
+// and slots each double, at most to what the maximum size can use, the live entries
+// copied and the old block given back. A refused take leaves the table unusable: insert()
+// returns false, and the caller ends what uses it (a decoder's peer cannot be told).
 class dynamic_table {
 public:
   struct slot {
@@ -140,15 +150,25 @@ public:
   };
   dynamic_table() noexcept = default;
   dynamic_table(std::span<char> bytes, std::span<slot> slots, std::uint32_t max_size) noexcept
-      : bytes_(bytes), slots_(slots),
+      : bytes_(bytes), slots_(slots), cap_(static_cast<std::uint32_t>(bytes.size())),
         max_(max_size < bytes.size() ? max_size : static_cast<std::uint32_t>(bytes.size())) {}
+  // Growing up to `capacity` from `memory` (null: alloc::default_take and default_give),
+  // which must outlive the table; the maximum starts at max_size (at most capacity).
+  dynamic_table(alloc::page_supply* memory, std::uint32_t capacity, std::uint32_t max_size) noexcept
+      : cap_(capacity), max_(max_size < capacity ? max_size : capacity), memory_(memory),
+        growing_(true) {}
+  dynamic_table(const dynamic_table&) = delete;
+  dynamic_table& operator=(const dynamic_table&) = delete;
+  ~dynamic_table(); // a growing table gives its blocks back
 
-  [[nodiscard]] std::uint32_t capacity() const noexcept {
-    return static_cast<std::uint32_t>(bytes_.size());
-  }
+  [[nodiscard]] std::uint32_t capacity() const noexcept { return cap_; }
   [[nodiscard]] std::uint32_t max_size() const noexcept { return max_; }
   [[nodiscard]] std::uint32_t size() const noexcept { return size_; }
   [[nodiscard]] std::uint32_t count() const noexcept { return count_; }
+  // The octets of storage held now (bytes and slots): capacity() over caller storage.
+  [[nodiscard]] std::size_t held() const noexcept {
+    return bytes_.size() + slots_.size() * sizeof(slot);
+  }
 
   // Entry i (0 is the newest; HPACK index static_count + 1 + i). Views into the storage,
   // valid until the next insert or set_max_size.
@@ -157,27 +177,39 @@ public:
   void set_max_size(std::uint32_t m) noexcept;
   // Adds an entry (the name lowercased when `lowercase`), evicting the oldest to make room;
   // one larger than the maximum empties the table (4.4). Name and value must not point
-  // into this table's storage.
-  void insert(std::string_view name, std::string_view value, bool lowercase = false) noexcept;
+  // into this table's storage. False when a growing table's memory refused the storage
+  // the entry needs: the table is then not the peer's, and is not to be used again.
+  bool insert(std::string_view name, std::string_view value, bool lowercase = false) noexcept;
   // Matches against the entries, as for find_static; indices are 1-based within the table.
   [[nodiscard]] table_match find(std::string_view name, std::string_view value) const noexcept;
   // Evicts every entry.
   void clear() noexcept;
+  // For decoder only: a block of `bytes` octets from the table's heap (`memory`, else the
+  // default heap; nullptr when refused), and its return.
+  [[nodiscard]] void* take_block(std::size_t bytes) const noexcept;
+  void give_block(void* block, std::size_t bytes) const noexcept;
 
 private:
   void evict_one() noexcept;
+  // A growing table's storage for `bytes` octets of live names and values and one more
+  // slot than count(): false when the memory refused it.
+  bool grow(std::uint32_t bytes) noexcept;
   std::span<char> bytes_;
   std::span<slot> slots_;
-  std::uint32_t max_ = 0, size_ = 0, count_ = 0;
+  std::uint32_t cap_ = 0, max_ = 0, size_ = 0, count_ = 0;
   std::uint32_t oldest_ = 0;          // slot index of the oldest entry
   std::uint32_t begin_ = 0, end_ = 0; // live bytes
+  alloc::page_supply* memory_ = nullptr;
+  bool growing_ = false; // bytes_ and slots_ were taken from memory_ (or the default heap)
 };
 
 // --- decoder (3, 6) -------------------------------------------------------------------------
 
 struct decode_output {
-  // Decoded names and values. The last `table capacity` octets are scratch, used for an
-  // entry being inserted when the list no longer fits; fields are kept in the rest.
+  // Decoded names and values, the kept fields' from the start; the rest is scratch for the
+  // representation being decoded. An entry to insert that does not fit there is decoded
+  // again into a block taken from the table's heap (dynamic_table::take_block) for its
+  // insertion, and given back.
   std::span<char> bytes;
   std::span<http::field> fields;
   std::uint32_t max_list_size; // sum of name + value + 32 over the fields (RFC 9113 6.5.2)
@@ -203,6 +235,15 @@ public:
   [[nodiscard]] const dynamic_table& table() const noexcept { return *t_; }
 
 private:
+  // The entry at HPACK `index` (static, then dynamic) into `out`, and whether it is
+  // static; false for 0 or past both tables.
+  bool lookup(std::uint32_t index, http::field& out, bool& out_static) const noexcept;
+  // Inserts an entry whose strings did not fit the output: decoded again (the name copied
+  // from `indexed`, else decoded from `name`) into a block of the table's heap. False when
+  // the heap refused the block or the table its storage.
+  bool insert_again(const http::field* indexed, const field_coding::string_ref& name,
+                    const field_coding::string_ref& value, std::size_t name_size,
+                    std::size_t value_size) noexcept;
   dynamic_table* t_ = nullptr;
   std::uint32_t limit_ = 4096;
   bool update_required_ = false;

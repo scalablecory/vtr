@@ -143,8 +143,13 @@ event connection::on_block() noexcept {
   // Every block is decoded, whatever becomes of its stream: the table must stay in step.
   const hpack::decode_output out{st_.decoded, st_.fields, cfg_->max_header_list_size};
   auto d = dec_.decode(st_.block.first(block_size_), out);
-  if (!d)
+  if (!d) {
+    // A table that could not grow is no longer the peer's: out of memory, the connection
+    // cannot keep its compression context (RFC 9113 7, COMPRESSION_ERROR; decision 0124).
+    if (d.error() == hpack::error::no_memory)
+      ++stats_->table_refusals;
     return fail(error_code::compression_error); // 4.3
+  }
   stream_slot* s = slot(id);
   if (cfg_->side == role::server) {
     if (s && s->state != stream_state::idle_prioritized) {

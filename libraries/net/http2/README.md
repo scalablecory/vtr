@@ -14,13 +14,13 @@ concepts: no executor, TCP, `uring`, TLS or platform code. An application that s
 HTTP/1.1 links none of it, and one that serves only HTTP/2 links no HTTP/1.1 parser (the
 footprint gates below). [USAGE.md](USAGE.md) shows it in use.
 
-- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): the static table, a dynamic table in caller
-  storage (a FIFO byte region compacted in place, entries addressed through a ring of
-  slots), the decoder and the encoder. The decoder never allocates and does bounded work
-  per octet; a list over its limit is decoded (the table must stay in step) but not
-  stored, and reported. The encoder lowercases names, announces table size changes (the
-  smallest since the last block, then the final, 6.3) and uses a dynamic table only when
-  given one.
+- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): the static table, a dynamic table (a FIFO byte
+  region compacted in place, entries addressed through a ring of slots) in caller storage
+  or growing from a page supply's heap, the decoder and the encoder. The decoder does
+  bounded work per octet; a list over its limit is decoded (the table must stay in step)
+  but not stored, and reported. The encoder lowercases names, announces table size changes
+  (the smallest since the last block, then the final, 6.3) and uses a dynamic table only
+  when given one.
 - `vtr/http2/frame.hpp`: frame types, flags, error codes, settings, and writers for the
   control frames.
 - `vtr/http2/priority.hpp`: `parse_priority` reads urgency and incremental from a
@@ -29,18 +29,18 @@ footprint gates below). [USAGE.md](USAGE.md) shows it in use.
   `src/connection_receive.cpp`: framing and frames; `src/connection_pieces.cpp`: frames
   longer than the input; `src/connection_headers.cpp`: field blocks and their checks;
   `src/connection_send.cpp`: output): the sans-I/O connection for either role over
-  `connection_storage<MaxStreams, DecoderTable, EncoderTable, MaxBlock, MaxList,
-  MaxFields>`. `receive()` consumes whole frames, or a frame longer than a full input in
-  pieces (`in_full`), and returns at most one event (headers,
-  data, reset, stream error, GOAWAY, connection error); `write_control()` writes what the
-  protocol owes (SETTINGS and their acknowledgements, PING answers, WINDOW_UPDATE,
-  RST_STREAM, GOAWAY); `write_headers`, `write_request` and `write_data` write a stream's
-  frames, `next_stream()` picks the stream to send on by RFC 9218 (lowest urgency first;
-  within one, non-incremental streams by ID and incremental ones round robin, the two
-  kinds alternating). Every request and response is validated (RFC 9113 8.1.1, 8.2, 8.3:
-  pseudo fields, lowercase tokens, connection-specific fields, TE, Content-Length against
-  DATA, Host against :authority) and Cookie crumbs are joined (8.2.3). RFC 7540 priority
-  signals are parsed and ignored (5.3.2); SETTINGS_NO_RFC7540_PRIORITIES is sent as 1.
+  `connection_storage<MaxStreams, EncoderTable, MaxBlock, MaxList, MaxFields>`.
+  `receive()` consumes whole frames, or a frame longer than a full input in pieces
+  (`in_full`), and returns at most one event (headers, data, reset, stream error, GOAWAY,
+  connection error); `write_control()` writes what the protocol owes (SETTINGS and their
+  acknowledgements, PING answers, WINDOW_UPDATE, RST_STREAM, GOAWAY); `write_headers`,
+  `write_request` and `write_data` write a stream's frames, `next_stream()` picks the
+  stream to send on by RFC 9218 (lowest urgency first; within one, non-incremental streams
+  by ID and incremental ones round robin, the two kinds alternating). Every request and
+  response is validated (RFC 9113 8.1.1, 8.2, 8.3: pseudo fields, lowercase tokens,
+  connection-specific fields, TE, Content-Length against DATA, Host against :authority)
+  and Cookie crumbs are joined (8.2.3). RFC 7540 priority signals are parsed and ignored
+  (5.3.2); SETTINGS_NO_RFC7540_PRIORITIES is sent as 1.
 - `vtr/http2/prepared.hpp`: prepared header sets for HTTP/2 (the HTTP/1.1 form is
   decision 0028): `prepare`, `prepare_response<Status>` and `prepare_request_fields` build
   an HPACK image at compile time from the same captureless lambda as `http::prepare`,
@@ -142,9 +142,14 @@ Footprint gate: `http2_footprint`, `http2_only_footprint`, `http1_only_footprint
 - `src/hpack.cpp`: HPACK decoding, the dynamic table and the encoder.
 
 ## Ownership, cancellation, allocation
-The connection core allocates nothing. It works in its `connection_storage` (in the
-connection object: in the server's per-connection coroutine frame, in the client object)
-and on the caller's buffers: DATA payloads and decoded fields in an event are borrowed
+The connection core allocates only its HPACK decoder's dynamic table: the table takes its
+storage from the heap of `storage_view::memory` (the general heap when none) as the peer
+fills it, doubling up to `header_table_size` (at least the 4096 octets the peer may use
+before our SETTINGS), and gives it back with the connection; a refusal ends the connection
+with COMPRESSION_ERROR (RFC 9113 7: the compression context cannot be kept), counted in
+`stats::table_refusals`. The rest is in its `connection_storage` (in the connection
+object: in the server's per-connection coroutine frame, in the client object) and on the
+caller's buffers: DATA payloads and decoded fields in an event are borrowed
 from the input and the decode buffer until the next `receive()`. The server copies each
 request's head out of the event into its stream's arena when its HEADERS arrive (with a
 body or without), and the trailers when they arrive, taking pages from the arena memory as
@@ -241,18 +246,27 @@ rate.
 
 ## Limits and frames
 Every limit is a template argument or a config value; the defaults:
-- `connection_storage<>`: 100 streams (advertised as SETTINGS_MAX_CONCURRENT_STREAMS), a
-  4096-octet decoder table, no encoder table, 16384 octets of field block (HEADERS and
-  CONTINUATION together; more is COMPRESSION_ERROR, counted in `oversized_blocks`), 16384
-  octets of decoded list (also SETTINGS_MAX_HEADER_LIST_SIZE) and 100 fields. About 54 KiB.
-  A server's connection with it and its 100 stream slots is 115,576 bytes (GCC 14, the
+- `connection_storage<>`: 100 streams (advertised as SETTINGS_MAX_CONCURRENT_STREAMS), no
+  encoder table, 16384 octets of field block (HEADERS and CONTINUATION together; more is
+  COMPRESSION_ERROR, counted in `oversized_blocks`), 16384 octets of decoded list (also
+  SETTINGS_MAX_HEADER_LIST_SIZE), 100 fields, and the last 116 streams we reset (the
+  streams and `resets_owed_bound`: every stream the peer may still count as open has its
+  frames in flight ignored, RFC 9113 5.1; a view with fewer starts failed).
+  A server's connection with it and its 100 stream slots is 107,936 bytes (GCC 14, the
   usage guide's station handler over a TCP stream), in the connection's coroutine frame.
 - `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
   32 CONTINUATION frames per block, a reset budget of 200 resets of unfinished streams,
   the peer's and those its frames make us send (CVE-2023-44487 and CVE-2025-8671; one
-  earned back per stream answered in full), 1000 control frames without
-  progress, 4 PING and 4 SETTINGS answers owed, 16 RST_STREAM frames owed; each past its
-  bound ends the connection with ENHANCE_YOUR_CALM and a count in `stats`.
+  earned back per stream answered in full) and 1000 control frames without progress, each
+  past its bound ending the connection with ENHANCE_YOUR_CALM and a count in `stats`.
+  Answers owed are bounded too: 4 PING and 4 SETTINGS acknowledgements and
+  `resets_owed_bound` (16) RST_STREAM frames. At a bound, `receive()` stops before the
+  next frame (`control_due`) and the server and client write the answers, flushing when
+  their output is full, before they read on: the bounds count answers a peer has not read,
+  so a burst of any size to a peer that reads is answered whole, and one that never reads
+  stops being read. A caller that reads on without writing ends the connection
+  (ENHANCE_YOUR_CALM) at the next PING or SETTINGS past its bound, or once the reset ring
+  holds only owed resets.
 - Frames: one coroutine per server connection (`serve_connection`), plus the frames of
   `write_all` per flush; the client's `exchange` and `close` likewise.
 - Each config has a `valid()` saying what it refuses (`config::valid`: settings outside
@@ -309,7 +323,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
   limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
   (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); the edge cases
-  other suites test (10 cases of `http2_edges_test`); prepared sets and
+  other suites test, owed answers and reset streams (16 cases of `http2_edges_test`);
+  prepared sets and
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow

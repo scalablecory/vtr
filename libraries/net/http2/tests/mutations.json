@@ -113,8 +113,8 @@
  },
  {
   "file": "libraries/net/http2/src/hpack.cpp",
-  "from": "  while (size_ + sz > max_ || count_ == slots_.size())\n    evict_one();",
-  "to": "  while (count_ == slots_.size())\n    evict_one();",
+  "from": "  while (size_ + sz > max_ || (count_ == slots_.size() && !growing_))\n    evict_one();",
+  "to": "  while (count_ == slots_.size() && !growing_)\n    evict_one();",
   "test": "http2_hpack_test",
   "why": "eviction"
  },
@@ -176,8 +176,8 @@
  },
  {
   "file": "libraries/net/http2/src/connection.cpp",
-  "from": "  if (!cfg.valid()) { // failed from the start",
-  "to": "  if (false) { // failed from the start",
+  "from": "  if (!cfg.valid() || st.resets.size() < st.streams.size() + resets_owed_bound) {",
+  "to": "  if (st.resets.size() < st.streams.size() + resets_owed_bound) {",
   "test": "http2_connection_test",
   "why": "a connection with an invalid config runs",
   "filter": "invalid config is failed"
@@ -654,7 +654,7 @@
  {"file": "libraries/net/http2/src/connection_receive.cpp", "from": "  if (!target->headers_received) { // DATA before the (final) field section: malformed", "to": "  if (!target->headers_received && false) { // DATA before the (final) field section: malformed", "test": "http2_edges_test", "filter": "DATA after a 1xx", "why": "DATA after a 1xx and before the final response is malformed"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_answer.hpp", "from": "void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept {\n  out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));", "to": "void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept {", "test": "http2_window_test", "filter": "PING answer goes before the DATA", "why": "RFC 9113 6.7: PING answers and other control frames go before queued DATA"},
  {"file": "libraries/net/http2/src/connection_receive.cpp", "from": "  s->response_done = false; // a reset earns nothing back", "to": "  s->response_done = (queue_reset(h.stream, error_code::stream_closed), false); // a reset earns nothing back", "test": "http2_edges_test", "filter": "RST_STREAM received is not answered", "why": "RFC 9113 5.4.2: a RST_STREAM is never answered with RST_STREAM"},
- {"file": "libraries/net/http2/src/connection.cpp", "from": "  if (resets_owed_ == max_resets_owed)", "to": "  if (resets_owed_ + 1 == max_resets_owed)", "test": "http2_edges_test", "filter": "RST_STREAM frames owed past their bound", "why": "16 owed RST_STREAM frames are held; the 17th ends the connection"},
+ {"file": "libraries/net/http2/src/connection.cpp", "from": "  if (resets_owed_ == size)\n    return false;", "to": "  if (resets_owed_ + 1 == size)\n    return false;", "test": "http2_edges_test", "filter": "RST_STREAM frames owed past their bound", "why": "a ring of owed resets alone is held; one past it ends the connection"},
  {"file": "libraries/net/http2/src/connection.cpp", "from": "    ++stats_->reset_floods;\n    return fail(error_code::enhance_your_calm);\n  }\n  if (spends) {", "to": "    (void)0;\n    return fail(error_code::enhance_your_calm);\n  }\n  if (spends) {", "test": "http2_edges_test", "filter": "RST_STREAM frames owed past their bound", "why": "a reset flood is counted in reset_floods"},
  {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "      return stream_fail(id, error_code::protocol_error);\n  // 101 is not used in HTTP/2 (8.6).", "to": "      (void)0;\n  // 101 is not used in HTTP/2 (8.6).", "test": "http2_connection_test", "filter": "h2 client: responses are validated", "expect": "survives", "why": "a response's pseudo field after a regular field is refused twice: here, and by check_fields' valid_name (a colon is no token character), so this guard alone survives; the table's row \":status after a regular field\" holds both"},
  {"file": "libraries/net/http2/src/connection_headers.cpp", "from": "    if (request && x.name == \"te\" && !equal_any_case(x.value, \"trailers\")) // a token: any case", "to": "    if (request && x.name == \"te\" && x.value != \"trailers\") // a token: any case", "test": "http2_connection_test", "filter": "h2 requests: TE's trailers in any case", "why": "TE's trailers is a token, matched in any case (RFC 9110 10.1.4)"},

@@ -269,6 +269,7 @@ vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client
   if (in_.empty() || out_.empty() || in_.capacity() < pcfg_.max_frame_size + frame_header_size)
     co_return false;
   std::size_t next = 0;
+  bool held = false; // in_ holds frames that wait for owed answers to be flushed
   for (;;) {
     // Control frames first (the preface and SETTINGS precede every stream, 3.4).
     out_.commit(static_cast<std::uint32_t>(c_.write_control(out_.spare())));
@@ -315,28 +316,41 @@ vtr::task<bool> client<Stream, Timers, Storage>::exchange(std::span<const client
       co_return true;
     if (c_.failed())
       break;
-    // Responses: read under the timeout, then every complete frame.
-    if (in_.size() == 0) {
-      in_.clear();
-    } else if (in_.headroom() > 0) {
-      const std::uint32_t n = in_.size();
-      std::memmove(in_.storage(), in_.bytes().data(), n);
-      in_.set_region(0, n);
+    // Responses: read under the timeout (unless frames already read wait), then every
+    // complete frame.
+    if (!held) {
+      if (in_.size() == 0) {
+        in_.clear();
+      } else if (in_.headroom() > 0) {
+        const std::uint32_t n = in_.size();
+        std::memmove(in_.storage(), in_.bytes().data(), n);
+        in_.set_region(0, n);
+      }
+      io::cancel_source src;
+      typename Timers::deadline dl(*t_, src, t_->now() + cfg_->read_timeout);
+      auto r = co_await s_->read(std::move(in_), src.token());
+      in_ = std::move(r.buffer);
+      if (!r.status || *r.status == 0) {
+        if (!r.status && r.status.error() == io::error::canceled)
+          ++stats_->timeouts;
+        break;
+      }
     }
-    io::cancel_source src;
-    typename Timers::deadline dl(*t_, src, t_->now() + cfg_->read_timeout);
-    auto r = co_await s_->read(std::move(in_), src.token());
-    in_ = std::move(r.buffer);
-    if (!r.status || *r.status == 0) {
-      if (!r.status && r.status.error() == io::error::canceled)
-        ++stats_->timeouts;
-      break;
-    }
+    held = false;
     for (;;) {
       const receive_result e = c_.receive(in_.bytes());
       if (e.ev.kind != event_kind::none)
         on_event(e.ev, rs.first(next));
       in_.trim_front(static_cast<std::uint32_t>(e.consumed));
+      if (e.control_due) {
+        // Owed answers at a bound: written before the next frame, or flushed first (the
+        // loop's top) when out_ is full.
+        out_.commit(static_cast<std::uint32_t>(c_.write_control(out_.spare())));
+        held = c_.control_due();
+        if (held)
+          break;
+        continue;
+      }
       if (e.ev.kind == event_kind::none || c_.failed())
         break;
     }

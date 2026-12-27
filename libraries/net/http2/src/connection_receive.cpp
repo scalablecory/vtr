@@ -42,6 +42,13 @@ receive_result connection::receive(std::span<const std::byte> in, bool in_full) 
       r.ev = fail(error_code::frame_size_error);
       return r;
     }
+    // Owed answers at a bound: the frame waits for them to be written, once (connection.hpp,
+    // "Owed answers and reading").
+    if (!held_ && control_due()) {
+      held_ = true;
+      r.control_due = true;
+      return r;
+    }
     if (rest.size() < frame_header_size + h.length) {
       // In pieces only from a caller that can hold no more, with its fixed part in `rest`.
       if (!in_full || rest.size() < min_full_input)
