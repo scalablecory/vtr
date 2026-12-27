@@ -50,14 +50,14 @@ task<io::outcome<iocp::tcp6_stream>> connect_ipv4(iocp::port& port, io::ipv6_end
 
 } // namespace
 
-std::uint64_t system_time::unix_ms() const noexcept {
+std::uint64_t system_time::unix_ns() const noexcept {
   ::FILETIME now{};
   ::GetSystemTimePreciseAsFileTime(&now);
   // In 100 ns since 1601, 369 years (89 of them leap years) before 1970.
-  constexpr std::uint64_t per_ms = 10'000;
-  constexpr std::uint64_t until_1970 = std::uint64_t{369 * 365 + 89} * 24 * 3600 * 1000 * per_ms;
+  constexpr std::uint64_t per_second = 10'000'000;
+  constexpr std::uint64_t until_1970 = std::uint64_t{369 * 365 + 89} * 24 * 3600 * per_second;
   const std::uint64_t since_1601 = (std::uint64_t{now.dwHighDateTime} << 32) | now.dwLowDateTime;
-  return (std::max(since_1601, until_1970) - until_1970) / per_ms;
+  return (std::max(since_1601, until_1970) - until_1970) * 100;
 }
 
 // The port has IPv6's functions only where an IPv6 socket could be opened.

@@ -11,6 +11,7 @@
 import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
 import { wav } from "/_sounds/sounds.js";
+import { written } from "./inked.js";
 import { listening, tones } from "/listening.js";
 
 const lines = [];
@@ -131,7 +132,10 @@ turn("treble", 0);
 await press("orange", "Enter");
 say("Orange again", knobs());
 const pressed = () => ["hits", "still", "rings"].filter((id) => $(id).getAttribute("aria-pressed") === "true").join(" ") || "none";
-const dashed = () => page.getComputedStyle(doc.querySelector(".key .deep")).visibility === "visible" && $("deep").getAttribute("d") !== "";
+const dashed = () => {
+  written($("chart"));
+  return page.getComputedStyle(doc.querySelector(".key .deep")).visibility === "visible" && $("deep").getAttribute("d") !== "";
+};
 const movement = () => `${words("movement-says")}, pressed: ${pressed()}, a dashed line: ${dashed()}`;
 say("the movement", movement());
 await press("rings", "Enter");

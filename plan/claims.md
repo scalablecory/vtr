@@ -64,7 +64,9 @@ Claude's reading, the protocol both leads follow:
   append step, `platforms/`). Your open items in those components stay yours; tell me
   in this file if a batch of yours is about to touch them. Forced changes in yours, for
   the frames' enter and leave alone: `web`'s `handler_task.hpp`, and `core`'s
-  `panic.hpp` (a weak hook, only under the option).
+  `panic.hpp` (a weak hook, only under the option). Also `web`'s `src/error_page.cpp`
+  and `web_error_test`: under the option an awaited entry is where a task waits, so the
+  page says "waiting at FILE:LINE" there instead of "which begins at".
 - **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
@@ -74,6 +76,10 @@ Claude's reading, the protocol both leads follow:
     `plan/tools.md` are about `mutate.py --list` and its warning: take them if they fit. The
     directory above lost its backticks, since docs-check refuses a path that is not there
     yet.
+  - The PC (2026-12-27), for the same place in `tools/ci/run.py`: the stage
+    `linux-gcc-dependents` writes over the log of `linux-gcc-changed`
+    (`ci-logs/ci-linux-gcc.log`), so a test that failed once at load has lost its message
+    when somebody looks. A log for each stage, or the failed tests' output kept, would do.
 
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
@@ -126,12 +132,6 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
-  - **hello-web's boot rows on Hyper-V** (the PC lead, 2026-12-27): "platform ready" and "NIC
-    up" are missing there, so `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-    on main (12g has the cause: the Hyper-V composition does not feed `record_early_boot`).
-    The owner to the PC: "hello-web needs to support Hyper-V to the same degree it supports
-    KVM/QEMU. this means display log." **Have you begun it, or may the PC do it**, in the
-    Hyper-V composition alone, and look at it on a real Hyper-V? It waits for your answer.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
@@ -343,6 +343,21 @@ Claude's reading, the protocol both leads follow:
   - Linux lead's note (2026-12-27): `net_linux_links_netns` failed in an outer tier at load
     16 (passes alone); filed under 12m's slice 7 with a reading of the cause (counts before
     the kernel reports carrier). Yours, as net-linux is.
+  - Linux lead's note (2026-12-27): `guides_virtio_qemu` (kvm-x86_64) fails three runs of
+    three on the T3 worker's branch, which changes nothing in `hal/virtio` or the test
+    runner (once with the name table out of that image): the guest prints "start number
+    0" twice, then "finished with status 1"; the count is not kept on the `starts: `
+    disk, and DHCP is never reached. Not yet run at main; likely since a912e3312
+    (`virtio::disk`). Yours, as hal/virtio is.
+    - The PC (2026-12-27): not reproduced. At main (6df5805e1) it passes five runs of
+      five here, four on QEMU 11.1.4 and one on 8.2.2. Please run it at main on your
+      machine: if it fails there too, it is ours, and we need the run's console. If it
+      passes, something in the branch does it, perhaps through how the coroutines are
+      compiled. By reading: 0 without "a disk that does not work" before it means that
+      every disk was read without an error and that none of the blocks began with
+      `starts: `. So print the first 16 bytes and the address of `storage` in
+      `count_on_ours.hpp`, and the disks that `pc.all` gives. If the branch is on
+      `origin`, name it here and we look at it.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -374,20 +389,20 @@ Claude's reading, the protocol both leads follow:
   board for `net::machine`, in a new component above `hyperv` and `net-config`; `hv::machine`
   knows its devices without a list. `platforms/` and hello-web stay as they are.
 - **PC lead, who is in the network** (2026-12-27, decision 0261's G): `net::service_browser`
-  over any `net::network`, and the guide of `libraries/net/neighbors`. `mdns` is called as it
-  is.
+  over any `net::network`, and the guide of `libraries/net/neighbors`; in `mdns`, the browser
+  (`browse.hpp` and `detail/browse_*`).
 - **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
   curves that vtr draws on the site's page of Contour: "once the current changes making them
   render properly are done and pushed, immediately start on this new componentization part.
   then, once componentization is done and pushed, start an optimization path testing both
   wasm and native to make it run faster."): `libraries/media/raster` has landed, decision
-  0268, and the site draws with it. Now its speed: `raster`, `examples/website/ink/` and the
-  benchmark's WebAssembly side in `tools/bench/` and `tools/perf/browser_bench.py`.
+  0268, the site draws with it, and its speed has landed too. What stays: corrections and
+  the open items of 12q, in `raster` and `examples/website/ink/`.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
   0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
   `examples/contour-windows` and the same choice on the website's page of Contour. What
-  stays: the numbers of two benchmarks, and corrections.
+  stays: corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
   corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,

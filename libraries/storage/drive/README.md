@@ -306,9 +306,10 @@ tests are the same cases over exFAT.
 ## Benchmarks
 
 `drive_bench` measures what a call costs beside the medium: the disk is in memory, and
-takes no time. On 2026-12-25, preset linux-clang (Clang 20), a Ryzen 9 5950X (32 threads)
-under WSL2, quiet at a load of 1.6 at most, `drive_bench --cpu 6`, the median of three runs:
-64 bytes over FAT take 5.85 us to keep and 0.52 us to load on an open drive, 6.90 us and
-1.14 us on a closed one. A card's flushes take far longer ("Limits and frames" counts
-them). `drive_bench_counts` holds the instructions of each case within 5 %
+takes no time. On 2026-12-27, preset linux-clang (Clang 20), a Ryzen 9 5950X (32 threads)
+under WSL2, quiet at a load of 1.5 at most, `drive_bench --cpu 6`, the median of five
+runs: 64 bytes over FAT take 6.38 us to keep and 0.51 us to load on an open drive, 7.47 us
+and 1.18 us on a closed one. `free_bytes()` of 32 GB of FAT32 takes 2.16 ms on a closed
+drive. A card's reads and flushes take far longer ("Limits and frames" counts the
+flushes). `drive_bench_counts` holds the instructions of each case within 5 %
 (`benchmarks/counts.json`).

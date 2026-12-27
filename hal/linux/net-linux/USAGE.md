@@ -175,7 +175,8 @@ algorithm is off). Write a message whole, or many small packets go.
   above. `net.connect`, to an address, throws the same kind with the system's words.
 - **A task that never ends** keeps `net::run` from returning. Start it in
   `exec::with_scope`, which stops it with the rest.
-- On a machine without IPv6, connections go out over IPv4, and `listen` and `bind` throw.
+- A machine without IPv6 runs the same programs, over IPv4. What needs an IPv6 address
+  there fails at once: `this system has no IPv6, and that address needs it`.
 
 Ctrl-C ends the program at once, as it does any other. One that wants to say good-bye
 first waits for it with `co_await net.ctrl_c(stop)`, beside its work.
@@ -330,5 +331,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `std::ranges::copy(std::as_bytes(std::span(coming)), words.append(coming.size()).begin());`
   breaks 1: a text that is sent has to be copied into a lease first. Wanted:
   `co_await io::write_text(*visitor, "somebody comes\n");`.
-- "Listeners and UDP sockets on a machine without IPv6" breaks 4: a server cannot run
-  there. Wanted: `net.listen` opens an IPv4 socket.

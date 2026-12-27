@@ -171,8 +171,9 @@ void ended_otherwise(const std::string& expected, const std::exception_ptr& thre
 
 } // namespace detail
 
-std::uint64_t made_up_time::unix_ms() const noexcept {
-  return static_cast<std::uint64_t>(net_->date * 1000 + net_->world.now().ns / 1'000'000);
+std::uint64_t made_up_time::unix_ns() const noexcept {
+  return static_cast<std::uint64_t>(net_->date) * 1'000'000'000 +
+         static_cast<std::uint64_t>(net_->world.now().ns);
 }
 
 made_up_network::made_up_network(made_up_config how) : state_(new detail::network_state(how)) {}

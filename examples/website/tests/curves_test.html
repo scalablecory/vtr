@@ -4,7 +4,7 @@
 <style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 1400px }</style>
 <script type="module">
 import { letters, report, until } from "/_test/page.js";
-import { drawer, has, pixels } from "./inked.js";
+import { drawer, has, pixels, written } from "./inked.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`);
@@ -28,7 +28,7 @@ async function open(first = "") {
     Chart.load = async (turn) => window.chart = await load.call(Chart, turn);
     <\/script>`);
   document.body.append(frame);
-  await until(() => frame.contentDocument?.querySelector("#line")?.getAttribute("d"), "the picture");
+  await until(() => frame.contentDocument?.querySelector("#summit text")?.textContent, "the picture");
   const page = frame.contentWindow, doc = page.document, $ = (id) => doc.getElementById(id), svg = $("chart");
   await letters(page);
   const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(() => setTimeout(done))));
@@ -39,8 +39,30 @@ async function open(first = "") {
   };
   await drawn();
   return {
-    frame, page, doc, $, svg, drawn, turn, who: () => drawer(svg), right: (id = "line") => has(svg, $(id)),
+    frame, page, doc, $, svg, drawn, turn,
+    // Whether the canvas has Contour's line, and the thin ones wherever they are, if the sheet shows them.
+    right: () => {
+      const line = has(svg, $("line")), fan = $("fan"), { at } = pixels(svg), long = fan.getTotalLength();
+      const gone = page.getComputedStyle(fan).opacity === "0" ? [] : Array.from({ length: 100 }, (_, i) => fan.getPointAtLength((i + 0.5) / 100 * long))
+        .filter(({ x, y }) => ![-1, 0, 1].some((by) => at(x, y + by)[3] === 255));
+      return gone.length ? `${gone.length} of 100 places of the thin lines are not there` : line;
+    },
+    // When it is the SVG, whether it has all curves, and as they are now.
+    who: () => {
+      const all = () => ["more", "fan", "way", "flat", "boost", "line", "deep"].map((id) => $(id).getAttribute("d"));
+      const who = drawer(svg);
+      if (who !== "SVG") return who;
+      const had = all();
+      written(svg);
+      return had.slice(0, -1).every((each) => each) && same(all(), had) ? "SVG" : "SVG, which has other curves";
+    },
     answer: page.answer,
+    // The curve of the SVG as it is now, and as it was given last.
+    curve: (id) => {
+      written(svg);
+      return $(id);
+    },
+    given: () => $("line").getAttribute("d"),
     move: async (place) => {
       page.chart.move(place);
       await drawn();
@@ -61,7 +83,7 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
   say("  the words and the circles stay", ["scales", "lamps", "summit", "stands"].every((id) => it.$(id).checkVisibility({ visibilityProperty: true })));
   say("  its name", it.svg.getAttribute("role") === "img" && it.svg.getAttribute("aria-label").startsWith("How much louder") && it.doc.querySelector("canvas.ink").getAttribute("aria-hidden") === "true");
   // One of the thin lines, 1 wide, at the left edge, where no other is near.
-  const thin = it.$("fan").getPointAtLength(1), beside = () => [-1, 0, 1].some((by) => pixels(it.svg).at(thin.x, thin.y + by)[3] === 255);
+  const thin = it.curve("fan").getPointAtLength(1), beside = () => [-1, 0, 1].some((by) => pixels(it.svg).at(thin.x, thin.y + by)[3] === 255);
   const had = beside(), sheet = new it.page.CSSStyleSheet();
   sheet.replaceSync("#fan, #way { opacity: 0 !important }"); // they lie so near to the others that they cannot be told from them
   it.doc.adoptedStyleSheets = [...it.doc.adoptedStyleSheets, sheet];
@@ -71,7 +93,7 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
   say("another setting", it.right());
   // How many pixels across the simple boost have its color alone, a third of its way up.
   const across = () => {
-    const { at } = pixels(it.svg), { x, y } = it.$("boost").getPointAtLength(60), color = it.page.getComputedStyle(it.$("boost")).stroke;
+    const { at } = pixels(it.svg), { x, y } = it.curve("boost").getPointAtLength(60), color = it.page.getComputedStyle(it.$("boost")).stroke;
     return Array.from({ length: 21 }, (_, i) => at(x, y - 10 + i)).filter((each) => `rgb(${each.slice(0, 3).join(", ")})` === color).length;
   };
   const thinner = across();
@@ -83,7 +105,7 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
   say("Contour again", it.right());
 
   await it.turn("movement", 1);
-  const stood = it.$("line").getAttribute("d"), at_deepest = it.$("deep").getPointAtLength(3);
+  const at_deepest = it.curve("deep").getPointAtLength(3), stood = it.given();
   say("a movement", `a dashed line: ${pixels(it.svg).at(at_deepest.x, at_deepest.y)[3] === 255}, Contour's: ${it.right()}`);
   sheet.replaceSync("#fan, #way, #deep { opacity: 0 !important }"); // it has the same color
   await it.again();
@@ -94,20 +116,25 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
     steps += !same(data, last);
     last = data;
   }
-  say("  it moves", `each step is seen: ${steps === 7}, the SVG is left alone: ${it.$("line").getAttribute("d") === stood}`);
+  say("  it moves", `each step is seen: ${steps === 7}, the SVG is left alone: ${it.given() === stood}`);
   await it.again();
   // A place that moved by less than 1/128 of a pixel is left where it was drawn.
   const off = pixels(it.svg).data.reduce((most, one, i) => Math.max(most, Math.abs(one - last[i])), 0);
-  say("  drawn anew where it stands", `the same but for that: ${off <= 4 || off}, the SVG has it now: ${it.$("line").getAttribute("d") !== stood && it.right() === "true"}`);
+  say("  drawn anew where it stands", `the same but for that: ${off <= 4 || off}, the SVG is left alone: ${it.given() === stood}`);
   const { data: anew } = pixels(it.svg);
   await it.move(1.1);
   const away = !same(pixels(it.svg).data, anew);
   await it.move(0.971);
   say("  away and back", `the picture as it was: ${away && same(pixels(it.svg).data, anew)}`);
+  sheet.replaceSync("#deep { opacity: 0 !important }");
+  await it.again();
   await it.move(1.1);
-  const before = it.$("line").getAttribute("d");
   it.page.dispatchEvent(new it.page.Event("beforeprint"));
-  say("before printing", `the SVG gets the line as it is: ${it.$("line").getAttribute("d") !== before && it.right() === "true"}`);
+  say("before printing", `the SVG gets the line as it is: ${it.given() !== stood && it.right() === "true"}, the area to it: ${it.$("more").getAttribute("d").startsWith(it.given())}, and every other: ${["more", "fan", "way", "flat", "boost", "deep"].every((id) => it.$(id).getTotalLength() > 100)}`);
+  await it.turn("movement", 0);
+  say("  without a movement", `the SVG has no dashed line: ${it.curve("deep").getTotalLength() === 0}`);
+  await it.turn("movement", 1);
+  await it.move(1.1);
   const rules = [...it.doc.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule) => rule.media);
   const paper = rules.filter(({ media }) => media.mediaText === "print").flatMap((rule) => [...rule.cssRules]).map(({ cssText }) => cssText);
   say("  on paper", `${paper}; the SVG's are hidden for ${rules.filter((rule) => /inked/.test(rule.cssText)).map(({ media }) => media.mediaText)}`);
@@ -149,6 +176,9 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
   await scaled(1);
   say("two fingers enlarge the page", `${pinched}, and back: ${it.who()}`);
   const canvas = it.doc.querySelector("canvas.ink"), context = canvas.getContext("2d"), really = context.isContextLost;
+  await it.turn("bass", 0.5);
+  const whole = pixels(it.svg).data;
+  await it.turn("bass", 0.6);
   context.isContextLost = () => true;
   canvas.dispatchEvent(new it.page.Event("contextlost"));
   const lost = it.who();
@@ -158,7 +188,7 @@ const same = (a, b) => a.length === b.length && a.every((one, i) => one === b[i]
   context.clearRect(0, 0, canvas.width, canvas.height);
   canvas.dispatchEvent(new it.page.Event("contextrestored"));
   await it.drawn();
-  say("the graphics card is gone", `${lost}, after another setting: ${still}, and back: ${it.who()}, ${it.right()}`);
+  say("the graphics card is gone", `${lost}, after another setting: ${still}, and back: ${it.who()}, ${it.right()}, the whole picture: ${same(pixels(it.svg).data, whole)}`);
   it.answer("(color-gamut: p3)", true);
   await it.drawn();
   await it.drawn();
@@ -200,7 +230,7 @@ for (const [name, missing] of [
 { // It fails while it moves.
   const it = await open();
   await it.turn("movement", 1);
-  const before = it.$("line").getAttribute("d");
+  const before = it.curve("line").getAttribute("d");
   const { Module } = it.page, { call } = Module.prototype;
   Module.prototype.call = function (name, ...more) {
     if (name === "area") throw new it.page.Error("a trap");

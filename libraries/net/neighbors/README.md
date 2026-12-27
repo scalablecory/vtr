@@ -75,6 +75,10 @@ them one for the others.
   nobody can tell them apart by it. Give each a name of its own when they are two things.
 - **What the system gives names is the system's.** A program that takes the computer's own
   name offers its services under it, and leaves the addresses to the system's responder.
+- **The computer's own name, just before the system's responder starts.** When avahi
+  starts within a second after such a program, it can take the program's second
+  announcement for a conflict and call the computer `coffee-2`. Give the program a name of
+  its own, or start it after the responder.
 
 ## Not supported
 - Neighbors that have IPv6 alone: `find` asks for IPv4 addresses.
