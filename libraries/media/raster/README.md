@@ -96,7 +96,7 @@ rule, and mixing colors.
   places in it that are nearer to the curve than half the width; steep and round-ended
   ones, dashes, crossings, the area between two curves, the window, and a sweep from a
   later column.
-- `raster_input_test` (21 cases): the memory asked for, to the byte and with an edge less;
+- `raster_input_test` (22 cases): the memory asked for, to the byte and with an edge less;
   hundreds of lines through a slice; NaN, infinity and far places; equal places, thousands
   in a pixel, a line that turns back; widths and dashes that are none; upright lines;
   sides that panic, and the largest picture.
@@ -112,31 +112,33 @@ The mutation spec is `tests/mutations.json`; `tests/README.md` has more.
 
 `raster_bench`, as a program and as WebAssembly in a browser, side by side:
 `tools/perf/browser_bench.py raster_bench`. First numbers, 2026-12-26, **not from a quiet
-machine** (load 10 to 20, so some are off by half or more): Ryzen 9 5950X, linux-clang,
-and headless Edge on the same machine; microseconds for the whole picture. Each column
-holds the work of the one before it, but for the edges, which are made once.
+machine** (load 20; a run before it differed by up to a factor of two): Ryzen 9 5950X,
+linux-clang, and headless Edge on the same machine; microseconds for the whole picture.
+Each column holds the work of the one before it.
 
 | Shape, 1163 x 432 | | edges | slices | shares | mixed |
 |---|---|---|---|---|---|
-| thick line | native | 18 | 160 | 204 | 315 |
-| | browser | 22 | 182 | 195 | 260 |
-| ten thin lines | native | 192 | 1623 | 1426 | 2427 |
-| | browser | 169 | 1577 | 1797 | 2323 |
-| dashed line | native | 29 | 121 | 101 | 154 |
-| | browser | 29 | 156 | 165 | 245 |
-| area | native | 10 | 135 | 146 | 388 |
-| | browser | 14 | 163 | 171 | 581 |
+| thick line | native | 24 | 165 | 195 | 309 |
+| | browser | 17 | 151 | 159 | 253 |
+| ten thin lines | native | 218 | 1375 | 1601 | 1687 |
+| | browser | 153 | 1395 | 1700 | 2786 |
+| dashed line | native | 25 | 118 | 126 | 169 |
+| | browser | 30 | 159 | 137 | 209 |
+| area | native | 12 | 148 | 168 | 605 |
+| | browser | 13 | 171 | 167 | 559 |
 
 | Shape, 2326 x 864 | | edges | slices | shares | mixed |
 |---|---|---|---|---|---|
-| thick line | native | 26 | 254 | 279 | 666 |
-| | browser | 33 | 324 | 621 | 982 |
-| ten thin lines | native | 246 | 2458 | 2774 | 4643 |
-| | browser | 439 | 4680 | 5216 | 8231 |
-| dashed line | native | 52 | 208 | 214 | 382 |
-| | browser | 63 | 439 | 465 | 731 |
-| area | native | 15 | 274 | 313 | 1515 |
-| | browser | 37 | 582 | 614 | 3861 |
+| thick line | native | 34 | 283 | 291 | 516 |
+| | browser | 28 | 311 | 331 | 538 |
+| ten thin lines | native | 260 | 2467 | 2945 | 4400 |
+| | browser | 268 | 2738 | 3191 | 4523 |
+| dashed line | native | 35 | 191 | 233 | 427 |
+| | browser | 42 | 235 | 251 | 389 |
+| area | native | 19 | 282 | 340 | 1210 |
+| | browser | 21 | 366 | 429 | 1792 |
 
-A whole step of a knob on the website's page is `website_ink_bench`
-([website](../../../examples/website/README.md)).
+What the website's page does (`website_ink_bench`, load 13), in milliseconds, native and
+in the browser: a step of a knob, for which only the thin gray lines stay, 2.3 and 3.4 at
+1163 x 432, 11.8 and 9.9 at 2326 x 864; a step of the line that moves with the song 0.23
+and 0.30, 1.6 and 0.71.

@@ -13,6 +13,7 @@
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include "../fuzz/plain_area.hpp"
 #include "raster_shares.hpp"
 
 namespace {
@@ -211,6 +212,21 @@ TEST_CASE("raster: an area is closed by straight lines, whatever number of place
              0.5);
   CHECK_EQ(sum(covered([&](raster::shape& of) { of.between(roof, places{}); })), 0.0);
   CHECK_EQ(sum(covered([&](raster::shape& of) { of.between(places{}, roof); })), 0.0);
+}
+
+TEST_CASE("raster: the slow count that the fuzzer compares areas with is right for known ones") {
+  // From (4, 4) to (12, 10), and one whose sides cross in the middle: two triangles.
+  const auto count = [](const places& one, const places& other) {
+    return plain::inside(plain::around(one, other), 16, 12, 16);
+  };
+  const auto box = count({{4, 4}, {12, 4}}, {{4, 10}, {12, 10}});
+  check_near(sum(box), 48, 1e-3);
+  CHECK_EQ(box[4 * 16 + 4], 1.0f);
+  CHECK_EQ(box[4 * 16 + 3], 0.0f);
+  CHECK_EQ(box[3 * 16 + 4], 0.0f);
+  check_near(sum(count({{4, 2}, {12, 10}}, {{4, 10}, {12, 2}})), 32, 0.5);
+  // Half of what goes beyond the picture.
+  check_near(sum(count({{-8, 2}, {8, 2}}, {{-8, 6}, {8, 6}})), 32, 1e-3);
 }
 
 TEST_CASE("raster: a place far beyond the picture is drawn as far as `reach`, in bounded steps") {
