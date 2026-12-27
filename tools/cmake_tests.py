@@ -1005,7 +1005,10 @@ MACHINE_PATHS = {'VTR_WINDOWS_VC_ROOT': '/unused/14.0', 'VTR_WINDOWS_SDK_ROOT': 
 
 def interpret(preset='linux-gcc', root=ROOT):
     """The interpreter after running the preset's configure: its tests, executables'
-    sources and test commands."""
+    sources and test commands. `root` is absolute: with another the CMake files' own
+    comparisons of directories fail, and no component's test would be there."""
+    if not os.path.isabs(root):
+        raise ValueError('the root of a checkout is given absolute, not as %r' % str(root))
     cache, toolchain = preset_variables(preset, root)
     variables = {
         'CMAKE_SOURCE_DIR': root, 'CMAKE_CURRENT_SOURCE_DIR': root, 'PROJECT_SOURCE_DIR': root,

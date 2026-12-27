@@ -570,14 +570,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   progress stays visible. Capture aggregate duration with a stopwatch at launch;
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
-- Join `tools/commit_checks.py` to every commit:
-  `tools/commit_checks.py --message FILE && git commit -F FILE`. It looks at the message
-  first, then runs the plan, document, index, decision, Python and mutation-spec checks
-  that the change needs, and compiles the mutants of new entries for up to 30 s (about 5 s
-  without any; 2 to 3 minutes when `tools/ci/` changed, since every tool test then runs).
-  Never put a pipe between a check and `&&`: the status is then the last command's. A
-  Write, a `plan.py resolve` or a merge goes in a call of its own before the commit, and
-  you read its result first: a refused step does not stop the commit after it.
+- Commit with `tools/commit_checks.py --commit FILE [PATH...]`, FILE the message: it
+  commits what is staged, or the changes of the paths alone, when all its checks pass.
+  (`tools/commit_checks.py --message FILE && git commit -F FILE` does it in two steps.)
+  Ten seconds after a first failure it ends the checks that still run and names them; `-k`
+  waits for all, to see every failure in one run. It looks at the message first, then runs
+  the plan, document, index, decision, Python and mutation-spec checks that the change
+  needs, and compiles the mutants of new entries for up to 30 s (about 5 s without any; 2
+  to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never put a
+  pipe between a check and `&&`: the status is then the last command's. A Write, a
+  `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
+  its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. In a sweep over components each component is a unit: commit it when its tests are
   green. A script that commits several stops at the first refusal and never merges.
