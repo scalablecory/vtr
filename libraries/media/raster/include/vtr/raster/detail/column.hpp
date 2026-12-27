@@ -137,6 +137,22 @@ private:
     return true;
   }
 
+  // Whether nothing is open below these edges: at each place from the left of the column to its
+  // right they turn as often one way as the other. That changes only where one begins or ends.
+  [[nodiscard]] bool closed(float left, std::int32_t part) const noexcept {
+    const auto turns = [&](float place) {
+      int sum = 0;
+      for (std::int32_t i = part; i != no_edge; i = at(i).next)
+        if (at(i).from <= place && place < at(i).to)
+          sum += at(i).turn;
+      return sum;
+    };
+    for (std::int32_t i = part; i != no_edge; i = at(i).next)
+      if (turns(std::max(at(i).from, left)) != 0 || (at(i).to < left + 1 && turns(at(i).to) != 0))
+        return false;
+    return true;
+  }
+
   // Takes a column of at most `many` edges apart where nothing lies between what is above and what
   // is below, as between the lines of a chart, and adds each part by itself.
   void parts(int x, std::int32_t& first, int count) noexcept {
@@ -160,25 +176,19 @@ private:
       const int begin = i;
       std::int32_t part = no_edge;
       float bottom = inside_.top;
-      // Below a part its edges have turned as often one way as the other, wherever one goes down:
-      // by their widths, and by these times their places, or an area on the left and one that turns
-      // the other way on the right would look like the end of a part. Edges that meet have the same
-      // place, so what is left at an end is rounding.
-      float turns = 0, places = 0;
-      const auto open = [](float sum) { return sum > 1e-5f || sum < -1e-5f; };
+      float turns = 0; // the widths of the edges, by their turns: if it is not 0, one is open
       do {
         edge& each = at(order[i].edge);
         const float from = std::max(each.from, left), to = std::min(each.to, right);
         bottom = std::max({bottom, height_at(each, from), height_at(each, to)});
-        const float wide = each.turn > 0 ? to - from : from - to;
-        turns += wide;
-        places += wide * (from - left + (to - left));
+        turns += each.turn > 0 ? to - from : from - to;
         std::int32_t* before = &part; // from left to right, as `two_sides` takes them
         while (*before != no_edge && at(*before).from < each.from)
           before = &at(*before).next;
         each.next = *before;
         *before = order[i].edge;
-      } while (++i < count && (open(turns) || open(places) || order[i].top < bottom));
+      } while (++i < count &&
+               (order[i].top < bottom || turns > hair || turns < -hair || !closed(left, part)));
       if (i - begin > most_of_two || !two_sides(x, part))
         slices(x, part, i - begin);
       *link = part;

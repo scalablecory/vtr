@@ -2,6 +2,7 @@
 // (edge_area.hpp), and by its definition, every point nearer to the curve than half the width, on a
 // fine grid (raster_shares.hpp).
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <random>
@@ -201,6 +202,37 @@ TEST_CASE("raster: what lies below and beside each other in a column is the area
           area(of, 20.5f, 20.625f, 1, 20);
           area(of, 20, 20.375f, 22, 3);
         }) < 1 / 200.0);
+  // Three beside each other, the middle one twice as wide and turned the other way: no sum over
+  // the widths and places of their upper sides tells that these are open.
+  const auto three = covered([&](raster::shape& of) {
+    area(of, 3, 3.25f, 1, 7);
+    area(of, 3.25f, 3.75f, 7, 1);
+    area(of, 3.75f, 4, 1, 7);
+  });
+  for (std::size_t y = 0; y < 10; ++y)
+    CHECK_EQ(three[y * wide + 3], y >= 1 && y < 7 ? 1.0f : 0.0f);
+}
+
+TEST_CASE("raster: areas that begin and end anywhere in a column and turn either way are exact") {
+  std::mt19937 random(5);
+  for (const unsigned grid : {4u, 8u, 4096u})
+    for (int round = 0; round < 3000; ++round) {
+      const auto at = [&](unsigned most, unsigned parts) {
+        return static_cast<float>(random() % most) / static_cast<float>(parts);
+      };
+      std::vector<std::array<float, 4>> areas(1 + random() % 8);
+      for (auto& [from, to, top, bottom] : areas) {
+        from = at(2 * grid + 1, grid);
+        to = at(2 * grid + 1, grid);
+        top = at(80, 8);
+        bottom = at(80, 8);
+      }
+      drawn it(2, 10, [&](raster::shape& of) {
+        for (const auto& [from, to, top, bottom] : areas)
+          of.between(places{{from, top}, {to, top}}, places{{from, bottom}, {to, bottom}});
+      });
+      CHECK(farthest(shares::of(it.of), raster::sweep_parts::plain(it.of, 128)) < 1 / 50.0);
+    }
 }
 
 TEST_CASE("raster: a stroke covers of each pixel what is nearer to its curve than half its width") {
