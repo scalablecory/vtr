@@ -7,85 +7,17 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <vtr/audio_effect/testing/engine.hpp>
 #include <vtr/testing/testing.hpp>
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-// Above, the order counts.
-#include <mmdeviceapi.h>
 
 namespace {
-namespace audio = vtr::audio;
 namespace fx = vtr::audio_effect;
 using contour_command::answer;
 using fx::testing::engine;
-
-// The store of an output for a user who may change the settings, and may not write into the part
-// that Windows forgets.
-struct store_without_asking final : IAudioSystemEffectsPropertyStore {
-  explicit store_without_asking(IAudioSystemEffectsPropertyStore& real) : is(real) {}
-  STDMETHODIMP QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
-  STDMETHODIMP_(ULONG) AddRef() override { return 2; }
-  STDMETHODIMP_(ULONG) Release() override { return 1; }
-  STDMETHODIMP OpenDefaultPropertyStore(DWORD how, IPropertyStore** out) override {
-    return is.OpenDefaultPropertyStore(how, out);
-  }
-  STDMETHODIMP OpenUserPropertyStore(DWORD how, IPropertyStore** out) override {
-    return is.OpenUserPropertyStore(how, out);
-  }
-  STDMETHODIMP OpenVolatilePropertyStore(DWORD how, IPropertyStore** out) override {
-    return how == STGM_READ ? is.OpenVolatilePropertyStore(how, out) : E_ACCESSDENIED;
-  }
-  STDMETHODIMP ResetUserPropertyStore() override { return E_ACCESSDENIED; }
-  STDMETHODIMP ResetVolatilePropertyStore() override { return E_ACCESSDENIED; }
-  STDMETHODIMP RegisterPropertyChangeNotification(
-      IAudioSystemEffectsPropertyChangeNotificationClient*) override {
-    return E_NOTIMPL;
-  }
-  STDMETHODIMP UnregisterPropertyChangeNotification(
-      IAudioSystemEffectsPropertyChangeNotificationClient*) override {
-    return E_NOTIMPL;
-  }
-  IAudioSystemEffectsPropertyStore& is;
-};
-// The keys of Contour that have a value in one part of an output's store. `question` is the one
-// under which a program asks: `question_key` in audio-effect-windows' src/store.hpp.
-constexpr DWORD question = 1001;
-std::vector<DWORD> written(engine& on, bool kept) {
-  const std::string_view digits = contour_effect::about.id;
-  GUID id{};
-  REQUIRE(CLSIDFromString((L"{" + std::wstring(digits.begin(), digits.end()) + L"}").c_str(),
-                          &id) == S_OK);
-  IPropertyStore* part = nullptr;
-  REQUIRE((kept ? on.store().OpenUserPropertyStore(STGM_READ, &part)
-                : on.store().OpenVolatilePropertyStore(STGM_READ, &part)) == S_OK);
-  std::vector<DWORD> found;
-  for (DWORD key = 0; key < 1100; ++key) {
-    PROPVARIANT value{};
-    if (part->GetValue({id, key}, &value) == S_OK && value.vt != VT_EMPTY)
-      found.push_back(key);
-  }
-  part->Release();
-  return found;
-}
-// A deep tone at this level, or nothing at all, through the effect: stereo at 48000 Hz.
-void play(engine& through, double seconds, double level) {
-  std::vector<float> block(960);
-  for (int n = 0, frame = 0; n < static_cast<int>(seconds * 100); ++n) {
-    for (std::size_t i = 0; i < block.size(); i += 2, ++frame)
-      block[i] = block[i + 1] =
-          static_cast<float>(level * std::sin(6.283185307179586 * 25 * (frame % 48000) / 48000));
-    through.process(block);
-  }
-}
-// The number behind these words, or -1.
-double number_behind(const std::string& text, std::string_view words) {
-  const auto at = text.find(words);
-  return at == std::string::npos ? -1 : std::strtod(text.c_str() + at + words.size(), nullptr);
-}
 
 struct desk final : contour_command::computer {
   std::vector<fx::output> all;
@@ -129,13 +61,8 @@ struct desk final : contour_command::computer {
       vtr::raise<vtr::state_conflict>(fx::settings_error::no_right);
     if (only_on && std::to_string(*only_on) != of.id)
       vtr::raise<vtr::state_conflict>(fx::settings_error::elsewhere);
-    if (!may_ask)
-      return fx::settings<contour_effect>(*shut.emplace_back(
-          std::make_unique<store_without_asking>(engines[std::stoul(of.id)].store())));
     return settings(std::stoul(of.id));
   }
-  bool may_ask = true;
-  std::vector<std::unique_ptr<store_without_asking>> shut;
 
   bool may() override { return administrator; }
   bool is_there() override { return there; }
@@ -486,142 +413,6 @@ TEST_CASE("contour command: the movement is a word as well as a number, and stat
               "movement -0.5 (deeper as it hits, when there is bass)\n  no sound"));
 }
 
-TEST_CASE("contour command: the room is one of four words, and status says what each does") {
-  desk here{"Speakers"};
-  CHECK_EQ(here.say({"bass", "0.8"}).status, 0);
-  using audio::way;
-  for (const auto& [word, is, means] :
-       {std::tuple("remembers", way::remembers, "learns from the last hour"),
-        {"sinks", way::sinks, "gets a little softer while it plays"},
-        {"gives way", way::gives_way, "loses a little bass"},
-        {"Remember", way::remembers, "learns"},
-        {"SINKS", way::sinks, "begins louder"},
-        {"gives-way", way::gives_way, "begins louder"}}) {
-    const answer got = here.say({"room", word});
-    CHECK_EQ(got.status, 0);
-    CHECK(here.settings(0).load().room == is);
-    CHECK(holds(got,
-                "  room " + std::string(audio::way_names[static_cast<std::size_t>(is)]) + ": it "));
-    CHECK(holds(got, means));
-  }
-  // Two words without quotation marks, and an output behind them.
-  CHECK_EQ(here.say({"room", "full"}).status, 0);
-  CHECK_EQ(here.say({"room", "gives", "way", "--output", "Speakers"}).status, 0);
-  CHECK(here.settings(0).load().room == way::gives_way);
-  CHECK_EQ(here.settings(0).load().bass, 0.8);
-  // And as before Contour knew the word.
-  CHECK_EQ(here.say({"room", "full"}).text,
-           std::string("Speakers (the default output)\n"
-                       "  Contour is on, at strength 1\n"
-                       "  bass 0.8, treble 0, movement 0 (still)\n"
-                       "  the rest of the sound is 12.0 dB softer, to make room for that\n"
-                       "  no sound has gone through it since Windows started\n"));
-}
-
-TEST_CASE("contour command: with a room that learns, status asks Contour how it is now") {
-  desk here{"Speakers"};
-  CHECK_EQ(here.say({"bass", "0.8"}).status, 0);
-  here.engines[0].start({.rate = 48000, .channels = 2});
-  play(here.engines[0], 0.1, 0);
-  const std::string first =
-      "Speakers (the default output)\n"
-      "  Contour is on, at strength 1\n"
-      "  bass 0.8, treble 0, movement 0 (still)\n"
-      "  room remembers: it learns from the last hour, and is louder after the next pause\n";
-  CHECK_EQ(here.say({"room", "remembers"}).text,
-           first + "  the rest of the sound is 12.0 dB softer now, to make room for that; "
-                   "\"room full\" is 12.0\n");
-  play(here.engines[0], 70, 0.4);
-  play(here.engines[0], 3, 0);
-  answer got = here.say({"status"});
-  const double needed = number_behind(got.text, "  the last hour of sound needed "),
-               softer = number_behind(got.text, "  the rest of the sound is ");
-  CHECK(needed > 3 && needed < 5); // 12 dB less 8
-  CHECK(std::fabs(softer - needed - 1) < 0.11);
-  // At half of the strength the voices are less softer, for the room of now as for the full one.
-  got = here.say({"strength", "0.5"});
-  CHECK(number_behind(got.text, "  the rest of the sound is ") < 0.7 * softer);
-  CHECK(holds(got, "\"room full\" is 4.1\n"));
-  CHECK_EQ(here.say({"strength", "1"}).status, 0);
-  // Nothing plays: what is known, and that the number of now is not.
-  here.engines[0].stop();
-  got = here.say({"status"});
-  CHECK_EQ(got.status, 0);
-  CHECK(got.text.starts_with(
-      first + "  the rest of the sound is at most 12.0 dB softer, to make room for that\n"
-              "  Contour did not answer how much it is now, as when nothing plays\n"
-              "  when a sound last ended, the last hour had needed "));
-  CHECK(std::fabs(number_behind(got.text, "had needed ") - needed) < 0.11);
-}
-
-TEST_CASE("contour command: a loud song costs some bass when the room gives way, and it is said") {
-  for (const bool moves : {false, true}) {
-    desk here{"Speakers"};
-    here.settings(0).save(
-        {.bass = 0.8, .movement = moves ? 1.0 : 0.0, .room = audio::way::gives_way});
-    here.engines[0].start({.rate = 48000, .channels = 2});
-    play(here.engines[0], 0.1, 0);
-    const double full = moves ? 18.5 : 12.0;
-    answer got = here.say({"status"});
-    CHECK(std::fabs(number_behind(got.text, "sound is ") - full * 2 / 3) < 0.11);
-    CHECK(!holds(got, "weaker"));
-    play(here.engines[0], 10, 1);
-    got = here.say({"status"});
-    const double less =
-        number_behind(got.text, moves ? "  the bass moves less or is weaker now, by "
-                                      : "  the bass is weaker now, by ");
-    CHECK(less > 1 && less < full / 6 + 0.11);
-    CHECK(std::fabs(number_behind(got.text, "sound is ") - full * 2 / 3 - less) < 0.21);
-    CHECK(!holds(got, "last hour"));
-    here.settings(0).save({.bass = 0.8, .room = audio::way::sinks});
-    play(here.engines[0], 10, 1);
-    CHECK(!holds(here.say({"status"}), "weaker"));
-  }
-}
-
-TEST_CASE("contour command: status writes one question, and only when there is something to ask") {
-  desk here{"Speakers", "Headphones"};
-  here.only_on = 0;
-  const auto nothing = std::vector<DWORD>{};
-  // Not installed, elsewhere, with the full room, switched off, and without any bass.
-  here.has_contour = false;
-  CHECK_EQ(here.say({"status"}).status, 0);
-  CHECK(written(here.engines[0], true) == nothing && written(here.engines[0], false) == nothing);
-  here.has_contour = true;
-  CHECK_EQ(here.say({"status"}).status, 0);
-  CHECK(written(here.engines[0], true) == nothing && written(here.engines[0], false) == nothing);
-  here.settings(0).save({.bass = 0, .room = audio::way::sinks});
-  CHECK(holds(here.say({"status"}), "room sinks: "));
-  here.settings(0).save({.bass = 0.8, .room = audio::way::sinks});
-  here.settings(0).turn_off();
-  CHECK(!holds(here.say({"status"}), "softer,"));
-  CHECK(written(here.engines[0], false) == nothing);
-  here.settings(0).turn_on();
-  const auto settings = written(here.engines[0], true);
-  CHECK(holds(here.say({"status"}), "Contour did not answer"));
-  CHECK(written(here.engines[0], false) == std::vector{question});
-  CHECK(written(here.engines[0], true) == settings);
-  // The output beside it does not have Contour, and nothing was ever written there.
-  CHECK(written(here.engines[1], true) == nothing && written(here.engines[1], false) == nothing);
-}
-
-TEST_CASE("contour command: a user who may not ask is told so, with all that can be read") {
-  desk here{"Speakers"};
-  here.settings(0).save({.bass = 0.8, .room = audio::way::remembers});
-  here.engines[0].start({.rate = 48000, .channels = 2});
-  play(here.engines[0], 70, 0.4);
-  here.engines[0].stop();
-  here.engines[0].start({.rate = 48000, .channels = 2});
-  here.may_ask = false;
-  here.administrator = false;
-  const answer got = here.say({"status"});
-  CHECK_EQ(got.status, 0);
-  CHECK(holds(got, "at most 12.0 dB softer, to make room for that\n"
-                   "  to ask how much it is now takes more rights than you have here\n"
-                   "  when a sound last ended, the last hour had needed "));
-  CHECK(here.done.empty() && here.asked == 0); // no administrator is asked for
-}
-
 TEST_CASE("contour command: a movement in the store that Contour never put there is still") {
   desk here{"Speakers"};
   here.settings(0).save({.bass = 0.8, .movement = 1});
@@ -754,15 +545,6 @@ TEST_CASE("contour command: what is not understood changes nothing and says why"
   refused({"movement", "nan"}, "movement goes from -1 to 1.");
   for (const auto word : {"", "up", "it", "deeper", "0,5"})
     refused({"movement", word}, "The movement is hits, still or rings, or a number from -1 to 1");
-  refused({"room"}, "room wants full, remembers, sinks or gives way behind it.");
-  refused({"room", "--output", "Speakers"}, "room wants full, remembers, sinks or gives way");
-  for (const auto word : {"", "1", "big", "gives", "way", "still"})
-    refused({"room", word}, "The room is full, remembers, sinks or gives way, not \"");
-  refused({"room", "gives", "up"},
-          "The room is full, remembers, sinks or gives way, not \"gives\"");
-  refused({"room", "sinks", "full"}, "\"full\" is too much");
-  refused({"bass", "full"}, "is not a number");
-  refused({"movement", "full"}, "The movement is hits");
   refused({"movement", "hits", "0.5"}, "\"0.5\" is too much");
   refused({"bass", "hits"}, "is not a number, such as 1.");
   refused({"bass", "0.3", "treble", "2"}, "\"treble\" is too much");
@@ -805,11 +587,6 @@ TEST_CASE("contour command: help names every verb and each knob's stops") {
     std::snprintf(most, sizeof(most), "to %g", knob.most);
     if (knob.name == "movement") { // words first, and its stops two lines on
       CHECK(holds(got, "Or from -1, hits, to 1, rings"));
-      continue;
-    }
-    if (!knob.names.empty()) {
-      for (const auto name : knob.names)
-        CHECK(holds(got, "\"" + std::string(name) + "\""));
       continue;
     }
     CHECK(line.find(least) != std::string::npos && line.find(most) != std::string::npos);

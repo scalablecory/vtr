@@ -14,9 +14,7 @@
 // **Tried only against the store of `testing::engine`**, not against one of Windows.
 #pragma once
 #include <cstddef>
-#include <optional>
 #include <span>
-#include <vector>
 #include <vtr/audio_effect/host.hpp>
 #include <vtr/audio_effect/knobs.hpp>
 #include <vtr/audio_effect/output.hpp>
@@ -42,8 +40,6 @@ public:
   void save_strength(double strength) const;
   void save_on(bool on) const;
   bool has_played() const noexcept;
-  std::optional<audio::decibels> needed() const;
-  std::vector<room_now> ask_room() const;
 
 private:
   IAudioSystemEffectsPropertyStore& store_; // with a reference of its own
@@ -93,16 +89,6 @@ public:
   // Whether a sound has gone through the effect since Windows started, which the effect itself
   // says from inside of the audio engine. False also when Windows does not tell.
   [[nodiscard]] bool has_played() const noexcept { return stored_.has_played(); }
-
-  // For an effect that leaves room by itself (`audio::with_room`), and else nothing: how much
-  // the last hour of sound needed, as it was when a sound last ended.
-  [[nodiscard]] std::optional<audio::decibels> needed() const { return stored_.needed(); }
-  // Asks the effect how much room it leaves now, and waits for the answers, at most about 0.4 s.
-  // One for each sound that goes through it on this output, up to 8, in no order. None when
-  // nothing plays there, or when the effect that is installed is of a version that does not know
-  // the question. It writes that question into the store, in the part that Windows forgets with
-  // a restart, and so throws `state_conflict` (`settings_error::no_right`) like a call that saves.
-  [[nodiscard]] std::vector<room_now> ask_room() const { return stored_.ask_room(); }
 
 private:
   positions<Effect> all() const {

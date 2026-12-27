@@ -1,6 +1,6 @@
 // The band with a lot more bass, turned down first so that nothing goes over full scale.
 #include <cstdio>
-#include <vtr/audio/room.hpp>
+#include <vtr/audio/chain.hpp>
 #include <vtr/contour/enhancer.hpp>
 #include <vtr/wav/file.hpp>
 
@@ -10,7 +10,9 @@ int main() {
     std::printf("band.wav: %s\n", describe(band.error()));
     return 1;
   }
-  const auto better = vtr::audio::apply(*band, vtr::audio::with_room(vtr::contour::orange));
+  using vtr::contour::orange;
+  const auto better =
+      vtr::audio::apply(*band, vtr::audio::gain(-vtr::contour::room(orange)), orange);
   if (!better) {
     std::printf("band.wav: %s\n", describe(better.error()));
     return 1;

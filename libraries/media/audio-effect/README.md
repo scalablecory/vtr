@@ -16,11 +16,7 @@ for Windows' audio engine of the same struct. [USAGE.md](USAGE.md) shows it in u
 - Every effect has a strength from 0 to 1 and an on and off beside its own knobs. Off keeps
   the strength.
 - A knob stands between its stops, whatever number it is given, and a number that is none
-  leaves it alone. One that chooses among names (`choice`, over an enumeration) stays when
-  the number is none of its places.
-- `room()` tells any thread how far the sound is turned down for an effect that leaves room
-  by itself (`audio::with_room`), and what the last hour needed. The program keeps that
-  number and gives it to the next `running`. An effect without such a part has none of it.
+  leaves it alone.
 - A sound that the effect cannot take passes through unchanged, and `refused()` says why.
 - Silence that goes in brings out the tail, and is reported as silence once that is over.
 - A sample beyond 64 (`running::loudest`, 36 dB over full scale), and one that is no number,
@@ -30,8 +26,8 @@ for Windows' audio engine of the same struct. [USAGE.md](USAGE.md) shows it in u
   do not compile, each with a sentence that says so.
 
 API: `vtr/audio_effect/effect.hpp` (all of it, and `VTR_AUDIO_EFFECT`),
-`vtr/audio_effect/knobs.hpp` (`about`, `knob`, `knobs`, `choice`, `positions`),
-`vtr/audio_effect/running.hpp` (`running`, `room_now`), `vtr/audio_effect/wave_format.hpp`
+`vtr/audio_effect/knobs.hpp` (`about`, `knob`, `knobs`, `positions`),
+`vtr/audio_effect/running.hpp` (`running`), `vtr/audio_effect/wave_format.hpp`
 (`wave_format`, `read_wave_format`, `float32_format`). For a library that brings effects into
 a system: `vtr/audio_effect/host.hpp` (`host::table`, `host::the_effect`).
 
@@ -92,22 +88,22 @@ of a format may name 16383 channels. No coroutines.
 ## Not supported
 
 - More than 8 channels, another rate at the output than at the input.
-- Knobs that are neither a number, a switch nor a choice among names, such as a text.
+- Knobs that are neither a number nor a switch, such as a choice among names.
 - An effect of one's own with numbers inside beside knobs, unless it is a description
   (`vtr/audio/chain.hpp`, `described`).
 
 ## Verification
 
-- `audio_effect_knobs_test` (6 cases): the list, the places, the stops, a choice, the UUID,
-  and the table through which a system's half reaches the effect.
-- `audio_effect_running_test` (15 cases): bit-equal to the chain at every block size;
+- `audio_effect_knobs_test` (5 cases): the list, the places, the stops, the UUID, and the
+  table through which a system's half reaches the effect.
+- `audio_effect_running_test` (14 cases): bit-equal to the chain at every block size;
   strength, off and on; the delay; silence and tails; samples that are no sound; refusals;
-  effects that throw; the room of now, and what one sound needed for the next.
-- `audio_effect_threads_test` (4 cases): the slots, an effect with two threads, and its room
-  read by another thread, under ThreadSanitizer too.
+  effects that throw.
+- `audio_effect_threads_test` (3 cases): the slots and an effect with two threads, under
+  ThreadSanitizer too.
 - `audio_effect_wave_format_test` (5 cases): both structures, and those that are wrong.
 - `audio_effect_refused_0` to `_8`: what must not compile, by its sentence.
-- `audio_effect_fuzz`: 72,716 runs in 60 s without a finding (2026-12-26).
+- `audio_effect_fuzz`: 240,319 runs in 60 s without a finding (2026-12-25).
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

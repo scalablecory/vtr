@@ -119,36 +119,6 @@ TEST_CASE("contour: with movement the DLL plays the library's moving contour bit
     }
 }
 
-TEST_CASE(
-    "contour: each way to leave room is the library's bit for bit, also from one to another") {
-  using audio::way;
-  engine through = contour();
-  settings<contour_effect> knobs(through.store());
-  knobs.save({.bass = 0.8, .room = way::sinks});
-  through.start({.rate = 48000, .channels = 2});
-  constexpr vtr::contour::moving how{.bass = 0.8};
-  const auto as = [&](way which) {
-    return audio::with_room(how, audio::chosen{which}, audio::limited_behind{});
-  };
-  audio::chain itself{audio::stereo(48000), as(way::sinks)};
-  auto want = noise(96000 * 12);
-  for (float& sample : want)
-    sample *= 2; // full scale, so that a way that begins louder has to make room
-  auto got = want;
-  constexpr way turns[]{way::sinks, way::gives_way, way::full, way::remembers};
-  for (std::size_t at = 0, block = 960; at < got.size(); at += block) {
-    if (const std::size_t turn = at / 288000; at % 288000 == 0 && turn > 0) {
-      CHECK(itself.running<0>().now().left.value > 0);
-      REQUIRE(itself.set(as(turns[turn])).has_value());
-      knobs.save({.bass = 0.8, .room = turns[turn]});
-    }
-    itself.process(std::span(want).subspan(at, block));
-    CHECK(!through.process(std::span(got).subspan(at, block)));
-  }
-  CHECK(got == want);
-  CHECK(itself.running<0>().now().left.value > 8); // of 12
-}
-
 TEST_CASE("contour: the movement asks for room as it grows, and none while it stands still") {
   engine through = contour();
   settings<contour_effect> knobs(through.store());

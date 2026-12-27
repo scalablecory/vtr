@@ -15,8 +15,6 @@ include(${CMAKE_CURRENT_LIST_DIR}/audio_effect.cmake)
 
 vtr_test(NAME audio_effect_object_test SOURCES tests/audio_effect_windows_object_test.cpp
   DEPS audio-effect-windows)
-vtr_test(NAME audio_effect_room_test SOURCES tests/audio_effect_windows_room_test.cpp
-  DEPS audio-effect-windows)
 vtr_test(NAME audio_effect_install_test SOURCES tests/audio_effect_windows_install_test.cpp
   DEPS audio-effect-windows)
 if(VTR_BUILD_EXAMPLES OR VTR_BUILD_TESTS)

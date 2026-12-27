@@ -9,7 +9,6 @@
 #include <string_view>
 #include <vector>
 #include <vtr/audio/chain.hpp>
-#include <vtr/audio/room.hpp>
 #include <vtr/audio_sample/sound.hpp>
 #include <vtr/contour/moving.hpp>
 #include <vtr/filter_design/named.hpp>
@@ -430,73 +429,6 @@ TEST_CASE("moving: any knob turned while it plays makes no step, through 0 too")
   for (std::size_t i = sound.size() - 4800; i < sound.size(); ++i)
     off = std::max(off, std::fabs(static_cast<double>(sound[i]) - want[i]));
   CHECK(off < 1e-6);
-}
-TEST_CASE("moving: with_less leaves so much less of what needs the room, and nothing at last") {
-  const auto same = [](const auto& a, const auto& b) { return a == b; };
-  for (const double bass : {0.0, 0.1, 0.4, 0.8, 1.0})
-    for (const double treble : {0.0, 0.3, 1.0})
-      for (const double movement : {-1.0, 0.0, 0.5, 1.0}) {
-        const contour::moving how{bass, treble, movement};
-        const double all = contour::room(how).value;
-        double before = all;
-        for (double less = 0.02; less < all + 2; less += 1.3) {
-          const auto left = with_less(how, audio::decibels(less));
-          const double is = contour::room(left).value, wanted = std::max(0.0, all - less);
-          CHECK(is <= wanted + 0.02 && is >= wanted - 1.5); // more only with both
-          if (treble == 0 || bass == 0)
-            CHECK(is >= wanted - 0.02);
-          CHECK(is <= before + 0.02); // no jump at the beginning, and never back
-          CHECK(left.bass <= bass && left.treble <= treble && left.movement * movement >= 0);
-          CHECK(std::fabs(left.movement) <= std::fabs(movement));
-          CHECK(left.bass == bass || left.movement == 0); // the movement goes first
-          if (less >= all)
-            CHECK(left.bass == 0 && left.treble == 0);
-          before = is;
-          if (movement == 0) {
-            const auto still = with_less(contour::enhancer{bass, treble}, audio::decibels(less));
-            CHECK(still.bass == left.bass && still.treble == left.treble);
-          }
-        }
-      }
-  // What needs less room than is left stays as it is.
-  CHECK_EQ(with_less(contour::moving{.bass = 0.8, .treble = 0.1}, audio::decibels(3)).treble, 0.1);
-  const contour::moving how{.bass = 7, .treble = 0.5};
-  CHECK(same(with_less(how, audio::decibels(0)), how));
-  CHECK(same(with_less(how, audio::decibels(-1)), how));
-  const double nan = std::numeric_limits<double>::quiet_NaN();
-  CHECK(std::isnan(with_less(contour::moving{.bass = nan}, audio::decibels(1)).bass));
-  CHECK(std::isnan(with_less(contour::enhancer{.treble = nan}, audio::decibels(1)).treble));
-}
-TEST_CASE("moving: with_room it gives way, and the bass comes back after a pause") {
-  const contour::moving how{.bass = 0.8, .movement = 1};
-  audio::chain sound{audio::mono(48000),
-                     audio::with_room(how, audio::gives_way{}, audio::limited_behind{})};
-  std::vector<float> block(480);
-  double at = 0;
-  const auto play = [&](double seconds, double size) {
-    double most = 0;
-    for (int n = 0; n < seconds * 100; ++n) {
-      for (float& sample : block)
-        sample = static_cast<float>(size * wave(30, ++at / 48000));
-      sound.process(block);
-      for (const float sample : block)
-        most = std::max(most, std::fabs(static_cast<double>(sample)));
-    }
-    return most;
-  };
-  const double all = contour::room(how).value;
-  CHECK(play(0.5, 0.9) > 1.2);
-  for (int tenth = 0; tenth < 80; ++tenth) { // it still gives way, and the knob goes on moving
-    play(0.1, 0.9);
-    CHECK(sound.running<0>().effect().place() > 1.1);
-  }
-  CHECK(play(0.5, 0.9) <= 1.01);
-  const auto now = sound.running<0>().now();
-  CHECK(now.less.value > 1.5);
-  CHECK(std::fabs(now.left.value - all * 2 / 3 - now.less.value) < 0.05); // half and half
-  CHECK(now.left.value + now.less.value < all);
-  play(3, 0); // the deepest notes ring a little first
-  CHECK_EQ(sound.running<0>().now().less.value, 0.0);
 }
 TEST_CASE("moving: room is the most that a steady tone gets, at every setting") {
   const auto near = [](double one, double two) { return std::fabs(one - two) < 0.06; };

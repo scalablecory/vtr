@@ -41,7 +41,6 @@ struct limiter {
                          // a minute at most
 
   friend constexpr bool operator==(const limiter&, const limiter&) = default;
-  static constexpr bool holds_peaks = true; // for `chain`: what goes over in front of it may
   [[nodiscard]] static constexpr const char* name() noexcept { return "limiter"; }
   [[nodiscard]] static constexpr const char* rates() noexcept { return "10000 to 192000"; }
   template <unsigned Room>

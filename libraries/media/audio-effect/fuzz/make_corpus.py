@@ -27,13 +27,11 @@ def block(value: float, frames: int, channels: int) -> bytes:
     return bytes([count]) + struct.pack(">f", value) * count * channels
 
 
-# 200 Hz, about +10 dB, not deep, on, strength 1, and the way: full, remembers, gives way.
-MIDDLE = bytes([2, 160, 0, 1, 218, 1])
-LOW = bytes([200, 20, 239, 1, 100, 2])
-OFF = bytes([200, 20, 0, 0, 100, 4])
+MIDDLE = bytes([2, 160, 0, 1, 218])  # 200 Hz, about +10 dB, not deep, on, strength 1
+LOW = bytes([200, 20, 239, 1, 100])
+OFF = bytes([200, 20, 0, 0, 100])
 NAN, INF = (b"\xff" + struct.pack(">d", float(x)) for x in ("nan", "inf"))
-ODD = NAN + INF + bytes([0, 1]) + NAN + NAN
-NOT_KNOWN, KNOWN = b"\0", bytes([1, 80])  # what an earlier time needed: 8 dB
+ODD = NAN + INF + bytes([0, 1]) + NAN
 SILENT, TURN = bytes([65]), bytes([0])
 
 
@@ -42,19 +40,17 @@ def main() -> None:
     sound = block(0.5, 8, 2)
     steps = sound + TURN + LOW + sound + SILENT * 3 + TURN + OFF + sound
     seeds = {
-        "stereo": wave(48000, 2) + b"\x28" + MIDDLE + NOT_KNOWN + steps,
-        "off_at_first": wave(48000, 2) + b"\x28" + OFF + NOT_KNOWN + steps,
-        "remembers": wave(48000, 2) + b"\x28" + MIDDLE[:5] + b"\x02" + KNOWN + steps,
-        "odd_numbers": wave(44100, 2) + b"\x28" + ODD + b"\x01" + NAN + sound + TURN + ODD + sound,
-        "odd_samples": wave(48000, 1) + b"\x28" + MIDDLE + NOT_KNOWN + block(float("nan"), 4, 1)
+        "stereo": wave(48000, 2) + b"\x28" + MIDDLE + steps,
+        "off_at_first": wave(48000, 2) + b"\x28" + OFF + steps,
+        "odd_numbers": wave(44100, 2) + b"\x28" + ODD + sound + TURN + ODD + sound,
+        "odd_samples": wave(48000, 1) + b"\x28" + MIDDLE + block(float("nan"), 4, 1)
         + block(3e38, 4, 1) + SILENT,
-        "sixteen_channels": wave(48000, 16) + b"\x28" + MIDDLE + NOT_KNOWN
-        + block(0.25, 4, 16) + SILENT,
-        "slow": wave(300, 2) + b"\x28" + MIDDLE + NOT_KNOWN + sound + TURN + LOW + sound,
-        "too_slow": wave(30, 2) + b"\x28" + MIDDLE + NOT_KNOWN + sound + TURN + LOW + SILENT,
-        "integers": wave(48000, 2, PCM, 24) + b"\x28" + MIDDLE + NOT_KNOWN + sound,
-        "short_float": short(3, 48000, 2) + b"\x12" + MIDDLE + NOT_KNOWN + sound,
-        "short_pcm": short(1, 48000, 2) + b"\x12" + MIDDLE + NOT_KNOWN + sound,
+        "sixteen_channels": wave(48000, 16) + b"\x28" + MIDDLE + block(0.25, 4, 16) + SILENT,
+        "slow": wave(300, 2) + b"\x28" + MIDDLE + sound + TURN + LOW + sound,
+        "too_slow": wave(30, 2) + b"\x28" + MIDDLE + sound + TURN + LOW + SILENT,
+        "integers": wave(48000, 2, PCM, 24) + b"\x28" + MIDDLE + sound,
+        "short_float": short(3, 48000, 2) + b"\x12" + MIDDLE + sound,
+        "short_pcm": short(1, 48000, 2) + b"\x12" + MIDDLE + sound,
         "cut_off": wave(48000, 2) + b"\x27",
         "too_many": wave(48000, 16384) + b"\x28",
     }

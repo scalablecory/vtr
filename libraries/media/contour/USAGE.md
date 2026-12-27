@@ -28,7 +28,7 @@ A recording in, one with a lot more bass out.
 ```cpp
 // The band with a lot more bass, turned down first so that nothing goes over full scale.
 #include <cstdio>
-#include <vtr/audio/room.hpp>
+#include <vtr/audio/chain.hpp>
 #include <vtr/contour/enhancer.hpp>
 #include <vtr/wav/file.hpp>
 
@@ -38,7 +38,9 @@ int main() {
     std::printf("band.wav: %s\n", describe(band.error()));
     return 1;
   }
-  const auto better = vtr::audio::apply(*band, vtr::audio::with_room(vtr::contour::orange));
+  using vtr::contour::orange;
+  const auto better =
+      vtr::audio::apply(*band, vtr::audio::gain(-vtr::contour::room(orange)), orange);
   if (!better) {
     std::printf("band.wav: %s\n", describe(better.error()));
     return 1;
@@ -65,11 +67,10 @@ Run on three tones, the deepest of them almost at full scale, and on a telephone
 boost to all there is. They are the colors that the amplifier's lamp has for them.
 
 **More bass needs room.** Loud music fills the whole scale already, and 12 dB more is four
-times as high: played as it is, it would crackle. So `with_room` turns the music down
-first, and then the bass comes out as loud as it went in and the rest 12 dB softer. Turn
-up your amplifier for that. 12 dB is what the loudest pitch needs, and most songs need
-less: [`audio`'s guide](../audio/USAGE.md#turn-the-bass-up-and-nothing-crackles) shows how
-one recording, or a player that goes on for hours, leaves only as much as its music needs.
+times as high: played as it is, it would crackle. So the line turns the music down by
+`room` first, and then the bass comes out as loud as it went in and the rest 12 dB softer.
+Turn up your amplifier for that. `room` is what the loudest pitch needs, and Contour
+itself neither turns anything down nor cuts it off.
 
 The enhancer is an effect of [`audio`](../audio/USAGE.md) like its own, so filters, a gain
 and your own effects go before it and after it. Link `vtr::contour`, and `vtr::wav` for
@@ -338,7 +339,7 @@ patent](https://patents.google.com/patent/US20090290728A1/en), now expired.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `vtr::audio::apply(*band, vtr::audio::with_room(vtr::contour::orange));` breaks 3: the
-  room is for the worst tone, so most recordings get softer than they must. `needed_by`
-  finds what this one needs, as a step of its own. Wanted: one call for both.
+- `vtr::audio::apply(*band, vtr::audio::gain(-vtr::contour::room(orange)), orange);`
+  breaks 3: the room is for the worst tone, so most recordings get softer than they must.
+  Wanted: a call that makes just the room that this recording needs.
 - Held by the release check: `tests/dynamics.cpp`, `tests/test.cpp`.

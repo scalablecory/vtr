@@ -3,7 +3,6 @@
 #include "contour_effect.hpp"
 
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <vector>
 #include <vtr/audio_effect/running.hpp>
@@ -49,27 +48,6 @@ void ten_ms(std::uint64_t n, double rate, const Effect& knobs, double silence = 
     vtr::bench::do_not_optimize(out.data()[0]);
   }
 }
-
-// The dearest of the ways to leave room, while it does: a tone at full scale, from which the bass
-// gets weaker 25 times a second. It begins anew before all the room is made.
-void giving_way(std::uint64_t n) {
-  const contour_effect how{.bass = 0.8, .movement = 1, .room = vtr::audio::way::gives_way};
-  std::optional<vtr::audio_effect::running<contour_effect>> plays;
-  std::vector<float> tone(960), out(960);
-  for (std::size_t i = 0; i < tone.size(); ++i)
-    tone[i] = static_cast<float>(
-        vtr::fmath::sin(2 * vtr::fmath::pi * 100 * static_cast<double>(i / 2) / 48000));
-  for (std::uint64_t i = 0; i < n; ++i) {
-    if (i % 300 == 0)
-      plays.emplace(vtr::audio::form{48000, 2},
-                    vtr::audio_effect::positions<contour_effect>{.knobs = how});
-    __builtin_memcpy(out.data(), tone.data(), out.size() * sizeof(float));
-    plays->process(out);
-    vtr::bench::do_not_optimize(out.data()[0]);
-  }
-  if (n >= 300 && !(plays->room()->less.value >= 0))
-    __builtin_trap();
-}
 } // namespace
 
 BENCHMARK("contour effect: 10 ms at 48 kHz, without the third knob", n) {
@@ -82,10 +60,6 @@ BENCHMARK("contour effect: 10 ms at 48 kHz, movement 1", n) {
 BENCHMARK("contour effect: 10 ms at 48 kHz, movement 1, a beat and 20 s of silence", n) {
   ten_ms(n, 48000, contour_effect{.movement = 1}, 20);
 }
-BENCHMARK("contour effect: 10 ms at 48 kHz, still, the room remembers", n) {
-  ten_ms(n, 48000, contour_effect{.room = vtr::audio::way::remembers});
-}
-BENCHMARK("contour effect: 10 ms at 48 kHz, movement 1, the bass gives way", n) { giving_way(n); }
 BENCHMARK("contour effect: 10 ms at 192 kHz, without the third knob", n) {
   ten_ms(n, 192000, two_knobs{});
 }

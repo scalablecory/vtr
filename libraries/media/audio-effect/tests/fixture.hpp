@@ -6,7 +6,6 @@
 #include <tuple>
 #include <vector>
 #include <vtr/audio/limiter.hpp>
-#include <vtr/audio/room.hpp>
 #include <vtr/audio_effect/effect.hpp>
 
 namespace audio_effect_test {
@@ -34,24 +33,6 @@ struct held {
   double ceiling = -6;
   static constexpr auto knobs = vtr::audio_effect::knobs(&held::ceiling, "ceiling", -20, 0);
   auto effects() const { return std::tuple{audio::limiter{.ceiling = audio::decibels(ceiling)}}; }
-};
-
-// More bass with room for it, whose way is a choice between two numbers.
-struct roomy {
-  static constexpr vtr::audio_effect::about about{
-      .id = "0123abcd-4567-89ef-0011-223344556679", .name = "Roomy", .maker = "Tests"};
-  double bass = 9;
-  audio::way room = audio::way::full;
-  double louder = 0;
-  static constexpr auto knobs =
-      vtr::audio_effect::knobs(&roomy::bass, "bass", 0, 12,
-                               vtr::audio_effect::choice<&roomy::room>("room", audio::way_names),
-                               &roomy::louder, "louder", 0, 6);
-  auto effects() const {
-    return std::tuple{audio::gain(audio::decibels(louder)),
-                      audio::with_room(audio::low_shelf(400_Hz, audio::decibels(bass)),
-                                       audio::chosen{room}, audio::limited_behind{})};
-  }
 };
 
 inline std::vector<float> noise(std::size_t samples, float level = 0.5F) {

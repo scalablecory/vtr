@@ -156,9 +156,6 @@ private:
   // why it could not, or S_FALSE when there is no store.
   engine_faces faces() const noexcept;
   HRESULT reload() noexcept;
-  // Tells a program that asks (`settings::room`) how much room the effect leaves now. Without
-  // `lock_`; nothing plays, or the effect leaves no room by itself: no answer.
-  void answer() noexcept;
   // Whether sound goes through the effect now; takes `lock_`.
   [[nodiscard]] bool is_heard() const noexcept;
   // `LockForProcess` with what it read of the engine's; takes `lock_`.
@@ -199,8 +196,5 @@ private:
   std::uint64_t reads_ = 0, newest_read_ = 0; // `newest_read_`: the one that `now_` is of
   engine_parts parts_;                        // set once, before `ready`
   event effects_changed_, states_changed_;
-  // Where its answers go: this object's alone from its first lock to its end, so that no other
-  // writes there while one of its calls still does. None left: it does not answer.
-  std::optional<unsigned> answers_at_;
 };
 } // namespace vtr::audio_effect::windows

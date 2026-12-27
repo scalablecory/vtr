@@ -79,7 +79,6 @@ class chain<Room, Effects...> {
 public:
   // Throws: `invalid_argument` with an `audio::error`, as every chain does.
   explicit chain(layout<Room> like, Effects... effects) : chain(detail::unstarted{}, effects...) {
-    detail::check_peaks<Effects...>();
     if (const auto no = start({like.rate, like.channels}, effects...))
       raise<invalid_argument>(no->why);
   }

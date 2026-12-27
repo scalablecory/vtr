@@ -185,23 +185,6 @@ consteval std::size_t place_of() {
   ((std::same_as<Effect, Effects> ? place = at++ : at++), ...);
   return place;
 }
-
-// Of an effect that lets something go over full scale at times, and of one that takes it off.
-template <class Effect>
-concept goes_over = requires { requires Effect::goes_over; };
-template <class Effect>
-concept holds_peaks = requires { requires Effect::holds_peaks; };
-template <class... Effects>
-consteval void check_peaks() {
-  constexpr bool held = [] {
-    bool over = false;
-    ((over = (over && !holds_peaks<Effects>) || goes_over<Effects>), ...);
-    return !over;
-  }();
-  static_assert(held, "this way to leave room lets a loud beat go over full scale for a while: "
-                      "put a limiter{} behind it in the chain, or say limited_behind{} as the "
-                      "third of with_room where something else limits");
-}
 } // namespace detail
 
 // What `apply` did.
@@ -227,7 +210,6 @@ public:
   // Throws: `invalid_argument` with an `audio::error` for a rate, a number of channels or
   // an effect that cannot be, and what moving the program's own effects throws.
   explicit chain(layout<Room> like, Effects... effects) : chain(detail::unstarted{}, effects...) {
-    detail::check_peaks<Effects...>();
     if (const auto no = start({like.rate, like.channels}, effects...))
       raise<invalid_argument>(no->why);
   }
@@ -296,16 +278,11 @@ public:
   }
   // What runs for an effect, for a display that reads more of it than `turned`: an effect whose
   // `running` has such calls names them in its own header. To be asked by the thread that calls
-  // `process`. The place is named as for `set`.
-  template <std::size_t Place>
-    requires(Place < sizeof...(Effects))
-  [[nodiscard]] const auto& running() const noexcept {
-    return std::get<Place>(running_);
-  }
+  // `process`.
   template <described Effect>
     requires(times<Effect> == 1)
   [[nodiscard]] const auto& running() const noexcept {
-    return running<detail::place_of<Effect, Effects...>()>();
+    return std::get<detail::place_of<Effect, Effects...>()>(running_);
   }
 
   // How much of the effects is heard: 0 is the sound as it came, 1 as it goes out of the
@@ -468,7 +445,6 @@ template <has_form Source, class... Effects>
   requires((!has_form<Effects>) && ...)
 [[nodiscard]] std::expected<chain<8, Effects...>, refusal> chain_for(const Source& source,
                                                                      Effects... effects) {
-  detail::check_peaks<Effects...>();
   std::expected<chain<8, Effects...>, refusal> made(std::in_place, detail::unstarted{}, effects...);
   if (auto no = made->start(source.form(), effects...))
     return std::unexpected(*no);

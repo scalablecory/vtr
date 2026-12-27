@@ -8,7 +8,6 @@
 #include <vtr/audio/chain.hpp>
 #include <vtr/audio/limiter.hpp>
 #include <vtr/audio/player.hpp>
-#include <vtr/audio/room.hpp>
 #include <vtr/bench/bench.hpp>
 
 namespace audio = vtr::audio;
@@ -94,16 +93,6 @@ BENCHMARK("audio: the four effects while a filter is changed", n) {
 }
 BENCHMARK("audio: 10 ms of stereo through a limiter that has work", n) {
   audio::chain chain{audio::stereo(48000), audio::gain(9_dB), audio::limiter{}};
-  run(chain, noise(), n);
-}
-BENCHMARK("audio: 10 ms of stereo through a shelf with its full room", n) {
-  audio::chain chain{audio::stereo(48000), with_room(audio::low_shelf(80_Hz, 9_dB))};
-  run(chain, noise(), n);
-}
-BENCHMARK("audio: 10 ms of stereo through a shelf whose room is learned", n) {
-  audio::chain chain{audio::stereo(48000),
-                     with_room(audio::low_shelf(80_Hz, 9_dB), audio::remembers{.needed = 3_dB},
-                               audio::limited_behind{})};
   run(chain, noise(), n);
 }
 BENCHMARK("audio: a player with a loop of its own rate", n) { play(48000, n); }

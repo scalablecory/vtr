@@ -42,17 +42,14 @@ the phase.
 
 ## contour_moving_test
 
-`tests/contour_moving_test.cpp`, 19 cases. A movement of 0 against `enhancer`, bit for
+`tests/contour_moving_test.cpp`, 17 cases. A movement of 0 against `enhancer`, bit for
 bit, and a bass of 0 against the sound itself. Where the knob goes as a blow rings, for
 both ends, half the way, soft passages and after silence. That the filter shrinks for
 every place of the knob at each rate, with its coefficients as they are rounded; the knob
 thrown about; how little the moving adds above a held low note, with the gliding and
-against the steps alone. `room` against tones. `with_less` at each setting: the room that
-is left, within 0.02 dB, or up to 1.5 dB less with bass and treble together; and in
-`with_room`, where the knob goes on moving while the effect gives way. Two channels,
-blocks of any size, no numbers and refusals. The samples against
-`tests/moving_reference.hpp`, the program that was chosen by ear, written down in its own
-form.
+against the steps alone. `room` against tones. Two channels, blocks of any size, no
+numbers and refusals. The samples against `tests/moving_reference.hpp`, the program that
+was chosen by ear, written down in its own form.
 
 ## contour_enhancer_fuzz
 

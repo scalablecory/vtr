@@ -63,32 +63,6 @@ TEST_CASE("knobs: beyond a stop a knob stands at the stop, and no number is wher
   CHECK_EQ(fx::positions<tint>{.strength = -1}.within_stops().strength, 0.0);
 }
 
-TEST_CASE("knobs: a choice has names, is stored as a number, and stays when there is no such one") {
-  const auto all = fx::host::dials_of<roomy>;
-  REQUIRE(all.size() == 3u);
-  CHECK(all[1].name == "room" && !all[1].is_switch);
-  CHECK_EQ(all[1].least, 0.0);
-  CHECK_EQ(all[1].most, 3.0);
-  CHECK_EQ(all[1].first, 0.0);
-  CHECK_EQ(all[1].place, 1u);
-  REQUIRE(all[1].names.size() == 4u);
-  CHECK(all[1].names[3] == "gives way");
-  CHECK(all[0].names.empty() && all[2].names.empty() && all[2].name == "louder");
-  const auto& knob = roomy::knobs[1];
-  roomy how;
-  for (const double place : {3.0, 1.0, 0.0, 2.0}) {
-    knob.put(how, place);
-    CHECK_EQ(static_cast<double>(how.room), place);
-    CHECK_EQ(knob.get(how), place);
-  }
-  for (const double none : {4.0, -1.0, 1.5, 1e300, -1e300, no_number}) {
-    knob.put(how, none);
-    CHECK(how.room == audio::way::sinks);
-  }
-  how.room = static_cast<audio::way>(9);
-  CHECK(fx::positions<roomy>{.knobs = how}.within_stops().knobs.room == audio::way::full);
-}
-
 TEST_CASE("knobs: a UUID is read in the order of its digits, and nothing else is one") {
   const auto id = fx::host::read_id(tint::about.id);
   REQUIRE(id.has_value());

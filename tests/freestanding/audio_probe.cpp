@@ -9,7 +9,6 @@
 #include <vtr/audio/loudness.hpp>
 #include <vtr/audio/player.hpp>
 #include <vtr/audio/rate.hpp>
-#include <vtr/audio/room.hpp>
 #include <vtr/audio_effect/effect.hpp>
 #include <vtr/audio_effect/wave_format.hpp>
 #include <vtr/audio_sample/decoder.hpp>
@@ -96,11 +95,6 @@ bool audio_probe(std::span<const std::byte> file, std::span<float> room, double 
   audio::chain drum{audio::stereo(48000), audio::gain(-room_for_any_movement(rings)), rings};
   good = good && drum.process(room) == 0 &&
          drum.set(vtr::contour::moving{.bass = 0.8, .movement = -1}).has_value();
-
-  audio::chain learns{audio::stereo(48000),
-                      with_room(audio::low_shelf(80_Hz, 9_dB), audio::chosen{}), audio::limiter{}};
-  good = good && learns.process(room) == 0 && !learns.running<0>().needed() &&
-         learns.set<0>(with_room(audio::low_shelf(80_Hz, 6_dB), audio::chosen{})).has_value();
 
   vtr::audio_effect::running<warm> knobs({.rate = 48000, .channels = 2});
   const auto told = vtr::audio_effect::read_wave_format(file);

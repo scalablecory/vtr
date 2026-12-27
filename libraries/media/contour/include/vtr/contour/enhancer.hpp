@@ -3,7 +3,7 @@
 //   apply(band, contour::orange);                            // a lot of bass, in one word
 //   chain sound{stereo(48000), contour::enhancer{.bass = 0.3, .treble = 0.5}};
 //   sound.set(contour::red);                                 // while it plays, without a click
-//   chain safe{stereo(48000), with_room(contour::orange)};   // turned down, so nothing crackles
+//   chain safe{stereo(48000), gain(-room(contour::orange)), contour::orange}; // room for it
 //
 // It is the three filters of model.hpp and nothing else. The bass is a hill whose top grows and
 // slides deeper as its knob turns; 1000 Hz stays as loud as it was.
@@ -73,75 +73,6 @@ inline audio::decibels room(const enhancer& how) noexcept {
   for (double hz = 5; hz < 20000; hz *= 1.02)
     most = std::max(most, power(hz));
   return audio::decibels::of(fmath::sqrt(most / before));
-}
-
-namespace detail {
-// How far a knob that stands at `stands` can be left for a room of `most` decibels, within a
-// hundredth of one: `needs(place)` is the room of the knob alone, more the farther it is from 0.
-// 0 when even that needs more. A knob that is no number stays one, for the chain to refuse.
-template <class Needs>
-double knob_within(double stands, double most, const Needs& needs) noexcept {
-  double high = stands, over = needs(stands) - most;
-  if (!(over > 0))
-    return stands;
-  double low = 0, under = needs(0) - most;
-  if (!(under < 0))
-    return 0;
-  for (int tries = 0; tries < 20; ++tries) {
-    const double place = low - under * (high - low) / (over - under);
-    const double by = needs(place) - most;
-    if (fmath::fabs(by) < 0.01)
-      return place;
-    // The end that stays counts for half, so that the other one comes closer too.
-    if (by > 0) {
-      high = place;
-      over = by;
-      under /= 2;
-    } else {
-      low = place;
-      under = by;
-      over /= 2;
-    }
-  }
-  return low;
-}
-// `how`, whose knobs stand between their stops, with a room that is smaller by `less`.
-// `turn(one, most)` turns down what is not the treble until that alone needs `most` or less.
-template <class Effect, class Turn>
-Effect with_less_room(const Effect& how, double less, const Turn& turn) noexcept {
-  const auto treble = [](double at) { return room(enhancer{0, at}).value; };
-  Effect plain = how;
-  plain.treble = 0;
-  const double wanted = room(how).value - less;
-  double most = wanted > 0 ? std::max(room(plain).value, treble(how.treble)) - less : 0;
-  Effect made = how;
-  // Bass and treble together can need 1 dB more than the one that needs more: then again.
-  for (int time = 0; time < 6; ++time) {
-    made = plain;
-    turn(made, most);
-    made.treble = knob_within(how.treble, most, treble);
-    const double over = wanted > 0 ? room(made).value - wanted : 0;
-    if (over < 0.02)
-      break;
-    most -= over;
-  }
-  return made;
-}
-// The bass knob of an enhancer, or of a `moving` that stands still.
-template <class Effect>
-void turn_bass(Effect& how, double most) noexcept {
-  how.bass = knob_within(how.bass, most, [](double at) { return room(enhancer{at, 0}).value; });
-}
-} // namespace detail
-
-// The same with a room that is smaller by `less`, for `audio::with_room` (its `gives_way`): the
-// knob that needs more than that is turned down until it does not, or both are.
-inline enhancer with_less(enhancer how, audio::decibels less) noexcept {
-  if (!(less.value > 0))
-    return how;
-  return detail::with_less_room(
-      enhancer{std::clamp(how.bass, 0.0, 1.0), std::clamp(how.treble, 0.0, 1.0)}, less.value,
-      detail::turn_bass<enhancer>);
 }
 
 namespace detail {

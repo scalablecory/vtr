@@ -197,61 +197,6 @@ Looking ahead takes time, and here it is 15.8 ms, most of them for the change fr
 a rate. From 44,100 to 48,000 it is 2.5 ms. When the call is over, `end(block)` gives what
 is left.
 
-## Turn the bass up, and nothing crackles
-
-A radio gets 9 dB more bass. What it plays is often as loud as a file can be, so there has
-to be room for the 9 dB first: everything is turned down in front of the filter.
-`with_room(warm)` does that and asks nothing more of you. No tone is above 0 dB then, but
-voices are 9 dB softer, and most music does not need so much. This radio learns it:
-
-<!-- example: examples/audio_evening.cpp#room -->
-```cpp
-const auto warm = audio::low_shelf(200_Hz, 9_dB);
-audio::chain radio{audio::mono(48000), with_room(warm, audio::remembers{}), audio::limiter{}};
-```
-
-An evening on it. Between two programs are some seconds of silence:
-
-<!-- output: examples/audio_evening.out -->
-```text
-the news       9.0 dB softer at first,  9.0 at the end; the last hour needed  0.0
-a quiet song   1.0 dB softer at first,  1.1 at the end; the last hour needed  1.1
-a guitar       2.1 dB softer at first,  2.1 at the end; the last hour needed  1.1
-a loud song    2.1 dB softer at first,  5.9 at the end; the last hour needed  5.9
-the weather    6.9 dB softer at first,  6.9 at the end; the last hour needed  5.9
-a recording needs 4.5 dB, and is as loud as it can be
-```
-
-The first program is as soft as it would be without learning. In the pause after it the
-radio gets louder, and a program that is loud itself turns it down gently, 1 dB a second.
-Until it is down, the `limiter` keeps the peaks below 0 dB. Without one, or the word that
-something behind the chain does that (`limited_behind{}`), the program does not compile.
-While something plays, the radio never gets louder by itself: that would sound like
-breathing.
-
-Four ways are ready, and `audio::chosen` is a setting for all of them:
-
-| | what one hears |
-|---|---|
-| `full{}`, or nothing named | the softest, always the same, with room for the loudest bass |
-| `remembers{}` | soft at first, and as loud as the last hour allows after the next pause |
-| `sinks{}` | louder from the start; a loud song gets a little softer while it plays |
-| `gives_way{}` | the same, but half of that is taken from the bass and not from the voices |
-
-What the radio has learned is one number, for a display or for the next evening:
-`radio.running<0>().needed()`. Start with it, `remembers{.needed = kept}`, and the first
-program is not soft. A way of your own is a struct with two functions, where it begins and
-how fast it makes room; `<vtr/audio/room.hpp>` says which.
-
-A recording in memory needs none of this, since all of it can be heard first:
-
-<!-- example: examples/audio_evening.cpp#song -->
-```cpp
-const auto needed = audio::needed_by(song, warm);
-if (!needed || !audio::apply(song, audio::gain(-*needed), warm))
-  std::printf("this song cannot have more bass\n");
-```
-
 ## Put an effect of your own into a sound card's callback
 
 A voice on an old telephone: no lows, no highs, and a carbon microphone that distorts. The

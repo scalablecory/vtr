@@ -1,7 +1,5 @@
 louder: 6, from 0 to 12
-even: 1, a switch
-heard in: 0, 0 is room, 1 is train
+even: 1
 no knob "lauder"
 louder: 12, from 0 to 12
-even: 0, a switch
-heard in: 1, 0 is room, 1 is train
+even: 0

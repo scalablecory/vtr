@@ -11,18 +11,10 @@ contour: more deep bass for what programs play through an output of Windows
   contour movement hits  the bass goes deeper by itself with every beat: "hits" is
                          deeper as it hits, "rings" deeper as it rings, and "still"
                          not at all. Or from -1, hits, to 1, rings: 0.3 is a little
-  contour room sinks     how the rest of the sound gets softer for the bass. "full" is
-                         always enough, and the softest. "remembers" learns from the
-                         last hour what is enough. "sinks" begins louder, and a loud
-                         song gets softer while it plays; with "gives way" it loses a
-                         little bass too
   contour strength 0.5   from 0, the sound as it came, to 1
 
 More bass, treble or movement needs room: the rest of the sound gets softer for it, and
 "status" says by how much. Turn up the volume then.
-
-Unless the room is full, "status" asks Contour how much it is now: it writes one
-question beside Contour's settings, which Windows forgets at a restart.
 
   --output NAME          for "install", another output than the default one: a part of
                          its name will do

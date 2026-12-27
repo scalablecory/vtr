@@ -14,16 +14,6 @@ void check(HRESULT got) {
   if (FAILED(got))
     raise<io_failure>(settings_error::store);
 }
-windows::settings_state read_all(IAudioSystemEffectsPropertyStore& store,
-                                 const std::array<std::uint8_t, 16>& id,
-                                 std::span<const host::dial> dials) {
-  windows::settings_state is(dials);
-  const HRESULT got = windows::read_settings(store, windows::guid_of(id), dials, is);
-  if (FAILED(got) && got != E_OUTOFMEMORY)
-    raise<io_failure>(settings_error::store); // to read needs no right that a program could ask for
-  check(got);
-  return is;
-}
 } // namespace
 
 stored_settings::stored_settings(IAudioSystemEffectsPropertyStore& store,
@@ -35,7 +25,11 @@ stored_settings::stored_settings(IAudioSystemEffectsPropertyStore& store,
 stored_settings::~stored_settings() { store_.Release(); }
 
 void stored_settings::load(std::span<double> knobs, double& strength, bool& on) const {
-  const windows::settings_state is = read_all(store_, id_, dials_);
+  windows::settings_state is(dials_);
+  const HRESULT got = windows::read_settings(store_, windows::guid_of(id_), dials_, is);
+  if (FAILED(got) && got != E_OUTOFMEMORY)
+    raise<io_failure>(settings_error::store); // to read needs no right that a program could ask for
+  check(got);
   std::ranges::copy(is.knobs, knobs.begin());
   strength = is.strength;
   on = is.on;
@@ -56,25 +50,6 @@ void stored_settings::save_strength(double strength) const {
 void stored_settings::save_on(bool on) const {
   const windows::change one{.key = windows::on_key, .value = on ? 1.0 : 0.0, .is_switch = true};
   check(windows::write_settings(store_, windows::guid_of(id_), {&one, 1}));
-}
-std::optional<audio::decibels> stored_settings::needed() const {
-  return read_all(store_, id_, dials_).needed;
-}
-std::vector<room_now> stored_settings::ask_room() const {
-  // In milliseconds: between two looks, for the first answer, and from there for the others.
-  constexpr unsigned step = 10, most = 400, others = 50;
-  const GUID id = windows::guid_of(id_);
-  std::uint64_t question = 0;
-  check(windows::write_question(store_, id, question));
-  std::vector<room_now> answers;
-  for (unsigned waited = 0, until = most;; waited += step) {
-    check(windows::read_answers(store_, id, question, answers));
-    if (!answers.empty())
-      until = std::min(until, waited + others);
-    if (waited >= until)
-      return answers;
-    Sleep(step);
-  }
 }
 bool stored_settings::has_played() const noexcept {
   return windows::read_mark(store_, windows::guid_of(id_)) != 0;

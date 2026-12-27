@@ -21,10 +21,7 @@ amplifier, whose distortion and whose behavior at other levels nobody measured h
   for bit.
 - `room(enhancer)`, `room(moving)`: how far to turn the sound down before it, so that no
   steady tone goes over full scale. `room_for_any_movement(moving)` is one answer for
-  wherever `movement` stands. With it Contour is an effect for `audio`'s `with_room`,
-  which turns the sound down by itself, by as much as each song needs if you like.
-- `with_less(setting, less)`: the setting whose room is smaller by that much, for a way
-  that takes from the bass when it needs room (`gives_way`). The movement goes back first.
+  wherever `movement` stands.
 - `movement_filter`: the filter that moves, alone, to run before the three of `prepare`;
   its `place()` is where the knob is. `moved_to` and `deepest_place` give a display the
   curve there.
@@ -35,10 +32,10 @@ amplifier, whose distortion and whose behavior at other levels nobody measured h
 - Without the stage there is no state or code of the dynamics:
   `contour_static_no_dynamics` checks an example for that.
 
-API: `vtr/contour/enhancer.hpp` (`enhancer`, `yellow`, `orange`, `red`, `room`,
-`with_less`), `vtr/contour/moving.hpp` (`moving`, `room_for_any_movement`,
-`movement_filter`, `moved_to`, `deepest_place`), `vtr/contour/model.hpp` (`controls`,
-`prepare`, `error`), `vtr/contour/dynamics.hpp` (`dynamics_stage`, `dynamic_cascade`).
+API: `vtr/contour/enhancer.hpp` (`enhancer`, `yellow`, `orange`, `red`, `room`),
+`vtr/contour/moving.hpp` (`moving`, `room_for_any_movement`, `movement_filter`,
+`moved_to`, `deepest_place`), `vtr/contour/model.hpp` (`controls`, `prepare`, `error`),
+`vtr/contour/dynamics.hpp` (`dynamics_stage`, `dynamic_cascade`).
 
 Examples: `examples/contour_first.cpp` (a file made better),
 `examples/contour_listen.cpp` (settings to hear, as a WAV), `examples/contour_knobs.cpp`
@@ -105,10 +102,9 @@ knob is thrown about: a test has the proof's numbers at each rate.
 
 ## Files
 
-- `include/vtr/contour/enhancer.hpp`: the effect, its three settings, `room` and
-  `with_less`.
-- `include/vtr/contour/moving.hpp`: the effect whose bass knob moves, its `room` and
-  `with_less`, and `movement_filter`; `detail/running_moving.hpp` is what a chain runs.
+- `include/vtr/contour/enhancer.hpp`: the effect, its three settings and `room`.
+- `include/vtr/contour/moving.hpp`: the effect whose bass knob moves, its `room`, and
+  `movement_filter`.
 - `include/vtr/contour/model.hpp`: the circuit and the treble: `prepare`.
 - `include/vtr/contour/dynamics.hpp`: a stage of `audio-dynamics` behind the sections.
 
@@ -123,8 +119,8 @@ there is nothing to cancel.
 
 On the audio thread, `set` for an enhancer designs the three filters once. `room` tries
 499 pitches by a formula: call it when a knob has turned, not for each block. The same
-holds for a `moving`. `with_less` calls `room` about ten times. When its `bass` is turned,
-the movement rests until the three filters have settled.
+holds for a `moving`. When its `bass` is turned, the movement rests until the three
+filters have settled.
 
 All filters compute in binary64. On a target without it in hardware (Cortex-M33, M0+) each
 operation is a call. Counted from the code, `enhancer` takes about 27 for each sample, and
@@ -163,17 +159,17 @@ has the channel, the group and the cause.
 ## Known hazards
 
 - **A boosted bass can exceed full scale**, and so can a boosted treble. Nothing is cut or
-  turned down here; `audio::with_room(...)` around the enhancer does it. Two loud songs,
-  whose own peaks were at -0.2 and -0.3 dB, went over by 8.0 and 7.6 dB with `yellow`,
-  10.7 and 10.3 dB with `orange`, and 12.7 and 12.2 dB with `red`.
+  turned down here; put a gain of `-room(...)` before the enhancer. Two loud songs, whose
+  own peaks were at -0.2 and -0.3 dB, went over by 8.0 and 7.6 dB with `yellow`, 10.7 and
+  10.3 dB with `orange`, and 12.7 and 12.2 dB with `red`.
 - **`strength` is not the bass knob.** A chain's `set_strength` mixes the plain sound in;
   the hill gets lower and stays where it stands.
 
 ## Not supported
 
-A limiter and room made by listening to the music (`audio` has both), a bass that is held
-back when it is loud (`audio`'s `hold_back` behind the enhancer does it), the amplifier's
-distortion, device and file I/O.
+A limiter, room made by listening to the music, a bass that is held back when it is loud
+(`audio`'s `hold_back` behind the enhancer does it), the amplifier's distortion, device
+and file I/O.
 
 ## Verification
 
@@ -185,9 +181,8 @@ seven rates have stable filters, and more of a knob is more at each pitch. The t
 as high as the bass, in even steps, and leaves the bass on its curve.
 `contour_enhancer_test` (11 cases) measures the enhancer in a chain: the three settings,
 `room`, both knobs turned through 0 and 0.2 without a click, and what the guide says of an
-ordinary boost and of time. `contour_moving_test` (19 cases) has the movement: 0 bit for
-bit, the way of the knob at each setting and rate, its stability, clicks, `room`,
-`with_less` alone and in `audio`'s `with_room`, stereo,
+ordinary boost and of time. `contour_moving_test` (17 cases) has the movement: 0 bit for
+bit, the way of the knob at each setting and rate, its stability, clicks, `room`, stereo,
 blocks of any size, soft and strange sounds, and the program that was chosen by ear.
 `contour_dynamics_test` checks the dynamic path against a
 long-double full-chain oracle, with moving-window, alias and allocation tests. The

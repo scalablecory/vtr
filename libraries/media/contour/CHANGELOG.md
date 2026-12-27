@@ -2,9 +2,6 @@
 
 ## Unreleased
 
-- `with_less(setting, less)` for `enhancer` and `moving`: the setting whose room is that
-  much smaller. With `room` it makes Contour an effect for `audio::with_room`, with each of
-  its ways to leave room for the music (decision 0264).
 - `moving`, in a header of its own: Contour with a third knob, `movement`, from -1 to 1.
   The bass knob moves by itself with each blow of the bass, deeper as it hits or deeper as
   it rings (decision 0263). At 0 it is `enhancer`, bit for bit, and a program without it

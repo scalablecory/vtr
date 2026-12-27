@@ -246,24 +246,6 @@ TEST_CASE("engine: what a program saves is heard, and Windows' switch is seen by
   CHECK(std::fabs(loudest(engine) - 0.5F) < 0.001F);
 }
 
-TEST_CASE("engine: an effect that leaves no room by itself answers nothing and keeps nothing") {
-  fx::testing::engine engine("night.dll", night::about.id);
-  fx::settings<night> settings(engine.store());
-  engine.start(stereo(8000), 8000);
-  for (int second = 0; second < 70; ++second) {
-    std::vector<float> loud(16000, 0.9F);
-    engine.process(loud);
-  }
-  CHECK(settings.ask_room().empty());
-  engine.stop();
-  CHECK(!settings.needed());
-  PROPVARIANT kept{};
-  fx::windows::reference<IPropertyStore> store;
-  REQUIRE(engine.store().OpenUserPropertyStore(STGM_READ, store.out()) == S_OK);
-  REQUIRE(store->GetValue({id, fx::windows::needed_key}, &kept) == S_OK);
-  CHECK(kept.vt == VT_EMPTY);
-}
-
 TEST_CASE("engine: settings outlive a sound, and hold from the next one's beginning") {
   fx::testing::engine engine;
   fx::settings<night> settings(engine.store());

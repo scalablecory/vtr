@@ -51,29 +51,6 @@ TEST_CASE("newest: a value that nobody came for is replaced by the next") {
   CHECK(value.take() == nullptr); // an older value does not come after it
 }
 
-TEST_CASE("running: another thread reads the room while the sound goes on") {
-  fx::running<roomy> effect({48000, 2}, {.knobs = {.room = audio::way::sinks}});
-  std::atomic<bool> done{false};
-  unsigned wrong = 0, reads = 0;
-  std::thread display([&] {
-    double before = 0; // the room of a way that sinks only grows while something plays
-    for (; !done; ++reads) {
-      const auto now = effect.room();
-      const double left = now ? now->left.value : -1;
-      wrong += left < before || left > 9.01;
-      before = left;
-    }
-  });
-  for (int i = 0; i < 2000; ++i) {
-    std::vector<float> block(960, 0.9F);
-    effect.process(block);
-  }
-  done = true;
-  display.join();
-  CHECK_EQ(wrong, 0u);
-  CHECK(reads > 0);
-}
-
 TEST_CASE("running: knobs turn on another thread while the sound goes on") {
   fx::running<tint> effect({48000, 2});
   std::atomic<bool> done{false};

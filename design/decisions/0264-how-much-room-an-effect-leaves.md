@@ -5,7 +5,7 @@
 - Phase: 13d (section 6)
 - Governs: `libraries/media/audio/`, `libraries/media/contour/`,
   `libraries/media/audio-effect/`, `hal/windows/audio-effect-windows/`,
-  `examples/contour-windows/`; item 8 is not built
+  `examples/contour-windows/`; nothing of it is built
 
 ## Context
 
@@ -73,14 +73,13 @@ struct contour_effect {
   audio::way room = audio::way::full;
   static constexpr auto knobs = vtr::audio_effect::knobs(
       &contour_effect::bass, "bass", 0, 1, &contour_effect::treble, "treble", 0, 1,
-      &contour_effect::movement, "movement", -1, 1,
-      vtr::audio_effect::choice<&contour_effect::room>("room", audio::way_names));
+      &contour_effect::movement, "movement", -1, 1, &contour_effect::room, "room",
+      audio::way_names);
   static constexpr unsigned retired_knobs = 3;
 
-  vtr::contour::moving sound() const { return {bass, treble, movement}; }
   auto effects() const {
-    return std::tuple{
-        audio::with_room(sound(), audio::chosen{room}, audio::limited_behind{})};
+    return std::tuple{with_room(vtr::contour::moving{bass, treble, movement},
+                                audio::chosen{room}, audio::limited_behind{})};
   }
 };
 ```
@@ -123,9 +122,7 @@ struct contour_effect {
   - `room(effect)`, the most it can need, in decibels. Contour has it. `full` and
     `remembers` use it. `audio` gets it for its shelves and `peak`: what they add.
   - `with_less(effect, 2_dB)`, the same effect with a room that is so much less. Only
-    `gives_way` uses it. For Contour that is less movement, then less bass: another
-    bass stops the movement for 0.3 s each time, another movement is heard at once. For a
-    shelf it is a smaller boost.
+    `gives_way` uses it. For Contour that is less bass; for a shelf it is a smaller boost.
   - An effect without the function that a way needs does not compile, and the error names
     the function. A shelf is the second user, in a test and in the guide.
 - **3. The ways.** Each is a type, so a program links only the one that it names.
@@ -219,7 +216,7 @@ struct contour_effect {
     Contour is on, at strength 1
     bass 0.8, treble 0, movement 0 (still)
     room remembers: it learns from the last hour, and is louder after the next pause
-    the rest of the sound is 12.0 dB softer now, to make room for that; "room full" is 12.0
+    the rest of the sound is 12.0 dB softer, to make room for that
 
   > contour status
   Speakers (the default output)
@@ -235,30 +232,13 @@ struct contour_effect {
 
   - `audio-effect` gets a third kind of knob, a choice with names, stored as its number
     like the others.
-  - `running` tells any thread the room of now, what the effect gave up and the need, each
-    one atomic number.
-  - **The effect answers when it is asked.** `contour status` writes a question into the
-    part of Windows' store that is forgotten at a restart, beside the effect's settings
-    for that output. Windows tells the effect of the change, on a thread that is not the
-    audio one, and the effect writes its numbers and then the question that they answer.
-    So an answer of before is never taken for one of now. `status` waits at most 0.4 s,
-    and says so when none comes: nothing plays, or the effect is an older one. Two sounds
-    at once on one output have a place each for their answers, and both are shown.
-    - The first plan was a thread of the effect that wrote the numbers once a second. It
-      would have had to end before Windows unloads the DLL, inside a process that is not
-      ours, and would have written into the store for as long as anything plays, for a
-      number that hardly anybody asks for. With a question nothing is written until
-      somebody asks, and there is no thread to end.
-    - With `full` there is nothing to ask, so `status` writes nothing, and neither does it
-      where the effect is not installed.
-    - Who may not write there is told that the number of now takes more rights, and reads
-      the rest. `status` never asks for an administrator's permission.
+  - `running` tells any thread the room of now and the need, each one atomic number. For
+    `contour status`, as above.
   - **Kept over a restart:** the choice as every knob is. The need of A is kept for each
     output, since Windows' store and the effect are per output. It is one for all
-    programs, whose sounds reach the effect mixed. It is written when a sound ends, by the
-    thread of Windows that ends it, once, and only when it has changed by 0.05 dB. When
-    that fails, only this number is older. A computer that loses its power while it plays
-    knows the need of the sound before.
+    programs, whose sounds reach the effect mixed. It is written when the output stops,
+    and the numbers of now once a second while it plays, both by a thread that is not the
+    audio one. The effect has no such thread of its own today.
   - **The website's page** could have the chooser. It knows a song's need before it plays,
     which is better than all four. A chooser there would only show what a PC does, and two
     of the ways break its rule that all sounds are equally loud. About half a batch;
@@ -281,12 +261,12 @@ struct contour_effect {
   |---|---|---|
   | `full` | 100 | none to be seen |
   | `remembers`, `sinks` | 100, and 48 for the hour | up to 4 µs of 17, within the noise |
-  | `gives_way` | 100 | the same, and Contour's `with_less`, about 40 µs, 25 times a second while more is needed |
+  | `gives_way` | 100 | the same, and one `room(effect)`, 5 µs, 25 times a second |
   | `chosen` | about 150 | that of the way that is chosen |
   | `limiter` behind it | 9,700 | about 90 µs, and 1.8 ms of delay |
 
-- With `gives_way` Contour's movement goes back first, and goes on while it does. Only
-  when it is used up does the bass get weaker.
+- With `gives_way` Contour's movement stands still while the bass shrinks, as at every
+  turn of the bass knob (decision 0263 item 6).
 - `chain` gets `running<0>()`, by place, as `set` and `turned` have it.
 - To build it is a batch: the part and its tests; then the choice, the state and
   `contour-windows`, with a round in the virtual machine.
