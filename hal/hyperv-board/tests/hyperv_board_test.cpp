@@ -315,5 +315,8 @@ TEST_CASE("board: after a host that kept the adapter's memory, the next network 
 TEST_CASE("board: its machine runs no other program") {
   net::testing::office office;
   hv::testing::board board(office);
-  CHECK(testing::panics([&] { board.vm().run([]() -> task<void> { co_return; }()); }));
+  const auto [ended, said] =
+      testing::panics_with([&] { board.vm().run([]() -> task<void> { co_return; }()); });
+  CHECK(ended);
+  CHECK(said.contains("a machine runs one program at a time"));
 }
