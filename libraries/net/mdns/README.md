@@ -115,7 +115,9 @@ sent.
 - An observer with `state_changed(state, hostname)` is told of every state change. One
   that also has `addresses_changed(change, hostname)` is told of each change of the
   records' addresses, before the state change that it causes: the whole set, and the
-  addresses gained and lost. What an observer lacks is not compiled.
+  addresses gained and lost. One with `waiting(wait)` and `waited()` is told what the
+  responder waits on: the probe interval after each probe, with the deadline of the next
+  step (decision 0244). What an observer lacks is not compiled.
 
 ### Answers
 
@@ -321,7 +323,8 @@ constructor and `set_services` do not throw.
   and events at each 50 ms, floods and rivals (`tests/mdns_sweep_test.cpp`, 7 cases).
 - `mdns_frames`: the coroutine frames against `tests/frames.json`.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
-  conflicts, tie-break, goodbyes and unicast sources.
+  conflicts, tie-break, goodbyes, unicast sources, and what an observer is told of probes
+  and of the waits between them.
 - `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
   renames of instances, and records of ours that another responder ends.
 - `mdns_split_test`: eight services that no packet holds, over both families, to a
