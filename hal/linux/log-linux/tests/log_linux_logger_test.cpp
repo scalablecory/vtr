@@ -187,7 +187,8 @@ TEST_CASE("log-linux: a reader that goes in the middle of a long write raises no
 
 TEST_CASE("log-linux: a pipe that cannot be opened again, as another user's, is not waited for") {
   pipe_pair pipes;
-  REQUIRE(::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4096) == 4096);
+  // Four pages: one of them has no room as soon as a byte is in it.
+  REQUIRE(::fcntl(pipes.write_fd, F_SETPIPE_SZ, 4 * 4096) == 4 * 4096);
   REQUIRE(::fchmod(pipes.write_fd, 0) == 0);
   lx::fd_out out = lx::fd_out::never_blocking(pipes.write_fd);
   if (!out.blocks())
@@ -195,17 +196,19 @@ TEST_CASE("log-linux: a pipe that cannot be opened again, as another user's, is 
   CHECK_EQ(out.fd(), pipes.write_fd);
   ::alarm(10); // ends the test, should it wait
   const std::string line = std::string(99, 'x') + "\n";
-  for (int i = 0; i < 100; ++i)
+  for (int i = 0; i < 400; ++i)
     out.write(line);
-  CHECK(out.dropped_lines() >= 59u);
-  CHECK(out.dropped_lines() < 100u);
+  const std::uint64_t dropped = out.dropped_lines();
+  CHECK(dropped >= 400u - 4 * 4096 / line.size());
+  CHECK(dropped < 400u);
   (void)pipes.read_lines();
   out.write(line); // the notice of what was dropped comes with it
+  CHECK_EQ(out.dropped_lines(), dropped);
   (void)pipes.read_lines();
-  const std::uint64_t before = out.dropped_lines();
-  out.write(std::string(3 * 4096, 'x') + "\n"); // longer than the pipe: what fits, and its end
+  out.write(std::string(8 * 4096, 'x') + "\n"); // longer than the pipe
   ::alarm(0);
-  CHECK_EQ(out.dropped_lines(), before + 1);
+  CHECK_EQ(out.dropped_lines(), dropped + 1);
+  CHECK(pipes.read_lines().size() >= 3 * 4096u); // the part that found room
 }
 
 TEST_CASE("log-linux: a console_logger writes to standard error, to standard output when asked, "
