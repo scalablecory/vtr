@@ -265,7 +265,8 @@ strangers. Browsers: two on one port, a neighbor without power, another address,
 no memory, and each end of `next`, on a clock that moves at each reading too. `resolver`:
 which servers it asks, with one address object and with two, new servers, none, and its
 end before a lookup's. All on the native stack in the simulator, under fixed seeds. The
-guide's programs run against their expected output. `freestanding_link_probe` compiles and
+guide's programs run against their expected output, `fridge_first` with dnsmasq and a web
+server on a TAP device. `freestanding_link_probe` compiles and
 links every member on the no-OS presets. Mutations: `tests/mutations.json`. With real
 peers, by hand: `tests/README.md`.
 

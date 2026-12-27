@@ -1,5 +1,6 @@
 """tools/netns/example_net.py: what a driver shows, and when it skips. The network itself is
-tested by its users, the examples of dhcp, dhcp6, ethernet, ip, linklocal, mdns, tcp and udp.
+tested by its users, the examples of dhcp, dhcp6, ethernet, ip, linklocal, mdns,
+net-config, tcp and udp.
 Mutations: tools/tests/example_net_mutations.json."""
 import contextlib
 import io
@@ -167,6 +168,9 @@ class ExampleNet(unittest.TestCase):
         with self.assertRaises(SystemExit) as end:
             net.end(program)
         self.assertEqual(end.exception.code, 'kill does not end it well: sh -c exec sleep 60')
+        self.close(program)
+        program = net.start('sleep 60', ready=False)
+        net.end(program, status=-15)
         self.close(program)
 
     def test_hear_shows_and_gives_a_line_and_ends_when_none_comes(self):

@@ -7,7 +7,8 @@ would type, so that what the driver prints is what the reader sees. In a line, `
 example. A machine without what is needed ends the driver as a skipped test: the example's
 test needs `SKIP_RETURN_CODE 77`.
 
-Users: libraries/net/{dhcp,dhcp6,ethernet,ip,linklocal,mdns,tcp,udp}/examples."""
+Users: libraries/net/{dhcp,dhcp6,ethernet,ip,linklocal,mdns,net-config,tcp,
+udp}/examples."""
 import atexit
 import fcntl
 import os
@@ -139,13 +140,14 @@ def hear(program):
     return said
 
 
-def end(program):
+def end(program, status=0):
     """Shows how the reader ends what start() gave, does it, and shows what the program still says.
-    A program that does not end well ends the driver."""
+    A program that does not end with `status` ends the driver; one that does nothing about the
+    signal has -15."""
     print(prompt('kill %%%d' % _jobs.pop(program)), flush=True)
     program.terminate()
     print(program.stdout.read().decode(), end='', flush=True)
-    if program.wait(15) != 0:
+    if program.wait(15) != status:
         sys.exit('kill does not end it well: ' + ' '.join(program.args))
 
 

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The usage guide begins with a fridge on a TAP device (`fridge_first`), which gets its
+  address from dnsmasq and asks a web page how cold to be; its bad day in the simulated
+  office, `fridge_day`, is under "Testing your program".
+
 - `service_browser` is `neighbors`' class, on a `machine_name` as before and now on a
   `net::machine` itself, with `find_services` beside it. What it tells is a
   `net::service_news` with what the service says of itself, and `news->address` has the
