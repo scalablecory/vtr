@@ -823,6 +823,10 @@ function(vtr_fuzz)
       file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
     endif()
     add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
+    # Most replays end within a second and the longest takes 17 (netstack_input, on Windows).
+    # One that hangs must not hold a gate for an hour.
+    math(EXPR limit "60 * ${VTR_TEST_TIME_SCALE}")
+    set_tests_properties(${A_NAME}_replay PROPERTIES TIMEOUT ${limit})
     _vtr_build_target(${A_NAME}_replay ${A_NAME})
   endif()
 endfunction()

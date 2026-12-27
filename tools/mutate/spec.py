@@ -568,6 +568,12 @@ def conflict_sides(text):
     return sides if found else [text]
 
 
+def conflicted(specs):
+    """Those of `specs` that hold a conflict: --union resolves the first one it is given, and the
+    others are read as whole lists."""
+    return [s for s in specs if len(conflict_sides(read_text(s))) > 1]
+
+
 def union(spec, others):
     """Merges into `spec` the entries of its conflict's later sides and of `others` that its
     first side lacks; returns the number added."""

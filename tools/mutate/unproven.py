@@ -78,12 +78,15 @@ def lines(root, base, save=None):
     without, count = unproven(root, base, save)
     if not without:
         return []
-    by = {}
+    by, run = {}, {}
     for spec, index, verdict in without:
         by.setdefault((spec, verdict), []).append(index)
+        run.setdefault(spec, []).append(index)
     return ['[note] %d of the branch\'s %d mutation entries have no verdict that proves them:' % (
         len(without), count)] + [
         '    %s: %s: %s' % (spec, specs.ranges(indices), verdict or 'never ran')
         for (spec, verdict), indices in by.items()] + [
-        '    tools/mutate.py --spec %s --only branch --skip-proven' % ','.join(
-            dict.fromkeys(spec for spec, _, _ in without))]
+        # Not `--only branch --skip-proven`, which also takes what a later change can affect: a
+        # run started for two entries took 62.
+        '    tools/mutate.py --spec %s --only %s' % (spec, specs.ranges(indices))
+        for spec, indices in run.items()]
