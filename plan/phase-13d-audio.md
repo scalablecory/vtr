@@ -475,7 +475,9 @@ the owner.
         the machine: it comes back more slowly than the page's stand-in did (decision
         0264, "Evidence").
       - [ ] Benchmark numbers of `headroom` and of the effect at a loud level in the two
-        READMEs, taken in a quiet window (`audio_bench`, `contour_effect_bench`).
+        READMEs, taken in a quiet window (`audio_bench`, `contour_effect_bench`). If the
+        third stage costs more than a few per cent at the steady level, which does not need
+        it, the chain there goes without.
       - [ ] The owner listens to the loud level through Windows' own limiter, or its words
         `steady` and `loud` change.
       - [ ] The tighter room for the movement, 16.2 and 17.3 dB at `orange` (decision 0264

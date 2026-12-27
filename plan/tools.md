@@ -2842,7 +2842,10 @@ Done:
   2026-12-26.)
   - [ ] `mutate.py --list` names the reason for which each entry was selected (its own
     lines, its function, its file, a build input), and `--reason entry,function` selects by
-    it: the rule "those whose code or killing test changed" has no command today.
+    it: the rule "those whose code or killing test changed" has no command today. Asked for
+    again by the self-review of Contour's loud level.
+  - [ ] `campaign.py` answers "too few inputs" as its result, not "clean", after a run that
+    tried 77. (The same.)
   - [ ] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
     existing program of that preset is: on windows-clang a probe of
     `vtr/net/system_network.hpp` finds Linux's header first.
@@ -2924,7 +2927,9 @@ Done:
   batch needs (installed and removed, the card taken out, one place of the movement). And
   a program in the tree that plays a WAV file through `contour_effect` and prints the
   levels that `installer.py` expects, which a scratch program computed. (Self-review of
-  Contour's movement for Windows, 2026-12-26.)
+  Contour's movement for Windows, 2026-12-26.) That program has its third user now; and
+  `winvm.py lend`, with a section in its README for another worker's trial. (Self-review of
+  Contour's loud level, 2026-12-26.)
 - [x] **N121.** `tools/repeat.py TEST_FILE [N]`: one test file eight at a time for N rounds,
   each kind of failure once with its count: how a test that fails 4 times of 200 is found
   and proven repaired. `tools/repeat.py N -- COMMAND` too, with the spread of the times and
