@@ -135,6 +135,8 @@ public:
   ~vmbus();
   vmbus(const vmbus&) = delete;
   vmbus& operator=(const vmbus&) = delete;
+  // Whether a coroutine waits here, or has a channel or is opening one.
+  [[nodiscard]] bool waited_for() const noexcept;
 
   // Agrees on a version and takes the host's offers; returns once it has made them all (more
   // may come later). A bus the firmware left connected starts afresh. Empty if canceled;

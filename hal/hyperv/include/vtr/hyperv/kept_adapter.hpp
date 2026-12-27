@@ -2,8 +2,9 @@
 // adapters.
 //
 //   hv::kept_adapter card(vm);
-//   vm.run(serve(card), card);                                    // run() keeps it going
-//   auto got = co_await card.receive(std::move(buffer), stop);    // in serve
+//   vm.run(serve(card));                                   // which keeps it going
+//   while (const auto frame = co_await card.receive(stop)) // in serve
+//     look_at(*frame);
 //
 // An adapter can be taken away in the machine's settings, and another be added; and one that
 // failed has to be started again. All of that happens here, beside the program. What the program
@@ -19,10 +20,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/hyperv/detail/condition_wait.hpp>
+#include <vtr/hyperv/device.hpp>
 #include <vtr/hyperv/guest.hpp>
 #include <vtr/hyperv/netvsc.hpp>
 #include <vtr/hyperv/vmbus.hpp>
@@ -53,28 +56,32 @@ struct adapter_options {
 // adapter, fewer with smaller options, and one coroutine beside the program.
 //
 // A host that takes an adapter away, or falls silent, may never say that it is done with the
-// memory. The host keeps it then, and the frames under way with it: their leases do not come
-// back, so a pool that they are from has that many fewer. The next adapter gets other memory, for
-// as long as the machine has some (withheld_pages).
-class kept_adapter {
+// memory. The host keeps it then, and the frames under way with it: a pool that they are from has
+// that many fewer until the host answers after all or the machine has left the bus, and lives until
+// then. The next adapter gets other memory, for as long as the machine has some (withheld_pages).
+class kept_adapter final : public device {
 public:
   class receive_awaiter;
+  class frame_awaiter;
+  static constexpr bool mac_may_change = true; // what net::changing_card asks
 
-  // Make the machine first, so that it is destroyed last: a card gives it, as it ends, what the
-  // host still has. A machine destroyed before its card panics. The card does nothing before the
-  // machine's run().
+  // Make the machine first, and the card before the machine's run(): it panics on a machine that
+  // runs already, whose devices are at work by then. It does nothing before run().
   explicit kept_adapter(guest& vm, adapter_options options = {}) noexcept;
   // No receive waits, and run() has ended.
   ~kept_adapter();
-  kept_adapter(const kept_adapter&) = delete;
-  kept_adapter& operator=(const kept_adapter&) = delete;
 
   // --- an io::packet_device -------------------------------------------------------------
-  // One at a time, while run() has the card: it panics on a card that run() was not given.
+  // One at a time, and while a program runs: outside of run() it panics.
   // Values: canceled; message_too_long, the frame dropped.
   // Throws: `io_failure` (`guest_error::adapter_kept`), from the await, when the host keeps the
   // memory of an adapter that it still offers: there is no network any more in this run().
   [[nodiscard]] receive_awaiter receive(lease buffer, io::cancel_token token = {}) noexcept;
+  // The next frame, for a program that has no buffers of its own: it lies in a page that the
+  // card takes from its machine at the first call, and is valid until the next call. Empty when
+  // stopped.
+  // Throws: as above; `out_of_space` without memory for that page.
+  [[nodiscard]] frame_awaiter receive(io::cancel_token stop);
   // no_buffer_space, a value, when too much is on its way. Without an adapter the frame is lost,
   // and counted (frames_lost).
   // Throws: `invalid_argument` for an empty frame or one over the MTU, while there is an adapter;
@@ -100,6 +107,14 @@ public:
   }
   // False once receive() throws.
   [[nodiscard]] bool ready() const noexcept { return !lost_; }
+  // Whether what the adapter does leads somewhere: there is one that works, or none that the host
+  // offers, or it is tried again. For who has the machine's time on the bus (hyperv-board).
+  enum class standing : std::uint8_t {
+    settled,
+    under_way, // it is being started or stopped, for as long as the host takes to answer
+    in_vain,   // the host owes an answer, and no adapter starts before the bus is left
+  };
+  [[nodiscard]] standing stands() const noexcept;
   // Why there is no network, for the person who runs the program: what ended the last adapter.
   [[nodiscard]] const char* why_gone() const noexcept;
 
@@ -117,17 +132,17 @@ public:
   // The driver, for its version and its counts.
   [[nodiscard]] const netvsc& driver() const noexcept { return nic_; }
 
-  // --- for guest::run --------------------------------------------------------------------
-  bool poll() noexcept;
+private:
+  // --- a device --------------------------------------------------------------------------
+  bool poll_device() noexcept override;
   // Starts the adapter that the host offers, and the next when it ends, until `stop`. The first
   // pause between two is a second, each one after it twice as long, and none over a minute.
-  task<void> keep(io::cancel_token stop);
-  // After keep(). Throws: as netvsc::stop.
-  task<void> stop();
+  task<void> keep_going(io::cancel_token stop) override;
+  // After keep_going(). Throws: as netvsc::stop.
+  task<void> give_back() override;
   // Whether it waited in vain for the host to answer about an adapter that is still there.
-  [[nodiscard]] bool host_silent() const noexcept;
+  [[nodiscard]] bool waits_in_vain() const noexcept override;
 
-private:
   task<void> serve(channel_offer offer, io::cancel_token stop);
   task<void> finish_stop(task<netvsc_memory> stopping);
   void ended(const vtr::failure& why) noexcept;
@@ -137,17 +152,19 @@ private:
   [[nodiscard]] netvsc_slots slots() const noexcept;
   bool deliver() noexcept;
 
-  guest* vm_;
   adapter_options options_;
   netvsc nic_;
-  detail::condition_list waits_; // keep()'s, for the adapter's end
+  detail::condition_list waits_; // keep_going()'s, for the adapter's end
   receive_awaiter* waiter_ = nullptr;
+  lease page_; // receive(stop)'s, while it does not wait; empty before the first
+
   const char* why_; // there is no adapter: a static text
   io::mac_address mac_{};
   bool told_ = false;   // what link_changed() said last
   bool silent_ = false; // the last adapter ended, or did not start, because the host was silent
   bool lost_ = false;   // the driver cannot be started again before the bus is left
-  bool kept_ = false;   // keep() is at work
+  bool kept_ = false;   // keep_going() is at work
+  bool asking_ = false; // it starts or stops an adapter, or has one
   std::uint64_t adapters_ = 0, frames_lost_ = 0;
   std::size_t pages_gone_ = 0; // that the adapters of this run() had, when they ended
 };
@@ -170,6 +187,7 @@ public:
 
 private:
   friend class kept_adapter;
+  friend class frame_awaiter;
   struct cancel_type : io::cancel_registration {
     receive_awaiter* owner = nullptr;
   };
@@ -181,13 +199,29 @@ private:
   cancel_type cancel_;
   std::coroutine_handle<> handle_;
   bool canceled_ = false;
+  bool skips_long_ =
+      false; // a frame over the buffer's size is dropped, and the next one waited for
+};
+
+// The same into the card's own page, which it has while it waits.
+class kept_adapter::frame_awaiter {
+public:
+  frame_awaiter(kept_adapter& card, lease page, io::cancel_token stop) noexcept
+      : receive_(card, std::move(page), stop) {
+    receive_.skips_long_ = true;
+  }
+  bool await_ready() noexcept { return receive_.await_ready(); }
+  void await_suspend(std::coroutine_handle<> handle) noexcept { receive_.await_suspend(handle); }
+  std::optional<std::span<const std::byte>> await_resume();
+
+private:
+  receive_awaiter receive_;
 };
 
 inline kept_adapter::receive_awaiter kept_adapter::receive(lease buffer,
                                                            io::cancel_token token) noexcept {
   return {*this, std::move(buffer), token};
 }
-static_assert(io::packet_device<kept_adapter> && io::event_source<kept_adapter> &&
-              io::link_device<kept_adapter>);
+static_assert(io::packet_device<kept_adapter> && io::link_device<kept_adapter>);
 
 } // namespace vtr::hyperv

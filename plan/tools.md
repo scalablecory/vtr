@@ -3027,6 +3027,15 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [ ] **N144.** What was not run is not told as run. (Self-review of the network program
+  on Hyper-V, 2026-12-27.)
+  - [ ] `check.py gate` without `--only` fails while a mutation entry that the branch
+    added has no verdict. It has the exact list and prints it as a note now: 41 entries
+    were committed as "all run" that had not, and ten of them survived when they did.
+  - [ ] It marks a test that took over three quarters of its time limit: one took 58.5 s
+    of 60 and passed, and failed the next gate after 11 minutes.
+  - [ ] `source_lint.py` asks for `panics_with` where a changed test says `panics(`, as a
+    ratchet: any panic passes the latter, and three of the batch's were the wrong one.
 - [ ] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
   - [ ] `commit_checks.py` refuses a message whose subject the commit before has: twice in
     two batches a commit took the text of the last one, because the Write of the new text

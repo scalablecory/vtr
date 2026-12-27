@@ -70,8 +70,8 @@ void say(std::int64_t now, std::int64_t before) {
 
 void switch_on(simulated_pc& pc) {
   hv::testing::machine vm(pc.host);
-  hv::storvsc controller(vm);
-  if (!vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller))
+  hv::disk_controller controller(vm);
+  if (!vm.run(write_diary(vm, controller, {.lun = 1}, &say)))
     std::puts("the disk is somebody else's, left alone");
 }
 
@@ -120,12 +120,12 @@ using say_times = void (*)(std::int64_t now, std::int64_t before); // before: 0 
 
 // Tells `say` when the machine was switched on, and when the time before: seconds since 1970, as
 // the host believes them. Returns false for a disk that is somebody else's.
-inline vtr::task<bool> write_diary(hv::guest& vm, hv::storvsc& controller, hv::scsi_address where,
-                                   say_times say) {
+inline vtr::task<bool> write_diary(hv::guest& vm, hv::disk_controller& controller,
+                                   hv::scsi_address where, say_times say) {
   const hv::host_time time = co_await hv::read_host_time(vm);
   const std::int64_t now = time.unix_ns_at(vm.loop().now()) / 1'000'000'000;
 
-  co_await controller.start(vm.first(hv::scsi_class));
+  co_await controller.start();
   hv::storvsc_disk disk(controller, where);
   co_await disk.open(vm);
   const auto before = co_await note(disk, now, vm.pages(1));
@@ -141,14 +141,13 @@ What begins with `hv::` or `vtr::` is the library's or its neighbors'. `note` an
 - **`vm` is the machine.** It has the loop that your coroutines run on, the devices that
   the host offers, and memory to share with them. A program takes it as `hv::guest&`, and
   so runs on the simulated host and on the real one.
-- **`vm.run(program, controller)` does what belongs around a program.** It greets the
-  host, runs yours, stops the devices and says goodbye, also when the program throws. Then
-  you get what the program returned.
-- **Make the machine before its devices,** as here, so that it is destroyed after them.
-- **Name each device in `run`.** One that you leave out never hears its answers: after a
-  while you read "the disk controller did not answer in time".
-- **`vm.first(hv::scsi_class)` is the first disk controller.** When the machine has none,
-  `start` throws and says so.
+- **`vm.run(program)` does what belongs around a program.** It greets the host, runs
+  yours, stops the devices and says goodbye, also when the program throws. Then you get
+  what the program returned.
+- **The machine knows its devices,** because each is made with it. Make the machine
+  first, as here, so that it is destroyed after them.
+- **`controller.start()` starts the first disk controller.** When the machine has none, it
+  throws and says so.
 - **`io::must` gives what was read, or throws.** Without it you get a status to look at.
   For a single request there is nothing else to do with it.
 - **A buffer knows how full it is.** A
@@ -178,8 +177,8 @@ The program stays as it is. In the place of the simulated machine comes the real
 const char* keep_diary(hv::scsi_address where, say_times say) {
   try {
     hv::machine vm; // throws on another hypervisor, and says what is missing
-    hv::storvsc controller(vm);
-    if (vm.run(write_diary(vm, controller, where, say), controller))
+    hv::disk_controller controller(vm);
+    if (vm.run(write_diary(vm, controller, where, say)))
       return nullptr;
     return "the disk is somebody else's, left alone";
   } catch (const vtr::failure& failed) {
@@ -230,7 +229,7 @@ has run there in other programs:
   | | pages | the object |
   | --- | --- | --- |
   | `hv::machine` | 4, and one at a time for what the host offers | 1.9 KB |
-  | `hv::storvsc` | 32, or twice `ring_pages` in its options | 9.8 KB |
+  | `hv::disk_controller` | 32, or twice `ring_pages` in its options | 9.8 KB |
   | `hv::kept_adapter` | 464 while there is an adapter, fewer by its options | 1.0 KB |
   | `hv::shutdown_requested` | 5 while it waits | |
 
@@ -262,13 +261,9 @@ using print_line = void (*)(const char* format, ...);
 // Tells of each frame until `stop`. The adapter may be taken away meanwhile, and another added.
 inline vtr::task<void> tell_frames(hv::kept_adapter& card, print_line print,
                                    vtr::io::cancel_token stop) {
-  static std::array<std::byte, 2048> buffer;
   try {
-    while (!stop.requested()) {
-      const auto got = co_await card.receive(vtr::lease::borrow(buffer), stop);
-      if (got.status) // or it was longer than the buffer, or we are to stop
-        print("a frame of %u bytes\n", static_cast<unsigned>(got.buffer.size()));
-    }
+    while (const auto frame = co_await card.receive(stop)) // valid until the next receive
+      print("a frame of %u bytes\n", static_cast<unsigned>(frame->size()));
   } catch (const vtr::io_failure& lost) {
     print("no network until the next start: %s\n", lost.what()); // the machine goes on without
   }
@@ -318,7 +313,7 @@ void machine_life(print_line print, void (*restart)(), void (*switch_off)()) {
   try {
     hv::machine vm; // throws on another hypervisor, and says what is missing
     hv::kept_adapter card(vm);
-    wish = vm.run(live(vm, card, print), card);
+    wish = vm.run(live(vm, card, print));
     if (const char* trouble = vm.trouble()) // as we left the host's bus
       print("%s\n", trouble);
   } catch (const vtr::failure& failed) {
@@ -352,7 +347,7 @@ at(20, [&] { power.ask(sim::shutdown_service::restart); });
 
 sim::machine vm(host);
 hv::kept_adapter card(vm);
-const hv::power_wish wish = vm.run(live(vm, card, &print), card);
+const hv::power_wish wish = vm.run(live(vm, card, &print));
 std::puts(wish == hv::power_wish::restart ? "starting again" : "switching off");
 ```
 
@@ -382,9 +377,8 @@ starting again
   and does not give its memory back. The machine above says so and goes on without a
   network. The next `run` tries again.
 
-For addresses and sockets, put a `vtr::net::stack` on it, as
-[`virtio`'s guide](../virtio/USAGE.md#get-on-the-network) does with its card. The stack
-has to learn of a new address too.
+For addresses, names and sockets take [`hyperv-board`](../hyperv-board/USAGE.md): with it
+this machine and its card are a network for your program, as Linux has one.
 
 ### When the machine is to go off
 
@@ -407,8 +401,8 @@ device. One `catch` around the machine is enough:
 ```cpp
 try {
   hv::testing::machine vm(pc.host);
-  hv::storvsc controller(vm);
-  const bool ours = vm.run(write_diary(vm, controller, {.lun = 1}, &say), controller);
+  hv::disk_controller controller(vm);
+  const bool ours = vm.run(write_diary(vm, controller, {.lun = 1}, &say));
   std::fputs(ours ? "written" : "the disk is somebody else's", stdout);
 } catch (const vtr::failure& failed) {
   std::fputs(failed.what(), stdout);
@@ -444,15 +438,14 @@ dead:           the disk controller did not answer in time, after 11 s
 
 - **Every question has a time limit.** Mostly it is 10 seconds. Whatever a disk is asked
   has 180, and up to 45 more, because a busy host can take that long. A change for a disk
-  controller: `controller.start(place, {.request_timeout = vtr::time::seconds(20)})`.
+  controller: `controller.start({.request_timeout = vtr::time::seconds(20)})`.
 - **Saying goodbye can take 100 seconds,** because a host may write its disks out first.
   When your program failed, or the host has just been silent, it gets one second, so that
   you read the reason soon. That is the eighth host above.
 - **`run` throws only what your program threw,** or what kept it from beginning. What went
   wrong after a program that ended well is in `vm.trouble()`, a text or null.
 - **"Not connected" from a disk:** its controller is gone. Each request fails from then
-  on. `co_await controller.stop()`, start it again with `vm.first(hv::scsi_class)`, and
-  open the disks again.
+  on. `co_await controller.stop()`, start it again, and open the disks again.
 - **After a failed write or flush, write again** everything since the last flush that
   succeeded. Reading proves nothing: the new block may come from a memory that a power cut
   empties. A block may also be new in part.
@@ -521,14 +514,7 @@ Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rub
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `if (vm.run(write_diary(vm, controller, where, say), controller))` breaks 2: the
-  controller is named twice, and when you forget the second time, the program waits for
-  ten seconds and blames the host. Wanted:
-  `vm.run(write_diary(vm, controller, where, say))`, or a text that says what is missing,
-  as `kept_adapter` has it.
-- `static std::array<std::byte, 2048> buffer;` breaks 1: you choose a size that you cannot
-  know. Wanted: `co_await card.receive(stop)`, with a buffer of the machine's.
-- "Addresses, names and sockets in one object" breaks 4, and is from the
-  [README](README.md#not-supported): the card moves frames, and a program that wants a
-  connection puts the network together by hand. Wanted: a board for this machine, so that
-  it is `net::machine net(board);`.
+- "Of the integration services: heartbeat" breaks 4, and is from the
+  [README](README.md#not-supported): Hyper-V Manager cannot show that the machine is well,
+  and a script on the host cannot ask it anything. Wanted: a `co_await` for the heartbeat
+  and one for the values, as `shutdown_requested` is one.

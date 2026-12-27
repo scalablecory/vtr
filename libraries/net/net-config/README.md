@@ -241,18 +241,18 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (51 cases): `net::network`'s contract on `machine`, and the names
+`net_machine_test` (54 cases): `net::network`'s contract on `machine`, and the names
 contract of `neighbors` on its `machine_name`; `neighbors`' list of printers on it, with
 and without a cable and beside a name, and a browser when the cable was out for a moment
-and when its card has another address; a
-card whose hardware address changes, seen by a look at the cable or not, with IPv4, with
-IPv6 alone and with a name; forged frames, what a connect says without a cable, an
-address, a name server or an answer, each family alone and one after the other, every way
-that the cable and the address go, a loose plug, a check with the cable out, another
-network after each time without the cable and what goes out there, a tenth of the frames
-lost, each refused config, and the end: what was written just before it, and 240 seeds
-with routers and servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
-(`examples/fridge`).
+and when its card has another address; a card whose hardware address changes, seen by a
+look at the cable or not, with IPv4, with IPv6 alone and with a name, what a DHCPv6 server
+knows it by, and when its neighbors follow; forged frames, what a connect says without a
+cable, an address, a name server or an answer, each family alone and one after the other,
+every way that the cable and the address go, a loose plug, a check with the cable out,
+another network after each time without the cable and what goes out there, a tenth of the
+frames lost, each refused config, and the end: what was written just before it, and 240
+seeds with routers and servers that go on talking. In QEMU it is
+`fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

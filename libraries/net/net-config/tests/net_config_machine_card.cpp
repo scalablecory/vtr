@@ -5,12 +5,17 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
+#include <vtr/core/endian.hpp>
+#include <vtr/dns/message.hpp>
 #include <vtr/exec/with_scope.hpp>
+#include <vtr/mdns/responder.hpp>
 #include <vtr/neighbors/testing/names_contract.hpp>
 #include <vtr/net_config/name_on_machine.hpp>
 #include <vtr/net_config/service_browser.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 
 #include "machine_lab.hpp"
 
@@ -27,19 +32,30 @@ public:
       : pluggable_card(cable), mac_(mac) {}
 
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
-  void replace(io::mac_address mac) noexcept { mac_ = mac; }
+  void replace(io::mac_address mac) noexcept { mac_ = mac, announced_ = 0; }
   io::outcome<void> try_transmit(lease sent) {
     if (std::memcmp(sent.bytes().data() + 6, mac_.bytes.data(), 6) != 0) {
       ++strange_;
       return {};
     }
+    if (announces(sent.bytes()))
+      ++announced_;
     return pluggable_card::try_transmit(std::move(sent));
   }
   [[nodiscard]] unsigned strange() const noexcept { return strange_; }
+  // ARP announcements from the present adapter: to all, with the sender's address as the one that
+  // is asked for (RFC 5227 2.3).
+  [[nodiscard]] unsigned announced() const noexcept { return announced_; }
 
 private:
+  static bool announces(std::span<const std::byte> frame) noexcept {
+    return frame.size() >= 42 && load_be16(frame.data() + 12) == 0x0806 &&
+           frame[0] == std::byte{0xff} && load_be32(frame.data() + 28) != 0 &&
+           load_be32(frame.data() + 28) == load_be32(frame.data() + 38);
+  }
+
   io::mac_address mac_;
-  unsigned strange_ = 0;
+  unsigned strange_ = 0, announced_ = 0;
 };
 
 struct slot_board : net::testing::office_board {
@@ -190,6 +206,29 @@ TEST_CASE("machine: its first adapter may come after it was made") {
   CHECK(net::run(in.net, [](auto& on) { return begins_without(on); }));
   CHECK(in.net.tcp_ip().mac() == second_mac);
   CHECK_EQ(in.net.card().strange(), 0u);
+}
+
+TEST_CASE("machine: a DHCPv6 server knows it by its first adapter's address, also after another") {
+  // The first is there when the machine is made, or comes later.
+  for (const auto at_first : {first_mac, io::mac_address{}}) {
+    office_with_slot in(1, at_first);
+    in.office.router6 = net::testing::office::router::managed;
+    const bool there = at_first == first_mac;
+    if (!there)
+      in.net.card().unplug();
+    net::run(in.net, [&](auto& on) { return pause(on, 5_s); });
+    CHECK_EQ(in.office.dhcp6.clients.size(), there ? 1u : 0u);
+    for (const auto each : {second_mac, io::mac_address{{0x02, 0, 0, 0, 0, 0x33}}}) {
+      net::run(in.net, [&](auto& on) { return exchange(on, each, 15_s); });
+      const auto gets_one = [](slot_machine& on) -> task<bool> {
+        co_await pause(on, 65_s); // the router speaks once a minute
+        co_return !on.ipv6().now().address.is_any();
+      };
+      CHECK(net::run(in.net, gets_one));
+    }
+    REQUIRE(in.office.dhcp6.clients.size() == 1u);
+    CHECK(in.office.dhcp6.clients.front() == dhcp6::duid::from_mac(there ? first_mac : second_mac));
+  }
 }
 
 TEST_CASE("machine: an adapter replaced between two runs is seen by the second") {
@@ -386,4 +425,142 @@ TEST_CASE("machine: after another adapter its browser asks anew, and what is sil
       CHECK(all.left == "Laser");
       CHECK(all.questions >= 3u);
     }
+}
+
+namespace {
+// Another machine that knows where slot.local is, and asks nobody: it believes what it hears. A
+// record with the cache-flush bit puts older ones out after a second (RFC 6762 10.2).
+struct name_memory {
+  std::optional<io::ipv4_address> address, next;
+  time::instant from{}; // when `next` takes the place of `address`
+  unsigned beside = 0;  // records without the bit, which leave the old address
+
+  void hear(std::span<const std::byte> bytes, time::instant now) {
+    dns::reader message(bytes);
+    const auto head = message.read_header();
+    REQUIRE(head);
+    for (unsigned i = 0; i < head->qdcount; ++i) {
+      dns::reader::question asked;
+      REQUIRE(message.read_question(asked));
+    }
+    dns::name slot;
+    REQUIRE(slot.assign("slot.local"));
+    for (int i = 0; head->is_response() && i < head->ancount; ++i) {
+      dns::reader::record each;
+      REQUIRE(message.read_record(each));
+      if (each.type != dns::type_a || !equal(each.rname, slot) || each.ttl == 0)
+        continue;
+      const io::ipv4_address said{load_be32(each.rdata.data())};
+      if (!(each.rclass & mdns::cache_flush))
+        ++beside;
+      else if (!address)
+        address = said;
+      else if (said != address && !next)
+        next = said, from = now + 1_s;
+    }
+  }
+};
+task<void> remember(net::udp_socket& socket, buffer_pool& pool, exec::executor& loop,
+                    io::cancel_token stop, name_memory& out_memory) {
+  while (true) {
+    const auto got = co_await socket.receive_from(pool.try_acquire(), stop);
+    if (!got.status)
+      co_return;
+    out_memory.hear(got.buffer.bytes(), loop.now());
+  }
+}
+// When the machine has its next address.
+task<void> move_named(office_with_slot& in, name_type& name, time::instant& out_moved,
+                      exec::open_scope& beside) {
+  beside.start(name.run(beside.token()));
+  (void)co_await name.wait_for_name(30_s);
+  co_await pause(in.net, 5_s);
+  in.office.dhcp.next = net::testing::addr(51);
+  co_await exchange(in.net, second_mac, 2_s);
+  while (!is_at(in.net.own_address(), 51))
+    co_await pause(in.net, 100_ms);
+  out_moved = in.net.loop().now();
+  co_await pause(in.net, 20_s);
+  beside.cancel();
+}
+task<time::instant> moved_at(office_with_slot& in, name_type& name) {
+  time::instant moved;
+  co_await exec::with_scope(
+      [&](exec::open_scope& beside) { return move_named(in, name, moved, beside); });
+  co_return moved;
+}
+} // namespace
+
+TEST_CASE("machine: a neighbor that knew the name at the last adapter's address hears of the next "
+          "within seconds") {
+  office_with_slot in;
+  net::stack& at = in.office.add_machine(60);
+  auto socket = at.udp_bind(mdns::port);
+  CHECK(at.join_group(mdns::group));
+  fixed_buffer_pool<2048, 8> pool;
+  name_memory memory;
+  in.office.loop.spawn(remember(socket, pool, in.office.loop, in.close.token(), memory));
+  name_type name(in.net, {.hostname = "slot"});
+  const time::instant moved = net::run(in.net, [&](auto&) { return moved_at(in, name); });
+  CHECK(memory.address == net::testing::addr(50));
+  CHECK(memory.next == net::testing::addr(51));
+  // Three probes, 250 ms apart, after a pause of as much (8.1), and the second of 10.2.
+  CHECK(memory.from - moved < 3_s);
+  CHECK_EQ(memory.beside, 0u);
+  in.office.finish(in.close); // before the socket goes
+}
+
+namespace {
+struct called {
+  bool before = false, after = false, same = false;
+  unsigned announced = 0; // by the next adapter, before the call
+  double seconds = 0;     // that the call after the exchange took
+};
+task<bool> calls(office_with_slot& in, io::ipv6_endpoint to) {
+  auto stream = co_await in.lab_machine->tcp6_connect(to);
+  if (!stream)
+    co_return false;
+  std::array<std::byte, 1> room{std::byte{'x'}};
+  const auto sent = co_await stream->write(got_again(room, 1), {}, io::write_option::flush);
+  if (!sent.status)
+    co_return false;
+  room[0] = {};
+  const auto got = co_await stream->read(lease::borrow(room));
+  co_return got.status && *got.status == 1 && room[0] == std::byte{'x'};
+}
+// The lab calls the machine, whose next adapter gets the same address.
+task<void> call_across(office_with_slot& in, exec::open_scope& beside, called& all) {
+  beside.start(echo_at_home(in, beside.token()));
+  co_await pause(in.net, 5_s);
+  const auto me = in.net.own_address();
+  REQUIRE(me);
+  all.before = co_await calls(in, {*me, lab_port});
+  in.office.dhcp.next = net::testing::addr(50);
+  co_await exchange(in.net, second_mac, 2_s);
+  while (!in.net.has_cable() || !in.net.own_address())
+    co_await pause(in.net, 100_ms);
+  all.same = in.net.own_address() == me;
+  all.announced = in.net.card().announced();
+  const time::instant then = in.net.loop().now();
+  all.after = co_await calls(in, {*me, lab_port});
+  all.seconds = seconds_of(in.net.loop().now() - then);
+  beside.cancel();
+}
+task<called> called_across(office_with_slot& in) {
+  called all;
+  co_await exec::with_scope([&](exec::open_scope& beside) { return call_across(in, beside, all); });
+  co_return all;
+}
+} // namespace
+
+TEST_CASE("machine: a neighbor reaches it at the same address on the next adapter at once") {
+  office_with_slot in;
+  const called all = net::run(in.net, [&](auto&) { return called_across(in); });
+  CHECK(all.before);
+  CHECK(all.same);
+  CHECK(all.after);
+  // What the neighbor knew is replaced before it calls, so that nothing is sent twice. Its question
+  // for the router tells the neighbor too; who only listens for announcements needs this one.
+  CHECK_EQ(all.announced, 1u);
+  CHECK(all.seconds < 0.5);
 }

@@ -131,6 +131,9 @@ public:
     if (this->is_running())
       client_.link_changed(true);
   }
+  // The card has its first hardware address, or another: a DHCPv6 server knows the machine by the
+  // first one from then on (dhcp6::client::first_mac).
+  void new_mac(io::mac_address mac) noexcept { client_.first_mac(mac); }
 
   // For the parts of this object: a message goes out, and there was no page for a buffer.
   void question() noexcept {

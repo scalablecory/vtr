@@ -1,6 +1,6 @@
 # 0265: Drivers for firmware and hypervisors in one call
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-26)
 - Date: 2026-12-26
 - Phase: 12m (batches 13a to 13c, the items of `virtio`, `hyperv` and `uefi`)
 - Governs: `hal/virtio/`, `hal/hyperv/`, `hal/uefi/`, `libraries/io/async-io/`, `libraries/platform/pci/`, `libraries/core/c-functions/`
@@ -365,7 +365,9 @@ the same code to the byte. Its Hyper-V variant has the repaired drivers, and is 
     its disks first. When the program failed, or something has just waited for an answer
     in vain, the leave gets 1 s, so that the reason is not held back, and the other
     devices are not waited for either. A silence of an hour ago does not count. What the
-    host still has of our memory stays out of use.
+    host still has of our memory stays out of use. Memory that is somebody else's after
+    the leave is the exception (`guest::needs_memory_back`): then it has its whole time,
+    for waiting is better than memory that two write to.
   - **A machine can run again after any end.** What the last run could not finish, a leave
     that the host answers late or a stop without memory, is finished first. If the host
     has still not answered, the program does not begin, and `run` says so.
@@ -505,11 +507,13 @@ the same code to the byte. Its Hyper-V variant has the repaired drivers, and is 
   specs beside it. All of it on the simulated host; the bus also on QEMU's.
 - A real Hyper-V, that of Windows 11 (2026-12-26, two images, one run each). `run` came
   back 0 ms after the end of a program that had written 47 MB and flushed nothing. An
-  adapter that was taken away let go of its memory after 1026 ms, all 464 pages, and the
-  next adapter brought the network back. The host changed 0 bytes of those pages in the 3
-  s after that, and 0 after a stop under heavy sending; a second `run` after it had the
-  network again. Not tried: a stop or a restart that Hyper-V asks for (item 10), whether
-  the host still sends out memory that it gave back, and a second start of the diary.
+  adapter that was taken away had its memory settled after 1026 ms, all 464 pages (the
+  bus's own wait of `rescind_linger` is 1000 of them, so this says nothing of how long the
+  host needs), and the next adapter brought the network back. The host changed 0 bytes of
+  those pages in the 3 s after that, and 0 after a stop under heavy sending; a second
+  `run` after it had the network again. Not tried: a stop or a restart that Hyper-V asks
+  for (item 10), whether the host still sends out memory that it gave back, and a second
+  start of the diary.
 - The shutdown service, read on 2026-12-26, nothing copied: the guest's side in Linux
   (`drivers/hv/hv_util.c`, `include/linux/hyperv.h`) and the host's in OpenVMM
   (`hyperv_ic/src/shutdown.rs`, `hyperv_ic_protocol/src/shutdown.rs`). Microsoft's public

@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::service` from their browser.
 - `dhcp_server::client`: the hardware address of who asked last.
 Usage guide unchanged: only a test of a card that is replaced needs it.
+- `dhcp6_server::clients`: the DUIDs of all who asked.
+Usage guide unchanged: only a test of who a machine is to DHCPv6 needs them.
 - `testing/office.hpp` (decision 0248): a network in the program, with a DHCP server, a
   DHCPv6 server, an IPv6 router and a name server of good or bad manners, and neighbors with
   names that can be switched off or lose their power.

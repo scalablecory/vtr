@@ -489,10 +489,16 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
   rebinding), and a change that another website's page asks for with 403. `web::called`
   allows a name. With `from_everywhere` every name is answered, since the server cannot
   know its own; the alternative, 421 there too, would refuse a phone that uses a name that
-  nobody listed. A change is taken from a page whose origin has the request's own Host,
-  port included, or a name in `web::called` at any port, and refused from every other. The
-  scheme is not compared: behind a server that ends TLS the page is `https` and the
-  request is not.
+  nobody listed. A server with `web::found_as` has a name (2026-12-27): it answers to
+  addresses, to names that only a network at home can have (one label, `.local`, `.lan`,
+  `.home.arpa`, `.internal`) and to those in `web::called`, and refuses the others
+  with 421. The alternative, its own name alone, would refuse what a router or Windows
+  calls it, and protects no better: no website can have such a name. Who gets that 421 is
+  often a person who typed a router's name, so its page links to the server's own name,
+  and a line tells the program's user which `web::called` allows it. A change is taken
+  from a page whose origin has the request's own Host, port included, or a name in
+  `web::called` at any port, and refused from every other. The scheme is not compared:
+  behind a server that ends TLS the page is `https` and the request is not.
 - **Servers that share a key file** make it one at a time, under a lock of the system
   (`flock` on the directory, on Windows a file that nobody else can open), and serve what
   is in it then. The wait for the lock ends after 2 s: a start never waits without a
