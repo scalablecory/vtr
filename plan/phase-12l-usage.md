@@ -255,8 +255,9 @@ parts of the same area, each closed as a batch.
           but `server.log`; the device's name is the one in the program; there is no
           number to type; the device has to be there and up, or the program says so and
           ends with 1; the reader's own network is not reached from the namespace.
-    - [ ] The program's lines about the device that is not there, is not up or is deleted
-          were tried by hand, and no test has them.
+    - [x] The lines about the device that is not there, is not up or is deleted are
+          `desk-board`'s, with a test for each (`desk_board_card_test_netns`,
+          `desk_board_troubles_netns`).
   - [x] `core`, `json`, `signal-envelope` and `audio-dynamics`: the pictures, the file of
         settings and the recordings that the reader names, in place of bytes written in
         the program. The steady tone of `audio-dynamics` moved to "Testing your program".

@@ -61,6 +61,8 @@ samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); whit
 .try-path input { flex: 1; min-width: 0; max-width: 20rem; padding: 0.4rem 0.7rem; font: 1rem var(--code); color: var(--text); background: var(--raised); border: 2px solid var(--outline); }
 .examples { margin-bottom: 0.75rem; color: var(--text-soft); }
 .examples button { margin: 0 0.4rem 0.4rem 0; padding: 0.15rem 0.6rem; font: 0.875rem var(--code); color: var(--text); background: var(--raised); border: 1px solid var(--outline); }
+.examples button { position: relative; }
+.examples button::before { content: ""; position: absolute; inset: -0.2rem; } /* a finger's room */
 .examples button:hover { background: var(--accent-tint); }
 /* As high as the longest way of the table's paths, four lines here: what is below stays. */
 #steps { height: 6.6em; overflow: auto; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; }

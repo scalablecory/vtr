@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import sys
+import time
 
 from . import spec as specs
 
@@ -69,10 +70,20 @@ def told(entries, since, whole, out):
         out.write('(%d more specs; --spec F --unproven names the entries of one)\n' % len(
             most[SHOWN:]))
     count = sum(of.values(), collections.Counter())
-    out.write('mutate: %d of %d entries have no verdict that proves them at this code: %d whose '
-              'last was no pass, %d without a run, %d that passed at other code (the runs recorded '
-              'on this machine%s)\n' % (len(entries) - count[PROVEN], len(entries), count[NO_PASS],
-                                        count[NO_RUN], count[OTHER], since))
+    out.write('mutate: %d whose last verdict was no pass; by %s, %d of %d entries have no verdict '
+              'at this code: %d without a run, %d that passed at other code\n' % (
+                  count[NO_PASS], since, len(entries) - count[PROVEN], len(entries),
+                  count[NO_RUN], count[OTHER]))
+
+
+def reach(first, now):
+    """How far back the record goes whose first run was at `first` (None: it has none)."""
+    if first is None:
+        return "this machine's record, which has no run yet"
+    hours = max(0, int(now - first)) // 3600
+    return "this machine's record of the last %s (since %s)" % (
+        '%d hours' % hours if hours < 72 else '%d days' % (hours // 24),
+        datetime.datetime.fromtimestamp(first).strftime('%Y-%m-%d %H:%M'))
 
 
 def main(root, spec_list, out=None):
@@ -85,7 +96,7 @@ def main(root, spec_list, out=None):
             raise store.Broken('%s is in no git repository' % root)
         db = store.connect(path)
         first = db.execute("SELECT MIN(at) FROM results WHERE kind='mutation'").fetchone()[0]
-        since = ' since %s' % datetime.date.fromtimestamp(first) if first else ': none yet'
+        since = reach(first, time.time())
         entries = judged(root, spec_list or specs.tracked_specs(root), db)
     except (store.Broken, store.sqlite3.Error) as e:
         out.write('mutate: no record of runs to read: %s\n' % e)

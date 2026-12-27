@@ -453,6 +453,11 @@ event comes first.
 The repair of a test that fails on a busy machine is shown by making the machine slow on
 purpose (a delay in the fake, a longer build): the old test fails with it, the new passes.
 
+A check that every wait or every window size of a page test repeats is timed first, with
+and without it: 27 ms each were 15 s in one test. A change of a style sheet begins with
+pictures of the page, which a script compares afterwards. Room for a finger needs no
+larger button: a `::before` over it moves nothing.
+
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root`
 ignores its margin there, so what loads "when near" gets `root: document` and a test at
 the margin's edge; and one frame shows one page for the whole test (after a second one Tab

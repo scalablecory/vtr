@@ -19,6 +19,8 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
               'libraries/core/unwind/src/abi.cpp': 'kvm-x86_64',
               'libraries/core/unwind/src/image_tables.cpp': 'kvm-x86_64',
               'libraries/core/cxxabi/src/end_cleanup.cpp': 'qemu-cortex-m',
+              # an image's program in a guide of the desktop's
+              'hal/linux/desk-board/examples/plant_pot_image.cpp': 'kvm-x86_64',
               # an image's part of a library with a hosted one
               'libraries/core/throw-trace/src/image.cpp': 'kvm-x86_64',
               # the C++ runtime's ABI layer is built only without a hosted runtime

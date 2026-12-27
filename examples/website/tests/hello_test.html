@@ -16,9 +16,10 @@ const page = frame.contentWindow, doc = page.document;
 await letters(page);
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
 const eyes = reader(); // looks at the words after each change
+const settled = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
 const drawn = async () => {
-  await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
-  eyes.look(page);
+  await settled();
+  eyes.look(page); // 27 ms
 };
 const picture = () => find("#screen").getAttribute("src");
 const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").length - 2;
@@ -176,16 +177,30 @@ if (find("#answer").textContent) doc.dispatchEvent(new page.KeyboardEvent("keydo
 page.scrollBy = ({ top }) => page.scrollTo({ top: page.scrollY + top, behavior: "instant" }); // no wait for a glide
 const bad = [], forms_seen = new Set();
 let windows = 0;
+// The words are looked at once for each width, with the longest answer there: the other states of
+// the 108 windows differ in where the page is scrolled to.
+const long = options.map((line) => {
+  line.click();
+  const many = find("#answer").textContent.length;
+  line.click();
+  return [many, line];
+}).reduce((a, b) => b[0] > a[0] ? b : a)[1];
 for (const high of [600, 700, 900, 1100])
   for (let wide = 360; wide <= 1400; wide += 40) {
     frame.style.width = `${wide}px`;
     frame.style.height = `${high}px`;
-    await drawn();
+    await settled();
+    if (high === 900) {
+      long.click();
+      await drawn();
+      long.click();
+      await settled();
+    }
     windows += 1;
     for (const [line, block] of [[options[0], "center"], [option("web::h3{}"), "end"], [options.at(-1), "center"]]) {
       line.scrollIntoView({ block });
       line.click();
-      await drawn();
+      await settled();
       const glass = find("#glass").getBoundingClientRect(), at = line.getBoundingClientRect();
       const stacked = page.getComputedStyle(find("#say")).position === "fixed", words = find("#answer .part, #answer").getBoundingClientRect();
       forms_seen.add(stacked ? "one column" : "two columns");

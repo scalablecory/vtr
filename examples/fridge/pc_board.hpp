@@ -8,6 +8,7 @@
 #include <vtr/e1000/card.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/platform/pci_devices.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -22,6 +23,8 @@ public:
   pc_board(const pc_board&) = delete;
   pc_board& operator=(const pc_board&) = delete;
   ~pc_board() { lines_.set_sink(nullptr); }
+  // Its switch is the PC's, which no program hears of.
+  [[nodiscard]] static vtr::io::cancel_token off() noexcept { return {}; }
 
   [[nodiscard]] vtr::exec::executor& loop() noexcept { return loop_; }
   [[nodiscard]] vtr::platform::entropy& entropy() noexcept { return entropy_; }

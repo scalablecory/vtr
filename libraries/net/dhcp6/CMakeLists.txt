@@ -28,9 +28,8 @@ vtr_example(NAME dhcp6_example SOURCES examples/dhcp6_example.cpp DEPS dhcp6
   OUTPUT examples/dhcp6_example.out FOOTPRINT dhcp6)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device, with dnsmasq at its other end
   foreach(example dhcp6_first dhcp6_watch)
-    vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/tap_machine.hpp
-      examples/address_watch6.hpp
-      DEPS dhcp6 netstack executor uring random-linux
+    vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch6.hpp
+      DEPS dhcp6 netstack executor desk-board
       OUTPUT examples/${example}.out DRIVER examples/${example}.py)
     if(TEST ${example}_runs) # tools/netns/example_net.py skips it where Linux gives no such
       set_tests_properties(${example}_runs PROPERTIES SKIP_RETURN_CODE 77) # network

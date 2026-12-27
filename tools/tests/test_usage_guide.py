@@ -464,6 +464,22 @@ class Examples(Tree):
         self.assertEqual(len(got), 1)
         self.assertIn('no tier runs the test boot,', got[0])
 
+    def test_an_images_program_is_held_by_the_cmake_file_that_boots_it(self):
+        self.write('examples/image.cpp', '')
+        guide = '<!-- expected: app/CMakeLists.txt#boot -->\n```text\nup\n```\n'
+        self.write('app/CMakeLists.txt', '')
+        cmake = self.d / 'app/CMakeLists.txt'
+        tested = self.compared('first', 'task')
+        boot = {'test': 'boot', 'expected': None, 'files': []}
+        cmake.write_text('SOURCES ${R}/hal/%s/examples/image.cpp' % self.d.name)
+        self.assertEqual(self.problems(tested + [boot], guide), [])
+        # A test that no tier runs holds nothing, nor does a name that is only alike.
+        self.assertIn('examples/image.cpp: no test', self.problems(tested, guide)[-1])
+        for other in ('%s/examples/image.cpp.in', 'x%s/examples/image.cpp'):
+            cmake.write_text('SOURCES ${R}/hal/' + other % self.d.name)
+            self.assertIn('examples/image.cpp: no test',
+                          self.problems(tested + [boot], guide)[-1])
+
     def test_a_platforms_program_needs_what_a_test_of_that_platform_expects(self):
         shown = '\n<!-- example: ../platforms/p/demo/x.cpp -->\n```cpp\nx\n```\n'
         says = '<!-- expected: ../platforms/%s/CMakeLists.txt#boot -->\n```text\nup\n```\n'
