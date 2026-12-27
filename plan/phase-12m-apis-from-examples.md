@@ -339,6 +339,8 @@ stack) go together.
           `neighbors_services_fuzz`, `net_machine_test`). On Linux avahi is the printer
           (`net_linux_printers_avahi`), on Windows one on the loopback interface
           (`net_windows_links_test`). The one on `net::machine` is the same class.
+          A model of a network with strangers, takeovers, lost packets and refused memory
+          (`neighbors_model.hpp`) agrees with it, with `most` and without.
       - [ ] No real printer was met. It needs the owner's yes, since it asks their home
             network.
       - [ ] EPZ-01: a neighbor that has a link-local IPv6 address alone is found, and
@@ -349,11 +351,11 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
-      - [ ] An image that has a browser has some 34 KB more code than with the one before
-            (`freestanding_link_probe`: 33,984 bytes on `kvm-x86_64`, 34,816 on
-            `qemu-aarch64`); one without
+      - [ ] An image that has a browser has some 38 KB more code than with the one before,
+            and 9 KB more tables (`.text` of `freestanding_link_probe`: 38,592 bytes on
+            `kvm-x86_64`, 38,912 on `qemu-aarch64`); one without
             (`hello_web`, `fridge_uefi`) has none. What less would do is not looked for.
-      - [ ] A printer that speaks four ways over both families costs 5,856 bytes, for the
+      - [ ] A printer that speaks four ways over both families costs 6,152 bytes, for the
             texts and for a list over all links beside the tables. What less would do is
             not looked for.
       - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows

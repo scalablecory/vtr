@@ -952,7 +952,7 @@ form that has to reach into `detail/`.
   (`net_linux_printers_avahi`), one is found on Windows' loopback interface
   (`net_windows_links_test`), and an evening's coming and going runs on a made-up network
   (`printer_evening_runs`). Messages of strangers are fuzzed (`neighbors_services_fuzz`).
-  A printer that speaks four ways over IPv4 and IPv6 takes 5,856 bytes. `hello_web` and
+  A printer that speaks four ways over IPv4 and IPv6 takes 6,152 bytes. `hello_web` and
   `fridge_uefi` do not change by a byte. Partial: no real
   printer was met; a connection to a link-local address; IPv6 on the bare stack.
 - The pages linked under "Outside vtr".

@@ -74,8 +74,9 @@ this machine is in no network with neighbors: no cable is plugged in, or it has 
 `kind::printers` is every printer that announces itself, whichever way it is printed to,
 and each comes once, also when it is on the cable and on the wireless. For anything else,
 say the type of the service as its makers do: `"_http._tcp"` is a web page, `"_ssh._tcp"`
-a computer to log in to. `text["ty"]` is what printers say of their model; other services
-have entries of their own.
+a computer to log in to. `text["ty"]` is what printers say of their model, and
+`text["adminurl"]` their own web page, when they have one; other services have entries of
+their own.
 
 **Two seconds are short.** It looks for two seconds from when the computer is in a
 network, and misses who answers later: a printer that sleeps, or one on a poor radio.
@@ -91,7 +92,13 @@ Link `vtr::neighbors`, and `vtr::net-system` for the network of the system you b
 | `service_browser` | `vtr/neighbors/service_browser.hpp` |
 | the codes of what `find_services` throws | `vtr/neighbors/look_error.hpp` |
 | `machine_name`, a name of your own | `vtr/neighbors/machine_name.hpp` |
-| `made_up_neighbor`, for a test | `vtr/net/testing/made_up_neighbor.hpp` |
+| `exec::with_scope`, to run a browser beside your work | `vtr/exec/with_scope.hpp` |
+| `made_up_neighbor` and `made_up_network`, for a test | `vtr/net/testing/made_up_neighbor.hpp` |
+
+`task`, `io::cancel_token` (`stop.requested()` says whether to stop) and `mdns::trouble`
+come with `service_browser.hpp`. Keep a list in a variable before you go through it, as
+the examples do: `for (auto& one : co_await net::find_services(...))` reads a list that is
+gone already, with some compilers.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -190,7 +197,8 @@ The lines with a dash are the test's, which plays the evening.
   a network, what was there has gone ten seconds later.
 - **When it ends.** `next` gives nothing more once its token is cancelled, or `run` has
   ended. Without `run` nothing is found, and `next` waits. With a time,
-  `co_await printers.next(5_s)`, it also returns when there was no news for so long.
+  `co_await printers.next(5_s, stop)`, it also returns when there was no news for so long:
+  `news.error()` is `io::error::timed_out` then, and `io::error::canceled` when it ended.
 - **The whole list**, to draw it anew after each news:
   `printers.each([&](const net::service& one) { ... })`. Which two are the same one?
   Compare `label()`, the name as it was sent.
@@ -201,16 +209,19 @@ down to once an hour. So one that was switched on, and whose first words the rad
 can take that long to be found.
 
 **In a network of strangers, say how many you want.** What is found is kept for as long as
-it is there, a printer that speaks four ways in 5,856 bytes. In a café somebody can
+it is there, a printer that speaks four ways in 6,152 bytes. In a café somebody can
 announce a million printers, and they are kept until memory is out. There, write
 `net::service_browser printers(net, net::kind::printers, {.most = 100})`. A printer that
 is in the list stays there, however many come after it; when it goes, the browser asks who
 else is there. Only a computer that has more than half of all places gives some up to
 others. A print server is such a computer: with four printers and `.most = 6`, one of the
 four leaves the list when a seventh printer comes from elsewhere. Set `most` to more than
-twice what your largest server has, and it keeps them all. `left_out()` says how often
-something found no place since the browser was made: when it is not 0, the list may lack
-somebody. `find_services` takes `.most` too, and does not say that it left somebody out.
+twice what your largest server has, and it keeps all that are in the list. No number keeps
+a place free for one that comes later: when many small computers fill the list first, the
+server waits like everybody. `left_out()` says how often something found no place since
+the browser was made. It never goes back to 0, so compare it with what it was a while ago:
+while it grows, the list lacks somebody. `find_services` takes `.most` too, and does not
+say that it left somebody out.
 
 A look or a browser has one task for each network that the computer is in, and allocates
 their coroutine frames, the largest of 3 KiB with GCC and 8 KiB with Clang.
@@ -306,10 +317,10 @@ no type throws `invalid_argument` at once: write `"_ipp._tcp"`.
 A `service_browser` and a `machine_name` stay, so they throw nothing of this. They try
 again by themselves, and `printers.trouble()` and `name.now().trouble` say what is in the
 way: an `mdns::trouble`, which `describe` puts in words, and `mdns::trouble::none` while
-one network at least works. No news comes for it, so a program that shows it looks now and
-then, for example after each `next(5_s)`, or in a task of its own that waits with
-`co_await net.loop().sleep_for(1_s, stop)`. What `run`, `next` and `find_services` do
-throw is `out_of_space`, when there is no memory to go on.
+one network at least works. Before `run` has begun it is `not_running`. No news comes for
+it, so a program that shows it looks now and then, for example after each
+`next(5_s, stop)`. What `run`, `next` and `find_services` do throw is `out_of_space`, when
+there is no memory to go on.
 
 What no error tells you: **a firewall that drops the answers looks like nobody there.**
 Windows asks its user once whether a new program may be reached. And a wireless network
@@ -394,15 +405,26 @@ else can happen to a neighbor:
 | In the test | What happens |
 |---|---|
 | `printer.unplug()`, `printer.plug_in()` | its plug is pulled, without a goodbye, and put in again |
-| `printer` is destroyed | it is switched off, and says goodbye |
+| `printer.switch_off()` | it says goodbye, and nothing more |
+| `printer.describe_as(0, {"ty=Model 5", "status=no paper"})` | it says something else of the first that it offers |
 | `printer.give_address(...)` | its router gives it another address |
 | `co_await printer.says("coffee.local", there, 120)` | it says something that is not true |
 | `{.offers = ..., .addresses = made_up_addresses::ipv6}` | it has IPv6 alone |
 | `net.radio(made_up_link::wireless, {.lost = 10, .twice = 20})` | of a hundred packets ten are lost, and twenty come twice |
+| `net.leave(made_up_link::cable)`, `net.join(made_up_link::cable)` | the cable of the program's own computer is pulled out, and put in again |
+| `net.has_slept(8_h)` | the program's own computer slept, and wakes |
 
 To let time pass between two of them, start a second task on the test's network, and wait
 there: `co_await net.loop().sleep_for(5_min)`. `examples/printer_evening.cpp` does it, and
-the five minutes take no time.
+the five minutes take no time. Make every neighbor before `net::run`, also one that comes
+later: `unplug()` it at first, and `plug_in()` when it comes. A neighbor offers eight
+things at most.
+
+A made-up neighbor is found, and takes no connection. To talk to it, put a server at its
+address:
+`net::testing::server door(net, io::text(printer.address()).c_str(), 631, {...})`, of
+[network-testing](../network-testing/README.md), or a `web::testing::server`, as
+`examples/coffee_status.cpp` does.
 
 ## Where it stands
 

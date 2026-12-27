@@ -55,17 +55,23 @@ struct made_up_neighbor::state {
     here.hears = [this](const detail::group_datagram& what) { hear(what.bytes); };
   }
 
+  // The entries as TXT data. False for one that is too long.
+  static bool as_data(const std::vector<std::string>& entries, std::string& out) {
+    for (const std::string& entry : entries) {
+      if (entry.size() > 255)
+        return false;
+      out += static_cast<char>(entry.size());
+      out += entry;
+    }
+    return true;
+  }
   // Gives the responder what is offered. False for what none can offer.
   bool offer() {
     texts.reserve(offers.size());
     for (const made_up_service& each : offers) {
       std::string& text = texts.emplace_back();
-      for (const std::string& entry : each.text) {
-        if (entry.size() > 255)
-          return false;
-        text += static_cast<char>(entry.size());
-        text += entry;
-      }
+      if (!as_data(each.text, text))
+        return false;
       list.push_back({.instance = each.name.c_str(),
                       .type = each.type.c_str(),
                       .port = each.port,
@@ -174,6 +180,15 @@ void made_up_neighbor::give_address(io::ipv4_address address) noexcept {
   state_->here.address = address;
   state_->responder.address_changed();
 }
+void made_up_neighbor::describe_as(std::size_t which, const std::vector<std::string>& text) {
+  std::string data;
+  if (which >= state_->list.size() || !state::as_data(text, data))
+    vtr::raise<vtr::invalid_argument>();
+  state_->texts[which] = std::move(data);
+  state_->list[which].txt = std::as_bytes(std::span(state_->texts[which]));
+  state_->responder.link_changed(true); // it says all that it is anew
+}
+void made_up_neighbor::switch_off() noexcept { state_->over.request_cancel(); }
 
 task<io::ipv4_address> made_up_neighbor::finds(const char* wanted) {
   detail::network_state& on = state_->net;

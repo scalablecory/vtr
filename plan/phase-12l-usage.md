@@ -838,7 +838,11 @@ parts of the same area, each closed as a batch.
         alone: it worked once three names that they had guessed were right (how to wait,
         how to pull a neighbor's plug, how a token is asked). The guide says the first two
         now. A second reader held it against the code; the remarks are worked in.
-    - [ ] No second newcomer has read it since.
+    - [ ] A second newcomer wrote an office's printer list, with a test, from the guide
+          alone. It worked but for one name: `stop.cancelled()`, which is `requested()`
+          and stands in the guide now. What else they had to guess is there too, and a
+          made-up neighbor can be switched off and say something else while a program
+          runs. Nobody has written a program from it without a wrong guess yet.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
   - [x] `tls-stream`: an informed demo. Today: OpenSSL; `openssl s_client
         -verify_hostname`, asked for the wrong name, printed the mismatch, then sent the

@@ -188,10 +188,11 @@ what to send, what is new and when to look again. A responder's observer with
 - After `doubt()` (the computer slept, the cable was out) what is known ends within the
   time given unless it is heard again, and is not sent as a known answer meanwhile, so
   that who has it answers (10.4).
-- Each service takes one block of 688 bytes from `Memory`, the frame pool unless the
-  program names another, and one for its text; all go back with the table. Their number
-  has no bound but the memory, unless the program sets `browse_config::most`; then half of
-  them may come from one source address. When all are taken, the one that has been
+- Each service takes one block of 432 bytes from `Memory`, the frame pool unless the
+  program names another, and one for its text; each host one of 496, and one for each
+  address; all go back with the table. Their number has no bound but the memory, unless
+  the program sets `browse_config::most`; then one source address may have more than half
+  of them only until another needs one. When all are taken, the one that has been
   incomplete the longest goes, but no whole one, and none whose end the program has yet to
   hear of. `stats()` counts what found no place, and the table asks for its type again
   within a second and a quarter of when one is free. A driver of several tables says with

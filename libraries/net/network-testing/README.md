@@ -105,11 +105,10 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   datagram servers, and the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
-- `network_testing_links_test` (12 cases): the contract suite of a neighborhood
+- `network_testing_links_test` (13 cases): the contract suite of a neighborhood
   (`network`'s `neighborhood_contract.hpp`), who hears what, a machine that slept, two
-  machines with one name, what a neighbor offers, its addresses, its plug, and a link that
-  loses and doubles.
-  `neighbors`' tests are over these links too.
+  machines with one name, what a neighbor offers, its text, its addresses, its plug, its
+  end, and a link that loses and doubles. `neighbors`' tests are over these links too.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.

@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdio>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vtr/mdns/responder.hpp>
@@ -186,6 +187,36 @@ TEST_CASE("made-up links: a neighbor with another address tells everybody") {
   there.give_address(elsewhere);
   pass(net, 3_s);
   CHECK(phone.knows("hall.local") == elsewhere);
+}
+
+TEST_CASE("made-up links: a neighbor says something else of what it offers, and is switched off, "
+          "while a program runs") {
+  static constexpr auto evening = [](made_up_network& on, made_up_neighbor& there,
+                                     made_up_neighbor& phone) -> task<void> {
+    auto around = on.neighborhood();
+    auto here = around.join(1);
+    there.describe_as(0, {"ty=Model 6", "status=no paper"});
+    const int heard = co_await times_heard(on, here, "status=no paper");
+    CHECK(heard >= 1); // nobody asked
+    co_await on.loop().sleep_for(3_s);
+    CHECK(phone.knows("hall.local") == there.address());
+    there.switch_off();
+    co_await on.loop().sleep_for(3_s);
+    CHECK(phone.knows("hall.local") == nowhere); // without a goodbye for two minutes
+  };
+  made_up_network net;
+  made_up_neighbor phone(net, made_up_link::cable, "phone");
+  made_up_neighbor there(net, made_up_link::cable, "hall", printer());
+  net::run(net, [&](auto& on) { return evening(on, there, phone); });
+  CHECK_EQ(models(net), 0);
+  int refused = 0;
+  for (const std::size_t which : {0u, 1u})
+    try {
+      there.describe_as(which, {which == 0 ? std::string(256, 'x') : "ty=Model 7"});
+    } catch (const vtr::invalid_argument&) {
+      ++refused;
+    }
+  CHECK_EQ(refused, 2);
 }
 
 TEST_CASE("made-up links: a radio loses and doubles as much as the test says") {

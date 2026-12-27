@@ -15,7 +15,8 @@
 // It answers for its name and what it offers as every machine with multicast DNS does. That is
 // all of it: a server that takes its connections is a net::testing::server or a
 // web::testing::server whose host is its address. It ends before its network, and is made and
-// ended while no program runs on that.
+// ended while no program runs on that: one that comes later is unplugged at first, and one that
+// goes earlier is switched off.
 #pragma once
 
 #include <cstddef>
@@ -78,6 +79,11 @@ public:
   void plug_in() noexcept;
   // Its router gives it another address: it tells everybody. For one with IPv4.
   void give_address(io::ipv4_address address) noexcept;
+  // From now on it says this about what it offers: "ty=Model 5", "status=no paper". It tells
+  // everybody. Throws: invalid_argument for an entry over 255 bytes, or when it offers less.
+  void describe_as(std::size_t which, const std::vector<std::string>& text);
+  // Switches it off while a program runs: it says goodbye within the second, and stays silent.
+  void switch_off() noexcept;
 
   // Asks the others for the name, as somebody does who types it: "coffee.local". The unspecified
   // address when nobody answers within three seconds. For the program's loop.
