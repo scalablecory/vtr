@@ -5,12 +5,15 @@ and can be computed for any recorded snapshot of any worktree.
 
   a compiled test   the checkout's files its build targets are made from (graph.py: their
                     sources and the headers ninja recorded for each object), the commands'
-                    text (rules, flags, defines, include paths), the files of the directory
-                    whose CMakeLists.txt adds the test (data it reads by a compiled-in
-                    path), and the test's command and properties
+                    text (rules, flags, defines, include paths), the files under tests/ of
+                    the directory whose CMakeLists.txt adds the test (data it reads by a
+                    compiled-in path; proven.py takes the same), and the test's command
+                    and properties
   a script test     the same for the targets its build-target labels name, its script and
-                    the Python it imports (pydeps.py), and the files and directories of the
-                    checkout its command names
+                    the Python it imports (pydeps.py), the files and directories of the
+                    checkout its command names, and the files of the directory whose
+                    CMakeLists.txt adds it
+  either            but mutation specs and README, CHANGELOG and USAGE documents
   a "cmd" entry     the files of the checkout its command names, and the Python they
                     import, with the mutated file
   a "test" entry    the fingerprints of its tests on its preset, with the mutated file
@@ -239,7 +242,12 @@ class Tests:
             words = list(command) + list(props.get('REQUIRED_FILES') or [])
             paths |= self.named(words)
             if definer and definer.startswith(self.root + os.sep):
-                paths |= self.under(os.path.relpath(definer, self.root))
+                # A compiled test reads data under its component's tests/ (proven.py does
+                # the same); a script, what is beside its CMakeLists.txt.
+                program = bool(command) and command[0].startswith(self.build_dir + os.sep) \
+                    and not command[0].endswith('.py')
+                d = os.path.relpath(definer, self.root)
+                paths |= self.under(os.path.join(d, 'tests') if program else d)
             norm = json.dumps([command, sorted((k, v) for k, v in props.items()
                                                if k != 'WORKING_DIRECTORY')], sort_keys=True)
             norm = norm.replace(self.build_dir, '@BUILD').replace(self.root, '@ROOT')
