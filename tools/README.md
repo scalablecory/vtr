@@ -120,6 +120,8 @@ Components:
   `tools/tests/browser_mutations.json`.
   `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] [--both-letters] "NAME PATH WxH [dark] [runner] [at=SELECTOR] [click=SELECTOR] [type=SELECTOR=TEXT]"...`
   takes pictures of a site's pages while they are made, down to a telephone's width;
+  `--both-letters` makes each twice, in the system's letters and beside it in the wider ones
+  of GitHub's runner, where words may be cut off;
   `--sheet FILE.png [--before DIR] [--scale N]` puts them beside each other on one picture,
   those of an earlier run above them.
   Tests: `tools/tests/test_look.py`; mutations: `tools/tests/look_mutations.json`.

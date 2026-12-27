@@ -2881,8 +2881,8 @@ Done:
   - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
     while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
     and keep the pass when the merge base is the same. (The same.)
-  - [ ] `tools/browser/look.py` takes each picture in both letters, Windows' and those of
-    GitHub's runner: words cut off in the wider ones were found only after the mutations.
+  - [x] `tools/browser/look.py --both-letters` takes each picture in Windows' letters and in
+    those of GitHub's runner: words cut off in the wider ones were found only after the mutations.
     (Self-review of the theme studio's rough spots, 2026-12-26.)
   - [x] The gate's estimate counts the processors that it may use (`taskset`,
     `VTR_TIDY_JOBS`): it said 11 min 33 s for 21 min 46 s, and noted 32 jobs where it had
