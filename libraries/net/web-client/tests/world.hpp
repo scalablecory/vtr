@@ -35,7 +35,8 @@ inline std::string told(const vtr::failure& e) {
 }
 
 // What a server does then.
-enum class then { listens, hangs_up, sleeps, drips };
+// `ends` says, a while later, that nothing more will come, and hears no more either.
+enum class then { listens, hangs_up, sleeps, drips, ends };
 // What it says to one request, and what more a while later without being asked.
 struct reply {
   std::string bytes;
@@ -209,7 +210,14 @@ private:
         }
         if (said.after == then::hangs_up)
           co_return;
-        if (said.after == then::sleeps)
+        if (said.after == then::ends) {
+          (void)co_await w.net->loop().sleep_for(a_while, stop);
+          if constexpr (requires { peer.stream(); })
+            (void)peer.stream().shutdown_write();
+          else
+            (void)peer.stream.shutdown_write();
+        }
+        if (said.after == then::sleeps || said.after == then::ends)
           (void)co_await w.net->loop().sleep_for(time::seconds(60), stop);
       }
     } catch (const vtr::failure&) { // the client hung up without a goodbye

@@ -63,8 +63,9 @@ public:
   fields(std::initializer_list<http::field> list) noexcept : all_(list.begin(), list.size()) {}
   fields(std::span<const http::field> list) noexcept : all_(list) {}
   // Not `options.extra = {{"Accept", "text/plain"}}`: such a list is gone after its line. It is
-  // written out in the call, or stands in an array that lives as long as the options. `{}` is such
-  // a list too: for none, `web::fields()`.
+  // written out in the call; options that stand in a variable, also those that are made with
+  // their fields, look into an array that lives as long as they do. `{}` is such a list too: for
+  // none, `web::fields()`.
   fields& operator=(std::initializer_list<http::field> list) = delete;
   [[nodiscard]] std::span<const http::field> all() const noexcept { return all_; }
 

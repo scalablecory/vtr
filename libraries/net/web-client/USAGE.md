@@ -261,7 +261,9 @@ every address that the client is asked for, and one with `http://` is refused, s
 server shows no certificate there.
 
 A resolver of your own is one argument more, `web::client web(net, names, {...})`: any of
-[`dns`](../dns/USAGE.md). `request("DELETE", address, "")` sends other methods.
+[`dns`](../dns/USAGE.md). `request("DELETE", address, "")` sends other methods. The fields
+of `.extra` are written in the call, as above; options that you keep in a variable look
+into an array of fields that you keep too.
 
 A request and its body leave in one write as long as both fit into 16 KiB, so a small
 report is one packet. A longer body follows its head.

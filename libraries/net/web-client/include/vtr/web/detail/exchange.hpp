@@ -494,8 +494,8 @@ private:
     nothing_behind_ = wire_.marks.heads.only(stats_.interim - interim + 1);
     head_room.lift();
     keep_head(**came);
-    // A yes to a part of what was sent: it may have kept that for the whole.
-    if (cut_short_ && head.status / 100 == 2)
+    // A yes to a part of what was sent, or "done, look there": it may have kept that for the whole.
+    if (cut_short_ && (head.status / 100 == 2 || becomes_get(head.status, request.method)))
       co_return error::cut_off;
     unless_answered.on = nullptr;
     config_.read_timeout = silence_;
@@ -597,14 +597,17 @@ private:
     if (early.empty())
       co_return false;
     bool sent = false;
+    std::optional<errc> gone;
     {
       io::linked_cancel_source sending(stop);
       io::cancel_source listening, heard;
       time_.stop = sending.token();
       co_await vtr::when_all(send_beside(request, what, sent, listening, heard.token()),
-                             listen(early, listening.token(), sending.source(), heard));
+                             listen(early, listening.token(), sending.source(), heard, gone));
     }
     time_.stop = stop;
+    if (gone) // why the sending was stopped, which itself says only that it was
+      wire_.marks.failure = gone;
     if (early.size() == 0 || stop.requested())
       co_return sent;
     if (!sent) {
@@ -636,24 +639,25 @@ private:
     if (!sent && !time_.stop.requested())
       (void)co_await loop->sleep_for(rest_within, heard);
   }
-  // The one who listens, until there is the status of an answer. A no ends the `sending`, and so
-  // does a server that is gone.
+  // The one who listens, while there is room for what comes. A no ends the `sending`, and so does
+  // a server that is `gone`, which is why then. `heard` ends when there is the status of an answer.
   task<void> listen(vtr::lease& early, io::cancel_token listening, io::cancel_source& sending,
-                    io::cancel_source& heard) {
+                    io::cancel_source& heard, std::optional<errc>& gone) {
     int status = 0;
-    bool gone = false;
-    while (status == 0 && !gone && early.tailroom() != 0) {
-      auto more = co_await wire_.listen(std::move(early), listening);
-      early = std::move(more.buffer);
+    while (status < 400 && !gone && early.tailroom() != 0) {
+      // Into its free room: a read that fails may keep the buffer, with what came before it.
+      const auto more = co_await wire_.listen(vtr::lease::borrow(early.spare()), listening);
+      early.commit(more.status.value_or(0));
       if (listening.requested())
         break;
-      gone = !more.status || *more.status == 0;
-      if (gone) {
-        wire_.marks.failure = more.status ? errc::connection_reset : more.status.error();
-        break;
+      if (!more.status || *more.status == 0) {
+        gone = more.status ? errc::connection_reset : more.status.error();
+      } else if (status == 0) {
+        const auto all = early.bytes();
+        status = early_status({reinterpret_cast<const char*>(all.data()), all.size()});
       }
-      const auto all = early.bytes();
-      status = early_status({reinterpret_cast<const char*>(all.data()), all.size()});
+      if (status != 0)
+        heard.request_cancel();
     }
     if (status >= 400 || gone)
       sending.request_cancel();

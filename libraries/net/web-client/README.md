@@ -93,11 +93,11 @@ nobody knows whether it was done.
 
 A server that answers before it has all of a body over 16 KiB, or of one in pieces, is
 heard. After a status of 400 or more nothing further is sent to it and the connection is
-closed (RFC 9112 9.5); the answer is a value as any other. A yes from a server that then
-does not take the rest is `maybe_done`, as it may have kept a part for the whole. What a
-body's `read`, `size` or `rewind` throws passes through as it is, and a `web::file` throws
-`web::file_error`. One that ends before the size it gave is `body_too_short`, an
-`io_failure`. After these the server has only a part, and can tell.
+closed (RFC 9112 9.5); the answer is a value as any other. A yes, or a redirect that wants
+a GET, from a server that then does not take the rest is `maybe_done`, as it may have kept
+a part for the whole. What a body's `read`, `size` or `rewind` throws passes through as it
+is, and a `web::file` throws `web::file_error`. One that ends before the size it gave is
+`body_too_short`, an `io_failure`. After these the server has only a part, and can tell.
 
 ## Limits and frames
 

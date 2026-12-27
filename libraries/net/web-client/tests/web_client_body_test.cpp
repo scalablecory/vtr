@@ -421,9 +421,9 @@ TEST_CASE("web client body: a no that comes before the end is the answer, and en
         };
       };
       says_no("");
-      plain_source endless{.total = std::size_t{1} << 40};
-      CHECK_EQ(s.post(endless), "413 Content Too Large: too large");
-      CHECK(endless.given < 5'000'000);
+      plain_source long_one{.total = 30'000'000};
+      CHECK_EQ(s.post(long_one), "413 Content Too Large: too large");
+      CHECK(long_one.given < 5'000'000);
       CHECK(s.took < 1_s);
       CHECK_EQ(s.connections, 2); // half a request is on the first
       CHECK_EQ(s.next, "next");
@@ -455,28 +455,35 @@ TEST_CASE("web client body: a yes that comes before the end does not end the sen
 
 TEST_CASE("web client body: a yes from a server that does not take the rest is none") {
   both_ways([](sender& s) {
-    for (const then after : {then::sleeps, then::hangs_up}) {
-      s.impatient_after = 1'000;
-      s.answer = [&s, after](const std::string&) {
-        s.impatient_after = 0;
-        return reply{ok("got it").bytes, after};
-      };
-      plain_source endless{.total = std::size_t{1} << 40};
-      CHECK_EQ(s.post(endless, {.silence = 3_s}), std::string(nobody_knows));
-      CHECK(s.took < 4_s);
-      CHECK_EQ(s.next, "next");
+    for (const then after : {then::sleeps, then::hangs_up, then::ends}) {
+      for (const reply& yes : {ok("got it"), moved(303, "/done"), moved(302, "/done")}) {
+        s.impatient_after = 1'000;
+        s.answer = [&](const std::string&) {
+          s.impatient_after = 0;
+          return reply{yes.bytes, after};
+        };
+        plain_source endless{.total = std::size_t{1} << 40};
+        CHECK_EQ(s.post(endless, {.silence = 3_s}), std::string(nobody_knows));
+        CHECK(s.took < (after == then::sleeps ? 4_s : 1_s));
+        CHECK_EQ(s.next, "next");
+      }
     }
   });
 }
 
 TEST_CASE("web client body: one that waits is not waited for when the server has gone or says no") {
   both_ways([](sender& s) {
+    const std::pair<std::string, std::string> cases[] = {
+        {"", std::string(nobody_knows)},
+        {std::string(no_room), "413 Content Too Large: too large"},
+        {ok("got it").bytes, std::string(nobody_knows)},
+        {moved(307, "/there").bytes, "307 Moved: moved"}};
     for (const bool throws : {false, true}) {
-      for (const bool says_no : {false, true}) {
+      for (const auto& [says, end] : cases) {
         s.impatient_after = 1;
-        s.answer = [&s, says_no](const std::string&) {
+        s.answer = [&](const std::string&) {
           s.impatient_after = 0;
-          return reply{says_no ? std::string(no_room) : "", then::hangs_up};
+          return reply{says, then::hangs_up};
         };
         stuck_source stuck;
         stuck.total = 100;
@@ -486,8 +493,7 @@ TEST_CASE("web client body: one that waits is not waited for when the server has
           stuck.loop = &self.net->loop();
           return web.post(where, stuck);
         };
-        CHECK_EQ(s.run(sender::go),
-                 says_no ? "413 Content Too Large: too large" : std::string(nobody_knows));
+        CHECK_EQ(s.run(sender::go), end);
         CHECK(s.took < 1_s);
         CHECK_EQ(stuck.given, std::size_t{10});
       }
