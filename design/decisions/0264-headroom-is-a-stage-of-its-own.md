@@ -4,7 +4,7 @@
 - Date: 2026-12-26
 - Phase: 13d (section 6)
 - Governs: `libraries/media/audio/`, `hal/windows/audio-effect-windows/`,
-  `examples/contour-windows/`
+  `examples/contour-windows/`, `examples/contour-wav/`, `examples/website/`
 
 ## Context
 

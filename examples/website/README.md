@@ -24,10 +24,13 @@ own build makes it but for the way to the other pages, which is the same on all 
   stays in the browser. The song is turned down by what the strongest bass needs, so
   neither a flip nor the knobs of the bass and its movement change its level, and further
   only as the treble goes up, where the song needs it; the page then says so beside that
-  knob. While a song plays with movement, the curve moves with each blow. The picture says
-  what makes Contour more than a boost: all settings of its bass knob at once, whose peak
-  goes deeper as it grows, beside a simple boost that stands. A second picture has the
-  points that were measured on a ZO2, on Contour's curves.
+  knob. That is the steady level; at the loud one, a second choice, the song begins
+  louder, and all three positions of the switch get softer together when one of them needs
+  room. What is saved has the steady level. While a song plays with movement, the curve
+  moves with each blow. The picture says what makes Contour more than a boost: all
+  settings of its bass knob at once, whose peak goes deeper as it grows, beside a simple
+  boost that stands. A second picture has the points that were measured on a ZO2, on
+  Contour's curves.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where
   the system asks for it. Without scripts or WebAssembly the words are the same,
   hello-web's in the folds of "The whole program", and nothing can be chosen or dragged:
@@ -57,8 +60,8 @@ Sizes as the files are, in KB of 1,000 bytes:
   requests, up to the first frame that stands for a second. It starts once it has come;
   until then the recording's last frame stands there (16). Two modules come when a visitor
   is within 200 pixels of their place: the studio's for the slider (523, 106 of its 519 of
-  WebAssembly when compressed) and those for Contour's curves (119, 33 of
-  their 82): Contour's own, and the one that draws.
+  WebAssembly when compressed) and those for Contour's curves (125, 35 of
+  their 88): Contour's own, and the one that draws.
 - The page of hello-web is 912, 835 of them the whole recording. The server's error page
   (6) comes when it is scrolled to.
 - The page of the libraries is 325, 87 when compressed.
@@ -206,12 +209,16 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   the movement in sound and picture, that only the treble moves the level, that the demo
   songs bring the level that the page would find, what is saved and how loud, a song that
   does not come, files that are none, a slow computer, and browsers that lack something.
+- `website_level_test` (the same way): that page's two levels: how much louder the loud
+  one is with each position of the switch, that a jump and a short pause keep it, and a
+  long pause and another song begin anew, what the page says of each, and of a saved file.
 - `website_contour_looks_test` (the same way): that page at first, switched off, with a
-  song, at yellow, with both knobs at their ends and with a refusal: the numbers of its
-  text against those of its pictures, the contrast of its texts and pictures in light and
-  dark, that no word is cut off or on another from 320 to 1280 pixels wide, that no knob,
-  button or switch moves anything on the page, nor the demo song when it comes and is
-  saved, its links, each stop of the Tab key, and what a screen reader gets.
+  song, at yellow, with all knobs at their ends, at the loud level and with a refusal: the
+  numbers of its text against those of its pictures, the contrast of its texts and
+  pictures in light and dark, that no word is cut off or on another from 320 to 1280
+  pixels wide, that no knob, button or switch moves anything on the page, nor the demo
+  song when it comes and is saved, its links, each stop of the Tab key, and what a screen
+  reader gets.
 - `website_ink_test` (7 cases): the mixing of what is covered in part, the ground and its
   lines, what lies over and under the area, a picture that moves for 300 steps against one
   drawn at once, and a shape that needs more memory than it has. What a line covers of each

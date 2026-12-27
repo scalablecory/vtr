@@ -9,30 +9,31 @@ the network driver, the coroutine runtime and the exception unwinder in it are a
 project's code, written from scratch; only the C++ standard library's headers come from
 the toolchain.
 
-![The event log's operations on the QEMU display, from the boot's timeline through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests, a QR code of the image's address in the corner](../examples/hello-web/docs/event-log.gif)
+![The event log's operations on the QEMU display, from the boot's timeline through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests, a QR code of the image's address in the Time zone's corner](../examples/hello-web/docs/event-log.gif)
 
-*The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
-and a line in its zone, a ring while it runs, then a check or a cross. The first screen is
-the boot's timeline in the BOOT lane: the platform ready with its memory, the NIC up, the
-listeners, then the address and the clock, each at the instant it happened. The QR code in
-the corner opens `http://` and the leased address; under QEMU's NAT that is the guest's
-own 10.0.2.15, which only the host reaches, through its forwards. The lease and
-vtr.local's claim run at once, the claim's probes and announcement shown as they go.
-QEMU's user-mode network carries the image's traffic through the host's own connection:
-pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
-time server, and the clock moves from the RTC's time to NTP's, the times turning to UTC.
-Then two live-log streams stay open, pinned live at the Web zone's foot, while three
-clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS connection (one
-handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and read, a 404, a
-400 and the two failing routes with a cross. A request is handled in microseconds once its
-head has arrived, so its line ends at once, and only the held `/log` streams stay live in
-the Web zone, saying "streaming". Each connection is an operation with its handshake and
-requests under it, an HTTP/3 connection over QUIC too, whose requests end when their FIN
-went; a request on the native stack says "acked at" once the client acknowledged its last
-byte, and a strip at the left edge marks the newest request's chain: the connection it
-runs under and what runs under it. The dashboard is open in a browser through the traffic,
-and its live-log stream's row says "you" at its label's end (the display's visitor: the
-page that opened the newest `/log` stream). At the
+*The image's screen under QEMU, from boot: each operation a bar in one of four lanes
+(HTTP, TLS, NET, and OTHER for DNS, mDNS, DHCP, NTP and the boot) in its subsystem's
+colour, and a line in its zone, a ring while it runs, then a check or a cross. The first
+screen is the boot's timeline in the Web zone's BOOT rows: the platform ready with its
+memory, the NIC up, the listeners, then the address and the clock, each at the instant it
+happened. The QR code in the Time zone's corner opens `http://` and the leased address;
+under QEMU's NAT that is the guest's own 10.0.2.15, which only the host reaches, through
+its forwards. The lease and vtr.local's claim run at once, the claim's probes and
+announcement shown as they go. QEMU's user-mode network carries the image's traffic
+through the host's own connection: pool.ntp.org resolves to public pool servers and
+time.home.arpa to the home network's own time server, and the clock moves from the RTC's
+time to NTP's, the times turning to UTC. Then two live-log streams stay open, pinned live
+at the Web zone's foot, while three clients on the host send requests at once: HTTP/1.1,
+HTTP/2 on one TLS connection (one handshake line, then its requests) and HTTP/3 over QUIC,
+JSON posted and read, a 404, a 400 and the two failing routes with a cross. A request is
+handled in microseconds once its head has arrived, so its line ends at once, and only the
+held `/log` streams stay live in the Web zone, saying "streaming". Each connection is an
+operation with its handshake and requests under it, an HTTP/3 connection over QUIC too,
+whose requests end when their FIN went; a request on the native stack says "acked at" once
+the client acknowledged its last byte, and a strip at the left edge marks the newest
+request's chain: the connection it runs under and what runs under it. The dashboard is
+open in a browser through the traffic, and its live-log stream's row says "you" at its
+label's end (the display's visitor: the page that opened the newest `/log` stream). At the
 end a few requests come over new connections, one of each kind: HTTP/1.1 in plain text and
 over TLS, HTTP/2 and HTTP/3. The last frame has their three handshakes, each with the
 protocol that ALPN chose, their requests, and a live-log stream that is still open. The
@@ -289,8 +290,9 @@ program without `web::metrics` keeps none. Both options reach their handler thro
 screen in place of its lines (decision 0244; `libraries/media/canvas`): a status bar with
 the address, the time and NTP's state, and the operations in flight, the core's busy share
 (the host times each idle halt of its run loop: "3% busy" while serving the traffic) and
-the requests served, a waterfall of the last seconds with a lane per subsystem, each
-operation a bar from its start to its end that grows while it waits (a short one a rounded
+the requests served, a waterfall of the last seconds with four lanes, HTTP, TLS, NET and
+OTHER (DNS, mDNS, DHCP, NTP and the boot, each in its own colour), each operation a bar
+from its start to its end that grows while it waits (a short one a rounded
 mark), and zones (web, network, time) of lines that evolve: an anti-aliased ring while the
 operation is live, then a check, a cross or a dash, with its start, category, label, state
 and a duration that ticks. A line still live when newer ones would scroll it away stays
@@ -328,20 +330,20 @@ ring still holds. Each line's event carries its sequence number as its `id`, so 
 that reconnects sends the last one it read (`Last-Event-ID`) and the stream resumes after
 it instead of repeating the ring. The page's operations panel
 ([waterfall.js](../examples/hello-web/waterfall.js), at `/waterfall.js`) reads the same
-events and draws what the display draws, by its rules: a lane per subsystem with a bar per
-operation over the last four seconds (whole while live, faint once ended, a live one on a
-sub-row no other bar holds, three sub-rows and "+N"), and below it the Web, Network and
-Time zones ([zones.js](../examples/hello-web/zones.js), at `/zones.js`), a row per
-operation with a ring, a check or a cross. Pointing at a row, or clicking it to keep it,
-marks its chain: the operations it runs under (a request's connection) and those it
-started, by the parent each line names ("in #41"), as the display marks the newest
-request's. The page adds a tag of its own to each request it makes (`?you=` and seven
-letters and digits, which the routes ignore), so its rows say "you", and so do the
-display's for the page that opened the newest stream, even when other browsers share its
-address; the tag is only that mark, and no path on the page or the display shows it. The
-log panel is a text log, so it leaves out what the console leaves out (a request's
-"acked at", the boot's steps), which the operations panel draws. It needs nothing more
-from the image than the console's lines.
+events and draws what the display draws, by its rules: the same four lanes with a bar per
+operation in its category's colour over the last four seconds (whole while live, faint
+once ended, a live one on a sub-row no other bar holds, three sub-rows and "+N"), and
+below it the Web, Network and Time zones ([zones.js](../examples/hello-web/zones.js), at
+`/zones.js`), a row per operation with a ring, a check or a cross. Pointing at a row, or
+clicking it to keep it, marks its chain: the operations it runs under (a request's
+connection) and those it started, by the parent each line names ("in #41"), as the display
+marks the newest request's. The page adds a tag of its own to each request it makes
+(`?you=` and seven letters and digits, which the routes ignore), so its rows say "you",
+and so do the display's for the page that opened the newest stream, even when other
+browsers share its address; the tag is only that mark, and no path on the page or the
+display shows it. The log panel is a text log, so it leaves out what the console leaves
+out (a request's "acked at", the boot's steps), which the operations panel draws. It needs
+nothing more from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones with the page's own requests marked "you", and the live event log" width="760">
 
@@ -533,7 +535,7 @@ TCP connection. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,879,552 bytes**, 1,387,226 bytes of them code. Its
+`hello_web.efi` for x86-64 is **1,880,576 bytes**, 1,387,882 bytes of them code. Its
 zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. Each
 byte of the file is in one row, and the rows stand in groups with their sums:
 
@@ -558,24 +560,24 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | DNS | the resolver | 15.4 KB |
 | mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 50.0 KB |
 | NTP and the clock | the pool, the clock discipline and its filter, the wall clock, the statistics of its stability | 45.9 KB |
-| **Application** | | **328.5 KB** |
+| **Application** | | **329.0 KB** |
 | Web framework | routing, parameter binding, error pages, the host's services | 178.1 KB |
 | JSON | the reader and writer, typed binding, problem details | 30.4 KB |
 | Event log | the log, its sinks, and how a line is written | 66.6 KB |
-| Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 53.4 KB |
-| **C++ and the machine** | | **380.8 KB** |
+| Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 53.9 KB |
+| **C++ and the machine** | | **380.9 KB** |
 | Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
 | Runtime | cooperative executor, tasks, allocators and pools, buffers, entropy, timers, number formatting | 46.7 KB |
 | Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 38.1 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 186.2 KB |
-| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 79.6 KB |
-| **The rest of the file** | | **256.2 KB** |
-| Read-only data | constants, strings, tables, the font | 158.2 KB |
-| Data | initialized variables | 27.1 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 186.4 KB |
+| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 79.4 KB |
+| **The rest of the file** | | **256.7 KB** |
+| Read-only data | constants, strings, tables, the font | 158.4 KB |
+| Data | initialized variables | 27.2 KB |
 | Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 38.7 KB |
-| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 29.7 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.6 KB |
-| **Total** | | **1,879.6 KB** |
+| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 29.8 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.5 KB |
+| **Total** | | **1,880.6 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **357,376 bytes**.

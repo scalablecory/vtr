@@ -69,6 +69,9 @@ to 4). This file is how tests are written here.
   recovers by itself is checked at every step, not only at the end.
 - A test of a sum gives each term a value that changes the answer. A bit-for-bit test of an
   audio chain uses a sound that keeps every limiter and compressor at rest, or says why not.
+  A test of what a sound needs lets it come slowly, or says that its first jolt is what
+  counts. What a listener can choose while something plays is chosen in the middle of it
+  too, not only before it begins.
 - A deadline is tested by asking for it, not only by what wakes up. A test that something
   ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
@@ -425,6 +428,10 @@ a count says why in its message.
 A benchmark of a state machine asserts the state that its name says ("locked", "steady").
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
+
+A page test reads what a timer draws only after waiting for that drawing (the row it
+checks), not for an earlier event of the same update: on a loaded machine the earlier
+event comes first.
 
 A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
 its margin there, so what loads "when near" gets `root: document` and a test at the margin's

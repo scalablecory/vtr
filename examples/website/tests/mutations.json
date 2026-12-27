@@ -36,8 +36,8 @@
   },
   {
     "file": "examples/website/make_site.py",
-    "from": "(left, top + i * high, wide, high)",
-    "to": "(left, top + (i + 1) * high, wide, high)",
+    "from": "y = top + i * high  # a row",
+    "to": "y = top + (i + 1) * high  # a row",
     "test": "website_make_test",
     "why": "a line's place is that of its text"
   },
@@ -330,7 +330,7 @@
  {"file": "examples/website/page/contour_chart.js", "from": "width > 440 ? 12 : 18", "to": "12", "test": "website_contour_looks_test", "preset": "wasm", "expect": "survives", "why": "on a telephone the last pitch is cut off where letters are as wide as Verdana's: neither this system's nor a runner's, which the tests have, need the room"},
  {"file": "examples/website/page/contour.css", "from": "#chart #deep { stroke: var(--accent-text);", "to": "#chart #deep { stroke: var(--ground);", "test": "website_contour_looks_test", "preset": "wasm", "why": "the dashed line is not seen"},
  {"file": "examples/website/page/contour.js", "from": "isPlaying() && voice() === \"contour\" &&", "to": "isPlaying() &&", "test": "website_contour_test", "preset": "wasm", "why": "Contour's peak moves while the simple boost is heard"},
- {"file": "examples/website/page/contour.js", "from": "  chart.move(0);\n  if (sound) rest", "to": "  if (sound) rest", "test": "website_contour_test", "preset": "wasm", "why": "the picture stays where the song was stopped, not where the knob is set"},
+ {"file": "examples/website/page/contour.js", "from": "  chart.move(0);\n  // After two", "to": "  // After two", "test": "website_contour_test", "preset": "wasm", "why": "the picture stays where the song was stopped, not where the knob is set"},
  {"file": "examples/website/page/contour.css", "from": ".curve:not(:has(#deep[d])) .deep { visibility: hidden; }", "to": ".curve:not(:has(#deep[d])) .deep { display: none; }", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "the word for the dashed line comes and goes, and all below it moves"},
  {"file": "examples/website/page/contour.css", "from": "@container (max-width: 23rem) { .knob output { grid-column: 1 / -1;", "to": "@container (max-width: 2rem) { .knob output { grid-column: 1 / -1;", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "in a narrow column what a knob says takes a second line, and all below it moves"},
  {"file": "examples/website/page/contour.css", "from": "{ -webkit-text-stroke: 0.045em; color", "to": "{ font-weight: 700; color", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "the chosen button is wider and takes a second line, and all below it moves"},
@@ -397,5 +397,13 @@
  {"file": "examples/website/page/first_contour.js", "from": "const ink = await Ink.load(svg, show);", "to": "const ink = await Ink.load(svg, () => {});", "test": "website_first_test", "preset": "wasm", "why": "the first page's curves keep the old color when the slider turns"},
  {"file": "examples/website/page/curve_ink.js", "from": "    this.#turn(false);\n  }\n  #turn(on)", "to": "  }\n  #turn(on)", "test": "website_curves_test", "preset": "wasm", "why": "nobody draws the curves without the module"},
  {"file": "examples/website/page/curve_ink.js", "from": "for (let i = first; i <= last; ++i) was[i] = curve[i];", "to": "", "test": "website_curves_test", "preset": "wasm", "why": "what moved is compared with the first frame"},
- {"file": "examples/website/page/contour_chart.js", "from": "    this.#paint(); // the sheet gives the lines other widths\n", "to": "", "test": "website_curves_test", "preset": "wasm", "why": "the thick line stays when another is heard"}
+ {"file": "examples/website/page/contour_chart.js", "from": "    this.#paint(); // the sheet gives the lines other widths\n", "to": "", "test": "website_curves_test", "preset": "wasm", "why": "the thick line stays when another is heard"},
+ {"file": "examples/website/page/contour.js", "from": "sound?.context.suspend(), 2500)", "to": "sound?.context.suspend(), 500)", "test": "website_level_test", "preset": "wasm", "why": "the player sleeps before the loud level begins anew, so a song that was stopped goes on softer"},
+ {"file": "examples/website/page/contour.js", "from": "voice: voice(), level: kind(),", "to": "voice: voice(),", "test": "website_level_test", "preset": "wasm", "why": "the next song is steady though the loud level is chosen"},
+ {"file": "examples/website/page/contour.js", "from": "  sound?.node.port.postMessage({ level: kind() });\n", "to": "", "test": "website_level_test", "preset": "wasm", "why": "the choice of the level is not heard"},
+ {"file": "examples/website/page/contour.js", "from": "postMessage({ level: kind() });\n  $(\"saved\").textContent = \"\";", "to": "postMessage({ level: kind() });", "test": "website_level_test", "preset": "wasm", "why": "a file is said to be as loud as what is heard, and is not"},
+ {"file": "examples/website/page/contour.js", "from": "kind() === \"loud\" ? \"at the steady level\"", "to": "kind() === \"\" ? \"at the steady level\"", "test": "website_level_test", "preset": "wasm", "why": "at the loud level a file is said to be as loud as what is heard, and is not"},
+ {"file": "examples/website/page/contour.css", "from": ".quieter .louder, .tool:has([value=\"loud\"]:checked) :is(.steady, #softer) { visibility: hidden; }", "to": ".quieter .louder, .tool:has([value=\"loud\"]:checked) .steady { visibility: hidden; }", "test": "website_level_test", "preset": "wasm", "why": "the loud level is said to be quieter for the treble"},
+ {"file": "examples/website/page/contour.css", "from": ".quieter .louder, .tool:has([value=\"loud\"]:checked) :is(.steady, #softer) { visibility: hidden; }", "to": ".quieter .louder, .tool:has([value=\"loud\"]:checked) :is(.steady, #softer) { display: none; }", "test": "website_contour_looks_test", "preset": "wasm", "why": "what is said of the level comes and goes, and all below it moves"},
+ {"file": "examples/website/page/contour.css", "from": ".level label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }", "to": "", "test": "website_contour_looks_test", "preset": "wasm", "why": "the Tab key stops at the level, and it is not seen"}
 ]

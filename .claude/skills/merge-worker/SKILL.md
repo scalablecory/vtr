@@ -287,6 +287,9 @@ must preserve the production operation and completion rules it claims to model.
   how much hello_minimal may grow, or that the worker measures it before the rest and
   asks. A change on the boot path (providers, the page heap) asks for the cost "measured
   and explained", not "+0 or near it".
+- A brief that moves or resizes something on a display names the screen sizes it must
+  hold at (1280x800 on x86-64, 800x600 on qemu-aarch64's ramfb, the 640x400 minimum) and
+  lists every test that reads the pictures, the wasm `website_hello_test` among them.
 - For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
   the wire must not change for the observer; any per-write state behind a static knob
   (pay-for-use); and which libraries outside the batch's list it may change for it. A

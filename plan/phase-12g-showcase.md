@@ -1984,7 +1984,7 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
-    - [ ] (j8) Fewer lanes (the owner, 2026-12-26): "DNS, mDNS, DHCP, BOOT, NTP -- lets merge
+    - [x] (j8) Fewer lanes (the owner, 2026-12-26): "DNS, mDNS, DHCP, BOOT, NTP -- lets merge
           those into an OTHER row in the operations list to save some space." The
           operations panel keeps HTTP, TLS and NET, and has one OTHER lane for the rest; the
           display's and the dashboard's (`waterfall.js`) panels both. Claude's reading:
@@ -2003,6 +2003,47 @@ line), each part's absence still proven by a footprint gate.
             `tools/test-runner/screen_text.py`, and the website's reader (`make_site.py`'s
             `LANES`, the PC lead's: tell them).
           - Then one more live-network retake, with every caption and the website's lines.
+      - [x] The display's four lanes: canvas's `lane_spec::categories` (`lane_category`,
+            at most `max_lane_categories`, 8) maps a lane to several categories, each bar
+            in its category's colour, each line in its category's zone with its name, the
+            live count and "+N" over all; `valid()` refuses a member's zone out of range
+            and too many members. A lane of one category draws as before and the sink
+            keeps its 36,856 bytes on x86-64 (the member indices sit in padding).
+            `colors.cpp`'s lanes are HTTP, TLS, NET and OTHER (DNS, DHCP and mDNS to
+            Network, NTP to Time, BOOT to Web). `canvas_lanes_test` (4 cases): the colours
+            and zones, the counts against a one-category control, the refusals, and four
+            lanes against eight at 1280 by 800 (the waterfall's rule at four lanes, the
+            zones' rows from 9, 9, 9 to 12, 12, 12).
+      - [x] The code's corner: at the bottom right of the last row of zones, Time's
+            corner side by side (the rows beside it stopping short of it, those above it
+            at the zone's whole width), a column beside stacked zones
+            (800 by 600), the caption alone on a row too short (the status bar keeps the
+            address), the tracks to the margin; `scan_code_lanes` gone, `valid()` refusing
+            a 1280 by 720 screen's last row too short for the code
+            (`detail::place_zones`, shared with the layout). The screens that draw no code
+            are in canvas's README, Limits; neither QEMU screen the tests boot is among
+            them. `canvas_scan_test` (8 cases); `screen_text.py`'s `zoned_places` mirrors
+            the corner, and `hello_web_qemu` reads the code there.
+      - [x] The dashboard's panel (`waterfall.js`): the same four lanes, each bar in its
+            category's colour, the canvas as tall as its lanes (94 pixels, set by the
+            script) and each zone keeping 13 ended lines in place of 9
+            (`test_four_lanes_leave_their_height_to_the_zones_lines`).
+      - [x] The website's reader (tools K13 in part): `screenshots.py` keeps the
+            recording's `display:` line (`docs/display-line.txt`), and `make_site.py`
+            takes the lanes, the zones' weights and the code from it; a picture without
+            it is refused. `make_site_test.py` lets a protocol's line hold that protocol's
+            earlier requests, which the taller zones now keep on the last frame.
+      - [x] The live-network retake (2026-12-26, under the measure lock, 1-minute load
+            0.92 at the start and 5.25 at the end): `event-log.gif` (917,150 bytes, 39
+            frames), `event-log.png`, `dashboard.png`, the captions saying OTHER and the
+            code in the Time zone's corner; `website_make_test` passes on it, as it did on
+            an unlocked trial first. The traffic's frames come every 0.4 s, not 0.33: four
+            takes at 0.33 made 966,868 to 1,038,844 bytes against `MAX_GIF_BYTES`
+            (1,000,000).
+      - [ ] An OTHER lane busy beside three idle ones gets two sub-rows, not three: the
+            waterfall's height is four lanes of 24 pixels (96), an idle lane takes 18, and
+            three sub-rows want 44 (54 + 44 = 98). A third overlapping OTHER bar goes to
+            "+N". An idle lane of 17 pixels would fit it.
     - [x] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
           gif re-taken without a test network -- i want it on a live network, to resolve
           pool.ntp.org to real IPs, to resolve the time from my local `time.home.arpa` as
@@ -2596,6 +2637,12 @@ line), each part's absence still proven by a footprint gate.
               address, so a second record would pass unseen.
         - [ ] A Hyper-V machine (machine_clock other than the platform's clock) records
               no "platform ready" step: its stage counters are not on the stack's clock.
+              `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
+              `check_boot_screen` on main for it (the Web zone's boot rows lack "platform
+              ready" and "NIC up": the Hyper-V composition does not feed `host_log.hpp`'s
+              `record_early_boot`), found by the (j8) worker on 2026-12-26.
+        - [ ] `hello_web_hyperv_dns6_late_qemu` fails on main: "the responder was not told
+              of fd00:… within 5 s" (the (j8) worker, 2026-12-26).
         - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
               start column is cut, so the first screen shows the newest steps without
               their times.

@@ -95,6 +95,13 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The Linux lead, to the PC (2026-12-26, 12g (j8)): hello-web's display and dashboard
+    have four lanes (HTTP, TLS, NET, OTHER) and the QR code is in the Time zone's corner. In
+    `examples/website/` only the reader followed: `make_site.py`'s `Screen` takes the lanes,
+    the zones' weights and the code from `docs/display-line.txt` (the recording's
+    `display:` line, which `screenshots.py` now keeps) in place of `LANES`, the weights in
+    `ZONES` and `CODE`; `make_site_test.py` has a refusal case for it. `lines.toml`'s
+    `lanes = [0]` (HTTP) is unchanged.
   - **A defect in `tls-stream`, for you, with a repair ready** (the PC lead, 2026-12-26):
     when the default pool has no block at the moment in which a secure stream starts to send,
     the program ends (`std::terminate`) or waits for ever; hello-web's https server by
@@ -289,14 +296,19 @@ Claude's reading, the protocol both leads follow:
   page of Contour too, and the studio's new look with a third color in
   `libraries/media/theme` (a theme that does not ask for it is the same to the bit); what
   stays is the open items. It reads and never changes your guides, hello-web's source and
-  the README. The PC's next free decision number is 0267 (0265: the drivers below; 0266:
-  the web server at home).
+  the README. The PC's next free decision number is 0269 (0265: the drivers below; 0266:
+  the web server at home; 0267: drives; 0268: the smooth curves).
   - Linux lead's note (2026-12-26): two edits in your `examples/website/` follow hello-web's
     display. The extras batch changed `make_site.py` (8 lanes, the QR corner) and
     `make_site_test.py` for the retake. And at the owner's word (web::h3's line did not
     mark the QUIC client rows under Network), `lines.toml`'s h3 `rows` gained `QUIC client`,
     with `make_site_test` expecting the finale's QUIC row and allowing earlier ones, and a
     mutation entry. Change them as you see fit.
+  - Linux lead's note (2026-12-26): `website_contour_looks_test_runner` on wasm failed twice in
+    a row on the Linux machine ("turning and choosing moves: 960 wide, contour, movement 0:
+    curve | …", expected none); its non-runner twin passes. Yours to look at.
+    - The PC (2026-12-26): it passes here each time; somebody looks for the cause now, with
+      `website_curves_test_runner`, which "waited in vain for the picture" once here.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
   pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
@@ -332,11 +344,12 @@ Claude's reading, the protocol both leads follow:
   gain from the new one goes into the notes to you.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
-  0264 has landed, `audio::headroom` in `libraries/media/audio` and `contour level loud` in
-  `examples/contour-windows`. What stays: the same choice on the website's page of Contour,
-  the numbers of two benchmarks, and corrections.
+  0264 has landed, `audio::headroom` in `libraries/media/audio`, `contour level loud` in
+  `examples/contour-windows` and the same choice on the website's page of Contour. What
+  stays: the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
-  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
+  of N122, N131 and N110; what stays is their open items in `plan/tools.md` and
+  corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
