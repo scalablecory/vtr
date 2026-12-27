@@ -25,10 +25,12 @@ API:
   `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`, `state`,
   `address_change`, `responder_stats`.
 - `vtr/mdns/own_messages.hpp`: `own_messages`, which of the messages heard are our own.
-- `vtr/mdns/browse.hpp`: `mdns::browse_table<Memory>`: `heard`, `write_question`,
-  `take_news`, `next_due`, `each`, `ask_anew`, `doubt`, `stats`, and for a driver of
-  several tables `take_all_news`, `each_view`, `clear_mark`; `browse_config`,
-  `service_news`, `service_change`, `service_view`, `browse_stats`, `no_limit`.
+- `vtr/mdns/browse.hpp`: `mdns::browse_table<Memory, Note>`: `heard`, `write_question`,
+  `take_news`, `next_due`, `next_question`, `next_news`, `each`, `ask_anew`, `doubt`,
+  `stats`, and for a driver of several tables `take_change`, `view`, `look_again`,
+  `each_note`; `browse_config`, `service_types`, `service_news`, `service_change`,
+  `service_view`, `browse_stats`, `no_limit`.
+- `vtr/mdns/hash_tree.hpp`: `hash_tree`, `hash_node`: objects found by the hash of a name.
 - `vtr/mdns/text_entries.hpp`: `entry_of`, `each_entry`, `each_string`, `text_entry`: what
   a service says about itself, by name.
 - `vtr/mdns/shown_text.hpp`: `shown_text`, `shown_name`, `steers_display`: a stranger's
@@ -60,7 +62,13 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
   beside other programs of its computer.
 - `include/vtr/mdns/own_messages.hpp`: `own_messages`, the list of what was sent.
 - `include/vtr/mdns/browse.hpp`: `browse_table` and what it tells, declared with their
-  contracts; `include/vtr/mdns/detail/browse_impl.hpp`: the bodies.
+  contracts; the bodies: `include/vtr/mdns/detail/browse_impl.hpp` (the tables and the
+  news), `include/vtr/mdns/detail/browse_heard.hpp` (the messages that come) and
+  `include/vtr/mdns/detail/browse_asks.hpp` (when it asks, and what).
+- `include/vtr/mdns/detail/browse_records.hpp`: how long a record is believed, and the
+  order of questions.
+- `include/vtr/mdns/hash_tree.hpp`: `hash_tree`, a search tree over keyed hashes, whose
+  links are in the objects.
 - `include/vtr/mdns/shown_text.hpp`: a stranger's name as text that is safe to show.
 - `include/vtr/mdns/text_entries.hpp`: the entries of a TXT record.
 - `include/vtr/mdns/text_error.hpp`: the codes for a name or service that is not allowed.
@@ -155,19 +163,26 @@ them, and hears its own messages. Its observer says so with `echo_of`, `sent` an
 what to send, what is new and when to look again. A responder's observer with
 `heard(message, from)` gives it the messages, since port 5353 can be bound once.
 
+- It follows one type, or up to four of them.
 - It asks for its type after 20 to 120 ms, a second later, then after twice the pause each
   time up to an hour (5.2), with what it knows as known answers (7.1), in several messages
   when one is too small (7.2). It does not ask what another host has just asked (7.3).
 - A record that lives a minute or longer is asked for again at 80, 85, 90 and 95 % of its
-  life, one of ten seconds or longer once, a shorter one never. A part that is missing is
-  asked for after a second, then after twice the pause each time, up to an hour.
+  life, one of ten seconds or longer once, a shorter one never; when the time jumps over
+  several of these, once. A part that is missing is asked for after a second, then after
+  twice the pause each time, up to an hour.
+- A host is asked for once, however many services are there. One that said only an address
+  which it gave itself (169.254.x.x, `fe80::`) is asked twice whether it has others.
 - A service is told of once it is whole: name, host, port and an address. A goodbye
-  counts after a second (10.1). Another host, port or address replaces the one known only
-  with the cache-flush bit, and only when that is older than a second (10.2). A port of 0
-  is no service: a printer without LPR keeps its name so (RFC 6763 8).
-- With `browse_config::ipv6` a host may have an IPv4 address, an IPv6 one and a link-local
-  one, each with its own life; one is enough. With `browse_config::texts` a service is
-  told of with its text, or without one a quarter of a second after the second question
+  counts after a second (10.1). Another host or port replaces the one known only with the
+  cache-flush bit, and only when that is older than a second; addresses with that bit end
+  the older ones of their family in a second, and without it join them (10.2). A port of 0
+  is no service, and ends one that was there: a printer without LPR keeps its name so (RFC
+  6763 8). Nothing about such a name is asked for.
+- All addresses of a host are kept, each with its own life; one is enough. With
+  `browse_config::ipv6` the IPv6 ones are among them. `take_news` gives the first of each
+  kind (IPv4, IPv6, link-local), `view` all of them. With `browse_config::texts` a service
+  is told of with its text, or without one a quarter of a second after the second question
   for it.
 - After `doubt()` (the computer slept, the cable was out) what is known ends within the
   time given unless it is heard again, and is not sent as a known answer meanwhile, so
@@ -178,10 +193,15 @@ what to send, what is new and when to look again. A responder's observer with
   them may come from one source address. When all are taken, the one that has been
   incomplete the longest goes, but no whole one, and none whose end the program has yet to
   hear of. `stats()` counts what found no place.
-- Questions about incomplete services go out six a second at most, whatever comes.
+- Questions about incomplete services and hosts go out for six of them a second at most,
+  whatever comes. First questions go before repeated ones, and the senders of the services
+  take turns, so a stranger's many names do not hold back a printer's.
+- A message costs about log2(n) steps for each of its records among n services. The names'
+  hashes are keyed by `browse_config::seed`, so nobody can choose names that make it more.
 - In `name` and `host` a question mark stands for each character that would steer a
-  display (controls, ends of lines, changes of the direction of writing) and each byte
-  that is not UTF-8. `label()` has the name as it was sent.
+  display (controls, ends of lines, changes of the direction of writing), each that nobody
+  can see (a space without width, which makes two names look the same), and each byte that
+  is not UTF-8. `label()` has the name as it was sent.
 - The constructor throws `invalid_argument` (`text_error::service_type`) for a type that is
   none. Nothing else throws: what comes from the network is counted or passed over.
 
@@ -270,8 +290,9 @@ constructor and `set_services` do not throw.
 ## Not supported
 
 - A cache of any other record than those of the services that a `browse_table` follows.
-- In `browse_table`: more than one address of a kind for a host, and a flush of what stays
-  silent before its records run out (RFC 6762 10.5, a MAY).
+- In `browse_table`: more than one host, port or text for a service, and a flush of what
+  stays silent before its records run out (RFC 6762 10.5, a MAY). With `most` set, more
+  than 16 addresses for a host.
 - The configured name again after a rename: `name-2` stays for the responder's life.
 - DNS-SD subtypes and unicast DNS domains, multiple host names or interfaces.
 - More than 8 services; more than 4 IPv6 addresses (the rest are not announced).
@@ -295,8 +316,9 @@ constructor and `set_services` do not throw.
   neighbor that does not reassemble.
 - `mdns_browse_test`: `browse_table` with time as a number: when it asks, what it tells,
   floods, no memory, hostile names, cut messages, IPv6 addresses, texts, a time away
-  (`tests/mdns_browse_all_test.cpp`); `addresses_in`; the entries of a text
-  (`tests/mdns_text_test.cpp`) (57 cases).
+  (`tests/mdns_browse_all_test.cpp`); hosts, several types, whose question comes first
+  (`tests/mdns_browse_hosts_test.cpp`); `addresses_in`; the entries of a text
+  (`tests/mdns_text_test.cpp`) (69 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that

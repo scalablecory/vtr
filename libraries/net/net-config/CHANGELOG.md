@@ -11,6 +11,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `found`, `changed` and `gone` once an address has settled. It asks anew when the cable
   was out or the card has another hardware address. `lone_service_browser` takes a
   `lone_browser_config`. `find` gives a `net::neighbor_address`; `v4()` is what it gave.
+  Its `trouble()` says when its last question did not go out.
 - `changing_card`: a card that says `mac_may_change` may have another hardware address
   when its adapter was replaced. `machine` takes it and sends nothing from the old one,
   ends what is open, and asks for addresses as another client; a `machine_name` goes on

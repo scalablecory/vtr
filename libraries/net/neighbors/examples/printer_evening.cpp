@@ -19,7 +19,7 @@ task<void> say_news(net::service_browser& printers, io::cancel_token stop) {
 task<void> until_ctrl_c(auto& net, net::service_browser& printers, exec::open_scope& scope) {
   scope.start(printers.run(scope.token())); // it asks and listens while this runs
   scope.start(say_news(printers, scope.token()));
-  (void)co_await net.ctrl_c();
+  (void)co_await net.ctrl_c(scope.token()); // or until one of the two fails
   scope.cancel();
 }
 

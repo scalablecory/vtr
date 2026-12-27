@@ -121,8 +121,7 @@ void browse_table<Memory, Note>::arrange(host& h, time::instant now) noexcept {
     for (const std::size_t kind : {0, 1})
       plan_host(h, kind, now);
   // One that has only addresses that it gave itself may have others: it is asked for them twice.
-  const bool lacks =
-      h.wanted != 0 && (h.addresses == nullptr || (near_alone && h.rest_asked < 2));
+  const bool lacks = h.wanted != 0 && (h.addresses == nullptr || (near_alone && h.rest_asked < 2));
   if (lacks != (h.ask_missing != never))
     h.lack(lacks, now + between_ms(20, 120));
   put(h, next, h.wanted == 0 ? never : std::min(h.ask_at[0], h.ask_at[1]), now);
@@ -282,8 +281,7 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
     };
     known_types_ = 0;
     for (std::size_t i = 0; i < types_.size(); ++i)
-      if (types_[i].size != 0 && types_[i].due() <= now &&
-          ask(name_of(types_[i]), dns::type_ptr)) {
+      if (types_[i].size != 0 && types_[i].due() <= now && ask(name_of(types_[i]), dns::type_ptr)) {
         type_asked(i, now, now);
         known_types_ |= static_cast<std::uint8_t>(1u << i);
       }
@@ -301,7 +299,8 @@ std::size_t browse_table<Memory, Note>::write_question(std::span<std::byte> out,
       const bool allowed = missing_allowed() <= now;
       if (first->when.ns >= subject::first_ones && !allowed)
         break;
-      const std::size_t name = h != nullptr ? h->name.size : 1u + s->label[0] + types_[s->type].size;
+      const std::size_t name =
+          h != nullptr ? h->name.size : 1u + s->label[0] + types_[s->type].size;
       if (head.qdcount != 0 && w.size() + 2 * (name + 4) > out.size())
         break; // both of its questions go together
       const bool missing = allowed && what.ask_missing <= now;

@@ -80,14 +80,16 @@ void service_book<Memory>::fill(std::size_t at, time::instant now) {
       continue;
     void* const block = room_for<talk>();
     const std::uint64_t half = seeds_.next();
-    *end = ::new (block)
-        talk{.next = nullptr,
-             .zone = static_cast<std::uint8_t>(at),
-             .ipv6 = ipv6,
-             .found = {
-                 {.seed = {half, seeds_.next()}, .type = asked_, .most = each, .ipv6 = ipv6, .texts = true},
-                 now,
-                 memory_}};
+    *end = ::new (block) talk{.next = nullptr,
+                              .zone = static_cast<std::uint8_t>(at),
+                              .ipv6 = ipv6,
+                              .found = {{.seed = {half, seeds_.next()},
+                                         .type = asked_,
+                                         .most = each,
+                                         .ipv6 = ipv6,
+                                         .texts = true},
+                                        now,
+                                        memory_}};
   }
 }
 

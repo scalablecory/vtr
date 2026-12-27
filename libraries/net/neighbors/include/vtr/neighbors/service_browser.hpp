@@ -16,8 +16,8 @@
 // (vtr/net_config/service_browser.hpp) it is the same class.
 //
 // What it finds was said by strangers (vtr/neighbors/service.hpp). It keeps as many as they
-// announce, about 1200 bytes each, until memory runs out; where that may not be, `most` is the
-// bound, and left_out() says how often one found no place.
+// announce until memory runs out; where that may not be, `most` is the bound, and left_out() says
+// how often one found no place. A printer with four types over both families takes 5,856 bytes.
 #pragma once
 
 #include <concepts>

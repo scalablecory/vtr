@@ -350,7 +350,7 @@ their size is part of its frame:
 | `any_address` | 1,352 (1,136): and the agent, 184 | the same |
 | `any_address6` | 1,440 (1,264): the client is 760 | the same |
 | `machine_name` | 1,720 (1,536), and 2,992 (2,760) with a service: the responder is 1,328 or 2,560 | the same |
-| `service_browser` | 424 (304): `neighbors`' class, since decision 0261 (G). A lone one has its socket too: 672 (456) | about 1200 for each service found with its texts, from the frame pool |
+| `service_browser` | 424 (304): `neighbors`' class, since decision 0261 (G). A lone one has its socket too: 672 (456) | from the frame pool, for each that is found: 5,856 for a printer that speaks four ways over IPv4 and IPv6 |
 | `net::resolver` | 3,440, and 3,512 with IPv6: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
 | `system_resolver` | 5,296, and 5,272 on Windows: 1,500 of it for the suffixes | the same, and the files' text |
 
@@ -364,7 +364,7 @@ counters that the trouble is judged by, and for IPv6 the routers' name servers.
 |---|---|---|
 | the addresses | the client, its socket and a pool that grows by pages | as today: whoever answers first as a DHCP server is believed |
 | `machine_name` | the same; four bytes and a copy of each service more than the responder | can take the name; it then becomes "coffee-2" |
-| `service_browser` | what the neighbors announce, about 1200 bytes each, and no bound that the program did not set (decision 0261, G); `.most = 8` for a small chip | can fill the memory where `most` is not set; below |
+| `service_browser` | what the neighbors announce, some kilobytes each, and no bound that the program did not set (decision 0261, G); `.most = 8` for a small chip | can fill the memory where `most` is not set; below |
 | `system_resolver` | the resolver, two texts of at most 8 MiB each (a list against advertisements has some megabytes) | who writes `/etc/hosts` is the administrator |
 | `net::resolver` | the resolver | who gives the address gives the name server too, as on every network |
 

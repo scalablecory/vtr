@@ -152,14 +152,14 @@ private:
     entry* next = nullptr; // in the group
     group* in = nullptr;
     service now{};
-    unsigned link = 0;         // the number of the one where `now` was seen
-    io::ipv6_address from{};   // who announced it first
-    std::uint8_t part = 0;     // for one arrange(): which part of the group it is
-    bool there = false;        // else it has gone, which the program is still to be told
-    bool told = false;         // the program knows that it is there
-    bool changed = false;      // since it was told
-    bool pushed_out = false;   // it gave its place to another: it does not come back
-    time::instant settled{};   // it is not told before
+    unsigned link = 0;       // the number of the one where `now` was seen
+    io::ipv6_address from{}; // who announced it first
+    std::uint8_t part = 0;   // for one arrange(): which part of the group it is
+    bool there = false;      // else it has gone, which the program is still to be told
+    bool told = false;       // the program knows that it is there
+    bool changed = false;    // since it was told
+    bool pushed_out = false; // it gave its place to another: it does not come back
+    time::instant settled{}; // it is not told before
   };
 
   // Services: which group they are in.
@@ -240,11 +240,11 @@ private:
   std::array<zone*, max_links> zones_{}; // null: the place is free
   talk* talks_ = nullptr;
   mdns::hash_tree<group> groups_;
-  intrusive_list<group, in_dirty> dirty_;     // something in them changed
-  intrusive_list<group, in_waiting> waiting_; // something in them found no place
-  intrusive_list<entry, in_all> entries_;     // the oldest first
-  intrusive_list<entry, in_news> news_;       // that the program may be told of now
-  time::timer_heap settling_;                 // and those that may not yet
+  intrusive_list<group, in_dirty> dirty_;         // something in them changed
+  intrusive_list<group, in_waiting> waiting_;     // something in them found no place
+  intrusive_list<entry, in_all> entries_;         // the oldest first
+  intrusive_list<entry, in_news> news_;           // that the program may be told of now
+  time::timer_heap settling_;                     // and those that may not yet
   time::instant retry_at_ = time::instant::max(); // memory was refused: all is looked at again
   random::generator seeds_;
   random::key names_key_;
@@ -254,5 +254,5 @@ private:
 
 } // namespace vtr::net::detail
 
-#include <vtr/neighbors/detail/service_book_impl.hpp> // IWYU pragma: keep
+#include <vtr/neighbors/detail/service_book_impl.hpp>  // IWYU pragma: keep
 #include <vtr/neighbors/detail/service_group_impl.hpp> // IWYU pragma: keep

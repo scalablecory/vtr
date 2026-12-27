@@ -28,9 +28,7 @@ constexpr bool of_link_alone(const io::ipv6_address& a) noexcept {
 }
 
 // Whether a time to live is that of a goodbye (10.1); the top bit means 0 (RFC 2181 8).
-constexpr bool is_goodbye(std::uint32_t ttl) noexcept {
-  return ttl == 0 || ttl > 0x7fffffffu;
-}
+constexpr bool is_goodbye(std::uint32_t ttl) noexcept { return ttl == 0 || ttl > 0x7fffffffu; }
 
 // How long a record is believed, and when it is asked for again.
 struct record_life {

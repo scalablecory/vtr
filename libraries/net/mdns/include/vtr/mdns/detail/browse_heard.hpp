@@ -127,8 +127,8 @@ void browse_table<Memory, Note>::on_service(std::span<const std::byte> message,
   // Port 0: it keeps the name for a service that it does not offer, or not any more (RFC 6763 8).
   // Then nothing about it is asked for: when it offers one, it says so.
   const std::uint16_t offered_at = load_be16(rr.rdata.data() + 4);
-  const bool same = s->srv.ttl != 0 && offered_at == s->port &&
-                    (offered_at == 0 || equal(s->at->name, target));
+  const bool same =
+      s->srv.ttl != 0 && offered_at == s->port && (offered_at == 0 || equal(s->at->name, target));
   if (!same) {
     // Another host or port replaces what is known only with the cache-flush bit, and only what
     // is older than a second (10.2).
@@ -156,8 +156,8 @@ void browse_table<Memory, Note>::on_text(const dns::reader::record& rr,
   service* const s = find(rr.rname);
   if (s == nullptr)
     return;
-  const bool same = s->said.ttl != 0 &&
-                    std::ranges::equal(rr.rdata, std::span(s->text_data, s->text_size));
+  const bool same =
+      s->said.ttl != 0 && std::ranges::equal(rr.rdata, std::span(s->text_data, s->text_size));
   if (!same) {
     const bool replaces =
         (rr.rclass & detail::flush_bit) != 0 && now - s->said.heard > time::seconds(1);

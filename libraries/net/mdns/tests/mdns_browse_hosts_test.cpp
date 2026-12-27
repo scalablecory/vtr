@@ -26,8 +26,7 @@ std::multiset<std::string> addresses(Table& table, instant now) {
     if (const auto s = table.view(note, now))
       s->each_address([&](const io::ipv6_address& a, bool leaving) {
         char text[64];
-        const std::size_t n =
-            a.is_v4_mapped() ? io::format(a.v4(), text) : io::format(a, text);
+        const std::size_t n = a.is_v4_mapped() ? io::format(a.v4(), text) : io::format(a, text);
         out.insert((leaving ? "-" : "") + std::string(text, n));
       });
   });
@@ -220,8 +219,8 @@ TEST_CASE("mdns-browse: a limit is for whoever comes, until another needs a plac
 
 TEST_CASE("mdns-browse: several types are followed by one table, each with its own questions") {
   constexpr const char *ipps = "_ipps._tcp.local", *ipp = "_ipp._tcp.local";
-  follower f(mdns::browse_config{
-      .seed = {1, 2}, .type = mdns::service_types{{"_ipp._tcp", "_ipps._tcp"}}});
+  follower f(mdns::browse_config{.seed = {1, 2},
+                                 .type = mdns::service_types{{"_ipp._tcp", "_ipps._tcp"}}});
   f.run(milliseconds(500));
   CHECK_EQ(f.times(named(ipp), dns::type_ptr, instant{}).size(), 1u);
   CHECK_EQ(f.times(named(ipps), dns::type_ptr, instant{}).size(), 1u);

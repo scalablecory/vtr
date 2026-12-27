@@ -42,9 +42,8 @@ inline void service_list::sort() noexcept {
       node *a = rest, *b = cut(a, run);
       rest = cut(b, run);
       while (a != nullptr || b != nullptr) {
-        const bool from_b =
-            a == nullptr ||
-            (b != nullptr && std::string_view(b->here.name) < std::string_view(a->here.name));
+        const bool from_b = a == nullptr || (b != nullptr && std::string_view(b->here.name) <
+                                                                 std::string_view(a->here.name));
         node*& taken = from_b ? b : a;
         *end = taken;
         end = &taken->next;

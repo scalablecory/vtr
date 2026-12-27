@@ -16,9 +16,14 @@ task<void> how_is_the_coffee(auto& net) {
   for (const net::service& machine : pages) {
     if (std::string_view(machine.name) != "Coffee machine")
       continue;
-    auto page = co_await web.get(machine.url("/status"));
-    const std::string_view said = co_await page.text(1000);
-    std::println("{}: {}", machine.url("/status").c_str(), said);
+    const net::service_url where = machine.url("/status");
+    auto page = co_await web.get(where);
+    if (page.ok()) {
+      const std::string_view said = co_await page.text();
+      std::println("{}: {}", where.c_str(), said);
+    } else {
+      std::println("{} answers with error {}", where.c_str(), page.status());
+    }
     co_return;
   }
   std::println("no coffee machine here");

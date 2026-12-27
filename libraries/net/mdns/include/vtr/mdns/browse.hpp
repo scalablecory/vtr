@@ -102,7 +102,7 @@ struct service_types {
   static constexpr std::size_t max_types = 4;
   std::array<const char*, max_types> types{}; // the first null ends them
 
-  constexpr service_types() noexcept = default; // none, which nobody takes
+  constexpr service_types() noexcept = default;      // none, which nobody takes
   constexpr service_types(const char* type) noexcept // NOLINT(google-explicit-constructor)
       : types{type} {}
   constexpr explicit service_types(const std::array<const char*, max_types>& all) noexcept
@@ -337,10 +337,10 @@ private:
   struct type_state {
     std::array<std::uint8_t, 32> wire{}; // "_ipp._tcp.local" as in a name
     std::uint8_t size = 0;
-    time::instant ask_at{};                         // the next question
-    time::duration wait = time::seconds(1);         // the pause after it
-    time::instant again_at = time::instant::max();  // one for a pointer whose time runs out
-    time::instant asked = time::instant::min();     // the last one
+    time::instant ask_at{};                        // the next question
+    time::duration wait = time::seconds(1);        // the pause after it
+    time::instant again_at = time::instant::max(); // one for a pointer whose time runs out
+    time::instant asked = time::instant::min();    // the last one
     [[nodiscard]] time::instant due() const noexcept {
       return again_at == time::instant::max() // twice in a second never (5.2)
                  ? ask_at
@@ -394,8 +394,7 @@ private:
   void type_asked(std::size_t type, time::instant now, time::instant by) noexcept;
   // Whether its text is still to be asked for: it never came, or its time ran out.
   [[nodiscard]] bool lacks_text(const service& s, time::instant now) const noexcept {
-    return texts_ && !s.said.alive(now) &&
-           (s.said.ttl != 0 || s.text_by == time::instant::max());
+    return texts_ && !s.said.alive(now) && (s.said.ttl != 0 || s.text_by == time::instant::max());
   }
   // Reports the service when it became whole or ceased to be, or when it is and `changed`.
   void look_whole(service& s, bool changed, time::instant now) noexcept;

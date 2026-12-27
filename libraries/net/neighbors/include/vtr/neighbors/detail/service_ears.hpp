@@ -77,7 +77,7 @@ private:
     bool busy = false; // on_link() runs
     bool gone = false; // the link is no more, and on_link() is to end
     bool poked = false;
-    io::cancel_source* waiting = nullptr; // on_link() waits for a message
+    io::cancel_source* waiting = nullptr;    // on_link() waits for a message
     mdns::trouble why = mdns::trouble::none; // busy: of the last message, sent or received
     std::array<bool, 2> asks{}; // busy: the last question over IPv4, and over IPv6, went out
     time::instant again{};      // not busy: when it is tried next

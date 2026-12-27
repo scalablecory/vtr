@@ -333,8 +333,9 @@ TEST_CASE("book: each block of memory that is refused is asked for again, and no
   }
 }
 
-TEST_CASE("book: a service without a text is told when that was asked for twice, and next_news says "
-          "when") {
+TEST_CASE(
+    "book: a service without a text is told when that was asked for twice, and next_news says "
+    "when") {
   reader r;
   const auto at = r.open(link(1));
   r.hear(at, message().printer("Laser", "laser.local", on_link(1, 9)), link(1));
@@ -460,8 +461,11 @@ TEST_CASE("book: a printer that turns out to be one the program knows is not tol
   const auto one = r.open(six_alone), two = r.open(four);
   const auto name = instance("Laser");
   r.hear(one,
-         message().ptr(name).srv(name, "laser-2.local", 631).txt(name, no_text).aaaa(
-             "laser-2.local", fe80_7),
+         message()
+             .ptr(name)
+             .srv(name, "laser-2.local", 631)
+             .txt(name, no_text)
+             .aaaa("laser-2.local", fe80_7),
          six, true);
   CHECK(r.news().empty()); // it may get a better address: the program is not told yet
   r.now = r.now + time::milliseconds(50);
@@ -512,8 +516,11 @@ TEST_CASE("book: the most services are printers, whatever each has, and one serv
                              "_ipps._tcp.local", "_ipp._tcp.local"}) {
       const auto name = instance(label, type);
       r.hear(at,
-             message().ptr(name, 4500, type).srv(name, "cups.local", 631).txt(name, no_text).a(
-                 "cups.local", on_link(1, 9)),
+             message()
+                 .ptr(name, 4500, type)
+                 .srv(name, "cups.local", 631)
+                 .txt(name, no_text)
+                 .a("cups.local", on_link(1, 9)),
              link(1));
     }
   CHECK_EQ(r.news(true).size(), 4u);

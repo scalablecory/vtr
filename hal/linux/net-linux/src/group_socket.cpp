@@ -190,8 +190,9 @@ system_group_socket::system_group_socket(uring::ring& on, unsigned link, std::ui
   if (!both_.valid())
     refuse(errno);
   std::array<char, IF_NAMESIZE> name;
+  // It takes a descriptor for the question, and may have none left.
   if (link == 0 || ::if_indextoname(link, name.data()) == nullptr)
-    refuse(ENODEV);
+    refuse(link == 0 || errno == ENXIO ? ENODEV : errno);
   constexpr int kind = SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK;
   opened four(::socket(AF_INET, kind, 0));
   if (const int failed = four.fd < 0 ? errno : prepare4(four.fd, link, port))

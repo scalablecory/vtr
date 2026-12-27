@@ -10,8 +10,9 @@
 // longer. A program that stays, and wants to know when one comes or goes, follows them with a
 // net::service_browser (vtr/neighbors/service_browser.hpp).
 //
-// An empty list means that nobody answered. When this computer could not ask at all, it throws and
-// says why.
+// An empty list means that this computer asked and heard of nobody: a firewall that drops the
+// answers looks the same. When it could not ask at all, or on no link could hear, it throws and
+// says why, after the time that it had to look.
 #pragma once
 
 #include <cstddef>

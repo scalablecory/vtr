@@ -86,8 +86,7 @@ dns::name browse_table<Memory, Note>::name_of(const service& s) const noexcept {
 }
 
 template <alloc::allocator Memory, class Note>
-std::size_t
-browse_table<Memory, Note>::type_of(std::span<const std::uint8_t> name) const noexcept {
+std::size_t browse_table<Memory, Note>::type_of(std::span<const std::uint8_t> name) const noexcept {
   const auto lower = [](std::uint8_t c) { return c >= 'A' && c <= 'Z' ? c + 32 : int{c}; };
   for (std::size_t i = 0; i < types_.size(); ++i)
     if (types_[i].size != 0 &&
@@ -108,8 +107,7 @@ std::size_t browse_table<Memory, Note>::type_of_instance(const dns::name& name) 
 // ---------------------------------------------------------------- services, hosts and senders
 
 template <alloc::allocator Memory, class Note>
-bool browse_table<Memory, Note>::make_room(const detail::sender& from,
-                                           time::instant now) noexcept {
+bool browse_table<Memory, Note>::make_room(const detail::sender& from, time::instant now) noexcept {
   // A sender that has its share gets only a place that it has already.
   const bool share_used = from.services >= (std::size_t{most_} + 1) / 2;
   service *oldest = nullptr, *oldest_of_crowd = nullptr, *newest_of_crowd = nullptr;
@@ -262,8 +260,8 @@ template <alloc::allocator Memory, class Note>
 void browse_table<Memory, Note>::doubt(time::instant now, time::duration rest) noexcept {
   // What the answers to the question for the type do not bring by themselves is asked for once,
   // after the time that they take; that question is for the pointer.
-  const time::instant ask = now + time::seconds(1) + between_ms(20, 120), never =
-                                                                              time::instant::max();
+  const time::instant ask = now + time::seconds(1) + between_ms(20, 120),
+                      never = time::instant::max();
   for (service* s = first_; s != nullptr;) {
     service* const next = s->after;
     if (host* const h = s->at; h != nullptr && &h->services.front() == s) { // each host once
@@ -331,8 +329,7 @@ std::optional<service_news> browse_table<Memory, Note>::take_news(time::instant 
       continue;
     }
     const host_addresses at = first_addresses(s->at, now);
-    const bool moved =
-        s->host_new || s->text_new || at != s->told_at || s->port != s->told_port;
+    const bool moved = s->host_new || s->text_new || at != s->told_at || s->port != s->told_port;
     s->host_new = s->text_new = false;
     s->told_at = at;
     s->told_port = s->port;

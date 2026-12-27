@@ -36,9 +36,8 @@ auto service_book<Memory>::group_of(const mdns::service_view& view) noexcept -> 
   std::ranges::transform(name, lower.begin(), lower_case);
   const std::uint64_t hash =
       random::siphash13(names_key_, std::as_bytes(std::span(lower.data(), size)));
-  group* g = groups_.find(hash, [&](const group& one) {
-    return same_name({one.label.data(), one.label_size}, name);
-  });
+  group* g = groups_.find(
+      hash, [&](const group& one) { return same_name({one.label.data(), one.label_size}, name); });
   if (g != nullptr)
     return g;
   void* const block = memory_.allocate(sizeof(group), alignof(group));
@@ -200,8 +199,8 @@ std::uint8_t service_book<Memory>::part_for(const group& g, const entry& e) cons
       continue;
     char host[dns::max_name + 1]{};
     mdns::shown_name(*s->host, host);
-    if (same_name(host, e.now.host) || (zones_[s->from->zone]->link.number == e.link &&
-                                        s->address == e.now.address.address()))
+    if (same_name(host, e.now.host) ||
+        (zones_[s->from->zone]->link.number == e.link && s->address == e.now.address.address()))
       return s->part;
   }
   return 0;
@@ -232,20 +231,20 @@ void service_book<Memory>::arrange(group& g, time::instant now) noexcept {
   }
   for (unsigned i = 1; i <= parts; ++i) {
     const auto part = static_cast<std::uint8_t>(i);
-    entry* e = g.entries;
-    while (e != nullptr && e->part != part)
-      e = e->next;
-    if (e == nullptr)
-      e = new_entry(g, part, now);
+    entry* mine = g.entries;
+    while (mine != nullptr && mine->part != part)
+      mine = mine->next;
+    if (mine == nullptr)
+      mine = new_entry(g, part, now);
     bool counted = false;
     for (sight* s = g.sights; s != nullptr; s = s->next)
       if (s->part == part) {
-        s->belongs = e;
+        s->belongs = mine;
         counted = counted || s->left_out;
-        s->left_out = e == nullptr;
+        s->left_out = mine == nullptr;
       }
-    if (e != nullptr)
-      settle(*e, *best_of(g, part), now);
+    if (mine != nullptr)
+      settle(*mine, *best_of(g, part), now);
     else
       past_.left_out += counted ? 0 : 1;
   }

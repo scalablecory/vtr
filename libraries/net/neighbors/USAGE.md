@@ -4,10 +4,13 @@ A program wants to print, and somebody has to type the printer's address, which 
 one next week. But the printer has a name, and tells it to whoever asks in the same
 network. So do coffee machines, speakers and other computers. Here one line asks them,
 `co_await net::find_services(net, net::kind::printers)`, and another line gives your own
-program such a name. If you want to look once, by hand, `avahi-browse -a` on Linux or
-`dns-sd -B _ipp._tcp` on a Mac does it without a program.
+program such a name.
 
-It works on Linux, on Windows, and on a machine without an operating system.
+It works on Linux, on Windows, and on a machine without an operating system. It speaks
+multicast DNS itself, as Apple's Bonjour and Linux' Avahi do, and needs neither of them:
+your program has nothing to install and no service to start. If you want to look once, by
+hand, `avahi-browse -art` on Linux or `dns-sd -B _ipp._tcp` on a Mac does it without a
+program.
 
 ## A first program
 
@@ -16,11 +19,12 @@ It works on Linux, on Windows, and on a machine without an operating system.
 // Says which printers are in this computer's network.
 #include "printers.hpp"
 
+#include <print>
 #include <vtr/core/output.hpp>
 #include <vtr/net/system_network.hpp>
 
 int main() try {
-  vtr::net::run([](auto& net) { return say_printers(net); });
+  std::print("{}", vtr::net::run([](auto& net) { return list_printers(net); }));
   return vtr::end_of_output(); // 1 when a full disk did not take all of it
 } catch (const vtr::failure& e) {
   std::println("{}", e.what());
@@ -28,23 +32,30 @@ int main() try {
 }
 ```
 
-`say_printers` is in a header, so that a test can have it too:
+`list_printers` is in a header, so that a test can have it too:
 
 <!-- example: examples/printers.hpp -->
 ```cpp
 // The printers in this computer's network, as a person would name them.
 #pragma once
 
-#include <print>
+#include <format>
+#include <string>
+#include <string_view>
 #include <vtr/neighbors/find_services.hpp>
 
-vtr::task<void> say_printers(auto& net) {
+// A line for each.
+vtr::task<std::string> list_printers(auto& net) {
   const auto printers = co_await vtr::net::find_services(net, vtr::net::kind::printers);
   if (printers.empty())
-    std::println("no printer answered");
-  for (const vtr::net::service& printer : printers)
-    std::println("{}, a {}, at {}", printer.name, printer.text["ty"].value_or("printer"),
-                 vtr::io::text(printer.address).c_str());
+    co_return "no printer answered\n";
+  std::string lines;
+  for (const vtr::net::service& printer : printers) {
+    const std::string_view model = printer.text["ty"].value_or(""); // some leave it empty
+    lines += std::format("{}, a {}, at {}\n", printer.name, model.empty() ? "printer" : model,
+                         vtr::io::text(printer.address).c_str());
+  }
+  co_return lines;
 }
 ```
 
@@ -60,23 +71,34 @@ $ printers
 this machine is in no network with neighbors: no cable is plugged in, or it has no address there
 ```
 
-`kind::printers` is every printer, whichever way it is printed to, and each comes once,
-also when it is on the cable and on the wireless. For anything else, say the type of the
-service as its makers do: `"_http._tcp"` is a web page, `"_ssh._tcp"` a computer to log in
-to. `text["ty"]` is what printers say of their model; other services have entries of their
-own. Link `vtr::neighbors`, and `vtr::net-system` for the network of the system you build
-for.
+`kind::printers` is every printer that announces itself, whichever way it is printed to,
+and each comes once, also when it is on the cable and on the wireless. For anything else,
+say the type of the service as its makers do: `"_http._tcp"` is a web page, `"_ssh._tcp"`
+a computer to log in to. `text["ty"]` is what printers say of their model; other services
+have entries of their own.
 
-It looks for two seconds, and that misses who answers later: a printer that sleeps, or one
-on a radio that lost two questions. When nobody is waiting, let it look longer:
-`net::find_services(net, net::kind::printers, {.within = 10_s})`.
+**Two seconds are short.** It looks for two seconds from when the computer is in a
+network, and misses who answers later: a printer that sleeps, or one on a poor radio.
+Where one packet in ten is lost, one look in seventeen finds nobody. When nobody is
+waiting for the list, let it look longer:
+`net::find_services(net, net::kind::printers, {.within = 10_s})`. (`10_s` comes with
+`using namespace vtr::literals`.)
+
+Link `vtr::neighbors`, and `vtr::net-system` for the network of the system you build for.
+| For | Include |
+|---|---|
+| `find_services`, the list and its services | `vtr/neighbors/find_services.hpp` |
+| `service_browser` | `vtr/neighbors/service_browser.hpp` |
+| the codes of what `find_services` throws | `vtr/neighbors/look_error.hpp` |
+| `machine_name`, a name of your own | `vtr/neighbors/machine_name.hpp` |
+| `made_up_neighbor`, for a test | `vtr/net/testing/made_up_neighbor.hpp` |
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Talk to what you found
 
-An address goes to `net.connect(printer.address)` as it is. For a web page there is
-`url`, which a web client takes:
+An address goes to `net.connect(printer.address)` as it is. For a web page there is `url`,
+which a web client takes:
 
 <!-- example: examples/coffee_status.cpp#ask -->
 ```cpp
@@ -86,9 +108,14 @@ task<void> how_is_the_coffee(auto& net) {
   for (const net::service& machine : pages) {
     if (std::string_view(machine.name) != "Coffee machine")
       continue;
-    auto page = co_await web.get(machine.url("/status"));
-    const std::string_view said = co_await page.text(1000);
-    std::println("{}: {}", machine.url("/status").c_str(), said);
+    const net::service_url where = machine.url("/status");
+    auto page = co_await web.get(where);
+    if (page.ok()) {
+      const std::string_view said = co_await page.text();
+      std::println("{}: {}", where.c_str(), said);
+    } else {
+      std::println("{} answers with error {}", where.c_str(), page.status());
+    }
     co_return;
   }
   std::println("no coffee machine here");
@@ -104,11 +131,16 @@ no coffee machine here
 The second time, somebody had pulled the machine's plug. Keep the name and not the
 address: look again when you need the machine again.
 
+`net.connect` reaches every neighbor but one whose address is good on one link alone:
+`printer.address.link()` is not 0 then. That is rare, as nearly every network gives out
+others too.
+
 **Everything you find was said by a stranger.** Any computer in the network can say that
 it is the coffee machine, so send it nothing that only the coffee machine may know.
-`name`, `host` and `text["..."]` are safe to print: what would steer a terminal is a
-question mark in them. In a web page of yours they are text from outside like any other:
-write `<` as `&lt;` and `&` as `&amp;`, or somebody's printer writes your page.
+`name`, `host` and `text["..."]` are safe to print: what would steer a terminal, or what
+nobody can see, is a question mark in them. In a web page of yours they are text from
+outside like any other: write `<` as `&lt;` and `&` as `&amp;`, or somebody's printer
+writes your page.
 
 ## Know when one comes or goes
 
@@ -124,7 +156,7 @@ task<void> say_news(net::service_browser& printers, io::cancel_token stop) {
 task<void> until_ctrl_c(auto& net, net::service_browser& printers, exec::open_scope& scope) {
   scope.start(printers.run(scope.token())); // it asks and listens while this runs
   scope.start(say_news(printers, scope.token()));
-  (void)co_await net.ctrl_c();
+  (void)co_await net.ctrl_c(scope.token()); // or until one of the two fails
   scope.cancel();
 }
 
@@ -146,25 +178,55 @@ gone Study at 192.0.2.77:631
 found Study at 192.0.2.77:631
 ```
 
-The lines with a dash are the test's, which plays the evening. One that is switched off
-properly says goodbye, and has gone within two seconds. One whose plug is pulled says
-nothing, so it is asked again, and has gone when it did not answer: after two minutes at
-most, by the times that printers usually give. `printers.each(...)` goes through all that
-are there now, for a list on a screen.
+The lines with a dash are the test's, which plays the evening.
+
+- **What `news` is:** the whole service as it is now, and `news->what`, which is
+  `service_change::found`, `changed` or `gone`. Changed is another address, another host,
+  or another text: a printer may write there that it has no paper.
+- **How soon.** One that is switched on says so itself, and is there at once. One that is
+  switched off properly says goodbye, and has gone within two seconds. One whose plug is
+  pulled says nothing. It is asked again, and has gone when the time is over that it gave
+  itself: two minutes with most printers, a day at the most. When your own computer leaves
+  a network, what was there has gone ten seconds later.
+- **When it ends.** `next` gives nothing more once its token is cancelled, or `run` has
+  ended. Without `run` nothing is found, and `next` waits. With a time,
+  `co_await printers.next(5_s)`, it also returns when there was no news for so long.
+- **The whole list**, to draw it anew after each news:
+  `printers.each([&](const net::service& one) { ... })`. Which two are the same one?
+  Compare `label()`, the name as it was sent.
 
 Take `find_services` when somebody asks and waits for the list, and `service_browser` when
 the program stays and wants to know. The browser asks ever more seldom who else is there,
-down to once an hour, since one that is switched on says so itself. Of what it knows it
-asks again only shortly before that would run out.
+down to once an hour. So one that was switched on, and whose first words the radio lost,
+can take that long to be found.
 
-What it finds costs about 1200 bytes each, for as many as there are. In a network of
-strangers, a café's for example, one of them can announce a million printers, and they are
-kept until memory is out. There, say how many you want, and `left_out()` counts the rest:
-`net::service_browser printers(net, net::kind::printers, {.most = 100})`. `find_services`
-takes `.most` too.
+**In a network of strangers, say how many you want.** What is found is kept for as long as
+it is there, a printer that speaks four ways in 5,856 bytes. In a café somebody can
+announce a million printers, and they are kept until memory is out. There, write
+`net::service_browser printers(net, net::kind::printers, {.most = 100})`. When all places
+are taken and one computer has more than half of them, it gives them up to others.
+`left_out()` says how often something found no place since the browser was made: when it
+is not 0, the list may lack somebody. `find_services` takes `.most` too, and does not say
+that it left somebody out.
 
 A look or a browser has one task for each network that the computer is in, and allocates
 their coroutine frames, the largest of 3 KiB with GCC and 8 KiB with Clang.
+
+## Which networks it looks in
+
+Each cable and each wireless card of the computer, up to sixteen, whichever come and go.
+Bridges of containers, tunnels and VPNs are left out, since a printer behind them is
+seldom meant. Inside a container there is nothing else: write
+`{.links = {.virtual_links = true}}` there, for `find_services`, `service_browser` and
+`machine_name` alike. `{.links = {.only = "eth0"}}` is one network alone.
+
+When one of two networks cannot be asked, the list has what is in the other. Only when
+none can, `find_services` throws, and the browser has a `trouble()`.
+
+A machine without an operating system includes `vtr/net_config/service_browser.hpp`, of
+[net-config](../net-config/USAGE.md), and asks over IPv4 alone. When it has a
+`machine_name` too, make the browser of that, `net::service_browser printers(name, ...)`:
+the port is taken once there.
 
 ## Have a name of your own
 
@@ -207,31 +269,43 @@ without a cable:
   the grinder: not here
 ```
 
-`page` is what others find: with it this machine is in the list of the program above.
-Somebody next door had the name `coffee`, so it is `coffee-2` there; show the name that
-`wait_for_name` gave, not the one that you wished for. The name is there while `run` runs,
-on every network of the computer, and beside the responder that the system has itself.
-Two programs of one computer that take the same name are one computer for the others.
+`page` is what others find: with it this machine is in the list of who looks for
+`"_http._tcp"`. It starts no server; that is [web](../web/USAGE.md)'s, whose
+`web::found_as` gives a server its name in one word.
+
+Somebody next door had the name `coffee`, so it is `coffee-2` there. Show the name that
+`wait_for_name` gave, not the one that you wished for. Show or copy it at once: the
+pointer is good only until the next `co_await`, and the name can change when the computer
+comes into another network. `name.now()` has the one of today.
+
+The name is there while `run` runs, on every network of the computer, and beside the
+responder that the system has itself. Two programs of one computer that take the same name
+are one computer for the others.
 
 ## When it goes wrong
 
-`find_services` returns an empty list when it asked and nobody answered. When it could not
-ask, it throws a `vtr::failure`, whose text the first program prints:
+`find_services` returns an empty list when it asked and heard of nobody. When it could not
+ask or not hear, it throws a `vtr::failure` after the time that it had to look. The first
+program prints its text:
 
 | You see | What to do |
 |---|---|
-| this machine is in no network with neighbors | look at the cable, then try again |
+| this machine is in no network with neighbors | look at the cable; in a container or with a VPN alone, see [which networks](#which-networks-it-looks-in) |
 | another program on this machine keeps UDP port 5353 for itself | end that program |
 | this system does not let the program look for its neighbors | look at the program's rights |
-| there is no memory or socket left | look less often, or free some |
+| this machine cannot ask its neighbors, or cannot hear them | let the program use UDP port 5353 in the firewall |
+| there is no memory or socket left | close some, or look less often |
+| one of the options cannot be | write a `within` and a `most` over 0 |
 
-`e.is(net::look_error::no_network)` asks for one; they are in
-`vtr/neighbors/look_error.hpp`. A type like `"printer"` that is no type throws
-`invalid_argument`: write `"_ipp._tcp"`.
+`e.is(net::look_error::no_network)` asks for one of them. A type like `"printer"` that is
+no type throws `invalid_argument` at once: write `"_ipp._tcp"`.
 
 A `service_browser` and a `machine_name` stay, so they throw nothing of this. They try
 again by themselves, and `printers.trouble()` and `name.now().trouble` say what is in the
-way.
+way: an `mdns::trouble`, which `describe` puts in words, and `mdns::trouble::none` while
+one network at least works. No news comes for it, so a program that shows it looks now and
+then, for example after each `next(5_s)`. What `run`, `next` and `find_services` do throw
+is `out_of_space`, when there is no memory to go on.
 
 What no error tells you: **a firewall that drops the answers looks like nobody there.**
 Windows asks its user once whether a new program may be reached. And a wireless network
@@ -251,6 +325,8 @@ the two seconds pass at once:
 // name, nobody, and no cable. Nothing leaves the program, and the two seconds pass at once.
 #include "printers.hpp"
 
+#include <cstdlib>
+#include <print>
 #include <vtr/neighbors/look_error.hpp>
 #include <vtr/net/testing/made_up_neighbor.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
@@ -259,31 +335,40 @@ using net_lab = vtr::net::testing::made_up_network;
 using vtr::net::testing::made_up_link;
 using vtr::net::testing::made_up_neighbor;
 
+// Ends the test with 1 when the program finds something else.
+void expect(const char* where, net_lab& lab, std::string_view expected) {
+  const auto list = vtr::net::run(lab, [](auto& net) { return list_printers(net); });
+  std::print("{}:\n{}", where, list);
+  if (list == expected)
+    return;
+  std::print("and not as it should be:\n{}", expected);
+  std::exit(1);
+}
+
 int main() {
-  const auto say = [](auto& net) { return say_printers(net); };
   const vtr::net::testing::made_up_neighbor_config printer{
       .offers = {{"Office", "_ipp._tcp", 631, {"ty=Model 5"}}}};
   {
-    std::println("by cable and by radio:");
     net_lab net;
     net.join(made_up_link::wireless);
     const made_up_neighbor by_cable(net, made_up_link::cable, "office", printer);
     const made_up_neighbor by_radio(net, made_up_link::wireless, "office", printer);
-    vtr::net::run(net, say);
+    expect("by cable and by radio", net, "Office, a Model 5, at 192.0.2.11:631\n");
   }
   {
-    std::println("two of one name:");
     net_lab net;
     const made_up_neighbor upstairs(net, made_up_link::cable, "upstairs", printer);
     const made_up_neighbor downstairs(net, made_up_link::cable, "downstairs", printer);
-    vtr::net::run(net, say);
+    expect("two of one name", net,
+           "Office, a Model 5, at 192.0.2.11:631\n"
+           "Office (2), a Model 5, at 192.0.2.12:631\n"); // the second renames itself
   }
-  std::println("nobody:");
   net_lab net;
-  vtr::net::run(net, say);
+  expect("nobody", net, "no printer answered\n");
 
   net.leave(made_up_link::cable);
-  vtr::net::testing::expect_failure(net, say, vtr::net::look_error::no_network);
+  vtr::net::testing::expect_failure(
+      net, [](auto& lab) { return list_printers(lab); }, vtr::net::look_error::no_network);
 }
 ```
 
@@ -298,10 +383,22 @@ nobody:
 no printer answered
 ```
 
-`made_up_neighbor` is `network-testing`'s. It can also pull its own plug, get another
-address, say something that is not true, or have IPv6 alone.
-`net.radio(made_up_link::wireless, {.lost = 10, .twice = 20})` loses ten packets in a
-hundred, and doubles twenty.
+Link `vtr::network-testing`, which has `made_up_network` and `made_up_neighbor`. The
+second printer calls itself `Office (2)` since the name was taken, as real ones do. What
+else can happen to a neighbor:
+
+| In the test | What happens |
+|---|---|
+| `printer.unplug()`, `printer.plug_in()` | its plug is pulled, without a goodbye, and put in again |
+| `printer` is destroyed | it is switched off, and says goodbye |
+| `printer.give_address(...)` | its router gives it another address |
+| `co_await printer.says("coffee.local", there, 120)` | it says something that is not true |
+| `{.offers = ..., .addresses = made_up_addresses::ipv6}` | it has IPv6 alone |
+| `net.radio(made_up_link::wireless, {.lost = 10, .twice = 20})` | of a hundred packets ten are lost, and twenty come twice |
+
+To let time pass between two of them, start a second task on the test's network, and wait
+there: `co_await net.loop().sleep_for(5_min)`. `examples/printer_evening.cpp` does it, and
+the five minutes take no time.
 
 ## Where it stands
 

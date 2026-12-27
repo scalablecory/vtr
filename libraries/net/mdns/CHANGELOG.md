@@ -8,8 +8,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   table grows while there is memory. `write_question` needs room for 600 bytes, not 512.
 - Added: `browse_table` follows IPv6 addresses (`browse_config::ipv6`) and what services
   say about themselves (`browse_config::texts`); `doubt()` for a computer that slept or
-  lost its cable; `take_all_news`, `each_view` and `clear_mark` for a driver of several
-  tables. Without the two options a table sends what it sent.
+  lost its cable; `take_change`, `view`, `look_again` and `each_note` for a driver of
+  several tables, and a `Note` of its own with each service; up to four types in one table
+  (`service_types`). Usage guide unchanged: it is the responder's, and sends who looks for
+  others to `neighbors`.
+- Changed: `browse_table` keeps hosts beside services, with all their addresses, and finds
+  both by a hash (`hash_tree.hpp`): an address is asked for once whoever needs it, and a
+  message costs about log2(n) steps for each record, in the place of n. First questions go
+  before repeated ones, and the senders take turns. With `most`, a source may have more
+  than half of the places until another needs one.
+- Fixed: a known service that is announced with port 0 has gone; a name that is only kept
+  is not asked for; a record is asked for once after a jump of time; a host with a
+  link-local address alone is asked for its others.
+- Fixed: `shown_text` shows characters that nobody can see, and U+061C, U+200E and U+200F,
+  as question marks.
 - Added: `text_entries.hpp` reads a service's text by name (RFC 6763 6.4), `addresses_in`
   (`answer.hpp`) reads IPv6 addresses too, and `shown_text.hpp` is public.
 - Added: `testing/browse_messages.hpp`, messages of other hosts for the tests of who uses

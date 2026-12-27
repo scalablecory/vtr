@@ -71,7 +71,9 @@ Footprint gate: `neighbors_footprint`
 - `include/vtr/neighbors/testing/names_contract.hpp`: what every `machine_name` does, as a
   suite: 8 cases, for a system's network and for a bare stack.
 - `include/vtr/neighbors/detail/service_book.hpp`: what a browser knows, without sockets;
-  its bodies are in `include/vtr/neighbors/detail/service_book_impl.hpp`.
+  its bodies are in `include/vtr/neighbors/detail/service_book_impl.hpp` (links, messages,
+  when there is work) and `include/vtr/neighbors/detail/service_group_impl.hpp` (which
+  services are the same, and what the program is told).
 - `include/vtr/neighbors/detail/service_impl.hpp`: the bodies of `service.hpp`.
 - `include/vtr/neighbors/detail/find_services_impl.hpp`: those of `find_services.hpp`.
 - `include/vtr/neighbors/detail/service_ears.hpp`: its sockets on each link.
@@ -90,8 +92,15 @@ that is still there. `find` and `find_services` have a socket for each link and 
 `run`.
 
 A browser keeps what it finds in the memory that it is given, the default pool unless
-told: about 1200 bytes for each service, while memory lasts, or up to `most`. One that
-finds no place is counted (`left_out()`), and is there once another has gone.
+told, while memory lasts, or up to `most`. One that finds no place is counted
+(`left_out()`), and is there once another has gone. Memory that was refused is asked for
+again after a second. A change among n services costs about log2(n) steps; a long list is
+worked through in pieces of 64, with turns for the program's other tasks between them.
+
+Services of one name are one when they are of one type on one link, at one host's name, or
+at one address on one link. The address given is of a network of this computer where there
+is one, IPv4 before IPv6; then one behind a router; then one that is good on its link
+alone.
 
 ### Errors
 The constructors throw `invalid_argument` with an `mdns::text_error` for a name, type or
@@ -103,8 +112,9 @@ the program no links, and `out_of_space` without memory for the wait.
 
 `find_services` throws a `look_error` when it could not ask: `connection_failure`
 (`no_network`), `state_conflict` (`port_taken`), `io_failure` (`not_allowed`,
-`not_heard`), `out_of_space` (`no_memory`) and `invalid_argument` (`bad_options`). A list
-that is empty says that it asked and nobody answered. That nobody answers, or that a name
+`not_heard`), `out_of_space` (`no_memory`) and `invalid_argument` (`bad_options`), all but
+the last after the time that it had. A list that is empty says that it asked and heard of
+nobody. That nobody answers, or that a name
 is taken, are values: they are the others' doing. So is whatever a stranger sends: a
 message that cannot be read is counted (`stats().malformed`) and forgotten.
 
@@ -119,7 +129,9 @@ the same name, which makes them one for the others.
   the kitchen printer, and nobody has proved it. `name`, `host` and `text["..."]` steer no
   terminal, but in a web page they are escaped like any other text.
 - **A stranger can announce a million printers.** They are kept while there is memory. A
-  program for a network that it does not trust sets `most`.
+  program for a network that it does not trust sets `most`. Then one address that has more
+  than half of the places gives them up when another one's needs one; a stranger with many
+  addresses still takes them all.
 - **Two seconds miss who answers late**: a printer that sleeps, or one on a radio that
   lost two questions. `.within` makes `find_services` look longer.
 - **Two programs with one name are one computer.** Both answer for `coffee.local`, and
@@ -133,7 +145,8 @@ the same name, which makes them one for the others.
 - A connection to a neighbor that has a link-local IPv6 address alone: it is found, and
   its address says its link (`service_address::link`), but an `io::ipv6_endpoint` has no
   place for the link.
-- IPv6 on a machine without an operating system: it asks over IPv4.
+- IPv6 on a machine without an operating system: it asks over IPv4. A message over 2,048
+  bytes is not read there.
 - Links that are tunnels or containers' bridges, unless `link_choice` names them.
 
 ## Verification
@@ -143,11 +156,13 @@ the same name, which makes them one for the others.
   wakes; another address; a name taken on one link, and every name taken; two links that
   are one network; a port that another program keeps; the computer's own name; nobody's
   name; an answer from elsewhere; no network at first.
-- `neighbors_services_test` (36 cases): on the made-up network, printers that come, move,
+- `neighbors_services_test` (54 cases): on the made-up network, printers that come, move,
   say goodbye, lose their power, are two of one name, are on two links, and have IPv6
   alone, also over a radio that loses and doubles packets; what stands in the way of a
-  look; what a browser knows, with messages made by hand; and the connection and the web
-  page of a service that was found.
+  look, sockets that throw or fail among it; what a browser knows, with messages made by
+  hand: which services are one, memory that is refused, places that are taken, and 200
+  random evenings from a fixed seed; 16,000 services, and other tasks' turns meanwhile;
+  and the connection and the web page of a service that was found.
 - `neighbors_services_fuzz`: messages of strangers, links that go, and memory that
   refuses.
 - The names contract also runs on a machine without an operating system, in `net-config`'s

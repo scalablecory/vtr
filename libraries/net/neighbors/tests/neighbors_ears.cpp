@@ -126,8 +126,7 @@ struct mouth {
 // A browser at work, and what its next() told.
 struct diary {
   template <class Network>
-  explicit diary(made_up_network& on, Network& of)
-      : net(&on), browser(of, "_ipp._tcp") {
+  explicit diary(made_up_network& on, Network& of) : net(&on), browser(of, "_ipp._tcp") {
     on.loop().spawn(work(*this));
     on.loop().spawn(keep(*this));
   }

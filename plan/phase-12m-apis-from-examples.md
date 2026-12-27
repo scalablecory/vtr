@@ -339,10 +339,12 @@ stack) go together.
             group of IPv6.
       - [ ] Two machines with one host name that offer one service name, each on a link of
             its own, are given as one, with one address.
-      - [ ] What is known costs about 1200 bytes for each service, 450 before: the texts,
-            and a list over all links beside the tables. An image that has a browser has
-            13.6 KB more code (`freestanding_link_probe`, `kvm-x86_64`); one without
-            (`hello_web`, `fridge_uefi`) has none.
+      - [ ] A printer that speaks four ways over both families costs 5,856 bytes, for the
+            texts and for a list over all links beside the tables. What less would do is
+            not looked for.
+      - [ ] On a `net::machine` a message over 2,048 bytes is not read (RFC 6762 17 allows
+            9,000 with the headers). No printer that needs more was met.
+      - [ ] `find_services` with `most` does not say that it left somebody out.
     - [ ] `partial`, RFC 6762: 5.5 and the QU bit of 8.1 on a system whose responder has
           the port too; 9, step 3 ("recommended"): a name found after a conflict is kept
           for the run and not on disk; 15.4 ("encourages"): it is not the one
