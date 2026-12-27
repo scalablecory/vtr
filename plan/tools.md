@@ -2888,8 +2888,10 @@ Done:
     may listen beyond loopback, and writes only into its own folder. (The same.)
   - [x] `check.py gate` stops at once, naming the files, when git has unmerged ones: a gate
     chained behind a merge ran on conflict markers. (Self-review of raster, 2026-12-27.)
-  - [ ] `rewrap.py --fix` leaves out what `plan.py write` and `indexes.py write` make, and
-    `usage.py status` names all that is missing in one run. (The same.)
+  - [x] `rewrap.py --fix` leaves out what `plan.py write`, `indexes.py write` and the other
+    generators make, and `usage.py status` names all that is missing in one run: what a 12m
+    item must have before there is one, and what the other sections lack when one is
+    missing. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
