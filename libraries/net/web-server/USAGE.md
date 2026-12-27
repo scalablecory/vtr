@@ -150,7 +150,9 @@ router is set up. Programs that list the web servers around show "lamp" too.
 - **No name to be had?** The server says why, with an address that works meanwhile, and
   goes on serving and trying: `no name lamp.local: another program on this machine keeps
   UDP port 5353 for itself. Open http://192.168.1.5:8080/porch`.
-- **The computer keeps its own name.** This one is the server's, and goes with it.
+- **The computer keeps its own name.** This one is the server's, and goes with it. If you
+  ask for the computer's own name, the server first waits seven seconds whether the
+  computer answers for it itself, and says so.
 - **Some networks keep their devices apart,** as those for guests often do, and a firewall
   may ask or refuse. The name is told there too, and nobody gets through. Windows asks
   when the program is first started: choose "Allow".

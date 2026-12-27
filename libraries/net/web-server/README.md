@@ -239,10 +239,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
-- `web_server_name_test` (19 cases): a neighbor who opens the server by its name and finds
+- `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds
   it in the list, the names of websites that only point here and where their page leads,
-  the line that says how to allow one, a name that is taken, once
-  or again and again, a port or a network that is not to be had, one link alone, the
+  the line that says how to allow one, a name that is taken, once or again and again, the
+  computer's own, a port or a network that is not to be had, one link alone, the
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.

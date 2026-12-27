@@ -101,12 +101,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
           co_await own_frame(
               goodbye(std::allocator_arg, frames, gone, a.empty() ? all_services() : 0));
       }
-      deferred_.active = false;
-      address_ = a;
-      leave_guest(); // whether it is one comes out as it probes
-      set_state(a.empty() ? state::waiting_address : state::probing);
-      step_ = 0;
-      next = timers_->now() + first_probe_delay();
+      next = begin_with(a);
     }
     const time::instant now = timers_->now();
     if (deferred_.active && now >= deferred_.at) {
@@ -181,6 +176,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
         co_await own_frame(
             goodbye(std::allocator_arg, frames, records_of(announced_set_), announced_services_));
       set_label(++rename_);
+      begin_host();
       next = probe_after(cfg_.conflict_wait);
       break;
     case verdict::rename_service: // a response defends an instance name while we probe it
@@ -207,6 +203,23 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
         goodbye(std::allocator_arg, frames, records_of(announced_set_), announced_services_));
   if constexpr (shares_computer)
     announced_ = false; // also when a guest took only its services back
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+time::instant responder<Socket, Timers, Observer, Frames, MaxServices>::begin_with(
+    const address_set& a) noexcept {
+  deferred_.active = false;
+  // Who has the computer's own name and gets another address has it still.
+  const bool holds = !address_.empty() && !guest();
+  address_ = a;
+  if (holds || a.empty())
+    leave_guest();
+  else
+    begin_host();
+  set_state(a.empty() ? state::waiting_address : state::probing);
+  step_ = 0;
+  return timers_->now() + first_probe_delay();
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
@@ -527,7 +540,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::take_names(const moved
   if (const unsigned all = observer_.agree(0, rename_); all > rename_) {
     rename_ = all;
     set_label(all);
-    leave_guest(); // that was for the old name
+    begin_host(); // what is known was of the old name
   }
   if constexpr (with_services)
     for (std::size_t s = 0; s < svc_.n; ++s)

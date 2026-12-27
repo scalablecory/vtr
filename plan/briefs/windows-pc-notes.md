@@ -41,6 +41,13 @@ Since a596484f9:
   `build_mbr` refuses a fifth entry and bad ones. Every caller in the tree is converted,
   `examples/storage-demo` and `tests/interoperability/whose_disk.cpp` among them. No image
   of yours links the new look, `hello_web` is the same to the byte.
+- **The computer's own name** (2026-12-27, 0261's G): a program that asked for the name of
+  the computer it runs on could make avahi rename the computer. Now it is silent first, asks
+  at 0, 1 and 3 s and takes the name after 7 s without an answer. For yours:
+  - `mdns::trouble` has a new value, `own_name`, for a `switch` over all; `net::neighborhood`
+    requires `called()`. `hello_web` is the same to the byte.
+  - A responder of your own on a Linux host that asks for the host's name has the old fault:
+    its observer needs `is_computers()`.
 - **`ntp::ask(net, name)` has landed** (2026-12-27, `libraries/net/ntp-keeper`, decision
   0261's F). It calls your `ntp` and changed nothing there. What it found, for you:
   - `ntp::client::sample` leaves out the server's root delay and root dispersion, so that

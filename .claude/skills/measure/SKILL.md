@@ -27,8 +27,11 @@ which waits for a quiet machine and refuses rather than measure a busy one.
   run, same load) at `--max-load 2.0`, say so beside the numbers, and leave absolute
   figures for a README to a quiet-machine rerun. Under WSL2, the Windows side's processes
   are load the lock does not see: look at them before a window, and treat a difference
-  under about 3% as not shown. Before asking for a window, say through which path the
-  change can move the number. Before asking for one for a capture with a limit of size,
+  under about 3% as not shown. Two windows of one binary have differed by 20 %, so numbers
+  are compared within a window only, by the same statistic on both sides (a least of eight
+  is no median), and a difference smaller than the spread is written "not told apart". A
+  claim about the browser needs a run in the browser. Before asking for a window, say
+  through which path the change can move the number. Before asking for one for a capture with a limit of size,
   have a last draft at least 10 % under it.
 - Don't build while your own measurement runs, and build everything it needs first.
 - **Quiet windows** (the owner, 2026-12-15): the lock checks that the machine is quiet; it
@@ -88,6 +91,10 @@ It prints a markdown table with the machine and load, for the README's benchmark
 `_bench_smoke` ctest run only proves the benchmark runs; its timings are not numbers.
 
 ## 3. Before and after a change
+
+A batch for speed begins with a profile of what a person waits for, limits on the
+instructions of every benchmark (`vtr_benchmark(... COUNTS ...)`), and the question which
+ordinary inputs take the slowest path; the first change comes after them.
 
 Before changing an allocator or pool, trace each of its `*_bench` loops through the new
 design on paper (which path each allocate and free takes, which counts cross a threshold):

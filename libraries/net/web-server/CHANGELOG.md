@@ -12,8 +12,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `web::kept_in`, which keeps it in a file or in a place of `kept::value`. Who asks over
   plain HTTP there is told to write `https://`.
 - `web::found_as`: the server has a name under `.local` while it serves, says it on the
-  console, and is in the list of the web servers around. `examples/porch_lamp_name.cpp` and
-  a section of the guide show it.
+  console, and is in the list of the web servers around. `examples/porch_lamp_name.cpp`
+  and a section of the guide show it. With the computer's own name it says after two
+  seconds that it waits whether the computer answers for that itself, and has it after
+  eight.
 - Known hazard (README): A name under `.local` belongs to nobody.
 - With both, the certificate is also for the names that `web::found_as{"lamp"}` gets when
   others are called lamp, `lamp-2.local` to `lamp-9.local`. A certificate that was kept

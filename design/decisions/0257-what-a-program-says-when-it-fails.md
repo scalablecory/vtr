@@ -198,9 +198,10 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 15. **A crash's report names the function that failed and its callers** on the 64-bit
     boards, where it ended at the entry stub before. `vtr_uefi_image` and
     `vtr_kernel_image` link item 13's object and the panic that walks through it;
-    `SHORT_CRASH_TRACE` leaves both out. `vtr_app` says so for hello-web's image, which
-    stays byte for byte as it was until the Linux lead agrees (Open questions). The 32-bit
-    boards' panic prints no trace, as before.
+    `SHORT_CRASH_TRACE` leaves both out. `vtr_app` still says so for the web
+    applications' images. They take the longer report too (the Linux lead, 2026-12-27:
+    hello-web is the showcase of what a failure says), with the batch that adds the names
+    of waiting tasks. The 32-bit boards' panic prints no trace, as before.
 
 ### cxxabi
 
@@ -329,12 +330,7 @@ The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
 
 ## Open questions
 
-For the leads, not the owner:
-
-- Whether the web applications' images, hello-web's among them, take the longer crash
-  report too (item 15; its cost is in the table above). They are the Linux lead's; Claude
-  would say yes. It is the one word `SHORT_CRASH_TRACE` in `vtr_app_uefi`
-  (`cmake/vtr-app.cmake`), which builds them all.
+None. The one on the web applications' crash report is answered in item 15.
 
 ## Evidence
 

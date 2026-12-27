@@ -106,6 +106,7 @@ public:
   [[nodiscard]] std::uint32_t sleeps() noexcept;
   [[nodiscard]] system_group_socket join(unsigned number);
   [[nodiscard]] system_group_socket ask(unsigned number);
+  [[nodiscard]] own_name called() const noexcept; // the DNS host name
 
 private:
   // The links with an address, and how many: those past max_links are only counted.

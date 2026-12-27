@@ -5,7 +5,8 @@
 // waits, so it probes, announces and serves between datagrams (review P9A-13).
 //
 // Input: byte 0 bit 0 selects the dual-stack responder, bit 1 with it one that shares its
-// computer's port 5353 with other programs. Then datagrams, each
+// computer's port 5353 with other programs, and bit 2 with both one whose name is the computer's
+// own. Then datagrams, each
 //   [delay: 1 byte, x10 ms] [flags: 1 byte] [length: 2 bytes, big-endian] [message]
 // flags: bit 0 sent by unicast (else to the group); bit 1 from a port other than 5353
 // (legacy unicast); bits 2-3 the source (another host, a second host, an off-link host,
@@ -123,7 +124,9 @@ struct addressing<io::ipv6_endpoint> {
 struct sharing {
   mdns::own_messages* own;
   fake_timers* timers;
+  bool computers; // Our name is the computer's own.
   void state_changed(mdns::state, const char*) noexcept {}
+  bool is_computers(const char*) noexcept { return computers; }
   mdns::echo echo_of(std::span<const std::byte> message, const io::ipv6_endpoint& from) noexcept {
     return from.port() == mdns::port ? own->heard(message, 0, timers->now()) : mdns::echo::no;
   }
@@ -210,7 +213,7 @@ const mdns::service services[] = {{"Web", "_http._tcp", 80, web_txt},
                                   {"Printer", "_ipp._tcp", 631, {}}};
 
 template <class E, class Observer = mdns::no_observer>
-void run_one(input in) {
+void run_one(input in, [[maybe_unused]] bool computers = false) {
   using socket_type = stub_socket<E>;
   using responder_type =
       mdns::responder<socket_type, fake_timers, Observer, alloc::default_pool, 2>;
@@ -235,7 +238,7 @@ void run_one(input in) {
     mdns::own_messages own(random::key{0x6f77, 0x6e});
     Observer observer{};
     if constexpr (responder_type::shares_computer)
-      observer = {&own, &timers};
+      observer = {&own, &timers, computers};
     responder_type r(sock, timers, pool, &v4_of, mdns::ipv6_options{&v6_of, &v6_on_link}, nullptr,
                      c, observer);
     if (!r.set_services(services))
@@ -254,7 +257,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   const input in{data + 1, size - 1};
   if ((data[0] & 3) == 3)
-    run_one<io::ipv6_endpoint, sharing>(in);
+    run_one<io::ipv6_endpoint, sharing>(in, (data[0] & 4) != 0);
   else if (data[0] & 1)
     run_one<io::ipv6_endpoint>(in);
   else
