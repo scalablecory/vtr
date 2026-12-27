@@ -23,6 +23,7 @@
 #include <span>
 #include <string_view>
 #include <vtr/allocators/allocator.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/mdns/browse.hpp>
 #include <vtr/neighbors/service.hpp>
@@ -99,7 +100,7 @@ private:
   };
   // A link, or one that went a short time ago.
   struct zone {
-    link_info link{}; // number 0: the place is free
+    link_info link{};
     bool open = false;
     time::instant until{}; // not open: then nothing of it is believed any more
   };
@@ -140,8 +141,19 @@ private:
   void forget(entry* e) noexcept;
   void drop_table(table** at) noexcept;
   void drop_closed(time::instant now) noexcept;
+  void drop_zone(std::size_t at) noexcept;
   // Tables for the families that the link has.
   void fill(std::size_t at, time::instant now);
+  // Memory for a `T`. Throws: `out_of_space`.
+  template <class T>
+  void* room_for() {
+    void* const block = memory_.allocate(sizeof(T), alignof(T));
+    if (block == nullptr) {
+      ++past_.no_memory;
+      vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+    }
+    return block;
+  }
   template <class Do>
   void in_zone(std::size_t at, Do call) noexcept {
     for (table* t = tables_; t != nullptr; t = t->next)
@@ -152,7 +164,7 @@ private:
   std::array<std::array<char, 24>, service_kind::max_types> types_{};
   std::size_t type_count_ = 0;
   std::uint32_t most_, count_ = 0;
-  std::array<zone, max_links> zones_{};
+  std::array<zone*, max_links> zones_{}; // null: the place is free
   table* tables_ = nullptr;
   entry* first_ = nullptr;
   bool dirty_ = false; // merge() has something to do

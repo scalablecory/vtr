@@ -45,8 +45,9 @@ service_book<Memory>::service_book(const service_kind& kind, std::uint32_t most,
 
 template <alloc::allocator Memory>
 service_book<Memory>::~service_book() {
-  while (tables_ != nullptr)
-    drop_table(&tables_);
+  for (std::size_t i = 0; i < zones_.size(); ++i)
+    if (zones_[i] != nullptr)
+      drop_zone(i);
   while (first_ != nullptr)
     forget(first_);
 }
@@ -84,7 +85,7 @@ void service_book<Memory>::forget(entry* e) noexcept {
 
 template <alloc::allocator Memory>
 void service_book<Memory>::fill(std::size_t at, time::instant now) {
-  const link_info& link = zones_[at].link;
+  const link_info& link = zones_[at]->link;
   for (const bool ipv6 : {false, true}) {
     if (ipv6 ? link.ipv6_count == 0 : link.ipv4.is_any())
       continue;
@@ -95,11 +96,7 @@ void service_book<Memory>::fill(std::size_t at, time::instant now) {
         end = &(*end)->next;
       if (*end != nullptr)
         continue;
-      void* const block = memory_.allocate(sizeof(table), alignof(table));
-      if (block == nullptr) {
-        ++past_.no_memory;
-        vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
-      }
+      void* const block = room_for<table>();
       const std::uint64_t half = seeds_.next();
       *end = ::new (block) table{.next = nullptr,
                                  .zone = static_cast<std::uint8_t>(at),
@@ -119,31 +116,35 @@ void service_book<Memory>::fill(std::size_t at, time::instant now) {
 template <alloc::allocator Memory>
 std::size_t service_book<Memory>::open(const link_info& link, time::instant now) {
   drop_closed(now);
-  const auto same = [&](const zone& z) { return !z.open && z.link.number == link.number; };
+  const auto same = [&](const zone* z) {
+    return z != nullptr && !z->open && z->link.number == link.number;
+  };
   auto at = std::ranges::find_if(zones_, same);
   if (at == zones_.end())
-    at = std::ranges::find(zones_, 0u, [](const zone& z) { return z.link.number; });
+    at = std::ranges::find(zones_, nullptr);
   if (at == zones_.end()) { // the one that went first makes room
     at = std::ranges::min_element(
-        zones_, {}, [](const zone& z) { return z.open ? time::instant::max() : z.until; });
-    if (at->open)
+        zones_, {}, [](const zone* z) { return z->open ? time::instant::max() : z->until; });
+    if ((*at)->open)
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
-    at->until = now;
-    drop_closed(now);
+    drop_zone(static_cast<std::size_t>(at - zones_.begin()));
   }
+  if (*at == nullptr)
+    *at = ::new (room_for<zone>()) zone{};
+  zone& here = **at;
   const auto index = static_cast<std::size_t>(at - zones_.begin());
-  at->link = link;
-  at->until = now + doubted_for; // for when there is no memory
+  here.link = link;
+  here.until = now + doubted_for; // for when there is no memory
   fill(index, now);
   in_zone(index, [&](auto& found) { found.ask_anew(now); });
-  at->open = true;
+  here.open = true;
   dirty_ = true;
   return index;
 }
 
 template <alloc::allocator Memory>
 void service_book<Memory>::update(std::size_t at, const link_info& link, time::instant now) {
-  zone& here = zones_[at];
+  zone& here = *zones_[at];
   if (here.link == link)
     return;
   const bool elsewhere = here.link.returns != link.returns || here.link.ipv4 != link.ipv4;
@@ -159,8 +160,8 @@ void service_book<Memory>::update(std::size_t at, const link_info& link, time::i
 
 template <alloc::allocator Memory>
 void service_book<Memory>::close(std::size_t at, time::instant now) noexcept {
-  zones_[at].open = false;
-  zones_[at].until = now + doubted_for;
+  zones_[at]->open = false;
+  zones_[at]->until = now + doubted_for;
   in_zone(at, [&](auto& found) { found.doubt(now, doubted_for); });
 }
 
@@ -173,18 +174,22 @@ void service_book<Memory>::slept(time::instant now) noexcept {
 }
 
 template <alloc::allocator Memory>
+void service_book<Memory>::drop_zone(std::size_t at) noexcept {
+  for (table** each = &tables_; *each != nullptr;)
+    if ((*each)->zone == at)
+      drop_table(each);
+    else
+      each = &(*each)->next;
+  memory_.deallocate(zones_[at], sizeof(zone), alignof(zone));
+  zones_[at] = nullptr;
+  dirty_ = true;
+}
+
+template <alloc::allocator Memory>
 void service_book<Memory>::drop_closed(time::instant now) noexcept {
-  for (std::size_t i = 0; i < zones_.size(); ++i) {
-    zone& z = zones_[i];
-    if (z.open || z.link.number == 0 || z.until > now)
-      continue;
-    for (table** at = &tables_; *at != nullptr;)
-      if ((*at)->zone == i)
-        drop_table(at);
-      else
-        at = &(*at)->next;
-    z = {};
-  }
+  for (std::size_t i = 0; i < zones_.size(); ++i)
+    if (zones_[i] != nullptr && !zones_[i]->open && zones_[i]->until <= now)
+      drop_zone(i);
 }
 
 // ---------------------------------------------------------------- messages
@@ -246,7 +251,7 @@ void service_book<Memory>::merge(time::instant now) noexcept {
 template <alloc::allocator Memory>
 auto service_book<Memory>::look(const table& from, const mdns::service_view& view) const noexcept
     -> sight {
-  const link_info& link = zones_[from.zone].link;
+  const link_info& link = zones_[from.zone]->link;
   sight out{.zone = from.zone, .type = from.type, .port = view.port, .text = view.text};
   out.host = &view.host;
   // An address of this link's network, IPv4 before IPv6; then one behind a router; and after all
@@ -338,7 +343,7 @@ void service_book<Memory>::settle(entry& e, time::instant now) noexcept {
     return;
   }
   const sight& best = e.best;
-  const link_info& link = zones_[best.zone].link;
+  const link_info& link = zones_[best.zone]->link;
   const service_address address({best.address, best.port}, link.number);
   if (e.now.address != address || e.now.type != std::string_view(types_[best.type].data())) {
     e.now.address = address;
@@ -416,9 +421,9 @@ time::instant service_book<Memory>::next_news(time::instant now) const noexcept 
   time::instant due = time::instant::max();
   for (const table* t = tables_; t != nullptr; t = t->next)
     due = std::min(due, t->found.next_news(now));
-  for (const zone& z : zones_)
-    if (!z.open && z.link.number != 0)
-      due = std::min(due, z.until);
+  for (const zone* z : zones_)
+    if (z != nullptr && !z->open)
+      due = std::min(due, z->until);
   for (const entry* e = first_; e != nullptr; e = e->next)
     if (e->news())
       due = std::min(due, e->told ? now : e->settled);
