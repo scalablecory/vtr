@@ -364,6 +364,9 @@ installation says which it is.
     stored of the old ones is ignored: Contour's bass of 5 dB is not a bass of 1 (decision
     0260 item 2). Strength, on and off stay, since they mean the same.
   - The defaults are in the struct alone, not also in the INF.
+  - From 1000 up are numbers that nobody sets: how much room the sound needed, and, in the
+    part that Windows forgets at a restart, a question and its answers (decision 0264 item
+    7).
   - **Who may write.** Microsoft's guide says services, store programs, "non-admin desktop
     applications, and APOs" [2]. It is so: `contour.exe`, a plain program of a user
     without administrator rights, turned a knob, and it was heard while a tone played. A

@@ -6,13 +6,16 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <thread>
 #include <vtr/audio_effect/running.hpp>
 
 namespace contour_command {
 namespace {
+namespace audio = vtr::audio;
 namespace fx = vtr::audio_effect;
 using std::string;
 using std::string_view;
@@ -31,10 +34,18 @@ constexpr string_view help =
     "  contour movement hits  the bass goes deeper by itself with every beat: \"hits\" is\n"
     "                         deeper as it hits, \"rings\" deeper as it rings, and \"still\"\n"
     "                         not at all. Or from -1, hits, to 1, rings: 0.3 is a little\n"
+    "  contour room sinks     how the rest of the sound gets softer for the bass. \"full\" is\n"
+    "                         always enough, and the softest. \"remembers\" learns from the\n"
+    "                         last hour what is enough. \"sinks\" begins louder, and a loud\n"
+    "                         song gets softer while it plays; with \"gives way\" it loses a\n"
+    "                         little bass too\n"
     "  contour strength 0.5   from 0, the sound as it came, to 1\n"
     "\n"
     "More bass, treble or movement needs room: the rest of the sound gets softer for it, and\n"
     "\"status\" says by how much. Turn up the volume then.\n"
+    "\n"
+    "Unless the room is full, \"status\" asks Contour how much it is now: it writes one\n"
+    "question beside Contour's settings, which Windows forgets at a restart.\n"
     "\n"
     "  --output NAME          for \"install\", another output than the default one: a part of\n"
     "                         its name will do\n"
@@ -42,22 +53,26 @@ constexpr string_view help =
     "\n"
     "Contour is on one output at a time. Until it is installed, there is nothing to set.\n";
 
-enum class what { help, status, bass, treble, movement, strength, on, off, install, remove };
+enum class what { help, status, bass, treble, movement, room, strength, on, off, install, remove };
 struct verb {
   string_view name;
   what does;
-  enum { nothing, number, number_or_word } takes = nothing;
+  enum { nothing, number, number_or_word, word } takes = nothing;
   double least = 0, most = 1;
 };
-// The places of the movement that have a name, and the other ways to say it.
+// The places of a knob that have a name, and the other ways to say it.
 struct place {
   double at;
-  string_view name; // as the page of Contour has it
+  string_view name; // of the movement, as the page of Contour has it
   std::array<string_view, 4> words;
 };
 constexpr place places[]{{-1, "deeper as it hits", {"hits", "hit", "as it hits"}},
                          {0, "still", {"still", "none", "off"}},
                          {1, "deeper as it rings", {"rings", "ring", "as it rings"}}};
+constexpr place rooms[]{{0, audio::way_names[0], {}},
+                        {1, audio::way_names[1], {"remember"}},
+                        {2, audio::way_names[2], {"sink"}},
+                        {3, audio::way_names[3], {"give way", "gives-way", "gives_way"}}};
 constexpr double least_of(string_view knob) {
   return std::ranges::find(contour_effect::knobs, knob, &fx::knob<contour_effect>::name)->least;
 }
@@ -72,6 +87,7 @@ constexpr verb verbs[]{
     {"bass", what::bass, verb::number, least_of("bass"), most_of("bass")},
     {"treble", what::treble, verb::number, least_of("treble"), most_of("treble")},
     {"movement", what::movement, verb::number_or_word, least_of("movement"), most_of("movement")},
+    {"room", what::room, verb::word},
     {"install", what::install},
     {"remove", what::remove},
     {"help", what::help},
@@ -106,13 +122,14 @@ bool same(string_view a, string_view b) {
   return std::ranges::equal(a, b, {}, small_letter, small_letter);
 }
 
-// The words behind "movement" that are one place: "hits", or "deeper as it hits" as it is on the
-// page, with quotation marks around it or without. Takes as many of `behind` as belong to it.
-const place* read_place(std::span<const string_view>& behind) {
+// The words behind "movement" or "room" that are one place of `all`: "hits", or "deeper as it
+// hits" as it is on the page, with quotation marks around it or without. Takes as many of
+// `behind` as belong to it.
+const place* read_place(std::span<const place> all, std::span<const string_view>& behind) {
   string said;
   for (std::size_t count = 1; count <= std::min<std::size_t>(4, behind.size()); ++count) {
     said += (count == 1 ? "" : " ") + string(behind[count - 1]);
-    for (const place& each : places)
+    for (const place& each : all)
       if (same(said, each.name) ||
           (!said.empty() &&
            std::ranges::any_of(each.words, [&](auto word) { return same(said, word); }))) {
@@ -125,6 +142,8 @@ const place* read_place(std::span<const string_view>& behind) {
 
 // Reads the word behind a verb into `to.number`, or says what is wrong with it.
 std::optional<answer> read_value(const verb& of, string_view word, request& to) {
+  if (of.takes == verb::word)
+    return unclear("The room is full, remembers, sinks or gives way, not " + quoted(word) + ".");
   const bool plus = word.starts_with('+') && !word.starts_with("+-");
   const string_view digits = plus ? word.substr(1) : word;
   const auto [end, failed] =
@@ -161,12 +180,17 @@ std::optional<answer> read(std::span<const string_view> words, request& to) {
     to.does = found->does;
     if (found->takes == verb::nothing)
       continue;
-    const bool has_words = found->takes == verb::number_or_word;
+    const bool is_room = found->takes == verb::word;
+    const bool has_words = is_room || found->takes == verb::number_or_word;
     if (i + 1 == words.size() || words[i + 1] == "--output")
       return unclear(string(found->name) + " wants " +
-                     (has_words ? "hits, still, rings or a number" : "a number") + " behind it.");
+                     (is_room     ? "full, remembers, sinks or gives way"
+                      : has_words ? "hits, still, rings or a number"
+                                  : "a number") +
+                     " behind it.");
     if (auto behind = words.subspan(i + 1); has_words)
-      if (const place* named = read_place(behind)) {
+      if (const place* named =
+              read_place(is_room ? std::span<const place>(rooms) : places, behind)) {
         to.number = named->at;
         i = words.size() - behind.size() - 1;
         continue;
@@ -216,13 +240,73 @@ std::optional<answer> choose(const std::vector<fx::output>& all, string_view par
   return answer{1, say};
 }
 
-// How much softer the voices are than without Contour, in decibels. `strength` mixes the sound
-// as it came with the one that is turned down.
-string softer_by(const contour_effect& now, double strength) {
-  const double left = 1 - strength + strength * (-now.room()).factor();
+string tenths(double decibels) {
   char room[32];
-  const int count = std::snprintf(room, sizeof(room), "%.1f", std::fabs(20 * std::log10(left)));
+  const int count = std::snprintf(room, sizeof(room), "%.1f", std::fabs(decibels));
   return {room, static_cast<std::size_t>(count)};
+}
+// How much softer the voices are than without Contour, in decibels, when its sound is turned down
+// by `room`. `strength` mixes the sound as it came with that one.
+string softer_by(audio::decibels room, double strength) {
+  return tenths(20 * std::log10(1 - strength + strength * (-room).factor()));
+}
+
+// What a way to leave room does, for a listener.
+constexpr string_view meaning_of(audio::way way) {
+  switch (way) {
+  case audio::way::remembers:
+    return "it learns from the last hour, and is louder after the next pause";
+  case audio::way::sinks:
+    return "it begins louder; a loud song gets a little softer while it plays";
+  case audio::way::gives_way:
+    return "it begins louder; a loud song gets a little softer and loses a little bass";
+  case audio::way::full:
+    break;
+  }
+  return "always enough for the loudest bass";
+}
+
+// How much softer the rest of the sound is, for a room that Contour finds while it plays. It is
+// asked, which is the one thing that "status" writes: so not when there is nothing to tell.
+string room_of_now(const contour_effect& now, double strength,
+                   const fx::settings<contour_effect>& settings) {
+  const string full = softer_by(vtr::contour::room(now.sound()), strength);
+  std::vector<fx::room_now> plays;
+  string no_answer = "Contour did not answer how much it is now, as when nothing plays";
+  try {
+    plays = settings.ask_room();
+  } catch (const vtr::state_conflict& e) {
+    if (!e.is(fx::settings_error::no_right))
+      throw;
+    no_answer = "to ask how much it is now takes more rights than you have here";
+  }
+  string say = "  the rest of the sound is ";
+  double less = 0;
+  std::optional<audio::decibels> needed;
+  for (const auto& each : plays) {
+    say += (&each == plays.data() ? "" : " and ") + softer_by(each.left, strength);
+    less = std::max(less, each.less.value);
+    if (each.needed && (!needed || each.needed->value > needed->value))
+      needed = each.needed;
+  }
+  if (plays.empty())
+    say += "at most " + full + " dB softer, to make room for that\n  " + no_answer + "\n";
+  else
+    say += " dB softer now, " +
+           (plays.size() == 1
+                ? string("to make room for that")
+                : "for the " + std::to_string(plays.size()) + " sounds that go through it") +
+           "; \"room full\" is " + full + "\n";
+  if (now.room == audio::way::gives_way && tenths(less) != "0.0")
+    say += string("  the bass ") + (now.movement == 0 ? "is" : "moves less or is") +
+           " weaker now, by " + tenths(less) + " dB\n";
+  if (now.room == audio::way::remembers) {
+    if (needed)
+      say += "  the last hour of sound needed " + tenths(needed->value) + "\n";
+    else if (const auto kept = plays.empty() ? settings.needed() : std::nullopt; kept)
+      say += "  when a sound last ended, the last hour had needed " + tenths(kept->value) + "\n";
+  }
+  return say;
 }
 
 // The number that brings it back, and what it means.
@@ -245,8 +329,14 @@ answer status_of(const fx::output& of, computer& on) {
            text(strength) + "\n";
     say += "  bass " + text(now.bass) + ", treble " + text(now.treble) + ", " + movement_of(now) +
            "\n";
-    if (const string softer = softer_by(now, strength); settings.is_on() && softer != "0.0")
-      say += "  the rest of the sound is " + softer + " dB softer, to make room for that\n";
+    const bool full = now.room == audio::way::full;
+    if (!full)
+      say += "  room " + string(audio::way_names[static_cast<std::size_t>(now.room)]) + ": " +
+             string(meaning_of(now.room)) + "\n";
+    if (const string softer = softer_by(vtr::contour::room(now.sound()), strength);
+        settings.is_on() && softer != "0.0")
+      say += full ? "  the rest of the sound is " + softer + " dB softer, to make room for that\n"
+                  : room_of_now(now, strength, settings);
     if (!settings.has_played())
       say += "  no sound has gone through it since Windows started\n";
     // Asked of the effect itself, so that no limit is written down twice.
@@ -293,6 +383,9 @@ void change(const request& to, fx::settings<contour_effect>& settings) {
     break;
   case what::movement:
     now.movement = to.number + 0.0; // "-0" is 0
+    break;
+  case what::room:
+    now.room = static_cast<audio::way>(static_cast<int>(to.number)); // of `rooms`
     break;
   case what::help:
   case what::status:
@@ -367,6 +460,9 @@ answer run(std::span<const string_view> words, computer& on) {
     {
       auto settings = on.open(all.front());
       change(asked, settings);
+      // What plays hears of it, and plays some blocks, before it is asked how it is now.
+      if (settings.load().room != audio::way::full)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     return status_of(all.front(), on);
   } catch (const vtr::failure& e) {

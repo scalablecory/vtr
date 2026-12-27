@@ -14,14 +14,17 @@ computer, and nobody has listened to it. Its tests run in the engine of
 | bass: 0.6 is yellow, 0.8 orange, 1 red | 0 | 1 | 0.6 |
 | treble: at 1 as strong as the bass at 1 | 0 | 1 | 0 |
 | movement: the bass goes deeper by itself with every beat; -1 as it hits, 0 still, 1 as it rings | -1 | 1 | 0 |
+| room: how the rest gets softer for the bass; full, remembers, sinks, gives way | | | full |
 | strength, as every effect has it | 0 | 1 | 1 |
 
 It delays nothing, takes up to 8 channels at 10,000 to 192,000 frames a second, and treats
-the bass channel of 5.1 as the others. More channels pass unchanged. It has no limiter.
-It turns all of the sound down first, by as much as the loudest pitch goes up (8.6 dB at
-yellow, 12 at orange, 14.9 at red, and 14.9 with the treble at 1), so the deep bass of
-music at full scale comes out about as loud as it came in and the voices softer. A
-movement needs more room the farther it goes, and none while it is still:
+the bass channel of 5.1 as the others. More channels pass unchanged. It has no limiter. It
+turns all of the sound down first. With the room `full`, as at first, that is by as much
+as the loudest pitch goes up (8.6 dB at yellow, 12 at orange, 14.9 at red, and 14.9 with
+the treble at 1), so the deep bass of music at full scale comes out about as loud as it
+came in and the voices softer. The other three ways begin louder or get there, and leave
+the first loud beats to Windows' limiter (decision 0264). A movement needs more room the
+farther it goes, and none while it is still:
 
 | voices softer by, dB | bass 0.6 | 0.8 | 1 |
 |---|---|---|---|
@@ -82,6 +85,10 @@ bass gets softer for it, so turn up the volume.
    | `contour movement rings` | the same, but in the note after the blow |
    | `contour movement 0.3` | a little of that, as it rings; -0.3 is a little as it hits |
    | `contour movement still` | the bass stands still, as at first |
+   | `contour room remembers` | learns from the last hour how much softer the rest has to be, and is louder after the next pause |
+   | `contour room sinks` | begins louder; a loud song gets a little softer while it plays |
+   | `contour room gives way` | the same, and a loud song loses a little bass too, so the voices stay nearer |
+   | `contour room full` | always enough for the loudest bass, and the softest, as at first |
    | `contour strength 0.5` | mixes the sound as it came with Contour's |
    | `contour off` | the sound as it was, to compare; `contour on` brings Contour back |
 
@@ -90,6 +97,23 @@ bass gets softer for it, so turn up the volume.
 
    The farther the movement goes, the softer the rest of the sound gets. `contour status`
    says by how much: turn up the volume before you compare.
+
+   Unless the room is full, `contour status` tells how it is at the moment:
+
+   ```text
+   > contour status
+   Speakers (the default output)
+     Contour is on, at strength 1
+     bass 0.8, treble 0, movement 0 (still)
+     room remembers: it learns from the last hour, and is louder after the next pause
+     the rest of the sound is 8.9 dB softer now, to make room for that; "room full" is 12.0
+     the last hour of sound needed 7.9
+   ```
+
+   For that it asks Contour, by one question that it writes beside Contour's settings for
+   this output. Windows forgets the question and the answer at a restart. What the last
+   hour needed is kept with the settings, and goes with them. With the room full, or where
+   Contour is not installed, it writes nothing.
 
 5. **Remove it.** Type `contour remove`, or choose Contour under "Installed apps" in
    Windows' settings. Everything of it goes, and what you set too: installed again, it
@@ -120,6 +144,10 @@ If something is wrong:
   If it stays so while you hear the sound, Windows plays without Contour.
 - **"it cannot play now":** connect the loudspeakers or the headphones that have Contour,
   and it plays again.
+- **"Contour did not answer how much it is now":** nothing plays, or the installed Contour
+  is an older one.
+- **"to ask how much it is now takes more rights than you have here":** the rest of what
+  `contour status` says holds all the same.
 - **"it cannot be heard here", and why:** this output has more channels or another rate
   than Contour can take. The sound plays on without it.
 
@@ -127,8 +155,9 @@ There is no window with knobs. A window is a later item.
 
 ## For programmers
 
-- `contour_effect.hpp`: the effect and its knobs. `contour_effect.cpp`: the DLL.
-  `turned_down.hpp`: the gain in front, which keeps a turn of a knob below full scale.
+- `contour_effect.hpp`: the effect and its knobs, with
+  [`audio`](../../libraries/media/audio/README.md)'s `with_room` around the bass, which
+  also keeps a turn of a knob below full scale. `contour_effect.cpp`: the DLL.
 - `contour_command.hpp`, `contour_command.cpp`: what the words mean and what is answered,
   without a computer; `contour_install.hpp`, `contour_install.cpp`: the same for `install`
   and `remove`. `contour.cpp`: the program, with this computer.
@@ -139,23 +168,28 @@ There is no window with knobs. A window is a later item.
   `quieter_effect.cpp` and `vendor_effect.cpp` are 6 and 3 dB down and nothing else.
   `cut_off.cpp` installs or removes Contour and ends in the middle. `plant.cpp` is a DLL
   that says who loaded it. The last two do nothing on another computer.
-- `contour_windows_test.cpp` (10 cases): the DLL against the library bit for bit, still
-  and moving, the knobs and what each turns down, a tone at full scale while they are
-  turned, every corner of them at the rates of sound cards, 5.1, and 10 ms of rubbish from
-  a broken program: the output is below full scale again within a tenth of a second, and
-  as it would have been, to 1 % of full scale, within 0.6 s.
-- `contour_command_test.cpp` (23 cases): each command on outputs of the test, whose
+- `contour_windows_test.cpp` (11 cases): the DLL against the library bit for bit, still
+  and moving, and with each way to leave room, from one to another; the knobs and what
+  each turns down, a tone at full scale while they are turned, every corner of them at the
+  rates of sound cards, 5.1, and 10 ms of rubbish from a broken program: the output is
+  below full scale again within a tenth of a second, and as it would have been, to 1 % of
+  full scale, within 0.6 s.
+- `contour_command_test.cpp` (28 cases): each command on outputs of the test, whose
   settings are the DLL's in the engine for tests; the movement in words and numbers, and
-  one in the store that Contour never put there; words that are not understood; no
-  output, no Contour, its sound card taken out, and a Windows that fails; what `install`
-  and `remove` say, ask and refuse, with rights and without; the help, which is
-  `contour_help.out`; settings of the earlier knobs, in decibels, which count for nothing.
+  one in the store that Contour never put there; the four ways to leave room, what
+  `status` says of each while something plays, when nothing does, and to a user who may
+  not ask; that it writes one question or, where there is nothing to ask, nothing; words
+  that are not understood; no output, no Contour, its sound card taken out, and a Windows
+  that fails; what `install` and `remove` say, ask and refuse, with rights and without;
+  the help, which is `contour_help.out`; settings of the earlier knobs, in decibels, which
+  count for nothing.
 - `contour_program_test.cpp` (2 cases): the finished `contour.exe` lets Windows load no DLL
   at its start that another program could have laid beside it, and carries the effect as it
   was built last. It reads the file. No test here starts the program, which can change the
   computer: `tools/winvm` does, in a virtual machine.
 - `contour_effect_bench.cpp`: 10 ms of stereo at 48 and 192 kHz, still, moving, after
-  silence, and without the third knob.
+  silence, and without the third knob; at 48 kHz also with a room that learns, and while
+  the bass gives way.
 - Mutations: `mutations.json`.
 
 What the effect takes of the thread that plays, for 10 ms of stereo (2026-12-26, AMD Ryzen
