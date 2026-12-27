@@ -19,6 +19,7 @@ import registry  # noqa: E402  header sets
 
 BUILT = 'warm.json'  # in build/gate: {preset: the components that were built there once}
 SIDE_BY_SIDE = 4  # presets at most: each has a link of its own that takes much memory
+JOBS = 4  # at least for each: a build keeps its share to its end, and one on its own was slow
 
 
 def plan(names, dirs, presets):
@@ -52,10 +53,11 @@ def one(preset, names, probe):
 
 def shares(count, env=os.environ):
     """(how many presets at a time, the jobs of each) for `count` presets: together no more jobs
-    than one build would have."""
+    than one build would have. With few jobs the presets come one after another, each with all:
+    three on one job each ended with one that built alone, on one, for eight minutes."""
     given = env.get('CMAKE_BUILD_PARALLEL_LEVEL', '')
     jobs = int(given) if given.isdigit() and int(given) else processors.usable()
-    side = min(count, SIDE_BY_SIDE, jobs)
+    side = min(count, SIDE_BY_SIDE, max(1, jobs // JOBS))
     return side, jobs // side
 
 

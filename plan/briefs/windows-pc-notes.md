@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Tools for many worktrees on one disk** (2026-12-27, tools batch 23, after a full disk
+  stopped this PC). `tools/merge.py builds` lists whose build folders can go and why the
+  others stay, `--delete NAME` deletes one's; `tools/half_written.py` finds what a crash
+  left half written; `check.py` warns below 40 GB of free disk, on your machine too.
+  `commit_checks.py` ends a tool test at ten times its usual time and prints where it was:
+  one had run for 80 minutes. It refuses a message file older than the last commit, also a
+  good one written before a rebase (`touch` it). For yours,
+  [a patch](../reviews/2026-12-27-unit-tests-limit.patch) gives `tools/ci/unit_tests.py`
+  the same limit, and keeps the times of files that passed alone: today a file that fails
+  at once has that time as its usual one. It applies to main, and was not run in a full
+  `ci.sh deps`; after it, most of `tools/tool_tests.py` can go.
 - **`netstack` keeps its IPv4 neighbors over a short cable outage** (2026-12-27; yours,
   not repaired). When another machine has the same address after the cable is back, as a
   router that was exchanged, the first answer takes 5.12 s, since the old hardware address

@@ -44,7 +44,7 @@ class Warm(unittest.TestCase):
                 patch.object(gate, 'PROBE_PRESETS', ('k', 'q')), \
                 patch.object(check, 'hosted_components', return_value=set()), \
                 patch.object(warm.subprocess, 'run', side_effect=run), \
-                patch.dict(warm.os.environ, {'CMAKE_BUILD_PARALLEL_LEVEL': '6'}), \
+                patch.dict(warm.os.environ, {'CMAKE_BUILD_PARALLEL_LEVEL': '12'}), \
                 contextlib.redirect_stdout(out):
             status = warm.cmd_warm(argparse.Namespace(component=component, presets=presets, **kw))
         return status, out.getvalue(), sorted(self.ran)
@@ -52,23 +52,23 @@ class Warm(unittest.TestCase):
     def test_each_preset_is_built_once_with_its_components_and_the_probes(self):
         status, out, ran = self.warm('a,b')
         self.assertEqual((status, ran), (0, [
-            (['a', '--one', 'p'], '2'),
-            (['a,b', '--one', 'k', '--presets', 'none', '--probe'], '2'),
-            (['a,b', '--one', 'q', '--probe'], '2')]))
-        self.assertIn('warm: 3 presets, 3 at a time with 2 job(s) each: p, q, k\n', out)
+            (['a', '--one', 'p'], '4'),
+            (['a,b', '--one', 'k', '--presets', 'none', '--probe'], '4'),
+            (['a,b', '--one', 'q', '--probe'], '4')]))
+        self.assertIn('warm: 3 presets, 3 at a time with 4 job(s) each: p, q, k\n', out)
         self.assertIn('[ok] warm k: the probe (', out)
         self.assertTrue(out.endswith('warm a,b: built; tools/check.py gate a,b\n'))
 
     def test_no_probe_for_an_application_or_for_given_presets(self):
-        self.assertEqual(self.warm('app')[2], [(['app', '--one', 'p'], '6')])
-        self.assertEqual(self.warm('a,b', presets='q')[2], [(['a,b', '--one', 'q'], '6')])
+        self.assertEqual(self.warm('app')[2], [(['app', '--one', 'p'], '12')])
+        self.assertEqual(self.warm('a,b', presets='q')[2], [(['a,b', '--one', 'q'], '12')])
 
     def test_a_component_without_a_test_on_a_given_preset_is_left_out_there(self):
         _, out, ran = self.warm('a,b', presets='p')
-        self.assertEqual(ran, [(['a', '--one', 'p'], '6')])
+        self.assertEqual(ran, [(['a', '--one', 'p'], '12')])
         self.assertIn('[skip] warm b: it has no test on p\n', out)
         self.assertEqual(self.warm('a,b', presets='p,q')[2], [
-            (['a', '--one', 'p'], '3'), (['a,b', '--one', 'q'], '3')])
+            (['a', '--one', 'p'], '6'), (['a,b', '--one', 'q'], '6')])
 
     def test_a_failed_preset_is_shown_and_fails_the_call_after_the_others(self):
         status, out, ran = self.warm('a', fails=('q',))
@@ -84,9 +84,9 @@ class Warm(unittest.TestCase):
         self.assertIn("no component 'nosuch'", out)
 
     def test_the_jobs_are_shared(self):
-        self.assertEqual(warm.shares(8, {'CMAKE_BUILD_PARALLEL_LEVEL': '12'}), (4, 3))
-        self.assertEqual(warm.shares(8, {'CMAKE_BUILD_PARALLEL_LEVEL': '2'}), (2, 1))
-        self.assertEqual(warm.shares(1, {'CMAKE_BUILD_PARALLEL_LEVEL': '2'}), (1, 2))
+        self.assertEqual([warm.shares(count, {'CMAKE_BUILD_PARALLEL_LEVEL': str(jobs)})
+                          for count, jobs in ((8, 32), (8, 12), (2, 12), (8, 7), (8, 3), (1, 2))],
+                         [(4, 8), (3, 4), (2, 6), (1, 7), (1, 3), (1, 2)])
         self.assertGreaterEqual(warm.shares(1, {})[1], 1)
 
     def one(self, tests=('t',), built=True, probes=True, probe=False, names=('a', 'b')):

@@ -474,10 +474,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, tools batch 22** (2026-12-27): has landed (N143, N144, N146, N147, N151, H62,
   E67, A62, A76). What stays: corrections of it. What it asks of your next merge is in
   the notes.
-- **PC lead, tools batch 23** (2026-12-27): N148, N149, N150, N153 and N154, in the files of
-  batches 18, 20 and 21 and `tools/footprint/`, `tools/frames/`,
-  `tools/usage/usage_refresh.py`, `tools/lint/rewrap.py` and
-  `examples/website/tests/mutations.json`. Not `tools/ci/` or `tools/hooks/`.
+- **PC lead, tools batch 23** (2026-12-27): has landed (N148, N149, N150, N153 and N154).
+  What stays: corrections of it. A patch for your `tools/ci/unit_tests.py` waits for you:
+  the notes say what it does.
 - **PC lead, a Raspberry Pi 3 in a screenful** (2026-12-27, 12m's `raspberry-pi`,
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board

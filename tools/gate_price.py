@@ -99,7 +99,7 @@ class Times:
 
     def of(self, step):
         """(at least, at most, likely) seconds, or None: this checkout's times of the step, else
-        the middle half of the others', else the middle one of its kind here, else there."""
+        the middle half of the others', else the middle one of what is most like it."""
         if self.own.get(step):
             times = self.own[step]
             if len(times) == 1 and self.later.get(step):
@@ -109,12 +109,24 @@ class Times:
         if self.first.get(step):
             times = sorted(self.first[step])
             return times[len(times) // 4], times[-1 - len(times) // 4], statistics.median(times)
-        if not step.startswith('link probe '):  # each has a preset, and no other is like it
-            for table in (self.own, self.first):
-                like = [t for s, ts in table.items() if kind(s) == kind(step) for t in ts]
-                if like:
-                    return (statistics.median_low(like),) * 3
-        return None
+        like = self.like(step)
+        return (statistics.median_low(like),) * 3 if like else None
+
+    def like(self, step):
+        """The times most like those of a step that nobody timed: of the component's tests on
+        other presets of the sort (built for this system, or images), else a time for each other
+        component, here and in the other checkouts. This checkout's alone may be of one component
+        that waits for minutes: three small ones were once priced so, at 8 min 56 s for 16 s."""
+        if step.startswith('link probe '):  # each has a preset, and no other is like it
+            return []
+        times = {s: self.own.get(s) or self.first[s] for s in {**self.first, **self.own}}
+        if step.startswith('tests '):
+            _, preset, name = step.split(' ', 2)
+            same = [statistics.median(ts) for s, ts in times.items() if s.startswith('tests ') and
+                    s.split(' ', 2)[2] == name and image(s.split()[1]) == image(preset)]
+            if same:
+                return same
+        return [statistics.median(ts) for s, ts in times.items() if kind(s) == kind(step)]
 
     def sum(self, steps):
         """(at least, at most, likely, the steps without any time)."""
@@ -126,8 +138,8 @@ class Times:
         return self.sum(steps)[2]
 
     def guessed(self, steps):
-        """How many of `steps` no gate timed, so that they have the time of other components: one
-        with many programs takes several times that."""
+        """How many of `steps` no gate timed, so that they have the time of another preset or of
+        other components: one with many programs takes several times that."""
         return sum(not (self.own.get(s) or self.first.get(s)) and self.of(s) is not None
                    for s in steps)
 
@@ -136,6 +148,11 @@ def kind(step):
     """A step without its component: `tests linux-gcc arena` is `tests linux-gcc`."""
     words = step.split()
     return ' '.join(words[:2] if words[0] == 'tests' else words[:1])
+
+
+def image(preset):
+    """Whether the preset's tests boot images in QEMU, which take their own time."""
+    return preset.startswith(('kvm-', 'qemu-'))
 
 
 def line(times, steps):
@@ -153,7 +170,7 @@ def line(times, steps):
                                                                     say(high)), len(steps))
     guessed = times.guessed(steps)
     if guessed:
-        text += ', %d of them guessed from other components' % guessed
+        text += ', %d of them guessed from other presets or components' % guessed
     if unknown:
         text += ', and %s, never timed' % gate_reach.list_some(unknown, 4)
     first = sum(not times.own.get(s) for s in steps) - len(unknown)

@@ -103,6 +103,22 @@ class SizeTable(unittest.TestCase):
         self.assertEqual(self.run_it('x', *self.BUILT[:-1])[:2],
                          (2, 'size_table: not among --built: x_size_3\n'))
 
+    def test_alike_names_rows_over_one_program_that_add_nearly_the_same_code(self):
+        # Over program 0: 100,000. Over 1: 10,000, 10,099 and 10,102, so that the first and
+        # the last differ by more than 1 %. Over 2: 10,000 again.
+        sizes = {0: (0, 0), 1: (100000, 0), 2: (110000, 9), 3: (110099, 0), 4: (110102, 0),
+                 5: (120000, 0)}
+        spec = {'programs': 'x_size', 'rows': [
+            {'part': p, 'over': o, 'text': 'row %d' % p}
+            for p, o in ((1, 0), (2, 1), (3, 1), (4, 1), (5, 2))]}
+        (self.dir / 'tests/sizes.json').write_text(json.dumps(spec))
+        with mock.patch.dict(SIZES, sizes):
+            status, out, built = self.run_it('x', '--alike')
+        self.assertEqual((status, len(built)), (0, 6))
+        self.assertEqual(out, 'size_table: libraries/core/x: 2 pairs of 5 rows add nearly the same '
+                         'code\n  row 2: +10000\n    row 3: +10099\n'
+                         '  row 3: +10099\n    row 4: +10102\n')
+
     def test_what_cannot_be_measured_is_no_pass(self):
         status, out, _ = self.run_it('x', builds=False)
         self.assertEqual((status, out), (2, 'size_table: the programs do not build\n'))
