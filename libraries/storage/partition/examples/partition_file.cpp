@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <exception>
+#include <vtr/core/output.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/uring/block.hpp>
@@ -26,7 +27,8 @@ int main(int argc, char** argv) try {
       vtr::uring::block_file::open(ring, argv[1], {.read_only = true})};
   vtr::exec::run(loop, listing::show(disk), ring);
   // guide: end
+  return vtr::end_of_output(); // 1 when a full disk did not take all of it
 } catch (const std::exception& e) {
-  std::printf("%s: %s\n", argv[1], e.what());
+  std::fprintf(stderr, "%s: %s\n", argv[1], e.what());
   return 1;
 }

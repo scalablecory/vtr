@@ -7,6 +7,7 @@ vtr_test(NAME theme_pieces_test SOURCES tests/theme_pieces_test.cpp DEPS theme)
 vtr_test(NAME theme_derive_test SOURCES tests/theme_derive_test.cpp DEPS theme)
 vtr_test(NAME theme_checked_test SOURCES tests/theme_checked_test.cpp DEPS theme)
 vtr_test(NAME theme_check_test SOURCES tests/theme_check_test.cpp DEPS theme)
+vtr_test(NAME theme_third_test SOURCES tests/theme_third_test.cpp DEPS theme)
 vtr_test(NAME theme_css_test SOURCES tests/theme_css_test.cpp DEPS theme)
 vtr_test(NAME theme_unrounded_test SOURCES tests/theme_unrounded_test.cpp DEPS theme)
 vtr_test(NAME theme_wide_test SOURCES tests/theme_wide_test.cpp DEPS theme)
@@ -23,6 +24,8 @@ vtr_example(NAME theme_picture SOURCES examples/theme_picture.cpp DEPS theme
   OUTPUT examples/theme_picture.svg)
 vtr_example(NAME theme_brand SOURCES examples/theme_brand.cpp DEPS theme
   OUTPUT examples/theme_brand.out)
+vtr_example(NAME theme_calendar SOURCES examples/theme_calendar.cpp DEPS theme
+  OUTPUT examples/theme_calendar.svg)
 vtr_example(NAME theme_lanes SOURCES examples/theme_lanes.cpp DEPS theme
   OUTPUT examples/theme_lanes.svg)
 vtr_example(NAME theme_picker SOURCES examples/theme_picker.cpp DEPS theme
@@ -65,7 +68,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "compiles"
     "are one color: there is no room for so many. ask for fewer"
     "compiles"
-    "text-soft #9a9a9a on ground #f6f5fa: contrast 2[.]59, needs 4[.]5. #707070 has it")
+    "text-soft #9a9a9a on ground #f6f5fa: contrast 2[.]59, needs 4[.]5. #707070 has it"
+    "a complement is one color, so there is no third to find: [.]third.0x[.][.][.]. gives one"
+    "no role .*third-text.*[.]third.. gives"
+    "compiles")
   # A tenth less than clang allows in one constant expression, so that a theme does not end
   # just below the limit.
   set(theme_refused_steps)
@@ -80,7 +86,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "write them with write_wide_css_properties, and these with srgb_alone"
     "rec2020_on_hdr is for a theme with colors beyond P3, and this one has none"
     "wide_pixel is for a theme with colors beyond sRGB, and this one has none"
-    "compiles")
+    "compiles" "compiles" "compiles" "compiles" "compiles" "compiles" "compiles")
   # Never built, and not to be removed: it puts the two files in the compile database, where
   # clang-tidy reads their flags, and a gate refuses a changed source that is not in it.
   add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp

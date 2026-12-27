@@ -1984,6 +1984,20 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
+    - [ ] (j8) Fewer lanes (the owner, 2026-12-26): "DNS, mDNS, DHCP, BOOT, NTP -- lets merge
+          those into an OTHER row in the operations list to save some space." The
+          operations panel keeps HTTP, TLS and NET, and has one OTHER lane for the rest; the
+          display's and the dashboard's (`waterfall.js`) panels both. Claude's reading:
+          - A bar in OTHER keeps its own category's colour, and the zones' rows still
+            name their category, so merging saves height without losing which operation
+            a bar is. The theme keeps its eight colours, now used for the bars.
+          - The zones (Web, Network, Time) do not change; boot's steps still lead the Web
+            zone's first screen.
+          - The lane list changes in step: `colors.cpp`'s `lanes`, canvas's lane-to-category
+            mapping (a lane of several categories), `waterfall.js`,
+            `tools/test-runner/screen_text.py`, and the website's reader (`make_site.py`'s
+            `LANES`, the PC lead's: tell them).
+          - Then one more live-network retake, with every caption and the website's lines.
     - [x] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
           gif re-taken without a test network -- i want it on a live network, to resolve
           pool.ntp.org to real IPs, to resolve the time from my local `time.home.arpa` as

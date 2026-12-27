@@ -366,6 +366,10 @@ public:
   // not look at the mark.
   task<result<file>> open(std::string_view path, open_mode m = {});
 
+  // The same for one that is there: `open(path, {.write = write})`, without the code that makes
+  // and cuts files. A program that only reads links none of it.
+  task<result<file>> open_existing(std::string_view path, bool write = false);
+
   task<result<file>> mkdir(std::string_view path);
 
   // Removes a file or an empty directory. The entry set's removal is made durable (a sync)

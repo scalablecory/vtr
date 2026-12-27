@@ -20,13 +20,27 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **After a retake of hello-web's pictures, run the website's page tests too** (2026-12-26):
+  `tools/check.py test website_hello_test -p wasm` reads the rows of the new picture. After
+  your retake it failed on main ("streaming…", "acked at"), and so would the publishing of
+  the site have; repaired here, and the times no longer matter to it.
+- **The gate runs `careless.py`** (2026-12-26, N116): a step `careless` on linux-gcc, for
+  components whose `examples/` changed, 50 s each at most; only a new bad line fails it.
+  Known ones are in `tools/usage/careless_known.json`, with reasons. **For you**: yours there
+  are `http_fetch`, `quic_hq`, `uring_disk` and `grid_first`. Who repairs one takes its entry
+  out in the same commit, or the gate fails and says so. An example whose answer goes to
+  stdout ends with `end_of_output`; one that only tells a story need not.
+- **A theme can have a third color** (2026-12-26, 12o): `.third()` finds it for a neighbor,
+  triad or split, `.third(0x…)` takes yours. A theme that does not ask is the same to the
+  bit, hello_web +0. Your eight lanes and the QR corner are merged into the website's reader.
+
 - **`exec::run` could loop for ever or crash in a Clang 20 build at -O2** (2026-12-26): Clang
   moves the program's frame onto the stack, but calls that it had marked `tail` keep the
   mark. Repaired in `executor`'s `run.hpp`: the loops are functions of their own that are not
   inlined (`executor_run_test` crashes without it). A draft of a report is in
   `bug-reports/clang/002-elided-frame-tail-call/`, sent to nobody. If you write a loop that
   asks `work.done()` beside a task held in the same function, keep the loop in a function of
-  its own; the rest of the tree was not scanned.
+  its own. The tree's 727 coroutine sources were scanned since: no other loop has the fault.
 - **Files on any card: `vtr::any_drive drive(card, clock, {.ours = log});`** (2026-12-26,
   decision 0262, `libraries/storage/any-drive`): FAT or exFAT, lists, dates, free space, a card
   taken out and put back, turns for several coroutines. A device says `find_medium()` or

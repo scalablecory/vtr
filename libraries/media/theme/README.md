@@ -4,16 +4,17 @@ Status: experimental (0.1.0).
 
 Names: target `vtr::theme`, include `<vtr/theme/...>`, namespace `vtr::theme`.
 
-Derives a light and a dark color theme from one or two colors, lets a program override any
-of it and add roles of its own, and checks the result: a theme that breaks a requirement
-does not compile. Header-only, freestanding, no allocation, on `color`. It is not a widget
-library: it says what color a button has, and draws none. [USAGE.md](USAGE.md) shows it in
-use.
+Derives a light and a dark color theme from one to three colors, lets a program override
+any of it and add roles of its own, and checks the result: a theme that breaks a
+requirement does not compile. Header-only, freestanding, no allocation, on `color`. It is
+not a widget library: it says what color a button has, and draws none.
+[USAGE.md](USAGE.md) shows it in use.
 
 - 42 named roles: surfaces, text in three strengths, borders, two accents and four
   statuses, each with its text, its tint and its states;
 - the partner of the brand color by harmony (analogous, triad, split complement,
-  complement);
+  complement), and on request the harmony's other one as a third accent, with its text,
+  its tint and its states;
 - sets of up to 72 colors of equal rank, placed for normal and color-blind vision, each
   member with one hue in both modes;
 - rules for a program's own roles, whose promises are checked too;
@@ -40,13 +41,13 @@ only that mode is then checked.
 API (each header's comments are the reference): `vtr/theme/recipe.hpp` (`from` and
 `recipe`), `rule.hpp` (`mix`, `like`, `categories` and the other rules), `requirement.hpp`
 (`contrast`, `apart`, `seen`, `in_order`), `checked.hpp` (`checked`), `derive.hpp`
-(`derive`, `partner_of`, `fingerprint`, `derive_wide`), `given.hpp` (`p3`, `rec2020`,
-`oklch`), `wide.hpp` (`on`: the colors for wider screens), `check.hpp` (`check`,
-`remarks`), `repair.hpp` (`repair`, of a role or of one finding or remark), `css.hpp`
-(`css_sheet`, `write_css`, `write_wide_css`, `css_options`), `unrounded.hpp` (`unrounded`,
-`derive_unrounded`, whose sheet is in `oklch()`), `terminal.hpp` (`terminal256`,
-`nearest`), and the parts that need no theme: `harmony.hpp` (`complement`, `triad`,
-`ramp`, `readable`, `ink`) and `categories.hpp` (`categories`, `distinct`).
+(`derive`, `partner_of`, `other_partner_of`, `fingerprint`, `derive_wide`), `given.hpp`
+(`p3`, `rec2020`, `oklch`), `wide.hpp` (`on`: the colors for wider screens), `check.hpp`
+(`check`, `remarks`), `repair.hpp` (`repair`, of a role or of one finding or remark),
+`css.hpp` (`css_sheet`, `write_css`, `write_wide_css`, `css_options`), `unrounded.hpp`
+(`unrounded`, `derive_unrounded`, whose sheet is in `oklch()`), `terminal.hpp`
+(`terminal256`, `nearest`), and the parts that need no theme: `harmony.hpp` (`complement`,
+`triad`, `ramp`, `readable`, `ink`) and `categories.hpp` (`categories`, `distinct`).
 
 How derivation works: `core_rules.hpp` is a table of one rule for each role. `derive` goes
 through it in order, then through the recipe's additions. A rule reads only roles before
@@ -56,6 +57,17 @@ the same colors unless one would not stand out from the surfaces or could carry 
 and then the nearest shade that does. An override is never adjusted: it is used and
 checked. A set of categories is the one part that reads both modes: its hues are chosen
 once, for the mode and the vision that tell them apart worst.
+
+The roles of a third color come after the library's own, and only for `recipe::third`: no
+other color of the theme changes for it. A harmony's other partner lies as far from the
+brand as the first, the other way; it makes room for the red of `danger` and for a second
+color that had to. Beside a second color that was given it is the middle of the wider arc
+between the two. `third` then goes to the nearest lightness, up to 0.12 away, at which
+nobody takes it for `accent`, `second` or `danger`, or up to 0.25 away to one at which
+every vision tells them apart; what remains near is a remark. Of 6,000 themes from 3,000
+brands for each harmony, both modes, 100 of the triad, 365 of the split complement and
+1,008 of the neighbors, which are near by nature, have such a remark, and none a finding.
+The partners of a grey have 0.12 and 0.08 of chroma, so that one of them leads.
 
 Two kinds of override are known to what is derived before them. Of `ground`, `surface` and
 `raised`, those not given follow the given one (`detail/surfaces.hpp`), so any one of them
@@ -113,10 +125,10 @@ of a member, or a `least_apart` that the program wrote, is checked as an error.
 Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_oklch.cpp` (the same
 in `oklch()`), `examples/theme_wide.cpp` (a color of P3), `examples/theme_picture.cpp`
 (the picture in the guide), `examples/theme_brand.cpp` (overrides),
-`examples/theme_lanes.cpp` (a program's own roles), `examples/theme_picker.cpp` (a theme
-at run time), `examples/theme_terminal.cpp` (terminal colors), `examples/theme_repair.cpp`
-(findings and a repair), `examples/theme_app.cpp` with `examples/app_colors.cpp` (one file
-for the theme).
+`examples/theme_calendar.cpp` (three colors), `examples/theme_lanes.cpp` (a program's own
+roles), `examples/theme_picker.cpp` (a theme at run time), `examples/theme_terminal.cpp`
+(terminal colors), `examples/theme_repair.cpp` (findings and a repair),
+`examples/theme_app.cpp` with `examples/app_colors.cpp` (one file for the theme).
 
 Standards: WCAG 2.2 (contrast, criteria 1.4.3, 1.4.6 and 1.4.11); Machado, Oliveira and
 Fernandes 2009 (color vision, in `color`).
@@ -158,6 +170,7 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
   one color.
 - `include/vtr/theme/detail/derivation.hpp`: `derive`, in parts that each fit the
   compiler's limit on one constant expression.
+- `include/vtr/theme/detail/partners.hpp`: where the partners of a brand lie on the wheel.
 - `include/vtr/theme/detail/set_placement.hpp`: the colors of a set in a theme, for both
   modes at once.
 - `include/vtr/theme/detail/surfaces.hpp`: where the surfaces go that a recipe with one or
@@ -234,37 +247,39 @@ color, and are reported as outside sRGB.
 Colors that not even Rec. 2020 has (refused, with the nearest); stronger categories on
 wider screens; light above white; translucent colors
 and what they give over a background; the APCA contrast (its license allows web content
-only); gradients and shadows; a third seed (add it as a role); a focus ring in two tones
+only); gradients and shadows; a fourth seed (add it as a role); a focus ring in two tones
 (give the ring a gap); reading a recipe from text.
 
 ## Verification
 `theme_pieces_test` (29 cases) checks the parts that need no theme: that a color which
 sRGB has comes back from its tone, harmonies, ramps, the nearest readable shade, inks,
-sets, terminal colors. `theme_derive_test` (37 cases) checks
-derivation: overrides, additions, harmonies, levels, that a member of a set keeps its hue
-between modes, the exact colors of one brand, and 1600 themes across the cube of brand
-colors without a finding. `theme_check_test` (54 cases) checks each kind of finding and
-remark, its text, exemptions, limits, `repair`, that sets the library chose are never
-findings, that nobody takes one of up to six chart colors for a status, and that eighteen
-page colors, from white to a middling grey, each give a theme. `theme_checked_test` (3
-cases) checks that run time gives the colors of compile time, for a usual theme and for
-one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
-included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
-each color rounds to the plain one, and that every contrast holds for the decimals in the
-sheet. `theme_wide_test` (30 cases) checks themes beyond sRGB: that the theme for sRGB is
-the one of the nearest color, that a fill keeps its color, that every contrast holds cut
-to each narrower gamut and in the bytes of sRGB, that the status colors stay apart there,
-and `repair` on every kind of screen.
-`theme_wide_css_test` (10 cases) checks their sheet: what each screen gets, both options,
-and the calls for a page with a switch of its own. `theme_wide_refused_0` to
-`theme_wide_refused_10` are four themes that compile, two of them the hardest for Rec.
-2020 that were found, and seven that do not, each with its message. `theme_refused_0` to
-`theme_refused_15` compile `tests/theme_refused.cpp` and check that each bad theme is
-refused with its message, and that a demanding one stays a tenth below clang's limit on
-one constant expression. `theme_only_constants_footprint` checks that a program keeps the
-colors it reads and nothing of the library. The freestanding link probe derives a theme on
-every image preset. More in `tests/README.md`, mutations in `tests/mutations.json`: three
-are of lines that no test can miss, each with its reason.
+sets, terminal colors. `theme_derive_test` (37 cases) checks derivation: overrides,
+additions, harmonies, levels, that a member of a set keeps its hue between modes, the
+exact colors of one brand, and 1600 themes across the cube of brand colors without a
+finding. `theme_check_test` (54 cases) checks each kind of finding and remark, its text,
+exemptions, limits, `repair`, that sets the library chose are never findings, that nobody
+takes one of up to six chart colors for a status, and that eighteen page colors, from
+white to a middling grey, each give a theme. `theme_third_test` (22 cases) checks the
+third color: where each harmony puts it, that no other color changes, its distance from
+the others on every kind of screen over 700 brands, greys, and each remark.
+`theme_checked_test` (3 cases) checks that run time gives the colors of compile time, for
+a usual theme and for one with a crowded set. `theme_css_test` (6 cases) checks the style
+sheet, short buffers included. `theme_unrounded_test` (12 cases) checks the theme before
+its rounding: that each color rounds to the plain one, and that every contrast holds for
+the decimals in the sheet. `theme_wide_test` (30 cases) checks themes beyond sRGB: that
+the theme for sRGB is the one of the nearest color, that a fill keeps its color, that
+every contrast holds cut to each narrower gamut and in the bytes of sRGB, that the status
+colors stay apart there, and `repair` on every kind of screen. `theme_wide_css_test` (10
+cases) checks their sheet: what each screen gets, both options, and the calls for a page
+with a switch of its own. `theme_wide_refused_0` to `theme_wide_refused_16` are ten
+programs that compile, the hardest themes for Rec. 2020 that were found among them, and
+seven that do not, each with its message. `theme_refused_0` to `theme_refused_18` compile
+`tests/theme_refused.cpp` and check that each bad theme is refused with its message, and
+that a demanding one stays a tenth below clang's limit on one constant expression.
+`theme_only_constants_footprint` checks that a program keeps the colors it reads and
+nothing of the library. The freestanding link probe derives a theme on every image preset.
+More in `tests/README.md`, mutations in `tests/mutations.json`: three are of lines that no
+test can miss, each with its reason.
 
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-25, AMD Ryzen 9 5950X (32 threads),

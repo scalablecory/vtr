@@ -1,0 +1,29 @@
+[
+  {
+    "example": "contour_listen",
+    "trials": ["no name", "\"4,5\" for 4", "\"4x\" for 4", "song.wav is contour.wav.part"],
+    "why": "it shows a made-up song without a name, reads 4,5 and 4x as 4, and writes over a file of its own output's name; contour is in other hands"
+  },
+  {
+    "example": "grid_first",
+    "trials": ["a full disk"],
+    "why": "it leaves half a picture and says nothing; text-grid is the Linux lead's, who has it in the notes"
+  },
+  {
+    "example": "http_fetch",
+    "trials": ["output to /dev/full"],
+    "why": "it does not ask vtr::end_of_output; http is the Linux lead's, who has it in the notes"
+  },
+  {
+    "example": "quic_hq",
+    "trials": ["output to /dev/full"],
+    "why": "it does not ask vtr::end_of_output; quic is the Linux lead's, who has it in the notes"
+  },
+  {
+    "example": "uring_disk",
+    "trials": ["a directory for uring_disk.cpp", "no file uring_disk.cpp",
+               "no folder for uring_guide.img", "both are uring_disk.cpp",
+               "and as ./uring_disk.cpp", "a full disk"],
+    "why": "it says 'failed' and returns 0; uring is the Linux lead's, who has it in the notes"
+  }
+]

@@ -39,13 +39,15 @@ struct role_set {
   constexpr operator role() const noexcept { return role{name}; }
 };
 
-// The roles every theme has. The names are short, and `using namespace theme::roles` brings in
-// words like `text`, `second` and `focus`: where a program has one of its own, write
-// roles::text instead.
+// The roles every theme has, and those of a third color, which some have. The names are short, and
+// `using namespace theme::roles` brings in words like `text`, `second` and `focus`: where a program
+// has one of its own, write roles::text instead.
 namespace roles {
 
 // The color the theme was made from, and its partner across the wheel, exactly as given.
 inline constexpr role brand{"brand"}, partner{"partner"};
+// The other partner, in a theme that asks for a third color (recipe::third) and in no other.
+inline constexpr role other_partner{"other-partner"};
 
 // What things lie on, from the back to the front: the page, a card, a menu above the card.
 inline constexpr role ground{"ground"}, surface{"surface"}, raised{"raised"};
@@ -63,6 +65,9 @@ inline constexpr role accent{"accent"}, on_accent{"on-accent"}, accent_hover{"ac
     accent_active{"accent-active"}, accent_text{"accent-text"}, accent_tint{"accent-tint"};
 inline constexpr role second{"second"}, on_second{"on-second"}, second_hover{"second-hover"},
     second_active{"second-active"}, second_text{"second-text"}, second_tint{"second-tint"};
+// For what belongs to neither: a tag, a third kind of thing. Also only where it was asked for.
+inline constexpr role third{"third"}, on_third{"on-third"}, third_hover{"third-hover"},
+    third_active{"third-active"}, third_text{"third-text"}, third_tint{"third-tint"};
 // The ring around what the keyboard is on.
 inline constexpr role focus{"focus"};
 

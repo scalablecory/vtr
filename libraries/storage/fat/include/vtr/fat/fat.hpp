@@ -342,6 +342,10 @@ public:
   // create() does not.
   task<result<file>> open(std::string_view path, open_mode m = {});
 
+  // The same for one that is there: `open(path, {.write = write})`, without the code that makes
+  // and cuts files. A program that only reads links none of it.
+  task<result<file>> open_existing(std::string_view path, bool write = false);
+
   // Makes an empty file, or fails with exists. Whatever a power cut does during this call or
   // later, the file has this whole name or is not there. That costs a sync(); the file itself is
   // safe after the next one.
