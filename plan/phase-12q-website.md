@@ -479,4 +479,27 @@ Claude's reading:
   - [ ] The README's installing of tools, QEMU's build among them, was not tried on a
     machine that has none of them.
 
+- [x] The curves in Contour's pictures are smooth. The owner (2026-12-26): "the Contour
+  live charts showing the curves are anti-aliased, and i am curious if they are blending
+  the AA using linear light because it looks somewhat rough", and then: "simply the curved
+  lines are what i'm looking at currently. see if you can have them blend AA properly."
+  The browser mixes the numbers of the colors, not light: a pixel half covered by black on
+  white is 127 to 129, where light gives 188. With a graphics card (Edge, D3D11) the edge
+  of a line has 5 grays, and its middle wanders by up to 0.28 of a pixel. Now vtr draws
+  them (`examples/website/ink/`): 213 to 215 grays, 0.005 of a pixel, 187 to 188. The
+  curve goes through the computed values unrounded, as smooth pieces, in the SVG too.
+  - Claude's reading: only what an edge covers in part is mixed as light. Inside, the
+    translucent shapes keep the browser's color, or the area would be brighter in the dark
+    and pink in the light, and another than its name in the legend. The lines have the
+    widths that they had; on light they look a little thinner, on dark a little heavier.
+  - It costs more than the SVG did: `examples/website/README.md` has the sizes, and a
+    frame of the moving curve took 1.4, 1.8 and 2.2 ms at scales of 1, 1.5 and 2, where it
+    was 0.9 (headless, with the card, the machine not quiet).
+  - [ ] The drawing belongs into a library: coverage of a stroke and of an area, as a part
+    of `canvas`, whose `stroke` goes by distance, segment by segment. `canvas` does not
+    build for 32-bit WebAssembly (`log`'s memory needs 64-bit pointers), so the site takes
+    its `light.hpp` alone.
+  - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
+    printer.
+
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

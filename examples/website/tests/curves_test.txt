@@ -1,0 +1,30 @@
+the curves: drawn by the canvas, Contour's line is there: true, nothing where no curve is: true
+  the words and the circles stay: true
+  its name: true
+  the thin lines: there: true, and gone when the sheet hides them: true
+another setting: true
+the simple boost is heard: its line is the thick one: true
+Contour again: true
+a movement: a dashed line: true, Contour's: true
+  it moves: each step is seen: true, the SVG is left alone: true
+  drawn anew where it stands: the same but for that: true, the SVG has it now: true
+before printing: the SVG gets the line as it is: true
+  on paper: .ink { display: none; }; the SVG's are hidden for not print
+700 wide: canvas, true
+361.5 wide: canvas, true
+1280 wide: canvas, true
+a scale of 1.25: told as 1.25, canvas, true
+a scale of 1.5: told as 1.5, canvas, true
+a scale of 0.8: told as 0.800000011920929, canvas, true
+a scale of 1: told as 1, canvas, true
+another color of the page: true
+  on another ground: true
+the system's colors: SVG
+  and no more: canvas, true
+two fingers enlarge the page: SVG, and back: canvas
+the graphics card is gone: SVG, after another setting: SVG, and back: canvas, true
+a screen of more colors: display-p3, canvas, one canvas: true, true
+without its module: SVG, it moves: true, canvases: 0
+without a canvas: SVG, it moves: true, canvases: 0
+when memory ends: SVG, it moves: true, canvases: 0
+a trap on the way: SVG, with the line as it is: true
