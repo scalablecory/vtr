@@ -11,6 +11,7 @@
 #include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/allocators/testing/refusing_pages.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/found_as.hpp>
 
 using namespace lamp_house;
 using refused_frames::refuse_nth;
@@ -214,6 +215,37 @@ TEST_CASE("web server: without a page for its keys a secure connection is closed
   short_scene<no_pages> at(get("/porch"), all);
   play<noting_api>(at, ask_in_secret<no_pages>, kept);
   CHECK_EQ(all.answered, 0);
+}
+
+// The machine comes to its network while memory is short, for ten seconds.
+task<void> gets_a_name(short_scene<refused_block>& on) {
+  co_await on.sleep(1_s);
+  on.shortage.begin();
+  on.net.join(net::testing::made_up_link::cable);
+  co_await on.sleep(10_s);
+  on.shortage.end();
+  const std::string page = co_await answer_to(on.net, get("/porch"));
+  CHECK(has(page, "\r\n\r\noff"));
+  co_await on.sleep(30_s);
+  CHECK_EQ(on.net.told().back(), "serving on http://lamp.local:8080/");
+  on.stop();
+}
+
+TEST_CASE("web server: a name that gets no memory at any step does not end it, and comes later") {
+  const web::found_as lamp("lamp"); // its text takes a block, which is not refused
+  for (const std::size_t count : {std::size_t{1}, std::size_t{refuse_nth::every_later}}) {
+    bool more = true;
+    std::size_t n = 1;
+    for (; more; ++n) {
+      REQUIRE(n < too_many_steps);
+      seen all;
+      short_scene<refused_block> at("", all, n, count);
+      at.net.leave(net::testing::made_up_link::cable);
+      play(at, gets_a_name, web::from_everywhere{}, lamp);
+      more = at.shortage.reached;
+    }
+    CHECK(n > 5);
+  }
 }
 
 TEST_CASE("web server: a machine without memory for the server is an exception, not a panic") {

@@ -1,0 +1,11 @@
+$ ./porch_lamp_name &
+serving on http://127.0.0.1:8080/ and for other machines
+serving on http://lamp.local:8080/
+$ curl http://lamp.local:8080/porch
+off
+$ curl -X PUT http://lamp.local:8080/porch/on
+$ curl http://lamp.local:8080/porch
+on
+$ fg
+./porch_lamp_name
+^C
