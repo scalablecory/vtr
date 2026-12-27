@@ -534,6 +534,9 @@ Done:
   112 min), since per-item runs had proven entries at uncommitted code; a scratch script's
   near-hunk selection took 68 over three specs and found the one survivor. (Phase 11 review
   fixes, 2026-12-26.)
+- [ ] **A52.** `mutate.py --indices --match TEXT`: the indices of a spec's entries whose
+  quoted line or oracle holds TEXT, to rerun those a split moved. (Phase 11 leftovers
+  self-review, 2026-12-27.)
 
 ## B. check.py test, build and list
 
@@ -672,6 +675,9 @@ Done:
   (From the 13j E7 self-review, 2026-12-14; also request bodies stream and tools batch 5,
   2026-12-15; io-prototype step 4, 2026-12-16; `default_pool` give-back, 2026-12-17;
   buffer ring growth, 2026-12-18; the host HTTPS handshake self-review, 2026-12-21.)
+- [ ] **B29.** `check.py test --component NAME --no-footprint`: a component's tests without
+  its footprint builds, for a test-only change. (Phase 11 leftovers self-review,
+  2026-12-27.)
 - [x] **B28.** `check.py list` is `tools/listing.py`, a pure move out of `tools/check.py`
   (1,861 lines, 1,681 after it), as `gate.py` and `reach.py` were; its options and output
   stay. (The Windows PC's tools batch 12, 2026-12-24.)
@@ -2257,6 +2263,9 @@ Done:
 - [x] **G23.** `rewrap.py --check FILE` reports the paragraphs that the working tree
   changed and counts the others, which `--whole` lists: a worker editing a shared file
   tells its own lines from others'. (From the second PC lessons self-review, 2026-12-24.)
+- [ ] **G31.** `usage.py citations NAME`: check, and renumber, a guide's `file.hpp:LINE`
+  citations against the code (twelve renumbered by hand after a split). (Phase 11
+  leftovers self-review, 2026-12-27.)
 - [ ] **G30.** `rewrap.py` folded a CHANGELOG list item's continuation line "Usage guide
   unchanged: ..." into the item, though the release step reads it only at a line's start:
   keep that line's start inside a list item too, as it does for a paragraph. (From the
@@ -2631,6 +2640,10 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K20.** `tools/readme_image.py measure` without `--build` read a stale kvm-x86_64
+  tree and rewrote the showcase with an older image's sizes (function names 80 KB, not 62):
+  build first by default, or refuse when the image is older than its sources. (The lead,
+  2026-12-27.)
 - [ ] **K19.** `tools/display_layout.py WxH --lanes N [--code]`: the zones' rows, the
   waterfall's height and the code's corner from `detail::place_zones`'s numbers, so a brief
   that moves something on the display is checked against each screen size in seconds. The
@@ -3745,6 +3758,9 @@ Each keeps its source; a rule, skill or agent file is the lead's to edit.
 
 Rules, skills, agent files and briefs:
 
+- [ ] Code: http3's stop and idle bound each choose when to close; one closing measure
+  shared by both. And a GOAWAY's watermark for a client that skips stream IDs. (Phase 11
+  leftovers self-review, 2026-12-27.)
 - [ ] Code: throw-trace's `block()` in `src/lines.cpp` and `rows()` in `src/names.cpp` walk
   a block of seven-bit numbers the same way; one helper in `detail/numbers.hpp` would serve
   both. (From the 12g leftovers 3 self-review, 2026-12-27.)

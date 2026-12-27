@@ -245,6 +245,196 @@ TEST_CASE("http3 server: valid refuses a negative stall deadline") {
   CHECK(!cfg.valid());
 }
 
+TEST_CASE("http3 server: a response held in QUIC's stream buffer is reset at its stall deadline") {
+  // The client's credit (one stream window) is taken and acknowledged; the rest of the
+  // response is all with QUIC, which can send none of it, and nothing waits in the server's
+  // own queue. Its twin, read, is served whole on the same connection.
+  big_streamer streamer;
+  streamer.pieces = 6; // more than one window, less than QUIC's window and ring together
+  REQUIRE(streamer.pieces * streamer.size > stream_window);
+  REQUIRE(streamer.pieces * streamer.size + 64 < 2 * stream_window);
+  heap_gate heap; // before the scenario: what it holds goes back to it at the scenario's end
+  scenario<big_streamer> sc(streamer, {.latency = time::milliseconds(5)}, 1,
+                            stall_config(stall, true));
+  gate(sc, heap);
+  sc.app.close_when_done = false;
+  sc.app.requests.push_back(get("/first"));
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::seconds(30)));
+  settle(sc);
+  const std::size_t before = heap.out;
+  sc.app.read_budget = 0;
+  sc.app.requests.push_back(get("/held"));
+  const time::instant start = sc.fx.ex.now();
+  poke(sc);
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[1].done; }, time::seconds(10)));
+  const time::duration took = sc.fx.ex.now() - start;
+  CHECK(took >= stall);
+  CHECK(took < stall + time::milliseconds(300));
+  CHECK(sc.app.requests[1].reset);
+  CHECK_EQ(sc.app.requests[1].reset_code, h3::code(h3::error_code::request_cancelled));
+  CHECK_EQ(sc.stats.stall_timeouts, 1u);
+  CHECK(!streamer.failed); // its handler had ended: all of it was queued
+  settle(sc);
+  CHECK_EQ(heap.out, before); // the record kept for the acknowledgment is released
+  sc.app.read_budget = ~std::size_t{0};
+  sc.app.requests.push_back(get("/next"));
+  poke(sc);
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[2].done; }, time::seconds(30)));
+  CHECK(!sc.app.requests[2].reset);
+  CHECK_EQ(sc.app.requests[2].response_body.size(), streamer.pieces * streamer.size);
+  settle(sc);
+  CHECK_EQ(heap.out, before); // and so is the read one's, once acknowledged
+  CHECK_EQ(sc.stats.stall_timeouts, 1u);
+}
+
+namespace {
+
+constexpr time::duration idle = time::seconds(2);
+
+h3::server_config idle_config(time::duration idle_timeout) {
+  h3::server_config cfg;
+  cfg.idle_timeout = idle_timeout;
+  return cfg;
+}
+
+// The client's keep-alive: a PING every `every` while its connection is established.
+task<void> keep_alive(scenario<buffered_handler>& sc, time::duration every) {
+  while (!sc.fx.stop.token().requested() && sc.client.state() == quic::conn_state::established) {
+    co_await io::pause_until(sc.fx.ex, sc.fx.ex.now() + every, sc.fx.stop.token());
+    (void)sc.client.ping();
+    poke(sc);
+  }
+}
+
+// Asks `path` on the scenario's open connection and waits for its answer.
+bool ask(scenario<buffered_handler>& sc, std::string path) {
+  sc.app.requests.push_back(get(std::move(path)));
+  poke(sc);
+  return sc.fx.run_until([&] { return sc.app.requests.back().done; });
+}
+
+} // namespace
+
+TEST_CASE("http3 server: a connection no request uses, kept alive by PINGs, gets a GOAWAY at "
+          "its idle deadline, then a close (H3_NO_ERROR)") {
+  // Requests closer together than the deadline keep it open; after the last, PINGs every
+  // half second do not. The twin without the bound is open after five deadlines of PINGs.
+  // A quiet client, with nothing to wake the server's turns but its timer, is told and
+  // closed at the same deadlines (its QUIC idle timeout, 30 s, is far past them).
+  struct variant {
+    time::duration limit;
+    bool pings;
+  };
+  for (const variant run : {variant{idle, true}, variant{{}, true}, variant{idle, false}}) {
+    const time::duration limit = run.limit;
+    buffered_handler h;
+    scenario<buffered_handler> sc(h, {.latency = time::milliseconds(5)}, 1, idle_config(limit));
+    sc.app.close_when_done = false;
+    sc.app.requests.push_back(get("/a"));
+    sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }));
+    if (run.pings)
+      sc.fx.ex.spawn(keep_alive(sc, time::milliseconds(500)));
+    for (const char* path : {"/b", "/c"}) {
+      settle(sc, idle - time::milliseconds(500));
+      REQUIRE(ask(sc, path));
+    }
+    CHECK(sc.app.goaways.empty()); // used every 1.5 s: never idle for 2
+    CHECK_EQ(sc.stats.idle_closes, 0u);
+    const time::instant last = sc.fx.ex.now();
+    const bool told = sc.fx.run_until([&] { return !sc.app.goaways.empty(); },
+                                      idle * 5); // a bound: never reached with the deadline
+    const time::duration took = sc.fx.ex.now() - last;
+    if (limit == time::duration{}) {
+      CHECK(!told);
+      CHECK_EQ(sc.client.state(), quic::conn_state::established);
+      CHECK_EQ(sc.stats.idle_closes, 0u);
+      continue;
+    }
+    REQUIRE(told);
+    CHECK(took >= idle);
+    CHECK(took < idle + time::milliseconds(300));
+    CHECK_EQ(sc.app.goaways.size(), 1u);
+    CHECK_EQ(sc.app.goaways[0], 12u); // past the three requests taken: streams 0, 4 and 8
+    CHECK_EQ(sc.stats.idle_closes, 1u);
+    // The client, which does not close, is closed one deadline after the GOAWAY, which it
+    // acknowledged at once: not before.
+    const time::instant told_at = sc.fx.ex.now();
+    REQUIRE(sc.fx.run_until([&] { return sc.client.state() != quic::conn_state::established; },
+                            idle * 2));
+    CHECK(sc.fx.ex.now() - told_at >= idle - time::milliseconds(50));
+    CHECK(sc.fx.ex.now() - told_at < idle + time::milliseconds(300));
+    const quic::close_info& why = sc.client.close_reason();
+    CHECK(!why.local);
+    CHECK(why.app);
+    CHECK_EQ(why.code, h3::code(h3::error_code::no_error));
+    CHECK_EQ(sc.stats.acknowledged_closes, 0u); // the idle bound's, not a stop's
+    CHECK_EQ(sc.stats.drain_closes, 0u);
+  }
+}
+
+TEST_CASE("http3 server: a request still arriving keeps its connection from the idle deadline") {
+  // Its body never ends, so no handler runs and nothing is sent on its stream: the request
+  // is open all the same (its twin, the connection with none, is the case above).
+  buffered_handler h;
+  scenario<buffered_handler> sc(h, {.latency = time::milliseconds(5)}, 1, idle_config(idle));
+  sc.app.close_when_done = false;
+  h3::testing::exchange post = get("/open");
+  post.method = "POST";
+  post.body = "part";
+  post.open_ended = true;
+  sc.app.requests.push_back(post);
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.client.state() == quic::conn_state::established; }));
+  sc.fx.ex.spawn(keep_alive(sc, time::milliseconds(500)));
+  settle(sc, idle * 3);
+  CHECK(sc.app.goaways.empty());
+  CHECK_EQ(sc.stats.idle_closes, 0u);
+  CHECK_EQ(sc.client.state(), quic::conn_state::established);
+  CHECK(!sc.app.requests[0].done);
+}
+
+TEST_CASE("http3 server: a slow download, part of it in QUIC's stream buffer for longer than "
+          "the idle deadline, is never cut by it") {
+  // Half a stream window a second against a one-second idle deadline: the last ring's worth
+  // of the response waits in QUIC for two seconds with nothing queued in the server (without
+  // a stall deadline its record has gone) and no handler running. The client's application
+  // reads behind its QUIC stack, so the GOAWAY may come while it still reads what was
+  // acknowledged: that is read whole too. With and without a stall deadline; once the
+  // download is done the connection is idle, and is closed.
+  for (const time::duration limit : {stall, time::duration{}}) {
+    big_streamer h;
+    h3::server_config cfg = stall_config(limit, true);
+    cfg.idle_timeout = time::seconds(1);
+    scenario<big_streamer> sc(h, {.latency = time::milliseconds(5)}, 1, cfg);
+    sc.app.close_when_done = false;
+    sc.app.read_budget = 0;
+    sc.app.requests.push_back(get("/big"));
+    sc.fx.ex.spawn(trickle(sc, stream_window / 4, time::milliseconds(500), 400));
+    const time::instant start = sc.fx.ex.now();
+    sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::seconds(120)));
+    CHECK(sc.fx.ex.now() - start > cfg.idle_timeout * 8); // the whole, at its pace
+    CHECK(!sc.app.requests[0].reset);
+    CHECK_EQ(sc.app.requests[0].response_body.size(), h.pieces * h.size);
+    CHECK_EQ(sc.stats.stall_timeouts, 0u);
+    REQUIRE(sc.fx.run_until([&] { return sc.client.state() != quic::conn_state::established; },
+                            time::seconds(5)));
+    CHECK_EQ(sc.stats.idle_closes, 1u);
+    CHECK_EQ(sc.client.close_reason().code, h3::code(h3::error_code::no_error));
+  }
+}
+
+TEST_CASE("http3 server: valid refuses a negative idle deadline") {
+  h3::server_config cfg;
+  CHECK_EQ(cfg.idle_timeout, time::duration{}); // off unless set
+  cfg.idle_timeout = time::seconds(1);
+  CHECK(cfg.valid());
+  cfg.idle_timeout = time::duration{} - time::milliseconds(1);
+  CHECK(!cfg.valid());
+}
+
 namespace {
 
 using three_slots = scenario<buffered_handler, alloc::default_pool, 3>;

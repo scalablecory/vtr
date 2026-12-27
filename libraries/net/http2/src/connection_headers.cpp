@@ -51,7 +51,7 @@ bool check_fields(std::span<http::field> f, std::size_t from, stream_slot& s, bo
       s.has_content_length = true;
       s.content_length = v;
     } else if (host && x.name == "host") {
-      if (!host->empty() && !same_authority(*host, x.value, scheme))
+      if (!host->empty() && !http::detail::same_authority(*host, x.value, scheme))
         return false;
       if (host->empty())
         *host = x.value;

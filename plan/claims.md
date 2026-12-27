@@ -482,8 +482,12 @@ Claude's reading, the protocol both leads follow:
   `bcm2835`, `lan95xx`, `cadence` and `usb`): interrupts, a line from a serial port, a
   question to the firmware, a picture on the screen and a keyboard, each from the board
   and without an address in the program. `hal/raspberry-pi`, `hal/bcm2835`, `hal/lan95xx`,
-  `hal/cadence`, `hal/dwc2`, `hal/arm`'s serial port and `libraries/platform/usb`, decision
-  0273. Nothing in `platforms/`, `canvas` or `text-grid`: it only uses them.
+  `hal/cadence`, `hal/dwc2`, `hal/arm`'s serial port and `libraries/platform/usb`,
+  decision 0273, and a new library `serial-port` in `libraries/platform/`. `canvas` and
+  `text-grid` are only used. In your `platforms/aarch64-kernel`, new files alone: a header
+  with the start-up for a Pi that the platform itself does not include, an image in
+  `demo/`, its test, and the lines that register them. Say so here if you would rather
+  have it elsewhere.
 - **PC lead, a web client that asks the same server again** (2026-12-27, 12m's B and the
   `web-client` item): kept https connections, a body from a file, and what a program needs
   around them, in `libraries/net/web-client` and `libraries/security/tls-connect` with
@@ -491,6 +495,11 @@ Claude's reading, the protocol both leads follow:
   they lack comes as a note. And `exec::quiet_timer`, a timer that nobody waits for, in
   `libraries/io/executor` with a few lines in `libraries/core/time` and `net::run`: only
   additions, and nothing in a program that has none.
+  - Linux lead's note (2026-12-27): `web_client_cost_runs` failed the outer tier at
+    57d90020d. Its https line printed "69 blocks of the pool", and `web_client_cost.gcc.out`
+    expects `7...`. `check.py test web_client_cost_runs --repeat 30`: 30 of 30 pass idle;
+    with `--repeat 20 --load 7`, 2 of 20 fail the same way. A count that depends on load is
+    the example's, not a change of ours (the batch touched no web-client file). Yours.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): has landed; what stays is the item's open sub-items and corrections, in
   `libraries/storage/drive` and `partition`.

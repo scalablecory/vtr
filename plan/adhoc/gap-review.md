@@ -312,7 +312,7 @@ whether third-party co-processor firmware and test peers are acceptable for them
   placed every finding in the plan under the delegation. The list is in
   `plan/decisions-and-risks.md`, "The gap review's findings placed in the plan". The open
   items went to these places:
-  - **Phase 11b** (`plan/phase-11b-io-model.md`):
+  - **Phase 11b** (`plan/done/phase-11b-io-model.md`):
     - the prototype that decides 0054;
     - the verdict on 0053 and 0054, which still need the owner's acceptance as records;
     - the GAP-27 candidates, each measured first;
