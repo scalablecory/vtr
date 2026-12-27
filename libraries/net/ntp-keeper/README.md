@@ -54,7 +54,7 @@ refers to nothing.
 
 | Kind | Codes |
 |---|---|
-| `connection_failure` | the name: `no_such_name`, `local_name`, `names_silent`, `names_failed`; the way: `nobody_answers`, `no_way`, and where the network knows more `no_cable`, `no_address`, `no_name_server`, `not_running`; the server: `asked_too_often`, `refuses`, `not_synchronized`, `too_uncertain`, `clock_jumped` |
+| `connection_failure` | the name: `no_such_name`, `local_name`, `names_silent`, `names_failed`; the way: `nobody_answers`, `no_way`, `only_ipv6`, and where the network knows more `no_cable`, `no_address`, `no_name_server`, `not_running`; the server: `asked_too_often`, `refuses`, `not_synchronized`, `too_uncertain`, `clock_jumped` |
 | `protocol_failure` | `broken_answer` |
 | `invalid_argument` | `bad_options`, before anything is sent |
 | `io_failure` | `no_random_numbers` |
@@ -106,16 +106,14 @@ dropped without a word: anybody can send one.
 - Setting the computer's clock. That is an administrator's decision, and needs their
   rights.
 - A default server: each one belongs to somebody.
-- A wall clock finer than the network's milliseconds: 0.5 ms are in every `error` of a
-  `compared_answer`.
 
 ## Verification
-- `ntp_keeper_asking_test` (32 cases): the plan without I/O: who is asked when, each field
+- `ntp_keeper_asking_test` (34 cases): the plan without I/O: who is asked when, each field
   that a server can send at its last good value and its first bad one, answers late, twice
   and from elsewhere, clocks that jump, years from 1973 to 2107, leap seconds.
-- `ntp_keeper_trouble_test` (9 cases): sockets that fail every time or throw for one
-  address, no random numbers, no memory, each way in which a lookup ends, and the
-  machine's own trouble.
+- `ntp_keeper_trouble_test` (11 cases): sockets that fail every time or throw for one
+  address, no random numbers, no memory, each way in which a lookup ends, the machine's
+  own trouble, no IPv6, and how sure its own clock is.
 - `ntp_keeper_test` (14 cases): the call on `network-testing`'s made-up network: servers
   that are right, wrong, slow, silent, lossy or broken, each error, the time limit, a
   stop, and ten calls at once.

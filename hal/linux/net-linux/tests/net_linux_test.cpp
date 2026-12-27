@@ -40,4 +40,5 @@ TEST_CASE("net linux: the unspecified address is this computer") {
 
 TEST_CASE("net linux: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());
+  CHECK(net::testing::has_fine_time<system_network>());
 }

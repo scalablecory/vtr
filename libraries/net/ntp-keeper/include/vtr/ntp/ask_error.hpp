@@ -16,7 +16,8 @@ enum class ask_error : std::uint8_t {
   names_failed,
   // The way there.
   nobody_answers,
-  no_way, // not one question left this machine
+  no_way,    // not one question left this machine
+  only_ipv6, // that is why: the name has no IPv4 address, and this machine no IPv6
   // The same way, where the network knows that it is this machine's own trouble.
   no_cable,
   no_address,
@@ -35,7 +36,7 @@ enum class ask_error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<ask_error, 19> errors_of(ask_error) noexcept {
+constexpr error_list<ask_error, 20> errors_of(ask_error) noexcept {
   using enum ask_error;
   return {"ntp",
           {{no_such_name, "there is no such name"},
@@ -45,6 +46,7 @@ constexpr error_list<ask_error, 19> errors_of(ask_error) noexcept {
            {names_failed, "the name servers could not say, or none is set"},
            {nobody_answers, "nobody there says the time"},
            {no_way, "this machine has no way there"},
+           {only_ipv6, "it is reached over IPv6 alone, which this machine does not have"},
            {no_cable, "this machine has no link: no cable is plugged in, or its other end is off"},
            {no_address, "this machine has no address: nobody on its network gave it one"},
            {no_name_server, "this machine was not told of any name server"},
@@ -73,6 +75,7 @@ constexpr errc to_errc(ask_error code) noexcept {
   case names_failed:
   case no_way:
     return errc::host_unreachable;
+  case only_ipv6:
   case no_cable:
   case no_address:
   case no_name_server:

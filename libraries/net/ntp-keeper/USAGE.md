@@ -129,8 +129,8 @@ const auto told = co_await ntp::ask(net, "time.example", {.exchanges = questions
 
 <!-- output: examples/busy_line.out -->
 ```text
-1 asked: 100.450 ms ahead, give or take 112.557 ms
-4 asked: 350.000 us ahead, give or take 12.617 ms
+1 asked: 100.050 ms ahead, give or take 112.057 ms
+4 asked: 50.050 us ahead, give or take 12.117 ms
 ```
 
 With several exchanges the shortest way counts. There are two seconds between two
@@ -211,8 +211,8 @@ int main() {
 
 <!-- output: examples/clock_check_test.out -->
 ```text
-this computer's clock is right, give or take 12.557 ms
-this computer's clock is 24 h behind, give or take 12.557 ms
+this computer's clock is right, give or take 12.057 ms
+this computer's clock is 24 h behind, give or take 12.057 ms
 ```
 
 `time_server` is `network-testing`'s. It can also lose questions, think for a while,

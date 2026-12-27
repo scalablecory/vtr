@@ -16,6 +16,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   multicast DNS there, so that `net::machine_name` gives a program a name under `.local`
   beside Windows' responder. Tried on the computer's own link alone.
 Usage guide unchanged: how a program gets a name is shown by `neighbors`' example.
+- `system_time::unix_ns`: the time of day in nanoseconds, which Windows tells in steps of
+  100.
+Usage guide unchanged: `ntp::ask` reads it, and a program does not.
 - Known hazard (README): A VPN can count as a link.
 - Known hazard (README): A neighbor's direct answer can miss the program.
 - Known hazard (README): Two networks in one program are two loops.

@@ -67,8 +67,9 @@ struct made_up_file {
 class made_up_time {
 public:
   explicit made_up_time(const detail::network_state& net) noexcept : net_(&net) {}
-  // Milliseconds since 1970 (UTC).
-  [[nodiscard]] std::uint64_t unix_ms() const noexcept;
+  // Milliseconds since 1970 (UTC), and the same in nanoseconds.
+  [[nodiscard]] std::uint64_t unix_ms() const noexcept { return unix_ns() / 1'000'000; }
+  [[nodiscard]] std::uint64_t unix_ns() const noexcept;
 
 private:
   const detail::network_state* net_;

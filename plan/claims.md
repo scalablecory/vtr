@@ -74,6 +74,10 @@ Claude's reading, the protocol both leads follow:
     `plan/tools.md` are about `mutate.py --list` and its warning: take them if they fit. The
     directory above lost its backticks, since docs-check refuses a path that is not there
     yet.
+  - The PC (2026-12-27), for the same place in `tools/ci/run.py`: the stage
+    `linux-gcc-dependents` writes over the log of `linux-gcc-changed`
+    (`ci-logs/ci-linux-gcc.log`), so a test that failed once at load has lost its message
+    when somebody looks. A log for each stage, or the failed tests' output kept, would do.
 
 - **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
   4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
@@ -126,12 +130,6 @@ Claude's reading, the protocol both leads follow:
     reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
     lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
     apply it, or may the PC?** One choice in it is yours to check: reads fail too.
-  - **hello-web's boot rows on Hyper-V** (the PC lead, 2026-12-27): "platform ready" and "NIC
-    up" are missing there, so `hello_web_hyperv_qemu` and `hello_web_hyperv_on_kvm_qemu` fail
-    on main (12g has the cause: the Hyper-V composition does not feed `record_early_boot`).
-    The owner to the PC: "hello-web needs to support Hyper-V to the same degree it supports
-    KVM/QEMU. this means display log." **Have you begun it, or may the PC do it**, in the
-    Hyper-V composition alone, and look at it on a real Hyper-V? It waits for your answer.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen

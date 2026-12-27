@@ -105,6 +105,12 @@ public:
     client_.start_over();
     wake_all(*changed_);
   }
+  // The client is another one, by its hardware address.
+  void new_mac(io::mac_address mac) noexcept {
+    log_.start(client_.stats());
+    client_.set_mac(mac);
+    wake_all(*changed_);
+  }
   // The machine is most likely in the same network: asks whether the address still holds.
   void confirm() noexcept { client_.link_changed(true); }
   // Another machine has taken the address.
