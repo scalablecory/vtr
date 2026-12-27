@@ -197,7 +197,10 @@ time::instant browse_table<Memory, Note>::next_question(time::instant now) const
 
 template <alloc::allocator Memory, class Note>
 bool browse_table<Memory, Note>::known_answer(const service& s, time::instant now) noexcept {
-  return s.ptr.alive(now) && !s.ptr.doubted && (s.ptr.until - now) * 2 >= time::seconds(s.ptr.ttl);
+  // Of less than a second the TTL would be 0, a goodbye.
+  return s.ptr.alive(now) && !s.ptr.doubted &&
+         (s.ptr.until - now) * 2 >= time::seconds(s.ptr.ttl) &&
+         s.ptr.until - now >= time::seconds(1);
 }
 
 template <alloc::allocator Memory, class Note>

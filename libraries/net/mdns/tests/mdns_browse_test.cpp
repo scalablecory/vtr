@@ -152,6 +152,20 @@ TEST_CASE("mdns-browse: what is known goes with the question while half of its t
   CHECK(with_one >= 1);
 }
 
+TEST_CASE("mdns-browse: what lives for less than a second more is no known answer: with a TTL of 0 "
+          "it would be a goodbye") {
+  for (const std::uint32_t ttl : {1u, 2u}) {
+    follower f;
+    f.hear(message().ptr(instance("Laser"), ttl));
+    f.run(milliseconds(150)); // the first question for the type
+    REQUIRE(f.questions.size() >= 1);
+    const auto& known = f.questions.front().message.known;
+    CHECK_EQ(known.size(), ttl - 1);
+    if (!known.empty())
+      CHECK_EQ(known.front().ttl, 1u);
+  }
+}
+
 TEST_CASE("mdns-browse: known answers that do not fit follow at once, the question marked as "
           "truncated (RFC 6762 7.2)") {
   follower f;

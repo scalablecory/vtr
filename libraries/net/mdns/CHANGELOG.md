@@ -12,6 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   for it, one function takes blocks and one gives them back, and what is not done for each
   message is compiled for its size. A stranger's invented service takes 5,276
   instructions, not 5,450.
+- Fixed: `browse_table` listed a service that lives for less than a second more as a known
+  answer with a TTL of 0, which tells all others that it has gone. Only one announced for
+  a single second could be.
 - Added: `name_hash` and `same_name` (`hash_tree.hpp`), `take_block` and `give_block`, and
   a sum of `browse_stats`, for a driver of several tables. Usage guide unchanged: it is
   the responder's.
