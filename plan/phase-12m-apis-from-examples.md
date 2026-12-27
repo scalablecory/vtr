@@ -294,6 +294,14 @@ stack) go together.
           (`net_linux_links_netns`, and a program beside avahi:
           `net_linux_beside_avahi_*`).
       - [ ] Beside systemd-resolved it is not tested.
+      - [ ] `net_linux_links_netns` failed in the Linux lead's outer tier at load 16
+            (2026-12-27; 13 of 13 alone): "a cable that was out counts as a return"
+            (line 196, `first.count == 1`) and "what is said on one link is heard there
+            alone" (line 214, `links.count == 2`). Both count links right after `ip link
+            set ... up`, before the kernel reports carrier. Claude's reading: Linux's
+            linkwatch reports a carrier change up to a second late, so the cases should
+            wait for each link's operstate (with a bound) before the first count, and
+            so should the 100 ms sleeps after down and up.
     - [x] Slice 7: Windows, on loopback alone (`net_windows_links_test`).
       - [x] On a real link, at the owner's home (2026-12-26, started by the owner):
             `porch_lamp_name`, with its port changed to 8090, was opened from a phone by
