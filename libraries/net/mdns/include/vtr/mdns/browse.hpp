@@ -154,9 +154,11 @@ struct browse_config {
   // Keys the generator of the random delays (5.2) and the hashes of names. From the platform
   // entropy source; no default.
   random::key seed;
-  service_types type{};          // "_ipp._tcp", or a few; copied
-  std::uint32_t most = no_limit; // services known at once, but for those that keep() holds
-  bool ipv6 = false;             // also asks for IPv6 addresses, and takes a service with one alone
+  service_types type{}; // "_ipp._tcp", or a few; copied
+  // Services known at once, but for those that keep() holds, and those whose end is yet to be told:
+  // as many as the program knows at the most.
+  std::uint32_t most = no_limit;
+  bool ipv6 = false; // also asks for IPv6 addresses, and takes a service with one alone
   // Also asks for what a service says of itself, and tells of it once that is known, or was
   // asked for twice: one without a text says that it has none (RFC 6763 6.1).
   bool texts = false;
@@ -556,7 +558,7 @@ private:
   service *first_ = nullptr, *last_ = nullptr;
   std::uint32_t count_ = 0;  // of services
   std::uint32_t places_ = 0; // that are taken: of services that are not kept
-  std::uint32_t most_;       // of places. More are taken only by what ends as it is kept no more
+  std::uint32_t most_; // of places. More are taken only by what has ended and waits to be told
   bool ipv6_, texts_;
   std::uint64_t messages_ = 0;    // responses that came
   std::uint8_t known_types_ = 0;  // bit n: of type n are the known answers that are still to go
