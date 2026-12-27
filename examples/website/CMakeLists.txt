@@ -4,16 +4,22 @@
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   # In a folder named as GitHub names a project's pages, so that every link is tried below one.
   set(root ${CMAKE_CURRENT_BINARY_DIR}/site)
+  # The curves of Contour's pictures. Of canvas it takes light.hpp alone, which needs fmath and no
+  # more: the library's sources need log's memory, which has no form for 32-bit WebAssembly.
+  vtr_wasm_module(NAME curve_ink SOURCES ink/module.cpp DEPS wasm fmath)
+  target_include_directories(curve_ink PRIVATE ${VTR_ROOT}/libraries/media/canvas/include)
+  target_compile_options(curve_ink PRIVATE -O3) # a frame of the moving curve is its work
   add_custom_target(website ALL VERBATIM
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_site.py --out ${root}/vtr
       --studio ${CMAKE_BINARY_DIR}/vtr/theme-studio/site
       --contour ${CMAKE_BINARY_DIR}/vtr/contour-wav/site
-    DEPENDS theme_studio contour_page_site)
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:curve_ink> ${root}/vtr
+    DEPENDS theme_studio contour_page_site curve_ink)
   if(VTR_BUILD_TESTS)
     # A folder's address gives its index.html, as on GitHub Pages. With ?runner the page has the
     # letters of GitHub's runner (tools/browser/page.js).
-    foreach(page first_test hello_test keys_test lists_test contour_looks_test contour_test bare_test
-        calm_test)
+    foreach(page first_test hello_test keys_test lists_test contour_looks_test contour_test curves_test
+        bare_test calm_test)
       foreach(more "" runner)
         set(name website_${page})
         set(address ${page}.html)
@@ -40,6 +46,8 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
 endif()
 
 vtr_example(NAME website_colors SOURCES colors.cpp DEPS theme OUTPUT colors.css)
+# The curves of Contour's pictures, which the site has as WebAssembly.
+vtr_test(NAME website_ink_test SOURCES tests/ink_test.cpp DEPS canvas)
 if(VTR_BUILD_TESTS)
   # Both read the tree as it is, so they fail when a guide, a board's page or the program changed
   # in a way that the site does not follow.

@@ -2842,7 +2842,10 @@ Done:
   2026-12-26.)
   - [ ] `mutate.py --list` names the reason for which each entry was selected (its own
     lines, its function, its file, a build input), and `--reason entry,function` selects by
-    it: the rule "those whose code or killing test changed" has no command today.
+    it: the rule "those whose code or killing test changed" has no command today. Asked for
+    again by the self-review of Contour's loud level.
+  - [ ] `campaign.py` answers "too few inputs" as its result, not "clean", after a run that
+    tried 77. (The same.)
   - [ ] `probe.py --like TARGET -p PRESET` compiles and links a scratch source as an
     existing program of that preset is: on windows-clang a probe of
     `vtr/net/system_network.hpp` finds Linux's header first.
@@ -2851,6 +2854,11 @@ Done:
   - [ ] `source_lint.py`: a `co_return;` that ends an `if constexpr` block without an
     `else`, in front of another await: both are in the program, and Clang keeps a frame for
     each.
+  - [ ] `mutate.py`'s warning about changed files names only those that an oracle of the run
+    reads. (Self-review of tools batch 18, 2026-12-26.)
+  - [ ] `tools/ci/deps_passed.py` (the Linux lead's): a pass is lost when origin/main moves
+    while `ci.sh deps` runs, and the text says "files changed while it ran". Say what moved,
+    and keep the pass when the merge base is the same. (The same.)
 - [x] **N135.** Small ones for gates. (Self-review of tools batch 17, 2026-12-26.)
   - [x] `tools/gate_watch.py`: a test without a recorded time gets "still running" after two
     minutes, not 30 s (about ten harmless notes in `drive`'s gate).
@@ -2919,7 +2927,9 @@ Done:
   batch needs (installed and removed, the card taken out, one place of the movement). And
   a program in the tree that plays a WAV file through `contour_effect` and prints the
   levels that `installer.py` expects, which a scratch program computed. (Self-review of
-  Contour's movement for Windows, 2026-12-26.)
+  Contour's movement for Windows, 2026-12-26.) That program has its third user now; and
+  `winvm.py lend`, with a section in its README for another worker's trial. (Self-review of
+  Contour's loud level, 2026-12-26.)
 - [x] **N121.** `tools/repeat.py TEST_FILE [N]`: one test file eight at a time for N rounds,
   each kind of failure once with its count: how a test that fails 4 times of 200 is found
   and proven repaired. `tools/repeat.py N -- COMMAND` too, with the spread of the times and

@@ -13,11 +13,13 @@ the bass at 0.8: +12.0 dB at 29 Hz, as Contour's own page says: true, a screen r
 the bass at 1: +14.9 dB at 23 Hz, as Contour's own page says: true, a screen reader hears it: true
 turned up: the peak goes deeper each time: true, the simple boost's stands: true
 at its end: none, peaks: 0
+the curves: drawn by the canvas, Contour's line is there: true
 text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
 text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
 over the hues: colors: 25, too faint: none
 lightness over the hues: vtr's is one: true, HSL's is not: true, in the text: true, the hues are drawn: true
 a blue one: 0x2b97ff, 252 degrees, /vtr/theme-studio/#seed=2b97ff&third=found&made=cac13950
+  the curves have it: canvas, Contour's line is there: true
 back: true, true, theme-studio/, the button is gone: true
 the claim in bold: There is no operating system.
 windows: 29, wrong: none

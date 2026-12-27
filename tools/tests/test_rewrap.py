@@ -215,6 +215,22 @@ class Markdown(unittest.TestCase):
         self.assertEqual(self.spans('text\n- item\n'), [(0, 0), (1, 1)])
         self.assertEqual(self.spans('- aaa\n  - bbb\n'), [(0, 0), (1, 1)])
 
+    def test_a_wrapped_number_with_a_full_stop_begins_no_item(self):
+        self.assertEqual(self.spans('- [x] It showed\n  3. The rest\n  follows.\n'), [(0, 2)])
+        self.assertEqual(rewrap.rewrap('a.md', '- aaaa bbbb\n  3. cc\n', [0], 11)[0],
+                         '- aaaa\n  bbbb 3.\n  cc\n')
+        self.assertEqual(self.spans('text\n2026. More\n'), [(0, 1)])
+        # Lists: from 1, with a neighbour above or below, and after a colon.
+        self.assertEqual(self.spans('text\n1. a\n'), [(0, 0), (1, 1)])
+        self.assertEqual(self.spans('1. a\nlazy\n2. b\n'), [(0, 0), (1, 1), (2, 2)])
+        self.assertEqual(self.spans('text\n3. a\n4. b\n'), [(0, 0), (1, 1), (2, 2)])
+        self.assertEqual(self.spans('the rest:\n3. a\n'), [(0, 0), (1, 1)])
+        # A number of another list, or behind a blank line, is no neighbour.
+        self.assertEqual(self.spans('- a\n  3. b\n\n  4. c\n'), [(0, 1), (3, 3)])
+        self.assertEqual(self.spans('text\n3. a\n   4. b\n'), [(0, 1), (2, 2)])
+        found = rewrap.paragraphs('a.cpp', '// text\n// 3. a\n//\n// 4. b\n')
+        self.assertEqual([(p.start, p.end) for p in found], [(0, 1), (3, 3)])
+
     def test_fenced_code_is_no_prose(self):
         self.assertEqual(self.spans('```\nlong text\n```\n'), [])
 

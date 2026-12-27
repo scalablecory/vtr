@@ -189,8 +189,12 @@ Claude's reading:
     - [x] "Split" is "Near opposite", "Take back" is "Reset color" (the small x says
       "Remove"), "Colors up to sRGB" is "Colors for every screen". Three fresh readers of
       pictures alone: 3 of 10 sure of "Split" and 6 of "Near opposite", 5 of "Take back" and
-      6 to 7 of the new words. "Triad" beside "Near opposite" stays the least clear pair,
-      and what a P3 screen is a stranger does not know.
+      6 to 7 of the new words;
+    - [ ] still unclear to them: "Triad" beside "Near opposite", which look alike in their
+      dots; what a P3 screen is; that the x at a part's color and "Reset color" do the same;
+    - [ ] on a telephone the preview begins below the first screen, so somebody who drags
+      in the field sees only the page's own header and buttons change. When a part is
+      chosen the field stays in sight; nothing like it is there for the first color.
   - [x] The tests in which the compiler only reads a source (`theme_refused_*`,
     `theme_wide_refused_*` and those of 30 other components) run where they can say
     something new: once with Clang and once with GCC (`VTR_COMPILE_TESTS`,

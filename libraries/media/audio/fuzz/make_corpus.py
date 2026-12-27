@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""make_corpus.py chain|rate DIR writes the seeds of audio_chain_fuzz or audio_rate_fuzz into
-DIR, their corpus. The layout of an input is at the top of each .cpp file."""
+"""make_corpus.py chain|rate|headroom DIR writes the seeds of audio_chain_fuzz, audio_rate_fuzz
+or audio_headroom_fuzz into DIR, their corpus. The layout of an input is at the top of each
+.cpp file."""
 import math
 import pathlib
 import struct
@@ -30,6 +31,11 @@ def any_rate(rate):
     return b'\xff' + struct.pack('>d', rate)
 
 
+def level(size, seconds):
+    """A sound of one size, for `headroom`."""
+    return bytes([32 + int(8 * seconds)]) + struct.pack('<f', size)
+
+
 RATE = {
     'song': bytes([5, 6, 1, 99, 47, 1, 3]) + loud(700),
     'same_rate': bytes([6, 6, 0, 6, 4, 20, 0]) + loud(300),
@@ -53,5 +59,16 @@ CHAIN = {
                    sound(9, 1, 1),
 }
 
-for name, content in {'chain': CHAIN, 'rate': RATE}[sys.argv[1]].items():
+HEADROOM = {
+    'song': bytes([3]) + level(1, 1) + level(-3, 20) + level(.0011, 5) + level(4, 2),
+    'pauses': bytes([2]) + (level(4, 9) + level(0, 1.875) + level(.5, 1) + level(0, 2.5)) * 3,
+    'settings': bytes([1]) + level(2, 9) + bytes([0, 30, 10]) + level(2, .125) +
+                bytes([0, 0, 0]) + level(9, 3) + bytes([0, 240, 250, 0, 241, 1, 0, 9, 255]) +
+                level(64, 9),
+    'rubbish': bytes([3]) + level(math.nan, 1) + level(3.4e38, .125) + level(-math.inf, 3) +
+               level(.1, 25),
+    'slow': bytes([0]) + level(8, 27) * 4 + level(0, 27) * 5 + level(1, 27),
+}
+
+for name, content in {'chain': CHAIN, 'rate': RATE, 'headroom': HEADROOM}[sys.argv[1]].items():
     (pathlib.Path(sys.argv[2]) / name).write_bytes(content)

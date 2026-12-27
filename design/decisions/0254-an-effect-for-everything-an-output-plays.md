@@ -336,8 +336,9 @@ installation says which it is.
     limited. That may still be so where Windows does the volume, which was not measured.
   - Ours would do the same, and costs 1.8 ms of delay, 38,064 bytes in place of 3,424, and
     about six times the time for a block. If music shows that Windows' sounds badly,
-    `limiter` ends the chain, which is one line in `effects()`. Only a steady tone was
-    measured, and nobody has listened.
+    `limiter` ends the chain, which is one line in `effects()`. A steady tone was
+    measured, and later beats beside a voice (decision 0264, "Evidence"). Nobody has
+    listened.
   - **While a knob is turned,** the room comes before what it is for (`turned_down` in
     `examples/contour-windows`): the sound goes down in 10 ms, by 1.6 dB more than the new
     setting needs, and comes up half a second later, when the filters hold no bass of the

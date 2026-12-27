@@ -12,6 +12,7 @@
 <meta property="og:image:alt" content="The recorded screen of a web server that a virtual machine boots with no operating system: a line for each request, connection and clock query">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="first.css">
+<link rel="stylesheet" href="curve_ink.css">
 <script type="module" src="first.js"></script>
 </head>
 <body>
@@ -85,7 +86,8 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
   <figure class="bass" id="bass-picture" hidden>
     <p class="key"><b>How much louder each pitch gets</b> <span class="ours">Contour</span>
       <span class="goes">Where its peak goes</span> <span class="simple">Simple boost</span></p>
-    <svg id="curves" role="img" aria-label="How much louder each pitch gets"></svg>
+    <div class="plot"><svg class="under" id="level" aria-hidden="true"></svg>
+      <svg id="curves" role="img" aria-label="How much louder each pitch gets"></svg></div>
     <p class="knob"><label for="bass">Bass</label> <output id="bass-says" for="bass"></output></p>
     <input type="range" id="bass" min="0" max="1" step="0.01" value="0.6">
   </figure>

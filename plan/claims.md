@@ -322,10 +322,19 @@ Claude's reading, the protocol both leads follow:
   starts in one call, a file read from the boot stick, `hv::shutdown_requested`. New calls
   beside the ones that your platforms use, which stay as they are; hello-web grows by
   nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
+- **PC lead, smooth curves as a library, then their speed** (2026-12-26, the owner, of the
+  curves that vtr draws on the site's page of Contour: "once the current changes making them
+  render properly are done and pushed, immediately start on this new componentization part.
+  then, once componentization is done and pushed, start an optimization path testing both
+  wasm and native to make it run faster."): a new component in `libraries/media/` that says
+  how much of each pixel a stroke along a curve, or the area between two, covers; what draws
+  the site's curves moves onto it. Your `canvas` is used and not changed; what it would
+  gain from the new one goes into the notes to you.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
-  0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
-  `examples/contour-windows`.
+  0264 has landed, `audio::headroom` in `libraries/media/audio` and `contour level loud` in
+  `examples/contour-windows`. What stays: the same choice on the website's page of Contour,
+  the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
