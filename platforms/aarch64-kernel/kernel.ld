@@ -50,9 +50,11 @@ SECTIONS {
   . = ALIGN(4096);
   __image_end = .;
   __image_size = __image_end - __image_start;
-  /* No name table is written into these images: the symbol names bytes that are none, so a
-     reader (throw-trace's src/image.cpp) finds no table there. Data, not code, whose symbols
-     unwind_check.py wants a table for. */
-  PROVIDE(__trace_names = __build_id_start);
+  /* The embedded name table (decision 0107 item 10): defined only when the image refers to
+     it (uefi-common's frame_names.cpp, unless NO_TRACE_NAMES), and then
+     tools/image-builder/kernel_names.py appends the table here, after the .img's bytes and
+     its bss, and counts it in the header's image size, which the platform's entry.cpp takes
+     as the image's end. Past every segment, so no address depends on its size. */
+  PROVIDE(__trace_names = __image_end);
   /DISCARD/ : { *(.comment) *(.note*) *(.interp) }
 }

@@ -391,11 +391,11 @@ With GCC, without optimization, and with Clang, optimized:
 ```text
                  bytes of  microseconds
                  frames
-nothing             128         0
-open               3616       117
-erase 4 KiB        2272     48001
-program 4 KiB      2544      7124
-read 4 KiB          944       668
+nothing             160         0
+open               3312       117
+erase 4 KiB        2480     48001
+program 4 KiB      2832      7124
+read 4 KiB         1168       668
 the driver: 320 bytes, and a buffer of 270 for each operation under way
 ```
 
@@ -403,9 +403,9 @@ the driver: 320 bytes, and a buffer of 270 for each operation under way
 ```text
                  bytes of  microseconds
                  frames
-nothing             128         0
-open               1872       117
-erase 4 KiB        1872     48001
+nothing             160         0
+open               2128       117
+erase 4 KiB        2128     48001
 program 4 KiB      2128      7124
 read 4 KiB         1360       668
 the driver: 320 bytes, and a buffer of 270 for each operation under way

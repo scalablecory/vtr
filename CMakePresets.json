@@ -19,8 +19,13 @@
       "cacheVariables": { "CMAKE_LINKER_TYPE": "LLD" }
     },
     {
+      "name": "async-frames",
+      "hidden": true,
+      "cacheVariables": { "VTR_ASYNC_FRAMES": "ON" }
+    },
+    {
       "name": "linux-gcc",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, GCC 14, debug (-Og)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
@@ -31,7 +36,7 @@
     },
     {
       "name": "linux-clang",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, Clang 20, optimized with debug info",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -40,7 +45,7 @@
     },
     {
       "name": "linux-asan",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, Clang 20, ASan + UBSan (-O1)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -52,7 +57,7 @@
     },
     {
       "name": "linux-tsan",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, Clang 20, TSan (-O1)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -64,7 +69,7 @@
     },
     {
       "name": "linux-fuzz",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, Clang 20, libFuzzer + ASan",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -77,7 +82,7 @@
     },
     {
       "name": "linux-coverage",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, Clang 20, source-based coverage (tools/coverage/coverage.py)",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -89,7 +94,7 @@
     },
     {
       "name": "linux-fma",
-      "inherits": ["base", "hosted-lld"],
+      "inherits": ["base", "hosted-lld", "async-frames"],
       "displayName": "Linux, Clang 20, optimized for x86-64-v3 (FMA, AVX2): results must equal the baseline's",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
@@ -99,7 +104,7 @@
     },
     {
       "name": "linux-aarch64",
-      "inherits": "base",
+      "inherits": ["base", "async-frames"],
       "displayName": "Linux AArch64, Clang 20 cross, tests under qemu-aarch64",
       "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-linux.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }

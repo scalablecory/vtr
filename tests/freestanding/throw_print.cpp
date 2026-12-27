@@ -43,6 +43,18 @@ vtr::task<void> bake() {
 }
 vtr::task<void> night_shift() { co_await bake(); }
 
+// Caught in the task it is thrown in: with VTR_ASYNC_FRAMES its trace still names the tasks
+// that wait for this one (the running frame's chain), and where each waits.
+vtr::task<void> weigh() {
+  try {
+    count(2);
+  } catch (...) {
+    vtr::throw_trace::print(std::current_exception());
+  }
+  co_return;
+}
+vtr::task<void> morning() { co_await weigh(); }
+
 [[gnu::noinline]] void nobody_catches() noexcept { open_shop(); }
 
 } // namespace shop
@@ -71,6 +83,8 @@ int vtr::platform::app_main() noexcept {
   }
   trace::print(shop::closed{});
   trace::print(std::exception_ptr{});
+  (void)vtr::start_detached(shop::morning(), nullptr, "morning"); // ends before it returns
+  vtr::platform::print("caught where thrown\n");
   if constexpr (VTR_THROW_PRINT_FATAL == 2) { // the detached task's frame needs memory after it
     // Two nests of two, without memory: every slot of the pool.
     const take_all_memory none;

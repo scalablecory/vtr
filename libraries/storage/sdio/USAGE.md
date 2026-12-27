@@ -334,12 +334,12 @@ when no answer is lost. With GCC, without optimization, and with Clang, optimize
 ```text
                        bytes of  commands
                        frames
-nothing                   128         0
-start                    1840       110
-enable a function        1456         5
-read a register           768         1
-read 1536 bytes          1200         1
-wait for the interrupt   1056         2
+nothing                   160         0
+start                    2512       110
+enable a function        1936         5
+read a register          1008         1
+read 1536 bytes          1488         1
+wait for the interrupt   1328         2
 the bus: 536 bytes
 ```
 
@@ -347,12 +347,12 @@ the bus: 536 bytes
 ```text
                        bytes of  commands
                        frames
-nothing                   128         0
-start                    8272       110
-enable a function        3664         5
-read a register           976         1
-read 1536 bytes          1104         1
-wait for the interrupt    976         2
+nothing                   160         0
+start                   10320       110
+enable a function        4176         5
+read a register          1104         1
+read 1536 bytes          1360         1
+wait for the interrupt   1104         2
 the bus: 536 bytes
 ```
 

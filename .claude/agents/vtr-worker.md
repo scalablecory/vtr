@@ -71,7 +71,15 @@ the lead's messages are lost with it. This file stays.
   (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a minute: the footprint
   and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
   change. Run it once before the first item too: a failure there is main's, and the report
-  says so.
+  says so. Before the first item, also run the QEMU tests of every component the batch
+  changes (`check.py list --users NAME` names those outside it, the root CMakeLists'
+  among them).
+- **A change to a type in every coroutine frame, or to a CMake default** (a frame header,
+  an option turned on by default) runs every `*_runs` example and cost output in the tree
+  at its first build, not at the closing gate: they print sizes. A changed CMake default
+  is also checked by one configure without a preset, beside the plan's sentence for which
+  builds get it. A hot-path cost is measured after the first item that adds to it, before
+  the design is fixed.
 - **The component's whole set on linux-gcc** (`check.py test --component-set NAME`, a
   minute or two) runs after the first commit that changes what a library does, and after
   the last: it has the benchmarks and examples that no chosen test names.

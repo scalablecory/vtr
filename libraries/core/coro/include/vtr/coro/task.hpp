@@ -53,19 +53,6 @@
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/frame.hpp>
 
-// Marks a coroutine return type whose immediately awaited calls may have their frames
-// elided into the awaiting coroutine's (Clang's `coro_await_elidable`), and a parameter
-// through which an awaited call passes such a call on (`coro_await_elidable_argument`).
-// Empty where the compiler lacks them.
-#if defined(__has_cpp_attribute) && __has_cpp_attribute(clang::coro_await_elidable) &&             \
-    __has_cpp_attribute(clang::coro_await_elidable_argument)
-#define VTR_CORO_AWAIT_ELIDABLE [[clang::coro_await_elidable]]
-#define VTR_CORO_AWAIT_ELIDABLE_ARGUMENT [[clang::coro_await_elidable_argument]]
-#else
-#define VTR_CORO_AWAIT_ELIDABLE
-#define VTR_CORO_AWAIT_ELIDABLE_ARGUMENT
-#endif
-
 namespace vtr {
 
 template <class T = void>
@@ -97,11 +84,18 @@ inline constexpr bool parameter_outlives_call = sizeof(with_two_empty_bases) == 
 // task::awaiter (the no-op coroutine for a task a runner starts without awaiting it), and
 // the exception that ended the body, until the awaiter rethrows it.
 struct task_promise_base : async_frame, frame_allocation {
+#if VTR_ASYNC_FRAMES
+  async_start initial_suspend() noexcept { return {*this}; }
+#else
   std::suspend_always initial_suspend() noexcept { return {}; }
+#endif
   struct final_awaiter {
     bool await_ready() noexcept { return false; }
     template <class P>
     std::coroutine_handle<> await_suspend(std::coroutine_handle<P> h) noexcept {
+#if VTR_ASYNC_FRAMES
+      detail::async_leave(h.promise());
+#endif
       return h.promise().continuation;
     }
     void await_resume() noexcept {}
@@ -186,6 +180,11 @@ public:
   using promise_type = detail::task_promise<T>;
   using handle_type = std::coroutine_handle<promise_type>;
   using value_type = T;
+#if VTR_ASYNC_FRAMES
+  // Awaited as it is (async_frame::await_transform), so its frame can still be elided: its
+  // awaiter keeps the frames itself.
+  static constexpr bool enters_async_frames = true;
+#endif
 
   task() noexcept = default;
   explicit task(handle_type h) noexcept : h_(h) {}
@@ -211,6 +210,9 @@ public:
   // finishes; the awaiting coroutine is resumed from the task's final suspend.
   // Throws: what the task's body let escape, rethrown.
   struct awaiter {
+#if VTR_ASYNC_FRAMES
+    static constexpr bool enters_async_frames = true; // await_transform passes it through
+#endif
     handle_type h;
     bool await_ready() noexcept { return false; }
     // The caller is a coroutine whose promise starts with an async frame (async_frame.hpp),
@@ -222,6 +224,12 @@ public:
       static_assert(is_async_frame_promise<P>,
                     "a vtr::task is awaited from a coroutine whose promise derives first "
                     "from vtr::async_frame (vtr/coro/async_frame.hpp)");
+#if VTR_ASYNC_FRAMES
+      // The caller leaves, and the task keeps where it waits (async_frame.hpp); a caller with
+      // no header does neither.
+      if constexpr (std::is_base_of_v<async_frame, P>)
+        vtr_async_await(&static_cast<async_frame&>(caller.promise()), &h.promise());
+#endif
       return await_suspend(std::coroutine_handle<>{caller});
     }
     // From an awaiter that wraps this one and passes the caller on type-erased
@@ -231,6 +239,13 @@ public:
       return h;
     }
     T await_resume() {
+#if VTR_ASYNC_FRAMES
+      // A recorded site says the caller has a header, and left: it enters again.
+      if (h.promise().site != 0)
+        detail::async_enter_left(
+            std::coroutine_handle<async_frame>::from_address(h.promise().continuation.address())
+                .promise());
+#endif
       h.promise().rethrow_failure();
       return h.promise().take();
     }

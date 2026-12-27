@@ -40,6 +40,13 @@ void __real_vtr_exception_give(void* memory, std::size_t bytes) noexcept;
 }
 // NOLINTEND(readability-identifier-naming,bugprone-reserved-identifier)
 
+#if VTR_ASYNC_FRAMES
+// The awaited frames from this core's current one into `out` (awaited.cpp): weak, so a program
+// with no coroutine, which does not link that file, walks none.
+extern "C" [[gnu::weak]] std::uint8_t vtr_throw_trace_walk_current(std::uintptr_t* out,
+                                                                   bool& out_more) noexcept;
+#endif
+
 namespace vtr::throw_trace {
 namespace {
 
@@ -151,7 +158,13 @@ destructor keep(void* object, const record& captured, destructor destroy) noexce
   }
   s->held = captured;
   s->destroy = destroy;
+#if VTR_ASYNC_FRAMES
+  // Whole already when the throw walked from the current frame.
+  s->awaited.store(captured.awaited != 0 ? awaited_part::whole : awaited_part::none,
+                   std::memory_order_relaxed);
+#else
   s->awaited.store(awaited_part::none, std::memory_order_relaxed);
+#endif
   s->object.store(object, std::memory_order_release);
   return destroy_traced;
 }
@@ -412,6 +425,15 @@ extern "C" [[noreturn, gnu::noinline]] void __wrap___cxa_throw(void* object, std
   record captured{object};
   walk w{&captured};
   (void)_Unwind_Backtrace(step, &w);
+#if VTR_ASYNC_FRAMES
+  // The tasks waiting for the coroutine that throws (decision 0107 item 4), from awaited.cpp,
+  // which a program with coroutines links: its boundaries then find the chain there.
+  if (vtr_throw_trace_walk_current != nullptr) {
+    bool more = false;
+    captured.awaited = vtr_throw_trace_walk_current(captured.awaiters, more);
+    captured.awaited_truncated = more;
+  }
+#endif
   __real___cxa_throw(object, type, keep(object, captured, destroy));
 }
 

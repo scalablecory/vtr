@@ -19,6 +19,24 @@
    "vtr::usb::keyboards<>::disconnected": 320,
    "vtr::usb::keyboards<>::pressed": 384,
    "vtr::usb::keyboards<>::serve": 832
+  },
+  "GNU-Debug-async": {
+   "vtr::usb::hid::keyboard<>::run<>": 832,
+   "vtr::usb::hid::keyboard<>::start": 704,
+   "vtr::usb::keyboards<>::begin": 256,
+   "vtr::usb::keyboards<>::close": 320,
+   "vtr::usb::keyboards<>::disconnected": 320,
+   "vtr::usb::keyboards<>::pressed": 448,
+   "vtr::usb::keyboards<>::serve": 832
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::usb::hid::keyboard<>::run<>": 1024,
+   "vtr::usb::hid::keyboard<>::start": 1792,
+   "vtr::usb::keyboards<>::begin": 1984,
+   "vtr::usb::keyboards<>::close": 256,
+   "vtr::usb::keyboards<>::disconnected": 256,
+   "vtr::usb::keyboards<>::pressed": 320,
+   "vtr::usb::keyboards<>::serve": 1600
   }
  }
 }

@@ -10,9 +10,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   vtr_library(NAME aarch64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
-      arm regs unwind
+      arm regs unwind throw-trace
     SOURCES src/entry.cpp src/smp.cpp ${runtime} ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp
-            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/frame_names.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
   # The display's opt-in, as on x86_64-uefi: vtr_display_efi_main as the entry.
   add_library(vtr_platform_display INTERFACE)

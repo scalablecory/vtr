@@ -97,6 +97,11 @@ web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
 // The function naming each coroutine of /awaits (vtr::frame_function of its frame), as
 // each saw it: what the record's awaited part holds for it.
 std::uintptr_t awaited_functions[3]{};
+#if VTR_ASYNC_FRAMES
+// With the full tier, where the coroutine awaiting each waits for it: the return address its
+// header's `site` holds.
+std::uintptr_t awaited_sites[3]{};
+#endif
 // one_deep's resume function, the first word of its frame: its calls return into it.
 std::uintptr_t one_deep_resume = 0;
 struct own_frame {
@@ -106,10 +111,24 @@ struct own_frame {
     *out = vtr::frame_function(self.address());
     if (out == &awaited_functions[0])
       std::memcpy(&one_deep_resume, self.address(), sizeof one_deep_resume);
+#if VTR_ASYNC_FRAMES
+    awaited_sites[out - awaited_functions] =
+        std::coroutine_handle<vtr::async_frame>::from_address(self.address()).promise().site;
+#endif
     return false;
   }
   void await_resume() noexcept {}
 };
+// What the record holds for /awaits' coroutine `i` (one_deep, two_deep, awaits_route): the
+// running one's frame function; a waiting one's too, or with the full tier the place it waits
+// in, one byte into its call.
+std::uintptr_t awaited_entry(std::size_t i) {
+#if VTR_ASYNC_FRAMES
+  if (i != 0)
+    return awaited_sites[i - 1] - 1;
+#endif
+  return awaited_functions[i];
+}
 vtr::task<void> one_deep(sleeper& s) {
   co_await own_frame{&awaited_functions[0]};
   (void)co_await s.ex->sleep_for(milliseconds(10));
@@ -416,8 +435,9 @@ struct awaited_symbols : test_symbols {
     constexpr std::string_view names[] = {"one_deep(sleeper&) [clone .destroy]",
                                           "two_deep(sleeper&)", "awaits_route(sleeper&)"};
     for (std::size_t i = 0; i < 3; ++i) {
-      if (awaited_functions[i] != 0 && pc - 1 == awaited_functions[i]) {
-        out_offset = 1;
+      if (awaited_functions[i] != 0 && pc - 1 == awaited_entry(i)) {
+        // A function's start, or a place inside it where it waits.
+        out_offset = awaited_entry(i) == awaited_functions[i] ? 1 : 0x40;
         return names[i];
       }
     }
@@ -480,6 +500,18 @@ struct placed_symbols : classed_symbols {
   }
 };
 static_assert(web::symbol_source<placed_symbols>);
+// The same places and lines, and one_deep, the coroutine that runs at /awaits' throw, is the
+// application's too.
+struct placed_running_symbols : running_symbols {
+  static std::string_view place_at(std::uintptr_t pc, std::uint32_t level,
+                                   std::span<char> out) noexcept {
+    return placed_symbols::place_at(pc, level, out);
+  }
+  static std::string_view source_at(std::uintptr_t pc, std::uint32_t level) noexcept {
+    return placed_symbols::source_at(pc, level);
+  }
+};
+using placed_running_page_t = web::basic_error_page<placed_running_symbols>;
 using placed_page_t = web::basic_error_page<placed_symbols>;
 
 // Two of the application's functions are inlined where raise_route's frame is: check<int>()
@@ -563,6 +595,15 @@ constexpr std::string_view page_end = "</pre></details></body></html>\n";
 constexpr std::string_view legend = " (*: the application's own code):\n";
 constexpr std::string_view shading = " (shaded: the application's own code):</h2>\n";
 
+// An address as the page writes it: "0x" and lowercase hex digits.
+std::string hex(std::uintptr_t value) {
+  std::string digits;
+  do {
+    digits.insert(digits.begin(), "0123456789abcdef"[value % 16]);
+    value /= 16;
+  } while (value != 0);
+  return "0x" + digits;
+}
 // The layout of an HTML page: what is before its text.
 std::string layout_of(const std::string& page) {
   return page.substr(0, page.find("<details class=\"raw\">"));
@@ -755,9 +796,17 @@ TEST_CASE("web errors: a trace deeper than the record says its deeper frames wer
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/deep"), &reply)));
   CHECK(has(reply, "exception: vtr::out_of_space\n"));
-  CHECK(has(reply, "  #15 0x"));
-  CHECK(!has(reply, "  #16 0x"));
-  CHECK(has(reply, "\n  (deeper frames not kept)\n"));
+  const std::string calls = reply.substr(0, reply.find("its coroutines"));
+  CHECK(has(calls, "  #15 0x"));
+  CHECK(!has(calls, "  #16 0x"));
+  CHECK(has(calls, "\n  (deeper frames not kept)\n"));
+#if VTR_ASYNC_FRAMES
+  // The server's coroutines that ran the handler follow, numbered on.
+  CHECK(has(reply, "\n  (deeper frames not kept)\nits coroutines, the running one first, each "
+                   "awaited by the next:\n  #16 0x"));
+#else
+  CHECK(!has(reply, "its coroutines"));
+#endif
   CHECK(has(reply, "<p class=\"by\">(deeper frames not kept)</p>\n"));
 }
 
@@ -821,6 +870,16 @@ TEST_CASE("web errors: a handler two awaits above the throw shows its coroutines
   CHECK(has(reply.substr(handler), "0x"));
   const std::size_t after = reply.find("(awaited)", handler + 1);
   CHECK(after != std::string::npos);
+  // Each line's address is what the record holds for that coroutine: the running one's
+  // function, and with the full tier each waiting one's await, a place inside its function.
+  CHECK(has(reply, " " + hex(awaited_entry(0)) + " one_deep(sleeper&) (awaited)\n"));
+  CHECK(has(reply, " " + hex(awaited_entry(1)) + " two_deep(sleeper&) (awaited)\n"));
+  CHECK(has(reply, " " + hex(awaited_entry(2)) + " awaits_route(sleeper&) (awaited)\n"));
+#if VTR_ASYNC_FRAMES
+  CHECK(awaited_entry(1) != awaited_functions[1]);
+  CHECK(awaited_entry(2) != awaited_functions[2]);
+  CHECK(awaited_entry(1) != awaited_entry(2));
+#endif
 }
 
 TEST_CASE("web errors: symbols that class frames star the application's in plain text, under "
@@ -867,10 +926,18 @@ TEST_CASE("web errors: symbols that class frames shade the application's in HTML
            count_of(text.substr(calls), " raise_route+0x"));
   CHECK_EQ(count_of(layout, "<div>"), 0u);
   // The calls below it, all the platform's, are one fold, which counts its lines.
-  const std::size_t last = layout.rfind("<details><summary>");
+  const std::size_t last = layout.find("<details><summary>", layout.rfind("<div class=\"app\">"));
   REQUIRE(last != std::string::npos);
-  CHECK(last > layout.rfind("<div class=\"app\">"));
   const std::string fold = layout.substr(last + std::string_view("<details><summary>").size());
+#if VTR_ASYNC_FRAMES
+  // With the full tier the server's coroutines that ran the handler follow, a fold of their
+  // own: none is known by name among the calls, so none is the running one.
+  CHECK(has(fold, "</pre></details>\n<p class=\"by\">in coroutines, each awaited by the next</p>\n"
+                  "<details><summary>"));
+  CHECK(has(fold, " platform coroutines</summary><pre>"));
+#else
+  CHECK_EQ(last, layout.rfind("<details><summary>"));
+#endif
   const std::size_t named = std::stoul(fold);
   CHECK(named > 1u);
   CHECK(fold.starts_with(std::to_string(named) + " platform calls</summary><pre>0x"));
@@ -1237,12 +1304,38 @@ TEST_CASE("web errors: an application's frame shows its file, line and source li
   CHECK_EQ(count_of(text, ".cpp:12"), count_of(text, " * 0x") + 1);
   CHECK_EQ(count_of(text, source), count_of(text, " * 0x") + 1);
   CHECK_EQ(count_of(layout, source), count_of(layout, "class=\"app\"") + 1);
-  // An awaited coroutine's place is where it begins: that line is not where it waits, so its
-  // text is not shown.
   std::string awaited;
   REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &awaited)));
+#if VTR_ASYNC_FRAMES
+  // With the full tier a waiting coroutine's place is where it waits, with that line's text.
+  // Marked awaited on its first line, the one tools/symbolize reads, before the source line.
+  CHECK(has(awaited, " awaits_route(sleeper&), waiting at a<b>.cpp:12 (awaited)\n"
+                     "       raise<io>(\"&\");\n"));
+  CHECK(!has(awaited, "which begins at"));
+#else
+  // An awaited coroutine's place is where it begins: that line is not where it waits, so its
+  // text is not shown.
   CHECK(has(awaited, " awaits_route(sleeper&), which begins at a<b>.cpp:12 (awaited)\n"));
   CHECK(!has(awaited, "raise<io>"));
+#endif
+}
+
+TEST_CASE("web errors: the running coroutine's place is where it begins, without that line's "
+          "text") {
+  fixture f;
+  placed_running_page_t page;
+  web::router<api, sleeper, placed_running_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &reply)));
+  const std::size_t coroutines = reply.find("its coroutines");
+  REQUIRE(coroutines != std::string::npos);
+  // Its record's frame is its function's start: no await of its own is known.
+  CHECK(has(reply.substr(coroutines),
+            " one_deep(sleeper&), which begins at a<b>.cpp:12 (awaited)\n"));
+#if VTR_ASYNC_FRAMES
+  CHECK(has(reply, " awaits_route(sleeper&), waiting at a<b>.cpp:12 (awaited)\n"
+                   "       raise<io>(\"&\");\n"));
+#endif
 }
 
 TEST_CASE("web errors: the application's functions inlined into one of the platform's are calls "

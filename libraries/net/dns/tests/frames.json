@@ -10,6 +10,14 @@
   "Clang-RelWithDebInfo": {
    "vtr::dns::connector<>::lookup<>": 160,
    "vtr::dns::connector<>::attempt": 456
+  },
+  "GNU-Debug-async": {
+   "vtr::dns::connector<>::attempt": 576,
+   "vtr::dns::connector<>::lookup<>": 256
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::dns::connector<>::attempt": 576,
+   "vtr::dns::connector<>::lookup<>": 256
   }
  }
 }

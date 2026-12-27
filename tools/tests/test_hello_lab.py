@@ -28,6 +28,8 @@ import qemu_run  # noqa: E402
 
 SCRIPTS = ('hello_qemu_test', 'link_local_qemu_test', 'serial_stall_qemu_test',
            'events_qemu_test')
+# The CMake variables of those registrations that hold an option when the build has its feature.
+OPTION_VARIABLES = {'${hello_async_frames}': '--async-frames'}
 
 
 class Clock:
@@ -85,7 +87,10 @@ class OptionsTest(unittest.TestCase):
                       'platforms/hyperv-x86_64/CMakeLists.txt'):
             text = re.sub(r'#.*', '', (ROOT / cmake).read_text())
             for script, words in re.findall(r'/(%s)\.py([^)]*)\)' % '|'.join(SCRIPTS), text):
-                words = [re.sub(r'\$\{[^}]*\}|\$<[^>]*>', 'x86_64', word)
+                # A variable that holds an option, or none, stands for that option; any
+                # other for a value.
+                words = [OPTION_VARIABLES.get(word) or
+                         re.sub(r'\$\{[^}]*\}|\$<[^>]*>', 'x86_64', word)
                          for word in shlex.split(words)]
                 if '--arch' in words:
                     words[words.index('--arch') + 1] = 'x86_64'

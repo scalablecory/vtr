@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- With `VTR_ASYNC_FRAMES` (coro's full tier, decision 0107 item 4) the server's own
+  coroutines enter the running frame when they start and leave it when they end.
+- Usage guide unchanged: nothing a server does or sends changes.
 - Tests: a client out of stream IDs opens no more streams (RFC 9113 5.1.1), its IDs
   started at 2^31-3 through `connection_test_access`, a friend of `connection` that only
   the tests define.

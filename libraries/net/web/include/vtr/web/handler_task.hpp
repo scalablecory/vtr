@@ -115,12 +115,19 @@ struct handler_promise_base : async_frame {
     (void)size;
   }
 
+#if VTR_ASYNC_FRAMES
+  async_start initial_suspend() noexcept { return {*this}; } // the frame enters: async_frame.hpp
+#else
   std::suspend_always initial_suspend() noexcept { return {}; }
+#endif
   // Resumes the awaiter by symmetric transfer.
   struct final_awaiter {
     bool await_ready() noexcept { return false; }
     template <class P>
     std::coroutine_handle<> await_suspend(std::coroutine_handle<P> h) noexcept {
+#if VTR_ASYNC_FRAMES
+      vtr::detail::async_leave(h.promise());
+#endif
       return h.promise().continuation;
     }
     void await_resume() noexcept {}

@@ -21,6 +21,11 @@ if(WIN32)
 elseif(VTR_FREESTANDING)
   list(APPEND throw_trace_abi src/image.cpp)
 endif()
+# src/current.cpp prints a panic's coroutines with the full tier (VTR_ASYNC_FRAMES, decision 0107
+# item 4), which the capture links (below).
+if(VTR_ASYNC_FRAMES AND NOT WIN32)
+  list(APPEND throw_trace_abi src/current.cpp)
+endif()
 vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
   SOURCES src/names.cpp src/lines.cpp src/print.cpp src/uncaught.cpp src/awaited.cpp
     ${throw_trace_abi})
@@ -70,6 +75,11 @@ add_library(vtr::throw-trace-capture ALIAS vtr_throw_trace_capture)
 # Every coroutine boundary (coro's vtr_coro_keep_exception) goes through the awaited
 # part's writer, in an image and on Linux alike: both link coro statically.
 target_link_options(vtr_throw_trace_capture INTERFACE LINKER:--wrap=vtr_coro_keep_exception)
+# With the full tier a panic prints its coroutines: the weak reference in vtr::panic (hosted) or
+# the platform's panic handler (an image) finds src/current.cpp, which this pulls in.
+if(VTR_ASYNC_FRAMES)
+  target_link_options(vtr_throw_trace_capture INTERFACE LINKER:-u,vtr_panic_async_trace)
+endif()
 if(VTR_FREESTANDING)
   target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace)
   target_link_options(vtr_throw_trace_capture INTERFACE
@@ -136,8 +146,16 @@ vtr_example(NAME throw_trace_example
   SOURCES examples/throw_trace_example.cpp examples/bakery/CMakeLists.txt
   DEPS throw-trace OUTPUT examples/throw_trace_example.out DRIVER examples/on_terminal.py
   FOOTPRINT throw-trace)
+# With the full tier (on wherever this runs) each waiting task has its await's line. An optimizing
+# Clang makes the two awaits of price_of in bill one call, whose line is none; linux-asan's
+# optimizes less and keeps it, so Clang's output leaves bill's line open.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  set(awaited_output examples/throw_trace_awaited.clang.out)
+else()
+  set(awaited_output examples/throw_trace_awaited.out)
+endif()
 vtr_example(NAME throw_trace_awaited SOURCES examples/throw_trace_awaited.cpp
-  DEPS throw-trace coro OUTPUT examples/throw_trace_awaited.out DRIVER examples/on_terminal.py)
+  DEPS throw-trace coro OUTPUT ${awaited_output} DRIVER examples/on_terminal.py)
 vtr_example(NAME throw_trace_uncaught SOURCES examples/throw_trace_uncaught.cpp
   DEPS throw-trace OUTPUT examples/throw_trace_uncaught.out DRIVER examples/on_terminal.py)
 foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test throw_trace_bench)

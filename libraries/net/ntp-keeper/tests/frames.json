@@ -15,6 +15,20 @@
    "vtr::ntp::detail::asking_over<>::listen": 448,
    "vtr::ntp::detail::never_stopped<>": 320,
    "vtr::ntp::detail::asking_over<>::look_up": 256
+  },
+  "GNU-Debug-async": {
+   "vtr::ntp::detail::ask_or_stop<>": 2112,
+   "vtr::ntp::detail::asking_over<>::listen": 768,
+   "vtr::ntp::detail::asking_over<>::look_up": 320,
+   "vtr::ntp::detail::asking_over<>::run": 832,
+   "vtr::ntp::detail::never_stopped<>": 384
+  },
+  "Clang-RelWithDebInfo-async": {
+   "vtr::ntp::detail::ask_or_stop<>": 2048,
+   "vtr::ntp::detail::asking_over<>::listen": 512,
+   "vtr::ntp::detail::asking_over<>::look_up": 256,
+   "vtr::ntp::detail::asking_over<>::run": 704,
+   "vtr::ntp::detail::never_stopped<>": 320
   }
  }
 }

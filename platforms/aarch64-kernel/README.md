@@ -82,6 +82,13 @@ Footprint gate: `kernel_footprint`
   PSCI; decision 0037), in its own file so an image that starts no core links none of it.
 - `../uefi-common/src/trace.cpp` (shared): `print_trace()` and the crash's trace through
   the exception entry, as on `x86_64-uefi`; `vtr_kernel_image` links it.
+- `../uefi-common/src/frame_names.cpp` (shared): each frame's name from the image's table
+  (decision 0107 item 10), as on `x86_64-uefi`, unless the image says `NO_TRACE_NAMES`.
+  `vtr_kernel_image` appends the table to the `.img` after the bss
+  (`tools/image-builder/kernel_names.py`) and counts it in the header's image size, which
+  `entry.cpp` takes as the image's end, so no page of it goes to the memory provider
+  (`kernel_validate_*_qemu` checks the table lies inside). The table's bytes:
+  `kernel_validate` 6,686, `web_app_kernel` 26,601.
 
 ## Ownership, interrupts, allocation
 The boot stack is 16 KiB in bss until `hal/aarch64` switches to the main stack. The
