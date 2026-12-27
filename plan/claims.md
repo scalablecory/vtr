@@ -443,11 +443,10 @@ Claude's reading, the protocol both leads follow:
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and
   `tools/usage/careless.py`. Not `tools/ci/`, `tools/hooks/`, `tools/interop/` or
   `tools/screenshots/`, yours.
-- **PC lead, tools batches 20 and 21** (2026-12-27): 20 has landed; what stays is
-  corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`, and in
-  `tools/mutate/` the choosing and the warnings. 21 is N142 and what `probe.py` was asked
-  for (N1 to N6, N62, N65, N66, N90's second half, N127, N141): `tools/probe.py`,
-  `tools/frames/`, `tools/perf/insn.py`, `tools/commit_checks.py`, `tools/plan.py`.
+- **PC lead, tools batches 20 and 21** (2026-12-27): have landed; what stays is
+  corrections in the files of batch 18 and in `tools/netns/`, `tools/browser/`,
+  `tools/probe.py`, `tools/probe_build.py`, `tools/frames/`, and in `tools/mutate/` the
+  choosing and the warnings.
 - **PC lead, a drive's smaller erase** (2026-12-27, 12m "An image that erases with a
   drive"): `libraries/storage/drive`, and in `fat` and `exfat` what a format reads.
 - **PC lead, a web server for a device at home** (2026-12-26, 12m's `web-server` item):

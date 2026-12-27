@@ -1434,8 +1434,9 @@ Done:
   the buses' self-review, 2026-12-24, as the next two.)
 - [ ] **E77.** `mutate.py --only new` that finds no uncommitted entry says that it ran
   nothing, names `--only branch`, and does not end with 0.
-- [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
-  prints the sizes of named types, and runs it in QEMU with a given amount of memory.
+- [ ] **E78.** `tools/probe.py` runs a scratch file of a cross preset in QEMU with a given
+  amount of memory. Compiling it for one (`-p qemu-cortex-m`) and the sizes of named types
+  (`--sizeof`) are there.
 - [ ] **E79.** `move_entries.py` also moves the entries that name members of a class that is
   no template, and says which entries it left: those of the register models were moved by
   hand. (From the device drivers' steps 1 and 2, 2026-12-24.)
@@ -2792,45 +2793,40 @@ Done:
 
 ## N. Other tools
 
-- [ ] **N1.** `tools/probe.py` with a target's or preset's flags: `--like TARGET` (a test
-  target's include paths, compiled and linked as ctest would), `--compile-like TARGET
-  FILE --include-first DIR` (one file against another header), `-p PRESET` with a cross
-  preset's toolchain (today `-p` only says where `--link` finds libraries), and
-  `--include DIR` for a header no configured component owns yet. (From the workers'
-  self-reviews, 2026-12-13: 13h A2 workers wrote loops, a twin header could not be
-  compiled alone, the 12g font header was compiled by hand; also GCC co_await and 12d
-  throw-capture, 2026-12-14; 12g (d) paged pool, 2026-12-16.)
-- [ ] **N2.** `tools/probe.py --headers H...` compiles each header alone. (From the
+- [x] **N1.** `tools/probe.py` with a target's or preset's flags: `--like TARGET` (it was
+  there), `-p PRESET` with the preset's own compiler and options, a cross preset too, and
+  `--at DIR` for a changed header or one that no component owns yet. (From the workers'
+  self-reviews, 2026-12-13 to 16. Tools batch 21, 2026-12-27, as N2 to N6, N62, N65, N66
+  and N127: one tool, whose options go together.)
+- [x] **N2.** `tools/probe.py HEADER` compiles a header alone, for each compiler or preset
+  named; many at once are `tools/sweep.py --alone H...`, which was there. (From the
   workers' self-reviews, 2026-12-13.)
-- [ ] **N3.** `tools/probe.py --cxx both` (g++-14 and clang++-20 in one call, both
-  results), and a compiler-by-flags matrix mode. (From the 12f decision-0106
+- [x] **N3.** `tools/probe.py --cxx gcc,clang` and `-p A,B` give every result in one call,
+  and each `--flags=` is a variant: compilers by flags. (From the 12f decision-0106
   self-review, 2026-12-14; also web minimal-API research, 2026-12-13.)
-- [ ] **N4.** `probe.py --link` resolves a component's link dependencies (it failed on
-  `default_pool`'s), or lists those missing. (From the core/arena adversarial review's
-  self-review, 2026-12-17.)
-- [ ] **N5.** `probe.py --sizes -p PRESET` (each function's size, to compare forms of one
-  change), and private nested types for `--sizeof TYPE`, which gives the size of a type
-  that a program can name (N73); gdb has no type information for `vtr::net` in the image.
-  (From tools batch 5, 2026-12-15.)
-- [ ] **N6.** `probe.py --callgrind` (instructions per iteration of a marked loop) or
-  `--insn FILTER`, building and counting in one step, with `tools/bench/include` on its
-  include path. (From the exception-traces research self-review, 2026-12-14; also
-  one-arena design, 2026-12-16: a failed compile let `insn.py` measure the previous
-  binary.)
-- [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
+- [x] **N4.** `probe.py` finds the libraries by the headers that the program reads, with
+  all that they need, and brings them up to date; `--link` is for what no header names.
+  (From the core/arena adversarial review's self-review, 2026-12-17.)
+- [x] **N5.** `probe.py --functions [REGEX] -p PRESET` (bytes and instructions of each
+  function), and private nested types for `--sizeof TYPE`. (From tools batch 5,
+  2026-12-15.)
+- [x] **N6.** `probe.py --insn` builds and counts in one step, with `tools/bench/include`
+  on its include path; a compile that fails leaves no program to count. (From the
+  exception-traces research self-review, 2026-12-14; also one-arena design, 2026-12-16.)
+- [x] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
-- [ ] **N65.** `probe.py --test-main` for a probe that includes a test file. (From the 12m time
-  self-review, 2026-12-24.)
-- [ ] **N66.** `probe.py --like TARGET` links what that target links. (From the 12m machine
-  self-review, 2026-12-25.)
+- [x] **N65.** `probe.py` gives a probe with `TEST_CASE`s and no `main()` the test
+  runner's. (From the 12m time self-review, 2026-12-24.)
+- [x] **N66.** `probe.py --like TARGET` links what that target links: it did when this was
+  asked. (From the 12m machine self-review, 2026-12-25.)
 - [ ] **N64.** The text of a PDF, by page, for research from primary sources: nothing on the
   PC reads one, and a worker wrote 120 lines to throw away. (From the blue-edge self-review,
   2026-12-24.)
 - [ ] **N63.** Who switches over an enumeration: from a type to the files that name its
   values, with those marked that `plan/claims.md` gives to somebody else. A new enumerator
   held up a finished merge, since it forced a line in two claimed files.
-- [ ] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link` wants
-  it. (From the 12m setup-again self-review, 2026-12-24.)
+- [x] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link`
+  wants it. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.
   The names over it today go in a list of exceptions that may only shrink: 27 of vtr's own
   outside the tests (107 are 4 KB or more, 65 are 8 KB, 19 are 32 KB). Reading the DWARF
@@ -2906,9 +2902,8 @@ Done:
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
 - [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
-  sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
-  an example links: both were found by hand, five rebuilds of one example. (12l usage7,
-  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.) With
+  sizes for a README's "Limits and frames", found by hand. (12l usage7, 2026-12-25; what
+  an example links, asked for with it, is what `probe.py EXAMPLE` prints.) With
   `--base REV`, the members with offset and size before and after: where a class grew was
   found by guessing. (12m's names on every network, 2026-12-26.)
 - [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
@@ -2918,10 +2913,9 @@ Done:
   `ratchet.json`; `run_example.py --write` keeps `...` lines (three `.out` files written
   by hand); `frames.py chain BIN FUNC` prints the deepest frame total of one call, elided
   callees named. (12l usage9, 2026-12-25.)
-- [ ] **N26.** `usage.py lines NAME` checks that each `path:line` cell of a guide exists and
-  lands near the word its row quotes (14 checked by hand); `probe.py --link-for TARGET`
-  takes the link line of an existing CMake target; `rewrap.py` leaves text inside
-  backticks alone (it collapsed a quoted double space); `frames.py` lists GCC's
+- [ ] **N26.** `usage.py lines NAME` checks that each `path:line` cell of a guide exists
+  and lands near the word its row quotes (14 checked by hand); `rewrap.py` leaves text
+  inside backticks alone (it collapsed a quoted double space); `frames.py` lists GCC's
   coroutine frames of a member such as `station::stream`. (12l usage10, 2026-12-25.)
 - [ ] **N27.** A hook refusing a pipe before `&&` in a command that commits (`check |
   grep && git commit` tests grep's status; a worker did it once against the written
@@ -3027,26 +3021,32 @@ Done:
   - [x] `check.py lint` and the gate: what a source names by `#embed` and does not have
     beside it is built from the unit's `--embed-dir` (`night.dll`: 109 s, once).
   - [ ] `ci.sh tidy` (`tools/ci/run.py`) has a tidy of its own, which builds nothing.
+- [x] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
+  - [x] `commit_checks.py` refuses a message whose subject the branch's last commit has,
+    merges aside: twice in two batches a commit took the text of the last one, because the
+    Write of the new text had been refused. It happened six times in 7,716 commits.
+  - [x] `insn.py` builds a program of `build/PRESET` before it counts it, with every option:
+    without `--base-headers` it counted the last build, whatever the tree was by then.
+  - [x] Closed without the change: `plan.py` naming the open items whose words a commit
+    has. Tried on the last 50 commits: by the subject's words 112 hints on 42 commits, of
+    which 11 were right, each an item that the commit itself had changed already; by an
+    option or a name that an item quotes, 2 hints, one right. Instead a batch tries each
+    request first, as batch 21 did with N1 to N6: two of its eleven were there.
+- [x] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through
+  `tools/frames/try_copy.py`) take a header that the tree does not have, for another copy
+  to include, so a variant that splits one in two can be tried. (Tools batch 20,
+  2026-12-27. First use: `tcp.hpp`, 1,091 lines, with its congestion control in a header
+  of its own: no instruction and no frame changes.)
 - [ ] **N144.** What was not run is not told as run. (Self-review of the network program
   on Hyper-V, 2026-12-27.)
-  - [ ] `check.py gate` without `--only` fails while a mutation entry that the branch
-    added has no verdict. It has the exact list and prints it as a note now: 41 entries
-    were committed as "all run" that had not, and ten of them survived when they did.
-  - [ ] It marks a test that took over three quarters of its time limit: one took 58.5 s
+  - [x] `check.py gate` without `--only` fails, before its first step, while a mutation
+    entry that the branch added has no verdict. It printed the list as a note: 41 entries
+    were committed as "all run" that had not, and ten of them survived when they did. One
+    whose oracle skipped when it was run on this machine stays a note.
+  - [x] It marks a test that took over three quarters of its time limit: one took 58.5 s
     of 60 and passed, and failed the next gate after 11 minutes.
   - [ ] `source_lint.py` asks for `panics_with` where a changed test says `panics(`, as a
     ratchet: any panic passes the latter, and three of the batch's were the wrong one.
-- [ ] **N142.** Two silent wrong answers. (Self-review of tools batch 20, 2026-12-27.)
-  - [ ] `commit_checks.py` refuses a message whose subject the commit before has: twice in
-    two batches a commit took the text of the last one, because the Write of the new text
-    had been refused.
-  - [ ] `insn.py --base-rev` builds the tree's own binary first, as `--base-headers` does.
-    It can count an old one now.
-  - [ ] `plan.py` names the open items whose words a commit's subject or change has: three
-    requests of batch 20 were done long before.
-- [ ] **N141.** `frames.py try --copy` and `insn.py --base-headers` (both through
-  `tools/frames/try_copy.py`) refuse a header that the tree does not have, so a variant that
-  splits one in two cannot be tried. (Tools batch 20, 2026-12-27.)
 - [x] **N139.** Faults that need a certain time between two programs, or a slow kernel.
   (Self-review of the computer's own name, 2026-12-27; tools batch 20.)
   - [x] `tools/netns/sweep.py`: a sweep over start times, with two commands, a range, a
@@ -3159,9 +3159,9 @@ Done:
     and runs the others (exit status 1), where it refused the whole run.
   - [x] `mutate.py --union` says that it was given two conflicted specs, and the calls that
     resolve them, where it ended in a traceback.
-- [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
-  base revision too, and says whether the machine code is the same. (12o third color,
-  2026-12-26.)
+- [x] **N127.** `tools/probe.py FILE --against REV` compiles a probe against the headers
+  of a base revision too, and says whether the machine code is the same; with `--sizeof`
+  or `--insn`, both answers. (12o third color, 2026-12-26.)
 - [x] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its
   log made `grep` hide every bad line); `--bad` prints the bad lines only, and those that
   are known stand in `tools/usage/careless_known.json` with their reasons and count for
@@ -3421,10 +3421,10 @@ Done:
     `words` of `tools/browser/words.js` could replace. A page test calls it after each
     click that changes the page, where the faults that people met were; and it is tried
     first on a revision that had such a fault.
-- [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands in
-  both modes: how many changed, in which roles and by how much, and any new finding of
-  `check`; and `tools/probe.py --base-rev REV`, a probe against the headers of a revision, as
-  `insn.py` has it. (From the self-review of the blue gap, 2026-12-25.)
+- [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands
+  in both modes: how many changed, in which roles and by how much, and any new finding of
+  `check`. (From the self-review of the blue gap, 2026-12-25; its second request, a probe
+  against the headers of a revision, is `tools/probe.py --at REV` and `--against REV`.)
 - [ ] **N89.** Three from the self-review of the website's routes. (2026-12-25.)
   - [x] `tools/browser/look.py` types text into a field: `type=SELECTOR=TEXT`.
   - [x] The page tests' runner shows what differs from an expected text, and writes the

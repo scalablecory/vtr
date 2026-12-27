@@ -6,12 +6,9 @@
 // does the same work on the bytes: `acquire()` and `make_unique<T>()` zero an aggregate,
 // `make_unique_for_overwrite` does not, and comparing those two measures the zeroing.
 //
-//   tools/check.py build -p linux-gcc vtr_allocators_hosted
-//   tools/probe.py research/object-pool-order/op_fair.cpp --cxx gcc -p linux-gcc
-//       --link allocators-hosted
-//       --flags="-include $PWD/hal/linux/allocators-hosted/src/system_chunks.cpp"
+//   tools/probe.py research/object-pool-order/op_fair.cpp --cxx gcc,clang
 //
-// The same with `clang` for Clang 20. Results, on a quiet machine: results-2026-12-24.txt.
+// Results, on a quiet machine: results-2026-12-24.txt.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

@@ -270,6 +270,26 @@ finally:
         path.write_text(good)
         self.ran('--message', str(path))
 
+    def test_the_text_of_the_last_commit_is_refused_also_behind_a_merge(self):
+        message = self.to_commit()
+        end = '\n\nmore\n\nCo-Authored-By: A Name <a@b>\n'
+        self.write('message', 'a subject of\ntwo lines' + end)  # as git has it: on one
+        self.assertEqual(self.run_it('--commit', message)[0], 0)
+        self.git('checkout', '-q', '-b', 'side', 'HEAD^', '-f')
+        self.write('research/a.md', 'side\n')
+        with mock.patch.dict('os.environ', GIT_COMMITTER_DATE='2099-01-01T00:00:00'):
+            self.commit()  # the newest, and not the branch's
+        self.git('checkout', '-q', '-', '-f')
+        self.git('merge', '-q', '-m', 'Merge side', 'side')
+        self.write('README.md', 'more\n')
+        for option in ('--commit', '--message'):
+            status, out = self.run_it(option, message)
+            self.assertEqual((status, out.count('\n')), (2, 1), out)
+            self.assertRegex(out, 'has the subject of the commit before, [0-9a-f]{7,} a subject '
+                                  'of two lines: write the new')
+        self.write('message', 'a subject of two' + end)
+        self.ran('--message', message)
+
     def test_the_notes_of_a_check_that_passed_are_shown(self):
         self.write('note', '[note] 3 not known\nwords\n')
         self.write('README.md', 'two\n')
@@ -337,7 +357,7 @@ finally:
         """A tree with changes of five kinds, one of them staged; the message file."""
         for name, value in (('user.name', 't'), ('user.email', 't@t')):
             self.git('config', name, value)
-        self.write('message', 'the subject\n\nCo-Authored-By: A Name <a@b>\n')
+        self.subject('the subject')
         self.write('README.md', 'staged\n')
         self.git('add', 'README.md')
         self.write('tools/a.py', 'two\n')
@@ -345,6 +365,9 @@ finally:
         (self.root / 'tools/README.md').unlink()
         self.write('plan/a.md', 'two\n')
         return str(self.root / 'message')
+
+    def subject(self, text):
+        self.write('message', text + '\n\nCo-Authored-By: A Name <a@b>\n')
 
     def last(self):
         """(the last commit's subject, its files)."""
@@ -372,6 +395,7 @@ finally:
         message = self.to_commit()
         status, out = self.run_it('--commit', message)
         self.assertEqual((status, self.last()), (0, ('the subject', ['README.md'])), out)
+        self.subject('another')
         status, out = self.run_it('--commit', message)
         self.assertEqual(status, 2)
         self.assertIn('nothing is staged, and no PATH is given; nothing was checked', out)
@@ -409,12 +433,14 @@ finally:
         self.assertEqual(self.git('show', 'HEAD:libraries/a.hpp'), 'staged')
         # The paths, new and deleted files among them, and no staged file beside them.
         self.git('add', 'plan/a.md')
+        self.subject('the second')
         with mock.patch.object(commit_checks, 'tell') as told:
             status, out = self.run_it('--commit', message, 'tools')
         self.assertEqual(status, 0, out)
         ran = {c.args[0]: c.args[3] for c in told.call_args_list}
         self.assertIn('git says tools/README.md tools/a.py tools/new.py\n', ran['check-spec'])
         # With the spec in it the commit is refused; with nothing left out, nothing is copied.
+        self.subject('the third')
         status, out = self.run_it('--commit', message, 'libraries')
         self.assertEqual(status, 1)
         self.assertIn('[FAIL] check-spec', out)

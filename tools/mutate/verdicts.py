@@ -7,6 +7,7 @@ which was killed loses none:
 
   {"run": [the arguments], "preset", "timeout", "entries": how many, "carried": [PLACE...]}
   {"spec", "index", "entry", "verdict", "why", "seconds", "output"}     one for each entry
+  {"spec", "index", "entry", "skips": true}       one whose oracle skips here: no verdict
   {"end": the exit status}                                 missing when the run was killed
 
 A PLACE is {"spec", "index", "entry"}: the spec's path from the checkout's root, or null for
@@ -70,6 +71,9 @@ class Book:
         if self.history is not None:  # tools/ci/history/record.py's Mutations
             self.history.add(m, self.place(m)['spec'], verdict, seconds)
 
+    def skips(self, m):
+        self.line(dict(self.place(m), skips=True))
+
     def end(self, status):
         self.line({'end': status})
 
@@ -83,18 +87,19 @@ class NoBook:
     def add(self, *_, **__):
         pass
 
-    end = add
+    end = skips = add
 
 
-def read(path):
+def read(path, what='verdict'):
     """(the first line's object, the entries' objects) of a verdict file; ValueError when it
-    is none. A last line that a kill cut short is left out."""
+    is none. A last line that a kill cut short is left out. With "skips" for `what`, those of
+    the entries whose oracle skipped."""
     with open(path, encoding='utf-8') as f:
         lines = f.read().split('\n')
     objects = [json.loads(l) for l in lines[:-1]]  # what follows the last newline is no line
     if not objects or not isinstance(objects[0], dict) or 'run' not in objects[0]:
         raise ValueError('%s is no verdict file of mutate.py' % path)
-    return objects[0], [o for o in objects[1:] if 'verdict' in o]
+    return objects[0], [o for o in objects[1:] if what in o]
 
 
 def failed(path):

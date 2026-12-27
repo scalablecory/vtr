@@ -1,9 +1,7 @@
 // What a directory sector that a power cut tears does to `fat` (its README, "Crash
 // consistency"): three cases on the simulated card. Not built by the tree.
 //
-//   tools/check.py build -p linux-gcc --lib coro
-//   tools/probe.py research/fat-torn-sector/torn_sector.cpp --link coro \
-//       --flags=hal/linux/allocators-hosted/src/system_chunks.cpp
+//   tools/probe.py research/fat-torn-sector/torn_sector.cpp
 //
 // The card is memory_device with its volatile cache. The power goes at the write whose
 // number the case names (counted from the mount), and `power_faults::seed` draws what the

@@ -15,6 +15,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import linked  # noqa: E402  the commands of the program
+from mutate import held  # noqa: E402
 import processors  # noqa: E402
 
 
@@ -24,7 +25,8 @@ class Bad(Exception):
 
 def header_of(copy, root):
     """(the copy, the header of the tree that it stands for, as #include names it, its path) of
-    FILE[=HEADER]. Without HEADER it is the only one of the file's name."""
+    FILE[=HEADER]. Without HEADER it is the only one of the file's name. The path is None for a
+    HEADER that the tree does not have: a new one, by the name that #include has."""
     path, _, meant = copy.partition('=')
     if not os.path.isfile(path):
         raise Bad('no such file: %s' % path)
@@ -32,9 +34,14 @@ def header_of(copy, root):
                             capture_output=True, text=True, check=True).stdout.split('\0')
     ends = '/' + (meant or os.path.basename(path)).lstrip('./')
     found = sorted({f for f in listed if '/include/' in f and ('/' + f).endswith(ends)})
+    if meant and not found:
+        return os.path.abspath(path), ends[1:], None
+    if not found:
+        raise Bad('the tree has no headers %s: for a new one, say the name that #include has, '
+                  '--copy %s=vtr/x/%s' % (ends[1:], path, ends[1:]))
     if len(found) != 1:
-        raise Bad('the tree has %s headers %s: say which with --copy %s=HEADER%s' % (
-            len(found) or 'no', ends[1:], path, ''.join('\n    ' + f for f in found[:12])))
+        raise Bad('the tree has %d headers %s: say which with --copy %s=HEADER%s' % (
+            len(found), ends[1:], path, ''.join('\n    ' + f for f in found[:12])))
     return os.path.abspath(path), found[0].split('/include/', 1)[1], os.path.join(root, found[0])
 
 
@@ -51,11 +58,14 @@ def make(program, copies, out, jobs):
     many sources were compiled again."""
     shutil.rmtree(out, ignore_errors=True)
     over = os.path.join(out, 'include')
-    todo = {}
+    todo, unread = {}, {}
     for copy, name, header in copies:
         there = os.path.join(over, name)
         os.makedirs(os.path.dirname(there), exist_ok=True)
         shutil.copyfile(copy, there)
+        if not header:
+            unread[there] = name
+            continue
         with_it = program.with_file(header)
         if not with_it:
             raise Bad('%s is not built from %s' % (program.target, name))
@@ -74,9 +84,14 @@ def make(program, copies, out, jobs):
             if there not in read:
                 raise Bad('%s still reads the tree\'s %s' % (
                     unit['file'], os.path.relpath(there, over)))
+        for there in [t for t in unread if t in read]:
+            unread.pop(there, None)
         return old, new
     with ThreadPoolExecutor(jobs) as pool:
         new = dict(pool.map(again, enumerate(todo.items())))
+    if unread:  # a wrong name, or nobody includes it: the program would be the tree's
+        raise Bad('the tree has no headers %s, and nothing that is compiled with the copies reads '
+                  'one: a copy of a header includes it by this name' % ', '.join(unread.values()))
     exe = os.path.join(out, program.target)
     words = program.link(exe, {o: n for o, n in new.items() if o in program.objects})
     # Before the libraries: what one has under the same names is then not taken from it.
@@ -94,6 +109,10 @@ def main(argv, frames_of, diff):
     ap.add_argument('--copy', action='append', required=True, metavar='FILE[=HEADER]')
     ap.add_argument('-p', '--preset', default='linux-clang')
     a = ap.parse_intermixed_args(argv)
+    why = held.refusal(ROOT)  # it would build a mutant
+    if why:
+        print(why)
+        return 2
     import check
     try:
         copies = [header_of(c, ROOT) for c in a.copy]
