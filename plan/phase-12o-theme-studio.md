@@ -190,11 +190,14 @@ Claude's reading:
       "Remove"), "Colors up to sRGB" is "Colors for every screen". Three fresh readers of
       pictures alone: 3 of 10 sure of "Split" and 6 of "Near opposite", 5 of "Take back" and
       6 to 7 of the new words;
-    - [ ] still unclear to them: "Triad" beside "Near opposite", which look alike in their
-      dots; what a P3 screen is; that the x at a part's color and "Reset color" do the same;
-    - [ ] on a telephone the preview begins below the first screen, so somebody who drags
-      in the field sees only the page's own header and buttons change. When a part is
-      chosen the field stays in sight; nothing like it is there for the first color.
+    - [x] what was still unclear to them (2026-12-27): "Triad" is "Evenly apart", beside
+      "Near opposite"; "P3 screens" are "vivid screens (P3)", and "How this works" says
+      what they are; a part's color goes back by one sign and one name, "Reset color", in
+      its chip and in its row, and only the third color has an x, which removes it;
+    - [x] on a telephone two buttons of the light and of the dark theme stand over the
+      field, in the first window at 360 by 640, and follow a finger that drags
+      (2026-12-27). Of two sketches the other had the previews right under the sliders,
+      and at that size showed nothing of them.
   - [x] The tests in which the compiler only reads a source (`theme_refused_*`,
     `theme_wide_refused_*` and those of 30 other components) run where they can say
     something new: once with Clang and once with GCC (`VTR_COMPILE_TESTS`,

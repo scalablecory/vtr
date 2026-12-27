@@ -233,7 +233,7 @@ export class Chart {
     }
     const stands = this.#boost >= 1.5; // or the words would be on the line of 0 dB
     $("stands").toggleAttribute("hidden", !stands);
-    if (stands) this.#mark("stands", place({ hz: BOOST_HZ, db: this.#boost }), pitch(BOOST_HZ), this.#narrow ? [60, -2] : [0, 27]);
+    if (stands) this.#mark("stands", place({ hz: BOOST_HZ, db: this.#boost }), pitch(BOOST_HZ), this.#narrow ? [66, 4] : [0, 27]);
     this.#drawSummit();
     this.#paint();
     this.#point();
@@ -267,7 +267,7 @@ export class Chart {
   #drawSummit() {
     const { top } = this.#moves;
     $("summit").toggleAttribute("hidden", !top);
-    if (top) this.#mark("summit", this.#place(top), pitch(top.hz), this.#narrow ? [12, -16] : [28, -12]);
+    if (top) this.#mark("summit", this.#place(top), pitch(top.hz), this.#narrow ? [36, -13] : [28, -12]); // off the lamps of the next settings
   }
   #place({ hz, db }) { return [this.#x(hz), this.#y(db)]; }
   // Where the words of the two tops would cover a line, or each other.

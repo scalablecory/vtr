@@ -334,11 +334,24 @@ frame.style.height = "844px";
 await drawn();
 const lastPart = '[data-form="1"] .view:not([hidden]) .btn.second', placeOf = (what) => find(what).getBoundingClientRect();
 const settled = () => new Promise((done) => page.setTimeout(done, 50));
+page.scrollTo(0, 0);
+// The previews begin below the window, so a glance at both is over the field and follows it.
+const glance = () => [...page.document.querySelectorAll("#glance > div")].map((each) =>
+  [each, ...each.querySelectorAll("i")].map((at) => page.getComputedStyle(at).backgroundColor).join(" "));
+const drawnBelow = () => [0, 1].map((i) => [`[data-form="${i}"]`, ...["accent", "second"].map((each) => `[data-form="${i}"] .view:not([hidden]) .btn.${each}`)].map(color).join(" "));
+const glanced = glance().join();
+await type("#hue", "10");
+say("a glance at both themes", `in sight: ${isSeen("#glance") && inSight("#glance")}, over the field: ${placeOf("#glance").bottom <= placeOf("#field").top}, other with the hue: ${glance().join() !== glanced}, as the previews: ${glance().join() === drawnBelow().join()}`);
+find("#glance i").click();
+await settled();
+say("pressed", `the previews: ${inSight("#views") && inSight('[data-form="0"] .btn.accent')}`);
+await go("#seed=6d28d9");
 find(lastPart).scrollIntoView({ block: "start" });
 await settled();
 say("a telephone, no part chosen", `the field in sight: ${inSight("#field")}, as wide as the window: ${page.document.documentElement.scrollWidth <= 390}`);
 await choose(lastPart);
 await settled();
+say("the glance gives its room to the part", !isSeen("#glance"));
 say("a part chosen at the top", `in sight: ${["#field", "#strength", "#hex", "#where", "#part-done", lastPart].every(inSight)}, below what stays: ${placeOf(lastPart).top >= placeOf("#mover").bottom}`);
 const small = placeOf("#hue").width < 2 || page.getComputedStyle(find("#hue").parentElement).position === "absolute";
 find("#hue").focus();

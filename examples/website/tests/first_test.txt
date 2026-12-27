@@ -28,12 +28,13 @@ a slider that grows: 1280 wide, it
 the ways on: See what each line of code does -> hello-web.html, Open the theme studio -> theme-studio/, Hear it on a song -> contour.html
 the studio has the page's color: true
 a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&third=found&made=e74679be
-the way on /vtr/: says that it is here: , too many lines: none, too faint: 0
-the way on /vtr/hello-web.html: says that it is here: hello-web, too many lines: none, too faint: 0
-the way on /vtr/theme-studio/: says that it is here: Theme studio, too many lines: none, too faint: 0
-the way on /vtr/contour.html: says that it is here: Contour, too many lines: none, too faint: 0
-the way on /vtr/libraries.html: says that it is here: Libraries, too many lines: none, too faint: 0
-the way on /vtr/boards.html: says that it is here: Boards, too many lines: none, too faint: 0
+both themes over the studio's field, on a telephone: 390x844: true, 360x640: true
+the way on /vtr/: says that it is here: , too many lines: none, too small for a finger: none, too faint: 0
+the way on /vtr/hello-web.html: says that it is here: hello-web, too many lines: none, too small for a finger: none, too faint: 0
+the way on /vtr/theme-studio/: says that it is here: Theme studio, too many lines: none, too small for a finger: none, too faint: 0
+the way on /vtr/contour.html: says that it is here: Contour, too many lines: none, too small for a finger: none, too faint: 0
+the way on /vtr/libraries.html: says that it is here: Libraries, too many lines: none, too small for a finger: none, too faint: 0
+the way on /vtr/boards.html: says that it is here: Boards, too many lines: none, too small for a finger: none, too faint: 0
 it is one way: vtr /vtr/, AI-written experiment /vtr/#notice, hello-web /vtr/hello-web.html, Theme studio /vtr/theme-studio/, Contour /vtr/contour.html, Libraries /vtr/libraries.html, Boards /vtr/boards.html, Source on GitHub GitHub
 from page to page the header stands still: true
 where it leads: addresses: 7, broken: none

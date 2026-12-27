@@ -99,7 +99,14 @@ option("web::h3{}").click();
 for (const wide of [390, 320]) {
   frame.style.width = `${wide}px`;
   await drawn();
-  say(`${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}`);
+  const low = [...doc.querySelectorAll("button.option")].filter((each) => each.getBoundingClientRect().height < 25);
+  find("#pause").scrollIntoView({ block: "center" });
+  await drawn();
+  const under = [...doc.querySelectorAll(".screen figcaption :is(a, button)")], missed = under.filter((each) => {
+    const { left, right, top, bottom } = each.getBoundingClientRect(), at = (y) => doc.elementFromPoint((left + right) / 2, (top + bottom) / 2 + y);
+    return ![-14, 14].every((y) => at(y) === each);
+  });
+  say(`${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, lines too low for a finger: ${low.length}, missed under the screen: ${missed.map((each) => each.textContent).join(" ") || "none"} of ${under.length}`);
 }
 option("web::h3{}").click();
 await drawn();

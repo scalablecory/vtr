@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import unittest
@@ -44,7 +45,8 @@ class PictureTest(unittest.TestCase):
 
     def test_what_is_no_picture_is_refused(self):
         for text in ('a /', 'a / 390', 'a / x844', 'a/b / 1x1', 'a / 0x1', 'a / 1x1 drak',
-                     'a / 1x1 at=', 'a / 1x1 wait=long', 'a / 1x1 type=#b'):
+                     'a / 1x1 at=', 'a / 1x1 wait=long', 'a / 1x1 type=#b',
+                     'a / 1x1 script=/no/such.js'):
             with self.assertRaises(look.Bad, msg=text):
                 look.picture(text)
 
@@ -97,6 +99,40 @@ class TakeTest(unittest.TestCase):
     def test_what_the_page_did_not_find_is_said(self):
         self.assertEqual(self.take(passed=False, asks=['/none.js']),
                          ['not found: /none.js', 'nothing is #b'])
+
+    def test_a_file_that_was_lost_is_said_once_and_one_that_is_not_there_by_the_server(self):
+        site = look.Site(self.dir, look.picture('a / 1x1'))
+        self.addCleanup(site.server_close)
+        site.missing = ['/a b.js']
+        self.assertEqual(site.new('/a%20b.js did not arrive (404)\n/b.css did not arrive '
+                                  '(no answer)'), ['/b.css did not arrive (no answer)'])
+
+    @unittest.skipUnless(look.browser.find(), 'no headless browser on this machine')
+    def test_a_script_runs_in_the_page_and_a_lost_file_is_named_in_a_browser(self):
+        (self.dir / 'site/a.html').write_text(
+            '<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="script-src '
+            "'self'\"><link rel=\"stylesheet\" href=\"lost.css\"><p id=\"b\">", encoding='utf-8')
+        (self.dir / 'good.js').write_text(
+            'await null; if (location.pathname !== "/a.html") throw Error(location);\n'
+            'document.querySelector("#b").id = "made"; // the last line', encoding='utf-8')
+        (self.dir / 'bad.js').write_text('nosuch()', encoding='utf-8')
+        answers = look.run_page.Request.do_GET
+
+        def loses(request):
+            if request.path != '/lost.css':
+                answers(request)
+                return
+            request.close_connection = True
+            request.connection.shutdown(socket.SHUT_RDWR)
+        lost = '/lost.css did not arrive (no answer)'
+        with mock.patch.object(look.run_page.Request, 'do_GET', loses):
+            for name, wrong in (('good', lost),
+                                ('bad', 'the script put into the page: ReferenceError: nosuch is '
+                                        'not defined')):
+                want = look.picture('a a.html 390x300 wait=0 script=%s click=#made' % (
+                    self.dir / (name + '.js')))
+                self.assertEqual(look.take(self.dir / 'site', self.shot.parent, want,
+                                           look.browser.find()), [wrong])
 
     def test_a_browser_that_did_not_find_the_server_tries_again(self):
         self.assertEqual(self.take(late=2), [])

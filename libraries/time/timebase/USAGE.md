@@ -1,4 +1,4 @@
-# timebase: the right second, 23:59:60 included
+# timebase: from GPS time or a counter to the date and time, 23:59:60 included
 
 A GPS satellite does not know what day it is. It says "week 2424, second 345600", and it
 is 18 seconds ahead of your watch. The timer in your microcontroller says 3,184,021,113,

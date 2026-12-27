@@ -1,13 +1,12 @@
 {
  "name": "RISC-V RV32 (QEMU virt)",
- "about": "The constrained profile on RV32 with the instruction set of the RP2350's Hazard3 cores, no firmware, no MMU and no network. The board exists only in QEMU; the RP2350 is the chip it stands for, with another timer and interrupt controller.",
+ "about": "The constrained profile on RV32 with the instruction set of the RP2350's Hazard3 cores, no firmware, no MMU and no network. This board exists only in QEMU. The RP2350 itself has another timer and interrupt controller.",
  "directory": "platforms/riscv32-virt",
  "preset": "qemu-riscv32",
  "emulator": {
   "name": "QEMU's riscv32 `virt`",
   "words": [["qemu_run.py", "--arch", "riscv32"]],
-  "not": [["--machine", "sifive_u"]],
-  "note": "It is the board itself, not a stand-in."
+  "not": [["--machine", "sifive_u"]]
  },
  "images": ["rv_constrained_demo"],
  "hardware": [

@@ -207,6 +207,23 @@ TEST_CASE("virtio: a PCI transport's find takes the bus away, and needs register
   CHECK_EQ(fn.cfg[1] & pci::cmd::memory, 0u); // or it answers at address 0
 }
 
+// UEFI firmware puts QEMU's BAR 4 at 0x8'0000'0000 on a processor with 39 address bits. The 8 in
+// its upper half looks like a BAR of its own that has no address.
+TEST_CASE("virtio: a PCI transport's find takes a 64-bit BAR's upper half for no BAR") {
+  one_function fn;
+  minimal_function(fn);
+  fn.wide_bar4 = true;
+  fn.cfg[8] = 0xc;
+  fn.cfg[9] = 0x8;
+  pci::device<one_function> dev(fn, {0, 3, 0});
+  virtio::pci_transport t;
+  CHECK(t.find(dev, pc_bridge, &map_bar0));
+  CHECK_EQ(fn.cfg[9], 0x8u);
+
+  fn.cfg[9] = 0; // the whole of BAR 4 lost its address
+  CHECK(!t.find(dev, pc_bridge, &map_bar0));
+}
+
 TEST_CASE("virtio: a PCI transport counts the map failures of its last probe") {
   two_functions fns;
   virtio::pci_transport t;

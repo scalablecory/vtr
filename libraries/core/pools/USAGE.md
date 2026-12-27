@@ -1,4 +1,4 @@
-# pools: things of one size, lent and given back
+# pools: buffers of one size, lent and given back
 
 A program that sends and receives needs buffers all the time, one for each packet, and all
 of the same size. A pool lends you one, and it comes back by itself when you are done with

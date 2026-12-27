@@ -752,6 +752,16 @@ class CommandLine(unittest.TestCase):
         count = int(part[3][-1]) + 1
         self.assertIn('mutate: %d of %d killed' % (count, count), p.stdout)
 
+    def test_the_part_of_a_since_run_carries_the_reason(self):
+        m = entry()
+        a = mock.Mock(at=None, rerun_failed=None, places={id(m): ('s.json', 0)}, since='HEAD',
+                      reason='entry,case', only=None, match=None, by_test=None,
+                      preset=cli.specs.DEFAULT_PRESET, jobs=cli.compile_.JOBS, timeout=None,
+                      append_to=None, ignore_added=False, all_inputs=False, skip_proven=False,
+                      no_compile=False, no_baseline=False, show_output=False, quiet=False)
+        self.assertEqual(cli.part_words(a, [('s', [(0, m)])], []),
+                         ['--spec', 's.json', '--since', 'HEAD', '--reason', 'entry,case'])
+
     def test_whole_specs_that_fit_are_named_with_the_selection(self):
         a, b = self.slow('a', 5, 5), self.slow('b', 900)
         got = self.offered('--spec', '%s,%s' % (a, b), '--match', 'alpha|[ab]0')

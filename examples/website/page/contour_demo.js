@@ -1,5 +1,6 @@
-// The demo songs of the page of Contour: a button for the picked one, which goes when that one has
-// its player, and one for the other song. Nothing of a song is fetched before its button is pressed.
+// The demo songs of the page of Contour: a button for the picked one, which goes when there is a
+// player, and one for the other song, or for the picked one while a file of the visitor's has the
+// player. Nothing of a song is fetched before its button is pressed.
 //
 //   const demo = new Demo({ primes, pauses, takes });   what the page does then:
 //     primes(rate)    a button was pressed, for a song at that rate: it may begin to play
@@ -44,15 +45,16 @@ export class Demo {
     this.#offer();
   }
 
-  get #other() { return this.#songs.find((each) => each !== this.#picked); }
+  // The song of the second button: the other one, or beside a file of the visitor's the picked one.
+  get #other() { return this.#own && this.#plays ? this.#picked : this.#songs.find((each) => each !== this.#picked); }
   #offer() {
-    const { activeElement } = document, there = this.#own || !this.#plays;
+    const { activeElement } = document, there = !this.#plays;
     $("demo").hidden = !there;
     $("demo-says").textContent = this.#loading === "demo" ? COMES : "Play the demo song";
-    $("choose").textContent = this.#own ? "or use another WAV file" : there ? "or use your own WAV file" : "Use your own WAV file";
+    $("choose").textContent = `${there ? "or use" : "Use"} ${this.#own ? "another" : "your own"} WAV file`;
     for (const each of this.#songs) each.hidden = this.#own || each !== this.#picked; // of the song that is offered or plays
-    $("other").hidden = this.#own;
-    $("other").textContent = this.#loading === "other" ? COMES : `Play ${this.#other.dataset.title} instead`;
+    $("other").textContent = this.#loading === "other" ? COMES
+      : this.#other === this.#picked ? "Play the demo song instead" : `Play ${this.#other.dataset.title} instead`;
     if (!there && activeElement === $("demo")) $("play").focus();
   }
   async #press(by) {

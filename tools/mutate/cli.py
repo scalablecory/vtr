@@ -13,6 +13,7 @@ import threading
 import time
 
 from . import apply
+from . import changed as changed_
 from . import compile as compile_
 from . import estimate
 from . import oracle
@@ -91,6 +92,11 @@ def parse_args(doc, argv=None):
     ap.add_argument('--all-inputs', action='store_true',
                     help='with --since: also entries whose test is built from a changed file '
                     'outside its tests and the mutated file (another component\'s)')
+    ap.add_argument('--reason', metavar='REASON[,REASON...]',
+                    help='with --since: only entries that one of these reasons selects, '
+                    '`entry,function,case` for those whose text, code or killing test case '
+                    'changed; --list names the reasons of each. They are: '
+                    + ', '.join(reasons.RUN + reasons.LEFT_OUT))
     ap.add_argument('--skip-proven', action='store_true',
                     help='leave out the selected entries that an earlier run here proved at '
                     'the same code (the summary counts them)')
@@ -211,7 +217,8 @@ def load_selection(ap, a, root, since_state=None):
                 print('mutate: %s: %d of %d entries selected since %s%s' % (
                     os.path.basename(a.spec), len(keep), len(muts), a.since, counted(taken)))
                 if left:
-                    print('mutate: %s: %s' % (os.path.basename(a.spec), left_out(left)))
+                    print('mutate: %s: %s' % (os.path.basename(a.spec),
+                                              left_out(left, a.reason)))
         words = [w.strip() for w in a.only.split(',')] if a.only else []
         new = branch = None
         if a.only:
@@ -256,11 +263,16 @@ def load_selection(ap, a, root, since_state=None):
 
 class Since:
     """--since's selection over the specs of a run: `run`, the reasons that select an entry;
-    `why` {id(entry): its main reason} and `left`, the entries left out per reason."""
+    `why` {id(entry): its main reason}, `all` {id(entry): all its reasons} and `left`, the
+    entries left out per reason."""
 
     def __init__(self, change, run):
         self.change, self.run = change, set(run)
-        self.why, self.left = {}, collections.Counter()
+        self.why, self.all, self.left = {}, {}, collections.Counter()
+
+    def told(self, m):
+        """Why the entry `m` was selected, each reason with the changed file that gives it."""
+        return reasons.told(self.all[id(m)], self.change.places.get(id(m)))
 
     def select(self, spec, muts, rev, root):
         """(the entries to run, their number per reason, those left out per reason)."""
@@ -269,7 +281,7 @@ class Since:
         for m in muts:
             why = {'entry'} if m in fresh else self.change.reasons(m)
             if why & self.run:
-                self.why[id(m)] = reasons.main_reason(why & self.run)
+                self.why[id(m)], self.all[id(m)] = reasons.main_reason(why & self.run), why
                 taken[self.why[id(m)]] += 1
                 keep.append(m)
             elif why:
@@ -285,10 +297,24 @@ def counted(numbers):
     return ' (%s)' % out if out else ''
 
 
-def left_out(left):
+def left_out(left, asked=None):
+    """What --since left out, and why; `asked`: --reason, which chose instead of the rules."""
     return '%d left out%s%s' % (sum(left.values()), counted(left),
+                                '; --reason asks for others' if asked else
                                 '; --all-inputs runs those elsewhere' if left['elsewhere']
                                 else '')
+
+
+def reasons_asked(ap, a):
+    """The reasons that select an old entry: --reason's, or the rules' own."""
+    if a.reason is None:
+        return reasons.RUN + (('elsewhere',) if a.all_inputs else ())
+    asked = tuple(r.strip() for r in a.reason.split(',') if r.strip())
+    known = reasons.RUN + reasons.LEFT_OUT
+    wrong = [r for r in asked if r not in known]
+    if wrong or not asked:
+        ap.error('--reason: %r is none of: %s' % (', '.join(wrong), ', '.join(known)))
+    return asked
 
 
 def main(doc, argv=None, root=ROOT):
@@ -317,6 +343,8 @@ def run_main(doc, argv, root, held):
         ap.error('--ignore-added goes with --since')
     if a.all_inputs and not a.since:
         ap.error('--all-inputs goes with --since')
+    if a.reason is not None and (not a.since or a.all_inputs):
+        ap.error('--reason goes with --since, and without --all-inputs, whose reason is elsewhere')
     if a.with_patch and a.check_spec is None and not a.check:
         ap.error('--with-patch goes with --check-spec or --check')
     if (a.list or a.estimate or a.indices) and (a.check or a.check_spec is not None
@@ -446,7 +474,7 @@ def run_main(doc, argv, root, held):
             reasons.Change(tree.root, since.changed_files(a.since, tree.root),
                            since.text_at(a.since, tree.root), tables,
                            lambda: since.tracked(tree.root), a.ignore_added),
-            reasons.RUN + (('elsewhere',) if a.all_inputs else ()))
+            reasons_asked(ap, a))
     if (a.by_test or names_no_index(a.only)) and not spec_list:
         if a.file:
             ap.error('%s selects entries of specs: give --spec, or no mutation'
@@ -464,7 +492,7 @@ def run_main(doc, argv, root, held):
             return 0
     left = sum(since_state.left.values()) if since_state else 0
     if left and len(spec_list) > 1 and not a.indices:
-        print('mutate: in all: %s' % left_out(since_state.left))
+        print('mutate: in all: %s' % left_out(since_state.left, a.reason))
     if a.by_test and not any(sel for _, sel in groups):
         print('mutate: no selected entry\'s oracle is %s' % a.by_test)
         return 1
@@ -498,9 +526,10 @@ def run_main(doc, argv, root, held):
         if a.list:
             for _, sel in groups:
                 for i, m in sel:
-                    print('%s  [%s]' % (apply.label_of(m, tree.root, i),
-                                        m.get('cmd') or '%s%s' % (m['test'], ' "%s"' % m[
-                                            'filter'] if m.get('filter') else '')))
+                    print('%s  [%s]%s' % (
+                        apply.label_of(m, tree.root, i), m.get('cmd') or '%s%s' % (
+                            m['test'], ' "%s"' % m['filter'] if m.get('filter') else ''),
+                        '  because: ' + since_state.told(m) if since_state else ''))
         for line in estimate.summary(groups, a.preset, tables, tree, not a.no_baseline,
                                      a.since)[0]:
             print(line)
@@ -571,7 +600,7 @@ def run_main(doc, argv, root, held):
     try:
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
                             skipped, proofs, in_time, book)
-        status = status if settled(a, tree, before) else 1
+        status = status if settled(a, tree, before, groups) else 1
         book.end(status)
         proofs.save()
         if len(results) == sum(len(sel) for _, sel in groups):
@@ -581,16 +610,18 @@ def run_main(doc, argv, root, held):
     except Stopped as e:
         proofs.save()
         append_proved(a, tree.root)
-        settled(a, tree, before)
+        settled(a, tree, before, groups)
         book.end(130)
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
                                results.count('killed')))
+        if proofs.kept():  # else it would begin again
+            print('mutate: continue with: ' + with_more(argv, '--skip-proven'))
         return 130
     except OutOfTime:
         proofs.save()
         append_proved(a, tree.root)
-        settled(a, tree, before)
+        settled(a, tree, before, groups)
         book.end(OUT_OF_TIME)
         oracle.summarize(results, None, left, skipped, a.here)
         print(out_of_time(argv, time.monotonic() - began, len(results),
@@ -622,10 +653,11 @@ def file_ids(tree):
         return {}
 
 
-def settled(a, tree, before):
+def settled(a, tree, before, groups):
     """After the last oracle: whether every file is as it was (apply.check_restored) and git
-    was given no mutant (staged.py), and a line that names the other files that changed.
-    `before`: file_ids and a staged.Index from before the first mutant."""
+    was given no mutant (staged.py), and a line that names the other files that changed and
+    that an oracle of the run reads (changed.py). `before`: file_ids and a staged.Index from
+    before the first mutant."""
     before, index = before
     whole = apply.check_restored(tree)
     whole = index.report(tree.mutants) and whole
@@ -634,10 +666,15 @@ def settled(a, tree, before):
                                 if a.append_to else None}
     changed = sorted(p for p in set(before) | set(after)
                      if before.get(p) != after.get(p) and p not in skip)
-    if changed:
+    read = sorted(changed_.read_by([m for _, sel in groups for _, m in sel], changed, tree.root,
+                                   a.preset)) if changed else []
+    if read:
         print('[WARNING] %d other file(s) changed during the run, so a verdict may be of '
-              'other code: %s%s' % (len(changed), ', '.join(changed[:5]),
-                                    ', ...' if len(changed) > 5 else ''))
+              'other code: %s%s' % (len(read), ', '.join(read[:5]),
+                                    ', ...' if len(read) > 5 else ''))
+    if len(read) < len(changed):
+        print('mutate: %d other file(s) changed during the run that no oracle of it is known to '
+              'read' % (len(changed) - len(read)))
     return whole
 
 
@@ -678,8 +715,8 @@ def part_words(a, whole, entries):
         return a.places[id(sel[0][1])][0]
     if whole:
         words = ['--spec', ','.join(spec(sel) for _, sel in whole)]
-        for name, value in (('--since', a.since), ('--only', a.only), ('--match', a.match),
-                            ('--test', a.by_test)):
+        for name, value in (('--since', a.since), ('--reason', a.reason), ('--only', a.only),
+                            ('--match', a.match), ('--test', a.by_test)):
             words += [name, value] * bool(value)
         words += [name for name, given in (
             ('--ignore-added', a.ignore_added), ('--all-inputs', a.all_inputs),

@@ -7,6 +7,7 @@ the libraries:
   signs: "std::array<" finds: true, "(" is no error: true
   nothing: shown: 0, says: None has all of these words.
   again without words: all are shown: true, in the first order: true
+  the areas for a finger: at least 10: true, missed: none
   only polished: each is: true, as many as it says: true
   the words for them: polished, rough edges, both explained: true, the project's own there: false
   the way to the others: here is: Libraries, broken: none

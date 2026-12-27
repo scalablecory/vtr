@@ -507,7 +507,10 @@ class CommandLine(unittest.TestCase):
             self.assertLess(time.monotonic(), end, 'the third entry never ran')
             time.sleep(0.02)
         p.send_signal(signal.SIGTERM)
-        self.assertIn('stopped by SIGTERM: 2 of 4 entries have a verdict', p.stdout.read())
+        end = p.stdout.read().splitlines()[-2:]
+        self.assertIn('stopped by SIGTERM: 2 of 4 entries have a verdict', end[0])
+        self.assertEqual(end[1], 'mutate: continue with: tools/mutate.py --spec '
+                         'one_mutations.json --append-to kept_mutations.json --skip-proven')
         self.assertEqual([m['why'] for m in json.loads(
             Path(self.root, 'kept_mutations.json').read_text())], ['A', 'B'])
         go.write_text('')

@@ -380,8 +380,10 @@ function drawChips(given) {
       button.onclick = () => change(() => module.call("find_third"));
     }
     if (off) {
+      // The third color goes; every other one goes back to what the theme finds, as "Reset color" does it.
+      const [act, sign] = who.kind === "third" ? ["Remove", "\u00d7"] : ["Reset color", "\u21ba"];
       const remove = make("button", { type: "button", class: "off", "data-at": "off " + off,
-        "aria-label": `Remove: ${says} ${small}` }, "\u00d7");
+        "aria-label": `${act}: ${says} ${small}`, title: act }, sign);
       remove.onclick = () => change(() => module.tell("undo_part", off));
       chip.append(remove);
     }
@@ -532,7 +534,7 @@ const seenBy = () => (lentEyes || eyes ? `, ${$("eyes").selectedOptions[0].text.
 
 function drawPreviews() {
   forms.forEach((form, i) => {
-    form.style.cssText = module.ask("style", "", i);
+    form.style.cssText = $("glance").children[i].style.cssText = module.ask("style", "", i);
     form.querySelector(".head small").textContent = seenBy();
     for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
@@ -929,6 +931,8 @@ function listen() {
     keepInSight(at, () => aim({ kind: "seed" }));
     at.focus({ preventScroll: true });
   };
+  // It looks as if it could be pressed: that leads to the whole of what it shows.
+  $("glance").onclick = () => $("views").scrollIntoView();
   oneColumn.addEventListener("change", placeRow);
   stacked.addEventListener("change", later);
   $("notice-close").onclick = () => {

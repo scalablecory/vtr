@@ -39,8 +39,8 @@ the way of "now": /now has 4 characters: /now, /ntp or /log | character 4 is w: 
 the way of "": / is the only path with 1 character, and it matches | text/plain is answered by hello, text/html by dashboard, by /
 text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
 text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
-390 wide: no wider than the window: true
-320 wide: no wider than the window: true
+390 wide: no wider than the window: true, lines too low for a finger: 0, missed under the screen: none of 2
+320 wide: no wider than the window: true, lines too low for a finger: 0, missed under the screen: none of 2
 a line there: its words at the bottom of the window: true, with the rows: true, the screen in sight: true
 wide again: under the screen: true, without the rows: true, a button to close them: false
 closed: answer: "", the keyboard is on the line: true

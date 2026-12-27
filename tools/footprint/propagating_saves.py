@@ -118,7 +118,8 @@ def main(argv):
         print('propagating-saves: a function an exception leaves through must not be both '
               'noreturn and nothrow, and its file builds with -fexceptions')
         return 1
-    print('propagating-saves: %s: %d functions save every callee-saved register they write' % (binary, len(names)))
+    print('propagating-saves: %s: %d functions save every callee-saved register they write' % (
+        binary, len(names)))
     return 0
 
 

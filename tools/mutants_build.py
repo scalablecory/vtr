@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Do the mutants of the mutation entries that were added or edited since REV build?
 
-    tools/mutants_build.py [REV] [--seconds S] [-j N]
+    tools/mutants_build.py [REV] [--of SPEC...] [--seconds S] [-j N]
 
 An entry whose mutant does not compile proves nothing, and only a run says so. This compiles the
 mutant of each entry that is not in its spec at REV (HEAD) and that no run has judged, a header's
 in a unit that includes it, as the first step of `tools/mutate.py` does. While a merge is not
-committed, the entries that it brings are left alone. No oracle runs, and no
-file of the checkout changes: each compiler alone finds the mutant at the file's path.
+committed, the entries that it brings are left alone; `--of` looks at these specs only. No oracle
+runs, and no file of the checkout changes: each compiler alone finds the mutant at the file's path.
 
 It ends after S seconds (30). An entry that it did not reach, and one that nothing here compiles (a
 preset that is not configured), is named in a [note]: that one is not known to build.
@@ -33,10 +33,11 @@ LATE = 'its compile timed out'  # as compile.Check says it of one that had begun
 BUILT = ('killed', 'expected', 'survived', 'unexpected')  # verdicts of a mutant that ran
 
 
-def check(root, rev, seconds=30, jobs=compile_.JOBS):
+def check(root, rev, seconds=30, jobs=compile_.JOBS, of=None):
     """({(spec, index): why its mutant does not build}, {(spec, index): why it is not known}, how
-    many were looked at)."""
-    entries = {(spec, i): m for spec, i, m in unproven.branch_entries(root, rev)}
+    many were looked at), of all specs or of those named in `of`."""
+    entries = {(spec, i): m for spec, i, m in unproven.branch_entries(root, rev)
+               if of is None or spec in of}
     if merge_base.merging(root):  # what the merge brings is not this commit's
         ours = {(spec, i) for spec, i, _ in unproven.branch_entries(root, 'MERGE_HEAD')}
         entries = {at: m for at, m in entries.items() if at in ours}
@@ -119,10 +120,11 @@ def main(argv=None, root=ROOT):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('rev', nargs='?', default='HEAD')
+    ap.add_argument('--of', nargs='*', metavar='SPEC')
     ap.add_argument('--seconds', type=float, default=30)
     ap.add_argument('-j', '--jobs', type=int, default=compile_.JOBS)
     a = ap.parse_args(argv)
-    broken, unknown, count = check(root, a.rev, a.seconds, max(1, a.jobs))
+    broken, unknown, count = check(root, a.rev, a.seconds, max(1, a.jobs), a.of)
     tell(broken, unknown)
     print('mutants_build: %d new, %d built, %d did not, %d not known' % (
         count, count - len(broken) - len(unknown), len(broken), len(unknown)))

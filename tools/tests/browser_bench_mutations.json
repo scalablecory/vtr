@@ -19,5 +19,61 @@
     "to": "",
     "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
     "why": "a filter that no benchmark has is no empty table"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "statistics.median(other) / before)",
+    "to": "before / statistics.median(other))",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: the ratio is new over old"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "(max(each) - min(each)) / middle",
+    "to": "(max(each) - middle) / middle",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: the spread is from the fastest run to the slowest"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "if max(one) >= min(other) and max(other) >= min(one):",
+    "to": "if max(one) >= min(other):",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: a new module that is faster in every run is no difference within the spread"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "if max(one) >= min(other) and max(other) >= min(one):",
+    "to": "if max(other) >= min(one):",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: a new module that is slower in every run is no difference within the spread"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "zip(('/old.wasm', '/new.wasm'), modules)",
+    "to": "zip(('/new.wasm', '/old.wasm'), modules)",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: the page's old module is OLD"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "('NEW', set(new) - set(old))",
+    "to": "('NEW', set())",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: a benchmark that only the new module has is told"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "    if modules[0] == modules[1]:",
+    "to": "    if False:",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: a file compared with itself is refused"
+  },
+  {
+    "file": "tools/perf/browser_bench.py",
+    "from": "    if modules[0].read_bytes() == modules[1].read_bytes():",
+    "to": "    if False:",
+    "cmd": "python3 -m unittest -q tools/tests/test_browser_bench.py",
+    "why": "--ab: two copies of one module are said to be the same"
   }
 ]

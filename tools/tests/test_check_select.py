@@ -164,6 +164,21 @@ class Select(unittest.TestCase):
         status, out, ran, _ = self.run_cmd(test='gone_test')
         self.assertEqual((status, ran), (1, []))
 
+    def test_a_divided_test_goes_by_its_name_without_the_number(self):
+        parts = ['erase_test_%d' % n for n in range(1, 12)]
+        known = [*sorted(parts), 'erase_test_x_1', 'erase_test_x_2', 'one_test_1', 'x_test',
+                 'x_test_1', 'x_test_2']
+        status, out, ran, configures = self.run_cmd(known=known, test='x_test,erase_test')
+        self.assertEqual((status, ran, configures), (0, ['x_test', *parts], []), out)
+        self.assertIn('[note] erase_test is divided into erase_test_1 to erase_test_11: all of '
+                      'them\n', out)
+        # A case: once, as each part's binary has them all when it runs without ctest.
+        status, out, ran, _ = self.run_cmd(known=known, test='erase_test', filter='a disk')
+        self.assertEqual((status, ran), (0, ['erase_test_1']), out)
+        status, out, ran, _ = self.run_cmd(known=known, preset='linux-gcc,linux-clang',
+                                           test='erase_test', filter='a disk')
+        self.assertEqual((status, ran), (0, ['erase_test_1'] * 2), out)
+
     def test_an_unknown_name_of_a_list_is_answered_with_the_nearest(self):
         known = KNOWN + ['tls_hello_runs', 'tls_hallo']
         _, out, _, _ = self.run_cmd(known=known, test='tcp_test,tls_hello,tcp_tset')

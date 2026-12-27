@@ -1,4 +1,4 @@
-# telemetry: the numbers of a running program
+# telemetry: count what a running program does, and show it
 
 How many tickets were sold, how many seats are free, how long did the queue get? Your
 program knows, and `vtr::telemetry` lets you see it: a line for each number, for a screen,
