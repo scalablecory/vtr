@@ -131,7 +131,9 @@ private:
 
 // dropped_result: an answer that must not be dropped lies in its awaiter, and the await gives
 // a reference to it. GCC 14 warns about `co_await x;` only then, not when the await gives a
-// value, whether [[nodiscard]] or not. A result kept with `auto&&` dangles.
+// value, whether [[nodiscard]] or not. A result kept with `auto&&` dangles. Such an awaiter
+// declares `warns_dropped_result`, so that with VTR_ASYNC_FRAMES the promise's wrapper around
+// it warns too (coro's async_frame.hpp).
 
 // Base for awaiters that queue a waiter.
 struct wait_awaiter_base {
@@ -252,6 +254,7 @@ public:
   struct take_awaiter {
     awaiter inner;
     turn mine; // here, so that the await gives a reference (dropped_result)
+    static constexpr bool warns_dropped_result = true; // dropped_result
     bool await_ready() noexcept { return inner.await_ready(); }
     bool await_suspend(std::coroutine_handle<> waiting) noexcept {
       return inner.await_suspend(waiting);
@@ -316,6 +319,7 @@ public:
     semaphore::awaiter inner;
     mutex* m;
     guard mine; // here, so that the await gives a reference (dropped_result)
+    static constexpr bool warns_dropped_result = true; // dropped_result
     bool await_ready() noexcept { return inner.await_ready(); }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return inner.await_suspend(h); }
     [[gnu::warn_unused_result]] guard&& await_resume() noexcept {
@@ -419,6 +423,7 @@ public:
     Held value;
     io::cancel_token stop;
     io::result<void> result; // here, so that the await gives a reference (dropped_result)
+    static constexpr bool warns_dropped_result = true; // dropped_result
     basic_send_awaiter(channel* ch, Held&& what, io::cancel_token until) noexcept
         : into(ch), value(static_cast<Held&&>(what)), stop(until) {}
     basic_send_awaiter(const basic_send_awaiter&) = delete;

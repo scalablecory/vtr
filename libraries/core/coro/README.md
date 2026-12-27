@@ -161,18 +161,22 @@ otherwise; an awaiter that wraps one and passes the handle on type-erased, as as
 be walked from it. throw-trace walks it when an exception first leaves a coroutine's body;
 nothing walks it in a program without throw-trace's capture.
 
-With `VTR_ASYNC_FRAMES` (items 4 and 5; a build-wide option in `cmake/vtr.cmake`, on for
-Linux and the 64-bit images, off on Windows and the 32-bit boards, which may turn it on)
-each core knows its running frame (`vtr_async_current`: a thread's own on Linux, a core's
-in an image). A frame enters when it is resumed and leaves when it suspends, through the
-promise's `await_transform`, which wraps every awaiter but a task's, and through a task's
-own await, which also records in the awaited frame where its caller waits (`site`, the
-return address of `vtr_async_await`, a call of its own). So a throw, a panic and
-`std::terminate` walk from the running frame, and each waiting task is named by the place
-it waits in. A task is passed through `await_transform` unwrapped, so Clang still places
-an awaited call's frame in its caller's (`coro_elide_test`). A promise that is not a
-task's (web's handler task, http2's and http3's server coroutines) enters with
-`async_start` and leaves with `async_stop` or `detail::async_leave`.
+With `VTR_ASYNC_FRAMES` (items 4 and 5; a build-wide option in `cmake/vtr.cmake`, on by
+default for the 64-bit images and in the Linux development presets, off by default for
+every other hosted build and the 32-bit boards, which may turn it on) each core knows its
+running frame (`vtr_async_current`: a thread's own on Linux, a core's in an image). A
+frame enters when it is resumed and leaves when it suspends, through the promise's
+`await_transform`, which wraps every awaiter but a task's, and through a task's own await,
+which also records in the awaited frame where its caller waits (`site`, the return address
+of `vtr_async_await`, a call of its own). So a throw, a panic and `std::terminate` walk
+from the running frame, and each waiting task is named by the place it waits in. A task is
+passed through `await_transform` unwrapped, so Clang still places an awaited call's frame
+in its caller's (`coro_elide_test`). A promise that is not a task's (web's handler task,
+http2's and http3's server coroutines) enters with `async_start` and leaves with
+`async_stop` or `detail::async_leave`. The wrapper's `await_resume` cannot carry the inner
+one's `[[gnu::warn_unused_result]]`, so an awaiter whose answer must not be dropped
+declares `static constexpr bool warns_dropped_result`, and its wrapper's `await_resume`
+carries the attribute too (sync's lock, take and send: `sync_dropped_1` to `_3`).
 
 ## Limits and frames
 
