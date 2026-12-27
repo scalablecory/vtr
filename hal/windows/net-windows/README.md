@@ -105,12 +105,15 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 
 ## Not supported
 
-- Listeners and UDP sockets on a machine without IPv6: `listen` and `bind` throw there.
-- The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` and
-  `local_endpoint()` give no usable address.
+- A Windows that opens no IPv6 sockets: only `connect` works there. Microsoft names no such
+  Windows since Vista: IPv6 that somebody
+  [disables](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)
+  goes from the links and stays within the computer, so listeners and UDP sockets, which
+  are IPv6 ones for both families, are there.
 - Link-local IPv6 addresses (`fe80::`) on a machine with several adapters: an endpoint does
   not say which one is meant.
 - Ending the program in order when its window is closed, or the person logs off.
+
 ## Verification
 
 - `net_windows_test` (7 cases): the contract suite of `network`, over `::1` and over
@@ -131,7 +134,7 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - By hand, once, on a real home network (2026-12-26): a phone opened a program's web page
   by its `.local` name.
-- **Not tested**: a machine with a real layered service provider, or without IPv6; a
+- **Not tested**: a machine with a real layered service provider, or with IPv6 disabled; a
   refusal from another computer; on a real link, a conflict over a name, and what Windows'
   own responder answers beside the program; two links at once; a computer that really
   sleeps, "modern standby" included, for the tests change what its clocks say.

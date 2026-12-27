@@ -108,12 +108,12 @@ dropped without a word: anybody can send one.
 - A default server: each one belongs to somebody.
 
 ## Verification
-- `ntp_keeper_asking_test` (32 cases): the plan without I/O: who is asked when, each field
+- `ntp_keeper_asking_test` (34 cases): the plan without I/O: who is asked when, each field
   that a server can send at its last good value and its first bad one, answers late, twice
   and from elsewhere, clocks that jump, years from 1973 to 2107, leap seconds.
-- `ntp_keeper_trouble_test` (9 cases): sockets that fail every time or throw for one
-  address, no random numbers, no memory, each way in which a lookup ends, and the
-  machine's own trouble.
+- `ntp_keeper_trouble_test` (11 cases): sockets that fail every time or throw for one
+  address, no random numbers, no memory, each way in which a lookup ends, the machine's
+  own trouble, no IPv6, and how sure its own clock is.
 - `ntp_keeper_test` (14 cases): the call on `network-testing`'s made-up network: servers
   that are right, wrong, slow, silent, lossy or broken, each error, the time limit, a
   stop, and ten calls at once.

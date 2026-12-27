@@ -15,15 +15,17 @@ puts together the io_uring sockets (`uring`), the executor, the system's names
 - `net::run(program)`: makes one, runs the program on it, and gives what it returned.
 - Says why there are no sockets: a kernel without io_uring, an old one, a rule that
   forbids it, or no memory.
-- Reaches IPv4 addresses on a machine without IPv6.
+- A machine without IPv6 notices nothing: connections, listeners and UDP sockets are IPv4
+  ones there, with the same addresses.
 - `neighborhood()`: the links on which neighbors are, and sockets for multicast DNS there,
   beside the system's own responder. With it `net::machine_name` (`neighbors`) gives a
   program a name such as `coffee.local`.
 - `ctrl_c` waits for the person at the console to end the program, so that it can end in
   order (`web::serve` does); `tell` prints a line for them.
 
-API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
-`system_time`), `vtr/net/system_neighborhood.hpp` (`system_neighborhood`,
+API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_time`),
+`vtr/net/system_sockets.hpp` (`system_stream`, `system_listener`, `system_socket`,
+`system_error`), `vtr/net/system_neighborhood.hpp` (`system_neighborhood`,
 `system_group_socket`). In CMake `net-system` stands for it.
 
 Examples: `examples/net_linux_first.cpp` (a door bell on a TCP port),
@@ -36,14 +38,15 @@ Footprint gate: `net-linux_footprint`
 
 ## Files
 
-- `include/vtr/net/system_network.hpp`: the object, its errors and `run`.
+- `include/vtr/net/system_network.hpp`, `src/system_network.cpp`: the object and `run`;
+  making the ring and saying why there is none; the time of day.
+- `include/vtr/net/system_sockets.hpp`, `src/system_sockets.cpp`: its connections,
+  listeners and UDP sockets, with IPv6 and without, and the errors.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.
 - `src/neighborhood.cpp`: the links and their addresses, from rtnetlink, and when they
   change; which of them are real, from `/sys/class/net`.
 - `src/group_socket.cpp`: the sockets on port 5353 of one link, one of each family.
-- `src/system_network.cpp`: making the ring and saying why there is none; IPv4 connections
-  where there is no IPv6.
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
   neither does not link it.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file
@@ -63,10 +66,12 @@ listeners, sockets and resolvers that come from it. The ring's memory is the ker
 
 The constructor throws, and there is then no object: `io_failure` with
 `system_error::left_out`, `too_old` or `forbidden`, and `out_of_space` with `no_memory`.
-`connect`, `listen` and `bind` throw as `uring`'s do; `connect` to an IPv6 address on a
-machine without IPv6 throws `connection_failure` (`network_unreachable`). `resolver()`
-throws when the system's files of names cannot be read, `authorities()` when it has no
-list of authorities.
+`connect`, `listen` and `bind` throw as `uring`'s do. An IPv6 address on a machine without
+IPv6 fails with `system_error::no_ipv6` (`network_unreachable`): `connect` throws it as a
+`connection_failure`, `listen`, `bind` and a UDP socket's `send_to` as an
+`invalid_argument`, since no later try can help; every address, `::`, means all of IPv4
+there. `resolver()` throws when the system's files of names cannot be read,
+`authorities()` when it has no list of authorities.
 
 `neighborhood()` throws `io_failure` (`neighborhood_error::not_allowed`) when the system
 does not show its links, and `out_of_space`. Its `join` and `ask` throw `state_conflict`
@@ -95,36 +100,39 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 
 ## Not supported
 
-- Listeners and UDP sockets on a machine without IPv6: `listen` and `bind` throw there.
-- The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` and
-  `local_endpoint()` give no usable address.
+- Link-local IPv6 addresses (`fe80::`): an endpoint does not say which link is meant, and
+  a connection to one fails.
 
 ## Verification
 
 - `net_linux_test` (5 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address.
-- `net_linux_start_test` (3 cases), each in a child process with a filter of system calls:
-  a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
+- `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
+  a kernel without io_uring, an old one, a forbidden one; no descriptor left.
+- `net_linux_without_ipv6_test` (9 cases), in child processes: the contract suite where
+  the kernel refuses IPv6 sockets (a filter stands for it) and where IPv6 is switched off;
+  what an IPv6 address fails with; `ntp::ask` there.
 - `net_linux_console_test` (5 cases): Ctrl-C and `kill` heard by all who wait, given back
   afterwards, and left alone where they are ignored or the program's own; a line for a pipe
   whose reader has gone.
 - `net_linux_secret_file_test` (6 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock between threads and programs,
   what an interrupted write leaves, and what cannot be done.
-- `net_linux_links_netns` (`net_linux_links_test`, 13 cases), in a network namespace: the
+- `net_linux_links_netns` (`net_linux_links_test`, 14 cases), in a network namespace: the
   contract suite of a neighborhood; links, cables and addresses that come and go; a sleep,
   by a clock that the test sets on; which links and addresses count; that a link's socket
   hears that link alone, leaves to the system's responder what is sent to the computer,
-  and sends with a TTL of 255; a name.
+  and sends with a TTL of 255; a name, also without IPv6.
 - `net_linux_beside_avahi_same-first`, `_same-later` and `_other`: a program beside avahi
   on two links, by what a neighbor is told before, meanwhile and after.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.
 - Mutations: `tests/mutations.json`.
-- **Not tested**: a real kernel from before Linux 5.11; names beside systemd-resolved; a
-  datagram whose checksum is wrong; the order of addresses that RFC 8981 makes.
+- **Not tested**: a real kernel from before Linux 5.11, or one built without IPv6; names
+  beside systemd-resolved; a datagram whose checksum is wrong; the order of addresses that
+  RFC 8981 makes.
 
 ## Benchmarks
 
