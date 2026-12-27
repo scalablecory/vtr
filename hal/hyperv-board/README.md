@@ -155,8 +155,9 @@ one DHCPv6 server, a second network beside the first, and a wait that outlives t
 programs also read a disk and the clock, wait for a shutdown and ask for `off()`; 50 of
 each in a build without optimization. `hyperv_board_off_test` (10 cases): `off()` in one
 time on the bus, across two and between them, without memory, and in a program that ends
-by itself; what the board says of its adapter. `clipboard_day_runs`: the clipboard by its
-name, across a change of the adapter.
+by itself; what the board says of its adapter. `hyperv_board_memory_test` (3 cases): each
+block of memory that a join or `off()` asks for, refused in its turn.
+`clipboard_day_runs`: the clipboard by its name, across a change of the adapter.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,
