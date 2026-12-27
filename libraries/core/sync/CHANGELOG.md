@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: with `VTR_ASYNC_FRAMES` a dropped `co_await m.lock()`, `s.take()` or `c.send(v)`
+  warned no more: the promise's wrapper around the awaiter (coro's `async_frame.hpp`) lost
+  the attribute. The three awaiters declare `warns_dropped_result`, and the wrapper carries
+  it.
+  Usage guide unchanged: what a user writes is the same.
 - Breaking: `co_await c.send(v)` of a variable moves from `v`, and only when it is sent:
   canceled or closed, `v` is as it was. It copied before, so a type that cannot be copied
   needed `std::move`, and lost the value. To keep `v`, send a copy: `c.send(T(v))`.

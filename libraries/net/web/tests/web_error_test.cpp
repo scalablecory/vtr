@@ -97,9 +97,11 @@ web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
 // The function naming each coroutine of /awaits (vtr::frame_function of its frame), as
 // each saw it: what the record's awaited part holds for it.
 std::uintptr_t awaited_functions[3]{};
-// With the full tier (VTR_ASYNC_FRAMES), where the coroutine awaiting each waits for it: the
-// return address its header's `site` holds.
+#if VTR_ASYNC_FRAMES
+// With the full tier, where the coroutine awaiting each waits for it: the return address its
+// header's `site` holds.
 std::uintptr_t awaited_sites[3]{};
+#endif
 // one_deep's resume function, the first word of its frame: its calls return into it.
 std::uintptr_t one_deep_resume = 0;
 struct own_frame {

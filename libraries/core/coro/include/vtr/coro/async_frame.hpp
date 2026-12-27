@@ -86,6 +86,11 @@ decltype(auto) awaiter_of(A&& awaited);
 // Whether `A` keeps the frames itself, as a task's await does (task.hpp): passed through.
 template <class A>
 concept enters_async_frames = requires { std::remove_cvref_t<A>::enters_async_frames; };
+// Whether `A`'s answer must not be dropped (its `await_resume` carries
+// `[[gnu::warn_unused_result]]`, as sync's awaiters do): async_entering's own `await_resume`
+// then carries it too, since an attribute does not pass through a wrapper's call.
+template <class A>
+concept warns_dropped_result = requires { std::remove_cvref_t<A>::warns_dropped_result; };
 } // namespace detail
 #endif
 
@@ -207,7 +212,16 @@ struct async_entering {
       }
     }
   }
-  decltype(auto) await_resume() noexcept(noexcept(inner.await_resume())) {
+  decltype(auto) await_resume() noexcept(noexcept(inner.await_resume()))
+    requires(!warns_dropped_result<Awaiter>)
+  {
+    async_enter(frame);
+    return inner.await_resume();
+  }
+  // The same for an answer that must not be dropped (warns_dropped_result).
+  [[gnu::warn_unused_result]] decltype(auto) await_resume() noexcept(noexcept(inner.await_resume()))
+    requires warns_dropped_result<Awaiter>
+  {
     async_enter(frame);
     return inner.await_resume();
   }
