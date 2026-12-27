@@ -1399,3 +1399,48 @@ TEST_CASE("h2 answers: 431s to requests still arriving, after heads that nearly 
   CHECK_EQ(answered, 96u);
   CHECK_EQ(internal, 0u);
 }
+
+// --- a graceful stop (RFC 9113 6.8) --------------------------------------------------------
+
+TEST_CASE("h2 stop: a stream in flight at the server's stop is refused, retryable, and the "
+          "connection closes at the PING's ACK") {
+  stream_fixture<buffered_h> f;
+  f.scfg.linger = seconds(2);
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& first = open(st, "GET", "/a", 0);
+  REQUIRE(f.until([&] { return first.ended; }));
+  CHECK_EQ(first.status, 200);
+  f.stop.request_cancel(); // the first GOAWAY (2^31-1) and a PING go before the next arrives
+  const instant stopped = f.w.now();
+  peer_stream& late = open(st, "GET", "/b", 0);
+  REQUIRE(f.until([&] { return late.ended && f.sstats.active == 0; }));
+  CHECK(late.reset);
+  CHECK(late.code == http2::error_code::refused_stream); // not processed: the client retries
+  CHECK_EQ(f.sstats.refused_stopping, 1u);
+  CHECK_EQ(f.sstats.requests, 1u);
+  CHECK(f.peer->c.peer_going_away());
+  // At the ACK, then the close's drain of linger (2 s): not a second linger for the ACK.
+  CHECK(f.w.now() - stopped < seconds(3));
+  CHECK_EQ(f.sstats.timeouts, 0u);
+}
+
+TEST_CASE("h2 stop: a client that never acknowledges the PING gets the final GOAWAY after "
+          "linger") {
+  stream_fixture<buffered_h> f;
+  f.scfg.linger = seconds(2);
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& first = open(st, "GET", "/a", 0);
+  REQUIRE(f.until([&] { return first.ended; }));
+  f.pump_stop.request_cancel(); // nothing more is read: no ACK
+  REQUIRE(f.until([&] { return st.closed; }));
+  const instant stopped = f.w.now();
+  f.stop.request_cancel();
+  REQUIRE(f.until([&] { return f.sstats.active == 0; }, seconds(30)));
+  const duration took = f.w.now() - stopped;
+  // linger (2 s) for the ACK, then the close's drain of linger: not idle_timeout.
+  CHECK(took >= seconds(4));
+  CHECK(took < seconds(6));
+  CHECK_EQ(f.sstats.timeouts, 0u);
+}

@@ -199,6 +199,9 @@ struct server_stats {
   // Streams refused (REFUSED_STREAM) because every slot held a stream, some of them reset
   // while their awaited handlers were still running.
   std::uint64_t refused_no_slot = 0;
+  // Streams refused (REFUSED_STREAM, not processed: the client may retry them) because they
+  // opened after the server's stop, between its two GOAWAY frames: its handlers are stopped.
+  std::uint64_t refused_stopping = 0;
   // Pulled bodies (streaming and pulling handlers): DATA that did not fit its stream's
   // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
   // the streams reset (CANCEL) when it still did not fit after read_timeout.

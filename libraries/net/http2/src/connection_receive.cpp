@@ -375,8 +375,11 @@ event connection::on_ping(const frame_header& h, std::span<const std::byte> p) n
     return fail(error_code::protocol_error);
   if (!spend_control())
     return fail(error_code::enhance_your_calm);
-  if (h.flags & flags::ack)
+  if (h.flags & flags::ack) {
+    if (goaway_first_ && !goaway_sent_ && !failed_ && std::memcmp(p.data(), goaway_ping, 8) == 0)
+      final_goaway(); // a round trip after the first GOAWAY (RFC 9113 6.8)
     return {};
+  }
   if (pings_owed_ >= std::min(cfg_->max_pending_pings, static_cast<std::uint32_t>(pings_.size()))) {
     ++stats_->ping_floods;
     return fail(error_code::enhance_your_calm);

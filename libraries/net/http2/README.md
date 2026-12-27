@@ -189,8 +189,12 @@ waits for flow-control window with no DATA of it sent for `window_timeout` (none
 default) has its stream reset (CANCEL) and its buffers given back (`window_timeouts`);
 that deadline bounds every read too, and each DATA frame of the stream restarts it, so a
 long response whose window keeps reopening is never cut. Stopping the server sends
-GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the connection closes
-when none is left.
+GOAWAY(NO_ERROR) in two steps (RFC 9113 6.8): one of 2^31-1 and a PING, then at the
+PING's ACK (or after `linger` without one) one with the last stream received. Open streams
+finish; one opened after the stop is refused (REFUSED_STREAM, counted in
+`refused_stopping`), so the client may send it again; the connection closes when none is
+left. A connection closed at once (`idle_timeout`, a broken peer) sends the final GOAWAY
+alone.
 
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`

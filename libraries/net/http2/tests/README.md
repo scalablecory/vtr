@@ -19,7 +19,9 @@ What each test checks; the README's Verification is the summary.
   refusing the same DATA); windows at 2^31-1 and one past, negative windows after a
   SETTINGS change; CONTINUATION in and out; the abuse limits (resets the peer's frames
   make a server send spending the reset budget its own resets spend, CVE-2025-8671, beside
-  streams answered, refused and a client's resets that spend none); GOAWAY in both roles;
+  streams answered, refused and a client's resets that spend none); GOAWAY in both roles
+  (a server's graceful one in two steps, the final at its PING's ACK and not at another,
+  or at a second call; a client's one);
   48 malformed requests (`:path` "*" without OPTIONS, userinfo in `:authority`, empty and
   colon names, CR, NUL and surrounding whitespace in values, controls, SP and high octets
   in pseudo fields, differing Content-Length, a `:scheme` or `:authority` outside RFC

@@ -1091,24 +1091,76 @@ TEST_CASE("h2 streams: past SETTINGS_MAX_CONCURRENT_STREAMS a stream is refused"
 }
 
 TEST_CASE("h2 goaway: a graceful shutdown finishes open streams and refuses new ones") {
+  // RFC 9113 6.8: a GOAWAY of 2^31-1 and a PING; a stream opened before the PING's ACK is
+  // served; at the ACK the final GOAWAY names it, and a stream above it is refused.
+  ready conn;
+  conn.p.get(1, "/", false);
+  conn.s.feed(conn.p);
+  conn.s.c.shutdown();
+  CHECK(!conn.s.c.going_away()); // the final GOAWAY is still to come
+  CHECK(conn.s.c.shutting_down());
+  auto f = conn.s.out();
+  const frame* g = find(f, frame_type::goaway);
+  REQUIRE(g != nullptr);
+  CHECK_EQ(g->u32(), 0x7fffffffu);
+  CHECK(g->code() == error_code::no_error);
+  const frame* ping = find(f, frame_type::ping);
+  REQUIRE(ping != nullptr);
+  CHECK_EQ(ping->h.flags & flags::ack, 0);
+  CHECK(g < ping); // the PING after the GOAWAY: its ACK comes after the peer read it
+  const std::vector<std::byte> opaque = ping->payload;
+  conn.p.get(3);        // in flight when the first GOAWAY went: taken
+  conn.p.ping(2, true); // an ACK of another PING changes nothing
+  CHECK_EQ(conn.s.feed(conn.p).size(), 1u);
+  CHECK(!conn.s.c.going_away());
+  CHECK_EQ(conn.s.counts.streams_refused, 0u);
+  conn.p.frame_of(frame_type::ping, flags::ack, 0, opaque);
+  conn.s.feed(conn.p);
+  CHECK(conn.s.c.going_away());
+  f = conn.s.out();
+  g = find(f, frame_type::goaway);
+  REQUIRE(g != nullptr);
+  CHECK_EQ(g->u32(), 3u);
+  CHECK(g->code() == error_code::no_error);
+  // Stream 1 continues; stream 5, above the last, is ignored (refused).
+  conn.p.data(1, "x", true);
+  conn.p.get(5);
+  auto& ev = conn.s.feed(conn.p);
+  REQUIRE(!ev.empty());
+  CHECK(ev[0].kind == event_kind::data);
+  CHECK(!conn.s.c.failed());
+  CHECK_EQ(conn.s.counts.streams_refused, 1u);
+}
+
+TEST_CASE("h2 goaway: a second shutdown sends the final GOAWAY without waiting for the ACK") {
   ready r;
   r.p.get(1, "/", false);
   r.s.feed(r.p);
   r.s.c.shutdown();
+  (void)r.s.out();
+  r.s.c.shutdown(); // a peer that never acknowledges
   CHECK(r.s.c.going_away());
-  const auto f = r.s.out();
+  auto f = r.s.out();
   const frame* g = find(f, frame_type::goaway);
   REQUIRE(g != nullptr);
   CHECK_EQ(g->u32(), 1u);
-  CHECK(g->code() == error_code::no_error);
-  // Stream 1 continues; stream 3, above the last, is ignored (refused).
-  r.p.data(1, "x", true);
-  r.p.get(3);
-  auto& ev = r.s.feed(r.p);
-  REQUIRE(!ev.empty());
-  CHECK(ev[0].kind == event_kind::data);
-  CHECK(!r.s.c.failed());
-  CHECK_EQ(r.s.counts.streams_refused, 1u);
+  CHECK(find(f, frame_type::ping) == nullptr);
+  r.s.c.shutdown(); // after the final: nothing more
+  CHECK(r.s.out().empty());
+}
+
+TEST_CASE("h2 goaway: a client's shutdown is one GOAWAY") {
+  client cl(role::client);
+  std::vector<std::byte> b(65536);
+  (void)cl.c.write_control(b);
+  cl.c.shutdown();
+  CHECK(cl.c.going_away());
+  const std::size_t n = cl.c.write_control(b);
+  const auto f = parse_frames(std::span(b).first(n));
+  const frame* g = find(f, frame_type::goaway);
+  REQUIRE(g != nullptr);
+  CHECK_EQ(g->u32(), 0u);
+  CHECK(find(f, frame_type::ping) == nullptr);
 }
 
 TEST_CASE("h2 goaway: a client's streams above the server's last end as not processed") {
@@ -1263,6 +1315,8 @@ TEST_CASE("h2 goaway: a connection error after a graceful GOAWAY keeps its last 
   ready r;
   r.p.get(1, "/", false);
   r.s.feed(r.p);
+  r.s.c.shutdown();
+  (void)r.s.out(); // the first GOAWAY, of 2^31-1
   r.s.c.shutdown();
   auto f = r.s.out();
   REQUIRE(find(f, frame_type::goaway) != nullptr);

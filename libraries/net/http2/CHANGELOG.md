@@ -36,6 +36,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   said it kept one client from taking `conn_pool` from the others; it counts buffered
   bodies only. They now state the pulled bodies' bound: at most `body_buffers + 1`
   buffers per stream, its concurrent streams' worth per connection.
+- Changed: a server's graceful shutdown sends two GOAWAY frames (RFC 9113 6.8): one of
+  2^31-1 and a PING, then at the PING's ACK, or a second `shutdown()`, the final one with
+  the last stream received; `going_away()` is true from the final one, and
+  `shutting_down()` is new. The server waits for the ACK at most `linger` once stopping,
+  refuses a stream opened in between with REFUSED_STREAM
+  (`server_stats::refused_stopping`, new), and a connection it closes at once sends the
+  final GOAWAY alone. A client's shutdown is one GOAWAY, as before.
 - Usage guide: a connection's state is 107,936 bytes (GCC 14, the station over TCP; it was
   115,576), its HPACK table on the heap beside it.
 

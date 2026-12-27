@@ -390,6 +390,7 @@ The server answers what it can tell from the frames before or without the handle
 | asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
 | met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
 | opened a stream past the 100 slots | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
+| opened a stream after the server's stop, before its final GOAWAY | RST_STREAM REFUSED_STREAM: safe to retry | `refused_stopping` |
 | sent a buffered handler's body past `max_request_buffers` (a streaming handler's bodies are not counted: each holds at most five buffers, the connection at most its streams' five each) | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
 | sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
 | reset its stream | the handler's body read fails (`connection_reset`), its answer is dropped | |

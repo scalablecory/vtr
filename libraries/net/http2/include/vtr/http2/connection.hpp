@@ -283,7 +283,10 @@ public:
   // tells the client to stop sending its body (RFC 9113 8.1).
   void reset(std::uint32_t stream, error_code code) noexcept;
   // Sends GOAWAY: no stream above the last one received will be processed. With
-  // no_error the open streams finish; with another code the connection fails.
+  // no_error the open streams finish; with another code the connection fails. A server's
+  // graceful shutdown takes two steps (RFC 9113 6.8): a GOAWAY of 2^31-1 and a PING, then
+  // the final GOAWAY with the last stream received at that PING's ACK, or at a second call
+  // (a peer that never acknowledges); going_away() is true from the final one.
   void shutdown(error_code code = error_code::no_error) noexcept;
 
   // --- scheduling (RFC 9218) ------------------------------------------------------------
@@ -298,6 +301,8 @@ public:
   // --- state ----------------------------------------------------------------------------
   [[nodiscard]] bool failed() const noexcept { return failed_; }
   [[nodiscard]] bool going_away() const noexcept { return goaway_sent_ || failed_; }
+  // shutdown() was called: from the first of a server's two GOAWAY frames.
+  [[nodiscard]] bool shutting_down() const noexcept { return goaway_first_ || going_away(); }
   [[nodiscard]] bool peer_going_away() const noexcept { return peer_goaway_; }
   [[nodiscard]] std::uint32_t active_streams() const noexcept;
   [[nodiscard]] const stream_slot* find(std::uint32_t stream) const noexcept;
@@ -449,6 +454,16 @@ private:
   bool held_ = false;
   bool goaway_owed_ = false;
   error_code goaway_code_ = error_code::no_error;
+  // A server's graceful shutdown (RFC 9113 6.8): the first GOAWAY (2^31-1, NO_ERROR) is
+  // queued or sent, and `goaway_sent_` is still false until the final one is queued: at the
+  // ACK of the PING sent after the first (`goaway_ping_owed_` until written), or at a
+  // second shutdown().
+  bool goaway_first_ = false, goaway_ping_owed_ = false;
+  // The opaque data of that PING: its ACK queues the final GOAWAY.
+  static constexpr std::byte goaway_ping[8] = {std::byte{'g'}, std::byte{'o'}, std::byte{'a'},
+                                               std::byte{'w'}, std::byte{'a'}, std::byte{'y'},
+                                               std::byte{'0'}, std::byte{'1'}};
+  void final_goaway() noexcept;
   // Streams that ended recently: a HEADERS on one is STREAM_CLOSED (5.1); on an ID never
   // used below the last, PROTOCOL_ERROR (5.1.1).
   static constexpr std::uint32_t recent_closes = 32;

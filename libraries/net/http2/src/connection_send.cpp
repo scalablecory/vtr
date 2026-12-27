@@ -14,7 +14,7 @@ using namespace detail;
 
 bool connection::wants_control() const noexcept {
   return settings_owed_ || conn_window_owed_ || settings_acks_owed_ || pings_owed_ ||
-         resets_owed_ || goaway_owed_ || windows_owed_ ||
+         resets_owed_ || goaway_owed_ || goaway_ping_owed_ || windows_owed_ ||
          (!failed_ && conn_unacked_ >= std::max<std::uint32_t>(1, cfg_->connection_window / 2));
 }
 
@@ -114,6 +114,12 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
       return n;
     n += write_goaway(out.data() + n, goaway_last_, goaway_code_);
     goaway_owed_ = false;
+  }
+  if (goaway_ping_owed_ && !goaway_owed_ && !failed_) { // after the first GOAWAY: its ACK
+    if (!room(17))                                      // comes after the peer read it
+      return n;
+    n += write_ping(out.data() + n, goaway_ping, false);
+    goaway_ping_owed_ = false;
   }
   return n;
 }
@@ -304,8 +310,23 @@ void connection::shutdown(error_code code) noexcept {
   }
   if (goaway_sent_ || failed_)
     return;
+  if (cfg_->side == role::server && !goaway_first_) {
+    // RFC 9113 6.8: a GOAWAY of 2^31-1 first, so streams the client opens meanwhile are
+    // still served, and a PING; the final GOAWAY at its ACK (on_ping) or a second call.
+    goaway_first_ = true;
+    goaway_ping_owed_ = true;
+    goaway_owed_ = true;
+    goaway_code_ = error_code::no_error;
+    goaway_last_ = max_stream_id;
+    return;
+  }
+  final_goaway();
+}
+
+void connection::final_goaway() noexcept {
   goaway_sent_ = true;
   goaway_owed_ = true;
+  goaway_ping_owed_ = false;
   goaway_code_ = error_code::no_error;
   goaway_last_ = last_peer_stream_;
 }

@@ -105,9 +105,15 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     - [x] H2R-6: a raised `initial_window_size` applies to incoming DATA from when our
           SETTINGS is sent, a lowered one at the ACK. "h2 settings: a stream window we
           raise takes DATA under it from when it is sent". Matrix rfc9113 #34.
-    - [ ] H2R-7: a graceful stop sends one GOAWAY, not the 2^31-1 one first (RFC 9113 6.8
-          SHOULD), and no document records the choice; plus the report's six wrong
-          comments and README lines.
+    - [x] H2R-7: a server's graceful stop sends a GOAWAY of 2^31-1 and a PING, then the
+          final one at the PING's ACK (at most `linger` once stopping, or at a second
+          `shutdown()`); a stream opened in between is refused (REFUSED_STREAM,
+          `refused_stopping`), since its handler would be stopped. "h2 goaway: a graceful
+          shutdown finishes open streams and refuses new ones"; "h2 stop: a stream in
+          flight at the server's stop is refused, retryable, and the connection closes at
+          the PING's ACK"; "h2 stop: a client that never acknowledges the PING gets the
+          final GOAWAY after linger". Matrix rfc9113 #69. The report's six wrong comments
+          and README lines are corrected (with H2R-1, H2R-2, H2R-3 and H2R-5).
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the
