@@ -4,6 +4,7 @@
 #include "lamp_house.hpp"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -321,9 +322,20 @@ web::handler_task<std::string_view> kept_later(web::arena&, house& home, http::r
   (void)rs.add_field("Cache-Control", "no-store");
   co_return "secret";
 }
+struct picture_head {
+  static constexpr std::uint16_t status = 200;
+  static constexpr auto fields() noexcept {
+    return std::array{http::field{"Content-Type", "image/png"},
+                      http::field{"cache-control", "immutable"}};
+  }
+};
+std::string_view picture(house&, http::response& rs) {
+  (void)rs.use(http::prepared_head<picture_head>.view());
+  return "picture";
+}
 struct caching_api : web::routes<web::get<"/porch", porch>, web::get<"/think", think>,
                                  web::get<"/day", kept_a_day>, web::get<"/later", kept_later>,
-                                 web::events<"/news", news>> {};
+                                 web::get<"/picture", picture>, web::events<"/news", news>> {};
 } // namespace
 
 TEST_CASE("web server password: no cache keeps a page behind it, unless the program says so") {
@@ -331,12 +343,19 @@ TEST_CASE("web server password: no cache keeps a page behind it, unless the prog
   house home{.loop = &net.loop()};
   auto lamp = web::testing::caller<caching_api>(net, home, web::password{});
   constexpr std::string_view ours = "private, no-cache";
-  CHECK_EQ(lamp.get("/porch").field("Cache-Control"), ours);
-  CHECK_EQ(lamp.get("/think").field("Cache-Control"), ours);
-  CHECK_EQ(lamp.get("/nowhere").field("Cache-Control"), ours);
-  CHECK_EQ(lamp.get("/day").field("Cache-Control"), "max-age=86400");
-  CHECK_EQ(lamp.get("/later").field("Cache-Control"), "no-store");
-  CHECK_EQ(lamp.listen("/news", 1_s).field("Cache-Control"), "no-cache");
+  const auto says = [](const web::testing::served_answer& answer) {
+    std::string all;
+    for (const auto& [name, value] : answer.fields)
+      if (http::iequal(name, "Cache-Control"))
+        all += value + ";";
+    return all;
+  };
+  for (const char* page : {"/porch", "/think", "/nowhere"})
+    CHECK_EQ(says(lamp.get(page)), std::string(ours) + ";");
+  CHECK_EQ(says(lamp.get("/day")), "max-age=86400;");
+  CHECK_EQ(says(lamp.get("/later")), "no-store;");
+  CHECK_EQ(says(lamp.get("/picture")), "immutable;"); // in a prepared head
+  CHECK_EQ(says(lamp.listen("/news", 1_s)), "no-cache;");
   // Without a password the server says nothing of it.
   made_up_network open;
   house other{.loop = &open.loop()};
@@ -439,8 +458,12 @@ TEST_CASE("web server password: a table of plain functions alone takes it too") 
   made_up_network net;
   house home;
   auto lamp = web::testing::caller<plain>(net, home, web::password{});
-  CHECK_EQ(lamp.get("/porch").body, "off");
-  CHECK_EQ(lamp.stranger().put("/porch/on").status, 403);
+  const auto off = lamp.get("/porch");
+  CHECK_EQ(off.body, "off");
+  CHECK_EQ(off.field("Cache-Control"), "private, no-cache");
+  const auto refused = lamp.stranger().put("/porch/on");
+  CHECK_EQ(refused.status, 403);
+  CHECK(has(refused.body, "This server asks for its password"));
   CHECK(!home.lamp);
   CHECK_EQ(lamp.put("/porch/on").status, 204);
   CHECK(home.lamp);
