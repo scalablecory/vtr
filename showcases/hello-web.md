@@ -289,8 +289,9 @@ program without `web::metrics` keeps none. Both options reach their handler thro
 screen in place of its lines (decision 0244; `libraries/media/canvas`): a status bar with
 the address, the time and NTP's state, and the operations in flight, the core's busy share
 (the host times each idle halt of its run loop: "3% busy" while serving the traffic) and
-the requests served, a waterfall of the last seconds with a lane per subsystem, each
-operation a bar from its start to its end that grows while it waits (a short one a rounded
+the requests served, a waterfall of the last seconds with four lanes, HTTP, TLS, NET and
+OTHER (DNS, mDNS, DHCP, NTP and the boot, each in its own colour), each operation a bar
+from its start to its end that grows while it waits (a short one a rounded
 mark), and zones (web, network, time) of lines that evolve: an anti-aliased ring while the
 operation is live, then a check, a cross or a dash, with its start, category, label, state
 and a duration that ticks. A line still live when newer ones would scroll it away stays
@@ -328,20 +329,20 @@ ring still holds. Each line's event carries its sequence number as its `id`, so 
 that reconnects sends the last one it read (`Last-Event-ID`) and the stream resumes after
 it instead of repeating the ring. The page's operations panel
 ([waterfall.js](../examples/hello-web/waterfall.js), at `/waterfall.js`) reads the same
-events and draws what the display draws, by its rules: a lane per subsystem with a bar per
-operation over the last four seconds (whole while live, faint once ended, a live one on a
-sub-row no other bar holds, three sub-rows and "+N"), and below it the Web, Network and
-Time zones ([zones.js](../examples/hello-web/zones.js), at `/zones.js`), a row per
-operation with a ring, a check or a cross. Pointing at a row, or clicking it to keep it,
-marks its chain: the operations it runs under (a request's connection) and those it
-started, by the parent each line names ("in #41"), as the display marks the newest
-request's. The page adds a tag of its own to each request it makes (`?you=` and seven
-letters and digits, which the routes ignore), so its rows say "you", and so do the
-display's for the page that opened the newest stream, even when other browsers share its
-address; the tag is only that mark, and no path on the page or the display shows it. The
-log panel is a text log, so it leaves out what the console leaves out (a request's
-"acked at", the boot's steps), which the operations panel draws. It needs nothing more
-from the image than the console's lines.
+events and draws what the display draws, by its rules: the same four lanes with a bar per
+operation in its category's colour over the last four seconds (whole while live, faint
+once ended, a live one on a sub-row no other bar holds, three sub-rows and "+N"), and
+below it the Web, Network and Time zones ([zones.js](../examples/hello-web/zones.js), at
+`/zones.js`), a row per operation with a ring, a check or a cross. Pointing at a row, or
+clicking it to keep it, marks its chain: the operations it runs under (a request's
+connection) and those it started, by the parent each line names ("in #41"), as the display
+marks the newest request's. The page adds a tag of its own to each request it makes
+(`?you=` and seven letters and digits, which the routes ignore), so its rows say "you",
+and so do the display's for the page that opened the newest stream, even when other
+browsers share its address; the tag is only that mark, and no path on the page or the
+display shows it. The log panel is a text log, so it leaves out what the console leaves
+out (a request's "acked at", the boot's steps), which the operations panel draws. It needs
+nothing more from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones with the page's own requests marked "you", and the live event log" width="760">
 
