@@ -1,6 +1,7 @@
 // The programs of the README's table of sizes (sizes.json): PART 0 has the device alone, 1 calls
-// append(), 2 the same for ASCII names, 3 list() too, 4 keep() too, and 5 load() alone. Nothing
-// runs them.
+// append(), 2 the same for ASCII names, 3 list() too, 4 keep() too, 5 load() alone, and with
+// append() again 6 erase_and_format(), 7 erase_whole_disk(), 8 partition_to_erase() and
+// erase_partition(). Nothing runs them.
 #include <cstddef>
 #include <span>
 #include <string_view>
@@ -33,6 +34,13 @@ using device = vtr::block::memory_device<>;
   co_return static_cast<int>(all.size());
 #elif PART == 4
   co_await drive.keep(path, std::as_bytes(std::span(path)));
+#elif PART == 6
+  co_await drive.erase_and_format();
+#elif PART == 7
+  co_await drive.erase_whole_disk();
+#elif PART == 8
+  const auto shown = co_await drive.partition_to_erase();
+  co_await drive.erase_partition(shown);
 #endif
   co_return static_cast<int>(memory.size());
 #endif

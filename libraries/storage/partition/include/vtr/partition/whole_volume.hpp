@@ -109,14 +109,13 @@ constexpr std::uint32_t add_boot_bytes(std::uint32_t sum, std::span<const std::b
   return sum;
 }
 
-// Whether the first 512 bytes of a boot region name an exFAT volume of such sectors that fits.
-constexpr bool names_exfat_volume(std::span<const std::byte> s, std::uint64_t sector,
+// Whether the first 512 bytes of a boot region name an exFAT volume of such sectors that fits. They
+// get the 55AAh if they have none, as in first_block_says().
+constexpr bool names_exfat_volume(std::span<std::byte> s, std::uint64_t sector,
                                   std::uint64_t disk_bytes) noexcept {
-  std::array<std::byte, 512> whole{};
-  std::ranges::copy(s.first(512), whole.begin());
-  whole[510] = std::byte{0x55};
-  whole[511] = std::byte{0xaa};
-  return volume_in(whole) == contents::exfat &&
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+  return volume_in(s) == contents::exfat &&
          std::to_integer<unsigned>(s[108]) == static_cast<unsigned>(std::countr_zero(sector)) &&
          load_le64(s.data() + 72) <= disk_bytes / sector;
 }
