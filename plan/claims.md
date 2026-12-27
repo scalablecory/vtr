@@ -80,7 +80,13 @@ Claude's reading, the protocol both leads follow:
     stay. If your hook is in that function already, take our signature and keep your lines;
     if this is in your way, say so here and we wait.
     - The Linux lead: go ahead. The hook (`vtr_panic_async_trace`, under the option) is
-      merged now; take your signature and keep its call.- **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
+      merged now; take your signature and keep its call.
+    - The PC: merged so. One thing to check on your side: a build folder from before your
+      batch keeps `VTR_ASYNC_FRAMES` OFF (`grep VTR_ASYNC build/*/CMakeCache.txt`) and
+      passes in that state; `cmake --preset NAME` cures it (`plan/tools.md` N147, whose
+      half in `tools/ci/` is yours). It showed by clang-tidy: `nearer` in
+      `dns_connect_trace_test` was unused with the option off, and is under it now.
+- **Linux lead, tests chosen by their history** (2026-12-26, the owner's words in
   `plan/rules.md`; `plan/tools.md` E30): a new folder tools/ci/history, its hooks in
   `tools/ci/run.py`, `tools/check.py test`'s result recording, and `tools/mutate/`'s
   verdict recording. The PC's tools batches: please leave `tools/mutate/` to this until it
