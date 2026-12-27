@@ -599,13 +599,17 @@ class Careless(unittest.TestCase):
             status, said = self.whole(words)
             self.assertEqual(status, expected)
             self.assertIn(failing, said)
+            if words == ['none']:
+                self.assertRegex(said, r'\ncareless: nothing was tried: none of 1 example\(s\), '
+                                 r'for the reasons above, in \d+ s\n\Z')
         self.assertTrue(said.startswith('not tried:\n'))
         self.assertRegex(said, r'  1 command line\(s\), each one that takes no word and no input, '
                          r'and writes no file: .*\ncareless: 0 bad; 1 of 2 example\(s\) tried')
         self.build.assert_called_once_with('linux-gcc', {'none', 'silent'})
         status, said = self.whole(['--component', 'b', '--since', 'then'])
         self.assertEqual(status, 0)
-        self.assertIn('0 of 0 example(s) tried', said)
+        self.assertRegex(
+            said, r'\Acareless: nothing was tried: no example was chosen, in \d+ s\n\Z')
         self.changed.assert_called_once_with('then')
         status, said = self.whole(['--all'])
         self.assertIn('  board other: no test runs these 2 in linux-gcc\n', said)

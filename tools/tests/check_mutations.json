@@ -244,5 +244,8 @@
  {"file": "tools/check.py", "why": "a test of a directory below the component's counts for none", "from": "        while at and at not in owners:", "to": "        while False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_select.py"},
  {"file": "tools/check.py", "why": "a component that nothing uses is not said", "from": "            if not users:\n", "to": "            if False:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_check_select.py"},
  {"file": "tools/check.py", "why": "one wrong name and no test runs", "from": "    if len(infos) < len(names):\n", "to": "    if unknown:\n", "cmd": "python3 -m unittest -q -f tools/tests/test_check_select.py"},
- {"file": "tools/check.py", "why": "a wrong name beside others passes", "from": "        return worst([status, 1])", "to": "        return status", "cmd": "python3 -m unittest -q -f tools/tests/test_check_select.py"}
+ {"file": "tools/check.py", "why": "a wrong name beside others passes", "from": "        return worst([status, 1])", "to": "        return status", "cmd": "python3 -m unittest -q -f tools/tests/test_check_select.py"},
+ {"file": "tools/check.py", "why": "what a source embeds is not built before its tidy", "from": "        if products and not build(preset, products):\n            return False\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"},
+ {"file": "tools/check.py", "why": "a file beside the source is taken for a build product", "from": "if not os.path.exists(os.path.join(ROOT, os.path.dirname(unit), n))]", "to": "]", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"},
+ {"file": "tools/check.py", "why": "a file outside the build directory is asked of ninja", "from": "return sorted(p for p in found if not p.startswith('..'))", "to": "return sorted(found)", "cmd": "python3 -m unittest -q -f tools/tests/test_check_lint.py"}
 ]
