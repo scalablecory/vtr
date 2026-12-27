@@ -101,9 +101,15 @@ argument names another `frame_allocator_source`; a refused frame: 503 at once, `
 the driver's and `serve`'s frames are the default pool's); each takes one response buffer
 from the responses pool (none free: 503 at once, `no_response_buffer`). A streaming write
 waits while the stream's queued output is over `write_window`, bounded by `write_timeout`
-(then the stream is reset). With `stall_timeout` set, a response whose queued octets QUIC
-takes none of for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet
-taken restarting it, from one timer of the server's; with `max_connections_per_address`
+(then the stream is reset). With `stall_timeout` set, a response whose octets, queued here
+or held by QUIC and not acknowledged, make no progress for that long is reset
+(H3_REQUEST_CANCELLED, `stall_timeouts`), each octet taken or acknowledged restarting it;
+an answered request's record then stays until the client has acknowledged its response.
+With `idle_timeout` set, a connection no request uses for that long (none open, everything
+sent acknowledged, so a response still in QUIC's stream buffer is a use) gets a GOAWAY
+(`idle_closes`) and, unless its client closes it first, is closed one `idle_timeout` later
+(H3_NO_ERROR). Both deadlines come from one timer of the server's. With
+`max_connections_per_address`
 set, a connection one past it from an address whose handshakes have completed is closed
 at its own handshake's end (H3_EXCESSIVE_LOAD, `address_refusals`). The pulled kinds
 (pulling, streaming, mixed) start at the
@@ -164,9 +170,10 @@ coroutines; `server` has one frame per running awaited or streaming request (the
 own frames beside it) and a session record per QUIC connection, both on the heap.
 
 `server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout` 30
-s, `drain_timeout` 5 s; `stall_timeout` and `max_connections_per_address` none (the web
-hosts set `stall_timeout` to HTTP/1.1's `write_timeout`). Measured on the usage guide's
-first program (`examples/http3_first.cpp`, with `tools/frames/frames.py list` and
+s, `drain_timeout` 5 s; `stall_timeout`, `idle_timeout` and `max_connections_per_address`
+none (the web hosts set `stall_timeout` to HTTP/1.1's `write_timeout`; HTTP/2's
+`idle_timeout` is 30 s by default, HTTP/3's is off until set). Measured on the usage
+guide's first program (`examples/http3_first.cpp`, with `tools/frames/frames.py list` and
 `sizeof`): a streaming request's task frame is 800 bytes with GCC 14 and each
 `response_stream::write` a frame of 272 bytes from the default frame pool; with Clang 20
 the task's frame is 1744 bytes, the handler's and its writes' frames elided into it. One
@@ -176,14 +183,12 @@ connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
 ## Known hazards
 
 - **Many addresses that each keep taking can hold every slot.** `stall_timeout` resets a
-  response that QUIC takes nothing of for that long, and `max_connections_per_address`
-  bounds one address's connections, each once configured (both are off by default); but a
-  client that takes a little before each stall deadline is served for as long as it
-  likes (a bound between writes, as nginx's `send_timeout`, so a long download is never
-  cut), and clients from as many addresses as there are slots, each doing so, hold them
-  all. A connection with no request open, kept alive by the client's PINGs, holds its
-  slot too: QUIC's idle timeout ends only a silent one. What QUIC's own stream buffer
-  holds of a response is not timed (it is bounded by the stream's size).
+  response that makes no progress for that long, `idle_timeout` ends a connection no
+  request uses, and `max_connections_per_address` bounds one address's connections, each
+  once configured (all are off by default); but a client that takes a little before each
+  stall deadline is served for as long as it likes, and clients from as many addresses as
+  there are slots, each doing so, hold them all. There is no minimum rate: nginx has
+  none, and a bound between writes (nginx's `send_timeout`) never cuts a long download.
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.
@@ -222,9 +227,12 @@ What each test checks is in `tests/README.md`.
   HEAD and a 304 whose handler wrote a body answered with their heads alone, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.
-- `http3_server_bounds_test` (7 cases, the same bench): a 503 the heap refuses releasing
-  its request, the stall deadline (reset at it, never for a client that keeps taking),
-  the connections per address (refused past it, a handshake never done not counted).
+- `http3_server_bounds_test` (12 cases, the same bench): a 503 the heap refuses releasing
+  its request, the stall deadline (reset at it, also for a response held in QUIC's
+  buffer; never for a client that keeps taking), the idle deadline (a GOAWAY, then a
+  close, for a connection kept alive by PINGs; never for a request still arriving or a
+  slow download), the connections per address (refused past it, a handshake never done
+  not counted).
 - `http3_server_stop_test` (12 cases, the same bench): the stop's GOAWAY, a request taken
   let end and a later one refused, a connection kept open after its last answer closed
   once its client has acknowledged it all (also over a lossy link), one still open closed

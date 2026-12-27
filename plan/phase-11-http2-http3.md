@@ -518,11 +518,36 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         limit is closed at its handshake", "does not count while its handler ends",
         "a handshake never completed does not count against its address". The README
         hazard narrows to many addresses that each keep taking.
-    - [ ] Many addresses that each take a little before every stall deadline still hold
-          every slot, and a connection with no request open kept alive by PINGs holds
-          its slot (QUIC's idle timeout ends only a silent one); what QUIC's own stream
-          buffer holds of a response is not timed. Wanted: a bound on a connection no
-          request uses, and a minimum rate if the owner wants one (nginx has none).
+    - [x] A bound on a connection no request uses, and what QUIC's own stream buffer
+          holds of a response timed. Landed: `server_config::idle_timeout` (HTTP/2's and
+          HTTP/1's name; off unless set, as the stall deadline and the per-address limit
+          beside it, where HTTP/2's defaults to 30 s): a connection with no request open
+          and everything sent acknowledged (`server_connection::idle`, over quic's new
+          `streams_acknowledged`, so a response still in QUIC's buffer is a use) gets a
+          GOAWAY (`idle_closes`), then, unless its client closes it, a close (H3_NO_ERROR)
+          one `idle_timeout` later: not at the GOAWAY's acknowledgment, since a client's
+          application may still be reading what its QUIC stack acknowledged. The stall
+          deadline counts what QUIC took and the client has not acknowledged, each octet
+          acknowledged restarting it, an answered record kept until its response is
+          acknowledged while it is set. No minimum rate: nginx has none and the owner gave
+          no word for one (README Known hazards). Tests: `http3_server_bounds_test`'s "a
+          response held in QUIC's stream buffer is reset at its stall deadline", "a
+          connection no request uses, kept alive by PINGs, gets a GOAWAY at its idle
+          deadline, then a close (H3_NO_ERROR)", "a request still arriving keeps its
+          connection from the idle deadline", "a slow download, part of it in QUIC's
+          stream buffer for longer than the idle deadline, is never cut by it", "valid
+          refuses a negative idle deadline"; `quic_streams_test`'s "streams_acknowledged
+          waits for every octet and FIN written on any stream, not for a reset one's nor
+          one with nothing written".
+      - [ ] Many addresses that each take a little before every stall deadline still
+            hold every slot (no minimum rate; a bound between writes, as nginx's).
+      - [ ] A stop's early close (`answers_acknowledged`) comes as soon as the client's
+            QUIC stack has acknowledged every answer: a client stack that stops handing
+            its application data at CONNECTION_CLOSE (the in-tree test client does; the
+            in-tree quic keeps it readable) loses what its application had not read yet.
+            The idle bound waits one `idle_timeout` after its GOAWAY for that reason.
+            Wanted: the lead's choice between the early close as it is and a grace after
+            the acknowledgment.
   - [x] A stop sends GOAWAY and drains the requests in flight (the guide, 2026-12-25; a
         README hazard; filed by the lead). Landed: serve's stop sends each connection a
         GOAWAY naming the first request stream not taken, a later request refused with

@@ -72,6 +72,11 @@ struct server<Socket, Timers, Handler, Frames>::session {
   std::uint8_t id_size = 0;
   std::uint64_t counted = 0; // of h3's answered_here and stream_errors, what count_answers
                              // has added to the server's protocol_answers
+  // The idle bound (watch_idle): `idle` while the turns find no request using it, since
+  // `idle_since`; `idle_goaway` once its GOAWAY went, at `idle_since`.
+  time::instant idle_since{};
+  bool idle = false;
+  bool idle_goaway = false;
 };
 
 // One request served by a task: what the task and the turns share.
@@ -266,6 +271,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
     }
     if (state->live)
       wake_writers(*state);
+    if (state->live && cfg_->idle_timeout != time::duration{} && !draining_) [[unlikely]]
+      watch_idle(*state);
     count_answers(*state);
   }
   if (draining_) [[unlikely]]
@@ -470,6 +477,40 @@ void server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) noexcept 
     wake(); // the resets go out
   }
   arm_stall(sweep.next);
+}
+
+// A turn of `s` with idle_timeout set: a turn that finds a request using it stops its idle
+// clock, one that finds none starts it; at idle_timeout its GOAWAY, then, unless the client
+// closes first, its close (H3_NO_ERROR) one idle_timeout later. Not at the GOAWAY's
+// acknowledgment: what the client's QUIC acknowledged its application may still be reading
+// (a slow download's end), and a close can drop it there. A request the client opened after
+// the GOAWAY is refused (its ID is past the GOAWAY's), so none is cut.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::watch_idle(session& s) noexcept {
+  const time::instant now = timers_->now();
+  if (!s.idle_goaway) {
+    if (!s.h3.idle()) { // (a running handler's request is claimed: its record is there)
+      s.idle = false;
+      return;
+    }
+    if (!s.idle) {
+      s.idle = true;
+      s.idle_since = now;
+    }
+    if (now < s.idle_since + cfg_->idle_timeout) {
+      arm_stall(s.idle_since + cfg_->idle_timeout);
+      return;
+    }
+    s.h3.shutdown();
+    s.idle_goaway = true;
+    s.idle_since = now;
+    ++stats_->idle_closes;
+  }
+  if (now >= s.idle_since + cfg_->idle_timeout) {
+    s.quic->close(code(error_code::no_error));
+    return;
+  }
+  arm_stall(s.idle_since + cfg_->idle_timeout);
 }
 
 // The one timer: armed at `at` unless one runs for an earlier time. A timer that fired, or

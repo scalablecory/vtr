@@ -280,8 +280,11 @@ public:
   // length that keeps moving is never cut. Past it the stream is reset
   // (H3_REQUEST_CANCELLED, and STOP_SENDING if its input is not all read) and its queue
   // dropped: an unclaimed request goes at once, a claimed one is kept until release()
-  // (poll reports event_kind::stalled). What QUIC's own stream holds is QUIC's, not timed
-  // here.
+  // (poll reports event_kind::stalled). What QUIC has taken and the peer has not acknowledged
+  // (quic::connection::unacknowledged: unsent for want of credit, in flight or lost) waits
+  // too, and each octet acknowledged restarts the deadline as well: from the first call on,
+  // an answered request's record is kept until the peer has acknowledged all of it, so what
+  // QUIC's own stream buffer holds of a response is timed with the rest.
   stall_sweep expire_stalled(time::instant now, time::duration limit) noexcept;
 
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
@@ -296,6 +299,13 @@ public:
   // False before shutdown() and once closed. Not const: it remembers how far it has found
   // the request streams acknowledged, so each stream is asked about until it is.
   [[nodiscard]] bool answers_acknowledged() noexcept;
+  // Whether no request uses the connection: none is open (its stream has a record: being
+  // read, offered, answered or its answer queued here), nothing waits here to go on our
+  // three streams, and the peer has acknowledged everything written on every stream
+  // (quic::connection::streams_acknowledged), so a response in QUIC's stream buffer is still
+  // a use. False once closed. For a bound on a connection no request uses (the server's
+  // idle_timeout).
+  [[nodiscard]] bool idle() const noexcept;
 
   // The H3 or QPACK code the connection was closed with; no_error while it is open.
   [[nodiscard]] error_code close_code() const noexcept { return close_; }
@@ -419,6 +429,9 @@ private:
   quic::stream_id next_request_ = 0; // one past the largest request stream seen
   // answers_acknowledged: every request stream below it has its sending part acknowledged.
   quic::stream_id acknowledged_below_ = 0;
+  // expire_stalled has been called: answered records wait for the peer's acknowledgment
+  // (maybe_retire), so the stall deadline sees what QUIC holds.
+  bool stall_watched_ = false;
   http3::stats stats_{};
 };
 

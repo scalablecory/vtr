@@ -575,3 +575,32 @@ TEST_CASE("quic streams: a stream without its FIN is never acknowledged, though 
   CHECK(e.h.client.send_acknowledged(400));
   CHECK_EQ(e.h.client.unacknowledged(400), 0u);
 }
+
+TEST_CASE("quic streams: streams_acknowledged waits for every octet and FIN written on any "
+          "stream, not for a reset one's nor one with nothing written") {
+  established<> e;
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  CHECK(e.h.client.streams_acknowledged());
+  const stream_id empty = *e.h.client.open_stream(stream_kind::bidi);
+  CHECK(e.h.client.streams_acknowledged()); // open, nothing written
+  const stream_id s = *e.h.client.open_stream(stream_kind::bidi);
+  const auto data = pattern(1000);
+  REQUIRE(*e.h.client.write(s, data, io::write_option::flush) == data.size());
+  CHECK(!e.h.client.streams_acknowledged()); // octets in flight
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  CHECK_EQ(e.h.client.unacknowledged(s), 0u);
+  CHECK(e.h.client.streams_acknowledged());
+  // Its FIN alone: every octet acknowledged, the end not yet.
+  REQUIRE(e.h.client.write(s, {}, io::write_option::flush_and_shutdown_write).has_value());
+  CHECK_EQ(e.h.client.unacknowledged(s), 0u);
+  CHECK(!e.h.client.streams_acknowledged());
+  REQUIRE(e.h.run_until([&] { return e.h.client.streams_acknowledged(); }, time::seconds(5)));
+  CHECK(e.h.client.send_acknowledged(s));
+  // Written, not sent, then reset: not asked about, though its octets never went.
+  const stream_id reset = *e.h.client.open_stream(stream_kind::bidi);
+  REQUIRE(e.h.client.write(reset, data, io::write_option::none).has_value());
+  CHECK(!e.h.client.streams_acknowledged());
+  REQUIRE(e.h.client.reset_stream(reset, 9).has_value());
+  CHECK(e.h.client.streams_acknowledged());
+  CHECK(!e.h.client.send_acknowledged(empty)); // Ready: never asked by the sum
+}

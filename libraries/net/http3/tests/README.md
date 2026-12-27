@@ -82,7 +82,17 @@ What each test checks; the README's Verification is the summary.
   with the handler still writing, which is stopped), the connection serving on; a client
   that takes half its window each second against a two-second deadline gets the whole
   response, and with no deadline a ten-second stall is never cut; `valid` refuses a
-  negative one. The connections per address, over three QUIC slots: a second from the
+  negative one. A response past one window but within QUIC's window and ring, its client
+  reading nothing, lies all in QUIC's stream buffer, none queued in the server, and is
+  reset at the deadline too, its record (kept for the acknowledgment) released, and a
+  read twin served whole after it. The idle deadline: requests every 1.5 s against two
+  seconds keep the connection; after the last, PINGs every half second do not: its
+  GOAWAY (naming stream 12) at the deadline and not before, its close (H3_NO_ERROR) one
+  deadline later, the twin with no deadline open after ten seconds; a request whose body
+  never ends keeps it; a download read at half a window a second against a one-second
+  deadline, its last ring in QUIC for two seconds, read whole with and without a stall
+  deadline, then closed as idle; `valid` refuses a negative one, and it is off by
+  default. The connections per address, over three QUIC slots: a second from the
   same address (another port) closed at its handshake with H3_EXCESSIVE_LOAD and counted,
   another address served beside it, the address served again once its first has gone,
   also while the ended connection's handler still runs (its state held); a client whose

@@ -599,4 +599,13 @@ bool server_connection::answers_acknowledged() noexcept {
          quic_->unacknowledged(control_) == 0 && quic_->unacknowledged(encoder_stream_) == 0;
 }
 
+bool server_connection::idle() const noexcept {
+  if (closed_ || !control_out_.empty() || !encoder_out_.empty() || !decoder_out_.empty())
+    return false;
+  for (const stream_record* s = streams_; s != nullptr; s = s->next)
+    if (s->kind == stream_record::role::request)
+      return false;
+  return quic_->streams_acknowledged();
+}
+
 } // namespace vtr::http3

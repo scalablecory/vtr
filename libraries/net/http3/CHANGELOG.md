@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `server_config::idle_timeout` (off unless set, as `stall_timeout`; HTTP/2's is 30 s by
+  default): a connection no request uses for that long (`server_connection::idle`: none
+  open, everything sent acknowledged, so a response still in QUIC's stream buffer is a
+  use) gets a GOAWAY, counted in `server_stats::idle_closes`, and unless its client
+  closes it, a close (H3_NO_ERROR) one `idle_timeout` later: a connection kept alive by
+  PINGs no longer holds its slot.
+- `stall_timeout` times what QUIC's stream buffer holds of a response too: octets QUIC has
+  taken and the client has not acknowledged wait like those queued here, each one
+  acknowledged restarting the deadline, and an answered request's record stays until its
+  response is acknowledged while the deadline is set. The known hazard **Many addresses
+  that each keep taking can hold every slot** now says there is no minimum rate.
+  Usage guide: its table of answers has the idle row and the stall row's new wording, and
+  the gap it named for connections no request uses is gone.
 - A stop closes a connection (H3_NO_ERROR, `server_stats::acknowledged_closes`) once its
   client has acknowledged the GOAWAY and every answer to a request the GOAWAY let in
   (`server_connection::answers_acknowledged`, over quic's `send_acknowledged`), so a
