@@ -166,13 +166,15 @@ asking::order asking::next(time::instant now) noexcept {
   return {order::over, now, {}, {}};
 }
 
-void asking::not_sent(time::instant now) noexcept {
+void asking::not_sent(time::instant now, bool ever) noexcept {
   if (over_ || !last_)
     return;
   --last_->times;
   last_->waiting[last_->times % last_->waiting.size()].number = {};
   last_->due = now + send_pause;
   first_after_ = now;
+  if (!ever && !chosen_)
+    last_->is = place::out;
 }
 
 // --- what to believe --------------------------------------------------------------------------
@@ -291,7 +293,18 @@ void asking::give_up() noexcept {
   else // a question that did not leave is not counted in `times`
     why_ = std::ranges::any_of(places_, [](const place& each) { return each.times != 0; })
                ? ask_error::nobody_answers
-               : ask_error::no_way;
+               : why_no_way();
+}
+
+ask_error asking::why_no_way() const noexcept {
+  const bool lacks_ipv6 =
+      std::ranges::all_of(std::span(places_).first(known_), [](const place& each) {
+        return each.is == place::out && !each.at.is_v4_mapped();
+      });
+  if (!lacks_ipv6)
+    return ask_error::no_way;
+  // It may have IPv4 addresses that the name servers did not tell.
+  return name_trouble_ == ask_error::no_such_name ? ask_error::only_ipv6 : name_trouble_;
 }
 
 } // namespace detail

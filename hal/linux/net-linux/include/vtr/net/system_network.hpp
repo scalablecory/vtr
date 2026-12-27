@@ -29,32 +29,13 @@
 #include <vtr/net/run.hpp>
 #include <vtr/net/secret_file.hpp>
 #include <vtr/net/system_neighborhood.hpp>
+#include <vtr/net/system_sockets.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/time/time.hpp>
-#include <vtr/uring/net6.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/x509/system_anchors.hpp>
 
 namespace vtr::net {
-
-// Why a Linux system gives no sockets through io_uring. `too_old` and `left_out` are an
-// io_failure, as is `forbidden`; `no_memory` is out_of_space.
-enum class system_error : std::uint8_t {
-  left_out,  // the kernel has no io_uring at all
-  too_old,   // it has one from before Linux 5.11, or without an operation that is needed
-  forbidden, // it has one, and this process may not use it
-  no_memory, // it has one, and no memory or descriptor for another ring
-};
-
-constexpr error_list<system_error, 4> errors_of(system_error) noexcept {
-  using enum system_error;
-  return {"network",
-          {{left_out, "no sockets: this system's kernel has no io_uring (Linux 5.1 brought it)"},
-           {too_old, "no sockets: this system's kernel is too old (they need Linux 5.11)"},
-           {forbidden, "no sockets: io_uring is forbidden here, by a container's rules or by the "
-                       "setting kernel.io_uring_disabled"},
-           {no_memory, "no sockets: there is no memory or descriptor left for io_uring"}}};
-}
 
 // The time of day as the system has it, for tls::clock_ref.
 struct system_time {
@@ -63,18 +44,18 @@ struct system_time {
 };
 
 // A Linux system's network. It belongs to the thread that made it, does not move, and
-// outlives what is made from it. A machine without IPv6 reaches IPv4 addresses with connect;
-// its listeners and UDP sockets are IPv6 ones, and throw there.
+// outlives what is made from it. On a machine without IPv6 all calls work with IPv4 addresses and
+// `::`, and an IPv6 address is told to be the reason (vtr/net/system_sockets.hpp).
 class system_network {
 public:
   using endpoint_type = io::ipv6_endpoint;
-  using stream_type = uring::tcp6_stream;
-  using listener_type = uring::tcp6_listener;
-  using socket_type = uring::udp6_socket;
+  using stream_type = system_stream;
+  using listener_type = system_listener;
+  using socket_type = system_socket;
   using resolver_type = dns::system_resolver;
 
   // Throws: io_failure (left_out, too_old, forbidden) and out_of_space (no_memory), all
-  // system_error.
+  // system_error (vtr/net/system_sockets.hpp).
   system_network();
   // First lets coroutines that nobody counts (vtr::start_detached) end, whose operation is over
   // or whose stream is closed, for a second at most. One that still waits then, for a time or on
@@ -84,14 +65,12 @@ public:
   system_network& operator=(const system_network&) = delete;
 
   [[nodiscard]] exec::executor& loop() noexcept { return loop_; }
-  // As uring::connect; an IPv6 address on a machine that has none is network_unreachable.
+  // As uring::connect. Throws besides: connection_failure (system_error::no_ipv6).
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
-  // As uring::tcp6_listener::listen.
-  listener_type listen(const io::ipv6_endpoint& at) {
-    return listener_type::listen(ring_, at, 128, {.nodelay = true});
-  }
-  // As uring::udp6_socket::bind.
-  socket_type bind(const io::ipv6_endpoint& at) { return socket_type::bind(ring_, at); }
+  // As uring::tcp6_listener::listen. Throws besides: invalid_argument (system_error::no_ipv6).
+  listener_type listen(const io::ipv6_endpoint& at) { return {ring_, has_ipv6_, at}; }
+  // As uring::udp6_socket::bind. Throws besides: as listen.
+  socket_type bind(const io::ipv6_endpoint& at) { return {ring_, has_ipv6_, at}; }
   [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }
   // Throws: as dns::system_resolver's constructor (a file that cannot be read).
   [[nodiscard]] resolver_type resolver() { return resolver_type(ring_, loop_, chance_); }
@@ -156,7 +135,7 @@ private:
   uring::ring ring_; // after the loop, so that it goes before: it resumes who still waits on it
   [[no_unique_address]] random::system_source chance_;
   [[no_unique_address]] system_time time_;
-  bool has_ipv6_; // found out once, when it is made
+  bool has_ipv6_; // whether the kernel opens such sockets, found out once
 };
 static_assert(network<system_network>);
 

@@ -91,7 +91,7 @@ public:
       }
       // A system throws for an address that it has no route for, or whose family it has turned off,
       // or that a firewall of its own forbids. Another address may do.
-      bool left = false;
+      bool left = false, ever = true;
       try {
         socket& from = socket_for(now.to.address(), scope);
         vtr::lease out = vtr::lease::borrow(now.question);
@@ -100,12 +100,14 @@ public:
             net_->loop(), now.until - net_->loop().now(), stop,
             [&](io::cancel_token either) { return from.send_to(std::move(out), now.to, either); });
         left = sent.status.has_value();
-      } catch (const connection_failure&) { // `left` says it, for all three
-      } catch (const invalid_argument&) {
+      } catch (const connection_failure& e) { // `left` says it, for all three
+        ever = may_leave_later(e);
+      } catch (const invalid_argument& e) {
+        ever = may_leave_later(e);
       } catch (const io_failure&) {
       }
       if (!left)
-        plan_.not_sent(net_->loop().now());
+        plan_.not_sent(net_->loop().now(), ever);
     }
     scope.cancel(); // the lookups and the listeners
   }
@@ -115,6 +117,12 @@ public:
 
 private:
   using socket = typename Network::socket_type;
+
+  // A route that is missing now is a value of send_to. A system that throws it has none for that
+  // kind of address at all: it has no IPv6.
+  static bool may_leave_later(const failure& e) noexcept {
+    return e.code() != errc::network_unreachable;
+  }
 
   // One socket for all, but one of its own for each family's loopback: a system then does not ask
   // its user whether the program may be reached from outside.

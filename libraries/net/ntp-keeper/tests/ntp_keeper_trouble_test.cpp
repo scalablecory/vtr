@@ -149,7 +149,7 @@ TEST_CASE("ntp-keeper trouble: a server on this computer is asked from the loopb
 }
 
 TEST_CASE("ntp-keeper trouble: an address that the system throws for does not end the call") {
-  constexpr void (*kinds[])() = {[] { raise<connection_failure>(errc::network_unreachable); },
+  constexpr void (*kinds[])() = {[] { raise<connection_failure>(errc::host_unreachable); },
                                  [] { raise<invalid_argument>(errc::invalid_argument); },
                                  [] { raise<io_failure>(errc::io_failure); }};
   const io::ipv6_address other = v4(192, 0, 2, 7);
@@ -167,6 +167,29 @@ TEST_CASE("ntp-keeper trouble: an address that the system throws for does not en
     machine deaf{.throws = throws, .receiving = true};
     CHECK(why(deaf, "lab.example").first == ask_error::no_way);
     CHECK(deaf.receives > 900 && deaf.receives < 1002);
+  }
+}
+
+TEST_CASE("ntp-keeper trouble: a machine without IPv6 says so at once, or asks over IPv4") {
+  constexpr void (*kinds[])() = {[] { raise<connection_failure>(errc::network_unreachable); },
+                                 [] { raise<invalid_argument>(errc::network_unreachable); }};
+  const io::ipv6_address other = v4(192, 0, 2, 7);
+  for (void (*const throws)() : kinds) {
+    for (const bool binding : {false, true}) {
+      machine at{.server = io::ipv6_address::loopback(), .throws = throws, .binding = binding};
+      const auto [code, took] = why(at, "lab.example");
+      CHECK(code == ask_error::only_ipv6);
+      CHECK_EQ(took.ns, 0);
+      CHECK_EQ(at.sends, binding ? 0u : 1u);
+
+      machine both{.server = io::ipv6_address::loopback(),
+                   .also = other,
+                   .throws = throws,
+                   .binding = binding};
+      CHECK(why(both, "lab.example").first == ask_error::no_way);
+      CHECK_EQ(std::ranges::count(both.asked, other), 10);
+      CHECK_EQ(both.sends, binding ? 10u : 11u);
+    }
   }
 }
 
