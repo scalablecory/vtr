@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The page of Contour: its two levels, as a person hears them</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 1400px }</style>
+<iframe id="page" src="/vtr/contour.html"></iframe>
+<script type="module">
+// How the loud level goes down and up, examples/contour-wav/page/tests/live_test.cpp says; here it is
+// that the page chooses it, what it says of it, and when it begins anew. How loud something is, is
+// told at 1000 Hz, which no boost changes, against the steady level.
+import { letters, report, until } from "/_test/page.js";
+import { connect } from "/_test/tree.js";
+import { listening, tones } from "/listening.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`);
+const frame = document.getElementById("page");
+await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
+const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
+await letters(page);
+const browser = await connect();
+const { height, hears } = listening(page);
+page.HTMLAnchorElement.prototype.click = () => {}; // no download
+let played = null;
+const { play } = page.HTMLMediaElement.prototype;
+page.HTMLMediaElement.prototype.play = function () {
+  played = this;
+  return play.call(this);
+};
+const press = async (id, key) => {
+  $(id).focus();
+  await browser.press(key);
+};
+const plays = async () => {
+  await press("play", "Space");
+  await until(() => played && !played.paused, "the song");
+};
+const pause = async (ms) => {
+  await press("play", "Space");
+  await until(() => played.paused, "a pause");
+  await new Promise((done) => setTimeout(done, ms));
+};
+const text = (at) => at.textContent.trim().replace(/\s+/g, " ");
+const pick = (value) => doc.querySelector(`[value="${value}"]`).click();
+const choose = async (name, bytes) => {
+  played = null;
+  const data = new page.DataTransfer();
+  data.items.add(new page.File([bytes], name));
+  $("file").files = data.files;
+  $("file").dispatchEvent(new page.Event("change", { bubbles: true }));
+  await until(() => $("player").checkVisibility() && !$("softer").hidden, "the song's level");
+};
+// What the page says of the level.
+const notes = () => [...doc.querySelectorAll("#quieter span, #softer")].filter((each) => each.checkVisibility({ visibilityProperty: true })).map(text).join(" ");
+const saved = async () => {
+  $("save").click();
+  await until(() => text($("saved")), "a result");
+  return text($("saved"));
+};
+
+const song = tones(40, 0.6, [60], 44100, 0.3);
+await choose("Deep.wav", song);
+await plays();
+await hears(1500);
+const steady = height(1000);
+const louder = () => height(1000) - steady, more = () => `${louder().toFixed(1)} dB louder`.replace(/^-(0.0 )/, "$1");
+say("at first", doc.querySelector("#level :checked").value);
+say("  the page says", notes());
+say("  to save", await saved());
+pick("loud");
+say("loud", `the old file is still named: ${text($("saved")) !== ""}`);
+say("  the page says", notes());
+await hears(5500);
+const all = [`contour ${more()}`];
+for (const which of ["original", "boost"]) {
+  pick(which);
+  await hears(1000);
+  all.push(`${which} ${more()}`);
+}
+say("  once there is room", all.join(", "));
+say("  to save", await saved());
+pick("original");
+$("place").value = 1;
+$("place").dispatchEvent(new page.Event("input", { bubbles: true }));
+await hears(1200);
+// The jump itself may be a peak, of whatever height the two places make of it.
+const stays = () => louder() > 1 && louder() < 3.2;
+say("  from another place it stays down", stays());
+await pause(700);
+await plays();
+await hears(1000);
+say("  after a short pause, too", stays());
+await pause(4000);
+await plays();
+await hears(1000);
+say("  after a long one it begins anew", louder() > 5);
+pick("steady");
+await hears(1700);
+say("steady again", more());
+pick("loud");
+await choose("Deep again.wav", song);
+await plays();
+await hears(1200);
+say("another song begins loud, and anew", louder() > 5);
+await report(true, lines.join("\n") + "\n");
+</script>

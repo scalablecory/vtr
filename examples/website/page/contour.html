@@ -39,8 +39,10 @@
     </div>
 
     <p class="refused" id="refused" role="alert" hidden></p>
-    <p class="quieter" id="quieter">The song plays quieter here, to leave room for the bass. Set the
-      switch to Off, turn your volume up until it is right, and then flip.</p>
+    <p class="quieter" id="quieter"><span class="steady">The song plays quieter here, to leave room for
+      the bass. Set the switch to Off, turn your volume up until it is right, and then flip.</span>
+      <span class="louder">Off and both boosts get softer together, so a flip compares them at one
+      level. Until there is room, in the first seconds, the loudest beats sound a little pressed.</span></p>
 
     <fieldset class="switch" id="switch">
       <legend>What you hear</legend>
@@ -49,6 +51,11 @@
         <label><input type="radio" name="voice" value="boost"> <b>Simple boost</b> <span>as strong at 60 Hz, never deeper</span></label>
         <label><input type="radio" name="voice" value="contour" checked> <b>Contour</b> <span>reaches deeper, and lifts the warmth above</span></label>
       </div>
+    </fieldset>
+    <fieldset class="level" id="level">
+      <legend>Level</legend>
+      <label><input type="radio" name="level" value="steady" checked> <span><b>Steady</b> stays the same, with room for the loudest bass</span></label>
+      <label><input type="radio" name="level" value="loud"> <span><b>Loud</b> begins louder, and gets softer when the bass needs room</span></label>
     </fieldset>
     <p class="silent" id="silent" hidden></p>
 
@@ -139,7 +146,7 @@
   <h2>Save what you hear</h2>
   <ul>
     <li>Once a song is loaded, a button under the picture saves it as a WAV file. It sounds as it does
-      here, with Volume at 100 %. Files with the same treble are equally loud, so you can compare
+      here at the steady level, with Volume at 100 %. Files with the same treble are equally loud, so you can compare
       them.</li>
     <li>It has 16 bits, or 24 if yours has more. Tags for the title and the artist are not copied.</li>
     <li>It can have up to 4 GB. Your browser keeps it until you leave the page, and needs as much
