@@ -49,7 +49,8 @@ What each test checks; the README's Verification is the summary.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused
-  by the heap.
+  by the heap; a status outside 200 to 599 (199, 100, 103, 600, 1200) panics in `respond`
+  and `respond_head`, 200 and 599 answer.
 - `http3_pulled_test`: a request offered at its head, its body read in pieces with credit
   following the reads, a read past frame octets, the framing the head says, trailers
   (blocked on the encoder stream, past the limit, and cancelled when the request is

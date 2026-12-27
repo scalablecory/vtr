@@ -218,7 +218,8 @@ public:
   // not pulled or whose body read_body has begun.
   void gather(quic::stream_id stream) noexcept;
 
-  // Answers the request on `stream`: `status` (200 to 599, or the caller's error), the
+  // Answers the request on `stream`: `status` (a final one, 200 to 599: any other, a 1xx
+  // included, is a contract violation and panics), the
   // fields (lowercase names; connection-specific fields are dropped), and the body as one
   // DATA frame, then the stream's end. A HEAD request's body is not sent; 204 and 304
   // send none. The bytes are copied: the arguments may go when this returns. False when
@@ -231,9 +232,10 @@ public:
   // A response in steps (the streaming kinds, decision 0125 item 8): its HEADERS, then
   // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's.
   //
-  // respond_head queues the HEADERS frame: `status`, `fields`, and content-length when
-  // `content_length` is not unknown_length (never for 1xx, 204 and 304). `end` ends the
-  // stream after it; so does a response without content (HEAD, 1xx, 204, 304). False, with
+  // respond_head queues the HEADERS frame: `status` (200 to 599, as respond's: interim
+  // responses are not offered), `fields`, and content-length when `content_length` is not
+  // unknown_length (never for 204 and 304). `end` ends the stream after it; so does a
+  // response without content (HEAD, 204, 304). False, with
   // nothing changed (QPACK's table, the stream and its queue as they were), when the
   // stream has no offered request whose head is unsent, the connection is closed, the
   // peer reset the stream, or the heap refused: the caller may then answer otherwise

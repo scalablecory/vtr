@@ -21,6 +21,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: a blocked section is decoded again only once the decoder's insert count reached
   its Required Insert Count, read from its prefix before any scratch is taken; each
   encoder-stream read took a scratch block per blocked stream.
+- Changed: `server_connection::respond` and `respond_head` take a final status, 200 to
+  599, and panic on any other (a contract violation): a 1xx ended the stream after an
+  interim head (RFC 9114 4.1), and a status past 999 was written cut to three digits.
+  `server`'s handlers were already held to 200 to 599 (`invalid_status`).
 - Usage guide unchanged: its handlers answer GET, and no example holds a blocked section.
 
 - Added: a handler with `stream_started(const quic::connection&, stream)` is told each

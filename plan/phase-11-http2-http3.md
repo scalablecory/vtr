@@ -433,8 +433,12 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           after that: a refused scratch answers 503 with the slot given back.
           `http3_blocked_test` "a blocked head refused its decode scratch is answered, its
           blocked slot given back".
-    - [ ] FQ3-6: `respond` with a 1xx status ends the stream (no 103 possible), and a
-          status past 999 is accepted and written truncated.
+    - [x] FQ3-6: `respond` and `respond_head` take a final status (200 to 599) and panic
+          on any other, a 1xx and one past 999 included, so neither ends a stream after an
+          interim head nor writes a status cut. `http3_steps_test` "http3 steps: respond
+          and respond_head panic on a status outside 200 to 599, a 1xx included, and
+          answer 200 and 599". Matrix rfc9114 #50; the README's Not supported names
+          interim responses from the caller.
     - [ ] FQ3-7: the QPACK decoder drops the never-indexed bit (RFC 9204 4.5.4).
     - [x] FQ3-8: a blocked stream is decoded again only once the decoder's insert count
           reached its Required Insert Count (kept in its record, read from the prefix by

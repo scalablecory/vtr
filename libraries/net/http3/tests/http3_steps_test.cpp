@@ -4,6 +4,7 @@
 // changing nothing, a peer's reset of a claimed request, and release before the end.
 #include <string>
 #include <vector>
+#include <vtr/testing/panics.hpp>
 
 #include "http3_fixture.hpp"
 
@@ -308,4 +309,50 @@ TEST_CASE("http3 steps: trailers the heap refuses change nothing, and the next t
   auto r = fx.read_response(id);
   CHECK_EQ(r.trailers["x-checksum"], std::string("a-value-for-the-table"));
   CHECK_EQ(r.trailer_sections, 1u);
+}
+
+namespace {
+
+// Answers one request with `status`, through respond_head (`head`) or respond, and returns
+// the status the client read ("" when none came).
+std::string answer_with(std::uint16_t status, bool head) {
+  fixture fx;
+  if (!fx.start())
+    return "";
+  fx.handler = [&](stream_id id) {
+    if (head) {
+      (void)fx.server->respond_head(id, status, {}, h3::server_connection::unknown_length, true);
+      fx.server->release(id);
+    } else {
+      (void)fx.server->respond(id, status, {}, text("x"));
+    }
+  };
+  const stream_id id = fx.get("/");
+  if (!fx.run([&] { return fx.fin[id]; }))
+    return "";
+  return fx.read_response(id).status;
+}
+
+// Whether answering with `status` panics on the final-status contract, and nothing else.
+bool refuses(std::uint16_t status, bool head) {
+  const auto [aborted, said] = vtr::testing::panics_with([&] { (void)answer_with(status, head); });
+  return aborted && said.find("final_status") != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("http3 steps: respond and respond_head panic on a status outside 200 to 599, a 1xx "
+          "included, and answer 200 and 599") {
+  CHECK_EQ(answer_with(200, true), std::string("200"));
+  CHECK_EQ(answer_with(599, true), std::string("599"));
+  CHECK_EQ(answer_with(200, false), std::string("200"));
+  CHECK_EQ(answer_with(599, false), std::string("599"));
+  CHECK(refuses(199, true));  // the last below: an interim response
+  CHECK(refuses(103, true));  // Early Hints
+  CHECK(refuses(600, true));  // the first above
+  CHECK(refuses(1200, true)); // once written as 200
+  CHECK(refuses(199, false));
+  CHECK(refuses(100, false));
+  CHECK(refuses(600, false));
+  CHECK(refuses(1200, false));
 }
