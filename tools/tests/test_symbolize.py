@@ -27,7 +27,12 @@ SOURCE = ('extern "C" __attribute__((noinline, noreturn)) void fail() {\n'  # li
           '  if (x) fail();\n'  # line 5: the call
           '  asm volatile("");\n'
           '}\n'
-          'extern "C" int _start() { route(1); return 0; }\n')
+          # A coroutine's await, as a task's awaiter is inlined into the coroutine's code:
+          '__attribute__((always_inline)) inline void hand_over() { fail(); }\n'  # line 8
+          '__attribute__((noinline)) void waits() {\n'  # line 9
+          '  hand_over();\n'  # line 10: the await
+          '}\n'
+          'extern "C" int _start() { route(1); waits(); return 0; }\n')
 
 
 class Paths(unittest.TestCase):
@@ -96,6 +101,11 @@ class Symbolize(unittest.TestCase):
         after = next(re.match(r'\s*([0-9a-f]+):', line) for line in dis[call + 1:]
                      if re.match(r'\s*[0-9a-f]+:', line))
         self.returns = int(after.group(1), 16)
+        # The call in waits, inside hand_over inlined there: a site, as a task's await records
+        # it, is given one byte back, inside the call.
+        start = next(i for i, line in enumerate(dis) if line.endswith('<_Z5waitsv>:'))
+        self.site = next(int(re.match(r'\s*([0-9a-f]+):', line).group(1), 16)
+                         for line in dis[start:] if 'call' in line and '<fail>' in line)
 
     def tearDown(self):
         shutil.rmtree(self.dir)
@@ -155,6 +165,16 @@ class Symbolize(unittest.TestCase):
         status, out, _ = self.run_tool([self.elf], '  #4 0x%x (awaited)\n' % self.route)
         self.assertEqual(status, 0)
         self.assertRegex(out, r'#4 0x[0-9a-f]+ \(awaited\)    route\(int\) at .*x\.cpp:4')
+
+    def test_an_awaited_site_is_named_by_the_coroutine_that_waits_there(self):
+        # The address is inside hand_over, inlined into waits: the awaited line names waits at
+        # the line of the await, not the inlined call. A plain frame there keeps the chain.
+        log = '  #4 0x%x (awaited)\n  #5 0x%x\n' % (self.site, self.site + 1)
+        status, out, _ = self.run_tool([self.elf], log)
+        self.assertEqual(status, 0)
+        self.assertRegex(out, r'(?m)^  #4 0x[0-9a-f]+ \(awaited\)    waits\(\) at .*x\.cpp:10$')
+        self.assertRegex(out, r'(?m)^  #5 0x[0-9a-f]+    hand_over\(\) at .*x\.cpp:8; '
+                              r'inlined into waits\(\) at .*x\.cpp:10$')
 
     def test_interrupted_code_is_named_at_the_instruction_itself(self):
         # The first instruction of route: one byte back is another function's.

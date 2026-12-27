@@ -307,8 +307,8 @@ if(VTR_FREESTANDING)
     target_link_libraries(coro_exceptions PRIVATE vtr::throw-trace-capture)
     target_compile_definitions(coro_exceptions PRIVATE
       VTR_CORO_EXCEPTIONS_IMAGE_LINE=${coro_ex_image_line})
-    # Each awaited frame by its coroutine (the parameters DWARF gives a destroy function
-    # differ by target).
+    # Each awaited frame by its coroutine, from its destroy function or, with
+    # VTR_ASYNC_FRAMES, its await's site (the parameters DWARF gives differ by target).
     set(coro_chain_names
       "#0 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain\\("
       "#8 0x[0-9a-f]+ \\(awaited\\) +\\(anonymous namespace\\)::chain\\("
