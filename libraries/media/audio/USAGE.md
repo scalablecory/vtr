@@ -197,6 +197,41 @@ Looking ahead takes time, and here it is 15.8 ms, most of them for the change fr
 a rate. From 44,100 to 48,000 it is 2.5 ms. When the call is over, `end(block)` gives what
 is left.
 
+## Turn the bass up, and nothing crackles
+
+A radio gets 9 dB more bass. What it plays is often as loud as a file can be, so those 9
+dB have no room. Turning everything down by 9 dB first is safe, and too soft for most of
+what it plays. `headroom` stands behind the filter and takes only as much as the sound
+needs:
+
+<!-- example: examples/audio_evening.cpp#room -->
+```cpp
+audio::chain radio{audio::mono(48000), audio::low_shelf(200_Hz, 9_dB), audio::headroom{},
+                   audio::limiter{}};
+```
+
+The news, a song with a loud drum, and the weather, with a pause between them:
+
+<!-- output: examples/audio_evening.out -->
+```text
+the news     after  2 s: the voice is  3.1 to  3.1 dB softer
+the news     after 12 s: the voice is  3.1 to  3.1 dB softer
+a loud song  after  2 s: the voice is  4.6 to  9.5 dB softer
+a loud song  after 12 s: the voice is  7.8 to  9.5 dB softer
+the weather  after  2 s: the voice is  3.1 to  3.1 dB softer
+the weather  after 12 s: the voice is  3.1 to  3.1 dB softer
+the highest sample of the evening is 0.89
+```
+
+Everything begins 3 dB softer. The drum needs more, so all of the song sinks, by 1 dB a
+second: nobody hears a step. Until it is down, the `limiter` keeps the drum from
+crackling, and the voice ducks under each beat, by 5 dB after two seconds. After twelve it
+hardly does. The radio never gets louder while something plays. In a pause of two seconds
+it does, and the weather is as loud as the news.
+
+Both numbers are yours: `headroom{.begins = 6_dB, .a_second = 0.5_dB}` begins softer and
+sinks more slowly. It has a header of its own, `<vtr/audio/headroom.hpp>`.
+
 ## Put an effect of your own into a sound card's callback
 
 A voice on an old telephone: no lows, no highs, and a carbon microphone that distorts. The

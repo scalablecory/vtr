@@ -53,13 +53,13 @@ engine::inside::inside(HMODULE code, get_class factory, const GUID& whose)
   for (DWORD i = 0; i < count; ++i)
     if (wanted[i].type == APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE) {
       const auto& changes = wanted[i].audioSystemEffectsPropertyChange;
-      device.store.changed = [this, whom = changes.propertyStoreContext](const PROPERTYKEY& key) {
+      device.store.changed = [this, whom = changes.propertyStoreContext](const PROPERTYKEY& key,
+                                                                         auto which) {
         APO_NOTIFICATION told{};
         told.type = APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE;
         told.audioSystemEffectsPropertyChange = {.endpoint = &device,
                                                  .propertyStoreContext = whom,
-                                                 .propertyStoreType =
-                                                     AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE_USER,
+                                                 .propertyStoreType = which,
                                                  .propertyStore = nullptr,
                                                  .propertyKey = key};
         notifications->HandleNotification(&told);

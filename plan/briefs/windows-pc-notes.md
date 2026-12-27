@@ -31,7 +31,8 @@ Since a596484f9:
   - `commit_checks.py --commit FILE [PATH...]` checks and commits in one command, and ends
     ten seconds after a first failure (`-k` waits for all).
   - **For you**, in `tools/ci/`: `ci.sh tidy` builds none of the products that a source
-    embeds (N133), and `deps` is 2 min 42 s of a small gate's 3 min 43 s (N119).
+    embeds (N133), `deps` is 2 min 42 s of a small gate's 3 min 43 s (N119), and
+    `deps_passed.py` loses a pass when origin/main moves while `deps` runs (N136).
 - **What `web-server` met in your `web` and `http`** (2026-12-26, decision 0266). Nothing
   there is changed; each is yours to take or to leave:
   - `web::binds_state` does not look at the function of a `web::events` route: a program

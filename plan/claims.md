@@ -324,8 +324,9 @@ Claude's reading, the protocol both leads follow:
   nothing. One new header in yours, `io::must` in `async-io`, which nobody includes yet.
 - **PC lead, an effect's room** (2026-12-26, the owner: "in vtr this can hopefully be done by
   composing some libraries together. in a UI it can be configurable probably."): decision
-  0264, a new header in `libraries/media/audio`, named choices in `audio-effect`, and
-  `examples/contour-windows`.
+  0264 has landed, `audio::headroom` in `libraries/media/audio` and `contour level loud` in
+  `examples/contour-windows`. What stays: the same choice on the website's page of Contour,
+  the numbers of two benchmarks, and corrections.
 - **PC lead, tools batch 18** (2026-12-26): N134, N135, N126 and N118 have landed, and most
   of N122, N131 and N110; what stays is their open items in `plan/tools.md` and corrections: `tools/perf/`, the size tables in `tools/footprint/`, `tools/check.py`,
   `gate.py`, `gate_price.py`, `gate_watch.py`, `merge.py`, `commit_checks.py` and

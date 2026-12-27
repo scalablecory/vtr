@@ -32,9 +32,12 @@ constexpr string_view help =
     "                         deeper as it hits, \"rings\" deeper as it rings, and \"still\"\n"
     "                         not at all. Or from -1, hits, to 1, rings: 0.3 is a little\n"
     "  contour strength 0.5   from 0, the sound as it came, to 1\n"
+    "  contour level loud     everything begins louder, and gets a little softer when a song\n"
+    "                         needs it. \"steady\" is as at first: there is always room for the\n"
+    "                         loudest bass, and the level never changes\n"
     "\n"
     "More bass, treble or movement needs room: the rest of the sound gets softer for it, and\n"
-    "\"status\" says by how much. Turn up the volume then.\n"
+    "\"status\" says by how much. Turn up the volume then, or try \"contour level loud\".\n"
     "\n"
     "  --output NAME          for \"install\", another output than the default one: a part of\n"
     "                         its name will do\n"
@@ -42,11 +45,11 @@ constexpr string_view help =
     "\n"
     "Contour is on one output at a time. Until it is installed, there is nothing to set.\n";
 
-enum class what { help, status, bass, treble, movement, strength, on, off, install, remove };
+enum class what { help, status, bass, treble, movement, strength, level, on, off, install, remove };
 struct verb {
   string_view name;
   what does;
-  enum { nothing, number, number_or_word } takes = nothing;
+  enum { nothing, number, number_or_word, steady_or_loud } takes = nothing;
   double least = 0, most = 1;
 };
 // The places of the movement that have a name, and the other ways to say it.
@@ -72,6 +75,7 @@ constexpr verb verbs[]{
     {"bass", what::bass, verb::number, least_of("bass"), most_of("bass")},
     {"treble", what::treble, verb::number, least_of("treble"), most_of("treble")},
     {"movement", what::movement, verb::number_or_word, least_of("movement"), most_of("movement")},
+    {"level", what::level, verb::steady_or_loud},
     {"install", what::install},
     {"remove", what::remove},
     {"help", what::help},
@@ -125,6 +129,12 @@ const place* read_place(std::span<const string_view>& behind) {
 
 // Reads the word behind a verb into `to.number`, or says what is wrong with it.
 std::optional<answer> read_value(const verb& of, string_view word, request& to) {
+  if (of.takes == verb::steady_or_loud) {
+    to.number = same(word, "loud") ? 1 : 0;
+    if (same(word, "loud") || same(word, "steady"))
+      return std::nullopt;
+    return unclear("The level is steady or loud, not " + quoted(word) + ".");
+  }
   const bool plus = word.starts_with('+') && !word.starts_with("+-");
   const string_view digits = plus ? word.substr(1) : word;
   const auto [end, failed] =
@@ -164,7 +174,10 @@ std::optional<answer> read(std::span<const string_view> words, request& to) {
     const bool has_words = found->takes == verb::number_or_word;
     if (i + 1 == words.size() || words[i + 1] == "--output")
       return unclear(string(found->name) + " wants " +
-                     (has_words ? "hits, still, rings or a number" : "a number") + " behind it.");
+                     (has_words                              ? "hits, still, rings or a number"
+                      : found->takes == verb::steady_or_loud ? "steady or loud"
+                                                             : "a number") +
+                     " behind it.");
     if (auto behind = words.subspan(i + 1); has_words)
       if (const place* named = read_place(behind)) {
         to.number = named->at;
@@ -216,8 +229,8 @@ std::optional<answer> choose(const std::vector<fx::output>& all, string_view par
   return answer{1, say};
 }
 
-// How much softer the voices are than without Contour, in decibels. `strength` mixes the sound
-// as it came with the one that is turned down.
+// How much softer the voices are than without Contour at a steady level, in decibels. `strength`
+// mixes the sound as it came with the one that is turned down.
 string softer_by(const contour_effect& now, double strength) {
   const double left = 1 - strength + strength * (-now.room()).factor();
   char room[32];
@@ -245,7 +258,10 @@ answer status_of(const fx::output& of, computer& on) {
            text(strength) + "\n";
     say += "  bass " + text(now.bass) + ", treble " + text(now.treble) + ", " + movement_of(now) +
            "\n";
-    if (const string softer = softer_by(now, strength); settings.is_on() && softer != "0.0")
+    if (now.loud)
+      say +=
+          "  level loud: all of the sound gets a little softer when a song needs room for that\n";
+    else if (const string softer = softer_by(now, strength); settings.is_on() && softer != "0.0")
       say += "  the rest of the sound is " + softer + " dB softer, to make room for that\n";
     if (!settings.has_played())
       say += "  no sound has gone through it since Windows started\n";
@@ -293,6 +309,9 @@ void change(const request& to, fx::settings<contour_effect>& settings) {
     break;
   case what::movement:
     now.movement = to.number + 0.0; // "-0" is 0
+    break;
+  case what::level:
+    now.loud = to.number != 0;
     break;
   case what::help:
   case what::status:

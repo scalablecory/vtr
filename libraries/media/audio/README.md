@@ -1,7 +1,7 @@
 # audio
 
 Status: experimental (0.1.0). Decision 0247 items 1 to 5, 12, 13, 16, 17, 19, 23 to 25
-and 27.
+and 27; decision 0264 items 1 to 4.
 
 Names: target `vtr::audio`, include `<vtr/audio/...>`, namespace `vtr::audio`.
 
@@ -19,6 +19,8 @@ sounds and units it has too. It moves no samples to a loudspeaker, and files are
 - `duck` turns a sound down while another one is heard, which `process` is given beside
   it.
 - `limiter`: nothing over a ceiling, by the samples and between them, for 1.8 ms of delay.
+- `headroom`: room for an effect that makes a sound louder. It goes behind that effect,
+  begins 3 dB softer, and sinks gently when the sound needs more.
 - `to_rate`: another sample rate, for a whole sound or for one that plays.
 - `player`: sounds in memory of any sample rate, once or over and over, with fades of
   equal power, and up to four heard at once.
@@ -38,6 +40,7 @@ API:
   `described`, what another library's effect provides. A chain's `turned<held_band>()`
   says how far the band is down now, for a display.
 - `vtr/audio/limiter.hpp`: `limiter`.
+- `vtr/audio/headroom.hpp`: `headroom`.
 - `vtr/audio/rate.hpp`: `to_rate`, and the chain that has one.
 - `vtr/audio/player.hpp`: `player`, `playback`, `any_rate`, `same_rate`.
 - `vtr/audio/loudness.hpp`: `loudness_of`, `true_peak_of`, and the meters of
@@ -50,10 +53,11 @@ file of any length), `examples/audio_telephone.cpp` (a sound card's callback, an
 effect of the program's), `examples/audio_presets.cpp` (settings changed while it plays),
 `examples/audio_tremolo.cpp` (an effect that is an object), `examples/audio_fade.cpp`
 (from one sound to the next), `examples/audio_doorbell.cpp` (a player on a small chip),
-`examples/audio_master.cpp` (a recording as loud as the others), `examples/audio_call.cpp`
-(a live sound at another rate), `examples/audio_picture.cpp` (the guide's picture).
+`examples/audio_master.cpp` (a recording as loud as the others),
+`examples/audio_evening.cpp` (a radio with more bass), `examples/audio_call.cpp` (a live
+sound at another rate), `examples/audio_picture.cpp` (the guide's picture).
 
-Untrusted input: samples, and the form of a file; fuzzed by `audio_chain_fuzz`, `audio_rate_fuzz` and `audio_player_fuzz`.
+Untrusted input: samples, and the form of a file; fuzzed by `audio_chain_fuzz`, `audio_rate_fuzz`, `audio_player_fuzz` and `audio_headroom_fuzz`.
 Footprint gate: `audio_footprint`.
 
 ## Files
@@ -63,6 +67,7 @@ Footprint gate: `audio_footprint`.
   what runs for an effect (`running`).
 - `include/vtr/audio/band.hpp`: one band held back where it is loud, and what runs for it.
 - `include/vtr/audio/limiter.hpp`: the limiter, and what runs for it.
+- `include/vtr/audio/headroom.hpp`: the room behind a boost, and what runs for it.
 - `include/vtr/audio/rate.hpp`: the change of the rate, and the chain around it.
 - `include/vtr/audio/player.hpp`: `player`, its voices and their fades.
 - `include/vtr/audio/loudness.hpp`: the loudness and the true peak of a whole sound.
@@ -139,6 +144,11 @@ copying the program's own effects throws.
   than 0.01 dB above its ceiling, 0.03 dB at 10,000. A reader with 400 samples in place of
   32 found 0.06 dB for sounds that end at 20 kHz, and 1.3 dB for noise up to half of the
   rate. A new ceiling holds after 22 ms.
+- `headroom` begins 0 to 24 dB softer (3 unless you say so) and sinks by 0 to 120 dB a
+  second (1). Its level never comes up while something plays: only after 2 s without a
+  sample over -60 dB, or when its setting is changed. It is never more than 24 dB down;
+  what needs more than that stays over full scale, for the limiter. It counts the samples,
+  not the curve between them.
 - `to_rate`: from 1 to 4,000,000 samples a second, and at most 256 times or a 256th of the
   old rate. `signal-resample`'s README has what it does to a sound. Between the effects
   before it and those after it the samples are `float`.
@@ -165,6 +175,9 @@ copying the program's own effects throws.
   gain moves within a wave of the bass, and that is heard as distortion.
 - **A limiter holds only what comes before it.** An effect behind it, or a strength below
   1, can go over the ceiling again.
+- **Headroom is late.** It sinks after a peak was there, so the first loud seconds of a
+  song go on over full scale, by some decibels. A chain that ends with it needs something
+  behind it that limits.
 - **The default player links 60 KB.** `player<2, same_rate>` does not.
 - **A fade between two like sounds gets louder.** Equal power is for sounds that have
   nothing to do with each other. Two that are the same wave are 3 dB louder half way.
@@ -190,11 +203,15 @@ copying the program's own effects throws.
 - `audio_duck_test`: how far and how fast the music goes down, for which other sounds.
 - `audio_player_test`: every place of a fade, presses during one, and what is refused.
 - `audio_limiter_test`: nothing over the ceiling at five rates, and nothing else changed.
+- `audio_headroom_test`: where the level begins, how fast it sinks and where it stops,
+  what a pause is, and that nothing gets louder while something plays.
 - `audio_rate_test`, `audio_player_rate_test`: another rate in a chain and in a player.
 - `audio_refused_0` to `audio_refused_8`: what must not compile, and the sentence for it.
 - `audio_loudness_test`: a sound turned to a loudness has it.
 - `audio_chain_fuzz`, `audio_rate_fuzz`, `audio_player_fuzz`: any form, settings, presses
   and bits; what comes out is finite, and the same when the sound came in other pieces.
+- `audio_headroom_fuzz`: no sample is louder than the one before it was, but after a pause
+  or a new setting.
 
 The mutation spec is `tests/mutations.json`; `tests/README.md` has the evidence per test.
 

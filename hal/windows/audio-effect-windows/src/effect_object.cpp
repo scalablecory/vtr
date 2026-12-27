@@ -521,8 +521,12 @@ HRESULT effect_object::GetApoNotificationRegistrationInfo(APO_NOTIFICATION_DESCR
 }
 
 void effect_object::HandleNotification(APO_NOTIFICATION* what) noexcept {
-  if (what != nullptr && what->type == APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE &&
-      what->audioSystemEffectsPropertyChange.propertyStoreContext == id_)
+  if (what == nullptr || what->type != APO_NOTIFICATION_TYPE_SYSTEM_EFFECTS_PROPERTY_CHANGE)
+    return;
+  const auto& changed = what->audioSystemEffectsPropertyChange;
+  // The volatile store has no setting, only the mark that a sound began, which is our own.
+  if (changed.propertyStoreContext == id_ &&
+      changed.propertyStoreType != AUDIO_SYSTEMEFFECTS_PROPERTYSTORE_TYPE_VOLATILE)
     (void)reload();
 }
 } // namespace vtr::audio_effect::windows
